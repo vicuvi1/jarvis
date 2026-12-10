@@ -1,9 +1,17 @@
-"""Logging: everything to logs/jarvis.log, warnings to the console when there is one."""
+"""Logging: everything to logs/jarvis.log, warnings to the console when there is one.
+
+Importing this module makes the console accept any character. Without that, starting from
+the shortcut crashed: Pipecat logs "ᓚᘏᗢ" while it loads, and the console there can't print it.
+Import it before anything that imports Pipecat.
+"""
 import sys
 
 from loguru import logger
 
 from core.paths import LOG_DIR
+
+if sys.stderr and hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 
 def setup_logging():
