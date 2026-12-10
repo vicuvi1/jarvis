@@ -31,6 +31,12 @@ MISSING_KEY_MESSAGE = (
 STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+Space works; Quit is in this menu."
 
 
+def main_screen():
+    """The Windows main display: the one whose top-left corner is at 0,0."""
+    return next((screen for screen in webview.screens if screen.x == 0 and screen.y == 0),
+                webview.screens[0])
+
+
 class Api:
     """Methods the web page calls through window.pywebview.api."""
 
@@ -90,7 +96,8 @@ class JarvisApp:
     def run(self):
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
-            width=460, height=720, min_size=(380, 520),
+            width=520, height=820, min_size=(400, 560),
+            screen=main_screen(), background_color="#0a0d12",
         )
         self.window.events.closing += self.on_closing
         self.tray.start()

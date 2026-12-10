@@ -1,11 +1,20 @@
 const STATUS_TEXT = {
-  loading: "Loading…",
-  idle: "Idle",
+  loading: "Starting up…",
+  idle: "Ready",
   listening: "Listening",
   thinking: "Thinking",
   speaking: "Speaking",
-  error: "Error",
-  muted: "Mic muted",
+  error: "Needs attention",
+  muted: "Microphone muted",
+};
+const HINTS = {
+  loading: "Loading voice models…",
+  idle: "Hold to talk · <kbd>Ctrl</kbd> + <kbd>Space</kbd>",
+  listening: "Listening… release to send",
+  thinking: "Thinking…",
+  speaking: "Press to interrupt",
+  error: "Fix the problem above, then restart Jarvis",
+  muted: "Microphone is muted",
 };
 const STATUS_NAMES = { loaded: "On", disabled: "Off", failed: "Failed", invalid: "Broken" };
 
@@ -31,8 +40,9 @@ const jarvis = {
 function setStatus(value) {
   lastStatus = value;
   const shown = muted && value === "idle" ? "muted" : value;
-  $("status").className = `status ${shown}`;
+  document.body.dataset.state = shown;
   $("status-text").textContent = STATUS_TEXT[shown] || shown;
+  $("hint").innerHTML = HINTS[shown] || "";
   $("talk").disabled = muted || value === "loading" || value === "error";
   if (value === "listening") hideBanner();
 }
@@ -40,9 +50,14 @@ function setStatus(value) {
 function setMuted(value) {
   muted = value;
   $("mute-button").classList.toggle("muted", muted);
-  $("mute-button").textContent = muted ? "🔇" : "🎙";
   $("mute-button").title = muted ? "Unmute microphone" : "Mute microphone";
   setStatus(lastStatus);
+}
+
+function greet() {
+  const hour = new Date().getHours();
+  $("greeting").textContent = hour < 5 ? "Up late?" : hour < 12 ? "Good morning"
+    : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
 function showBanner(message) {
@@ -54,14 +69,20 @@ function hideBanner() {
   $("banner").hidden = true;
 }
 
+function scrollDown() {
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
 function addMessage(kind, text) {
   $("empty")?.remove();
-  const element = document.createElement("div");
-  element.className = `message ${kind}`;
-  element.textContent = text;
-  $("chat").appendChild(element);
-  element.scrollIntoView({ block: "end" });
-  return element;
+  const message = element("div", `message ${kind}`);
+  message.append(element("div", "bubble", text));
+  const meta = element("div", "meta");
+  meta.append(element("span", "", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })));
+  message.append(meta);
+  $("chat").appendChild(message);
+  scrollDown();
+  return message;
 }
 
 function addUserMessage(text) {
@@ -71,22 +92,20 @@ function addUserMessage(text) {
 }
 
 function addReplyText(text) {
-  if (!currentReply) {
-    currentReply = addMessage("jarvis", "");
-    currentReply.appendChild(document.createElement("span"));
-  }
-  currentReply.firstChild.textContent += text;
-  currentReply.scrollIntoView({ block: "end" });
+  if (!currentReply) currentReply = addMessage("jarvis", "");
+  currentReply.querySelector(".bubble").textContent += text;
+  scrollDown();
 }
 
 function addLatency({ stt, llm, audio }) {
-  const target = currentReply || $("chat").lastElementChild;
+  const replies = $("chat").querySelectorAll(".message.jarvis");
+  const target = currentReply || replies[replies.length - 1];
   if (!target) return;
-  const line = document.createElement("div");
-  line.className = "latency";
-  const middle = llm === undefined ? "instant (no Claude)" : `first token ${llm} ms`;
-  line.textContent = `transcript ${stt} ms · ${middle} · first word ${audio} ms`;
-  target.appendChild(line);
+  const meta = target.querySelector(".meta");
+  if (llm === undefined) meta.append(element("span", "chip instant", "⚡ instant"));
+  meta.append(element("span", "chip", `heard in ${(stt / 1000).toFixed(1)} s`));
+  meta.append(element("span", "chip", `spoke in ${(audio / 1000).toFixed(1)} s`));
+  scrollDown();
 }
 
 function press() {
@@ -158,24 +177,29 @@ function renderPlugins(plugins) {
   for (const plugin of plugins) $("plugins").appendChild(pluginCard(plugin));
 }
 
+function switchInput(checked, onChange) {
+  const wrapper = element("span", "switch");
+  const input = element("input");
+  input.type = "checkbox";
+  input.checked = checked;
+  input.addEventListener("change", () => onChange(input.checked));
+  wrapper.append(input, element("span", "track"));
+  return wrapper;
+}
+
 function pluginCard(plugin) {
-  const card = element("div", "plugin");
+  const card = element("div", "card plugin");
   const top = element("div", "plugin-top");
   top.append(element("span", "plugin-name", plugin.name));
   if (plugin.version) top.append(element("span", "plugin-version", `v${plugin.version}`));
-  top.append(element("span", "plugin-version", STATUS_NAMES[plugin.status] || plugin.status));
+  top.append(element("span", `badge ${plugin.status}`, STATUS_NAMES[plugin.status] || plugin.status));
   if (plugin.enabled !== undefined) {
-    const toggle = element("input");
-    toggle.type = "checkbox";
-    toggle.checked = plugin.enabled;
-    toggle.title = "Turn on or off";
-    toggle.addEventListener("change", async () => {
-      const result = await window.pywebview.api.set_plugin_enabled(plugin.name, toggle.checked);
+    const toggle = switchInput(plugin.enabled, async (checked) => {
+      const result = await window.pywebview.api.set_plugin_enabled(plugin.name, checked);
       renderPlugins(result.plugins);
     });
-    const label = element("label", "switch");
-    label.append(toggle);
-    top.append(label);
+    toggle.title = "Turn on or off";
+    top.append(toggle);
   }
   card.append(top);
   if (plugin.description) card.append(element("p", "plugin-description", plugin.description));
@@ -229,6 +253,12 @@ const clock = (ts) => new Date(ts * 1000).toLocaleTimeString();
 
 function fillTable(body, rows) {
   body.innerHTML = "";
+  if (!rows.length) {
+    const cell = element("td", "empty-row", "Nothing yet");
+    cell.colSpan = 5;
+    body.append(element("tr"));
+    body.lastChild.append(cell);
+  }
   for (const cells of rows) {
     const row = element("tr");
     for (const [text, className] of cells) row.append(element("td", className, text));
@@ -240,9 +270,12 @@ async function openActivity() {
   $("activity").hidden = false;
   const data = await window.pywebview.api.activity();
   const avg = data.average;
+  $("avg-stt").textContent = ms(avg.stt);
+  $("avg-llm").textContent = ms(avg.llm);
+  $("avg-audio").textContent = ms(avg.audio);
   $("latency-average").textContent = avg.turns
-    ? `Average of the last ${avg.turns} answers: transcript ${ms(avg.stt)} · first token ${ms(avg.llm)} · first word ${ms(avg.audio)}`
-    : "No answers yet.";
+    ? `Averages over the last ${avg.turns} answers, counted from when you release the talk key.`
+    : "No answers yet. Ask something first.";
   fillTable($("latency-rows"), data.latency.map((row) => [
     [clock(row.ts)], [row.stt], [ms(row.stt_ms)],
     [row.llm_ms == null ? "instant" : ms(row.llm_ms)], [ms(row.audio_ms)],
@@ -266,6 +299,13 @@ $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mut
 $("settings-close").addEventListener("click", () => ($("settings").hidden = true));
 $("settings-save").addEventListener("click", saveSettings);
 $("language").addEventListener("change", () => fillSttOptions($("language").value, $("stt").value));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    $("settings").hidden = true;
+    $("activity").hidden = true;
+  }
+});
+greet();
 
 window.addEventListener("pywebviewready", async () => {
   state = await window.pywebview.api.ready();
