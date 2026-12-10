@@ -38,8 +38,14 @@ Haiku, easy to add many plugins over time.
     must use Whisper or Deepgram: when the language setting isn't English, the settings must
     not offer Moonshine. Moonshine's few non-English models are not used; some of them
     are under a non-commercial license.
-- VAD: Silero (Pipecat `SileroVADAnalyzer`)
-- TTS: Piper (Pipecat `PiperTTSService`), sentence by sentence while the LLM streams
+- VAD: Silero (Pipecat `SileroVADAnalyzer`). VAD stop time = longest pause allowed inside a
+  sentence: 0.2 s splits questions at 250 ms pauses, so default is 0.3 s. With push-to-talk,
+  key release ends the turn (no VAD wait).
+- TTS: Piper (Pipecat `PiperTTSService`) while the LLM streams. First chunk of each reply goes
+  to Piper at the first clause break or after 8 words (`FirstClauseAggregator`), then full
+  sentences. Voice system prompt asks for a < 8-word first sentence.
+- Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
+  Pipecat already sends `effort: low` for Haiku 5.5.
 - UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey via pynput
 - Storage: SQLite for settings, history, plugin data, tool-call log
 - Secrets: OS keyring (`keyring`), never plain-text files

@@ -2,9 +2,10 @@
 
 Each phase ends with: tests pass, manual try-it steps, short summary, commit + push to `main`, stop.
 
-## Phase 0 — Pipecat spike (done, see `spike/README.md`)
-- Pipecat 1.18 local pipeline: Silero VAD → STT → Haiku → Piper
-- Local legs measured on CPU; Haiku leg and Windows audio still to be checked on the real PC
+## Phase 0 — Pipecat spike (see `spike/README.md`)
+- Pipecat 1.18 local pipeline: Silero VAD → STT → Haiku → Piper — works on Windows
+- Windows baseline 1305 ms end of speech → first audio; round 1 optimizations done
+  (clause chunking, voice prompt, caching, configurable VAD); waiting for the user's re-run
 
 ## Phase 1 — Core + plugin system (no Pipecat yet)
 - `core/bus.py`: async event bus (subscribe / publish)
@@ -31,7 +32,9 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - `voice/pipeline.py`: LocalAudioTransport, Silero VAD, STT, router, LLM, Piper
 - `voice/stt.py`: pick STT from settings: Moonshine base (default, English only) /
   Whisper (CPU) / Deepgram; non-English language → Whisper or Deepgram only
-- `voice/push_to_talk.py`: global hotkey (pynput) gates mic audio into the pipeline
+- `voice/push_to_talk.py`: global hotkey (pynput) gates mic audio into the pipeline;
+  key release ends the user turn immediately (no VAD silence wait)
+- Move `FirstClauseAggregator` + voice system prompt from `spike/voice_common.py` into `voice/`
 - Spoken yes/no for confirm-risk tools; barge-in (interrupt TTS when user speaks)
 - Latency per turn (end of speech → transcript → LLM first token → first audio) to SQLite
 - Run on Windows; if local transport misbehaves, switch to RealtimeSTT + RealtimeTTS fallback

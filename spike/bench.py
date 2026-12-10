@@ -1,28 +1,31 @@
 """Spike benchmark: same pipeline as local_voice.py, but fed from WAV files instead of a mic.
 
 Generates 10 spoken questions with a Piper voice, streams each one into the pipeline in real
-time (20 ms chunks, then silence), and measures true end of speech -> first TTS audio frame.
+time (20 ms chunks, then silence), and measures from the true end of speech to: transcript,
+Haiku's first token, and first TTS audio.
 
-    python spike/bench.py                    full pipeline (needs ANTHROPIC_API_KEY)
-    python spike/bench.py --no-llm           no API key: measures the local legs only
-                                             (VAD + STT in Pipecat, then Piper first audio)
-    python spike/bench.py --stt moonshine    STT choice: moonshine (default), moonshine-small,
-                                             whisper, whisper-tiny
+    python spike/bench.py                   optimized: voice prompt, clause chunking, caching
+    python spike/bench.py --baseline        original spike settings, for before/after
+    python spike/bench.py --vad-stop 0.2    VAD silence before end of turn (default 0.3 s)
+    python spike/bench.py --chunking sentence   TTS chunking: clause (default) or sentence
+    python spike/bench.py --no-llm          no API key: local legs only (VAD + STT, Piper)
+    python spike/bench.py --stt whisper     moonshine (default), moonshine-small, whisper,
+                                            whisper-tiny
+    python spike/bench.py --debug           show Pipecat's DEBUG logs
 """
 import argparse
 import asyncio
-import os
 import statistics
 import time
 from pathlib import Path
 
 import numpy as np
 
-from pipecat.audio.vad.silero import SileroVADAnalyzer
-from pipecat.audio.vad.vad_analyzer import VADParams
+import voice_common
 from pipecat.frames.frames import (
     EndFrame,
     InputAudioRawFrame,
+    LLMTextFrame,
     StartFrame,
     TranscriptionFrame,
     TTSAudioRawFrame,
@@ -30,17 +33,9 @@ from pipecat.frames.frames import (
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
-from pipecat.processors.aggregators.llm_response_universal import (
-    LLMContextAggregatorPair,
-    LLMUserAggregatorParams,
-)
+from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
 from pipecat.processors.frame_processor import FrameProcessor
-from pipecat.services.piper.tts import PiperTTSService
 from pipecat.services.whisper.stt import WhisperSTTService
-from pipecat.turns.user_stop.speech_timeout_user_turn_stop_strategy import (
-    SpeechTimeoutUserTurnStopStrategy,
-)
-from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 QUESTIONS = [
@@ -55,22 +50,24 @@ QUESTIONS = [
     "Convert ten kilometers to miles.",
     "Tell me a fun fact about octopuses.",
 ]
-# Typical first spoken sentence of an answer, used for the Piper leg in --no-llm mode.
+# Long first sentences, as the old prompt produced them. Used for the Piper leg in --no-llm.
 FIRST_SENTENCES = [
-    "The capital of Australia is Canberra.",
+    "The capital of Australia is Canberra, not Sydney as many people think.",
     "There are one thousand four hundred and forty minutes in a day.",
-    "Try to go to bed at the same time every night.",
-    "Water boils at two hundred and twelve degrees Fahrenheit.",
-    "Romeo and Juliet was written by William Shakespeare.",
-    "The moon is about three hundred and eighty four thousand kilometers away.",
-    "How about a quick vegetable stir fry with rice?",
+    "Try to go to bed and wake up at the same time every day, even on weekends.",
+    "Water boils at two hundred and twelve degrees Fahrenheit at sea level.",
+    "Romeo and Juliet was written by William Shakespeare in the early fifteen nineties.",
+    "The moon is about three hundred and eighty four thousand kilometers away from Earth.",
+    "How about a quick vegetable stir fry with rice, garlic and a little soy sauce?",
     "Sunlight scatters off air molecules, and blue light scatters the most.",
-    "Ten kilometers is about six point two miles.",
-    "Octopuses have three hearts and blue blood.",
+    "Ten kilometers is about six point two miles, a typical distance for a road race.",
+    "Octopuses have three hearts, blue blood and can change color in a fraction of a second.",
 ]
+OLD_SYSTEM_PROMPT = (
+    "You are Jarvis, a voice assistant. Answer in one or two short spoken sentences. No markdown."
+)
 SAMPLE_RATE = 16000
 CHUNK_MS = 20
-VAD_STOP_SECS = 0.3
 MODELS_DIR = Path(__file__).parent / "models"
 QUESTION_VOICE = "en_US-ryan-medium"
 ANSWER_VOICE = "en_US-lessac-medium"
@@ -95,13 +92,62 @@ def make_question_audio() -> list[np.ndarray]:
     return clips
 
 
+class Timeline:
+    """Per-turn timestamps, measured from the true end of speech."""
+
+    def __init__(self, final_stage: str):
+        self.final_stage = final_stage
+        self.turns = []
+        self.done = asyncio.Event()
+        self.speech_ended_at = None
+
+    def start_turn(self):
+        self.done.clear()
+        self.speech_ended_at = None
+        self.turns.append({"transcript": "", "reply": "", "ms": {}})
+
+    def mark(self, stage: str):
+        if self.speech_ended_at is None or not self.turns:
+            return
+        times = self.turns[-1]["ms"]
+        if stage not in times:
+            times[stage] = (time.perf_counter() - self.speech_ended_at) * 1000
+        if stage == self.final_stage:
+            self.done.set()
+
+    def values(self, stage: str) -> list[float]:
+        return [t["ms"][stage] for t in self.turns if stage in t["ms"]]
+
+
+class StageProbe(FrameProcessor):
+    """Marks a stage in the timeline when a frame of the watched type passes."""
+
+    def __init__(self, timeline: Timeline, stage: str, watch):
+        super().__init__()
+        self.timeline = timeline
+        self.stage = stage
+        self.watch = watch
+
+    async def process_frame(self, frame, direction):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, self.watch):
+            self.timeline.mark(self.stage)
+            turn = self.timeline.turns[-1] if self.timeline.turns else None
+            if turn is not None and isinstance(frame, TranscriptionFrame):
+                turn["transcript"] += frame.text
+            if turn is not None and isinstance(frame, LLMTextFrame):
+                turn["reply"] += frame.text
+        await self.push_frame(frame, direction)
+
+
 class WavSource(FrameProcessor):
     """Stands in for the mic: streams each clip in real time, waits for the reply, repeats."""
 
-    def __init__(self, clips, probe):
+    def __init__(self, clips, timeline: Timeline):
         super().__init__()
         self.clips = clips
-        self.probe = probe
+        self.timeline = timeline
+        self.worker = None
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
@@ -122,47 +168,15 @@ class WavSource(FrameProcessor):
         silence = np.zeros(SAMPLE_RATE, dtype=np.int16)
         await self.push_audio(silence)
         for clip in self.clips:
-            self.probe.arm()
+            self.timeline.start_turn()
             await self.push_audio(clip)
-            self.probe.speech_ended_at = time.perf_counter()
-            while not self.probe.done.is_set():
+            self.timeline.speech_ended_at = time.perf_counter()
+            waited = 0.0
+            while not self.timeline.done.is_set() and waited < 15:
                 await self.push_audio(silence[: SAMPLE_RATE // 10])
+                waited += 0.1
             await self.push_audio(silence)
-        await self.task.queue_frame(EndFrame())
-
-
-class Probe(FrameProcessor):
-    """Records end of speech -> first frame of the watched type."""
-
-    def __init__(self, watch):
-        super().__init__()
-        self.watch = watch
-        self.results = []
-        self.texts = []
-        self.done = asyncio.Event()
-        self.speech_ended_at = None
-
-    def arm(self):
-        self.done.clear()
-        self.speech_ended_at = None
-
-    async def process_frame(self, frame, direction):
-        await super().process_frame(frame, direction)
-        if isinstance(frame, TranscriptionFrame):
-            self.texts.append(frame.text)
-        if isinstance(frame, self.watch) and self.speech_ended_at and not self.done.is_set():
-            self.results.append((time.perf_counter() - self.speech_ended_at) * 1000)
-            self.done.set()
-        await self.push_frame(frame, direction)
-
-
-def user_aggregator_params():
-    return LLMUserAggregatorParams(
-        vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=VAD_STOP_SECS)),
-        user_turn_strategies=UserTurnStrategies(
-            stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.0)]
-        ),
-    )
+        await self.worker.queue_frame(EndFrame())
 
 
 def make_stt(name: str):
@@ -177,41 +191,59 @@ def make_stt(name: str):
     )
 
 
-async def run(pipeline_items, source):
+async def run(pipeline_items, source: WavSource):
     worker = PipelineWorker(Pipeline(pipeline_items))
-    source.task = worker
+    source.worker = worker
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)
     await runner.run()
 
 
-async def run_full(clips, stt_name):
-    from pipecat.services.anthropic.llm import AnthropicLLMService
-
-    llm = AnthropicLLMService(
-        api_key=os.environ["ANTHROPIC_API_KEY"],
-        settings=AnthropicLLMService.Settings(model="claude-haiku-5-5"),
-    )
-    tts = PiperTTSService(settings=PiperTTSService.Settings(voice=ANSWER_VOICE), download_dir=MODELS_DIR)
-    context = LLMContext([{"role": "system", "content": "You are Jarvis, a voice assistant. "
-                           "Answer in one or two short spoken sentences. No markdown."}])
-    agg = LLMContextAggregatorPair(context, user_params=user_aggregator_params())
-    probe = Probe(TTSAudioRawFrame)
-    source = WavSource(clips, probe)
-    await run([source, make_stt(stt_name), agg.user(), llm, tts, probe, agg.assistant()], source)
-    return probe
-
-
-async def run_stt_leg(clips, stt_name):
-    context = LLMContext()
-    agg = LLMContextAggregatorPair(context, user_params=user_aggregator_params())
-    probe = Probe(TranscriptionFrame)
-    source = WavSource(clips, probe)
-    await run([source, make_stt(stt_name), probe, agg.user()], source)
-    return probe
+async def run_full(clips, args) -> Timeline:
+    timeline = Timeline(final_stage="first audio")
+    prompt = OLD_SYSTEM_PROMPT if args.baseline else voice_common.VOICE_SYSTEM_PROMPT
+    context = LLMContext([{"role": "system", "content": prompt}])
+    agg = LLMContextAggregatorPair(context, user_params=voice_common.make_user_params(args.vad_stop))
+    source = WavSource(clips, timeline)
+    await run([
+        source,
+        make_stt(args.stt),
+        StageProbe(timeline, "transcript", TranscriptionFrame),
+        agg.user(),
+        voice_common.make_llm(),
+        StageProbe(timeline, "LLM first token", LLMTextFrame),
+        voice_common.make_tts(ANSWER_VOICE, args.chunking, download_dir=MODELS_DIR),
+        StageProbe(timeline, "first audio", TTSAudioRawFrame),
+        agg.assistant(),
+    ], source)
+    return timeline
 
 
-def piper_first_audio_ms() -> list[float]:
+async def run_stt_leg(clips, args) -> Timeline:
+    timeline = Timeline(final_stage="transcript")
+    agg = LLMContextAggregatorPair(LLMContext(), user_params=voice_common.make_user_params(args.vad_stop))
+    source = WavSource(clips, timeline)
+    await run([
+        source,
+        make_stt(args.stt),
+        StageProbe(timeline, "transcript", TranscriptionFrame),
+        agg.user(),
+    ], source)
+    return timeline
+
+
+async def first_chunk(text: str, chunking: str) -> str:
+    """The first piece of `text` that TTS would receive, with the given chunking."""
+    if chunking == "sentence":
+        aggregator = voice_common.SimpleTextAggregator()
+    else:
+        aggregator = voice_common.FirstClauseAggregator()
+    async for aggregation in aggregator.aggregate(text + " Next sentence. "):
+        return aggregation.text
+    return text
+
+
+async def piper_first_audio(chunking: str) -> tuple[list[float], list[str]]:
     from piper import PiperVoice
     from piper.download_voices import download_voice
 
@@ -219,40 +251,59 @@ def piper_first_audio_ms() -> list[float]:
         download_voice(ANSWER_VOICE, MODELS_DIR)
     voice = PiperVoice.load(MODELS_DIR / f"{ANSWER_VOICE}.onnx")
     next(iter(voice.synthesize("Warm up.")))
-    results = []
+    times, chunks = [], []
     for text in FIRST_SENTENCES:
+        chunk = await first_chunk(text, chunking)
         start = time.perf_counter()
-        next(iter(voice.synthesize(text)))
-        results.append((time.perf_counter() - start) * 1000)
-    return results
+        next(iter(voice.synthesize(chunk)))
+        times.append((time.perf_counter() - start) * 1000)
+        chunks.append(chunk)
+    return times, chunks
 
 
-def report(name, values):
-    print(f"{name:<38} avg {statistics.mean(values):6.0f} ms   "
-          f"min {min(values):5.0f}   max {max(values):5.0f}")
+def report(name: str, values: list[float]):
+    if values:
+        print(f"  {name:<34} avg {statistics.mean(values):6.0f} ms   "
+              f"min {min(values):5.0f}   max {max(values):5.0f}   (n={len(values)})")
 
 
 async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-llm", action="store_true")
+    parser.add_argument("--baseline", action="store_true",
+                        help="original spike settings: old prompt, sentence chunking, 0.3 s VAD")
     parser.add_argument("--stt", default="moonshine",
                         choices=["moonshine", "moonshine-small", "whisper", "whisper-tiny"])
+    parser.add_argument("--vad-stop", type=float, default=voice_common.DEFAULT_VAD_STOP_SECS)
+    parser.add_argument("--chunking", default="clause", choices=["clause", "sentence"])
+    parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
+    if args.baseline:
+        args.chunking, args.vad_stop = "sentence", voice_common.DEFAULT_VAD_STOP_SECS
+    voice_common.setup_logging(args.debug)
 
     clips = make_question_audio()
+    timeline = await (run_stt_leg(clips, args) if args.no_llm else run_full(clips, args))
+
+    print("\nTranscripts" + ("" if args.no_llm else " -> replies") + ":")
+    for turn in timeline.turns:
+        line = f"  {turn['transcript'].strip()!r}"
+        if not args.no_llm:
+            line += f"\n      -> {turn['reply'].strip()!r}"
+        print(line)
+
+    mode = "baseline" if args.baseline else "optimized"
+    print(f"\nSTT {args.stt}, VAD stop {args.vad_stop:.1f} s, chunking {args.chunking}"
+          + ("" if args.no_llm else f", {mode}") + ":")
+    report("end of speech -> transcript", timeline.values("transcript"))
     if args.no_llm:
-        probe = await run_stt_leg(clips, args.stt)
-        tts_ms = piper_first_audio_ms()
-        print("\nTranscripts:", *probe.texts, sep="\n  ")
-        print(f"\nSTT: {args.stt}")
-        report("end of speech -> transcript (VAD+STT)", probe.results)
-        report("Piper first audio (first sentence)", tts_ms)
+        times, chunks = await piper_first_audio(args.chunking)
+        report("Piper first audio of first chunk", times)
+        print("  first chunks sent to Piper:", *chunks, sep="\n    ")
     else:
-        probe = await run_full(clips, args.stt)
-        print("\nTranscripts:", *probe.texts, sep="\n  ")
-        print()
-        report("end of speech -> first audio", probe.results)
-    print(f"turns measured: {len(probe.results)}/{len(clips)}")
+        report("end of speech -> LLM first token", timeline.values("LLM first token"))
+        report("end of speech -> first audio", timeline.values("first audio"))
+    print(f"  turns completed: {len(timeline.values(timeline.final_stage))}/{len(clips)}")
 
 
 if __name__ == "__main__":
