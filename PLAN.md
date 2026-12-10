@@ -52,11 +52,15 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Latency per turn (release → transcript → first token → first audio) saved to SQLite
 - Pipecat's local transport works on Windows, so no RealtimeSTT fallback was needed
 
-## Phase 4 — Desktop UI (early version done: window, push-to-talk, settings, shortcuts)
-- pywebview window: chat view, status indicator (idle / listening / thinking / speaking)
-- System tray (pystray): show/hide, mute, quit
-- Settings page auto-generated from app + plugin settings schemas
-- Tool-call log and latency view
+## Phase 4 — Desktop UI — done
+- pywebview window: chat view, status indicator (idle / listening / thinking / speaking /
+  mic muted), latency line per answer
+- System tray (`ui/tray.py`, pystray): show/hide, mute microphone, quit; closing the window
+  hides it to the tray
+- Settings page: voice settings + a Plugins section generated from each plugin's settings
+  schema (on/off switch, status and errors, permissions, fields by type; `secret` fields are
+  stored in the keyring, never in SQLite, and never sent back to the page)
+- Activity view: speed of the last 20 answers (with averages) and the last 50 tool calls
 
 ## Phase 5 — First real plugins
 - Candidates: timers/reminders, weather, system (volume, apps), notes, web search,

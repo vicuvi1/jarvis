@@ -1,28 +1,34 @@
-"""Jarvis desktop app: pywebview window + push-to-talk voice engine.
+"""Jarvis desktop app: pywebview window + tray icon + push-to-talk voice engine.
 
 Run with:  .venv\\Scripts\\pythonw -m ui.app   (or the "Jarvis" shortcut)
 """
+import asyncio
 import json
 
 import webview
 
-from core.db import add_history, connect
-from core.latency import record_latency
+from core.db import add_history, connect, recent_tool_calls
+from core.latency import average_latency, recent_latency, record_latency
 from core.log import setup_logging
 from core.paths import PROJECT_DIR
+from core.plugin import PluginSettings
+from core.plugin_manager import PluginManager
 from core.settings import Settings, env_var
 from ui.hotkey import HoldHotkey
+from ui.tray import Tray
 from voice.audio import input_devices
 from voice.speech import LANGUAGES
 from voice.stt import ENGLISH_ONLY, available_stt_options
 
 WEB_DIR = PROJECT_DIR / "ui" / "web"
+ICON = PROJECT_DIR / "ui" / "jarvis.ico"
 GAIN_OPTIONS = {"off": "Off", "auto": "Auto (recommended)", "12": "+12 dB", "20": "+20 dB",
                 "28": "+28 dB"}
 MISSING_KEY_MESSAGE = (
     "ANTHROPIC_API_KEY is not set. Open PowerShell, run "
     'setx ANTHROPIC_API_KEY "sk-ant-..." and then restart Jarvis.'
 )
+STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+Space works; Quit is in this menu."
 
 
 class Api:
@@ -45,36 +51,89 @@ class Api:
     def save_settings(self, values: dict) -> dict:
         return self._app.save_settings(values)
 
+    def toggle_mute(self):
+        self._app.toggle_mute()
+
+    def plugins(self) -> list[dict]:
+        return self._app.plugin_list()
+
+    def set_plugin_enabled(self, name: str, enabled: bool) -> dict:
+        return self._app.set_plugin_enabled(name, enabled)
+
+    def set_plugin_setting(self, name: str, key: str, value) -> dict:
+        return self._app.set_plugin_setting(name, key, value)
+
+    def activity(self) -> dict:
+        return self._app.activity()
+
 
 class JarvisApp:
-    """Connects the window, the hotkey, the settings and the voice engine."""
+    """Connects the window, tray, hotkey, settings, plugins and the voice engine."""
 
     def __init__(self):
         self.db = connect()
         self.settings = Settings(self.db)
+        self.manager = PluginManager(self.settings, self.db)
+        self.manager.discover()
         self.reply = ""
         self.api_key = env_var("ANTHROPIC_API_KEY")
         self.window = None
         self.engine = None
+        self.muted = False
+        self.visible = True
+        self.quitting = False
+        self.told_about_tray = False
         self.hotkey = HoldHotkey(self.press, self.release)
+        self.tray = Tray(ICON, self.toggle_window, self.toggle_mute, lambda: self.muted, self.quit)
 
     def run(self):
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
             width=460, height=720, min_size=(380, 520),
         )
-        webview.start(icon=str(PROJECT_DIR / "ui" / "jarvis.ico"))
+        self.window.events.closing += self.on_closing
+        self.tray.start()
+        webview.start(icon=str(ICON))
         if self.engine:
             self.engine.stop()
         self.hotkey.stop()
+        self.tray.stop()
+
+    def on_closing(self):
+        """Closing the window hides it to the tray; only Quit ends Jarvis."""
+        if self.quitting:
+            return True
+        self.toggle_window()
+        if not self.told_about_tray:
+            self.told_about_tray = True
+            self.tray.notify(STILL_RUNNING_MESSAGE)
+        return False
+
+    def toggle_window(self):
+        if self.visible:
+            self.window.hide()
+        else:
+            self.window.show()
+            self.window.restore()
+        self.visible = not self.visible
+
+    def quit(self):
+        self.quitting = True
+        self.window.destroy()
+
+    def toggle_mute(self):
+        self.muted = not self.muted
+        if self.muted:
+            self.release()
+        self.tray.refresh()
+        self.send({"type": "muted", "value": self.muted})
 
     def start_engine(self):
         if self.engine or not self.api_key:
             return
-        from core.plugin_manager import PluginManager
         from voice.engine import VoiceEngine
 
-        self.engine = VoiceEngine(self.send, PluginManager(self.settings, self.db))
+        self.engine = VoiceEngine(self.send, self.manager)
         self.engine.start(self.settings.all(), self.api_key)
         self.hotkey.start()
 
@@ -86,6 +145,7 @@ class JarvisApp:
             "english_only": sorted(ENGLISH_ONLY),
             "languages": {code: name for code, (name, _) in LANGUAGES.items()},
             "gain_options": GAIN_OPTIONS,
+            "muted": self.muted,
             "error": None if self.api_key else MISSING_KEY_MESSAGE,
         }
 
@@ -106,7 +166,7 @@ class JarvisApp:
             record_latency(self.db, self.settings.get("stt"), event)
 
     def press(self):
-        if self.engine:
+        if self.engine and not self.muted:
             self.engine.press()
 
     def release(self):
@@ -119,6 +179,54 @@ class JarvisApp:
         if self.engine:
             self.engine.start(self.settings.all(), self.api_key)
         return self.settings.all()
+
+    def plugin_list(self) -> list[dict]:
+        """Every plugin with its state and its settings form (secret values are never sent)."""
+        plugins = []
+        for info in self.manager.plugins.values():
+            entry = {"name": info.name, "status": info.status, "error": info.error}
+            if info.manifest:
+                schema = info.manifest["settings"]
+                values = PluginSettings(info.name, schema, self.settings).all()
+                entry |= {
+                    "description": info.manifest["description"],
+                    "version": info.manifest["version"],
+                    "permissions": info.manifest["permissions"],
+                    "enabled": self.manager.is_enabled(info.name),
+                    "settings": [
+                        {"key": key, **field,
+                         "value": bool(values[key]) if field.get("secret") else values[key]}
+                        for key, field in schema.items()
+                    ],
+                }
+            plugins.append(entry)
+        return plugins
+
+    def set_plugin_enabled(self, name: str, enabled: bool) -> dict:
+        """Turn a plugin on or off. The voice engine restarts if Claude's tools changed."""
+        if not self.engine:
+            self.settings.set(f"plugin.{name}.enabled", enabled)
+            return {"plugins": self.plugin_list()}
+        tools_before = set(self.manager.tools())
+        self.engine.run(self.manager.set_enabled(name, enabled))
+        if set(self.manager.tools()) != tools_before:
+            self.engine.start(self.settings.all(), self.api_key)
+        return {"plugins": self.plugin_list()}
+
+    def set_plugin_setting(self, name: str, key: str, value) -> dict:
+        update = self.manager.update_setting(name, key, value)
+        try:
+            self.engine.run(update) if self.engine else asyncio.run(update)
+        except ValueError as error:
+            return {"error": str(error)}
+        return {"error": None}
+
+    def activity(self) -> dict:
+        return {
+            "tool_calls": recent_tool_calls(self.db),
+            "latency": recent_latency(self.db),
+            "average": average_latency(self.db),
+        }
 
 
 def main():

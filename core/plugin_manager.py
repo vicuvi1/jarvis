@@ -112,7 +112,10 @@ class PluginManager:
         problems = value_problems(schema[key], value)
         if problems:
             raise ValueError(f"{name}.{key} {problems[0]}")
-        self.app_settings.set(f"plugin.{name}.{key}", value)
+        if schema[key].get("secret"):
+            Secrets(name).set(key, value) if value else Secrets(name).delete(key)
+        else:
+            self.app_settings.set(f"plugin.{name}.{key}", value)
         if info.status == "loaded":
             try:
                 await info.plugin.on_settings_changed(key, value)

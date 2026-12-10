@@ -228,3 +228,31 @@ async def test_bus_skips_failing_handler():
     unsubscribe()
     await bus.publish("ping", 2)
     assert received == [1]
+
+
+def test_secret_settings_go_to_keyring_not_sqlite(tmp_path, monkeypatch):
+    import asyncio
+    import json
+
+    from core.db import connect
+    from core.plugin_manager import PluginManager
+    from core.settings import Settings
+
+    stored = {}
+    monkeypatch.setattr("core.secrets.keyring.set_password",
+                        lambda service, key, value: stored.__setitem__(key, value))
+    monkeypatch.setattr("core.secrets.keyring.get_password",
+                        lambda service, key: stored.get(key))
+    folder = tmp_path / "plugins" / "mail"
+    folder.mkdir(parents=True)
+    (folder / "plugin.json").write_text(json.dumps({
+        "name": "mail", "version": "1", "description": "x", "class": "Mail", "enabled": False,
+        "settings": {"password": {"type": "string", "title": "Password", "secret": True}},
+    }))
+    db = connect(tmp_path / "jarvis.db")
+    manager = PluginManager(Settings(db), db, plugins_dir=tmp_path / "plugins",
+                            data_dir=tmp_path / "data")
+    manager.discover()
+    asyncio.run(manager.update_setting("mail", "password", "hunter2"))
+    assert stored == {"mail.password": "hunter2"}
+    assert "hunter2" not in str(db.execute("SELECT * FROM settings").fetchall())

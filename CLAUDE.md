@@ -74,7 +74,7 @@ plugin tools → confirm gate / tool log → streamed reply → Piper per senten
 Each plugin = folder `plugins/<name>/` with:
 - `plugin.json`: `name`, `version`, `description`, `class`, `enabled` (default; user override
   lives in SQLite), `permissions`, `settings` (flat schema: field → {type, title, description,
-  default, enum?, min?, max?, secret?})
+  default, enum?, min?, max?, secret?}); `secret` fields must be strings and live in the keyring
 - `plugin.py`: one class extending `BasePlugin`
 
 `BasePlugin`:

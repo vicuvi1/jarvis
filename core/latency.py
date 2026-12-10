@@ -11,6 +11,14 @@ def record_latency(db: sqlite3.Connection, stt: str, timings: dict):
     )
 
 
+def recent_latency(db: sqlite3.Connection, limit: int = 20) -> list[dict]:
+    rows = db.execute(
+        "SELECT ts, stt, stt_ms, llm_ms, audio_ms FROM latency ORDER BY id DESC LIMIT ?", (limit,)
+    ).fetchall()
+    return [dict(zip(("ts", "stt", "stt_ms", "llm_ms", "audio_ms"), row, strict=True))
+            for row in rows]
+
+
 def average_latency(db: sqlite3.Connection, last: int = 20) -> dict:
     """Average timings over the last `last` turns."""
     row = db.execute(

@@ -63,6 +63,8 @@ def setting_field_problems(field) -> list[str]:
         problems.append('"title" is required')
     if "enum" in field and not isinstance(field["enum"], list):
         problems.append('"enum" must be a list')
+    if field.get("secret") and field.get("type") != "string":
+        problems.append('a "secret" setting must be a string')
     if not problems and "default" in field:
         problems += [f"default: {p}" for p in value_problems(field, field["default"])]
     return problems

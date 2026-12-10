@@ -99,3 +99,56 @@ def test_hotkey_swallows_space_only_while_ctrl_is_held():
     hotkey._filter_space(0x0100, space)
     hotkey._filter_space(0x0101, space)
     assert events == ["press", "release"] and len(swallowed) == 3
+
+
+def make_app(tmp_path, monkeypatch):
+    import ui.app
+    from core.db import connect as real_connect
+
+    monkeypatch.setattr(ui.app, "connect", lambda: real_connect(tmp_path / "jarvis.db"))
+    return ui.app.JarvisApp()
+
+
+def test_plugin_list_builds_the_settings_form(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    clock = next(p for p in app.plugin_list() if p["name"] == "clock")
+    assert clock["enabled"] is True
+    field = clock["settings"][0]
+    assert field["key"] == "time_format" and field["enum"] == ["24h", "12h"]
+    assert field["value"] == "24h"
+
+
+def test_plugin_settings_are_validated_and_saved_without_engine(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    assert app.set_plugin_setting("clock", "time_format", "13h")["error"]
+    assert app.set_plugin_setting("clock", "time_format", "12h") == {"error": None}
+    assert app.settings.get("plugin.clock.time_format") == "12h"
+    result = app.set_plugin_enabled("clock", False)
+    assert next(p for p in result["plugins"] if p["name"] == "clock")["enabled"] is False
+
+
+def test_activity_lists_tool_calls_and_latency(tmp_path, monkeypatch):
+    from core.db import log_tool_call
+    from core.latency import record_latency
+
+    app = make_app(tmp_path, monkeypatch)
+    log_tool_call(app.db, "clock", "now", {}, "ok")
+    record_latency(app.db, "whisper-small.en", {"stt": 200, "audio": 400})
+    activity = app.activity()
+    assert activity["tool_calls"][0]["tool"] == "now"
+    assert activity["latency"][0]["llm_ms"] is None
+    assert activity["average"]["turns"] == 1
+
+
+def test_mute_blocks_the_talk_key(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    calls = []
+    app.engine = type("Engine", (), {"press": lambda s: calls.append("press"),
+                                      "release": lambda s: calls.append("release")})()
+    app.tray.refresh = lambda: None
+    app.toggle_mute()
+    app.press()
+    assert app.muted and "press" not in calls
+    app.toggle_mute()
+    app.press()
+    assert calls[-1] == "press"

@@ -72,6 +72,8 @@ class PluginSettings:
 
     def get(self, key: str):
         default = self.schema[key].get("default")
+        if self.schema[key].get("secret"):
+            return Secrets(self.plugin).get(key) or default
         return self.app_settings.get(f"plugin.{self.plugin}.{key}", default)
 
     def all(self) -> dict:

@@ -9,6 +9,8 @@
   <header>
     <h1>Jarvis</h1>
     <div id="status" class="status loading"><span class="dot"></span><span id="status-text">Starting…</span></div>
+    <button id="mute-button" class="icon-button" title="Mute microphone" aria-label="Mute microphone">🎙</button>
+    <button id="activity-button" class="icon-button" title="Activity" aria-label="Activity">≡</button>
     <button id="settings-button" class="icon-button" title="Settings" aria-label="Settings">⚙</button>
   </header>
 
@@ -25,11 +27,12 @@
     <p class="hint">Hold to talk · <kbd>Ctrl</kbd>+<kbd>Space</kbd></p>
   </footer>
 
-  <aside id="settings" class="settings" hidden>
+  <aside id="settings" class="panel" hidden>
     <div class="settings-header">
       <h2>Settings</h2>
       <button id="settings-close" class="icon-button" aria-label="Close settings">✕</button>
     </div>
+    <h3>Voice</h3>
     <label>Microphone
       <select id="input-device"></select>
     </label>
@@ -44,6 +47,26 @@
     </label>
     <p class="note">Saving restarts the voice engine (a few seconds).</p>
     <button id="settings-save" class="primary">Save</button>
+    <h3>Plugins</h3>
+    <div id="plugins"></div>
+  </aside>
+
+  <aside id="activity" class="panel" hidden>
+    <div class="settings-header">
+      <h2>Activity</h2>
+      <button id="activity-close" class="icon-button" aria-label="Close activity">✕</button>
+    </div>
+    <h3>Speed</h3>
+    <p id="latency-average" class="note"></p>
+    <table>
+      <thead><tr><th>Time</th><th>Speech</th><th>Transcript</th><th>First token</th><th>First word</th></tr></thead>
+      <tbody id="latency-rows"></tbody>
+    </table>
+    <h3>Tool calls</h3>
+    <table>
+      <thead><tr><th>Time</th><th>Tool</th><th>Result</th></tr></thead>
+      <tbody id="tool-rows"></tbody>
+    </table>
   </aside>
 
   <script src="app.js"></script>

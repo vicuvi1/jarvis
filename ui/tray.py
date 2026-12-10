@@ -1,0 +1,40 @@
+"""System tray icon (pystray): show/hide the window, mute the microphone, quit."""
+from collections.abc import Callable
+from pathlib import Path
+
+import pystray
+from PIL import Image
+
+
+class Tray:
+    """The tray icon and its menu. Clicking the icon shows or hides the window."""
+
+    def __init__(
+        self,
+        icon_path: Path,
+        on_toggle_window: Callable,
+        on_toggle_mute: Callable,
+        is_muted: Callable[[], bool],
+        on_quit: Callable,
+    ):
+        menu = pystray.Menu(
+            pystray.MenuItem("Show / hide Jarvis", lambda: on_toggle_window(), default=True),
+            pystray.MenuItem(
+                "Mute microphone", lambda: on_toggle_mute(), checked=lambda item: is_muted()
+            ),
+            pystray.MenuItem("Quit Jarvis", lambda: on_quit()),
+        )
+        self.icon = pystray.Icon("jarvis", Image.open(icon_path), "Jarvis", menu)
+
+    def start(self):
+        self.icon.run_detached()
+
+    def stop(self):
+        self.icon.stop()
+
+    def refresh(self):
+        """Redraw the menu (after the mute state changed)."""
+        self.icon.update_menu()
+
+    def notify(self, message: str):
+        self.icon.notify(message, "Jarvis")

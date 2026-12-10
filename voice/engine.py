@@ -78,6 +78,10 @@ class VoiceEngine:
     def stop(self):
         asyncio.run_coroutine_threadsafe(self.shutdown(), self.loop).result(timeout=10)
 
+    def run(self, coroutine, timeout: float = 30):
+        """Run a coroutine on the engine's loop (where the plugins live) and return its result."""
+        return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout=timeout)
+
     def press(self):
         asyncio.run_coroutine_threadsafe(self._press(), self.loop)
 
