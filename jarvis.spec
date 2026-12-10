@@ -1,0 +1,54 @@
+# PyInstaller recipe for Jarvis.exe. Build with:  .\build.ps1
+# Packages that load files or code at run time are collected whole (collect_all).
+# Plugins are plain files loaded at run time, so all Jarvis modules they may import are included.
+# Package metadata is copied too: Pipecat and others read their own version at startup.
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
+
+datas = [("ui/web", "ui/web"), ("ui/jarvis.ico", "ui"), ("plugins", "plugins")]
+binaries = []
+hiddenimports = [
+    "pipecat.services.whisper.stt",
+    "pipecat.services.moonshine.stt",
+    "pipecat.services.deepgram.stt",
+    "pipecat.services.piper.tts",
+    "pipecat.services.anthropic.llm",
+    "pipecat.transports.local.audio",
+    "pipecat.audio.vad.silero",
+    "pynput.keyboard._win32",
+    "pynput.mouse._win32",
+    "pystray._win32",
+    "keyring.backends.Windows",
+    "pycaw.pycaw",
+    "aiohttp",
+]
+for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "piper",
+                "openwakeword", "moonshine_voice", "tokenizers", "clr_loader", "pythonnet",
+                "comtypes", "pycaw"]:
+    package_datas, package_binaries, package_imports = collect_all(package)
+    datas += package_datas
+    binaries += package_binaries
+    hiddenimports += package_imports
+for jarvis_package in ["core", "brain", "voice", "ui"]:
+    hiddenimports += collect_submodules(jarvis_package)
+datas += collect_data_files("pipecat")
+for distribution in ["pipecat-ai", "jarvis", "openwakeword", "piper-tts", "pywebview", "pycaw"]:
+    datas += copy_metadata(distribution, recursive=True)
+
+analysis = Analysis(
+    ["jarvis.pyw"],
+    pathex=["."],
+    datas=datas,
+    binaries=binaries,
+    hiddenimports=hiddenimports,
+    excludes=["tkinter", "matplotlib", "pytest", "IPython"],
+)
+pyz = PYZ(analysis.pure)
+exe = EXE(
+    pyz,
+    analysis.scripts,
+    exclude_binaries=True,
+    name="Jarvis",
+    icon="ui/jarvis.ico",
+    console=False,
+)
+coll = COLLECT(exe, analysis.binaries, analysis.datas, name="Jarvis")

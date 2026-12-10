@@ -15,8 +15,8 @@ if sys.stderr and hasattr(sys.stderr, "reconfigure"):
 
 
 def setup_logging():
-    LOG_DIR.mkdir(exist_ok=True)
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
     logger.remove()
-    logger.add(LOG_DIR / "jarvis.log", level="INFO", rotation="5 MB", retention=3)
+    logger.add(LOG_DIR / "jarvis.log", level="INFO", rotation="5 MB", retention=3, diagnose=False)
     if sys.stderr:
-        logger.add(sys.stderr, level="WARNING")
+        logger.add(sys.stderr, level="WARNING", diagnose=False)

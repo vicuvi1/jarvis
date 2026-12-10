@@ -6,7 +6,8 @@ Haiku, easy to add many plugins over time.
 
 ## Hard constraints
 - No GPU. Everything local runs on CPU.
-- Bad webcam mic → push-to-talk first, wake word later (Phase 6).
+- Bad webcam mic → push-to-talk is the default; "Hey Jarvis" wake word is an option
+  (openWakeWord; its ready-made model is non-commercial, fine for personal use).
 - Latency targets: simple commands < 500 ms; LLM answers < 1 s to first spoken word.
 - The user must be able to understand and explain all the code: simple, readable,
   no clever abstractions, no unnecessary frameworks (Pipecat is the one deliberate exception).
