@@ -3,8 +3,8 @@
 Local mic -> Silero VAD -> STT (CPU) -> Claude Haiku -> Piper -> speakers.
 Prints "end of speech -> first audio" for every turn and the average on exit.
 
-    python spike/local_voice.py                 Whisper base.en (int8, CPU)
-    python spike/local_voice.py --stt moonshine Moonshine base (CPU, ONNX)
+    python spike/local_voice.py                 Moonshine base (CPU, ONNX) - default
+    python spike/local_voice.py --stt whisper   Whisper base.en (int8, CPU)
 
 Needs ANTHROPIC_API_KEY in the environment. Ctrl+C to stop.
 """
@@ -78,7 +78,7 @@ def make_stt(name: str):
 
 async def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stt", default="whisper", choices=["whisper", "moonshine"])
+    parser.add_argument("--stt", default="moonshine", choices=["moonshine", "whisper"])
     args = parser.parse_args()
 
     transport = LocalAudioTransport(

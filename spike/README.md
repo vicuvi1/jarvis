@@ -12,9 +12,10 @@ Goal: check that Pipecat's local voice loop works and is fast enough on a CPU.
 ```powershell
 pip install "pipecat-ai[silero,whisper,moonshine,anthropic,piper,local]>=1.18,<2"
 $env:ANTHROPIC_API_KEY = "sk-ant-..."
-python spike/local_voice.py                  # Whisper base.en
-python spike/local_voice.py --stt moonshine  # Moonshine base
-python spike/bench.py --stt moonshine        # 10 scripted questions, full pipeline
+python spike/local_voice.py                # Moonshine base (default)
+python spike/local_voice.py --stt whisper  # Whisper base.en, for comparison
+python spike/bench.py                      # 10 scripted questions, full pipeline, Moonshine
+python spike/bench.py --stt whisper        # same with Whisper
 ```
 
 Models (Whisper, Moonshine, Piper voices) download on first run.

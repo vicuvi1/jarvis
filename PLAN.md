@@ -29,7 +29,8 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 
 ## Phase 3 — Integrate Pipecat: voice loop
 - `voice/pipeline.py`: LocalAudioTransport, Silero VAD, STT, router, LLM, Piper
-- `voice/stt.py`: pick STT from settings: Moonshine / Whisper (CPU) / Deepgram
+- `voice/stt.py`: pick STT from settings: Moonshine base (default, English only) /
+  Whisper (CPU) / Deepgram; non-English language → Whisper or Deepgram only
 - `voice/push_to_talk.py`: global hotkey (pynput) gates mic audio into the pipeline
 - Spoken yes/no for confirm-risk tools; barge-in (interrupt TTS when user speaks)
 - Latency per turn (end of speech → transcript → LLM first token → first audio) to SQLite

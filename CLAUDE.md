@@ -30,9 +30,14 @@ Haiku, easy to add many plugins over time.
 - Engine: Pipecat with Local audio transport
 - LLM: `claude-haiku-5-5` via Pipecat `AnthropicLLMService`, streaming + function calling.
   Key from env var `ANTHROPIC_API_KEY`, never hardcoded.
-- STT (all via Pipecat): Moonshine base (CPU), Whisper (faster-whisper, CPU int8),
-  Deepgram streaming (cloud option). Spike: Moonshine 464 ms vs Whisper base 917 ms end of
-  speech → transcript. Default choice is pending the user's decision.
+- STT (all via Pipecat, chosen in settings):
+  - **Default: Moonshine base** (CPU, ONNX, English model). Spike: 464 ms end of speech →
+    transcript vs 917 ms for Whisper base.
+  - Options: Whisper (faster-whisper, CPU int8) and Deepgram streaming (cloud, needs a key).
+  - **Moonshine is treated as English-only.** We use only its English model. Non-English mode
+    must use Whisper or Deepgram: when the language setting isn't English, the settings must
+    not offer Moonshine. Moonshine's few non-English models are not used; some of them
+    are under a non-commercial license.
 - VAD: Silero (Pipecat `SileroVADAnalyzer`)
 - TTS: Piper (Pipecat `PiperTTSService`), sentence by sentence while the LLM streams
 - UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey via pynput

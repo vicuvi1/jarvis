@@ -6,8 +6,8 @@ time (20 ms chunks, then silence), and measures true end of speech -> first TTS 
     python spike/bench.py                    full pipeline (needs ANTHROPIC_API_KEY)
     python spike/bench.py --no-llm           no API key: measures the local legs only
                                              (VAD + STT in Pipecat, then Piper first audio)
-    python spike/bench.py --stt moonshine    STT choice: whisper (default), whisper-tiny,
-                                             moonshine, moonshine-small
+    python spike/bench.py --stt moonshine    STT choice: moonshine (default), moonshine-small,
+                                             whisper, whisper-tiny
 """
 import argparse
 import asyncio
@@ -235,8 +235,8 @@ def report(name, values):
 async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-llm", action="store_true")
-    parser.add_argument("--stt", default="whisper",
-                        choices=["whisper", "whisper-tiny", "moonshine", "moonshine-small"])
+    parser.add_argument("--stt", default="moonshine",
+                        choices=["moonshine", "moonshine-small", "whisper", "whisper-tiny"])
     args = parser.parse_args()
 
     clips = make_question_audio()
