@@ -10,6 +10,7 @@ const STATUS_TEXT = {
 const $ = (id) => document.getElementById(id);
 let currentReply = null;
 let held = false;
+let state = null;
 
 const jarvis = {
   onEvent(event) {
@@ -98,17 +99,27 @@ function fillSelect(select, options, selected) {
   }
 }
 
-function fillSettings(state) {
+function fillSttOptions(language, selected) {
+  const options = Object.entries(state.stt_options).filter(
+    ([key]) => language === "en" || !state.english_only.includes(key)
+  );
+  if (!options.some(([key]) => key === selected)) selected = options[0][0];
+  fillSelect($("stt"), options, selected);
+}
+
+function fillSettings() {
   const devices = [["", "System default"], ...state.devices.map((d) => [d.index, d.name])];
   fillSelect($("input-device"), devices, state.settings.input_device ?? "");
-  fillSelect($("stt"), Object.entries(state.stt_options), state.settings.stt);
+  fillSelect($("language"), Object.entries(state.languages), state.settings.language);
+  fillSttOptions(state.settings.language, state.settings.stt);
   fillSelect($("gain"), Object.entries(state.gain_options), state.settings.gain);
 }
 
 async function saveSettings() {
   const device = $("input-device").value;
-  await window.pywebview.api.save_settings({
+  state.settings = await window.pywebview.api.save_settings({
     input_device: device === "" ? null : Number(device),
+    language: $("language").value,
     stt: $("stt").value,
     gain: $("gain").value,
   });
@@ -124,10 +135,11 @@ $("talk").addEventListener("pointercancel", release);
 $("settings-button").addEventListener("click", () => ($("settings").hidden = false));
 $("settings-close").addEventListener("click", () => ($("settings").hidden = true));
 $("settings-save").addEventListener("click", saveSettings);
+$("language").addEventListener("change", () => fillSttOptions($("language").value, $("stt").value));
 
 window.addEventListener("pywebviewready", async () => {
-  const state = await window.pywebview.api.ready();
-  fillSettings(state);
+  state = await window.pywebview.api.ready();
+  fillSettings();
   if (state.error) {
     setStatus("error");
     showBanner(state.error);

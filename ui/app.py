@@ -13,7 +13,8 @@ from core.paths import PROJECT_DIR
 from core.settings import Settings, env_var
 from ui.hotkey import HoldHotkey
 from voice.audio import input_devices
-from voice.stt import available_stt_options
+from voice.speech import LANGUAGES
+from voice.stt import ENGLISH_ONLY, available_stt_options
 
 WEB_DIR = PROJECT_DIR / "ui" / "web"
 GAIN_OPTIONS = {"off": "Off", "auto": "Auto (recommended)", "12": "+12 dB", "20": "+20 dB",
@@ -82,6 +83,8 @@ class JarvisApp:
             "settings": self.settings.all(),
             "devices": input_devices(),
             "stt_options": available_stt_options(),
+            "english_only": sorted(ENGLISH_ONLY),
+            "languages": {code: name for code, (name, _) in LANGUAGES.items()},
             "gain_options": GAIN_OPTIONS,
             "error": None if self.api_key else MISSING_KEY_MESSAGE,
         }
@@ -111,7 +114,7 @@ class JarvisApp:
             self.engine.release()
 
     def save_settings(self, values: dict) -> dict:
-        for key in ("input_device", "stt", "gain"):
+        for key in ("input_device", "language", "stt", "gain"):
             self.settings.set(key, values[key])
         if self.engine:
             self.engine.start(self.settings.all(), self.api_key)

@@ -70,11 +70,11 @@ class ReplyPrinter(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-async def chat(manager: PluginManager, api_key: str, lines=None):
+async def chat(manager: PluginManager, api_key: str, lines=None, language: str = "en"):
     """Run the REPL. lines: optional list of inputs instead of the keyboard (for tests)."""
     printer = ReplyPrinter()
     text_input = TextInput()
-    brain = build_brain(manager, api_key, printer.say)
+    brain = build_brain(manager, api_key, printer.say, language)
     pipeline = Pipeline([
         text_input,
         brain.router,
@@ -116,7 +116,7 @@ async def main():
     await manager.load_all()
     loaded = [name for name, info in manager.plugins.items() if info.status == "loaded"]
     print(f"Plugins: {', '.join(loaded) or 'none'}. Type a message, empty line to quit.")
-    await chat(manager, api_key)
+    await chat(manager, api_key, language=Settings(db).get("language"))
     await manager.teardown_all()
 
 

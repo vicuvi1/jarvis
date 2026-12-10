@@ -36,6 +36,8 @@ Haiku, easy to add many plugins over time.
     7–24 %, at ~1.4–2 s per clip. Revisit (switch back to Moonshine) once there's a better mic.
   - Options: Moonshine base (CPU, ONNX, English model; ~90 ms per clip, 464 ms end of speech →
     transcript in the spike), Whisper base, and Deepgram (cloud, needs a key).
+  - Language setting (`voice/speech.py` LANGUAGES): sets the STT language, the reply language
+    in the system prompt and the Piper voice.
   - **Moonshine is treated as English-only.** We use only its English model. Non-English mode
     must use Whisper or Deepgram: when the language setting isn't English, the settings must
     not offer Moonshine. Moonshine's few non-English models are not used; some of them

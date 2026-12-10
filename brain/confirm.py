@@ -11,6 +11,10 @@ YES = re.compile(
 NO = re.compile(
     r"^(no|nope|nah|don't|do not|cancel|stop|never ?mind|not now)\b", re.IGNORECASE
 )
+STOP = re.compile(
+    r"^(stop( talking)?|be quiet|quiet|shut up|never ?mind|cancel|enough|that's enough)$",
+    re.IGNORECASE,
+)
 EXPIRES_AFTER_SECS = 60
 
 
@@ -52,3 +56,8 @@ def is_yes(text: str) -> bool:
 
 def is_no(text: str) -> bool:
     return bool(NO.match(text.strip()))
+
+
+def is_stop(text: str) -> bool:
+    """A whole sentence that only asks Jarvis to be quiet."""
+    return bool(STOP.match(text.strip().rstrip(".!,")))

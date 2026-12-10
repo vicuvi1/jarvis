@@ -185,3 +185,17 @@ async def test_new_request_cancels_pending_confirmation(manager):
     assert await processor.handle("What's the weather?") is False
     assert gate.pending is None
     assert "cancelled" in processor.pushed[0].messages[0]["content"]
+
+
+def test_stop_phrases():
+    from brain.confirm import is_stop
+
+    assert is_stop("Stop.") and is_stop("never mind") and is_stop("be quiet")
+    assert not is_stop("stop the timer")
+
+
+async def test_stop_says_nothing(manager):
+    gate, said = ConfirmGate(), []
+    processor = router_processor(manager, gate, said)
+    assert await processor.handle("Stop!") is True
+    assert said == [] and processor.pushed == []

@@ -64,3 +64,38 @@ def test_hotkey_needs_both_keys_and_ignores_key_repeat():
     hotkey._key_up(keyboard.Key.ctrl_l)
     hotkey._key_up(keyboard.Key.space)
     assert events == ["press", "release"]
+
+
+def test_moonshine_falls_back_to_whisper_for_other_languages():
+    from voice.speech import LANGUAGES, VOICE_SYSTEM_PROMPT
+    from voice.stt import stt_for_language, whisper_model
+
+    assert stt_for_language("moonshine-base", "en") == "moonshine-base"
+    assert stt_for_language("moonshine-base", "de") == "whisper-small.en"
+    assert whisper_model("whisper-small.en", "en") == "small.en"
+    assert whisper_model("whisper-small.en", "de") == "small"
+    assert "German" in VOICE_SYSTEM_PROMPT.format(language=LANGUAGES["de"][0])
+
+
+def test_hotkey_swallows_space_only_while_ctrl_is_held():
+    from types import SimpleNamespace
+
+    from pynput import keyboard
+
+    from ui.hotkey import VK_SPACE, HoldHotkey
+
+    events = []
+    hotkey = HoldHotkey(lambda: events.append("press"), lambda: events.append("release"))
+    swallowed = []
+    hotkey.listener.suppress_event = lambda: swallowed.append(True)
+    space = SimpleNamespace(vkCode=VK_SPACE)
+
+    hotkey._filter_space(0x0100, space)
+    assert swallowed == [] and events == []
+    hotkey._key_up(keyboard.Key.space)
+
+    hotkey._key_down(keyboard.Key.ctrl_l)
+    hotkey._filter_space(0x0100, space)
+    hotkey._filter_space(0x0100, space)
+    hotkey._filter_space(0x0101, space)
+    assert events == ["press", "release"] and len(swallowed) == 3

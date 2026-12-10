@@ -69,7 +69,9 @@ Then double-click **Jarvis**. It runs without a console window (`pythonw -m ui.a
 - If `ANTHROPIC_API_KEY` is missing, the window says so instead of starting.
 - Logs: `logs/jarvis.log`. To run with a console for debugging: `.\.venv\Scripts\python -m ui.app`.
 
-Known limit: Ctrl+Space also reaches the app you're in (for example, autocomplete in an editor).
+Press the talk key while Jarvis is speaking to cut it off. Saying only "stop" or "never mind"
+keeps it quiet. The language setting changes what Jarvis understands, the language it replies
+in, and its voice (the first use of a language downloads its voice, about 60 MB).
 
 ## Project layout
 

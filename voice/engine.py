@@ -108,9 +108,10 @@ class VoiceEngine:
             )
         )
         self.gate = PushToTalkGate(gain=settings["gain"])
-        stt = await asyncio.to_thread(make_stt, settings["stt"], self.session)
-        tts = await asyncio.to_thread(make_tts)
-        brain = build_brain(self.manager, api_key, self._on_say)
+        language = settings["language"]
+        stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
+        tts = await asyncio.to_thread(make_tts, language)
+        brain = build_brain(self.manager, api_key, self._on_say, language)
         pipeline = Pipeline([
             transport.input(),
             self.gate,
@@ -197,5 +198,5 @@ class VoiceEngine:
                                                       if k != "released"}})
         elif isinstance(frame, BotStartedSpeakingFrame):
             self.on_event({"type": "status", "value": "speaking"})
-        else:
+        elif not (self.gate and self.gate.held):
             self.on_event({"type": "status", "value": "idle"})

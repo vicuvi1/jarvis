@@ -1,8 +1,15 @@
-"""Speech-to-text choice. Moonshine is English-only; Whisper and Deepgram can do other languages."""
+"""Speech-to-text choice. Moonshine is English-only; Whisper and Deepgram can do other languages.
+
+We only use Moonshine's English model (some of its other models have a non-commercial
+license), so for any other language the settings don't offer it.
+"""
 import aiohttp
+from pipecat.transcriptions.language import Language
 
 from core.settings import env_var
 
+ENGLISH_ONLY = {"moonshine-base"}
+NON_ENGLISH_FALLBACK = "whisper-small.en"
 STT_OPTIONS = {
     "moonshine-base": "Moonshine base (fastest, English only)",
     "whisper-base.en": "Whisper base (local)",
@@ -18,19 +25,38 @@ def available_stt_options() -> dict:
     return {key: label for key, label in STT_OPTIONS.items() if key != "deepgram"}
 
 
-def make_stt(name: str, session: aiohttp.ClientSession):
+def stt_for_language(name: str, language: str) -> str:
+    """The STT to use: an English-only choice falls back to Whisper for other languages."""
+    if language != "en" and name in ENGLISH_ONLY:
+        return NON_ENGLISH_FALLBACK
+    return name
+
+
+def whisper_model(name: str, language: str) -> str:
+    """"whisper-small.en" -> "small.en" for English, "small" (multilingual) otherwise."""
+    model = name.removeprefix("whisper-")
+    return model if language == "en" else model.removesuffix(".en")
+
+
+def make_stt(name: str, session: aiohttp.ClientSession, language: str = "en"):
+    name = stt_for_language(name, language)
     if name.startswith("whisper-"):
         from pipecat.services.whisper.stt import WhisperSTTService
 
-        model = name.removeprefix("whisper-")
         return WhisperSTTService(
-            device="cpu", compute_type="int8", settings=WhisperSTTService.Settings(model=model)
+            device="cpu",
+            compute_type="int8",
+            settings=WhisperSTTService.Settings(
+                model=whisper_model(name, language), language=Language(language)
+            ),
         )
     if name == "deepgram":
         from pipecat.services.deepgram.stt import DeepgramSegmentedSTTService
 
         return DeepgramSegmentedSTTService(
-            api_key=env_var("DEEPGRAM_API_KEY"), aiohttp_session=session
+            api_key=env_var("DEEPGRAM_API_KEY"),
+            aiohttp_session=session,
+            settings=DeepgramSegmentedSTTService.Settings(language=Language(language)),
         )
     from pipecat.services.moonshine.stt import MoonshineSTTService
 

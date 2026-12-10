@@ -8,6 +8,7 @@ DEFAULTS = {
     "input_device": None,
     "stt": "whisper-small.en",
     "gain": "auto",
+    "language": "en",
 }
 
 

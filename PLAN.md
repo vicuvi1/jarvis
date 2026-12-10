@@ -38,16 +38,19 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Measured: instant answers ~200 ms after the transcript; a tool call adds a second Claude
   round trip (~1.3 s)
 
-## Phase 3 — Integrate Pipecat: voice loop
-- `voice/pipeline.py`: LocalAudioTransport, Silero VAD, STT, router, LLM, Piper
-- `voice/stt.py`: pick STT from settings: Moonshine base (default, English only) /
-  Whisper (CPU) / Deepgram; non-English language → Whisper or Deepgram only
-- `voice/push_to_talk.py`: global hotkey (pynput) gates mic audio into the pipeline;
-  key release ends the user turn immediately (no VAD silence wait)
-- Move `FirstClauseAggregator` + voice system prompt from `spike/voice_common.py` into `voice/`
-- Spoken yes/no for confirm-risk tools; barge-in (interrupt TTS when user speaks)
-- Latency per turn (end of speech → transcript → LLM first token → first audio) to SQLite
-- Run on Windows; if local transport misbehaves, switch to RealtimeSTT + RealtimeTTS fallback
+## Phase 3 — Integrate Pipecat: voice loop — done
+- `voice/engine.py`: LocalAudioTransport, push-to-talk gate, STT, router, Haiku, Piper (no
+  Silero VAD: with push-to-talk the key release ends the turn; VAD returns with the wake word)
+- `voice/stt.py`: STT from settings (Whisper small default, Moonshine, Whisper base,
+  Deepgram); a non-English language never uses Moonshine (falls back to Whisper)
+- Language setting: STT language, "reply in <language>" in the system prompt, Piper voice
+- `voice/push_to_talk.py` + `ui/hotkey.py`: hold Ctrl+Space; the Space press is swallowed so
+  other apps don't see it; release ends the turn immediately
+- `FirstClauseAggregator` + voice system prompt live in `voice/speech.py`
+- Spoken yes/no for confirm-risk tools (Phase 2 gate); barge-in: pressing the talk key
+  silences Jarvis; saying just "stop" / "never mind" adds no reply
+- Latency per turn (release → transcript → first token → first audio) saved to SQLite
+- Pipecat's local transport works on Windows, so no RealtimeSTT fallback was needed
 
 ## Phase 4 — Desktop UI (early version done: window, push-to-talk, settings, shortcuts)
 - pywebview window: chat view, status indicator (idle / listening / thinking / speaking)

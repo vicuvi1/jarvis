@@ -19,7 +19,7 @@ from pipecat.turns.user_start.external_user_turn_start_strategy import (
 from pipecat.turns.user_stop.external_user_turn_stop_strategy import ExternalUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
-from brain.confirm import ConfirmGate, PendingAction, is_no, is_yes
+from brain.confirm import ConfirmGate, PendingAction, is_no, is_stop, is_yes
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
 from core.plugin_manager import PluginManager
@@ -35,6 +35,7 @@ class RouterProcessor(FrameProcessor):
 
     - an action waits for confirmation: a yes runs it, a no cancels it (neither reaches
       Claude); anything else cancels it and is handled as a new request
+    - "stop", "never mind"...: nothing is said (pressing the talk key already silenced Jarvis)
     - a plugin intent matches: Jarvis speaks the plugin's reply and Claude is skipped
       (the exchange is still written to Claude's context, so follow-ups make sense)
     - otherwise the transcript goes on to Claude
@@ -62,6 +63,8 @@ class RouterProcessor(FrameProcessor):
             return True
         if action and action.from_tool:
             await self.add_to_context(CANCELLED_NOTE)
+        if is_stop(text):
+            return True
         reply = await self.router.answer(text)
         if reply is None:
             return False
@@ -104,13 +107,13 @@ class Brain:
 
 
 def build_brain(
-    manager: PluginManager, api_key: str, on_say: Callable[[str], None]
+    manager: PluginManager, api_key: str, on_say: Callable[[str], None], language: str = "en"
 ) -> Brain:
     """on_say(text) is called for everything Jarvis says without Claude writing it."""
     confirm = ConfirmGate()
     tools = tools_schema(manager)
     context = LLMContext(tools=tools) if tools else LLMContext()
-    llm = make_llm(api_key)
+    llm = make_llm(api_key, language)
     register_tools(llm, manager, confirm, on_say)
     aggregators = LLMContextAggregatorPair(
         context,
