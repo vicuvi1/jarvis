@@ -32,6 +32,14 @@ def add_history(db: sqlite3.Connection, role: str, text: str):
     db.execute("INSERT INTO history (ts, role, text) VALUES (?, ?, ?)", (time.time(), role, text))
 
 
+def recent_history(db: sqlite3.Connection, limit: int = 20) -> list[dict]:
+    """The last `limit` chat messages, oldest first."""
+    rows = db.execute(
+        "SELECT ts, role, text FROM history ORDER BY id DESC LIMIT ?", (limit,)
+    ).fetchall()
+    return [dict(zip(("ts", "role", "text"), row, strict=True)) for row in reversed(rows)]
+
+
 def recent_tool_calls(db: sqlite3.Connection, limit: int = 50) -> list[dict]:
     rows = db.execute(
         "SELECT ts, plugin, tool, args, status FROM tool_calls ORDER BY id DESC LIMIT ?", (limit,)

@@ -7,7 +7,7 @@ import json
 
 import webview
 
-from core.db import add_history, connect, recent_tool_calls
+from core.db import add_history, connect, recent_history, recent_tool_calls
 from core.latency import average_latency, recent_latency, record_latency
 from core.log import setup_logging
 from core.paths import PROJECT_DIR
@@ -56,6 +56,15 @@ class Api:
 
     def release(self):
         self._app.release()
+
+    def send_text(self, text: str):
+        self._app.send_text(text)
+
+    def timers(self) -> list[dict]:
+        return self._app.timers()
+
+    def cancel_timer(self, alarm_id: int) -> list[dict]:
+        return self._app.cancel_timer(alarm_id)
 
     def save_settings(self, values: dict) -> dict:
         return self._app.save_settings(values)
@@ -167,6 +176,7 @@ class JarvisApp:
             "listen_modes": LISTEN_MODES,
             "start_with_windows": autostart.is_enabled(),
             "muted": self.muted,
+            "history": recent_history(self.db),
             "error": None if self.api_key else MISSING_KEY_MESSAGE,
         }
 
@@ -193,6 +203,28 @@ class JarvisApp:
     def release(self):
         if self.engine:
             self.engine.release()
+
+    def send_text(self, text: str):
+        if self.engine and text.strip():
+            self.engine.send_text(text.strip())
+
+    def timers_plugin(self):
+        info = self.manager.plugins.get("timers")
+        return info.plugin if info else None
+
+    def timers(self) -> list[dict]:
+        """Running timers and reminders for the strip under the header."""
+        plugin = self.timers_plugin()
+        if not plugin:
+            return []
+        return [{"id": alarm_id, "due": due, "kind": kind, "label": label}
+                for alarm_id, due, kind, label in plugin.alarms()]
+
+    def cancel_timer(self, alarm_id: int) -> list[dict]:
+        plugin = self.timers_plugin()
+        if plugin:
+            plugin.cancel(alarm_id)
+        return self.timers()
 
     def save_settings(self, values: dict) -> dict:
         for key in ("input_device", "language", "stt", "gain", "listen_mode"):

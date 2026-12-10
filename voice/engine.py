@@ -19,6 +19,8 @@ from pipecat.frames.frames import (
     ErrorFrame,
     LLMFullResponseEndFrame,
     LLMTextFrame,
+    ProposedUserStartedSpeakingFrame,
+    ProposedUserStoppedSpeakingFrame,
     TranscriptionFrame,
     TTSAudioRawFrame,
     TTSSpeakFrame,
@@ -74,6 +76,7 @@ class VoiceEngine:
         self.run_task: asyncio.Task | None = None
         self.session: aiohttp.ClientSession | None = None
         self.gate: PushToTalkGate | None = None
+        self.transcript_tap: EventTap | None = None
         self.turn: dict = {}
 
     def start(self, settings: dict, api_key: str):
@@ -91,6 +94,10 @@ class VoiceEngine:
 
     def release(self):
         asyncio.run_coroutine_threadsafe(self._release(), self.loop)
+
+    def send_text(self, text: str):
+        """A typed question: handled exactly like a spoken one, from the transcript on."""
+        asyncio.run_coroutine_threadsafe(self._send_text(text), self.loop)
 
     async def _restart(self, settings: dict, api_key: str):
         await self._stop()
@@ -124,12 +131,13 @@ class VoiceEngine:
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
         tts = await asyncio.to_thread(make_tts, language)
         brain = self.brain = build_brain(self.manager, api_key, self._on_say, language)
+        self.transcript_tap = EventTap((TranscriptionFrame,), self._on_transcript)
         pipeline = Pipeline([
             transport.input(),
             self.gate,
             EventTap((ErrorFrame,), self._on_error),
             stt,
-            EventTap((TranscriptionFrame,), self._on_transcript),
+            self.transcript_tap,
             brain.router,
             brain.user_aggregator,
             brain.llm,
@@ -157,6 +165,7 @@ class VoiceEngine:
         if self.session:
             await self.session.close()
         self.runner = self.run_task = self.session = self.gate = self.brain = None
+        self.transcript_tap = None
 
     async def _press(self):
         if self.gate:
@@ -167,6 +176,19 @@ class VoiceEngine:
         if not self.gate or not self.gate.held:
             return
         self._after_turn(await self.gate.release())
+
+    async def _send_text(self, text: str):
+        if not self.transcript_tap:
+            self.on_event({"type": "error", "message": "Jarvis is still starting. Try again."})
+            return
+        self.turn = {}
+        self.on_event({"type": "user", "text": text})
+        self.on_event({"type": "status", "value": "thinking"})
+        frame = TranscriptionFrame(text=text, user_id="", timestamp=str(time.time()),
+                                   finalized=True)
+        await self.transcript_tap.push_frame(ProposedUserStartedSpeakingFrame())
+        await self.transcript_tap.push_frame(frame)
+        await self.transcript_tap.push_frame(ProposedUserStoppedSpeakingFrame())
 
     def _after_turn(self, had_speech: bool):
         if not had_speech:

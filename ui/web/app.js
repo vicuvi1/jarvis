@@ -32,7 +32,10 @@ const jarvis = {
     if (event.type === "status") setStatus(event.value);
     else if (event.type === "user") addUserMessage(event.text);
     else if (event.type === "assistant") addReplyText(event.text);
-    else if (event.type === "assistant_end") currentReply = null;
+    else if (event.type === "assistant_end") {
+      currentReply = null;
+      refreshTimers();
+    }
     else if (event.type === "latency") addLatency(event);
     else if (event.type === "error") showBanner(event.message);
     else if (event.type === "muted") setMuted(event.value);
@@ -47,6 +50,7 @@ function setStatus(value) {
   const wakeWord = state?.settings.listen_mode === "wake_word";
   $("hint").innerHTML = shown === "idle" && wakeWord ? WAKE_WORD_HINT : HINTS[shown] || "";
   $("talk").disabled = muted || value === "loading" || value === "error";
+  $("ask-input").disabled = $("ask-send").disabled = value === "loading" || value === "error";
   if (value === "listening") hideBanner();
 }
 
@@ -76,12 +80,18 @@ function scrollDown() {
   $("chat").scrollTop = $("chat").scrollHeight;
 }
 
-function addMessage(kind, text) {
+function timeLabel(date) {
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (date.toDateString() === new Date().toDateString()) return time;
+  return `${date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}, ${time}`;
+}
+
+function addMessage(kind, text, date = new Date()) {
   $("empty")?.remove();
   const message = element("div", `message ${kind}`);
   message.append(element("div", "bubble", text));
   const meta = element("div", "meta");
-  meta.append(element("span", "", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })));
+  meta.append(element("span", "", timeLabel(date)));
   message.append(meta);
   $("chat").appendChild(message);
   scrollDown();
@@ -109,6 +119,69 @@ function addLatency({ stt, llm, audio }) {
   meta.append(element("span", "chip", `heard in ${(stt / 1000).toFixed(1)} s`));
   meta.append(element("span", "chip", `spoke in ${(audio / 1000).toFixed(1)} s`));
   scrollDown();
+}
+
+function showHistory(history) {
+  if (!history.length) return;
+  for (const item of history) {
+    const message = addMessage(item.role === "user" ? "user" : "jarvis", item.text, new Date(item.ts * 1000));
+    message.classList.add("earlier");
+  }
+  $("chat").append(element("div", "divider", "Earlier"));
+  $("chat").insertBefore($("chat").lastChild, $("chat").firstChild);
+  $("chat").append(element("div", "divider", "Now"));
+  scrollDown();
+}
+
+function sendTyped(event) {
+  event.preventDefault();
+  const text = $("ask-input").value.trim();
+  if (!text || $("ask-input").disabled) return;
+  $("ask-input").value = "";
+  hideBanner();
+  window.pywebview.api.send_text(text);
+}
+
+let timers = [];
+
+function formatLeft(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rest = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
+}
+
+function renderTimers() {
+  const now = Date.now() / 1000;
+  timers = timers.filter((timer) => timer.due > now - 2);
+  $("timers").hidden = !timers.length;
+  $("timers").innerHTML = "";
+  for (const timer of timers) {
+    const left = timer.due - now;
+    const pill = element("div", `timer ${timer.kind === "timer" && left < 60 ? "soon" : ""}`);
+    pill.title = timer.label;
+    pill.append(element("span", "", timer.kind === "timer" ? "⏱" : "🔔"));
+    pill.append(element("span", "timer-label", timer.label));
+    const when = timer.kind === "timer" || left < 3600
+      ? formatLeft(left) : timeLabel(new Date(timer.due * 1000));
+    pill.append(element("span", "timer-time", when));
+    const cancel = element("button", "", "×");
+    cancel.title = "Cancel";
+    cancel.setAttribute("aria-label", `Cancel ${timer.label}`);
+    cancel.addEventListener("click", async () => {
+      timers = await window.pywebview.api.cancel_timer(timer.id);
+      renderTimers();
+    });
+    pill.append(cancel);
+    $("timers").append(pill);
+  }
+}
+
+async function refreshTimers() {
+  if (!window.pywebview?.api) return;
+  timers = await window.pywebview.api.timers();
+  renderTimers();
 }
 
 function press() {
@@ -305,6 +378,7 @@ $("activity-close").addEventListener("click", () => ($("activity").hidden = true
 $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mute());
 $("settings-close").addEventListener("click", () => ($("settings").hidden = true));
 $("settings-save").addEventListener("click", saveSettings);
+$("ask").addEventListener("submit", sendTyped);
 $("start-with-windows").addEventListener("change", async (event) => {
   event.target.checked = await window.pywebview.api.set_start_with_windows(event.target.checked);
 });
@@ -319,7 +393,11 @@ greet();
 
 window.addEventListener("pywebviewready", async () => {
   state = await window.pywebview.api.ready();
+  showHistory(state.history);
   fillSettings();
+  refreshTimers();
+  setInterval(renderTimers, 1000);
+  setInterval(refreshTimers, 5000);
   setMuted(state.muted);
   if (state.error) {
     setStatus("error");

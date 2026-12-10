@@ -153,3 +153,36 @@ def test_mute_blocks_the_talk_key(tmp_path, monkeypatch):
     app.toggle_mute()
     app.press()
     assert calls[-1] == "press"
+
+
+def test_window_starts_with_recent_history(tmp_path, monkeypatch):
+    from core.db import add_history
+
+    app = make_app(tmp_path, monkeypatch)
+    for number in range(25):
+        add_history(app.db, "user", f"question {number}")
+    history = app.initial_state()["history"]
+    assert len(history) == 20
+    assert history[0]["text"] == "question 5" and history[-1]["text"] == "question 24"
+
+
+async def test_timers_strip_lists_and_cancels(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    app.manager.data_dir = tmp_path / "plugins"
+    assert app.timers() == []
+    await app.manager.load_all()
+    plugin = app.manager.plugins["timers"].plugin
+    plugin.start_timer(300, "pasta")
+    timers = app.timers()
+    assert [(t["kind"], t["label"]) for t in timers] == [("timer", "pasta timer")]
+    assert app.cancel_timer(timers[0]["id"]) == []
+    await app.manager.teardown_all()
+
+
+def test_typed_text_goes_to_the_engine(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    sent = []
+    app.engine = type("Engine", (), {"send_text": lambda s, text: sent.append(text)})()
+    app.send_text("  what time is it  ")
+    app.send_text("   ")
+    assert sent == ["what time is it"]

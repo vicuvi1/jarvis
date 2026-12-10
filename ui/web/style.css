@@ -161,7 +161,7 @@ main::-webkit-scrollbar-thumb, .panel-body::-webkit-scrollbar-thumb {
 }
 
 .message { display: flex; flex-direction: column; max-width: 86%; animation: rise 0.25s ease-out; }
-.message:first-child { margin-top: auto; }
+.message:first-child, .divider:first-child { margin-top: auto; }
 .message.user { align-self: flex-end; align-items: flex-end; }
 .message.jarvis { align-self: flex-start; }
 
@@ -298,6 +298,91 @@ body[data-state="speaking"] .bars { display: flex; }
 body[data-state="speaking"] .orb-mic { display: none; }
 
 .hint { margin: 12px 0 0; min-height: 20px; color: var(--muted); font-size: 12px; }
+
+/* Typing box */
+
+.ask {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: calc(100% - 36px);
+  margin-top: 12px;
+  padding: 4px 4px 4px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-2);
+  transition: border-color 0.2s;
+}
+.ask:focus-within { border-color: var(--accent); }
+.ask input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  padding: 0;
+  width: auto;
+  margin: 0;
+  box-shadow: none;
+}
+.ask input::placeholder { color: var(--faint); }
+.ask button { width: 34px; height: 34px; }
+.ask button svg { fill: var(--accent); }
+.ask input:disabled, .ask button:disabled { opacity: 0.4; }
+
+/* Running timers */
+
+.timers {
+  display: flex;
+  gap: 8px;
+  margin: 0 18px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.timer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 13px;
+  animation: rise 0.25s ease-out;
+}
+.timer-label { color: var(--muted); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timer-time { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--accent); }
+.timer.soon .timer-time { color: var(--loading); }
+.timer button {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--faint);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.timer button:hover { background: var(--line); color: var(--text); }
+
+/* Earlier chat, loaded at startup */
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--faint);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.message.earlier { opacity: 0.6; animation: none; }
 
 /* Panels (settings, activity) */
 

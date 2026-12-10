@@ -30,10 +30,12 @@
 
   <div id="banner" class="banner" hidden></div>
 
+  <div id="timers" class="timers" hidden></div>
+
   <main id="chat">
     <section id="empty" class="welcome">
       <h2 id="greeting">Hello</h2>
-      <p>Hold <kbd>Ctrl</kbd> + <kbd>1</kbd> anywhere in Windows, or hold the orb below, and just ask.</p>
+      <p>Hold <kbd>Ctrl</kbd> + <kbd>1</kbd> anywhere in Windows, hold the orb below, or type, and just ask.</p>
       <div class="chips">
         <span>What's the weather?</span>
         <span>Set a timer for 10 minutes</span>
@@ -54,6 +56,12 @@
       </span>
     </button>
     <p id="hint" class="hint">Hold to talk · <kbd>Ctrl</kbd> + <kbd>1</kbd></p>
+    <form id="ask" class="ask" autocomplete="off">
+      <input id="ask-input" type="text" placeholder="Or type a question…" aria-label="Type a question">
+      <button id="ask-send" type="submit" class="icon-button" title="Send" aria-label="Send">
+        <svg viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
+      </button>
+    </form>
   </footer>
 
   <aside id="settings" class="panel" hidden>

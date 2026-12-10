@@ -91,6 +91,9 @@ class TimersPlugin(BasePlugin):
         )
         return cursor.lastrowid
 
+    def cancel(self, alarm_id: int) -> bool:
+        return self.ctx.store.execute("DELETE FROM alarms WHERE id = ?", (alarm_id,)).rowcount > 0
+
     def alarms(self) -> list[tuple]:
         return self.ctx.store.execute(
             "SELECT id, due, kind, label FROM alarms ORDER BY due"
@@ -262,6 +265,6 @@ class TimersPlugin(BasePlugin):
         return ToolResult("\n".join(rows) or "No timers or reminders.")
 
     async def cancel_tool(self, args: dict) -> ToolResult:
-        count = self.ctx.store.execute("DELETE FROM alarms WHERE id = ?", (args["id"],)).rowcount
-        return ToolResult("Cancelled." if count else "No timer or reminder has that id.",
-                          is_error=not count)
+        cancelled = self.cancel(args["id"])
+        return ToolResult("Cancelled." if cancelled else "No timer or reminder has that id.",
+                          is_error=not cancelled)

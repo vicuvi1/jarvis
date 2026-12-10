@@ -75,6 +75,10 @@ Then double-click **Jarvis**. It runs without a console window (`pythonw -m ui.a
 - Hold the orb, or hold **Ctrl+1** anywhere in Windows, and speak. Release to send.
 - Or switch ⚙ → "How to talk to Jarvis" to **Wake word**: say "Hey Jarvis", then your
   question; Jarvis answers when you stop talking (Ctrl+1 keeps working too).
+- Or type a question in the box at the bottom and press Enter: it's answered (and spoken)
+  exactly like a spoken one.
+- Running timers and reminders show as pills under the header with a live countdown; × cancels.
+- The window opens with your last 20 messages (under "Earlier"), so you can scroll back.
 - The status under the name shows Starting / Ready / Listening / Thinking / Speaking.
 - Under each answer: the time, ⚡ instant when no Claude was needed, and how fast it heard
   and answered you.
