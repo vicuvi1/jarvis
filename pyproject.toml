@@ -1,0 +1,44 @@
+[project]
+name = "jarvis"
+version = "0.0.1"
+description = "Personal desktop voice assistant for Windows"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=0.40",
+    "keyring>=25",
+    "pywebview>=5",
+    "pystray>=0.19",
+    "pillow>=10",
+]
+
+[project.optional-dependencies]
+voice = [
+    "numpy>=1.26",
+    "sounddevice>=0.4",
+    "pynput>=1.7",
+    "onnxruntime>=1.17",
+    "faster-whisper>=1.0",
+    "deepgram-sdk>=3",
+    "piper-tts>=1.2",
+]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.5",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["core", "brain", "voice", "ui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
