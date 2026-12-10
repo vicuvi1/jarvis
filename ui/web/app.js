@@ -7,9 +7,11 @@ const STATUS_TEXT = {
   error: "Needs attention",
   muted: "Microphone muted",
 };
+const PUSH_TO_TALK_HINT = "Hold to talk · <kbd>Ctrl</kbd> + <kbd>Space</kbd>";
+const WAKE_WORD_HINT = "Say “Hey Jarvis” · or hold <kbd>Ctrl</kbd> + <kbd>Space</kbd>";
 const HINTS = {
   loading: "Loading voice models…",
-  idle: "Hold to talk · <kbd>Ctrl</kbd> + <kbd>Space</kbd>",
+  idle: PUSH_TO_TALK_HINT,
   listening: "Listening… release to send",
   thinking: "Thinking…",
   speaking: "Press to interrupt",
@@ -42,7 +44,8 @@ function setStatus(value) {
   const shown = muted && value === "idle" ? "muted" : value;
   document.body.dataset.state = shown;
   $("status-text").textContent = STATUS_TEXT[shown] || shown;
-  $("hint").innerHTML = HINTS[shown] || "";
+  const wakeWord = state?.settings.listen_mode === "wake_word";
+  $("hint").innerHTML = shown === "idle" && wakeWord ? WAKE_WORD_HINT : HINTS[shown] || "";
   $("talk").disabled = muted || value === "loading" || value === "error";
   if (value === "listening") hideBanner();
 }
@@ -147,6 +150,8 @@ function fillSettings() {
   fillSelect($("language"), Object.entries(state.languages), state.settings.language);
   fillSttOptions(state.settings.language, state.settings.stt);
   fillSelect($("gain"), Object.entries(state.gain_options), state.settings.gain);
+  fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
+  $("start-with-windows").checked = state.start_with_windows;
 }
 
 async function saveSettings() {
@@ -156,7 +161,9 @@ async function saveSettings() {
     language: $("language").value,
     stt: $("stt").value,
     gain: $("gain").value,
+    listen_mode: $("listen-mode").value,
   });
+  setStatus(lastStatus);
   $("settings").hidden = true;
 }
 
@@ -298,6 +305,9 @@ $("activity-close").addEventListener("click", () => ($("activity").hidden = true
 $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mute());
 $("settings-close").addEventListener("click", () => ($("settings").hidden = true));
 $("settings-save").addEventListener("click", saveSettings);
+$("start-with-windows").addEventListener("change", async (event) => {
+  event.target.checked = await window.pywebview.api.set_start_with_windows(event.target.checked);
+});
 $("language").addEventListener("change", () => fillSttOptions($("language").value, $("stt").value));
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {

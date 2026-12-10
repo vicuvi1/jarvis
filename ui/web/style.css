@@ -338,6 +338,8 @@ body[data-state="speaking"] .orb-mic { display: none; }
   background: var(--card);
 }
 .section-title { margin-top: 6px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.row-title { font-size: 14px; }
 
 label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 13px; }
 

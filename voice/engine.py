@@ -34,6 +34,7 @@ from core.plugin_manager import PluginManager
 from voice.push_to_talk import PushToTalkGate
 from voice.speech import make_tts
 from voice.stt import make_stt
+from voice.wake_word import WakeWordGate, load_wake_model
 
 NO_TRANSCRIPT_TIMEOUT_SECS = 10
 
@@ -114,7 +115,11 @@ class VoiceEngine:
                 input_device_index=settings["input_device"],
             )
         )
-        self.gate = PushToTalkGate(gain=settings["gain"])
+        if settings["listen_mode"] == "wake_word":
+            model = await asyncio.to_thread(load_wake_model)
+            self.gate = WakeWordGate(settings["gain"], model, self._on_wake, self._after_turn)
+        else:
+            self.gate = PushToTalkGate(gain=settings["gain"])
         language = settings["language"]
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
         tts = await asyncio.to_thread(make_tts, language)
@@ -161,12 +166,18 @@ class VoiceEngine:
     async def _release(self):
         if not self.gate or not self.gate.held:
             return
-        if not await self.gate.release():
+        self._after_turn(await self.gate.release())
+
+    def _after_turn(self, had_speech: bool):
+        if not had_speech:
             self.on_event({"type": "status", "value": "idle"})
             return
         self.turn = {"released": self.gate.released_at}
         self.on_event({"type": "status", "value": "thinking"})
         asyncio.create_task(self._watch_for_transcript(self.turn))
+
+    def _on_wake(self):
+        self.on_event({"type": "status", "value": "listening"})
 
     async def _watch_for_transcript(self, turn: dict):
         await asyncio.sleep(NO_TRANSCRIPT_TIMEOUT_SECS)

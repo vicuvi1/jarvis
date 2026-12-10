@@ -65,7 +65,18 @@
     </div>
     <div class="panel-body">
       <section class="card">
+        <h3>General</h3>
+        <div class="row">
+          <div>
+            <div class="row-title">Start with Windows</div>
+            <div class="note">Jarvis starts in the tray when you sign in.</div>
+          </div>
+          <span class="switch"><input id="start-with-windows" type="checkbox"><span class="track"></span></span>
+        </div>
+      </section>
+      <section class="card">
         <h3>Voice</h3>
+        <label>How to talk to Jarvis <select id="listen-mode"></select></label>
         <label>Microphone <select id="input-device"></select></label>
         <label>Language <select id="language"></select></label>
         <label>Speech recognition <select id="stt"></select></label>

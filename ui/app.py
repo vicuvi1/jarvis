@@ -14,6 +14,7 @@ from core.paths import PROJECT_DIR
 from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
 from core.settings import Settings, env_var
+from ui import autostart
 from ui.hotkey import HoldHotkey
 from ui.tray import Tray
 from voice.audio import input_devices
@@ -28,6 +29,8 @@ MISSING_KEY_MESSAGE = (
     "ANTHROPIC_API_KEY is not set. Open PowerShell, run "
     'setx ANTHROPIC_API_KEY "sk-ant-..." and then restart Jarvis.'
 )
+LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+Space)",
+                "wake_word": "Wake word: say \"Hey Jarvis\""}
 STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+Space works; Quit is in this menu."
 
 
@@ -59,6 +62,10 @@ class Api:
 
     def toggle_mute(self):
         self._app.toggle_mute()
+
+    def set_start_with_windows(self, enabled: bool) -> bool:
+        autostart.set_enabled(enabled)
+        return autostart.is_enabled()
 
     def plugins(self) -> list[dict]:
         return self._app.plugin_list()
@@ -157,6 +164,8 @@ class JarvisApp:
             "english_only": sorted(ENGLISH_ONLY),
             "languages": {code: name for code, (name, _) in LANGUAGES.items()},
             "gain_options": GAIN_OPTIONS,
+            "listen_modes": LISTEN_MODES,
+            "start_with_windows": autostart.is_enabled(),
             "muted": self.muted,
             "error": None if self.api_key else MISSING_KEY_MESSAGE,
         }
@@ -186,7 +195,7 @@ class JarvisApp:
             self.engine.release()
 
     def save_settings(self, values: dict) -> dict:
-        for key in ("input_device", "language", "stt", "gain"):
+        for key in ("input_device", "language", "stt", "gain", "listen_mode"):
             self.settings.set(key, values[key])
         if self.engine:
             self.engine.start(self.settings.all(), self.api_key)

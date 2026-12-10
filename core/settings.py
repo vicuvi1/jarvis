@@ -9,6 +9,7 @@ DEFAULTS = {
     "stt": "whisper-small.en",
     "gain": "auto",
     "language": "en",
+    "listen_mode": "push_to_talk",
 }
 
 

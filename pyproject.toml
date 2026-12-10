@@ -11,6 +11,7 @@ dependencies = [
     "pystray>=0.19",
     "pillow>=10",
     "pycaw>=20240210",
+    "openwakeword>=0.6",
 ]
 
 [project.optional-dependencies]
