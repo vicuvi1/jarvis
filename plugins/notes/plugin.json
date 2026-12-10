@@ -1,0 +1,18 @@
+{
+  "name": "notes",
+  "version": "1.0.0",
+  "description": "Quick voice notes: add, read back and delete (deleting asks first).",
+  "class": "NotesPlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {
+    "read_last": {
+      "type": "integer",
+      "title": "Notes to read out",
+      "description": "How many of the newest notes Jarvis reads when you ask for your notes.",
+      "default": 5,
+      "min": 1,
+      "max": 20
+    }
+  }
+}

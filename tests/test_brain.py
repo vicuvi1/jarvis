@@ -135,7 +135,7 @@ async def test_safe_tool_runs_and_confirm_tool_waits(manager):
     plugin_class = type(manager.plugins["home"].plugin)
     assert plugin_class.deleted is False
     assert params.results[0][1].run_llm is False
-    assert said == ["Delete everything in Downloads?"]
+    assert said == ["Delete everything in Downloads? Say yes or no."]
     assert isinstance(params.pushed[0], TTSSpeakFrame)
     assert gate.pending.from_tool
 

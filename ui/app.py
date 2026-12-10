@@ -75,6 +75,7 @@ class JarvisApp:
         self.settings = Settings(self.db)
         self.manager = PluginManager(self.settings, self.db)
         self.manager.discover()
+        self.manager.bus.subscribe("announce", self.notify)
         self.reply = ""
         self.api_key = env_var("ANTHROPIC_API_KEY")
         self.window = None
@@ -108,6 +109,10 @@ class JarvisApp:
             self.told_about_tray = True
             self.tray.notify(STILL_RUNNING_MESSAGE)
         return False
+
+    async def notify(self, text: str):
+        """Also show plugin announcements (timers, reminders) as a Windows notification."""
+        self.tray.notify(text)
 
     def toggle_window(self):
         if self.visible:

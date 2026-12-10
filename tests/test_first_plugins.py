@@ -1,0 +1,159 @@
+import json
+import subprocess
+import time
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+
+from brain.confirm import ConfirmGate
+from brain.router import Router
+from core.db import connect
+from core.numbers import spoken_number
+from core.paths import PLUGINS_DIR
+from core.plugin_manager import PluginManager
+from core.settings import Settings
+
+FAKE_APPS = [
+    {"Name": "Google Chrome", "AppID": "Chrome"},
+    {"Name": "Chrome Remote Desktop", "AppID": "crd"},
+    {"Name": "Notepad", "AppID": "Microsoft.WindowsNotepad!App"},
+    {"Name": "Uninstall Foo", "AppID": "foo-uninstall"},
+]
+
+
+class FakeSpeakers:
+    level = 0.5
+    muted = 0
+
+    def GetMasterVolumeLevelScalar(self):
+        return FakeSpeakers.level
+
+    def SetMasterVolumeLevelScalar(self, level, context):
+        FakeSpeakers.level = level
+
+    def SetMute(self, muted, context):
+        FakeSpeakers.muted = muted
+
+
+@pytest.fixture
+async def jarvis(tmp_path, monkeypatch):
+    """All real plugins loaded with a temporary database; no PowerShell, speakers or web."""
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(
+        stdout=json.dumps(FAKE_APPS)))
+    monkeypatch.setattr("pycaw.pycaw.AudioUtilities.GetSpeakers",
+                        lambda: SimpleNamespace(EndpointVolume=FakeSpeakers()))
+    db = connect(tmp_path / "jarvis.db")
+    manager = PluginManager(Settings(db), db, plugins_dir=PLUGINS_DIR, data_dir=tmp_path / "d")
+    await manager.load_all()
+    announced = []
+
+    async def on_announce(text):
+        announced.append(text)
+
+    manager.bus.subscribe("announce", on_announce)
+    gate = ConfirmGate()
+    yield SimpleNamespace(manager=manager, router=Router(manager, gate), gate=gate,
+                          announced=announced)
+    await manager.teardown_all()
+
+
+async def say(jarvis, text: str) -> str:
+    reply = await jarvis.router.answer(text)
+    return reply.text if reply else None
+
+
+async def confirm(jarvis) -> str:
+    return await jarvis.gate.take().run()
+
+
+def test_all_plugins_load(jarvis):
+    statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
+    assert statuses == {"clock": "loaded", "notes": "loaded", "system": "loaded",
+                        "timers": "loaded", "weather": "loaded"}
+
+
+def test_spoken_numbers():
+    assert spoken_number("5") == 5
+    assert spoken_number("twenty five") == 25
+    assert spoken_number("a") == 1
+    assert spoken_number("lots") is None
+
+
+def test_clock_time_picks_the_next_moment():
+    timers = __import__("jarvis_plugin_timers")
+    now = datetime(2026, 12, 11, 15, 0)
+    assert timers.clock_time("6", None, now) == datetime(2026, 12, 11, 18, 0)
+    assert timers.clock_time("6 a.m.", None, now) == datetime(2026, 12, 12, 6, 0)
+    assert timers.clock_time("9:30", "tomorrow", now) == datetime(2026, 12, 12, 9, 30)
+    assert timers.clock_time("18.45", None, now) == datetime(2026, 12, 11, 18, 45)
+    assert timers.clock_time("25", None, now) is None
+
+
+async def test_timer_is_set_listed_and_announced(jarvis):
+    assert await say(jarvis, "Set a timer for five minutes.") == "Timer set for 5 minutes."
+    assert await say(jarvis, "How much time is left?") == (
+        "The timer for 5 minutes has 5 minutes left.")
+    plugin = jarvis.manager.plugins["timers"].plugin
+    await plugin.announce_due(time.time() + 301)
+    assert jarvis.announced == ["Your timer for 5 minutes is done."]
+    assert await say(jarvis, "What timers do I have?") == "You have no timers or reminders."
+
+
+async def test_reminders_and_cancel_needs_a_yes(jarvis):
+    reply = await say(jarvis, "Remind me in 10 minutes to check the oven")
+    assert reply == "Okay, in 10 minutes I'll remind you to check the oven."
+    assert (await say(jarvis, "remind me tomorrow at 9 to call mom")).startswith(
+        "Okay, I'll remind you at")
+    assert await say(jarvis, "Cancel all my reminders") == (
+        "Cancel all your timers and reminders? Say yes or no.")
+    assert await confirm(jarvis) == "Cancelled 2."
+
+
+async def test_notes(jarvis):
+    assert await say(jarvis, "Note: buy milk") == "Noted."
+    assert await say(jarvis, "Add call the bank to my notes") == "Noted."
+    assert await say(jarvis, "What are my notes?") == "You have 2 notes: buy milk; call the bank."
+    assert await say(jarvis, "Delete the last note") == "Delete your last note? Say yes or no."
+    assert await confirm(jarvis) == "Deleted: call the bank."
+
+
+async def test_weather_without_city_and_with_city(jarvis, monkeypatch):
+    assert "Set your city" in await say(jarvis, "What's the weather?")
+    await jarvis.manager.update_setting("weather", "city", "Testville")
+    plugin = jarvis.manager.plugins["weather"].plugin
+
+    async def fake_get_json(url, params):
+        if "geocoding" in url:
+            return {"results": [{"name": "Testville", "latitude": 1, "longitude": 2}]}
+        return {
+            "current": {"temperature_2m": 7.4, "weather_code": 3, "wind_speed_10m": 10},
+            "daily": {"time": ["2026-12-11", "2026-12-12"], "weather_code": [3, 61],
+                      "temperature_2m_max": [9, 8], "temperature_2m_min": [3, 2],
+                      "precipitation_probability_max": [40, 70]},
+        }
+
+    monkeypatch.setattr(plugin, "get_json", fake_get_json)
+    assert await say(jarvis, "what's the weather like") == (
+        "It's 7 degrees and cloudy. Today: cloudy, high 9, low 3, 40 percent chance of rain.")
+    assert await say(jarvis, "Will it rain tomorrow?") == (
+        "Tomorrow: light rain, high 8, low 2, 70 percent chance of rain.")
+
+
+async def test_volume_needs_a_yes(jarvis):
+    FakeSpeakers.level = 0.5
+    assert await say(jarvis, "Volume up") == "Turn the volume up? Say yes or no."
+    assert FakeSpeakers.level == 0.5
+    assert await confirm(jarvis) == "Volume 60."
+    assert await say(jarvis, "Set the volume to 25%") == (
+        "Set the volume to 25 percent? Say yes or no.")
+    assert await confirm(jarvis) == "Volume 25."
+    assert await say(jarvis, "what's the volume") == "The volume is 25 percent."
+
+
+async def test_open_app(jarvis, monkeypatch):
+    opened = []
+    monkeypatch.setattr("os.startfile", opened.append)
+    assert await say(jarvis, "Open Chrome") == "Opening Google Chrome."
+    assert opened == ["shell:AppsFolder\\Chrome"]
+    assert await say(jarvis, "launch uninstall foo") == "I couldn't find an app called uninstall foo."

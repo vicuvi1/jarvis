@@ -62,9 +62,16 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
   stored in the keyring, never in SQLite, and never sent back to the page)
 - Activity view: speed of the last 20 answers (with averages) and the last 50 tool calls
 
-## Phase 5 — First real plugins
-- Candidates: timers/reminders, weather, system (volume, apps), notes, web search,
-  calendar/email (read-only first; anything that sends is `confirm`)
+## Phase 5 — First real plugins — done
+- `timers`: timers and reminders (stored, survive a restart); when due, the plugin publishes
+  `announce` on the bus: Jarvis speaks it and shows a Windows notification
+- `notes`: add / read / delete voice notes (deleting asks first)
+- `weather`: Open-Meteo (free, no key): current + 7-day forecast for the user's city or any city
+- `system`: speaker volume via pycaw (asks first: it changes a system setting) and opening any
+  Start menu app (Store apps too) via Get-StartApps
+- Intents can have a `confirm_prompt` ("Set the volume to {level} percent?")
+- Later candidates: web search, calendar/email (read-only first; anything that sends is
+  `confirm`)
 
 ## Phase 6 — Packaging + wake word
 - Windows build (PyInstaller), start with Windows option

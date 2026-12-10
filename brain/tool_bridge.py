@@ -40,9 +40,10 @@ def result_text(result: ToolResult) -> str:
 
 def confirm_prompt(tool: Tool, args: dict) -> str:
     try:
-        return tool.confirm_prompt.format(**args)
+        question = tool.confirm_prompt.format(**args)
     except (KeyError, IndexError, ValueError):
-        return tool.confirm_prompt
+        question = tool.confirm_prompt
+    return f"{question} Say yes or no."
 
 
 def register_tools(

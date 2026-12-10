@@ -21,6 +21,7 @@ from pipecat.frames.frames import (
     LLMTextFrame,
     TranscriptionFrame,
     TTSAudioRawFrame,
+    TTSSpeakFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
@@ -63,7 +64,9 @@ class VoiceEngine:
     def __init__(self, on_event: Callable[[dict], None], manager: PluginManager):
         self.on_event = on_event
         self.manager = manager
+        self.manager.bus.subscribe("announce", self._announce)
         self.plugins_loaded = False
+        self.brain = None
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
         self.runner: WorkerRunner | None = None
@@ -115,7 +118,7 @@ class VoiceEngine:
         language = settings["language"]
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
         tts = await asyncio.to_thread(make_tts, language)
-        brain = build_brain(self.manager, api_key, self._on_say, language)
+        brain = self.brain = build_brain(self.manager, api_key, self._on_say, language)
         pipeline = Pipeline([
             transport.input(),
             self.gate,
@@ -148,7 +151,7 @@ class VoiceEngine:
             await self.run_task
         if self.session:
             await self.session.close()
-        self.runner = self.run_task = self.session = self.gate = None
+        self.runner = self.run_task = self.session = self.gate = self.brain = None
 
     async def _press(self):
         if self.gate:
@@ -181,6 +184,12 @@ class VoiceEngine:
         if self.turn and "stt" not in self.turn:
             self.turn["stt"] = self._ms_since_release()
         self.on_event({"type": "user", "text": frame.text.strip()})
+
+    async def _announce(self, text: str):
+        """A plugin wants Jarvis to speak on its own (a timer is done, a reminder is due)."""
+        self._on_say(text)
+        if self.brain:
+            await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
 
     def _on_say(self, text: str):
         self.on_event({"type": "assistant", "text": text})

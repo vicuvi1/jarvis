@@ -10,6 +10,7 @@ dependencies = [
     "pywebview>=5",
     "pystray>=0.19",
     "pillow>=10",
+    "pycaw>=20240210",
 ]
 
 [project.optional-dependencies]

@@ -29,10 +29,14 @@ class Router:
             return None
         info, intent, match = found
         if intent.risk == "confirm":
+            prompt = CONFIRM_INTENT_PROMPT
+            if intent.confirm_prompt:
+                groups = {key: value or "" for key, value in match.groups.items()}
+                prompt = f"{intent.confirm_prompt.format(**groups)} Say yes or no."
             self.confirm.ask(PendingAction(
-                prompt=CONFIRM_INTENT_PROMPT,
+                prompt=prompt,
                 run=lambda: self.manager.run_intent(info, intent, match),
                 from_tool=False,
             ))
-            return RouterReply(CONFIRM_INTENT_PROMPT, needs_confirmation=True)
+            return RouterReply(prompt, needs_confirmation=True)
         return RouterReply(await self.manager.run_intent(info, intent, match))

@@ -74,6 +74,20 @@ working. Use the tray icon to show it again, mute the microphone, or quit. In th
 🎙 mutes the microphone, ≡ shows activity (speed of recent answers, tool calls) and ⚙ opens
 settings, including every plugin's settings and an on/off switch.
 
+What you can ask (instant answers, no Claude needed):
+
+| Plugin | Try saying |
+|---|---|
+| clock | "What time is it?", "What day is it?" |
+| timers | "Set a timer for 5 minutes", "Remind me at 6 pm to call mom", "How much time is left?" |
+| notes | "Note: buy milk", "What are my notes?", "Delete the last note" |
+| weather | "What's the weather?", "Will it rain tomorrow?" (set your city in ⚙ first) |
+| system | "Open Spotify", "Volume up", "Set the volume to 30" |
+
+Anything else goes to Claude, which can use the same plugins ("what's the weather in Paris
+this weekend?"). Changing the volume, cancelling timers and deleting notes ask for a spoken
+yes first.
+
 Press the talk key while Jarvis is speaking to cut it off. Saying only "stop" or "never mind"
 keeps it quiet. The language setting changes what Jarvis understands, the language it replies
 in, and its voice (the first use of a language downloads its voice, about 60 MB).

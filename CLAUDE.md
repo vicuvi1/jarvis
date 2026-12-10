@@ -85,6 +85,9 @@ Each plugin = folder `plugins/<name>/` with:
   auto-registered into Pipecat function calling as `<plugin>__<tool>`; handler returns
   `ToolResult(content, is_error, untrusted)`
 - risk: `"safe"` runs immediately; `"confirm"` → assistant asks out loud, waits for yes
+  (intents and tools can set `confirm_prompt`, formatted with the regex groups / tool args)
+- A plugin makes Jarvis speak on its own (timer done) with
+  `await self.ctx.bus.publish("announce", text)`
 - `self.ctx`: `bus`, `settings`, `store` (own SQLite file), `secrets` (keyring, needs
   `"secrets"` permission), `log`
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.

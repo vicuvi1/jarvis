@@ -30,12 +30,14 @@ class IntentMatch:
 @dataclass
 class Intent:
     """Regex patterns (matched against the whole sentence, case-insensitive) and the handler
-    that returns the spoken reply. risk "confirm" makes Jarvis ask before running it."""
+    that returns the spoken reply. risk "confirm" makes Jarvis ask before running it, with
+    confirm_prompt (it may use the pattern's named groups, like "Set the volume to {level}?")."""
 
     patterns: list[str]
     handler: Callable[[IntentMatch], Awaitable[str]]
     risk: Risk = "safe"
     examples: list[str] = field(default_factory=list)
+    confirm_prompt: str | None = None
     compiled: list[re.Pattern] = field(default_factory=list, init=False, repr=False)
 
 

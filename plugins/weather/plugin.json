@@ -1,0 +1,22 @@
+{
+  "name": "weather",
+  "version": "1.0.0",
+  "description": "Current weather and the 7-day forecast from Open-Meteo (free, no account).",
+  "class": "WeatherPlugin",
+  "enabled": true,
+  "permissions": ["network"],
+  "settings": {
+    "city": {
+      "type": "string",
+      "title": "Your city",
+      "description": "Used when you don't name a place, e.g. Berlin or Bucharest.",
+      "default": ""
+    },
+    "units": {
+      "type": "string",
+      "title": "Temperature",
+      "default": "celsius",
+      "enum": ["celsius", "fahrenheit"]
+    }
+  }
+}

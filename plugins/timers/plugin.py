@@ -1,0 +1,267 @@
+"""Timers and reminders, kept in the plugin's own SQLite file so they survive a restart."""
+import asyncio
+import re
+import time
+from datetime import datetime, timedelta
+
+from core.numbers import spoken_number
+from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+
+UNIT_SECONDS = {"second": 1, "minute": 60, "hour": 3600}
+NUMBER = r"(?P<amount>\d+|[a-z]+(?:[ -][a-z]+)?)"
+DURATION = rf"{NUMBER} (?P<unit>second|minute|hour)s?"
+CLOCK_TIME = r"(?P<time>\d{1,2}(?:[:.]\d{2})?(?: ?[ap]\.? ?m\.?)?)"
+DAY = r"(?:(?P<day>today|tomorrow) )?"
+MISSED_AFTER_SECS = 3600
+CHECK_EVERY_SECS = 1
+
+
+def duration_seconds(amount: str, unit: str) -> int | None:
+    number = spoken_number(amount)
+    return None if number is None else number * UNIT_SECONDS[unit.lower()]
+
+
+def say_duration(seconds: int) -> str:
+    """125 -> "2 minutes 5 seconds"."""
+    parts = []
+    for name, size in (("hour", 3600), ("minute", 60), ("second", 1)):
+        count, seconds = divmod(seconds, size)
+        if count:
+            parts.append(f"{count} {name}{'s' if count != 1 else ''}")
+    return " ".join(parts) or "0 seconds"
+
+
+def clock_time(text: str, day: str | None, now: datetime) -> datetime | None:
+    """ "6 pm", "18:30", "6.30" -> the next such moment (tomorrow if "tomorrow" was said).
+    Without am/pm, an hour up to 12 means whichever of am/pm comes next."""
+    found = re.fullmatch(r"(\d{1,2})(?:[:.](\d{2}))?(?: ?([ap])\.? ?m\.?)?", text.strip().lower())
+    if not found:
+        return None
+    hour, minute, half = int(found[1]), int(found[2] or 0), found[3]
+    if hour > 23 or minute > 59 or (half and not 1 <= hour <= 12):
+        return None
+    if half:
+        hour = hour % 12 + (12 if half == "p" else 0)
+    start = now.replace(second=0, microsecond=0)
+    if day == "tomorrow":
+        start += timedelta(days=1)
+        return start.replace(hour=hour, minute=minute)
+    candidates = [start.replace(hour=hour, minute=minute)]
+    if not half and hour <= 12:
+        candidates.append(start.replace(hour=(hour + 12) % 24, minute=minute))
+    future = [moment for moment in candidates if moment > now]
+    if future:
+        return min(future)
+    return candidates[0] + timedelta(days=1)
+
+
+class TimersPlugin(BasePlugin):
+    """Sets, lists and cancels timers and reminders, and announces them when due."""
+
+    async def setup(self):
+        self.ctx.store.execute(
+            "CREATE TABLE IF NOT EXISTS alarms (id INTEGER PRIMARY KEY, due REAL, kind TEXT,"
+            " label TEXT, announce TEXT)"
+        )
+        self.task = asyncio.create_task(self.watch())
+
+    async def teardown(self):
+        self.task.cancel()
+
+    async def watch(self):
+        while True:
+            await asyncio.sleep(CHECK_EVERY_SECS)
+            await self.announce_due(time.time())
+
+    async def announce_due(self, now: float):
+        due = self.ctx.store.execute(
+            "SELECT id, due, announce FROM alarms WHERE due <= ? ORDER BY due", (now,)
+        ).fetchall()
+        for alarm_id, due_at, announce in due:
+            self.ctx.store.execute("DELETE FROM alarms WHERE id = ?", (alarm_id,))
+            if now - due_at < MISSED_AFTER_SECS:
+                await self.ctx.bus.publish("announce", announce)
+            else:
+                await self.ctx.bus.publish("announce", f"Missed while Jarvis was off: {announce}")
+
+    def add(self, due: float, kind: str, label: str, announce: str) -> int:
+        cursor = self.ctx.store.execute(
+            "INSERT INTO alarms (due, kind, label, announce) VALUES (?, ?, ?, ?)",
+            (due, kind, label, announce),
+        )
+        return cursor.lastrowid
+
+    def alarms(self) -> list[tuple]:
+        return self.ctx.store.execute(
+            "SELECT id, due, kind, label FROM alarms ORDER BY due"
+        ).fetchall()
+
+    def intents(self) -> list[Intent]:
+        return [
+            Intent(
+                patterns=[
+                    rf"(?:please )?(?:set|start) (?:a |an )?timer for {DURATION}",
+                    rf"(?:set |start )?(?:a |an )?{NUMBER}[ -](?P<unit>second|minute|hour) timer",
+                    rf"timer (?:for )?{DURATION}",
+                ],
+                handler=self.timer_intent,
+                examples=["Set a timer for 5 minutes", "10 minute timer"],
+            ),
+            Intent(
+                patterns=[
+                    rf"remind me in {DURATION} to (?P<what>.+)",
+                    rf"remind me to (?P<what>.+) in {DURATION}",
+                ],
+                handler=self.reminder_in_intent,
+                examples=["Remind me in 20 minutes to check the oven"],
+            ),
+            Intent(
+                patterns=[
+                    rf"remind me {DAY}at {CLOCK_TIME} to (?P<what>.+)",
+                    rf"remind me to (?P<what>.+?) {DAY}at {CLOCK_TIME}",
+                ],
+                handler=self.reminder_at_intent,
+                examples=["Remind me at 6 pm to call mom", "Remind me to pay rent tomorrow at 9"],
+            ),
+            Intent(
+                patterns=[
+                    r"how (?:much time is|long is) left(?: on (?:the|my) timers?)?",
+                    r"(?:what|which) (?:timers|reminders) (?:do i have|are (?:running|set))",
+                    r"(?:list|show|read) (?:me )?my (?:timers|reminders)",
+                    r"(?:any|do i have any) (?:timers|reminders)",
+                ],
+                handler=self.list_intent,
+                examples=["How much time is left?", "What reminders do I have?"],
+            ),
+            Intent(
+                patterns=[
+                    r"(?:cancel|stop|delete) (?:the |all |all of )?(?:my )?(?:timers?|reminders?)",
+                ],
+                handler=self.cancel_all_intent,
+                risk="confirm",
+                confirm_prompt="Cancel all your timers and reminders?",
+                examples=["Cancel the timer"],
+            ),
+        ]
+
+    def tools(self) -> list[Tool]:
+        return [
+            Tool(
+                name="set_timer",
+                description="Start a countdown timer. Jarvis announces it out loud when done.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "seconds": {"type": "integer", "minimum": 1},
+                        "label": {"type": "string", "description": "Optional name, e.g. pasta"},
+                    },
+                    "required": ["seconds"],
+                },
+                handler=self.set_timer_tool,
+            ),
+            Tool(
+                name="set_reminder",
+                description="Remind the user at a local date and time. Call clock__now first "
+                            "if you need today's date.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "when": {"type": "string", "description": "Local time, YYYY-MM-DDTHH:MM"},
+                        "text": {"type": "string", "description": "What to remind about"},
+                    },
+                    "required": ["when", "text"],
+                },
+                handler=self.set_reminder_tool,
+            ),
+            Tool(
+                name="list",
+                description="List running timers and upcoming reminders with their ids.",
+                input_schema={"type": "object", "properties": {}},
+                handler=self.list_tool,
+            ),
+            Tool(
+                name="cancel",
+                description="Cancel one timer or reminder by its id (from the list tool).",
+                input_schema={
+                    "type": "object",
+                    "properties": {"id": {"type": "integer"}},
+                    "required": ["id"],
+                },
+                handler=self.cancel_tool,
+                risk="confirm",
+                confirm_prompt="Cancel that timer or reminder?",
+            ),
+        ]
+
+    def start_timer(self, seconds: int, label: str = "") -> str:
+        length = say_duration(seconds)
+        name = f"{label} timer" if label else f"timer for {length}"
+        self.add(time.time() + seconds, "timer", name, f"Your {name} is done.")
+        return f"Timer set for {length}."
+
+    def start_reminder(self, due: datetime, what: str) -> str:
+        self.add(due.timestamp(), "reminder", what, f"Reminder: {what}.")
+        when = f"{due:%H:%M}" if due.date() == datetime.now().date() else f"{due:%A %H:%M}"
+        return f"Okay, I'll remind you at {when} to {what}."
+
+    async def timer_intent(self, match: IntentMatch) -> str:
+        seconds = duration_seconds(match.groups["amount"], match.groups["unit"])
+        if not seconds:
+            return "Sorry, I didn't get how long."
+        return self.start_timer(seconds)
+
+    async def reminder_in_intent(self, match: IntentMatch) -> str:
+        seconds = duration_seconds(match.groups["amount"], match.groups["unit"])
+        if not seconds:
+            return "Sorry, I didn't get when."
+        what = match.groups["what"]
+        self.add(time.time() + seconds, "reminder", what, f"Reminder: {what}.")
+        return f"Okay, in {say_duration(seconds)} I'll remind you to {what}."
+
+    async def reminder_at_intent(self, match: IntentMatch) -> str:
+        due = clock_time(match.groups["time"], match.groups.get("day"), datetime.now())
+        if not due:
+            return "Sorry, I didn't get the time."
+        return self.start_reminder(due, match.groups["what"])
+
+    def describe(self) -> list[str]:
+        now = time.time()
+        lines = []
+        for _, due, kind, label in self.alarms():
+            if kind == "timer":
+                lines.append(f"the {label} has {say_duration(max(0, round(due - now)))} left")
+            else:
+                lines.append(f"at {datetime.fromtimestamp(due):%A %H:%M}: {label}")
+        return lines
+
+    async def list_intent(self, match: IntentMatch) -> str:
+        lines = self.describe()
+        if not lines:
+            return "You have no timers or reminders."
+        return "; ".join(lines).capitalize() + "."
+
+    async def cancel_all_intent(self, match: IntentMatch) -> str:
+        count = self.ctx.store.execute("DELETE FROM alarms").rowcount
+        return f"Cancelled {count}." if count else "There was nothing to cancel."
+
+    async def set_timer_tool(self, args: dict) -> ToolResult:
+        return ToolResult(self.start_timer(int(args["seconds"]), args.get("label", "")))
+
+    async def set_reminder_tool(self, args: dict) -> ToolResult:
+        try:
+            due = datetime.fromisoformat(args["when"])
+        except ValueError:
+            return ToolResult("when must look like 2026-12-24T18:30", is_error=True)
+        if due <= datetime.now():
+            return ToolResult("That time has already passed.", is_error=True)
+        return ToolResult(self.start_reminder(due, args["text"]))
+
+    async def list_tool(self, args: dict) -> ToolResult:
+        rows = [f"id {alarm_id}: {kind} '{label}' due {datetime.fromtimestamp(due):%Y-%m-%d %H:%M:%S}"
+                for alarm_id, due, kind, label in self.alarms()]
+        return ToolResult("\n".join(rows) or "No timers or reminders.")
+
+    async def cancel_tool(self, args: dict) -> ToolResult:
+        count = self.ctx.store.execute("DELETE FROM alarms WHERE id = ?", (args["id"],)).rowcount
+        return ToolResult("Cancelled." if count else "No timer or reminder has that id.",
+                          is_error=not count)

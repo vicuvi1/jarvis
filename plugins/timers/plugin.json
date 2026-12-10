@@ -1,0 +1,9 @@
+{
+  "name": "timers",
+  "version": "1.0.0",
+  "description": "Timers and reminders. Jarvis speaks and shows a notification when they are due.",
+  "class": "TimersPlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {}
+}
