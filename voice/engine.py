@@ -1,8 +1,10 @@
 """Voice engine: the Pipecat pipeline, run in a background thread, reporting events to the UI.
 
 Pipeline:
-    mic -> PushToTalkGate -> STT -> user aggregator -> Haiku -> Piper -> speakers
-                                                                     -> assistant aggregator
+    mic -> PushToTalkGate -> STT -> RouterProcessor -> user aggregator -> Haiku (plugin tools)
+        -> Piper -> speakers -> assistant aggregator
+
+The router answers plugin intents itself (no Haiku); see brain/pipeline.py.
 """
 import asyncio
 import threading
@@ -22,22 +24,14 @@ from pipecat.frames.frames import (
 )
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
-from pipecat.processors.aggregators.llm_context import LLMContext
-from pipecat.processors.aggregators.llm_response_universal import (
-    LLMContextAggregatorPair,
-    LLMUserAggregatorParams,
-)
 from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.transports.local.audio import LocalAudioTransport, LocalAudioTransportParams
-from pipecat.turns.user_start.external_user_turn_start_strategy import (
-    ExternalUserTurnStartStrategy,
-)
-from pipecat.turns.user_stop.external_user_turn_stop_strategy import ExternalUserTurnStopStrategy
-from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
+from brain.pipeline import build_brain
+from core.plugin_manager import PluginManager
 from voice.push_to_talk import PushToTalkGate
-from voice.speech import make_llm, make_tts
+from voice.speech import make_tts
 from voice.stt import make_stt
 
 NO_TRANSCRIPT_TIMEOUT_SECS = 10
@@ -63,10 +57,13 @@ class VoiceEngine:
 
     Events sent to on_event (dicts): status (loading / idle / listening / thinking /
     speaking), user (transcript), assistant (streamed text), assistant_end, latency, error.
+    Plugins are loaded on the engine's own event loop the first time it starts.
     """
 
-    def __init__(self, on_event: Callable[[dict], None]):
+    def __init__(self, on_event: Callable[[dict], None], manager: PluginManager):
         self.on_event = on_event
+        self.manager = manager
+        self.plugins_loaded = False
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
         self.runner: WorkerRunner | None = None
@@ -79,7 +76,7 @@ class VoiceEngine:
         asyncio.run_coroutine_threadsafe(self._restart(settings, api_key), self.loop)
 
     def stop(self):
-        asyncio.run_coroutine_threadsafe(self._stop(), self.loop).result(timeout=10)
+        asyncio.run_coroutine_threadsafe(self.shutdown(), self.loop).result(timeout=10)
 
     def press(self):
         asyncio.run_coroutine_threadsafe(self._press(), self.loop)
@@ -99,6 +96,9 @@ class VoiceEngine:
         self.on_event({"type": "status", "value": "idle"})
 
     async def _start(self, settings: dict, api_key: str):
+        if not self.plugins_loaded:
+            await self.manager.load_all()
+            self.plugins_loaded = True
         self.session = aiohttp.ClientSession()
         transport = LocalAudioTransport(
             LocalAudioTransportParams(
@@ -110,23 +110,16 @@ class VoiceEngine:
         self.gate = PushToTalkGate(gain=settings["gain"])
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session)
         tts = await asyncio.to_thread(make_tts)
-        aggregators = LLMContextAggregatorPair(
-            LLMContext(),
-            user_params=LLMUserAggregatorParams(
-                user_turn_strategies=UserTurnStrategies(
-                    start=[ExternalUserTurnStartStrategy()],
-                    stop=[ExternalUserTurnStopStrategy()],
-                )
-            ),
-        )
+        brain = build_brain(self.manager, api_key, self._on_say)
         pipeline = Pipeline([
             transport.input(),
             self.gate,
             EventTap((ErrorFrame,), self._on_error),
             stt,
             EventTap((TranscriptionFrame,), self._on_transcript),
-            aggregators.user(),
-            make_llm(api_key),
+            brain.router,
+            brain.user_aggregator,
+            brain.llm,
             EventTap((LLMTextFrame, LLMFullResponseEndFrame), self._on_llm),
             tts,
             EventTap(
@@ -134,11 +127,15 @@ class VoiceEngine:
                 self._on_audio,
             ),
             transport.output(),
-            aggregators.assistant(),
+            brain.assistant_aggregator,
         ])
         self.runner = WorkerRunner(handle_sigint=False)
         await self.runner.add_workers(PipelineWorker(pipeline, cancel_on_idle_timeout=False))
         self.run_task = asyncio.create_task(self.runner.run())
+
+    async def shutdown(self):
+        await self._stop()
+        await self.manager.teardown_all()
 
     async def _stop(self):
         if self.runner:
@@ -179,6 +176,10 @@ class VoiceEngine:
         if self.turn and "stt" not in self.turn:
             self.turn["stt"] = self._ms_since_release()
         self.on_event({"type": "user", "text": frame.text.strip()})
+
+    def _on_say(self, text: str):
+        self.on_event({"type": "assistant", "text": text})
+        self.on_event({"type": "assistant_end"})
 
     def _on_llm(self, frame):
         if isinstance(frame, LLMTextFrame):

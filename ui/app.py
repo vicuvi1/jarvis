@@ -70,9 +70,10 @@ class JarvisApp:
     def start_engine(self):
         if self.engine or not self.api_key:
             return
+        from core.plugin_manager import PluginManager
         from voice.engine import VoiceEngine
 
-        self.engine = VoiceEngine(self.send)
+        self.engine = VoiceEngine(self.send, PluginManager(self.settings, self.db))
         self.engine.start(self.settings.all(), self.api_key)
         self.hotkey.start()
 

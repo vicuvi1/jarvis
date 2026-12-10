@@ -68,7 +68,8 @@ function addLatency({ stt, llm, audio }) {
   if (!target) return;
   const line = document.createElement("div");
   line.className = "latency";
-  line.textContent = `transcript ${stt} ms · first token ${llm} ms · first word ${audio} ms`;
+  const middle = llm === undefined ? "instant (no Claude)" : `first token ${llm} ms`;
+  line.textContent = `transcript ${stt} ms · ${middle} · first word ${audio} ms`;
   target.appendChild(line);
 }
 

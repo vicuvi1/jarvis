@@ -22,16 +22,21 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Example plugin `plugins/clock/` (time + date intents and a `now` tool)
 - `core/plugins_cli.py` to try it from a terminal; tests in `tests/test_plugins.py`
 
-## Phase 2 — Integrate Pipecat: brain (text in, text/speech out)
+## Phase 2 — Integrate Pipecat: brain (text in, text/speech out) — done
 - `brain/router.py`: zero-LLM intent matching from plugin intents
-- `brain/router_processor.py`: Pipecat FrameProcessor before the user aggregator; on a match,
-  speaks the reply directly and the LLM is skipped
+- `brain/pipeline.py`: `RouterProcessor` before the user aggregator; on a match it speaks the
+  reply directly and Claude is skipped (the exchange is still written to Claude's context);
+  `build_brain()` shared by the voice app and the REPL
 - `brain/tool_bridge.py`: plugin `tools()` → Pipecat tools schema + `llm.register_function`,
-  `<plugin>__<tool>` names, crash isolation per call
-- `brain/confirm.py`: confirm-risk gate enforced in code (ask, wait for yes/no)
-- Tool-call logging to SQLite; untrusted-data wrapping of tool results
-- Pipecat `AnthropicLLMService` (`claude-haiku-5-5`) with `LLMContext` as short memory
-- Text REPL that pushes text into the pipeline (no audio) to try and test it
+  `<plugin>__<tool>` names, crash isolation and logging via the plugin manager
+- `brain/confirm.py`: confirm-risk gate enforced in code: confirm tools/intents are parked,
+  the prompt is spoken, and only a spoken "yes" runs them ("no" cancels, anything else cancels
+  and is handled as a new request)
+- Untrusted tool results wrapped in `<untrusted_data>`; the system prompt says never to follow
+  instructions inside
+- `brain/repl.py`: text REPL through the same pipeline; also wired into the desktop app
+- Measured: instant answers ~200 ms after the transcript; a tool call adds a second Claude
+  round trip (~1.3 s)
 
 ## Phase 3 — Integrate Pipecat: voice loop
 - `voice/pipeline.py`: LocalAudioTransport, Silero VAD, STT, router, LLM, Piper
