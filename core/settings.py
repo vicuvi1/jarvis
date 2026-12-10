@@ -1,13 +1,8 @@
-"""App settings stored in SQLite, and reading API keys from the environment."""
+"""App settings (stored in the SQLite settings table) and reading API keys from the environment."""
 import json
 import os
 import sqlite3
 import winreg
-from pathlib import Path
-
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = PROJECT_DIR / "data"
-LOG_DIR = PROJECT_DIR / "logs"
 
 DEFAULTS = {
     "input_device": None,
@@ -17,23 +12,21 @@ DEFAULTS = {
 
 
 class Settings:
-    """Key/value settings in data/jarvis.db. Values are stored as JSON."""
+    """Key/value settings. Values are stored as JSON; missing keys fall back to defaults."""
 
-    def __init__(self, path: Path = DATA_DIR / "jarvis.db"):
-        path.parent.mkdir(exist_ok=True)
-        self.db = sqlite3.connect(path, check_same_thread=False)
-        self.db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
-        self.db.commit()
+    def __init__(self, db: sqlite3.Connection):
+        self.db = db
 
-    def get(self, key: str):
+    def get(self, key: str, default=None):
         row = self.db.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
-        return json.loads(row[0]) if row else DEFAULTS.get(key)
+        if row:
+            return json.loads(row[0])
+        return DEFAULTS.get(key, default)
 
     def set(self, key: str, value):
         self.db.execute(
             "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, json.dumps(value))
         )
-        self.db.commit()
 
     def all(self) -> dict:
         return {key: self.get(key) for key in DEFAULTS}

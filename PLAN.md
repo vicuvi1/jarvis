@@ -9,15 +9,18 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Webcam-mic accuracy test done (results in `spike/README.md`): Moonshine too inaccurate with
   this mic; default STT is Whisper small until a better (wired USB) mic
 
-## Phase 1 — Core + plugin system (no Pipecat yet)
-- `core/bus.py`: async event bus (subscribe / publish)
-- `core/config.py`: paths, app settings in SQLite, secrets via keyring
-- `core/db.py`: SQLite setup (settings, history, tool-call log)
-- `core/log.py`, `core/latency.py`: logging and per-stage latency timings
-- `core/plugin.py`: `BasePlugin`, `Intent`, `Tool`, `ToolResult`, `PluginContext`
-- `core/plugin_manager.py`: discover, validate manifests, load, crash isolation, enable/disable
-- Example plugin `plugins/clock/` (time + date intents and a tool)
-- Tests for manifest validation, loading, crash isolation
+## Phase 1 — Core + plugin system (no Pipecat yet) — done
+- `core/bus.py`: async event bus (subscribe / publish, failing handlers isolated)
+- `core/paths.py`, `core/settings.py` (app settings in SQLite, API keys from env),
+  `core/secrets.py` (keyring)
+- `core/db.py`: SQLite setup (settings, history, tool-call log, latency)
+- `core/log.py`, `core/latency.py`: logging and per-turn latency timings (the app records both)
+- `core/plugin.py`: `BasePlugin`, `Intent`, `IntentMatch`, `Tool`, `ToolResult`, `PluginContext`
+- `core/manifest.py` + `core/plugin_manager.py`: discover, validate manifests, load, crash
+  isolation (setup failure or 3 handler failures in a row → disabled), enable/disable, settings,
+  intent matching, tool calls (logged)
+- Example plugin `plugins/clock/` (time + date intents and a `now` tool)
+- `core/plugins_cli.py` to try it from a terminal; tests in `tests/test_plugins.py`
 
 ## Phase 2 — Integrate Pipecat: brain (text in, text/speech out)
 - `brain/router.py`: zero-LLM intent matching from plugin intents
@@ -41,7 +44,7 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Latency per turn (end of speech → transcript → LLM first token → first audio) to SQLite
 - Run on Windows; if local transport misbehaves, switch to RealtimeSTT + RealtimeTTS fallback
 
-## Phase 4 — Desktop UI
+## Phase 4 — Desktop UI (early version done: window, push-to-talk, settings, shortcuts)
 - pywebview window: chat view, status indicator (idle / listening / thinking / speaking)
 - System tray (pystray): show/hide, mute, quit
 - Settings page auto-generated from app + plugin settings schemas

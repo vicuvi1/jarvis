@@ -3,12 +3,14 @@
 Run with:  .venv\\Scripts\\pythonw -m ui.app   (or the "Jarvis" shortcut)
 """
 import json
-import sys
 
 import webview
-from loguru import logger
 
-from core.settings import LOG_DIR, PROJECT_DIR, Settings, env_var
+from core.db import add_history, connect
+from core.latency import record_latency
+from core.log import setup_logging
+from core.paths import PROJECT_DIR
+from core.settings import Settings, env_var
 from ui.hotkey import HoldHotkey
 from voice.audio import input_devices
 from voice.stt import available_stt_options
@@ -47,7 +49,9 @@ class JarvisApp:
     """Connects the window, the hotkey, the settings and the voice engine."""
 
     def __init__(self):
-        self.settings = Settings()
+        self.db = connect()
+        self.settings = Settings(self.db)
+        self.reply = ""
         self.api_key = env_var("ANTHROPIC_API_KEY")
         self.window = None
         self.engine = None
@@ -82,8 +86,20 @@ class JarvisApp:
         }
 
     def send(self, event: dict):
+        self.remember(event)
         if self.window:
             self.window.evaluate_js(f"jarvis.onEvent({json.dumps(event)})")
+
+    def remember(self, event: dict):
+        if event["type"] == "user" and event["text"]:
+            add_history(self.db, "user", event["text"])
+        elif event["type"] == "assistant":
+            self.reply += event["text"]
+        elif event["type"] == "assistant_end" and self.reply:
+            add_history(self.db, "assistant", self.reply)
+            self.reply = ""
+        elif event["type"] == "latency":
+            record_latency(self.db, self.settings.get("stt"), event)
 
     def press(self):
         if self.engine:
@@ -99,14 +115,6 @@ class JarvisApp:
         if self.engine:
             self.engine.start(self.settings.all(), self.api_key)
         return self.settings.all()
-
-
-def setup_logging():
-    LOG_DIR.mkdir(exist_ok=True)
-    logger.remove()
-    logger.add(LOG_DIR / "jarvis.log", level="INFO", rotation="5 MB", retention=3)
-    if sys.stderr:
-        logger.add(sys.stderr, level="WARNING")
 
 
 def main():

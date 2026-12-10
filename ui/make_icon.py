@@ -1,7 +1,7 @@
 """Draws ui/jarvis.ico (a glowing ring with a "J"). Run once: python -m ui.make_icon"""
 from PIL import Image, ImageDraw, ImageFont
 
-from core.settings import PROJECT_DIR
+from core.paths import PROJECT_DIR
 
 SIZE = 256
 BACKGROUND = (15, 18, 22, 255)

@@ -53,7 +53,7 @@ Haiku, easy to add many plugins over time.
 - Secrets: OS keyring (`keyring`), never plain-text files
 
 ## Architecture
-- `core/`    event bus, config, logging, plugin manager, latency logger
+- `core/`    event bus, paths, settings, secrets, SQLite db, logging, latency, plugin manager
 - `brain/`   intent router (zero-LLM regex/keyword) as a Pipecat FrameProcessor, tool bridge
              (plugin tools → `llm.register_function` + tools schema), confirm gate, tool-call log
 - `voice/`   Pipecat pipeline assembly, STT provider choice, push-to-talk gate, latency probe
@@ -67,7 +67,7 @@ reply as speech directly and skip the LLM; no match → pass on to aggregator �
 plugin tools → confirm gate / tool log → streamed reply → Piper per sentence.
 
 ## Plugin contract
-(Exact interface goes in `core/plugin.py` in Phase 1; this is the summary.)
+(Exact interface: `core/plugin.py`; manifest rules: `core/manifest.py`. This is the summary.)
 
 Each plugin = folder `plugins/<name>/` with:
 - `plugin.json`: `name`, `version`, `description`, `class`, `enabled` (default; user override

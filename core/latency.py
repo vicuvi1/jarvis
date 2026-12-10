@@ -1,0 +1,21 @@
+"""Per-turn latency: time from releasing the talk key to transcript, first token, first audio."""
+import sqlite3
+import time
+
+
+def record_latency(db: sqlite3.Connection, stt: str, timings: dict):
+    """timings: {"stt": ms, "llm": ms, "audio": ms}, as sent by the voice engine."""
+    db.execute(
+        "INSERT INTO latency (ts, stt, stt_ms, llm_ms, audio_ms) VALUES (?, ?, ?, ?, ?)",
+        (time.time(), stt, timings.get("stt"), timings.get("llm"), timings.get("audio")),
+    )
+
+
+def average_latency(db: sqlite3.Connection, last: int = 20) -> dict:
+    """Average timings over the last `last` turns."""
+    row = db.execute(
+        "SELECT AVG(stt_ms), AVG(llm_ms), AVG(audio_ms), COUNT(*) FROM "
+        "(SELECT * FROM latency ORDER BY id DESC LIMIT ?)",
+        (last,),
+    ).fetchone()
+    return {"stt": row[0], "llm": row[1], "audio": row[2], "turns": row[3]}

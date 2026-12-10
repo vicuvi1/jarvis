@@ -2,6 +2,7 @@ import numpy as np
 from pipecat.frames.frames import InputAudioRawFrame
 from pynput import keyboard
 
+from core.db import connect
 from core.settings import DEFAULTS, Settings
 from ui.hotkey import HoldHotkey
 from voice.audio import apply_gain, gain_db_for, peak_dbfs
@@ -15,11 +16,11 @@ def frame(samples: np.ndarray) -> InputAudioRawFrame:
 
 
 def test_settings_defaults_and_saving(tmp_path):
-    settings = Settings(tmp_path / "test.db")
+    settings = Settings(connect(tmp_path / "test.db"))
     assert settings.all() == DEFAULTS
-    settings.set("stt", "whisper-small.en")
+    settings.set("stt", "moonshine-base")
     settings.set("input_device", 4)
-    assert Settings(tmp_path / "test.db").get("stt") == "whisper-small.en"
+    assert Settings(connect(tmp_path / "test.db")).get("stt") == "moonshine-base"
     assert settings.get("input_device") == 4
 
 

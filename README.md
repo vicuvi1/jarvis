@@ -85,5 +85,20 @@ tests/     pytest tests
 
 ## Writing a plugin
 
-See the plugin contract in [CLAUDE.md](CLAUDE.md#plugin-contract). Each plugin is a folder in
-`plugins/` with a `plugin.json` manifest and a `plugin.py` containing a `BasePlugin` subclass.
+Each plugin is a folder in `plugins/` with a `plugin.json` manifest and a `plugin.py` containing
+one `BasePlugin` subclass. Copy `plugins/clock/` to start. The full contract is in
+[CLAUDE.md](CLAUDE.md#plugin-contract) and `core/plugin.py`.
+
+- **Intents** answer instantly without the LLM: regex patterns matched against the whole sentence
+  (case-insensitive, trailing `.?!` ignored); named groups like `(?P<city>\w+)` reach the handler.
+- **Tools** are functions Claude can call (from Phase 2), named `<plugin>__<tool>`. Anything that
+  sends, deletes, spends money or changes system settings must have `risk="confirm"`.
+- A plugin that fails to start, or fails 3 times in a row, is disabled; the app keeps running.
+
+Try plugins without voice or the LLM:
+
+```powershell
+.\.venv\Scripts\python -m core.plugins_cli
+```
+
+Type "what time is it", `/tool clock__now`, `/disable clock`, or an empty line to quit.

@@ -1,0 +1,248 @@
+"""Finds, loads and runs plugins. A broken plugin never crashes the app: it gets disabled."""
+import importlib.util
+import re
+import sqlite3
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from loguru import logger
+
+from core.bus import EventBus
+from core.db import log_tool_call
+from core.manifest import ManifestError, load_manifest, value_problems
+from core.paths import DATA_DIR, PLUGINS_DIR
+from core.plugin import (
+    RISKS,
+    BasePlugin,
+    Intent,
+    IntentMatch,
+    PluginContext,
+    PluginSettings,
+    Tool,
+    ToolResult,
+)
+from core.secrets import Secrets
+
+MAX_FAILURES = 3
+TOOL_NAME = re.compile(r"^[a-zA-Z0-9_]+$")
+MAX_QUALIFIED_NAME = 64
+FAILED_REPLY = "Sorry, that didn't work."
+
+
+@dataclass
+class PluginInfo:
+    """One plugin folder and its state: loaded, disabled, failed (setup or handlers crashed)
+    or invalid (bad plugin.json)."""
+
+    name: str
+    manifest: dict | None = None
+    status: str = "disabled"
+    error: str | None = None
+    plugin: BasePlugin | None = None
+    store: sqlite3.Connection | None = None
+    intents: list[Intent] = field(default_factory=list)
+    tools: list[Tool] = field(default_factory=list)
+    failures: int = 0
+
+
+class PluginManager:
+    """Discovers plugins/, loads the enabled ones and runs their intents and tools safely."""
+
+    def __init__(
+        self,
+        app_settings,
+        db: sqlite3.Connection,
+        bus: EventBus | None = None,
+        plugins_dir: Path = PLUGINS_DIR,
+        data_dir: Path = DATA_DIR / "plugins",
+    ):
+        self.app_settings = app_settings
+        self.db = db
+        self.bus = bus or EventBus()
+        self.plugins_dir = plugins_dir
+        self.data_dir = data_dir
+        self.plugins: dict[str, PluginInfo] = {}
+
+    def discover(self):
+        """Read every plugin folder's manifest. Invalid ones are kept with status "invalid"."""
+        self.plugins = {}
+        for folder in sorted(self.plugins_dir.iterdir()):
+            if not folder.is_dir() or folder.name.startswith(("_", ".")):
+                continue
+            info = PluginInfo(name=folder.name)
+            try:
+                info.manifest = load_manifest(folder)
+            except ManifestError as error:
+                info.status, info.error = "invalid", str(error)
+                logger.warning(f"Plugin {folder.name}: {error}")
+            self.plugins[folder.name] = info
+
+    async def load_all(self):
+        self.discover()
+        for info in self.plugins.values():
+            if info.manifest and self.is_enabled(info.name):
+                await self._load(info)
+
+    async def teardown_all(self):
+        for info in self.plugins.values():
+            if info.status == "loaded":
+                await self._unload(info, "disabled")
+
+    def is_enabled(self, name: str) -> bool:
+        default = self.plugins[name].manifest["enabled"]
+        return self.app_settings.get(f"plugin.{name}.enabled", default)
+
+    async def set_enabled(self, name: str, enabled: bool):
+        info = self.plugins[name]
+        if not info.manifest:
+            raise ValueError(f"Plugin {name} has an invalid plugin.json: {info.error}")
+        self.app_settings.set(f"plugin.{name}.enabled", enabled)
+        if enabled and info.status != "loaded":
+            await self._load(info)
+        elif not enabled and info.status == "loaded":
+            await self._unload(info, "disabled")
+
+    async def update_setting(self, name: str, key: str, value):
+        """Validate and save a plugin setting, then tell the plugin."""
+        info = self.plugins[name]
+        schema = info.manifest["settings"]
+        if key not in schema:
+            raise ValueError(f"Plugin {name} has no setting {key!r}")
+        problems = value_problems(schema[key], value)
+        if problems:
+            raise ValueError(f"{name}.{key} {problems[0]}")
+        self.app_settings.set(f"plugin.{name}.{key}", value)
+        if info.status == "loaded":
+            try:
+                await info.plugin.on_settings_changed(key, value)
+            except Exception as error:  # noqa: BLE001
+                await self._record_failure(info, error)
+
+    def match(self, text: str) -> tuple[PluginInfo, Intent, IntentMatch] | None:
+        """Find the first loaded intent whose pattern matches the whole sentence."""
+        cleaned = text.strip().rstrip(".!?,").strip()
+        for info in self.plugins.values():
+            if info.status != "loaded":
+                continue
+            for intent in info.intents:
+                for pattern in intent.compiled:
+                    found = pattern.fullmatch(cleaned)
+                    if found:
+                        groups = {k: v for k, v in found.groupdict().items() if v is not None}
+                        return info, intent, IntentMatch(text=text, groups=groups)
+        return None
+
+    async def run_intent(self, info: PluginInfo, intent: Intent, match: IntentMatch) -> str:
+        try:
+            reply = await intent.handler(match)
+        except Exception as error:  # noqa: BLE001
+            await self._record_failure(info, error)
+            return FAILED_REPLY
+        info.failures = 0
+        return reply
+
+    def tools(self) -> dict[str, tuple[PluginInfo, Tool]]:
+        """All tools of loaded plugins, by their full name "<plugin>__<tool>"."""
+        return {
+            f"{info.name}__{tool.name}": (info, tool)
+            for info in self.plugins.values()
+            if info.status == "loaded"
+            for tool in info.tools
+        }
+
+    async def run_tool(self, full_name: str, args: dict) -> ToolResult:
+        """Run a tool by full name and log the call. Never raises."""
+        found = self.tools().get(full_name)
+        if not found:
+            return ToolResult(f"Unknown tool {full_name}", is_error=True)
+        info, tool = found
+        try:
+            result = await tool.handler(args)
+        except Exception as error:  # noqa: BLE001
+            await self._record_failure(info, error)
+            result = ToolResult(f"The tool failed: {error}", is_error=True)
+        else:
+            info.failures = 0
+        log_tool_call(self.db, info.name, tool.name, args, "error" if result.is_error else "ok")
+        return result
+
+    async def _load(self, info: PluginInfo):
+        try:
+            info.plugin = self._create_plugin(info)
+            await info.plugin.setup()
+            info.intents = self._checked_intents(info.plugin.intents())
+            info.tools = self._checked_tools(info.name, info.plugin.tools())
+        except Exception as error:  # noqa: BLE001
+            logger.exception(f"Plugin {info.name} failed to load")
+            await self._unload(info, "failed", f"failed to load: {error}")
+            return
+        info.status, info.error, info.failures = "loaded", None, 0
+        logger.info(f"Plugin {info.name} loaded")
+
+    async def _unload(self, info: PluginInfo, status: str, error: str | None = None):
+        if info.plugin:
+            try:
+                await info.plugin.teardown()
+            except Exception:  # noqa: BLE001
+                logger.exception(f"Plugin {info.name} failed in teardown")
+        if info.store:
+            info.store.close()
+        info.plugin, info.store, info.intents, info.tools = None, None, [], []
+        info.status, info.error = status, error
+
+    async def _record_failure(self, info: PluginInfo, error: Exception):
+        info.failures += 1
+        logger.opt(exception=error).error(f"Plugin {info.name} failed ({info.failures} in a row)")
+        if info.failures >= MAX_FAILURES and info.status == "loaded":
+            await self._unload(info, "failed", f"disabled after {MAX_FAILURES} failures: {error}")
+
+    def _create_plugin(self, info: PluginInfo) -> BasePlugin:
+        manifest = info.manifest
+        module_name = f"jarvis_plugin_{info.name}"
+        spec = importlib.util.spec_from_file_location(
+            module_name, self.plugins_dir / info.name / "plugin.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+        plugin_class = getattr(module, manifest["class"], None)
+        if not (isinstance(plugin_class, type) and issubclass(plugin_class, BasePlugin)):
+            raise TypeError(f'class {manifest["class"]} in plugin.py must extend BasePlugin')
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        info.store = sqlite3.connect(
+            self.data_dir / f"{info.name}.db", check_same_thread=False, isolation_level=None
+        )
+        context = PluginContext(
+            name=info.name,
+            bus=self.bus,
+            settings=PluginSettings(info.name, manifest["settings"], self.app_settings),
+            store=info.store,
+            secrets=Secrets(info.name) if "secrets" in manifest["permissions"] else None,
+            log=logger.bind(plugin=info.name),
+        )
+        return plugin_class(context)
+
+    def _checked_intents(self, intents: list[Intent]) -> list[Intent]:
+        for intent in intents:
+            if intent.risk not in RISKS:
+                raise ValueError(f"intent risk must be one of {RISKS}")
+            intent.compiled = [re.compile(p, re.IGNORECASE) for p in intent.patterns]
+        return intents
+
+    def _checked_tools(self, plugin_name: str, tools: list[Tool]) -> list[Tool]:
+        names = set()
+        for tool in tools:
+            full_name = f"{plugin_name}__{tool.name}"
+            if not TOOL_NAME.match(tool.name) or len(full_name) > MAX_QUALIFIED_NAME:
+                raise ValueError(f"bad tool name {tool.name!r} (letters, digits, _; max 64 total)")
+            if tool.name in names:
+                raise ValueError(f"tool name {tool.name!r} is used twice")
+            if tool.risk not in RISKS:
+                raise ValueError(f"tool {tool.name}: risk must be one of {RISKS}")
+            if tool.risk == "confirm" and not tool.confirm_prompt:
+                raise ValueError(f"tool {tool.name}: confirm tools need a confirm_prompt")
+            if tool.input_schema.get("type") != "object":
+                raise ValueError(f'tool {tool.name}: input_schema must have "type": "object"')
+            names.add(tool.name)
+        return tools
