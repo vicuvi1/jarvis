@@ -52,6 +52,18 @@ Model files (Whisper, Moonshine, Piper voices) download on first run and are git
 
 ## Launch Jarvis
 
+### Option A: build Jarvis.exe
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+This makes `dist\Jarvis\Jarvis.exe` (a folder of about 1 GB; copy the whole folder if you
+move it). The exe keeps your settings, notes and history in `%LOCALAPPDATA%\Jarvis`, so
+rebuilding never loses them. The API key still comes from `ANTHROPIC_API_KEY`.
+
+### Option B: run from the source folder
+
 Create the "Jarvis" shortcuts once (Desktop + Start Menu):
 
 ```powershell
@@ -60,16 +72,19 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1
 
 Then double-click **Jarvis**. It runs without a console window (`pythonw -m ui.app`).
 
-- Hold the round button, or hold **Ctrl+Space** anywhere in Windows, and speak. Release to send.
-- The status pill shows Loading / Idle / Listening / Thinking / Speaking.
-- Under each answer: time from release to transcript, to Haiku's first token, and to the
-  first spoken word.
-- ⚙ Settings: microphone, speech recognition (Moonshine / Whisper / Deepgram if
-  `DEEPGRAM_API_KEY` is set) and mic gain. Saved in `data/jarvis.db`.
+- Hold the orb, or hold **Ctrl+1** anywhere in Windows, and speak. Release to send.
+- Or switch ⚙ → "How to talk to Jarvis" to **Wake word**: say "Hey Jarvis", then your
+  question; Jarvis answers when you stop talking (Ctrl+1 keeps working too).
+- The status under the name shows Starting / Ready / Listening / Thinking / Speaking.
+- Under each answer: the time, ⚡ instant when no Claude was needed, and how fast it heard
+  and answered you.
+- ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
+  (Moonshine / Whisper / Deepgram if `DEEPGRAM_API_KEY` is set), mic gain, and plugins.
+  Saved in `data/jarvis.db`.
 - If `ANTHROPIC_API_KEY` is missing, the window says so instead of starting.
 - Logs: `logs/jarvis.log`. To run with a console for debugging: `.\.venv\Scripts\python -m ui.app`.
 
-Closing the window hides Jarvis to the tray (bottom right of the taskbar); Ctrl+Space keeps
+Closing the window hides Jarvis to the tray (bottom right of the taskbar); Ctrl+1 keeps
 working. Use the tray icon to show it again, mute the microphone, or quit. In the window:
 🎙 mutes the microphone, ≡ shows activity (speed of recent answers, tool calls) and ⚙ opens
 settings, including every plugin's settings and an on/off switch.
@@ -98,7 +113,7 @@ in, and its voice (the first use of a language downloads its voice, about 60 MB)
 core/      event bus, config, logging, plugin manager, latency logger
 brain/     intent router (no LLM, Pipecat processor), plugin tool bridge, confirm gate
 voice/     Pipecat pipeline assembly, STT choice, push-to-talk, latency probe
-ui/        pywebview window (ui/web/), Ctrl+Space hotkey, icon
+ui/        pywebview window (ui/web/), Ctrl+1 hotkey, icon
 plugins/   one folder per plugin (plugin.json + plugin.py)
 spike/     Pipecat experiments and latency benchmark
 tests/     pytest tests

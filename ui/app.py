@@ -29,9 +29,9 @@ MISSING_KEY_MESSAGE = (
     "ANTHROPIC_API_KEY is not set. Open PowerShell, run "
     'setx ANTHROPIC_API_KEY "sk-ant-..." and then restart Jarvis.'
 )
-LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+Space)",
+LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)",
                 "wake_word": "Wake word: say \"Hey Jarvis\""}
-STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+Space works; Quit is in this menu."
+STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+1 works; Quit is in this menu."
 
 
 def main_screen():

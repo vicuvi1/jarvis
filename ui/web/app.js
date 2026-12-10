@@ -7,8 +7,8 @@ const STATUS_TEXT = {
   error: "Needs attention",
   muted: "Microphone muted",
 };
-const PUSH_TO_TALK_HINT = "Hold to talk · <kbd>Ctrl</kbd> + <kbd>Space</kbd>";
-const WAKE_WORD_HINT = "Say “Hey Jarvis” · or hold <kbd>Ctrl</kbd> + <kbd>Space</kbd>";
+const PUSH_TO_TALK_HINT = "Hold to talk · <kbd>Ctrl</kbd> + <kbd>1</kbd>";
+const WAKE_WORD_HINT = "Say “Hey Jarvis” · or hold <kbd>Ctrl</kbd> + <kbd>1</kbd>";
 const HINTS = {
   loading: "Loading voice models…",
   idle: PUSH_TO_TALK_HINT,

@@ -52,17 +52,26 @@ def test_gate_joins_chunks_and_applies_gain():
     assert samples[0] == 398
 
 
+def press_one(hotkey, message=0x0100):
+    from types import SimpleNamespace
+
+    from ui.hotkey import TALK_KEY_VK
+
+    hotkey._filter_talk_key(message, SimpleNamespace(vkCode=TALK_KEY_VK))
+
+
 def test_hotkey_needs_both_keys_and_ignores_key_repeat():
     events = []
     hotkey = HoldHotkey(lambda: events.append("press"), lambda: events.append("release"))
-    hotkey._key_down(keyboard.Key.space)
+    hotkey.listener.suppress_event = lambda: None
+    press_one(hotkey)
     assert events == []
     hotkey._key_down(keyboard.Key.ctrl_l)
-    hotkey._key_down(keyboard.Key.space)
-    hotkey._key_down(keyboard.Key.space)
+    press_one(hotkey)
+    press_one(hotkey)
     assert events == ["press"]
     hotkey._key_up(keyboard.Key.ctrl_l)
-    hotkey._key_up(keyboard.Key.space)
+    press_one(hotkey, 0x0101)
     assert events == ["press", "release"]
 
 
@@ -77,29 +86,21 @@ def test_moonshine_falls_back_to_whisper_for_other_languages():
     assert "German" in VOICE_SYSTEM_PROMPT.format(language=LANGUAGES["de"][0])
 
 
-def test_hotkey_swallows_space_only_while_ctrl_is_held():
-    from types import SimpleNamespace
-
-    from pynput import keyboard
-
-    from ui.hotkey import VK_SPACE, HoldHotkey
-
+def test_hotkey_swallows_1_only_while_ctrl_is_held():
     events = []
     hotkey = HoldHotkey(lambda: events.append("press"), lambda: events.append("release"))
     swallowed = []
     hotkey.listener.suppress_event = lambda: swallowed.append(True)
-    space = SimpleNamespace(vkCode=VK_SPACE)
 
-    hotkey._filter_space(0x0100, space)
+    press_one(hotkey)
+    press_one(hotkey, 0x0101)
     assert swallowed == [] and events == []
-    hotkey._key_up(keyboard.Key.space)
 
     hotkey._key_down(keyboard.Key.ctrl_l)
-    hotkey._filter_space(0x0100, space)
-    hotkey._filter_space(0x0100, space)
-    hotkey._filter_space(0x0101, space)
+    press_one(hotkey)
+    press_one(hotkey)
+    press_one(hotkey, 0x0101)
     assert events == ["press", "release"] and len(swallowed) == 3
-
 
 def make_app(tmp_path, monkeypatch):
     import ui.app

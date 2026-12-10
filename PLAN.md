@@ -44,7 +44,7 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - `voice/stt.py`: STT from settings (Whisper small default, Moonshine, Whisper base,
   Deepgram); a non-English language never uses Moonshine (falls back to Whisper)
 - Language setting: STT language, "reply in <language>" in the system prompt, Piper voice
-- `voice/push_to_talk.py` + `ui/hotkey.py`: hold Ctrl+Space; the Space press is swallowed so
+- `voice/push_to_talk.py` + `ui/hotkey.py`: hold Ctrl+1; the "1" press is swallowed so
   other apps don't see it; release ends the turn immediately
 - `FirstClauseAggregator` + voice system prompt live in `voice/speech.py`
 - Spoken yes/no for confirm-risk tools (Phase 2 gate); barge-in: pressing the talk key
@@ -73,6 +73,10 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Later candidates: web search, calendar/email (read-only first; anything that sends is
   `confirm`)
 
-## Phase 6 — Packaging + wake word
-- Windows build (PyInstaller), start with Windows option
-- CPU wake word (e.g. openWakeWord) as an alternative to push-to-talk
+## Phase 6 — Packaging + wake word — done
+- Windows build: `build.ps1` + `jarvis.spec` (PyInstaller, one folder) → `dist\Jarvis\Jarvis.exe`;
+  in the build, user data lives in `%LOCALAPPDATA%\Jarvis`
+- "Start with Windows" switch (HKCU Run key, `ui/autostart.py`)
+- Wake word mode (`voice/wake_word.py`): openWakeWord "hey_jarvis" on CPU, then Silero VAD
+  ends the turn after 0.8 s of silence; push-to-talk still works. The ready-made model is
+  CC BY-NC-SA (non-commercial): fine for personal use
