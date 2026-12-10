@@ -1,0 +1,118 @@
+"""Jarvis desktop app: pywebview window + push-to-talk voice engine.
+
+Run with:  .venv\\Scripts\\pythonw -m ui.app   (or the "Jarvis" shortcut)
+"""
+import json
+import sys
+
+import webview
+from loguru import logger
+
+from core.settings import LOG_DIR, PROJECT_DIR, Settings, env_var
+from ui.hotkey import HoldHotkey
+from voice.audio import input_devices
+from voice.stt import available_stt_options
+
+WEB_DIR = PROJECT_DIR / "ui" / "web"
+GAIN_OPTIONS = {"off": "Off", "auto": "Auto (recommended)", "12": "+12 dB", "20": "+20 dB",
+                "28": "+28 dB"}
+MISSING_KEY_MESSAGE = (
+    "ANTHROPIC_API_KEY is not set. Open PowerShell, run "
+    'setx ANTHROPIC_API_KEY "sk-ant-..." and then restart Jarvis.'
+)
+
+
+class Api:
+    """Methods the web page calls through window.pywebview.api."""
+
+    def __init__(self, app: "JarvisApp"):
+        self._app = app
+
+    def ready(self) -> dict:
+        state = self._app.initial_state()
+        self._app.start_engine()
+        return state
+
+    def press(self):
+        self._app.press()
+
+    def release(self):
+        self._app.release()
+
+    def save_settings(self, values: dict) -> dict:
+        return self._app.save_settings(values)
+
+
+class JarvisApp:
+    """Connects the window, the hotkey, the settings and the voice engine."""
+
+    def __init__(self):
+        self.settings = Settings()
+        self.api_key = env_var("ANTHROPIC_API_KEY")
+        self.window = None
+        self.engine = None
+        self.hotkey = HoldHotkey(self.press, self.release)
+
+    def run(self):
+        self.window = webview.create_window(
+            "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
+            width=460, height=720, min_size=(380, 520),
+        )
+        webview.start(icon=str(PROJECT_DIR / "ui" / "jarvis.ico"))
+        if self.engine:
+            self.engine.stop()
+        self.hotkey.stop()
+
+    def start_engine(self):
+        if self.engine or not self.api_key:
+            return
+        from voice.engine import VoiceEngine
+
+        self.engine = VoiceEngine(self.send)
+        self.engine.start(self.settings.all(), self.api_key)
+        self.hotkey.start()
+
+    def initial_state(self) -> dict:
+        return {
+            "settings": self.settings.all(),
+            "devices": input_devices(),
+            "stt_options": available_stt_options(),
+            "gain_options": GAIN_OPTIONS,
+            "error": None if self.api_key else MISSING_KEY_MESSAGE,
+        }
+
+    def send(self, event: dict):
+        if self.window:
+            self.window.evaluate_js(f"jarvis.onEvent({json.dumps(event)})")
+
+    def press(self):
+        if self.engine:
+            self.engine.press()
+
+    def release(self):
+        if self.engine:
+            self.engine.release()
+
+    def save_settings(self, values: dict) -> dict:
+        for key in ("input_device", "stt", "gain"):
+            self.settings.set(key, values[key])
+        if self.engine:
+            self.engine.start(self.settings.all(), self.api_key)
+        return self.settings.all()
+
+
+def setup_logging():
+    LOG_DIR.mkdir(exist_ok=True)
+    logger.remove()
+    logger.add(LOG_DIR / "jarvis.log", level="INFO", rotation="5 MB", retention=3)
+    if sys.stderr:
+        logger.add(sys.stderr, level="WARNING")
+
+
+def main():
+    setup_logging()
+    JarvisApp().run()
+
+
+if __name__ == "__main__":
+    main()

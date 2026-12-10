@@ -4,7 +4,7 @@ A personal desktop voice assistant for Windows. Instant answers for simple comma
 (no LLM), smart answers from Claude Haiku, and a plugin system for adding skills over time.
 Runs entirely on CPU. The real-time voice engine is [Pipecat](https://github.com/pipecat-ai/pipecat).
 
-> Status: scaffold + Pipecat spike ([spike/README.md](spike/README.md)).
+> Status: early desktop app (push-to-talk voice chat) + Pipecat spike ([spike/README.md](spike/README.md)).
 > See [PLAN.md](PLAN.md) for the build phases.
 
 ## Requirements
@@ -50,13 +50,34 @@ Open PowerShell in the project folder.
 
 Model files (Whisper, Moonshine, Piper voices) download on first run and are git-ignored.
 
+## Launch Jarvis
+
+Create the "Jarvis" shortcuts once (Desktop + Start Menu):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1
+```
+
+Then double-click **Jarvis**. It runs without a console window (`pythonw -m ui.app`).
+
+- Hold the round button, or hold **Ctrl+Space** anywhere in Windows, and speak. Release to send.
+- The status pill shows Loading / Idle / Listening / Thinking / Speaking.
+- Under each answer: time from release to transcript, to Haiku's first token, and to the
+  first spoken word.
+- ⚙ Settings: microphone, speech recognition (Moonshine / Whisper / Deepgram if
+  `DEEPGRAM_API_KEY` is set) and mic gain. Saved in `data/jarvis.db`.
+- If `ANTHROPIC_API_KEY` is missing, the window says so instead of starting.
+- Logs: `logs/jarvis.log`. To run with a console for debugging: `.\.venv\Scripts\python -m ui.app`.
+
+Known limit: Ctrl+Space also reaches the app you're in (for example, autocomplete in an editor).
+
 ## Project layout
 
 ```
 core/      event bus, config, logging, plugin manager, latency logger
 brain/     intent router (no LLM, Pipecat processor), plugin tool bridge, confirm gate
 voice/     Pipecat pipeline assembly, STT choice, push-to-talk, latency probe
-ui/        pywebview window, chat view, status indicator, settings page
+ui/        pywebview window (ui/web/), Ctrl+Space hotkey, icon
 plugins/   one folder per plugin (plugin.json + plugin.py)
 spike/     Pipecat experiments and latency benchmark
 tests/     pytest tests

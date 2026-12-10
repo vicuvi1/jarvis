@@ -140,3 +140,24 @@ voice, only proves the scripts work):
 
 Moonshine small added "Yeah" before most phrases when there was noise before the speech.
 Whisper base had one 10 s outlier (decoder fallback on a noisy clip).
+
+## Accuracy results with the user's voice (2026-12-10)
+
+Same 20 phrases, `--gain auto`, WER (lower is better). Three recordings: webcam mic at the old
+Windows level (speech -48 dBFS), webcam mic at 100 % (-34 dBFS), Galaxy Buds3 Pro over Bluetooth.
+
+| STT | webcam quiet | webcam 100 % | Buds | avg ms |
+|---|---:|---:|---:|---:|
+| whisper-small.en | **7.4 %** | 24.2 % | 26.3 % | 1400–2300 |
+| whisper-small.en-fast (beam 1, 8 threads) | 12.6 % | 22.1 % | 28.4 % | 1370–2000 |
+| whisper-distil-small.en-fast | 13.7 % | 37.9 % | 25.3 % | 1300–1700 |
+| whisper-distil-medium.en-fast | 14.7 % | 32.6 % | 26.3 % | ~3700 |
+| whisper-large-v3-turbo-fast | 9.5 % | 26.3 % | 17.9 % | ~7000 |
+| whisper-base.en | 21.1 % | 40.0 % | 28.4 % | 650–1300 |
+| moonshine-base | 38.9 % | 60.0 % | 41.1 % | ~90 |
+
+Webcam 100 % and Buds each have clips with no speech in them (recording stopped too early), which
+adds ~6–15 % to every option there. Findings: louder input didn't help (the webcam mic's sound is
+muffled, not just quiet); the Buds run as a Bluetooth phone-call mic on Windows (narrow band,
+heavy noise suppression); greedy decoding / more threads saves ~25 % time but costs a little
+accuracy, so the app uses Pipecat's default Whisper settings. Moonshine needs a better mic.

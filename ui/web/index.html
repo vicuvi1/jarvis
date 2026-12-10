@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Jarvis</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Jarvis</h1>
+    <div id="status" class="status loading"><span class="dot"></span><span id="status-text">Starting…</span></div>
+    <button id="settings-button" class="icon-button" title="Settings" aria-label="Settings">⚙</button>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main id="chat">
+    <p id="empty" class="empty">Hold the button or <kbd>Ctrl</kbd>+<kbd>Space</kbd> and ask something.<br>Release to send.</p>
+  </main>
+
+  <footer>
+    <button id="talk" class="talk" aria-label="Hold to talk">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+    </button>
+    <p class="hint">Hold to talk · <kbd>Ctrl</kbd>+<kbd>Space</kbd></p>
+  </footer>
+
+  <aside id="settings" class="settings" hidden>
+    <div class="settings-header">
+      <h2>Settings</h2>
+      <button id="settings-close" class="icon-button" aria-label="Close settings">✕</button>
+    </div>
+    <label>Microphone
+      <select id="input-device"></select>
+    </label>
+    <label>Speech recognition
+      <select id="stt"></select>
+    </label>
+    <label>Mic gain
+      <select id="gain"></select>
+    </label>
+    <p class="note">Saving restarts the voice engine (a few seconds).</p>
+    <button id="settings-save" class="primary">Save</button>
+  </aside>
+
+  <script src="app.js"></script>
+</body>
+</html>
