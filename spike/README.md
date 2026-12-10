@@ -17,13 +17,12 @@ Goal: check that Pipecat's local voice loop works and is fast enough on a CPU.
 ## Run it on Windows
 
 ```powershell
-pip install "pipecat-ai[silero,whisper,moonshine,anthropic,piper,local]>=1.18,<2"
-$env:ANTHROPIC_API_KEY = "sk-ant-..."
-python spike/local_voice.py                 # Moonshine, voice prompt, clause chunking
-python spike/local_voice.py --vad-stop 0.2  # shorter end-of-turn silence
-python spike/bench.py --baseline            # before: original spike settings
-python spike/bench.py                       # after: voice prompt + clause chunking + caching
-python spike/bench.py --vad-stop 0.2        # after, with 200 ms VAD stop
+# once: create .venv and install (see the main README)
+.\.venv\Scripts\python spike/local_voice.py                 # Moonshine, voice prompt, clause chunking
+.\.venv\Scripts\python spike/local_voice.py --vad-stop 0.2  # shorter end-of-turn silence
+.\.venv\Scripts\python spike/bench.py --baseline            # before: original spike settings
+.\.venv\Scripts\python spike/bench.py                       # after: voice prompt + clause chunking + caching
+.\.venv\Scripts\python spike/bench.py --vad-stop 0.2        # after, with 200 ms VAD stop
 ```
 
 Models (Whisper, Moonshine, Piper voices) download on first run.
@@ -117,11 +116,11 @@ Problem: the webcam mic gives errors like "Tell me about yourself" → "Turned m
 yourself", and invented phrases from noise ("The cake of him").
 
 ```powershell
-python spike/record.py --list-devices      # find the webcam mic's number
-python spike/record.py --device 3          # read 20 phrases; Enter to start/stop each
-python spike/accuracy.py                   # WER table for all STT options
-python spike/accuracy.py --gain auto       # same, with each clip boosted to -3 dBFS peak
-python spike/accuracy.py --details         # every transcript, to see the kind of errors
+.\.venv\Scripts\python spike/record.py --list-devices      # find the webcam mic's number
+.\.venv\Scripts\python spike/record.py --device 3          # read 20 phrases; Enter to start/stop each
+.\.venv\Scripts\python spike/accuracy.py                   # WER table for all STT options
+.\.venv\Scripts\python spike/accuracy.py --gain auto       # same, with each clip boosted to -3 dBFS peak
+.\.venv\Scripts\python spike/accuracy.py --details         # every transcript, to see the kind of errors
 $env:DEEPGRAM_API_KEY = "..."              # optional: adds Deepgram to the table
 ```
 

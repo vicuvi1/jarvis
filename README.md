@@ -18,19 +18,20 @@ Runs entirely on CPU. The real-time voice engine is [Pipecat](https://github.com
 
 Open PowerShell in the project folder.
 
-1. Create and activate a virtual environment:
+1. Create a virtual environment in the project (`.venv`, git-ignored):
 
    ```powershell
-   py -3.11 -m venv .venv
-   .\.venv\Scripts\Activate.ps1
+   py -3.13 -m venv .venv
    ```
 
-2. Install dependencies (Pipecat with Silero, Whisper, Moonshine, Deepgram, Anthropic,
+2. Install dependencies into it (Pipecat with Silero, Whisper, Moonshine, Deepgram, Anthropic,
    Piper and local audio; `dev` adds the test tools):
 
    ```powershell
-   pip install -e ".[dev]"
+   .\.venv\Scripts\python -m pip install -e ".[dev]"
    ```
+
+   All commands below use `.\.venv\Scripts\python`, so you don't need to activate the venv.
 
 3. Set your Anthropic API key for your user account (open a new terminal afterwards):
 
@@ -44,7 +45,7 @@ Open PowerShell in the project folder.
 4. Run the tests:
 
    ```powershell
-   pytest
+   .\.venv\Scripts\python -m pytest
    ```
 
 Model files (Whisper, Moonshine, Piper voices) download on first run and are git-ignored.
