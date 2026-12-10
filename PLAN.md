@@ -4,8 +4,9 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 
 ## Phase 0 — Pipecat spike (see `spike/README.md`)
 - Pipecat 1.18 local pipeline: Silero VAD → STT → Haiku → Piper — works on Windows
-- Windows baseline 1305 ms end of speech → first audio; round 1 optimizations done
-  (clause chunking, voice prompt, caching, configurable VAD); waiting for the user's re-run
+- Windows: 1240 ms → 1071 ms after round 1 (clause chunking, voice prompt, caching); live
+  ~1.0 s with the webcam mic. Speed goal met.
+- Webcam-mic accuracy test (`record.py` + `accuracy.py`): waiting for the user's results
 
 ## Phase 1 — Core + plugin system (no Pipecat yet)
 - `core/bus.py`: async event bus (subscribe / publish)

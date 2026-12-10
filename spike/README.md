@@ -6,6 +6,11 @@ Goal: check that Pipecat's local voice loop works and is fast enough on a CPU.
   Prints "end of speech → first audio" per turn and the average when you press Ctrl+C.
 - `bench.py`: the same pipeline fed from generated WAV questions instead of a mic, so it can run
   headless. Measures 10 questions automatically, per stage (transcript, LLM first token, first audio).
+- `record.py`: records you reading 20 typical assistant phrases + 3 s of silence into
+  `spike/my_voice/` (gitignored), printing the input level after each take.
+- `accuracy.py`: runs every STT option on those recordings; prints WER, words invented on the
+  silence clip, and transcription time. `--gain 12` / `--gain auto` boosts the audio first.
+- `audio_utils.py`: phrase list, WAV read/write, level (speech / noise / SNR / peak) and gain.
 - `voice_common.py`: shared voice system prompt, fast-start TTS chunking (`FirstClauseAggregator`),
   LLM with prompt caching, VAD settings, logging (`--debug` to see Pipecat's DEBUG logs).
 
@@ -100,3 +105,39 @@ All 10 benchmark questions transcribed correctly at both settings (they have no 
 0.2 s saves ~100 ms per turn but splits sentences at normal "thinking" pauses (250–300 ms).
 Default stays 0.3 s. Better fix for Phase 3: with push-to-talk, **releasing the key ends the
 turn**, so no VAD silence wait at all (saves the full 300 ms) and pauses never split a question.
+
+## Spike result on Windows (user's PC)
+
+`bench.py --baseline` 1240 ms → `bench.py` 1071 ms average end of speech → first audio.
+Live with the webcam mic: ~860–1200 ms, ~1.0 s average. **Speed goal met.**
+
+## Accuracy test (webcam mic)
+
+Problem: the webcam mic gives errors like "Tell me about yourself" → "Turned me about
+yourself", and invented phrases from noise ("The cake of him").
+
+```powershell
+python spike/record.py --list-devices      # find the webcam mic's number
+python spike/record.py --device 3          # read 20 phrases; Enter to start/stop each
+python spike/accuracy.py                   # WER table for all STT options
+python spike/accuracy.py --gain auto       # same, with each clip boosted to -3 dBFS peak
+python spike/accuracy.py --details         # every transcript, to see the kind of errors
+$env:DEEPGRAM_API_KEY = "..."              # optional: adds Deepgram to the table
+```
+
+Level guide (printed by both scripts): speech below about -35 dBFS is quiet (try the suggested
+`--gain`), a peak above -1 dBFS is clipping, SNR below 15 dB means background noise is close to
+your voice level, and gain won't fix that (gain boosts noise too).
+
+Cloud check on synthetic "bad mic" clips (Piper voice at -38 dBFS + rumbly noise; NOT your
+voice, only proves the scripts work):
+
+| option | WER, no gain | WER, `--gain auto` | silence words | avg ms |
+|---|---:|---:|---:|---:|
+| moonshine-base | 4.2 % | 0.0 % | 0 | ~130 |
+| whisper-base.en | 2.1 % | 0.0 % | 0 | ~630–970 |
+| whisper-small.en | 0.0 % | 0.0 % | 0 | ~1200 |
+| moonshine-small | 16.8 % | 14.7 % | 1 | ~280 |
+
+Moonshine small added "Yeah" before most phrases when there was noise before the speech.
+Whisper base had one 10 s outlier (decoder fallback on a noisy clip).
