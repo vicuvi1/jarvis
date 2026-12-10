@@ -6,7 +6,8 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Pipecat 1.18 local pipeline: Silero VAD → STT → Haiku → Piper — works on Windows
 - Windows: 1240 ms → 1071 ms after round 1 (clause chunking, voice prompt, caching); live
   ~1.0 s with the webcam mic. Speed goal met.
-- Webcam-mic accuracy test (`record.py` + `accuracy.py`): waiting for the user's results
+- Webcam-mic accuracy test done (results in `spike/README.md`): Moonshine too inaccurate with
+  this mic; default STT is Whisper small until a better (wired USB) mic
 
 ## Phase 1 — Core + plugin system (no Pipecat yet)
 - `core/bus.py`: async event bus (subscribe / publish)

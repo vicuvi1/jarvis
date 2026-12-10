@@ -31,9 +31,11 @@ Haiku, easy to add many plugins over time.
 - LLM: `claude-haiku-5-5` via Pipecat `AnthropicLLMService`, streaming + function calling.
   Key from env var `ANTHROPIC_API_KEY`, never hardcoded.
 - STT (all via Pipecat, chosen in settings):
-  - **Default: Moonshine base** (CPU, ONNX, English model). Spike: 464 ms end of speech →
-    transcript vs 917 ms for Whisper base.
-  - Options: Whisper (faster-whisper, CPU int8) and Deepgram streaming (cloud, needs a key).
+  - **Default: Whisper small.en** (faster-whisper, CPU int8). The user's decision after the
+    accuracy test: with the webcam mic Moonshine base had 39–60 % word errors, Whisper small
+    7–24 %, at ~1.4–2 s per clip. Revisit (switch back to Moonshine) once there's a better mic.
+  - Options: Moonshine base (CPU, ONNX, English model; ~90 ms per clip, 464 ms end of speech →
+    transcript in the spike), Whisper base, and Deepgram (cloud, needs a key).
   - **Moonshine is treated as English-only.** We use only its English model. Non-English mode
     must use Whisper or Deepgram: when the language setting isn't English, the settings must
     not offer Moonshine. Moonshine's few non-English models are not used; some of them

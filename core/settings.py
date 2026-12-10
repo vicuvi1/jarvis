@@ -11,7 +11,7 @@ LOG_DIR = PROJECT_DIR / "logs"
 
 DEFAULTS = {
     "input_device": None,
-    "stt": "moonshine-base",
+    "stt": "whisper-small.en",
     "gain": "auto",
 }
 
