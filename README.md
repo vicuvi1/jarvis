@@ -2,9 +2,10 @@
 
 A personal desktop voice assistant for Windows. Instant answers for simple commands
 (no LLM), smart answers from Claude Haiku, and a plugin system for adding skills over time.
-Runs entirely on CPU.
+Runs entirely on CPU. The real-time voice engine is [Pipecat](https://github.com/pipecat-ai/pipecat).
 
-> Status: scaffold only. See [PLAN.md](PLAN.md) for the build phases.
+> Status: scaffold + Pipecat spike ([spike/README.md](spike/README.md)).
+> See [PLAN.md](PLAN.md) for the build phases.
 
 ## Requirements
 
@@ -24,10 +25,11 @@ Open PowerShell in the project folder.
    .\.venv\Scripts\Activate.ps1
    ```
 
-2. Install dependencies. `voice` adds speech-to-text, VAD and TTS; `dev` adds the test tools.
+2. Install dependencies (Pipecat with Silero, Whisper, Moonshine, Deepgram, Anthropic,
+   Piper and local audio; `dev` adds the test tools):
 
    ```powershell
-   pip install -e ".[voice,dev]"
+   pip install -e ".[dev]"
    ```
 
 3. Set your Anthropic API key for your user account (open a new terminal afterwards):
@@ -45,17 +47,17 @@ Open PowerShell in the project folder.
    pytest
    ```
 
-Model files (Whisper, Piper voices, Silero VAD) go in `models/`, which is git-ignored.
-Download steps are added in Phase 3.
+Model files (Whisper, Moonshine, Piper voices) download on first run and are git-ignored.
 
 ## Project layout
 
 ```
 core/      event bus, config, logging, plugin manager, latency logger
-brain/     intent router (no LLM), Haiku client, tool registry, conversation memory
-voice/     hotkey, mic capture, VAD, speech-to-text providers, text-to-speech
+brain/     intent router (no LLM, Pipecat processor), plugin tool bridge, confirm gate
+voice/     Pipecat pipeline assembly, STT choice, push-to-talk, latency probe
 ui/        pywebview window, chat view, status indicator, settings page
 plugins/   one folder per plugin (plugin.json + plugin.py)
+spike/     Pipecat experiments and latency benchmark
 tests/     pytest tests
 ```
 

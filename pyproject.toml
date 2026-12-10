@@ -4,23 +4,15 @@ version = "0.0.1"
 description = "Personal desktop voice assistant for Windows"
 requires-python = ">=3.11"
 dependencies = [
-    "anthropic>=0.40",
+    "pipecat-ai[silero,whisper,moonshine,deepgram,anthropic,piper,local]>=1.18,<2",
     "keyring>=25",
+    "pynput>=1.7",
     "pywebview>=5",
     "pystray>=0.19",
     "pillow>=10",
 ]
 
 [project.optional-dependencies]
-voice = [
-    "numpy>=1.26",
-    "sounddevice>=0.4",
-    "pynput>=1.7",
-    "onnxruntime>=1.17",
-    "faster-whisper>=1.0",
-    "deepgram-sdk>=3",
-    "piper-tts>=1.2",
-]
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.23",
