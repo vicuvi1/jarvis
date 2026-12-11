@@ -136,7 +136,7 @@ class PluginManager:
                         return info, intent, IntentMatch(text=text, groups=groups)
         return None
 
-    async def run_intent(self, info: PluginInfo, intent: Intent, match: IntentMatch) -> str:
+    async def run_intent(self, info: PluginInfo, intent: Intent, match: IntentMatch) -> str | None:
         try:
             reply = await intent.handler(match)
         except Exception as error:  # noqa: BLE001

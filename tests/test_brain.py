@@ -255,3 +255,28 @@ async def test_misheard_commands_still_get_instant_answers(tmp_path):
     assert (await router.answer("Stove a timer.")).needs_confirmation
     assert await router.answer("Is it still raining?") is None
     await manager.teardown_all()
+
+
+async def test_claude_starts_fresh_after_a_long_break():
+    import time
+
+    from pipecat.frames.frames import LLMMessagesUpdateFrame
+
+    from brain.pipeline import IDLE_RESET_SECS, RouterProcessor
+
+    class NoRouter:
+        async def answer(self, text):
+            return None
+
+    processor = RouterProcessor(NoRouter(), ConfirmGate(), lambda text: None)
+    pushed = []
+
+    async def push_frame(frame, direction=None):
+        pushed.append(frame)
+
+    processor.push_frame = push_frame
+    await processor.handle("hello")
+    assert not any(isinstance(f, LLMMessagesUpdateFrame) for f in pushed)
+    processor.last_turn = time.monotonic() - IDLE_RESET_SECS - 1
+    await processor.handle("hello again")
+    assert any(isinstance(f, LLMMessagesUpdateFrame) and f.messages == [] for f in pushed)

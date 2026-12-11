@@ -153,7 +153,7 @@ async def test_open_app(jarvis, monkeypatch):
     monkeypatch.setattr("os.startfile", opened.append)
     assert await say(jarvis, "Open Chrome") == "Opening Google Chrome."
     assert opened == ["shell:AppsFolder\\Chrome"]
-    assert await say(jarvis, "launch uninstall foo") == "I couldn't find an app called uninstall foo."
+    assert await say(jarvis, "launch uninstall foo") is None
 
 
 def test_media_commands_match_and_play_music_goes_to_claude():

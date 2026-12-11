@@ -40,7 +40,8 @@ class Router:
         self.confirm = confirm
 
     async def answer(self, text: str) -> RouterReply | None:
-        """The reply for a matching intent, or None when Claude should answer."""
+        """The reply for a matching intent, or None when Claude should answer (no intent
+        matched, or the intent's handler returned None: "that's not for me after all")."""
         found = self.manager.match(text) or self.manager.match(fix_sound_alikes(text))
         if not found:
             return None
@@ -56,4 +57,5 @@ class Router:
                 from_tool=False,
             ))
             return RouterReply(prompt, needs_confirmation=True)
-        return RouterReply(await self.manager.run_intent(info, intent, match))
+        reply = await self.manager.run_intent(info, intent, match)
+        return None if reply is None else RouterReply(reply)

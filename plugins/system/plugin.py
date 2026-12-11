@@ -176,9 +176,10 @@ class SystemPlugin(BasePlugin):
         os.startfile(f"shell:AppsFolder\\{app_id}")
         return app_name
 
-    async def open_intent(self, match: IntentMatch) -> str:
+    async def open_intent(self, match: IntentMatch) -> str | None:
+        """No such app ("open my calendar"): None lets Claude answer instead."""
         opened = await self.open_app(match.groups["app"])
-        return f"Opening {opened}." if opened else f"I couldn't find an app called {match.groups['app']}."
+        return f"Opening {opened}." if opened else None
 
     async def get_volume_tool(self, args: dict) -> ToolResult:
         return ToolResult(f"{get_volume()}")

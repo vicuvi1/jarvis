@@ -164,8 +164,8 @@ class TimersPlugin(BasePlugin):
             ),
             Tool(
                 name="set_reminder",
-                description="Remind the user at a local date and time. Call clock__now first "
-                            "if you need today's date.",
+                description="Remind the user at a local date and time (today's date is in "
+                            "the [Now: ...] note).",
                 input_schema={
                     "type": "object",
                     "properties": {

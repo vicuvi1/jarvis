@@ -62,7 +62,7 @@ class VoiceEngine:
 
     Events sent to on_event (dicts): status (loading / idle / listening / thinking /
     speaking), user (transcript), assistant (streamed text), assistant_end, latency, error,
-    level (mic volume in dBFS while listening).
+    level (mic volume in dBFS while listening), confirm (prompt waiting for a yes, or None).
     Plugins and MCP servers are loaded on the engine's own event loop the first time it starts.
     """
 
@@ -158,7 +158,9 @@ class VoiceEngine:
             make_tts, language, settings["tts"], settings["kokoro_voice"]
         )
         await warm_up(tts)
-        brain = self.brain = build_brain(self.manager, api_key, self._on_say, language, self.mcp)
+        brain = self.brain = build_brain(
+            self.manager, api_key, self._on_say, language, self.mcp, self._on_confirm
+        )
         self.transcript_tap = EventTap((TranscriptionFrame,), self._on_transcript)
         pipeline = Pipeline([
             transport.input(),
@@ -255,6 +257,9 @@ class VoiceEngine:
         self._on_say(text)
         if self.brain:
             await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
+
+    def _on_confirm(self, prompt: str | None):
+        self.on_event({"type": "confirm", "prompt": prompt})
 
     def _on_say(self, text: str):
         self.on_event({"type": "assistant", "text": text})

@@ -3,12 +3,14 @@
     transcript -> RouterProcessor -> user aggregator -> Claude Haiku (plugin tools) -> ...
                                                                    ... -> assistant aggregator
 """
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
 from pipecat.frames.frames import (
     LLMMessagesAppendFrame,
+    LLMMessagesUpdateFrame,
     LLMUpdateSettingsFrame,
     TranscriptionFrame,
     TTSSpeakFrame,
@@ -35,6 +37,8 @@ from voice.speech import make_llm, voice_prompt
 DECLINED_REPLY = "Okay, I won't."
 DECLINED_NOTE = "[The user said no. The action did not run.]"
 CANCELLED_NOTE = "[The user didn't answer the confirmation, so that action was cancelled and did not run.]"
+
+IDLE_RESET_SECS = 30 * 60
 
 
 def with_time_note(text: str, now: datetime | None = None) -> str:
@@ -81,6 +85,7 @@ class RouterProcessor(FrameProcessor):
         self.on_say = on_say
         self.base_prompt = base_prompt
         self.sent_prompt = base_prompt
+        self.last_turn = time.monotonic()
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
@@ -94,6 +99,7 @@ class RouterProcessor(FrameProcessor):
 
     async def handle(self, text: str) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
+        await self.start_fresh_after_a_break()
         action = self.confirm.take()
         if action and (is_yes(text) or is_no(text)):
             await self.answer_confirmation(text, action)
@@ -108,6 +114,14 @@ class RouterProcessor(FrameProcessor):
             return False
         await self.say(text, reply.text)
         return True
+
+    async def start_fresh_after_a_break(self):
+        """After IDLE_RESET_SECS without talking, Claude starts with an empty conversation:
+        old turns would be re-sent (and re-cached) with every question for the rest of the day."""
+        now = time.monotonic()
+        if now - self.last_turn > IDLE_RESET_SECS:
+            await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
+        self.last_turn = now
 
     async def answer_confirmation(self, text: str, action: PendingAction):
         if not is_yes(text):
@@ -160,10 +174,12 @@ def build_brain(
     on_say: Callable[[str], None],
     language: str = "en",
     mcp=None,
+    on_confirm: Callable[[str | None], None] | None = None,
 ) -> Brain:
     """on_say(text) is called for everything Jarvis says without Claude writing it.
-    mcp: the McpManager, whose running servers' tools Claude can use too."""
-    confirm = ConfirmGate()
+    mcp: the McpManager, whose running servers' tools Claude can use too.
+    on_confirm(prompt or None): an action starts or stops waiting for a yes."""
+    confirm = ConfirmGate(on_confirm)
     tools = tools_schema(manager, mcp)
     context = LLMContext(tools=tools) if tools else LLMContext()
     llm = make_llm(api_key, language)
