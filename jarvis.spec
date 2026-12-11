@@ -15,6 +15,7 @@ hiddenimports = [
     "pipecat.services.anthropic.llm",
     "pipecat.transports.local.audio",
     "pipecat.audio.vad.silero",
+    "pipecat.audio.turn.smart_turn.local_smart_turn_v3",
     "pynput.keyboard._win32",
     "pynput.mouse._win32",
     "pystray._win32",
@@ -24,7 +25,8 @@ hiddenimports = [
 ]
 for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "piper",
                 "openwakeword", "moonshine_voice", "tokenizers", "clr_loader", "pythonnet",
-                "comtypes", "pycaw", "kokoro_onnx", "espeakng_loader", "phonemizer"]:
+                "comtypes", "pycaw", "pipecat_resampler", "kokoro_onnx", "espeakng_loader",
+                "phonemizer"]:
     package_datas, package_binaries, package_imports = collect_all(package)
     datas += package_datas
     binaries += package_binaries
