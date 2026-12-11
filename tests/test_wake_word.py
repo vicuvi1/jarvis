@@ -1,4 +1,5 @@
 import numpy as np
+from pipecat.audio.turn.base_turn_analyzer import EndOfTurnState
 from pipecat.audio.vad.vad_analyzer import VADState
 from pipecat.frames.frames import InputAudioRawFrame
 
@@ -18,9 +19,40 @@ class FakeModel:
 class FakeVad:
     def __init__(self, states):
         self.states = iter(states)
+        self.heard = []
 
     async def analyze_audio(self, audio):
+        self.heard.append(np.frombuffer(audio, dtype=np.int16).max())
         return next(self.states)
+
+
+class FakeTurnModel:
+    """Answers each "is the user done?" question from a list; counts silent frames like the real one."""
+
+    def __init__(self, verdicts=(), fallback_frames=100):
+        self.verdicts = iter(verdicts)
+        self.fallback_frames = fallback_frames
+        self.silent_frames = 0
+        self.questions = 0
+
+    def set_sample_rate(self, rate):
+        pass
+
+    def update_vad_start_secs(self, secs):
+        pass
+
+    def clear(self):
+        self.silent_frames = 0
+
+    def append_audio(self, audio, is_speech):
+        self.silent_frames = 0 if is_speech else self.silent_frames + 1
+        if self.silent_frames >= self.fallback_frames:
+            return EndOfTurnState.COMPLETE
+        return EndOfTurnState.INCOMPLETE
+
+    async def analyze_end_of_turn(self):
+        self.questions += 1
+        return next(self.verdicts), None
 
 
 def frame(value=0, samples=CHUNK_SAMPLES):
@@ -28,8 +60,8 @@ def frame(value=0, samples=CHUNK_SAMPLES):
     return InputAudioRawFrame(audio=audio, sample_rate=16000, num_channels=1)
 
 
-def make_gate(events):
-    gate = WakeWordGate("off", FakeModel(), lambda: events.append("wake"),
+def make_gate(events, turn_model=None, gain="off"):
+    gate = WakeWordGate(gain, FakeModel(), turn_model or FakeTurnModel(), lambda: events.append("wake"),
                         lambda had_speech: events.append(f"end:{had_speech}"))
     gate.pushed = []
 
@@ -40,9 +72,9 @@ def make_gate(events):
     return gate
 
 
-async def test_wake_word_opens_the_turn_and_silence_ends_it():
+async def test_wake_word_opens_the_turn_and_a_finished_sentence_ends_it():
     events = []
-    gate = make_gate(events)
+    gate = make_gate(events, FakeTurnModel([EndOfTurnState.COMPLETE]))
     await gate.process_frame(frame(), None)
     assert events == [] and gate.pushed == []
     await gate.process_frame(frame(1000), None)
@@ -53,6 +85,33 @@ async def test_wake_word_opens_the_turn_and_silence_ends_it():
     assert events == ["wake", "end:True"]
     assert "VADUserStoppedSpeakingFrame" in gate.pushed
     assert not gate.held and not gate.by_wake
+    assert gate.turn_model.questions == 1
+
+
+async def test_a_mid_sentence_pause_keeps_listening():
+    events = []
+    gate = make_gate(events, FakeTurnModel([EndOfTurnState.INCOMPLETE, EndOfTurnState.COMPLETE]))
+    await gate.process_frame(frame(1000), None)
+    gate.vad = FakeVad([VADState.SPEAKING] * 3 + [VADState.QUIET] * 3
+                       + [VADState.SPEAKING] * 3 + [VADState.QUIET])
+    for _ in range(9):
+        await gate.process_frame(frame(5), None)
+    assert events == ["wake"] and gate.by_wake
+    await gate.process_frame(frame(5), None)
+    assert events == ["wake", "end:True"]
+    assert gate.turn_model.questions == 2
+
+
+async def test_a_long_silence_ends_the_turn_even_if_the_model_says_not_done():
+    events = []
+    gate = make_gate(events, FakeTurnModel([EndOfTurnState.INCOMPLETE], fallback_frames=4))
+    await gate.process_frame(frame(1000), None)
+    gate.vad = FakeVad([VADState.SPEAKING] * 3 + [VADState.QUIET] * 4)
+    for _ in range(6):
+        await gate.process_frame(frame(5), None)
+    assert events == ["wake"]
+    await gate.process_frame(frame(5), None)
+    assert events == ["wake", "end:True"]
 
 
 async def test_nothing_said_after_the_wake_word_sends_no_audio():
@@ -69,3 +128,13 @@ def test_autostart_command_uses_the_venv_pythonw():
     from ui.autostart import launch_command
 
     assert launch_command().endswith('pythonw.exe" -m ui.app')
+
+
+async def test_the_vad_hears_the_mic_with_the_gain_of_the_wake_word():
+    events = []
+    gate = make_gate(events, FakeTurnModel([EndOfTurnState.COMPLETE]), gain="auto")
+    await gate.process_frame(frame(1000), None)
+    gate.vad = FakeVad([VADState.SPEAKING, VADState.QUIET])
+    await gate.process_frame(frame(100), None)
+    assert 2300 <= gate.vad.heard[0] <= 2330
+

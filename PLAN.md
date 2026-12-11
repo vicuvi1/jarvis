@@ -91,3 +91,21 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
   is stopped and shows the problem in ⚙; the app keeps running
 - First server: Windows-MCP (off by default): Snapshot and Wait (safe); App, Click, Type,
   Scroll, Shortcut (confirm). Its PowerShell, files, registry and process tools are not used
+
+## Smart Turn for wake word mode — done
+- `WakeWordGate` (`voice/wake_word.py`): Silero VAD notices a 0.2 s pause, then Pipecat's
+  local Smart Turn v3 model (CPU ONNX, bundled in Pipecat, no download) decides whether the
+  question is finished; if not, it keeps listening. 1.5 s of silence ends the turn anyway.
+  Push-to-talk is unchanged.
+- Measured with `spike/smart_turn_bench.py` (end of speech → turn ended, this PC):
+  - The user's 20 quiet-room recordings: median ~920 ms before (0.8 s VAD) → ~390 ms;
+    2 of them were judged "not finished" and waited for the fallback (~1.57 s)
+  - Smart Turn check: 60–150 ms per check (depends on what else the PC is doing)
+  - Mid-sentence pauses (Piper voice, pause put inside the sentence): "Open Spotify and…
+    (1 s) play some jazz" is no longer cut off; "Set a timer for… (1 s) ten minutes" still
+    is: Smart Turn judges Piper's "Set a timer for" finished. Results on synthetic speech change
+    with the background noise, so try real hesitations by voice
+- The VAD and Smart Turn now hear the mic with the gain applied ("auto": the gain that brings
+  the "Hey Jarvis" just said to -3 dBFS). Before, the VAD heard the raw level: at the webcam
+  mic's level (peak about -38 dBFS) the old gate never ended a turn on any of the 20
+  recordings; now it ends all 20 (median ~420 ms, `smart_turn_bench.py --raw`)
