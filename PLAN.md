@@ -94,4 +94,8 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
     (1 s) play some jazz" is no longer cut off; "Set a timer for… (1 s) ten minutes" still
     is: Smart Turn judges Piper's "Set a timer for" finished. Results on synthetic speech change
     with the background noise, so try real hesitations by voice
+- The VAD and Smart Turn now hear the mic with the gain applied ("auto": the gain that brings
+  the "Hey Jarvis" just said to -3 dBFS). Before, the VAD heard the raw level: at the webcam
+  mic's level (peak about -38 dBFS) the old gate never ended a turn on any of the 20
+  recordings; now it ends all 20 (median ~420 ms, `smart_turn_bench.py --raw`)
 

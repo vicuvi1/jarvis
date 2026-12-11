@@ -19,8 +19,10 @@ class FakeModel:
 class FakeVad:
     def __init__(self, states):
         self.states = iter(states)
+        self.heard = []
 
     async def analyze_audio(self, audio):
+        self.heard.append(np.frombuffer(audio, dtype=np.int16).max())
         return next(self.states)
 
 
@@ -58,8 +60,8 @@ def frame(value=0, samples=CHUNK_SAMPLES):
     return InputAudioRawFrame(audio=audio, sample_rate=16000, num_channels=1)
 
 
-def make_gate(events, turn_model=None):
-    gate = WakeWordGate("off", FakeModel(), turn_model or FakeTurnModel(), lambda: events.append("wake"),
+def make_gate(events, turn_model=None, gain="off"):
+    gate = WakeWordGate(gain, FakeModel(), turn_model or FakeTurnModel(), lambda: events.append("wake"),
                         lambda had_speech: events.append(f"end:{had_speech}"))
     gate.pushed = []
 
@@ -126,3 +128,13 @@ def test_autostart_command_uses_the_venv_pythonw():
     from ui.autostart import launch_command
 
     assert launch_command().endswith('pythonw.exe" -m ui.app')
+
+
+async def test_the_vad_hears_the_mic_with_the_gain_of_the_wake_word():
+    events = []
+    gate = make_gate(events, FakeTurnModel([EndOfTurnState.COMPLETE]), gain="auto")
+    await gate.process_frame(frame(1000), None)
+    gate.vad = FakeVad([VADState.SPEAKING, VADState.QUIET])
+    await gate.process_frame(frame(100), None)
+    assert 2300 <= gate.vad.heard[0] <= 2330
+

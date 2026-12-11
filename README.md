@@ -76,7 +76,8 @@ Then double-click **Jarvis**. It runs without a console window (`pythonw -m ui.a
 - Or switch ⚙ → "How to talk to Jarvis" to **Wake word**: say "Hey Jarvis", then your
   question; Jarvis answers when you stop talking (Ctrl+1 keeps working too). After a 0.2 s
   pause, Pipecat's Smart Turn model (local, CPU, ships with Pipecat) decides whether you have
-  finished or are only pausing mid-sentence; 1.5 s of silence always ends the turn.
+  finished or are only pausing mid-sentence; 1.5 s of silence always ends the turn. Both
+  use the mic gain setting (with "auto", set from how loud you said "Hey Jarvis").
 - Or type a question in the box at the bottom and press Enter: it's answered (and spoken)
   exactly like a spoken one.
 - Running timers and reminders show as pills under the header with a live countdown; × cancels.

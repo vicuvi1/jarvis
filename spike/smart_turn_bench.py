@@ -9,7 +9,8 @@ end of speech -> turn ended, and whether it ended in the middle of a sentence.
     python spike/smart_turn_bench.py --voice-dir spike/my_voice_quiet --piper-dir spike/models --old-gate old_wake_word.py
 
 --voice-dir: recordings from spike/record.py. --piper-dir: folder with the en_US-ryan-medium
-Piper voice. --fallback: try another FALLBACK_PAUSE_SECS.
+Piper voice. --fallback: try another FALLBACK_PAUSE_SECS. --raw: feed the recordings at the
+mic's own level (the new gate applies the "auto" gain itself; the old one never did).
 
 Time = audio time when the gate ended the turn, minus the true end of speech, plus the
 time the final Smart Turn check took (the audio is fed faster than real time).
@@ -60,13 +61,14 @@ def speech_end(samples: np.ndarray) -> float:
     return (loud[-1] + 1) * FRAME / SAMPLE_RATE
 
 
-def recorded_clips(folder: Path) -> list[dict]:
+def recorded_clips(folder: Path, raw: bool) -> list[dict]:
     items = json.loads((folder / "phrases.json").read_text())
     clips = []
     for item in items:
         if item["text"]:
             samples = load_wav(folder / item["file"])
-            samples = apply_gain(samples, gain_db_for(samples, "auto"))
+            if not raw:
+                samples = apply_gain(samples, gain_db_for(samples, "auto"))
             clips.append({"name": item["text"], "audio": samples, "end": speech_end(samples),
                           "room": quietest_part(samples)})
     return clips
@@ -150,6 +152,7 @@ async def run_clip(make_gate, clip: dict) -> tuple[float | None, float]:
         pass
 
     gate.push_frame = push_frame
+    gate.recent = clip["audio"]
     await gate.start_wake_turn()
     tail = np.resize(clip["room"], int(TAIL_SECS * SAMPLE_RATE))
     audio = np.concatenate([clip["audio"], tail])
@@ -179,19 +182,20 @@ async def main():
     parser.add_argument("--voice-dir", type=Path)
     parser.add_argument("--piper-dir", type=Path)
     parser.add_argument("--old-gate", type=Path, help="copy of the old voice/wake_word.py")
+    parser.add_argument("--raw", action="store_true")
     parser.add_argument("--fallback", type=float, default=wake_word.FALLBACK_PAUSE_SECS)
     args = parser.parse_args()
     wake_word.FALLBACK_PAUSE_SECS = args.fallback
 
     clips = []
     if args.voice_dir:
-        clips += recorded_clips(args.voice_dir)
+        clips += recorded_clips(args.voice_dir, args.raw)
     if args.piper_dir:
         clips += piper_clips(args.piper_dir)
     smart_turn = TimedTurnModel(wake_word.load_turn_model())
 
     def new_gate(on_end):
-        return wake_word.WakeWordGate("off", FakeWakeModel(), smart_turn,
+        return wake_word.WakeWordGate("auto", FakeWakeModel(), smart_turn,
                                       lambda: None, on_end), smart_turn
 
     gates = [("Smart Turn", new_gate)]
@@ -217,6 +221,9 @@ async def main():
 
     for name, delays in results.items():
         ok = [d for d in delays if d >= -50]
+        if not ok:
+            print(f"{name}: never ended a turn")
+            continue
         print(f"{name}: median {np.median(ok):.0f} ms, mean {np.mean(ok):.0f} ms, "
               f"cut off {len(delays) - len(ok)} of {len(delays)}")
     checks = smart_turn.check_ms[1:]

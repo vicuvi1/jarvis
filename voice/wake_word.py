@@ -4,6 +4,8 @@ openWakeWord listens for "Hey Jarvis" on the CPU (about 2 ms per 80 ms of audio)
 hears it, Silero VAD notices short pauses and Pipecat's Smart Turn model (local, CPU, ONNX)
 listens to the whole question to decide whether you have finished or are only pausing
 mid-sentence. If Smart Turn keeps saying "not finished", a longer silence ends the turn anyway.
+Both hear the audio with the mic gain applied: with "auto", the gain that brings the
+"Hey Jarvis" you just said to -3 dBFS, so a quiet mic still ends the turn.
 The talk key still works.
 
 Note: openWakeWord's ready-made "hey_jarvis" model is licensed for non-commercial use only
@@ -19,6 +21,7 @@ from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams, VADState
 from pipecat.frames.frames import InputAudioRawFrame, ProposedUserStoppedSpeakingFrame
 
+from voice.audio import apply_gain, gain_db_for
 from voice.push_to_talk import PushToTalkGate
 
 WAKE_MODEL = "hey_jarvis"
@@ -29,6 +32,7 @@ SHORT_PAUSE_SECS = 0.2
 FALLBACK_PAUSE_SECS = 1.5
 NO_SPEECH_TIMEOUT_SECS = 5
 MAX_TURN_SECS = 20
+RECENT_SECS = 2
 
 
 def load_wake_model():
@@ -69,6 +73,8 @@ class WakeWordGate(PushToTalkGate):
         self.turn_model.set_sample_rate(SAMPLE_RATE)
         self.turn_model.update_vad_start_secs(self.vad.params.start_secs)
         self.pending = np.zeros(0, dtype=np.int16)
+        self.recent = np.zeros(0, dtype=np.int16)
+        self.turn_gain_db = 0.0
         self.by_wake = False
         self.heard_speech = False
         self.speaking = False
@@ -76,7 +82,9 @@ class WakeWordGate(PushToTalkGate):
 
     def wake_word_heard(self, frame: InputAudioRawFrame) -> bool:
         """Feed the audio to openWakeWord in 80 ms chunks; True if one chunk scored high."""
-        self.pending = np.concatenate([self.pending, np.frombuffer(frame.audio, dtype=np.int16)])
+        samples = np.frombuffer(frame.audio, dtype=np.int16)
+        self.recent = np.concatenate([self.recent, samples])[-RECENT_SECS * SAMPLE_RATE:]
+        self.pending = np.concatenate([self.pending, samples])
         heard = False
         while len(self.pending) >= CHUNK_SAMPLES:
             chunk, self.pending = self.pending[:CHUNK_SAMPLES], self.pending[CHUNK_SAMPLES:]
@@ -86,6 +94,8 @@ class WakeWordGate(PushToTalkGate):
 
     async def start_wake_turn(self):
         self.model.reset()
+        self.turn_gain_db = gain_db_for(self.recent, self.gain)
+        self.recent = np.zeros(0, dtype=np.int16)
         self.pending = np.zeros(0, dtype=np.int16)
         self.by_wake = True
         self.heard_speech = False
@@ -120,6 +130,7 @@ class WakeWordGate(PushToTalkGate):
 
     async def turn_finished(self, audio: bytes) -> bool:
         """VAD notices a short pause, then the turn model decides if the user is done."""
+        audio = apply_gain(np.frombuffer(audio, dtype=np.int16), self.turn_gain_db).tobytes()
         state = await self.vad.analyze_audio(audio)
         paused = self.speaking and state == VADState.QUIET
         if state == VADState.SPEAKING:
