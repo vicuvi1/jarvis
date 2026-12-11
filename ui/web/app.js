@@ -540,7 +540,7 @@ async function openActivity() {
   ]));
   fillTable($("tool-rows"), data.tool_calls.map((row) => [
     [clock(row.ts)], [`${row.plugin}__${row.tool}`],
-    [row.status, row.status === "ok" ? "ok" : "bad"],
+    [row.status, { ok: "ok", error: "bad" }[row.status] || ""],
   ]));
 }
 

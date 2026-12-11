@@ -4,9 +4,12 @@ Run with:  .venv\\Scripts\\pythonw -m ui.app   (or the "Jarvis" shortcut)
 """
 import asyncio
 import json
+import queue
+import threading
 import time
 
 import webview
+from loguru import logger
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from core.db import add_history, connect, recent_history, recent_tool_calls
@@ -120,6 +123,8 @@ class JarvisApp:
         self.reply = ""
         self.api_key = env_var("ANTHROPIC_API_KEY")
         self.window = None
+        self.to_page = queue.Queue()
+        threading.Thread(target=self.send_to_page, daemon=True).start()
         self.engine = None
         self.muted = False
         self.visible = True
@@ -206,9 +211,19 @@ class JarvisApp:
         }
 
     def send(self, event: dict):
+        """Called on the voice engine's loop: hands the event over without waiting for the page."""
         self.remember(event)
-        if self.window:
-            self.window.evaluate_js(f"jarvis.onEvent({json.dumps(event)})")
+        self.to_page.put(event)
+
+    def send_to_page(self):
+        """Own thread: evaluate_js waits for the window, which must not slow down the audio."""
+        while True:
+            event = self.to_page.get()
+            try:
+                if self.window:
+                    self.window.evaluate_js(f"jarvis.onEvent({json.dumps(event)})")
+            except Exception:  # noqa: BLE001
+                logger.exception("Couldn't send an event to the window")
 
     def remember(self, event: dict):
         if event["type"] == "user" and event["text"]:

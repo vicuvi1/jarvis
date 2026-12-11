@@ -9,7 +9,7 @@ from brain.confirm import ConfirmGate, PendingAction, is_no, is_yes
 from brain.pipeline import DECLINED_REPLY, RouterProcessor
 from brain.router import CONFIRM_INTENT_PROMPT, Router
 from brain.tool_bridge import make_handler, result_text, tools_schema
-from core.db import connect
+from core.db import connect, recent_tool_calls
 from core.plugin import ToolResult
 from core.plugin_manager import PluginManager
 from core.settings import Settings
@@ -140,9 +140,27 @@ async def test_safe_tool_runs_and_confirm_tool_waits(manager):
     assert plugin_class.deleted is False
     assert params.results[0][1].run_llm is False
     assert said == ["Delete everything in Downloads? Say yes or no."]
+    statuses = [row["status"] for row in recent_tool_calls(manager.db)]
+    assert statuses[:2] == ["asked for a yes", "ok"]
     assert isinstance(params.pushed[0], TTSSpeakFrame)
     assert gate.pending.from_tool
 
+
+
+async def test_second_confirm_tool_in_one_reply_does_not_replace_the_first(manager):
+    gate, said = ConfirmGate(), []
+    tool = manager.tools()["home__delete_files"][1]
+    handler = make_handler("home__delete_files", tool, manager, gate, said.append)
+    await handler(FakeParams({"folder": "Downloads"}))
+    second = FakeParams({"folder": "Desktop"})
+    await handler(second)
+    assert gate.pending.prompt == "Delete everything in Downloads? Say yes or no."
+    assert second.results[0][0].startswith("Not done: another action is already waiting")
+    statuses = [row["status"] for row in recent_tool_calls(manager.db)]
+    assert statuses[:2] == ["refused: another waits", "asked for a yes"]
+    assert said == ["Delete everything in Downloads? Say yes or no."]
+    statuses = [row["status"] for row in recent_tool_calls(manager.db)]
+    assert statuses[:2] == ["refused: another waits", "asked for a yes"]
 
 async def test_router_processor_answers_intents_without_claude(manager):
     gate, said = ConfirmGate(), []

@@ -1,3 +1,7 @@
+import threading
+import time
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from pipecat.frames.frames import InputAudioRawFrame, TTSAudioRawFrame
@@ -266,3 +270,23 @@ async def test_kokoro_speaks_the_first_clause_first():
     assert isinstance(tts._text_aggregator, FirstClauseAggregator)
     frames = [frame async for frame in tts.run_tts("Hello there.", "test")]
     assert any(isinstance(frame, TTSAudioRawFrame) for frame in frames)
+
+
+def test_events_reach_the_page_without_waiting_for_it(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    page = threading.Event()
+    sent = []
+
+    def slow_evaluate_js(script):
+        page.wait(5)
+        sent.append(script)
+
+    app.window = SimpleNamespace(evaluate_js=slow_evaluate_js)
+    started = time.monotonic()
+    app.send({"type": "status", "value": "thinking"})
+    assert time.monotonic() - started < 0.5
+    page.set()
+    deadline = time.monotonic() + 5
+    while not sent and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert sent == ['jarvis.onEvent({"type": "status", "value": "thinking"})']

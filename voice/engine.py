@@ -108,6 +108,7 @@ class VoiceEngine:
         self.error_spoken_at = 0.0
         self.restart_lock = asyncio.Lock()
         self.restarts_in_a_row = 0
+        self.unspoken: list[str] = []
 
     def start(self, settings: dict, api_key: str):
         asyncio.run_coroutine_threadsafe(self._restart(settings, api_key), self.loop)
@@ -159,6 +160,9 @@ class VoiceEngine:
                 self.watch_task = asyncio.create_task(self._heal(RETRY_AFTER_FAILURE_SECS))
                 return
             self.on_event({"type": "status", "value": "idle"})
+            unspoken, self.unspoken = self.unspoken, []
+            for text in unspoken:
+                await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
 
     async def _start(self, settings: dict, api_key: str):
         if not self.plugins_loaded:
@@ -335,10 +339,13 @@ class VoiceEngine:
         self.on_event({"type": "user", "text": frame.text.strip()})
 
     async def _announce(self, text: str):
-        """A plugin wants Jarvis to speak on its own (a timer is done, a reminder is due)."""
+        """A plugin wants Jarvis to speak on its own (a timer is done, a reminder is due).
+        While the engine is (re)starting, it is spoken as soon as the engine is ready."""
         self._on_say(text)
         if self.brain:
             await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
+        else:
+            self.unspoken.append(text)
 
     def _on_confirm(self, prompt: str | None):
         self.on_event({"type": "confirm", "prompt": prompt})
