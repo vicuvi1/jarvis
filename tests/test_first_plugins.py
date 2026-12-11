@@ -70,8 +70,8 @@ async def confirm(jarvis) -> str:
 
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
-    names = ["briefing", "clock", "google", "media", "memory", "notes", "system", "timers",
-             "weather", "web"]
+    names = ["briefing", "clipboard", "clock", "google", "media", "memory", "notes", "system",
+             "timers", "weather", "web"]
     assert statuses == {name: "loaded" for name in names}
 
 
@@ -200,9 +200,26 @@ async def test_plugins_can_only_call_safe_tools_of_other_plugins(tmp_path):
 def test_google_events_read_as_short_lines():
     from plugins.google.plugin import event_line
 
-    assert event_line({"summary": "Dentist", "location": "Main St",
-                       "start": {"dateTime": "2026-12-12T15:30:00+02:00"}}) == "15:30: Dentist at Main St"
-    assert event_line({"summary": "Holiday", "start": {"date": "2026-12-25"}}) == "all day: Holiday"
+    assert event_line({"id": "a1", "summary": "Dentist", "location": "Main St",
+                       "start": {"dateTime": "2026-12-12T15:30:00+02:00"}}) == (
+        "15:30: Dentist at Main St [id a1]")
+    assert event_line({"id": "b2", "summary": "Holiday", "start": {"date": "2026-12-25"}}) == (
+        "all day: Holiday [id b2]")
+
+
+def test_google_all_day_events_and_email_text():
+    import base64
+
+    from plugins.google.plugin import next_day, plain_text, when_field
+
+    assert when_field("2026-12-25") == {"date": "2026-12-25"}
+    assert "dateTime" in when_field("2026-12-25T15:00")
+    assert next_day("2026-12-31") == "2027-01-01"
+    body = base64.urlsafe_b64encode(b"Hi Victor").decode()
+    email = {"mimeType": "multipart/alternative", "parts": [
+        {"mimeType": "text/html", "body": {"data": "PGI-"}},
+        {"mimeType": "text/plain", "body": {"data": body}}]}
+    assert plain_text(email) == "Hi Victor"
 
 
 async def test_google_without_client_says_how_to_set_it_up(jarvis):
@@ -211,7 +228,22 @@ async def test_google_without_client_says_how_to_set_it_up(jarvis):
     tools = jarvis.manager.tools()
     assert tools["google__gmail_send"][1].risk == "confirm"
     assert tools["google__calendar_add_event"][1].risk == "confirm"
+    assert tools["google__calendar_update_event"][1].risk == "confirm"
+    assert tools["google__calendar_delete_event"][1].risk == "confirm"
     assert tools["google__gmail_search"][1].risk == "safe"
+    assert tools["google__gmail_read"][1].risk == "safe"
+
+
+async def test_clipboard_text_is_untrusted_and_cut(jarvis, monkeypatch):
+    import sys
+
+    plugin = jarvis.manager.plugins["clipboard"].plugin
+    clipboard = sys.modules[type(plugin).__module__]
+    monkeypatch.setattr(clipboard, "clipboard_text", lambda: "x" * 9000)
+    result = await plugin.read({})
+    assert result.untrusted and result.content.endswith("[... cut off]")
+    monkeypatch.setattr(clipboard, "clipboard_text", lambda: "  ")
+    assert "no text" in (await plugin.read({})).content
 
 
 def test_morning_greeting_once_a_day_in_the_morning_when_the_user_is_there():

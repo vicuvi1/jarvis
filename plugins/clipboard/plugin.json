@@ -1,0 +1,9 @@
+{
+  "name": "clipboard",
+  "version": "1.0.0",
+  "description": "Lets Claude read the text you copied, so you can say \"summarize what I copied\", \"translate my clipboard\" or \"explain this\". Only reads, never changes it.",
+  "class": "ClipboardPlugin",
+  "enabled": true,
+  "permissions": ["system"],
+  "settings": {}
+}
