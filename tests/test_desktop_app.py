@@ -26,11 +26,19 @@ def test_settings_defaults_and_saving(tmp_path):
 
 
 def test_gain_options():
-    quiet = np.full(1600, 328, dtype=np.int16)
+    quiet = np.full(16000, 3280, dtype=np.int16)
     assert gain_db_for(quiet, "off") == 0.0
     assert gain_db_for(quiet, "12") == 12.0
     boosted = apply_gain(quiet, gain_db_for(quiet, "auto"))
     assert abs(peak_dbfs(boosted) - -3.0) < 0.1
+
+
+def test_auto_gain_ignores_a_key_click_and_is_capped():
+    voice = np.full(16000, 3280, dtype=np.int16)
+    clicked = voice.copy()
+    clicked[:200] = 32000
+    assert abs(gain_db_for(clicked, "auto") - gain_db_for(voice, "auto")) < 0.1
+    assert gain_db_for(np.full(16000, 3, dtype=np.int16), "auto") == 30.0
 
 
 def test_gain_clips_instead_of_wrapping():

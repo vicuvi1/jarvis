@@ -8,12 +8,29 @@ def peak_dbfs(samples: np.ndarray) -> float:
     return 20 * np.log10(max(peak, 1e-9) / 32768)
 
 
+AUTO_EDGE_SECS = 0.15
+AUTO_PERCENTILE = 99.5
+AUTO_MAX_DB = 30.0
+
+
+def speech_level_dbfs(samples: np.ndarray, rate: int = 16000) -> float:
+    """How loud the speech is: the 99.5th-percentile sample level, without the first and last
+    0.15 s. A key click at the start or a single bump would otherwise set the level and leave
+    the voice quiet."""
+    edge = int(AUTO_EDGE_SECS * rate)
+    core = samples[edge:-edge] if len(samples) > 4 * edge else samples
+    if not len(core):
+        return -180.0
+    level = float(np.percentile(np.abs(core.astype(np.float64)), AUTO_PERCENTILE))
+    return 20 * np.log10(max(level, 1e-9) / 32768)
+
+
 def gain_db_for(samples: np.ndarray, gain) -> float:
-    """gain: "off", "auto" (loudest sample to -3 dBFS) or a number of dB."""
+    """gain: "off", "auto" (speech level to -3 dBFS, at most +30 dB) or a number of dB."""
     if gain == "off" or gain is None:
         return 0.0
     if gain == "auto":
-        return -3.0 - peak_dbfs(samples)
+        return min(AUTO_MAX_DB, -3.0 - speech_level_dbfs(samples))
     return float(gain)
 
 

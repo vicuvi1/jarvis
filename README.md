@@ -172,6 +172,17 @@ in, and its voice (the first use of a language downloads its voice, about 60 MB)
 6. Ask "What's on my calendar today?". Your browser opens Google's sign-in once; allow
    access, then ask again. Sending an email or adding an event always asks for a spoken yes.
 
+### Fixing words Jarvis keeps mishearing
+
+```powershell
+.\.venv\Scripts\python scripts\mishearings.py
+```
+
+It reads what you said to Jarvis.exe and lists sentences that went to Claude although they
+sound almost like an instant command ("What chime is it?"), with the words that differ.
+Add a pair like `"chime": "time"` to `SOUND_ALIKES` in `brain/router.py` to fix one.
+`--db data\jarvis.db` checks the source version's history instead.
+
 ## Project layout
 
 ```
@@ -181,6 +192,7 @@ voice/     Pipecat pipeline assembly, STT choice, push-to-talk, latency probe
 ui/        pywebview window (ui/web/), Ctrl+1 hotkey, icon
 plugins/   one folder per plugin (plugin.json + plugin.py)
 spike/     Pipecat experiments and latency benchmark
+scripts/   small tools, e.g. finding words Jarvis mishears
 tests/     pytest tests
 ```
 
