@@ -9,6 +9,7 @@ import json
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -53,7 +54,11 @@ class GooglePlugin(BasePlugin):
             return None
         creds = Credentials.from_authorized_user_info(json.loads(saved), SCOPES)
         if not creds.valid and creds.refresh_token:
-            creds.refresh(Request())
+            try:
+                creds.refresh(Request())
+            except RefreshError:
+                self.ctx.secrets.delete("token")
+                return None
             self.ctx.secrets.set("token", creds.to_json())
         return creds if creds.valid else None
 

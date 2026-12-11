@@ -334,6 +334,9 @@ class FakeSecrets:
     def set(self, key, value):
         self.saved[key] = value
 
+    def delete(self, key):
+        self.saved.pop(key, None)
+
 
 class FakeCredentials:
     """Stands in for Google's Credentials class; `saved` is what the keyring token gives."""
@@ -539,3 +542,18 @@ def test_saved_login_is_used_and_renewed_when_expired(google, monkeypatch):
 
     FakeCredentials.saved = FakeCredentials(valid=False)
     assert google.credentials() is None
+
+
+def test_expired_google_sign_in_is_forgotten_so_the_next_use_signs_in_again(google, monkeypatch):
+    module = sys.modules["jarvis_plugin_google"]
+
+    class RevokedCredentials(FakeCredentials):
+        def refresh(self, request):
+            raise module.RefreshError("invalid_grant")
+
+    monkeypatch.setattr(module, "Credentials", RevokedCredentials)
+    monkeypatch.setattr(module, "Request", lambda: None)
+    google.ctx.secrets.set("token", "{}")
+    RevokedCredentials.saved = RevokedCredentials(valid=False, refresh_token="old")
+    assert google.credentials() is None
+    assert google.ctx.secrets.saved == {}

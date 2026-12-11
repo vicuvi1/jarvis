@@ -9,6 +9,7 @@ from pathlib import Path
 
 import aiohttp
 import anthropic
+import google.auth.exceptions
 import httplib2
 import httpx
 from loguru import logger
@@ -38,7 +39,7 @@ TOOL_TIMEOUT_SECS = 25
 # Network trouble or a service that is down: not the plugin's fault, so it doesn't count
 # towards disabling the plugin.
 TEMPORARY_ERRORS = (OSError, TimeoutError, aiohttp.ClientError, httpx.TransportError,
-                    httplib2.HttpLib2Error, anthropic.APIConnectionError,
+                    httplib2.HttpLib2Error, google.auth.exceptions.TransportError, anthropic.APIConnectionError,
                     anthropic.InternalServerError, anthropic.RateLimitError)
 
 
