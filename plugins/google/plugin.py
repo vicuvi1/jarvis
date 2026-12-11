@@ -32,7 +32,8 @@ def event_line(event: dict) -> str:
     start = event["start"].get("dateTime") or event["start"].get("date")
     when = "all day" if "date" in event["start"] else datetime.fromisoformat(start).strftime("%H:%M")
     where = f" at {event['location']}" if event.get("location") else ""
-    return f"{when}: {event.get('summary', '(no title)')}{where} [id {event['id']}]"
+    ident = f" [id {event['id']}]" if event.get("id") else ""
+    return f"{when}: {event.get('summary', '(no title)')}{where}{ident}"
 
 
 def when_field(value: str) -> dict:
