@@ -94,7 +94,11 @@ def router_processor(manager, gate, said):
 
 def test_yes_and_no():
     assert is_yes("Yes please") and is_yes("okay") and is_yes("go ahead")
+    assert is_yes("Yes.") and is_yes("Okay, do it!") and is_yes("Yeah, go ahead please")
     assert not is_yes("no") and not is_yes("yesterday was fun")
+    for not_a_yes in ("Okay, never mind, don't send it", "OK wait, cancel that",
+                      "Sure, but change the subject first", "Correct the subject first"):
+        assert not is_yes(not_a_yes)
     assert is_no("No thanks") and is_no("cancel") and not is_no("now what")
 
 

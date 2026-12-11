@@ -4,8 +4,9 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+YES_WORD = r"(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|confirm|confirmed|please do|correct)"
 YES = re.compile(
-    r"^(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|confirm|confirmed|please do|correct)\b",
+    rf"{YES_WORD}(,? (please|thanks|thank you|do it|go ahead|that's right|{YES_WORD}))*",
     re.IGNORECASE,
 )
 NO = re.compile(
@@ -59,7 +60,8 @@ class ConfirmGate:
 
 
 def is_yes(text: str) -> bool:
-    return bool(YES.match(text.strip()))
+    """Only a plain yes ("yes", "okay, do it"): "okay, never mind, don't" is not a yes."""
+    return bool(YES.fullmatch(text.strip().rstrip(".!")))
 
 
 def is_no(text: str) -> bool:
