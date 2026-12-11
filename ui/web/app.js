@@ -1,6 +1,6 @@
 const STATUS_TEXT = {
   loading: "Starting up…",
-  idle: "Ready",
+  idle: "Ready when you are",
   listening: "Listening",
   thinking: "Thinking",
   speaking: "Speaking",
@@ -12,16 +12,24 @@ const WAKE_WORD_HINT = "Say “Hey Jarvis” · or hold <kbd>Ctrl</kbd> + <kbd>1
 const HINTS = {
   loading: "Loading voice models…",
   idle: PUSH_TO_TALK_HINT,
-  listening: "Listening… release to send",
-  thinking: "Thinking…",
+  listening: "Release to send",
+  thinking: "",
   speaking: "Press to interrupt",
-  error: "Fix the problem above, then restart Jarvis",
-  muted: "Microphone is muted",
+  error: "Fix the problem above, then quit and start Jarvis again",
+  muted: "Click Muted at the top to turn it back on",
 };
+const ICONS = {
+  timer: '<svg viewBox="0 0 24 24"><path d="M9 1h6v2H9zm10 6.4 1.4-1.4L19 4.6l-1.4 1.4A8.5 8.5 0 1 0 19 7.4ZM12 20a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13Zm1-11h-2v5h2Z"/></svg>',
+  reminder: '<svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.8V3a1.5 1.5 0 0 0-3 0v1.2A7 7 0 0 0 5 11v5l-2 2v1h18v-1Z"/></svg>',
+  note: '<svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5Zm9 1.5V8h3.5ZM8 11v2h8v-2Zm0 4v2h6v-2Z"/></svg>',
+  weather: '<svg viewBox="0 0 24 24"><path d="M6.5 19a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.6 1.5A3.8 3.8 0 0 1 17 19Z"/></svg>',
+};
+const CONFIRM_SHOWN_SECS = 60;
 const STATUS_NAMES = { loaded: "On", disabled: "Off", failed: "Failed", invalid: "Broken" };
 
 const $ = (id) => document.getElementById(id);
 let currentReply = null;
+let askedJustNow = false;
 let held = false;
 let state = null;
 let lastStatus = "loading";
@@ -40,9 +48,9 @@ const jarvis = {
       refreshDashboard();
     }
     else if (event.type === "level") setLevel(event.value);
-    else if (event.type === "latency") addLatency(event);
     else if (event.type === "error") showBanner(event.message);
     else if (event.type === "muted") setMuted(event.value);
+    else if (event.type === "confirm") showConfirm(event.prompt);
   },
 };
 
@@ -56,23 +64,42 @@ function setStatus(value) {
   $("talk").disabled = muted || value === "loading" || value === "error";
   const cannotAsk = value === "loading" || value === "error";
   $("ask-input").disabled = $("ask-send").disabled = cannotAsk;
-  document.querySelectorAll(".suggestion").forEach((button) => (button.disabled = cannotAsk));
-  showThinking(value === "thinking");
-  if (value === "listening") hideBanner();
-  else setLevel(null);
+  document.querySelectorAll(".suggestion, .confirm button").forEach((button) => (button.disabled = cannotAsk));
+  if (value === "listening") {
+    hideBanner();
+    startCaption();
+  } else {
+    setLevel(null);
+  }
+  if (value === "idle" && !$("caption-user").textContent) showWelcome();
+  $("caption").classList.toggle("waiting", value === "thinking" && !$("caption-reply").textContent);
 }
 
-function showThinking(on) {
-  $("thinking")?.remove();
-  if (!on || currentReply) return;
-  const message = element("div", "message jarvis pending");
-  message.id = "thinking";
-  const dots = element("div", "bubble");
-  dots.setAttribute("aria-label", "Jarvis is thinking");
-  dots.append(element("i"), element("i"), element("i"));
-  message.append(dots);
-  $("chat").appendChild(message);
-  scrollDown();
+function startCaption() {
+  $("caption-user").textContent = "";
+  $("caption-reply").textContent = "";
+  $("welcome").hidden = true;
+  $("caption").hidden = false;
+}
+
+function showWelcome() {
+  $("caption").hidden = true;
+  $("welcome").hidden = false;
+}
+
+let confirmTimer = null;
+
+function showConfirm(prompt) {
+  clearTimeout(confirmTimer);
+  $("confirm").hidden = !prompt;
+  if (!prompt) return;
+  $("confirm-text").textContent = prompt;
+  confirmTimer = setTimeout(() => ($("confirm").hidden = true), CONFIRM_SHOWN_SECS * 1000);
+}
+
+function answerConfirm(answer) {
+  showConfirm(null);
+  window.pywebview.api.send_text(answer);
 }
 
 function setLevel(dbfs) {
@@ -122,8 +149,7 @@ function shortTimeLabel(date) {
 }
 
 function addMessage(kind, text, date = new Date()) {
-  $("empty")?.remove();
-  $("thinking")?.remove();
+  $("chat-empty")?.remove();
   const message = element("div", `message ${kind}`);
   message.append(element("div", "bubble", text));
   const meta = element("div", "meta");
@@ -137,24 +163,22 @@ function addMessage(kind, text, date = new Date()) {
 function addUserMessage(text) {
   if (!text) return;
   currentReply = null;
+  askedJustNow = true;
   addMessage("user", text);
+  startCaption();
+  $("caption-user").textContent = text;
 }
 
 function addReplyText(text) {
-  $("thinking")?.remove();
-  if (!currentReply) currentReply = addMessage("jarvis", "");
+  if (!currentReply) {
+    currentReply = addMessage("jarvis", "");
+    if (!askedJustNow) startCaption();
+    askedJustNow = false;
+  }
   currentReply.querySelector(".bubble").textContent += text;
-  scrollDown();
-}
-
-function addLatency({ stt, llm, audio }) {
-  const replies = $("chat").querySelectorAll(".message.jarvis");
-  const target = currentReply || replies[replies.length - 1];
-  if (!target) return;
-  const meta = target.querySelector(".meta");
-  if (llm === undefined) meta.append(element("span", "chip instant", "⚡ instant"));
-  meta.append(element("span", "chip", `heard in ${(stt / 1000).toFixed(1)} s`));
-  meta.append(element("span", "chip", `spoke in ${(audio / 1000).toFixed(1)} s`));
+  $("caption-reply").textContent += text;
+  $("caption").classList.remove("waiting");
+  $("caption-reply").scrollTop = $("caption-reply").scrollHeight;
   scrollDown();
 }
 
@@ -164,8 +188,7 @@ function showHistory(history) {
     const message = addMessage(item.role === "user" ? "user" : "jarvis", item.text, new Date(item.ts * 1000));
     message.classList.add("earlier");
   }
-  $("chat").append(element("div", "divider", "Earlier"));
-  $("chat").insertBefore($("chat").lastChild, $("chat").firstChild);
+  $("chat").insertBefore(element("div", "divider", "Earlier"), $("chat").firstChild);
   $("chat").append(element("div", "divider", "Now"));
   scrollDown();
 }
@@ -189,24 +212,27 @@ function formatLeft(seconds) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
 }
 
-function emptyNote(text) {
-  return element("p", "empty-note", text);
+function glanceChip(icon, text, title) {
+  const chip = element("div", "glance-chip");
+  const mark = element("span", "glance-icon");
+  mark.innerHTML = ICONS[icon];
+  chip.append(mark, element("span", "glance-text", text));
+  chip.title = title || text;
+  return chip;
 }
 
 function renderTimers() {
   const now = Date.now() / 1000;
   timers = timers.filter((timer) => timer.due > now - 2);
   $("timers").innerHTML = "";
-  if (!timers.length) $("timers").append(emptyNote("None running. Try “set a timer for 10 minutes”."));
   for (const timer of timers) {
     const left = timer.due - now;
-    const row = element("div", `item ${timer.kind} ${timer.kind === "timer" && left < 60 ? "soon" : ""}`);
-    row.title = timer.label;
-    row.append(element("span", "item-icon", timer.kind === "timer" ? "⏱" : "🔔"));
-    row.append(element("span", "item-text", timer.label));
+    const row = glanceChip(timer.kind === "timer" ? "timer" : "reminder", timer.label);
+    row.classList.add(timer.kind);
+    row.classList.toggle("soon", timer.kind === "timer" && left < 60);
     const when = timer.kind === "timer" || left < 3600
       ? formatLeft(left) : shortTimeLabel(new Date(timer.due * 1000));
-    row.append(element("span", "timer-time", when));
+    row.append(element("span", "glance-time", when));
     const cancel = element("button", "", "×");
     cancel.title = "Cancel";
     cancel.setAttribute("aria-label", `Cancel ${timer.label}`);
@@ -221,47 +247,30 @@ function renderTimers() {
 
 function renderNotes(notes) {
   $("notes").innerHTML = "";
-  if (!notes.length) $("notes").append(emptyNote("No notes yet. Try “note: buy milk”."));
-  for (const note of [...notes].reverse()) {
-    const row = element("div", "item");
-    row.title = note.text;
-    row.append(element("span", "item-text", note.text));
-    row.append(element("span", "item-side", shortTimeLabel(new Date(note.ts * 1000))));
-    $("notes").append(row);
-  }
+  if (!notes.length) return;
+  const newest = notes[notes.length - 1];
+  const all = [...notes].reverse().map((note) => `• ${note.text}`).join("\n");
+  const chip = glanceChip("note", newest.text, all);
+  if (notes.length > 1) chip.append(element("span", "glance-more", `+${notes.length - 1}`));
+  $("notes").append(chip);
 }
 
 function renderWeather(weather) {
   const box = $("weather");
   box.innerHTML = "";
-  if (!weather) {
-    box.append(emptyNote("Available once Jarvis has started."));
-    return;
-  }
-  if (weather.error) {
-    box.append(element("p", "empty-note problem", weather.error));
-    return;
-  }
-  const main = element("div", "weather-main");
-  main.append(element("span", "weather-temp", `${weather.temp}°`));
-  main.append(element("span", "weather-now", weather.now));
-  box.append(main);
-  box.append(element("div", "weather-city", weather.city));
+  if (!weather || weather.error) return;
   const rain = weather.rain == null ? "" : ` · ${weather.rain}% rain`;
-  box.append(element("div", "weather-line", `Today ${weather.high}° / ${weather.low}°${rain}`));
-  box.append(element("div", "weather-line", `Tomorrow: ${weather.tomorrow}`));
-}
-
-function renderSpeed(speed) {
-  const seconds = (value) => (value == null ? "–" : `${(value / 1000).toFixed(1)} s`);
-  $("speed-heard").textContent = seconds(speed.stt);
-  $("speed-spoke").textContent = seconds(speed.audio);
+  const details = `${weather.city}\nToday ${weather.high}° / ${weather.low}°${rain}\nTomorrow: ${weather.tomorrow}`;
+  const chip = glanceChip("weather", weather.now, details);
+  chip.querySelector(".glance-text").before(element("span", "glance-time", `${weather.temp}°`));
+  chip.classList.add("weather");
+  box.append(chip);
 }
 
 function tickClock() {
   const now = new Date();
   $("clock").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  $("today").textContent = now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+  $("today").textContent = now.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
   renderTimers();
 }
 
@@ -272,7 +281,6 @@ async function refreshDashboard() {
   renderTimers();
   renderNotes(data.notes);
   renderWeather(data.weather);
-  renderSpeed(data.speed);
 }
 
 function press() {
@@ -349,15 +357,18 @@ async function saveSettings() {
 }
 
 function openPanel(id) {
-  $(id === "settings" ? "activity" : "settings").hidden = true;
-  $(id).hidden = false;
+  document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = panel.id !== id));
   $("scrim").hidden = false;
 }
 
 function closePanels() {
-  $("settings").hidden = true;
-  $("activity").hidden = true;
+  document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = true));
   $("scrim").hidden = true;
+}
+
+function openTranscript() {
+  openPanel("transcript");
+  scrollDown();
 }
 
 function element(tag, className, text) {
@@ -542,6 +553,10 @@ $("talk").addEventListener("pointercancel", release);
 $("settings-button").addEventListener("click", openSettings);
 $("activity-button").addEventListener("click", openActivity);
 $("activity-close").addEventListener("click", closePanels);
+$("transcript-button").addEventListener("click", openTranscript);
+$("transcript-close").addEventListener("click", closePanels);
+$("confirm-yes").addEventListener("click", () => answerConfirm("yes"));
+$("confirm-no").addEventListener("click", () => answerConfirm("no"));
 $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mute());
 $("settings-close").addEventListener("click", closePanels);
 $("scrim").addEventListener("click", closePanels);
@@ -553,7 +568,6 @@ document.querySelectorAll(".suggestion").forEach((button) => {
 });
 $("settings-save").addEventListener("click", saveSettings);
 $("ask").addEventListener("submit", sendTyped);
-$("speed-tile").addEventListener("click", openActivity);
 $("start-with-windows").addEventListener("change", async (event) => {
   event.target.checked = await window.pywebview.api.set_start_with_windows(event.target.checked);
 });
