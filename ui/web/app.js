@@ -54,9 +54,25 @@ function setStatus(value) {
   const wakeWord = state?.settings.listen_mode === "wake_word";
   $("hint").innerHTML = shown === "idle" && wakeWord ? WAKE_WORD_HINT : HINTS[shown] || "";
   $("talk").disabled = muted || value === "loading" || value === "error";
-  $("ask-input").disabled = $("ask-send").disabled = value === "loading" || value === "error";
+  const cannotAsk = value === "loading" || value === "error";
+  $("ask-input").disabled = $("ask-send").disabled = cannotAsk;
+  document.querySelectorAll(".suggestion").forEach((button) => (button.disabled = cannotAsk));
+  showThinking(value === "thinking");
   if (value === "listening") hideBanner();
   else setLevel(null);
+}
+
+function showThinking(on) {
+  $("thinking")?.remove();
+  if (!on || currentReply) return;
+  const message = element("div", "message jarvis pending");
+  message.id = "thinking";
+  const dots = element("div", "bubble");
+  dots.setAttribute("aria-label", "Jarvis is thinking");
+  dots.append(element("i"), element("i"), element("i"));
+  message.append(dots);
+  $("chat").appendChild(message);
+  scrollDown();
 }
 
 function setLevel(dbfs) {
@@ -96,8 +112,18 @@ function timeLabel(date) {
   return `${date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}, ${time}`;
 }
 
+function shortTimeLabel(date) {
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (date.toDateString() === new Date().toDateString()) return time;
+  if (Math.abs(date - new Date()) < 6 * 86400000) {
+    return `${date.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  }
+  return date.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
 function addMessage(kind, text, date = new Date()) {
   $("empty")?.remove();
+  $("thinking")?.remove();
   const message = element("div", `message ${kind}`);
   message.append(element("div", "bubble", text));
   const meta = element("div", "meta");
@@ -115,6 +141,7 @@ function addUserMessage(text) {
 }
 
 function addReplyText(text) {
+  $("thinking")?.remove();
   if (!currentReply) currentReply = addMessage("jarvis", "");
   currentReply.querySelector(".bubble").textContent += text;
   scrollDown();
@@ -173,12 +200,12 @@ function renderTimers() {
   if (!timers.length) $("timers").append(emptyNote("None running. Try “set a timer for 10 minutes”."));
   for (const timer of timers) {
     const left = timer.due - now;
-    const row = element("div", `item ${timer.kind === "timer" && left < 60 ? "soon" : ""}`);
+    const row = element("div", `item ${timer.kind} ${timer.kind === "timer" && left < 60 ? "soon" : ""}`);
     row.title = timer.label;
-    row.append(element("span", "", timer.kind === "timer" ? "⏱" : "🔔"));
+    row.append(element("span", "item-icon", timer.kind === "timer" ? "⏱" : "🔔"));
     row.append(element("span", "item-text", timer.label));
     const when = timer.kind === "timer" || left < 3600
-      ? formatLeft(left) : timeLabel(new Date(timer.due * 1000));
+      ? formatLeft(left) : shortTimeLabel(new Date(timer.due * 1000));
     row.append(element("span", "timer-time", when));
     const cancel = element("button", "", "×");
     cancel.title = "Cancel";
@@ -199,7 +226,7 @@ function renderNotes(notes) {
     const row = element("div", "item");
     row.title = note.text;
     row.append(element("span", "item-text", note.text));
-    row.append(element("span", "item-side", timeLabel(new Date(note.ts * 1000))));
+    row.append(element("span", "item-side", shortTimeLabel(new Date(note.ts * 1000))));
     $("notes").append(row);
   }
 }
@@ -212,7 +239,7 @@ function renderWeather(weather) {
     return;
   }
   if (weather.error) {
-    box.append(emptyNote(weather.error));
+    box.append(element("p", "empty-note problem", weather.error));
     return;
   }
   const main = element("div", "weather-main");
@@ -318,7 +345,19 @@ async function saveSettings() {
     listen_mode: $("listen-mode").value,
   });
   setStatus(lastStatus);
+  closePanels();
+}
+
+function openPanel(id) {
+  $(id === "settings" ? "activity" : "settings").hidden = true;
+  $(id).hidden = false;
+  $("scrim").hidden = false;
+}
+
+function closePanels() {
   $("settings").hidden = true;
+  $("activity").hidden = true;
+  $("scrim").hidden = true;
 }
 
 function element(tag, className, text) {
@@ -329,7 +368,7 @@ function element(tag, className, text) {
 }
 
 async function openSettings() {
-  $("settings").hidden = false;
+  openPanel("settings");
   renderMemories(await window.pywebview.api.memories());
   renderPlugins(await window.pywebview.api.plugins());
   renderMcpServers(await window.pywebview.api.mcp_servers());
@@ -475,7 +514,7 @@ function fillTable(body, rows) {
 }
 
 async function openActivity() {
-  $("activity").hidden = false;
+  openPanel("activity");
   const data = await window.pywebview.api.activity();
   const avg = data.average;
   $("avg-stt").textContent = ms(avg.stt);
@@ -502,9 +541,16 @@ $("talk").addEventListener("pointerup", release);
 $("talk").addEventListener("pointercancel", release);
 $("settings-button").addEventListener("click", openSettings);
 $("activity-button").addEventListener("click", openActivity);
-$("activity-close").addEventListener("click", () => ($("activity").hidden = true));
+$("activity-close").addEventListener("click", closePanels);
 $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mute());
-$("settings-close").addEventListener("click", () => ($("settings").hidden = true));
+$("settings-close").addEventListener("click", closePanels);
+$("scrim").addEventListener("click", closePanels);
+document.querySelectorAll(".suggestion").forEach((button) => {
+  button.addEventListener("click", () => {
+    hideBanner();
+    window.pywebview.api.send_text(button.textContent);
+  });
+});
 $("settings-save").addEventListener("click", saveSettings);
 $("ask").addEventListener("submit", sendTyped);
 $("speed-tile").addEventListener("click", openActivity);
@@ -517,10 +563,7 @@ $("language").addEventListener("change", () => {
 });
 $("tts").addEventListener("change", showKokoroVoice);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    $("settings").hidden = true;
-    $("activity").hidden = true;
-  }
+  if (event.key === "Escape") closePanels();
 });
 greet();
 tickClock();
