@@ -76,8 +76,9 @@ Haiku, easy to add many plugins over time.
 - `spike/`   throwaway Pipecat experiments and benchmarks (not imported by the app)
 - `tests/`   pytest (asyncio_mode = auto)
 
-Request flow: speech → VAD → STT → TranscriptionFrame → **IntentRouter**: match → push the
-reply as speech directly and skip the LLM; no match → pass on to aggregator → Haiku with all
+Request flow: speech → VAD → STT → TranscriptionFrame → **IntentRouter**: match (if the sentence
+as heard matches nothing, it retries once with known sound-alike words fixed, `SOUND_ALIKES` in
+`brain/router.py`, e.g. "chime" → "time") → push the reply as speech directly and skip the LLM; no match → pass on to aggregator → Haiku with all
 plugin tools → confirm gate / tool log → streamed reply → Piper per sentence.
 
 ## Plugin contract

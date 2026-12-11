@@ -228,3 +228,30 @@ def test_claude_drops_outdated_thinking_instead_of_failing():
     assert extra["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block"
     assert "thinking-binding-controls-2026-08-01" in BETA_HEADER
     assert llm._settings.effort == "low"
+
+
+def test_sound_alikes_are_fixed_only_for_instant_commands():
+    from brain.router import fix_sound_alikes
+
+    assert fix_sound_alikes("What chime is it?") == "What time is it?"
+    assert fix_sound_alikes("Send a timer for ten minutes.") == "set a timer for ten minutes."
+    assert fix_sound_alikes("Stove a timer.") == "stop a timer."
+    assert fix_sound_alikes("Is it still raining") == "Is it stop raining"
+
+
+async def test_misheard_commands_still_get_instant_answers(tmp_path):
+    from brain.confirm import ConfirmGate
+    from brain.router import Router
+    from core.db import connect
+    from core.plugin_manager import PluginManager
+    from core.settings import Settings
+
+    db = connect(tmp_path / "t.db")
+    manager = PluginManager(Settings(db), db, data_dir=tmp_path / "data")
+    await manager.load_all()
+    router = Router(manager, ConfirmGate())
+    assert (await router.answer("What chime is it?")).text
+    assert "10 minutes" in (await router.answer("Send a timer for ten minutes.")).text
+    assert (await router.answer("Stove a timer.")).needs_confirmation
+    assert await router.answer("Is it still raining?") is None
+    await manager.teardown_all()

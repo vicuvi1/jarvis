@@ -138,7 +138,7 @@ class TimersPlugin(BasePlugin):
             ),
             Intent(
                 patterns=[
-                    r"(?:cancel|stop|delete) (?:the |all |all of )?(?:my )?(?:timers?|reminders?)",
+                    r"(?:cancel|stop|delete) (?:the |a |all |all of )?(?:my )?(?:timers?|reminders?)",
                 ],
                 handler=self.cancel_all_intent,
                 risk="confirm",
