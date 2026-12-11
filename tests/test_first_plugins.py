@@ -69,8 +69,8 @@ async def confirm(jarvis) -> str:
 
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
-    assert statuses == {"clock": "loaded", "notes": "loaded", "system": "loaded",
-                        "timers": "loaded", "weather": "loaded"}
+    assert statuses == {"clock": "loaded", "memory": "loaded", "notes": "loaded",
+                        "system": "loaded", "timers": "loaded", "weather": "loaded"}
 
 
 def test_spoken_numbers():

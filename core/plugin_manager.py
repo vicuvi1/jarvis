@@ -170,6 +170,21 @@ class PluginManager:
         log_tool_call(self.db, info.name, tool.name, args, "error" if result.is_error else "ok")
         return result
 
+    async def prompt_context(self) -> dict[str, str]:
+        """Each loaded plugin's prompt_context() text, by plugin name (empty ones left out)."""
+        texts = {}
+        for info in list(self.plugins.values()):
+            if info.status != "loaded":
+                continue
+            try:
+                text = info.plugin.prompt_context()
+            except Exception as error:  # noqa: BLE001
+                await self._record_failure(info, error)
+                continue
+            if text:
+                texts[info.name] = text
+        return texts
+
     async def _load(self, info: PluginInfo):
         try:
             info.plugin = self._create_plugin(info)

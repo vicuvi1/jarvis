@@ -3,6 +3,7 @@
 plugin.py holds one class extending BasePlugin. It can offer:
 - intents(): regex patterns answered instantly, without the LLM ("what time is it")
 - tools(): functions Claude can call ("get the weather for Paris")
+- prompt_context(): saved data Claude sees with every question (remembered facts)
 
 Plugins never import Pipecat; the brain/ bridge adapts them.
 """
@@ -115,3 +116,8 @@ class BasePlugin:
 
     def tools(self) -> list[Tool]:
         return []
+
+    def prompt_context(self) -> str:
+        """Text added to Claude's system prompt before each answer, wrapped as data (never
+        instructions). Keep it stable between turns: a change costs a prompt-cache miss."""
+        return ""
