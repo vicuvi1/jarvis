@@ -88,7 +88,8 @@ Then double-click **Jarvis**. It runs without a console window (`pythonw -m ui.a
 - Under each answer: the time, ⚡ instant when no Claude was needed, and how fast it heard
   and answered you.
 - ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
-  (Moonshine / Whisper / Deepgram if `DEEPGRAM_API_KEY` is set), mic gain, and plugins.
+  (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram
+  if `DEEPGRAM_API_KEY` is set), mic gain, and plugins.
   Saved in `data/jarvis.db`.
 - If `ANTHROPIC_API_KEY` is missing, the window says so instead of starting.
 - Logs: `logs/jarvis.log`. To run with a console for debugging: `.\.venv\Scripts\python -m ui.app`.

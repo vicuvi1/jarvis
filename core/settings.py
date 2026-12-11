@@ -6,7 +6,7 @@ import winreg
 
 DEFAULTS = {
     "input_device": None,
-    "stt": "whisper-small.en",
+    "stt": "parakeet",
     "gain": "auto",
     "language": "en",
     "listen_mode": "push_to_talk",

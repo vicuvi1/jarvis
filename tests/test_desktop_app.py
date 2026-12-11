@@ -81,6 +81,8 @@ def test_moonshine_falls_back_to_whisper_for_other_languages():
 
     assert stt_for_language("moonshine-base", "en") == "moonshine-base"
     assert stt_for_language("moonshine-base", "de") == "whisper-small.en"
+    assert stt_for_language("parakeet", "de") == "whisper-small.en"
+    assert stt_for_language("parakeet", "en") == "parakeet"
     assert whisper_model("whisper-small.en", "en") == "small.en"
     assert whisper_model("whisper-small.en", "de") == "small"
     assert "German" in VOICE_SYSTEM_PROMPT.format(language=LANGUAGES["de"][0])
