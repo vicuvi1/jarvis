@@ -121,12 +121,12 @@ What you can ask (instant answers, no Claude needed):
 | timers | "Set a timer for 5 minutes", "Remind me at 6 pm to call mom", "How much time is left?" |
 | notes | "Note: buy milk", "What are my notes?", "Delete the last note" |
 | weather | "What's the weather?", "Will it rain tomorrow?" (set your city in ⚙ first) |
-| system | "Open Spotify", "Volume up", "Set the volume to 30" |
+| system | "Open Spotify", "Volume up", "Set the volume to 30", "Take a screenshot", "Lock the computer" |
 | memory | "Remember that my sister is Ana", "What do you remember about me?", "Forget everything about me" |
 
 Anything else goes to Claude, which can use the same plugins ("what's the weather in Paris
-this weekend?"). Changing the volume, cancelling timers and deleting notes ask for a spoken
-yes first.
+this weekend?"). Locking the PC, cancelling timers and deleting notes ask for a spoken yes
+first. Volume and mute don't: they're instantly reversible.
 
 **Memory.** Jarvis remembers facts you tell it between days ("remember I like 21 degrees"),
 stored only in `data/plugins/memory.db`. Claude sees the saved facts with every question, so
@@ -199,8 +199,8 @@ tests/     pytest tests
 ## Writing a plugin
 
 Each plugin is a folder in `plugins/` with a `plugin.json` manifest and a `plugin.py` containing
-one `BasePlugin` subclass. Copy `plugins/clock/` to start. The full contract is in
-[CLAUDE.md](CLAUDE.md#plugin-contract) and `core/plugin.py`.
+one `BasePlugin` subclass. Copy `plugins/clock/` to start. **[PLUGINS.md](PLUGINS.md) is the
+step-by-step guide**; the exact interface is in `core/plugin.py`.
 
 - **Intents** answer instantly without the LLM: regex patterns matched against the whole sentence
   (case-insensitive, trailing `.?!` ignored); named groups like `(?P<city>\w+)` reach the handler.
