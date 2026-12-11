@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 import time
 from datetime import datetime
 from types import SimpleNamespace
@@ -224,3 +225,25 @@ def test_morning_greeting_once_a_day_in_the_morning_when_the_user_is_there():
     assert not greeting_due(morning, None, 9, idle_secs=5)
     assert not greeting_due(datetime(2026, 12, 12, 13, 0), None, 7, idle_secs=5)
     assert not greeting_due(morning, None, 7, idle_secs=600)
+
+
+async def test_screenshot_is_saved(jarvis, monkeypatch, tmp_path):
+    module = sys.modules["jarvis_plugin_system"]
+    saved = []
+    monkeypatch.setattr(module, "SCREENSHOT_DIR", tmp_path / "shots")
+    monkeypatch.setattr(module.ImageGrab, "grab",
+                        lambda all_screens: SimpleNamespace(save=saved.append))
+    assert await say(jarvis, "Take a screenshot") == "Screenshot saved in Pictures, Screenshots."
+    assert saved[0].parent == tmp_path / "shots" and saved[0].suffix == ".png"
+    result = await jarvis.manager.run_tool("system__screenshot", {})
+    assert not result.is_error and result.content.startswith("Saved ")
+
+
+async def test_lock_asks_first(jarvis, monkeypatch):
+    locked = []
+    monkeypatch.setattr(sys.modules["jarvis_plugin_system"], "lock_pc", lambda: locked.append(1))
+    assert await say(jarvis, "Lock the computer") == "Lock the computer? Say yes or no."
+    assert locked == []
+    assert await confirm(jarvis) == "Locked."
+    assert locked == [1]
+    assert jarvis.manager.tools()["system__lock_pc"][1].risk == "confirm"

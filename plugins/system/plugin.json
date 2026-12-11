@@ -1,7 +1,7 @@
 {
   "name": "system",
   "version": "1.0.0",
-  "description": "Speaker volume (asks first, as it changes a system setting) and opening apps from the Start menu.",
+  "description": "Speaker volume, opening apps from the Start menu, screenshots, and locking the PC (asks first).",
   "class": "SystemPlugin",
   "enabled": true,
   "permissions": ["system"],

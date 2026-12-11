@@ -1,9 +1,14 @@
-"""Windows speaker volume (pycaw) and opening apps from the Start menu."""
+"""Windows speaker volume (pycaw), opening Start menu apps, screenshots and locking the PC."""
 import asyncio
+import ctypes
 import json
 import os
 import re
 import subprocess
+from datetime import datetime
+from pathlib import Path
+
+from PIL import ImageGrab
 
 from pycaw.pycaw import AudioUtilities
 
@@ -11,6 +16,7 @@ from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 LIST_APPS = ["powershell.exe", "-NoProfile", "-Command", "Get-StartApps | ConvertTo-Json -Compress"]
 SKIP_WORDS = ("uninstall", "readme", "documentation", "website")
+SCREENSHOT_DIR = Path.home() / "Pictures" / "Screenshots"
 
 
 def speakers():
@@ -31,6 +37,19 @@ def set_volume(level: int) -> int:
 
 def set_mute(muted: bool):
     speakers().SetMute(1 if muted else 0, None)
+
+
+def take_screenshot() -> Path:
+    """Save all screens as a PNG named after the current time; returns its path."""
+    SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    path = SCREENSHOT_DIR / f"Jarvis {datetime.now():%Y-%m-%d %H-%M-%S}.png"
+    ImageGrab.grab(all_screens=True).save(path)
+    return path
+
+
+def lock_pc():
+    if not ctypes.windll.user32.LockWorkStation():
+        raise OSError("Windows refused to lock the PC")
 
 
 def start_menu_apps() -> dict[str, tuple[str, str]]:
@@ -60,7 +79,7 @@ def find_app(name: str, apps: dict) -> tuple[str, str] | None:
 
 
 class SystemPlugin(BasePlugin):
-    """Volume up/down/mute/set and "open <app>"."""
+    """Volume up/down/mute/set, "open <app>", screenshots and locking the PC (asks first)."""
 
     async def setup(self):
         self.apps = await asyncio.to_thread(start_menu_apps)
@@ -96,6 +115,18 @@ class SystemPlugin(BasePlugin):
                 patterns=[r"what(?:'s| is) the volume", r"how loud is it"],
                 handler=self.say_volume,
                 examples=["What's the volume?"],
+            ),
+            Intent(
+                patterns=[r"(?:take|make|grab) a screenshot", r"screenshot(?: please)?"],
+                handler=self.screenshot,
+                examples=["Take a screenshot"],
+            ),
+            Intent(
+                patterns=[r"lock (?:the |my )?(?:computer|pc|screen|laptop)"],
+                handler=self.lock,
+                risk="confirm",
+                confirm_prompt="Lock the computer?",
+                examples=["Lock the computer", "Lock my PC"],
             ),
             Intent(
                 patterns=[r"(?:open|launch) (?P<app>.+)"],
@@ -142,6 +173,21 @@ class SystemPlugin(BasePlugin):
                 },
                 handler=self.open_app_tool,
             ),
+            Tool(
+                name="screenshot",
+                description="Save a screenshot of all screens to Pictures\\Screenshots. "
+                            "Returns the file path. It does not let you see the image.",
+                input_schema={"type": "object", "properties": {}},
+                handler=self.screenshot_tool,
+            ),
+            Tool(
+                name="lock_pc",
+                description="Lock the Windows PC (shows the sign-in screen).",
+                input_schema={"type": "object", "properties": {}},
+                handler=self.lock_tool,
+                risk="confirm",
+                confirm_prompt="Lock the computer?",
+            ),
         ]
 
     async def volume_up(self, match: IntentMatch) -> str:
@@ -163,6 +209,14 @@ class SystemPlugin(BasePlugin):
 
     async def say_volume(self, match: IntentMatch) -> str:
         return f"The volume is {get_volume()} percent."
+
+    async def screenshot(self, match: IntentMatch) -> str:
+        await asyncio.to_thread(take_screenshot)
+        return "Screenshot saved in Pictures, Screenshots."
+
+    async def lock(self, match: IntentMatch) -> str:
+        lock_pc()
+        return "Locked."
 
     async def open_app(self, name: str) -> str | None:
         """Open the app; reread the Start menu once if it's not found (maybe newly installed)."""
@@ -196,3 +250,10 @@ class SystemPlugin(BasePlugin):
         if opened:
             return ToolResult(f"Opened {opened}.")
         return ToolResult(f"No Start menu app matches {args['name']!r}.", is_error=True)
+
+    async def screenshot_tool(self, args: dict) -> ToolResult:
+        return ToolResult(f"Saved {await asyncio.to_thread(take_screenshot)}")
+
+    async def lock_tool(self, args: dict) -> ToolResult:
+        lock_pc()
+        return ToolResult("The PC is locked.")

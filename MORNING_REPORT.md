@@ -8,13 +8,14 @@ the rest. Everything is on `feature/desktop-app`; nothing was pushed to `main`.
 | Item | Commit |
 |---|---|
 | Tests now run on Linux too (fakes for Windows-only modules), so every change overnight was tested | d812a65 |
-| PLUGINS.md plugin author guide + test that every intent example matches its intent | (this commit) |
+| PLUGINS.md plugin author guide + test that every intent example matches its intent | 795e616 |
+| System plugin: "take a screenshot" (saved to Pictures\Screenshots) and "lock the computer" (asks first) | (this commit) |
 
 ## UNTESTED ON WINDOWS
-(filled in as items are done)
+- Screenshot (`PIL.ImageGrab`, all screens) and lock (`LockWorkStation`): tested with mocks only.
 
 ## Skipped / failed
-(none yet)
+- Nothing skipped so far. `web` search stays: it uses Anthropic's web search on your existing key (about $0.01 per search), no new service.
 
 ## Needs Victor
 - **Hotkey:** the backlog says Ctrl+Space, but you switched to **Ctrl+1** earlier (commit 282073e). I kept Ctrl+1.
