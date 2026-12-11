@@ -180,3 +180,20 @@ def test_restarts_slow_down_after_several_in_a_row(engine, monkeypatch):
         engine.run(engine._heal())
     assert delays == [3, 3, 3, 30]
     assert engine.events == [{"type": "error", "message": engine_module.KEEPS_STOPPING}]
+
+
+def test_announcements_while_restarting_are_spoken_once_ready(engine, monkeypatch):
+    pushed = []
+
+    async def push_frame(frame):
+        pushed.append(frame.text)
+
+    async def start(settings, api_key):
+        engine.brain = SimpleNamespace(router=SimpleNamespace(push_frame=push_frame))
+
+    engine.run(engine.manager.bus.publish("announce", "Your timer is done."))
+    assert pushed == []
+    monkeypatch.setattr(engine, "_start", start)
+    engine.run(engine._restart({}, "key"))
+    assert pushed == ["Your timer is done."]
+    assert engine.unspoken == []
