@@ -9,7 +9,10 @@ the rest. Everything is on `feature/desktop-app`; nothing was pushed to `main`.
 |---|---|
 | Tests now run on Linux too (fakes for Windows-only modules), so every change overnight was tested | d812a65 |
 | PLUGINS.md plugin author guide + test that every intent example matches its intent | 795e616 |
-| System plugin: "take a screenshot" (saved to Pictures\Screenshots) and "lock the computer" (asks first) | (this commit) |
+| System plugin: "take a screenshot" (saved to Pictures\Screenshots) and "lock the computer" (asks first) | 682fb5b |
+| Voice engine tests | 954e687 |
+| README/PLAN updated (screenshot/lock, volume needs no yes, PLUGINS.md link) | dc16e7f |
+| 67 more tests: web, weather, media, Google plugins; STT/TTS choice per language (Moonshine/Parakeet never for non-English). Coverage 67% → 79% | (this commit) |
 
 ## UNTESTED ON WINDOWS
 - Screenshot (`PIL.ImageGrab`, all screens) and lock (`LockWorkStation`): tested with mocks only.
