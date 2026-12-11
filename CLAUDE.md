@@ -58,7 +58,9 @@ Haiku, easy to add many plugins over time.
 ## Architecture
 - `core/`    event bus, paths, settings, secrets, SQLite db, logging, latency, plugin manager
 - `brain/`   intent router (zero-LLM regex/keyword) as a Pipecat FrameProcessor, tool bridge
-             (plugin tools → `llm.register_function` + tools schema), confirm gate, tool-call log
+             (plugin tools → `llm.register_function` + tools schema), confirm gate, tool-call log,
+             MCP servers (`brain/mcp_servers.py`: Pipecat's MCP client; tools go through the same
+             bridge, results untrusted, only explicitly listed read-only tools are "safe")
 - `voice/`   Pipecat pipeline assembly, STT provider choice, push-to-talk gate, latency probe
 - `ui/`      pywebview window, chat view, status indicator, settings page
 - `plugins/` one folder per plugin

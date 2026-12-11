@@ -110,6 +110,17 @@ Anything else goes to Claude, which can use the same plugins ("what's the weathe
 this weekend?"). Changing the volume, cancelling timers and deleting notes ask for a spoken
 yes first.
 
+### Windows control (MCP tool servers)
+
+⚙ Settings → "Tool servers (MCP)" → **Windows control (Windows-MCP)** lets Claude see
+what's on your screen, open, switch and resize windows, and click, type, scroll and press
+shortcuts in your apps ("open Notepad and type hello", "put Spotify on the left"). It is
+off by default. It needs [uv](https://docs.astral.sh/uv/) (`winget install astral-sh.uv`):
+Jarvis starts the server with `uvx windows-mcp` (the first start downloads it). Only looking
+at the screen runs straight away; every click, keypress or window change asks for a spoken
+yes first. Each call shows under ≡ activity. If the server can't start, the card in ⚙ says
+why and Jarvis carries on without it.
+
 Press the talk key while Jarvis is speaking to cut it off. Saying only "stop" or "never mind"
 keeps it quiet. The language setting changes what Jarvis understands, the language it replies
 in, and its voice (the first use of a language downloads its voice, about 60 MB).
@@ -118,7 +129,7 @@ in, and its voice (the first use of a language downloads its voice, about 60 MB)
 
 ```
 core/      event bus, config, logging, plugin manager, latency logger
-brain/     intent router (no LLM, Pipecat processor), plugin tool bridge, confirm gate
+brain/     intent router (no LLM, Pipecat processor), plugin + MCP tool bridge, confirm gate
 voice/     Pipecat pipeline assembly, STT choice, push-to-talk, latency probe
 ui/        pywebview window (ui/web/), Ctrl+1 hotkey, icon
 plugins/   one folder per plugin (plugin.json + plugin.py)
