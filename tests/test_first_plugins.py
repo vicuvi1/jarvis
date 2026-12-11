@@ -349,3 +349,29 @@ async def test_phone_gets_announcements_only_when_away_and_set_up(jarvis, monkey
     assert info.tools[0].risk == "confirm"
     saved["topic"] = "bad topic/with spaces"
     assert info.plugin.topic() == ""
+
+
+async def test_web_search_uses_tavily_when_a_key_is_set(jarvis, monkeypatch):
+    import httpx
+
+    info = jarvis.manager.plugins["web"]
+    settings = info.plugin.ctx.settings
+    real_get = settings.get
+    monkeypatch.setattr(settings, "get",
+                        lambda key: "tvly-test" if key == "tavily_key" else real_get(key))
+    sent = {}
+
+    def reply(request):
+        sent["auth"] = request.headers["Authorization"]
+        sent["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"answer": "Lando Norris won.", "results": [
+            {"title": "F1 result", "content": "Norris wins in Abu Dhabi"}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(reply), **kw))
+    result = await info.plugin.search({"query": "Who won the last F1 race?"})
+    assert result.untrusted and "Answer: Lando Norris won." in result.content
+    assert "- F1 result: Norris wins in Abu Dhabi" in result.content
+    assert sent["auth"] == "Bearer tvly-test"
+    assert sent["body"]["search_depth"] == "fast" and sent["body"]["include_answer"] == "basic"

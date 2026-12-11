@@ -172,6 +172,12 @@ in, and its voice (the first use of a language downloads its voice, about 60 MB)
 6. Ask "What's on my calendar today?". Your browser opens Google's sign-in once; allow
    access, then ask again. Sending an email or adding an event always asks for a spoken yes.
 
+### Faster web search (optional)
+
+Without setup, web questions use Anthropic's web search (4–6 s, about $0.01 each). For
+answers in about 1–2 s, create a free key at tavily.com (1,000 searches a month, no credit
+card) and paste it in ⚙ → Plugins → web → Tavily API key.
+
 ### Alarms and reminders on your phone
 
 "Wake me up at 6:30 every weekday", "Set an alarm for 7 am". An alarm rings with Windows'
