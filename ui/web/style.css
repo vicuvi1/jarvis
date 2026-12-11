@@ -536,7 +536,7 @@ select:focus, input:focus { border-color: var(--accent); }
 
 /* Plugin cards */
 
-#plugins { display: flex; flex-direction: column; gap: 10px; }
+#plugins, #mcp-servers { display: flex; flex-direction: column; gap: 10px; }
 .plugin-top { display: flex; align-items: center; gap: 8px; }
 .plugin-name { font-weight: 600; font-size: 15px; text-transform: capitalize; }
 .plugin-version { color: var(--faint); font-size: 12px; }

@@ -1,4 +1,6 @@
-"""Turns plugin tools into Pipecat function calls for Claude: `<plugin>__<tool>`."""
+"""Turns plugin tools and MCP server tools into Pipecat function calls for Claude:
+`<plugin>__<tool>` / `<server>__<tool>`. A tool source is anything with tools() and
+run_tool(): the PluginManager or the McpManager."""
 from collections.abc import Callable
 
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
@@ -16,7 +18,11 @@ WAITING_FOR_CONFIRMATION = (
 )
 
 
-def tools_schema(manager: PluginManager) -> ToolsSchema | None:
+def tool_sources(manager: PluginManager, mcp=None) -> list:
+    return [manager, mcp] if mcp else [manager]
+
+
+def tools_schema(manager: PluginManager, mcp=None) -> ToolsSchema | None:
     tools = [
         FunctionSchema(
             name=full_name,
@@ -24,7 +30,8 @@ def tools_schema(manager: PluginManager) -> ToolsSchema | None:
             properties=tool.input_schema.get("properties", {}),
             required=tool.input_schema.get("required", []),
         )
-        for full_name, (_, tool) in manager.tools().items()
+        for source in tool_sources(manager, mcp)
+        for full_name, (_, tool) in source.tools().items()
     ]
     return ToolsSchema(standard_tools=tools) if tools else None
 
@@ -39,8 +46,12 @@ def result_text(result: ToolResult) -> str:
 
 
 def confirm_prompt(tool: Tool, args: dict) -> str:
+    """The spoken question. Arguments Claude left out use their schema default."""
+    defaults = {key: spec.get("default")
+                for key, spec in tool.input_schema.get("properties", {}).items()
+                if "default" in spec}
     try:
-        question = tool.confirm_prompt.format(**args)
+        question = tool.confirm_prompt.format(**(defaults | args))
     except (KeyError, IndexError, ValueError):
         question = tool.confirm_prompt
     return f"{question} Say yes or no."
@@ -51,19 +62,21 @@ def register_tools(
     manager: PluginManager,
     confirm: ConfirmGate,
     on_say: Callable[[str], None],
+    mcp=None,
 ):
-    """Register a handler for every plugin tool. "confirm" tools never run here: they are
-    parked in the confirm gate and the prompt is spoken; the router runs them on a yes."""
-    for full_name, (_, tool) in manager.tools().items():
-        llm.register_function(full_name, make_handler(full_name, tool, manager, confirm, on_say))
+    """Register a handler for every plugin and MCP tool. "confirm" tools never run here: they
+    are parked in the confirm gate and the prompt is spoken; the router runs them on a yes."""
+    for source in tool_sources(manager, mcp):
+        for full_name, (_, tool) in source.tools().items():
+            llm.register_function(full_name, make_handler(full_name, tool, source, confirm, on_say))
 
 
-def make_handler(full_name, tool, manager, confirm, on_say):
+def make_handler(full_name, tool, source, confirm, on_say):
     async def handler(params: FunctionCallParams):
         args = dict(params.arguments or {})
 
         async def run() -> str:
-            return result_text(await manager.run_tool(full_name, args))
+            return result_text(await source.run_tool(full_name, args))
 
         if tool.risk == "confirm":
             prompt = confirm_prompt(tool, args)
