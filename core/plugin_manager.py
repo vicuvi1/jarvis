@@ -1,4 +1,5 @@
 """Finds, loads and runs plugins. A broken plugin never crashes the app: it gets disabled."""
+import asyncio
 import importlib.util
 import re
 import sqlite3
@@ -6,6 +7,10 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import aiohttp
+import anthropic
+import httplib2
+import httpx
 from loguru import logger
 
 from core.bus import EventBus
@@ -28,6 +33,13 @@ MAX_FAILURES = 3
 TOOL_NAME = re.compile(r"^[a-zA-Z0-9_]+$")
 MAX_QUALIFIED_NAME = 64
 FAILED_REPLY = "Sorry, that didn't work."
+OFFLINE_REPLY = "I can't reach that service right now. Try again in a moment."
+TOOL_TIMEOUT_SECS = 25
+# Network trouble or a service that is down: not the plugin's fault, so it doesn't count
+# towards disabling the plugin.
+TEMPORARY_ERRORS = (OSError, TimeoutError, aiohttp.ClientError, httpx.TransportError,
+                    httplib2.HttpLib2Error, anthropic.APIConnectionError,
+                    anthropic.InternalServerError, anthropic.RateLimitError)
 
 
 @dataclass
@@ -138,7 +150,10 @@ class PluginManager:
 
     async def run_intent(self, info: PluginInfo, intent: Intent, match: IntentMatch) -> str | None:
         try:
-            reply = await intent.handler(match)
+            reply = await asyncio.wait_for(intent.handler(match), TOOL_TIMEOUT_SECS)
+        except TEMPORARY_ERRORS as error:
+            logger.warning(f"Plugin {info.name}: temporary error: {error!r}")
+            return OFFLINE_REPLY
         except Exception as error:  # noqa: BLE001
             await self._record_failure(info, error)
             return FAILED_REPLY
@@ -161,7 +176,11 @@ class PluginManager:
             return ToolResult(f"Unknown tool {full_name}", is_error=True)
         info, tool = found
         try:
-            result = await tool.handler(args)
+            result = await asyncio.wait_for(tool.handler(args), TOOL_TIMEOUT_SECS)
+        except TEMPORARY_ERRORS as error:
+            logger.warning(f"Tool {full_name}: temporary error: {error!r}")
+            result = ToolResult("The service didn't answer (network problem or it is down). "
+                                "Try again in a moment.", is_error=True)
         except Exception as error:  # noqa: BLE001
             await self._record_failure(info, error)
             result = ToolResult(f"The tool failed: {error}", is_error=True)
