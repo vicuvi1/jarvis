@@ -25,6 +25,8 @@ def engine():
     voice = VoiceEngine(events.append, manager, mcp=None)
     voice.events = events
     yield voice
+    if voice.watch_task:
+        voice.loop.call_soon_threadsafe(voice.watch_task.cancel)
     voice.loop.call_soon_threadsafe(voice.loop.stop)
 
 
@@ -89,7 +91,7 @@ def test_claude_errors_are_spoken_at_most_every_20_seconds(engine, monkeypatch):
 
     engine.run(two_errors())
     assert spoken == [CLAUDE_UNREACHABLE]
-    assert types(engine) == ["error", "error"]
+    assert types(engine) == ["error", "status", "error", "status"]
 
 
 def test_other_errors_are_shown_but_not_spoken(engine, monkeypatch):
@@ -111,3 +113,70 @@ def test_announcements_from_plugins_are_shown(engine):
     engine.run(engine.manager.bus.publish("announce", "Your timer is done."))
     assert engine.events == [{"type": "assistant", "text": "Your timer is done."},
                              {"type": "assistant_end"}]
+
+
+def test_no_microphone_is_reported_and_retried(engine, monkeypatch):
+    monkeypatch.setattr(engine_module, "input_devices", lambda: [])
+    monkeypatch.setattr(engine_module, "RETRY_AFTER_FAILURE_SECS", 60)
+
+    async def load_all():
+        pass
+
+    engine.manager.load_all = load_all
+    engine.mcp = SimpleNamespace(start_all=load_all)
+    engine.run(engine._restart({}, "key"))
+    assert engine.events[-1] == {"type": "error", "message": engine_module.NO_MICROPHONE}
+    assert engine.plugins_loaded
+    assert engine.watch_task is not None and not engine.watch_task.done()
+
+
+def test_two_restarts_at_once_run_one_after_the_other(engine, monkeypatch):
+    running = []
+
+    async def slow_start(settings, api_key):
+        running.append(settings["n"])
+        assert len(running) == 1
+        await asyncio.sleep(0.05)
+        running.pop()
+
+    monkeypatch.setattr(engine, "_start", slow_start)
+
+    async def both():
+        await asyncio.gather(engine._restart({"n": 1}, "k"), engine._restart({"n": 2}, "k"))
+
+    engine.run(both())
+    assert types(engine).count("error") == 0
+
+
+def test_rejected_api_key_gets_its_own_message(engine, monkeypatch):
+    spoken = []
+
+    async def announce(text):
+        spoken.append(text)
+
+    monkeypatch.setattr(engine, "_announce", announce)
+    llm = object()
+    engine.brain = SimpleNamespace(llm=llm)
+
+    async def error():
+        engine._on_error(ErrorFrame("401", processor=llm,
+                                    category=engine_module.ErrorCategory.AUTHENTICATION))
+        await asyncio.sleep(0)
+
+    engine.run(error())
+    assert engine.events == [{"type": "error", "message": engine_module.KEY_REJECTED},
+                             {"type": "status", "value": "idle"}]
+    assert spoken == ["Claude rejected my API key. Details are on screen."]
+
+
+def test_restarts_slow_down_after_several_in_a_row(engine, monkeypatch):
+    delays = []
+
+    async def no_sleep(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr(engine_module.asyncio, "sleep", no_sleep)
+    for _ in range(4):
+        engine.run(engine._heal())
+    assert delays == [3, 3, 3, 30]
+    assert engine.events == [{"type": "error", "message": engine_module.KEEPS_STOPPING}]

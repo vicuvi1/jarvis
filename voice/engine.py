@@ -29,12 +29,13 @@ from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker, ProcessorUnusablePolicy
 from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.transports.local.audio import LocalAudioTransport, LocalAudioTransportParams
+from pipecat.utils.errors import ErrorCategory
 from pipecat.workers.runner import WorkerRunner
 
 from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from core.plugin_manager import PluginManager
-from voice.audio import existing_input_device
+from voice.audio import existing_input_device, input_devices
 from voice.push_to_talk import PushToTalkGate
 from voice.speech import make_tts, warm_up
 from voice.stt import make_stt
@@ -44,8 +45,19 @@ NO_TRANSCRIPT_TIMEOUT_SECS = 10
 MIC_SILENT_RESTART_SECS = 8
 WATCH_EVERY_SECS = 4
 RESTART_DELAY_SECS = 3
+RETRY_AFTER_FAILURE_SECS = 30
+QUICK_RESTARTS_BEFORE_SLOWING_DOWN = 3
+NO_MICROPHONE = "No microphone found. Plug one in: Jarvis tries again every 30 seconds."
+KEEPS_STOPPING = "The voice engine keeps stopping. Trying again every 30 seconds; see logs\\jarvis.log."
+KEY_REJECTED = ("Claude rejected the API key. Check ANTHROPIC_API_KEY "
+                "(setx ANTHROPIC_API_KEY \"sk-ant-...\") and restart Jarvis.")
+NO_CREDIT = "Your Anthropic account is out of credit. Add credit at console.anthropic.com."
 CLAUDE_UNREACHABLE = "I can't reach Claude right now. Please try again in a moment."
 SPOKEN_ERROR_EVERY_SECS = 20
+
+
+class NoMicrophone(Exception):
+    """Windows lists no input device."""
 
 
 class EventTap(FrameProcessor):
@@ -94,6 +106,8 @@ class VoiceEngine:
         self.started_with: tuple[dict, str] | None = None
         self.watch_task: asyncio.Task | None = None
         self.error_spoken_at = 0.0
+        self.restart_lock = asyncio.Lock()
+        self.restarts_in_a_row = 0
 
     def start(self, settings: dict, api_key: str):
         asyncio.run_coroutine_threadsafe(self._restart(settings, api_key), self.loop)
@@ -130,22 +144,29 @@ class VoiceEngine:
         asyncio.run_coroutine_threadsafe(self._send_text(text), self.loop)
 
     async def _restart(self, settings: dict, api_key: str):
-        await self._stop()
-        self.started_with = (settings, api_key)
-        self.on_event({"type": "status", "value": "loading"})
-        try:
-            await self._start(settings, api_key)
-        except Exception as error:  # noqa: BLE001
-            logger.exception("Voice engine failed to start")
-            self.on_event({"type": "error", "message": f"Voice engine failed to start: {error}"})
-            return
-        self.on_event({"type": "status", "value": "idle"})
+        """One restart at a time: two at once would leave two pipelines listening."""
+        async with self.restart_lock:
+            await self._stop()
+            self.started_with = (settings, api_key)
+            self.on_event({"type": "status", "value": "loading"})
+            try:
+                await self._start(settings, api_key)
+            except Exception as error:  # noqa: BLE001
+                logger.exception("Voice engine failed to start")
+                message = str(error) if isinstance(error, NoMicrophone) else (
+                    f"Voice engine failed to start: {error}")
+                self.on_event({"type": "error", "message": message})
+                self.watch_task = asyncio.create_task(self._heal(RETRY_AFTER_FAILURE_SECS))
+                return
+            self.on_event({"type": "status", "value": "idle"})
 
     async def _start(self, settings: dict, api_key: str):
         if not self.plugins_loaded:
             await self.manager.load_all()
             await self.mcp.start_all()
             self.plugins_loaded = True
+        if not await asyncio.to_thread(input_devices):
+            raise NoMicrophone(NO_MICROPHONE)
         self.session = aiohttp.ClientSession()
         transport = LocalAudioTransport(
             LocalAudioTransportParams(
@@ -214,14 +235,21 @@ class VoiceEngine:
                 await self._heal()
                 return
 
-    async def _heal(self):
-        await asyncio.sleep(RESTART_DELAY_SECS)
+    async def _heal(self, delay: float = RESTART_DELAY_SECS):
+        """Restart after a delay; slower after several quick restarts with nothing heard between."""
+        self.restarts_in_a_row += 1
+        if self.restarts_in_a_row > QUICK_RESTARTS_BEFORE_SLOWING_DOWN:
+            if delay < RETRY_AFTER_FAILURE_SECS:
+                self.on_event({"type": "error", "message": KEEPS_STOPPING})
+            delay = max(delay, RETRY_AFTER_FAILURE_SECS)
+        await asyncio.sleep(delay)
         if self.started_with:
             await self._restart(*self.started_with)
 
     async def shutdown(self):
         self.started_with = None
-        await self._stop()
+        async with self.restart_lock:
+            await self._stop()
         await self.manager.teardown_all()
         await self.mcp.stop_all()
 
@@ -285,14 +313,23 @@ class VoiceEngine:
         return round((time.perf_counter() - self.turn["released"]) * 1000)
 
     def _on_error(self, frame: ErrorFrame):
-        self.on_event({"type": "error", "message": str(frame.error)})
+        from_claude = self.brain is not None and frame.processor is self.brain.llm
+        message, spoken = str(frame.error), CLAUDE_UNREACHABLE
+        if frame.category in (ErrorCategory.AUTHENTICATION, ErrorCategory.AUTHORIZATION):
+            message, spoken = KEY_REJECTED, "Claude rejected my API key. Details are on screen."
+        elif frame.category is ErrorCategory.QUOTA:
+            message, spoken = NO_CREDIT, "Your Anthropic account is out of credit."
+        self.on_event({"type": "error", "message": message if from_claude else str(frame.error)})
+        if not from_claude:
+            return
+        self.on_event({"type": "status", "value": "idle"})
         now = time.monotonic()
-        if self.brain and frame.processor is self.brain.llm and (
-                now - self.error_spoken_at > SPOKEN_ERROR_EVERY_SECS):
+        if now - self.error_spoken_at > SPOKEN_ERROR_EVERY_SECS:
             self.error_spoken_at = now
-            asyncio.create_task(self._announce(CLAUDE_UNREACHABLE))
+            asyncio.create_task(self._announce(spoken))
 
     def _on_transcript(self, frame: TranscriptionFrame):
+        self.restarts_in_a_row = 0
         if self.turn and "stt" not in self.turn:
             self.turn["stt"] = self._ms_since_release()
         self.on_event({"type": "user", "text": frame.text.strip()})

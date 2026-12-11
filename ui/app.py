@@ -138,10 +138,12 @@ class JarvisApp:
         self.window.events.closing += self.on_closing
         self.tray.start()
         webview.start(icon=str(ICON))
-        if self.engine:
-            self.engine.stop()
-        self.hotkey.stop()
-        self.tray.stop()
+        try:
+            if self.engine:
+                self.engine.stop()
+        finally:
+            self.hotkey.stop()
+            self.tray.stop()
 
     def on_closing(self):
         """Closing the window hides it to the tray; only Quit ends Jarvis."""
