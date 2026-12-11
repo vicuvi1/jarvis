@@ -86,7 +86,8 @@ class PluginSettings:
 @dataclass
 class PluginContext:
     """What a plugin gets from the app. secrets is None unless the manifest asks for the
-    "secrets" permission."""
+    "secrets" permission; run_tool (call another plugin's "safe" tool by its full name, e.g.
+    "weather__forecast") is None unless it asks for the "plugins" permission."""
 
     name: str
     bus: EventBus
@@ -94,6 +95,7 @@ class PluginContext:
     store: sqlite3.Connection
     secrets: Secrets | None
     log: object
+    run_tool: Callable[[str, dict], Awaitable["ToolResult"]] | None = None
 
 
 class BasePlugin:

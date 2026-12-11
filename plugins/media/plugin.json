@@ -1,0 +1,9 @@
+{
+  "name": "media",
+  "version": "1.0.0",
+  "description": "Play, pause and skip whatever is playing (Spotify, YouTube in the browser, any player) and say what's playing. Uses Windows media controls; local and free.",
+  "class": "MediaPlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {}
+}

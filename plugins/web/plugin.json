@@ -1,0 +1,18 @@
+{
+  "name": "web",
+  "version": "1.0.0",
+  "description": "Searches the web for current facts (news, sports, prices) with Anthropic's web search. About $0.01 per search on your API bill.",
+  "class": "WebPlugin",
+  "enabled": true,
+  "permissions": ["network"],
+  "settings": {
+    "max_searches": {
+      "type": "integer",
+      "title": "Searches per question",
+      "description": "More searches can give better answers but take longer and cost more.",
+      "default": 2,
+      "min": 1,
+      "max": 5
+    }
+  }
+}

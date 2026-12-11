@@ -170,6 +170,13 @@ class PluginManager:
         log_tool_call(self.db, info.name, tool.name, args, "error" if result.is_error else "ok")
         return result
 
+    async def run_safe_tool(self, full_name: str, args: dict) -> ToolResult:
+        """For plugins calling other plugins: only "safe" tools, since no one is asked to confirm."""
+        found = self.tools().get(full_name)
+        if found and found[1].risk != "safe":
+            return ToolResult(f"{full_name} needs the user's confirmation", is_error=True)
+        return await self.run_tool(full_name, args)
+
     async def prompt_context(self) -> dict[str, str]:
         """Each loaded plugin's prompt_context() text, by plugin name (empty ones left out)."""
         texts = {}
@@ -238,6 +245,7 @@ class PluginManager:
             store=info.store,
             secrets=Secrets(info.name) if "secrets" in manifest["permissions"] else None,
             log=logger.bind(plugin=info.name),
+            run_tool=self.run_safe_tool if "plugins" in manifest["permissions"] else None,
         )
         return plugin_class(context)
 

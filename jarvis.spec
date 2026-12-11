@@ -27,7 +27,7 @@ hiddenimports = [
 for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "piper",
                 "openwakeword", "moonshine_voice", "onnx_asr", "tokenizers", "clr_loader", "pythonnet",
                 "comtypes", "pycaw", "pipecat_resampler", "kokoro_onnx", "espeakng_loader",
-                "phonemizer"]:
+                "phonemizer", "winrt"]:
     package_datas, package_binaries, package_imports = collect_all(package)
     datas += package_datas
     binaries += package_binaries

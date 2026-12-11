@@ -69,8 +69,8 @@ async def confirm(jarvis) -> str:
 
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
-    assert statuses == {"clock": "loaded", "memory": "loaded", "notes": "loaded",
-                        "system": "loaded", "timers": "loaded", "weather": "loaded"}
+    names = ["briefing", "clock", "media", "memory", "notes", "system", "timers", "weather", "web"]
+    assert statuses == {name: "loaded" for name in names}
 
 
 def test_spoken_numbers():
@@ -157,3 +157,42 @@ async def test_open_app(jarvis, monkeypatch):
     assert await say(jarvis, "Open Chrome") == "Opening Google Chrome."
     assert opened == ["shell:AppsFolder\\Chrome"]
     assert await say(jarvis, "launch uninstall foo") == "I couldn't find an app called uninstall foo."
+
+
+def test_media_commands_match_and_play_music_goes_to_claude():
+    import re
+
+    from plugins.media.plugin import MediaPlugin
+
+    plugin = MediaPlugin.__new__(MediaPlugin)
+    intents = plugin.intents()
+
+    def which(text):
+        for index, intent in enumerate(intents):
+            if any(re.fullmatch(p, text, re.IGNORECASE) for p in intent.patterns):
+                return index
+        return None
+
+    assert which("Pause the music") == 0
+    assert which("Resume") == 1
+    assert which("Next song") == 2
+    assert which("Previous song") == 3
+    assert which("What's playing") == 4
+    assert which("Play some relaxing music") is None
+    assert which("Stop the timer") is None
+    assert which("last week") is None
+
+
+async def test_plugins_can_only_call_safe_tools_of_other_plugins(tmp_path):
+    from core.db import connect
+    from core.plugin_manager import PluginManager
+    from core.settings import Settings
+
+    db = connect(tmp_path / "t.db")
+    manager = PluginManager(Settings(db), db, data_dir=tmp_path / "data")
+    await manager.load_all()
+    assert not (await manager.run_safe_tool("timers__list", {})).is_error
+    assert (await manager.run_safe_tool("system__set_volume", {"level": 10})).is_error
+    briefing = await manager.run_tool("briefing__today", {})
+    assert "Timers and reminders" in briefing.content and briefing.untrusted
+    await manager.teardown_all()

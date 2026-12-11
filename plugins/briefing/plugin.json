@@ -1,0 +1,9 @@
+{
+  "name": "briefing",
+  "version": "1.0.0",
+  "description": "\"Good morning\" or \"brief me\": the time, weather, timers and reminders, notes and today's calendar in one short summary.",
+  "class": "BriefingPlugin",
+  "enabled": true,
+  "permissions": ["plugins"],
+  "settings": {}
+}
