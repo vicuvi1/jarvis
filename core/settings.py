@@ -1,0 +1,50 @@
+"""App settings (stored in the SQLite settings table) and reading API keys from the environment."""
+import json
+import os
+import sqlite3
+import winreg
+
+DEFAULTS = {
+    "input_device": None,
+    "stt": "whisper-small.en",
+    "gain": "auto",
+    "language": "en",
+    "listen_mode": "push_to_talk",
+}
+
+
+class Settings:
+    """Key/value settings. Values are stored as JSON; missing keys fall back to defaults."""
+
+    def __init__(self, db: sqlite3.Connection):
+        self.db = db
+
+    def get(self, key: str, default=None):
+        row = self.db.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        if row:
+            return json.loads(row[0])
+        return DEFAULTS.get(key, default)
+
+    def set(self, key: str, value):
+        self.db.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, json.dumps(value))
+        )
+
+    def all(self) -> dict:
+        return {key: self.get(key) for key in DEFAULTS}
+
+
+def env_var(name: str) -> str | None:
+    """Read an environment variable, falling back to the user's saved Windows variables.
+
+    `setx` saves to the registry but only programs started afterwards see it, so a Jarvis
+    started from an old Explorer or terminal would otherwise miss a freshly set key.
+    """
+    value = os.environ.get(name)
+    if value:
+        return value
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            return winreg.QueryValueEx(key, name)[0] or None
+    except OSError:
+        return None

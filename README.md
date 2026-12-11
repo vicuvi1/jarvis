@@ -4,7 +4,7 @@ A personal desktop voice assistant for Windows. Instant answers for simple comma
 (no LLM), smart answers from Claude Haiku, and a plugin system for adding skills over time.
 Runs entirely on CPU. The real-time voice engine is [Pipecat](https://github.com/pipecat-ai/pipecat).
 
-> Status: scaffold + Pipecat spike ([spike/README.md](spike/README.md)).
+> Status: early desktop app (push-to-talk voice chat) + Pipecat spike ([spike/README.md](spike/README.md)).
 > See [PLAN.md](PLAN.md) for the build phases.
 
 ## Requirements
@@ -18,19 +18,20 @@ Runs entirely on CPU. The real-time voice engine is [Pipecat](https://github.com
 
 Open PowerShell in the project folder.
 
-1. Create and activate a virtual environment:
+1. Create a virtual environment in the project (`.venv`, git-ignored):
 
    ```powershell
-   py -3.11 -m venv .venv
-   .\.venv\Scripts\Activate.ps1
+   py -3.13 -m venv .venv
    ```
 
-2. Install dependencies (Pipecat with Silero, Whisper, Moonshine, Deepgram, Anthropic,
+2. Install dependencies into it (Pipecat with Silero, Whisper, Moonshine, Deepgram, Anthropic,
    Piper and local audio; `dev` adds the test tools):
 
    ```powershell
-   pip install -e ".[dev]"
+   .\.venv\Scripts\python -m pip install -e ".[dev]"
    ```
+
+   All commands below use `.\.venv\Scripts\python`, so you don't need to activate the venv.
 
 3. Set your Anthropic API key for your user account (open a new terminal afterwards):
 
@@ -44,18 +45,90 @@ Open PowerShell in the project folder.
 4. Run the tests:
 
    ```powershell
-   pytest
+   .\.venv\Scripts\python -m pytest
    ```
 
 Model files (Whisper, Moonshine, Piper voices) download on first run and are git-ignored.
+
+## Launch Jarvis
+
+### Option A: build Jarvis.exe
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+This makes `dist\Jarvis\Jarvis.exe` (a folder of about 1 GB; copy the whole folder if you
+move it). The exe keeps your settings, notes and history in `%LOCALAPPDATA%\Jarvis`, so
+rebuilding never loses them. The API key still comes from `ANTHROPIC_API_KEY`.
+
+### Option B: run from the source folder
+
+Create the "Jarvis" shortcuts once (Desktop + Start Menu):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1
+```
+
+Then double-click **Jarvis**. It runs without a console window (`pythonw -m ui.app`).
+
+- Hold the orb, or hold **Ctrl+1** anywhere in Windows, and speak. Release to send.
+- Or switch ⚙ → "How to talk to Jarvis" to **Wake word**: say "Hey Jarvis", then your
+  question; Jarvis answers when you stop talking (Ctrl+1 keeps working too).
+- Or type a question in the box at the bottom and press Enter: it's answered (and spoken)
+  exactly like a spoken one.
+- Running timers and reminders show as pills under the header with a live countdown; × cancels.
+- The window opens with your last 20 messages (under "Earlier"), so you can scroll back.
+- The status under the name shows Starting / Ready / Listening / Thinking / Speaking.
+- Under each answer: the time, ⚡ instant when no Claude was needed, and how fast it heard
+  and answered you.
+- ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
+  (Moonshine / Whisper / Deepgram if `DEEPGRAM_API_KEY` is set), mic gain, and plugins.
+  Saved in `data/jarvis.db`.
+- If `ANTHROPIC_API_KEY` is missing, the window says so instead of starting.
+- Logs: `logs/jarvis.log`. To run with a console for debugging: `.\.venv\Scripts\python -m ui.app`.
+
+Closing the window hides Jarvis to the tray (bottom right of the taskbar); Ctrl+1 keeps
+working. Use the tray icon to show it again, mute the microphone, or quit. In the window:
+🎙 mutes the microphone, ≡ shows activity (speed of recent answers, tool calls) and ⚙ opens
+settings, including every plugin's settings and an on/off switch.
+
+What you can ask (instant answers, no Claude needed):
+
+| Plugin | Try saying |
+|---|---|
+| clock | "What time is it?", "What day is it?" |
+| timers | "Set a timer for 5 minutes", "Remind me at 6 pm to call mom", "How much time is left?" |
+| notes | "Note: buy milk", "What are my notes?", "Delete the last note" |
+| weather | "What's the weather?", "Will it rain tomorrow?" (set your city in ⚙ first) |
+| system | "Open Spotify", "Volume up", "Set the volume to 30" |
+
+Anything else goes to Claude, which can use the same plugins ("what's the weather in Paris
+this weekend?"). Changing the volume, cancelling timers and deleting notes ask for a spoken
+yes first.
+
+### Windows control (MCP tool servers)
+
+⚙ Settings → "Tool servers (MCP)" → **Windows control (Windows-MCP)** lets Claude see
+what's on your screen, open, switch and resize windows, and click, type, scroll and press
+shortcuts in your apps ("open Notepad and type hello", "put Spotify on the left"). It is
+off by default. It needs [uv](https://docs.astral.sh/uv/) (`winget install astral-sh.uv`):
+Jarvis starts the server with `uvx windows-mcp` (the first start downloads it). Only looking
+at the screen runs straight away; every click, keypress or window change asks for a spoken
+yes first. Each call shows under ≡ activity. If the server can't start, the card in ⚙ says
+why and Jarvis carries on without it.
+
+Press the talk key while Jarvis is speaking to cut it off. Saying only "stop" or "never mind"
+keeps it quiet. The language setting changes what Jarvis understands, the language it replies
+in, and its voice (the first use of a language downloads its voice, about 60 MB).
 
 ## Project layout
 
 ```
 core/      event bus, config, logging, plugin manager, latency logger
-brain/     intent router (no LLM, Pipecat processor), plugin tool bridge, confirm gate
+brain/     intent router (no LLM, Pipecat processor), plugin + MCP tool bridge, confirm gate
 voice/     Pipecat pipeline assembly, STT choice, push-to-talk, latency probe
-ui/        pywebview window, chat view, status indicator, settings page
+ui/        pywebview window (ui/web/), Ctrl+1 hotkey, icon
 plugins/   one folder per plugin (plugin.json + plugin.py)
 spike/     Pipecat experiments and latency benchmark
 tests/     pytest tests
@@ -63,5 +136,27 @@ tests/     pytest tests
 
 ## Writing a plugin
 
-See the plugin contract in [CLAUDE.md](CLAUDE.md#plugin-contract). Each plugin is a folder in
-`plugins/` with a `plugin.json` manifest and a `plugin.py` containing a `BasePlugin` subclass.
+Each plugin is a folder in `plugins/` with a `plugin.json` manifest and a `plugin.py` containing
+one `BasePlugin` subclass. Copy `plugins/clock/` to start. The full contract is in
+[CLAUDE.md](CLAUDE.md#plugin-contract) and `core/plugin.py`.
+
+- **Intents** answer instantly without the LLM: regex patterns matched against the whole sentence
+  (case-insensitive, trailing `.?!` ignored); named groups like `(?P<city>\w+)` reach the handler.
+- **Tools** are functions Claude can call, named `<plugin>__<tool>`. Anything that
+  sends, deletes, spends money or changes system settings must have `risk="confirm"`.
+- A plugin that fails to start, or fails 3 times in a row, is disabled; the app keeps running.
+
+Try plugins without voice or the LLM:
+
+```powershell
+.\.venv\Scripts\python -m core.plugins_cli
+```
+
+Type "what time is it", `/tool clock__now`, `/disable clock`, or an empty line to quit.
+
+Chat with the full brain by typing (plugin intents answer instantly, everything else goes to
+Claude Haiku, which can call plugin tools; risky tools ask for a yes first):
+
+```powershell
+.\.venv\Scripts\python -m brain.repl
+```

@@ -6,50 +6,88 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Pipecat 1.18 local pipeline: Silero VAD → STT → Haiku → Piper — works on Windows
 - Windows: 1240 ms → 1071 ms after round 1 (clause chunking, voice prompt, caching); live
   ~1.0 s with the webcam mic. Speed goal met.
-- Webcam-mic accuracy test (`record.py` + `accuracy.py`): waiting for the user's results
+- Webcam-mic accuracy test done (results in `spike/README.md`): Moonshine too inaccurate with
+  this mic; default STT is Whisper small until a better (wired USB) mic
 
-## Phase 1 — Core + plugin system (no Pipecat yet)
-- `core/bus.py`: async event bus (subscribe / publish)
-- `core/config.py`: paths, app settings in SQLite, secrets via keyring
-- `core/db.py`: SQLite setup (settings, history, tool-call log)
-- `core/log.py`, `core/latency.py`: logging and per-stage latency timings
-- `core/plugin.py`: `BasePlugin`, `Intent`, `Tool`, `ToolResult`, `PluginContext`
-- `core/plugin_manager.py`: discover, validate manifests, load, crash isolation, enable/disable
-- Example plugin `plugins/clock/` (time + date intents and a tool)
-- Tests for manifest validation, loading, crash isolation
+## Phase 1 — Core + plugin system (no Pipecat yet) — done
+- `core/bus.py`: async event bus (subscribe / publish, failing handlers isolated)
+- `core/paths.py`, `core/settings.py` (app settings in SQLite, API keys from env),
+  `core/secrets.py` (keyring)
+- `core/db.py`: SQLite setup (settings, history, tool-call log, latency)
+- `core/log.py`, `core/latency.py`: logging and per-turn latency timings (the app records both)
+- `core/plugin.py`: `BasePlugin`, `Intent`, `IntentMatch`, `Tool`, `ToolResult`, `PluginContext`
+- `core/manifest.py` + `core/plugin_manager.py`: discover, validate manifests, load, crash
+  isolation (setup failure or 3 handler failures in a row → disabled), enable/disable, settings,
+  intent matching, tool calls (logged)
+- Example plugin `plugins/clock/` (time + date intents and a `now` tool)
+- `core/plugins_cli.py` to try it from a terminal; tests in `tests/test_plugins.py`
 
-## Phase 2 — Integrate Pipecat: brain (text in, text/speech out)
+## Phase 2 — Integrate Pipecat: brain (text in, text/speech out) — done
 - `brain/router.py`: zero-LLM intent matching from plugin intents
-- `brain/router_processor.py`: Pipecat FrameProcessor before the user aggregator; on a match,
-  speaks the reply directly and the LLM is skipped
+- `brain/pipeline.py`: `RouterProcessor` before the user aggregator; on a match it speaks the
+  reply directly and Claude is skipped (the exchange is still written to Claude's context);
+  `build_brain()` shared by the voice app and the REPL
 - `brain/tool_bridge.py`: plugin `tools()` → Pipecat tools schema + `llm.register_function`,
-  `<plugin>__<tool>` names, crash isolation per call
-- `brain/confirm.py`: confirm-risk gate enforced in code (ask, wait for yes/no)
-- Tool-call logging to SQLite; untrusted-data wrapping of tool results
-- Pipecat `AnthropicLLMService` (`claude-haiku-5-5`) with `LLMContext` as short memory
-- Text REPL that pushes text into the pipeline (no audio) to try and test it
+  `<plugin>__<tool>` names, crash isolation and logging via the plugin manager
+- `brain/confirm.py`: confirm-risk gate enforced in code: confirm tools/intents are parked,
+  the prompt is spoken, and only a spoken "yes" runs them ("no" cancels, anything else cancels
+  and is handled as a new request)
+- Untrusted tool results wrapped in `<untrusted_data>`; the system prompt says never to follow
+  instructions inside
+- `brain/repl.py`: text REPL through the same pipeline; also wired into the desktop app
+- Measured: instant answers ~200 ms after the transcript; a tool call adds a second Claude
+  round trip (~1.3 s)
 
-## Phase 3 — Integrate Pipecat: voice loop
-- `voice/pipeline.py`: LocalAudioTransport, Silero VAD, STT, router, LLM, Piper
-- `voice/stt.py`: pick STT from settings: Moonshine base (default, English only) /
-  Whisper (CPU) / Deepgram; non-English language → Whisper or Deepgram only
-- `voice/push_to_talk.py`: global hotkey (pynput) gates mic audio into the pipeline;
-  key release ends the user turn immediately (no VAD silence wait)
-- Move `FirstClauseAggregator` + voice system prompt from `spike/voice_common.py` into `voice/`
-- Spoken yes/no for confirm-risk tools; barge-in (interrupt TTS when user speaks)
-- Latency per turn (end of speech → transcript → LLM first token → first audio) to SQLite
-- Run on Windows; if local transport misbehaves, switch to RealtimeSTT + RealtimeTTS fallback
+## Phase 3 — Integrate Pipecat: voice loop — done
+- `voice/engine.py`: LocalAudioTransport, push-to-talk gate, STT, router, Haiku, Piper (no
+  Silero VAD: with push-to-talk the key release ends the turn; VAD returns with the wake word)
+- `voice/stt.py`: STT from settings (Whisper small default, Moonshine, Whisper base,
+  Deepgram); a non-English language never uses Moonshine (falls back to Whisper)
+- Language setting: STT language, "reply in <language>" in the system prompt, Piper voice
+- `voice/push_to_talk.py` + `ui/hotkey.py`: hold Ctrl+1; the "1" press is swallowed so
+  other apps don't see it; release ends the turn immediately
+- `FirstClauseAggregator` + voice system prompt live in `voice/speech.py`
+- Spoken yes/no for confirm-risk tools (Phase 2 gate); barge-in: pressing the talk key
+  silences Jarvis; saying just "stop" / "never mind" adds no reply
+- Latency per turn (release → transcript → first token → first audio) saved to SQLite
+- Pipecat's local transport works on Windows, so no RealtimeSTT fallback was needed
 
-## Phase 4 — Desktop UI
-- pywebview window: chat view, status indicator (idle / listening / thinking / speaking)
-- System tray (pystray): show/hide, mute, quit
-- Settings page auto-generated from app + plugin settings schemas
-- Tool-call log and latency view
+## Phase 4 — Desktop UI — done
+- pywebview window: chat view, status indicator (idle / listening / thinking / speaking /
+  mic muted), latency line per answer
+- System tray (`ui/tray.py`, pystray): show/hide, mute microphone, quit; closing the window
+  hides it to the tray
+- Settings page: voice settings + a Plugins section generated from each plugin's settings
+  schema (on/off switch, status and errors, permissions, fields by type; `secret` fields are
+  stored in the keyring, never in SQLite, and never sent back to the page)
+- Activity view: speed of the last 20 answers (with averages) and the last 50 tool calls
 
-## Phase 5 — First real plugins
-- Candidates: timers/reminders, weather, system (volume, apps), notes, web search,
-  calendar/email (read-only first; anything that sends is `confirm`)
+## Phase 5 — First real plugins — done
+- `timers`: timers and reminders (stored, survive a restart); when due, the plugin publishes
+  `announce` on the bus: Jarvis speaks it and shows a Windows notification
+- `notes`: add / read / delete voice notes (deleting asks first)
+- `weather`: Open-Meteo (free, no key): current + 7-day forecast for the user's city or any city
+- `system`: speaker volume via pycaw (asks first: it changes a system setting) and opening any
+  Start menu app (Store apps too) via Get-StartApps
+- Intents can have a `confirm_prompt` ("Set the volume to {level} percent?")
+- Later candidates: web search, calendar/email (read-only first; anything that sends is
+  `confirm`)
 
-## Phase 6 — Packaging + wake word
-- Windows build (PyInstaller), start with Windows option
-- CPU wake word (e.g. openWakeWord) as an alternative to push-to-talk
+## Phase 6 — Packaging + wake word — done
+- Windows build: `build.ps1` + `jarvis.spec` (PyInstaller, one folder) → `dist\Jarvis\Jarvis.exe`;
+  in the build, user data lives in `%LOCALAPPDATA%\Jarvis`
+- "Start with Windows" switch (HKCU Run key, `ui/autostart.py`)
+- Wake word mode (`voice/wake_word.py`): openWakeWord "hey_jarvis" on CPU, then Silero VAD
+  ends the turn after 0.8 s of silence; push-to-talk still works. The ready-made model is
+  CC BY-NC-SA (non-commercial): fine for personal use
+
+## Extra — MCP tool servers — done
+- `brain/mcp_servers.py`: Pipecat's MCP client starts each server turned on in ⚙ (stdio);
+  its tools reach Claude as `<server>__<tool>` through the same bridge as plugin tools:
+  confirm gate, results always untrusted, every call in the tool-call log
+- Only listed tools are used (the server is also started with `--tools`); only clearly
+  read-only ones are "safe", everything else asks for a spoken yes
+- A server that can't start (no `uvx`, crash, 2-minute timeout) or fails 3 calls in a row
+  is stopped and shows the problem in ⚙; the app keeps running
+- First server: Windows-MCP (off by default): Snapshot and Wait (safe); App, Click, Type,
+  Scroll, Shortcut (confirm). Its PowerShell, files, registry and process tools are not used

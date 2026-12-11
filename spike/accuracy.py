@@ -8,6 +8,10 @@ transcription time per option. Uses the same Pipecat STT services the app will u
     python spike/accuracy.py --gain auto     boost each clip so its loudest sample is at -3 dBFS
     python spike/accuracy.py --only moonshine-base whisper-small.en
     python spike/accuracy.py --details       print every transcript
+    python spike/accuracy.py --threads 8     CPU threads for the "-fast" Whisper options
+
+"-fast" Whisper options use greedy decoding (beam size 1) and --threads CPU threads; the plain
+Whisper options use Pipecat's defaults (beam size 5, 4 threads).
     python spike/accuracy.py --dir other/folder
 
 WER = (substituted + deleted + inserted words) / words in the phrases, after lowercasing,
@@ -15,6 +19,7 @@ removing punctuation and writing digits as words ("10" = "ten"). Lower is better
 """
 import argparse
 import asyncio
+import functools
 import os
 import re
 import statistics
@@ -37,15 +42,49 @@ from audio_utils import (
 )
 from pipecat.frames.frames import ErrorFrame, TranscriptionFrame
 
-OPTIONS = ["moonshine-base", "moonshine-small", "whisper-base.en", "whisper-small.en", "deepgram"]
+OPTIONS = [
+    "moonshine-base",
+    "moonshine-small",
+    "whisper-base.en",
+    "whisper-small.en",
+    "whisper-base.en-fast",
+    "whisper-small.en-fast",
+    "whisper-distil-small.en-fast",
+    "whisper-distil-medium.en-fast",
+    "whisper-large-v3-turbo-fast",
+    "deepgram",
+]
+WHISPER_MODELS = {
+    "distil-small.en": "Systran/faster-distil-whisper-small.en",
+    "distil-medium.en": "Systran/faster-distil-whisper-medium.en",
+    "large-v3-turbo": "deepdml/faster-whisper-large-v3-turbo-ct2",
+}
+FAST_THREADS = 8
 
 
-def make_stt(option: str, session: aiohttp.ClientSession):
+def tuned_whisper(model: str, threads: int):
+    """Pipecat's Whisper with greedy decoding and our own CPU thread count."""
+    from faster_whisper import WhisperModel
+    from pipecat.services.whisper.stt import WhisperSTTService
+
+    class TunedWhisperSTTService(WhisperSTTService):
+        def _load(self):
+            whisper = WhisperModel(model, device="cpu", compute_type="int8", cpu_threads=threads)
+            whisper.transcribe = functools.partial(whisper.transcribe, beam_size=1)
+            self._model = whisper
+
+    return TunedWhisperSTTService(settings=WhisperSTTService.Settings(model=model))
+
+
+def make_stt(option: str, session: aiohttp.ClientSession, threads: int):
     if option.startswith("moonshine"):
         from pipecat.services.moonshine.stt import MoonshineSTTService
 
         model = "small-streaming" if option == "moonshine-small" else "base"
         return MoonshineSTTService(settings=MoonshineSTTService.Settings(model=model))
+    if option.startswith("whisper") and option.endswith("-fast"):
+        model = option.removeprefix("whisper-").removesuffix("-fast")
+        return tuned_whisper(WHISPER_MODELS.get(model, model), threads)
     if option.startswith("whisper"):
         from pipecat.services.whisper.stt import WhisperSTTService
 
@@ -115,8 +154,8 @@ def print_levels(clips: list[dict]):
     print(f"  average   {format_level(avg)}  -> {level_advice(avg)}\n")
 
 
-async def run_option(option: str, clips: list[dict], session) -> dict:
-    stt = make_stt(option, session)
+async def run_option(option: str, clips: list[dict], session, threads: int) -> dict:
+    stt = make_stt(option, session, threads)
     await transcribe(stt, clips[0]["samples"])
     ref_words = errors = invented = 0
     times, transcripts = [], []
@@ -146,6 +185,7 @@ async def main():
     parser.add_argument("--gain", default=None, help='dB to add to every clip, or "auto"')
     parser.add_argument("--only", nargs="+", choices=OPTIONS)
     parser.add_argument("--details", action="store_true")
+    parser.add_argument("--threads", type=int, default=FAST_THREADS)
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
     voice_common.setup_logging(args.debug)
@@ -163,7 +203,7 @@ async def main():
         for option in options:
             print(f"Running {option}...", flush=True)
             try:
-                results[option] = await run_option(option, clips, session)
+                results[option] = await run_option(option, clips, session, args.threads)
             except Exception as error:
                 print(f"  {option} failed: {error}")
 

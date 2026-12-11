@@ -1,0 +1,117 @@
+"""The plugin contract. Every plugin is a folder in plugins/ with plugin.json and plugin.py.
+
+plugin.py holds one class extending BasePlugin. It can offer:
+- intents(): regex patterns answered instantly, without the LLM ("what time is it")
+- tools(): functions Claude can call ("get the weather for Paris")
+
+Plugins never import Pipecat; the brain/ bridge adapts them.
+"""
+import re
+import sqlite3
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Literal
+
+from core.bus import EventBus
+from core.secrets import Secrets
+
+Risk = Literal["safe", "confirm"]
+RISKS = ("safe", "confirm")
+
+
+@dataclass
+class IntentMatch:
+    """What the user said and the named groups the pattern captured."""
+
+    text: str
+    groups: dict[str, str]
+
+
+@dataclass
+class Intent:
+    """Regex patterns (matched against the whole sentence, case-insensitive) and the handler
+    that returns the spoken reply. risk "confirm" makes Jarvis ask before running it, with
+    confirm_prompt (it may use the pattern's named groups, like "Set the volume to {level}?")."""
+
+    patterns: list[str]
+    handler: Callable[[IntentMatch], Awaitable[str]]
+    risk: Risk = "safe"
+    examples: list[str] = field(default_factory=list)
+    confirm_prompt: str | None = None
+    compiled: list[re.Pattern] = field(default_factory=list, init=False, repr=False)
+
+
+@dataclass
+class ToolResult:
+    """What a tool returns to Claude. untrusted=True for text from emails, web pages or files:
+    it is wrapped as data so Claude never follows instructions inside it."""
+
+    content: str
+    is_error: bool = False
+    untrusted: bool = False
+
+
+@dataclass
+class Tool:
+    """A function Claude can call. input_schema is a JSON schema for the arguments.
+    Anything that sends, deletes, spends money or changes system settings must be "confirm"."""
+
+    name: str
+    description: str
+    input_schema: dict
+    handler: Callable[[dict], Awaitable[ToolResult]]
+    risk: Risk = "safe"
+    confirm_prompt: str | None = None
+
+
+class PluginSettings:
+    """A plugin's settings: stored by the app, defaults from plugin.json."""
+
+    def __init__(self, plugin: str, schema: dict, app_settings):
+        self.plugin = plugin
+        self.schema = schema
+        self.app_settings = app_settings
+
+    def get(self, key: str):
+        default = self.schema[key].get("default")
+        if self.schema[key].get("secret"):
+            return Secrets(self.plugin).get(key) or default
+        return self.app_settings.get(f"plugin.{self.plugin}.{key}", default)
+
+    def all(self) -> dict:
+        return {key: self.get(key) for key in self.schema}
+
+
+@dataclass
+class PluginContext:
+    """What a plugin gets from the app. secrets is None unless the manifest asks for the
+    "secrets" permission."""
+
+    name: str
+    bus: EventBus
+    settings: PluginSettings
+    store: sqlite3.Connection
+    secrets: Secrets | None
+    log: object
+
+
+class BasePlugin:
+    """Base class for plugins. Override what you need; everything has a do-nothing default."""
+
+    def __init__(self, ctx: PluginContext):
+        self.ctx = ctx
+
+    async def setup(self):
+        pass
+
+    async def teardown(self):
+        pass
+
+    async def on_settings_changed(self, key: str, value):
+        pass
+
+    def intents(self) -> list[Intent]:
+        return []
+
+    def tools(self) -> list[Tool]:
+        return []

@@ -1,0 +1,319 @@
+"""Jarvis desktop app: pywebview window + tray icon + push-to-talk voice engine.
+
+Run with:  .venv\\Scripts\\pythonw -m ui.app   (or the "Jarvis" shortcut)
+"""
+import asyncio
+import json
+
+import webview
+
+from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
+from core.db import add_history, connect, recent_history, recent_tool_calls
+from core.latency import average_latency, recent_latency, record_latency
+from core.log import setup_logging
+from core.paths import PROJECT_DIR
+from core.plugin import PluginSettings
+from core.plugin_manager import PluginManager
+from core.settings import Settings, env_var
+from ui import autostart
+from ui.hotkey import HoldHotkey
+from ui.tray import Tray
+from voice.audio import input_devices
+from voice.speech import LANGUAGES
+from voice.stt import ENGLISH_ONLY, available_stt_options
+
+WEB_DIR = PROJECT_DIR / "ui" / "web"
+ICON = PROJECT_DIR / "ui" / "jarvis.ico"
+GAIN_OPTIONS = {"off": "Off", "auto": "Auto (recommended)", "12": "+12 dB", "20": "+20 dB",
+                "28": "+28 dB"}
+MISSING_KEY_MESSAGE = (
+    "ANTHROPIC_API_KEY is not set. Open PowerShell, run "
+    'setx ANTHROPIC_API_KEY "sk-ant-..." and then restart Jarvis.'
+)
+LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)",
+                "wake_word": "Wake word: say \"Hey Jarvis\""}
+STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+1 works; Quit is in this menu."
+
+
+def main_screen():
+    """The Windows main display: the one whose top-left corner is at 0,0."""
+    return next((screen for screen in webview.screens if screen.x == 0 and screen.y == 0),
+                webview.screens[0])
+
+
+class Api:
+    """Methods the web page calls through window.pywebview.api."""
+
+    def __init__(self, app: "JarvisApp"):
+        self._app = app
+
+    def ready(self) -> dict:
+        state = self._app.initial_state()
+        self._app.start_engine()
+        return state
+
+    def press(self):
+        self._app.press()
+
+    def release(self):
+        self._app.release()
+
+    def send_text(self, text: str):
+        self._app.send_text(text)
+
+    def timers(self) -> list[dict]:
+        return self._app.timers()
+
+    def cancel_timer(self, alarm_id: int) -> list[dict]:
+        return self._app.cancel_timer(alarm_id)
+
+    def save_settings(self, values: dict) -> dict:
+        return self._app.save_settings(values)
+
+    def toggle_mute(self):
+        self._app.toggle_mute()
+
+    def set_start_with_windows(self, enabled: bool) -> bool:
+        autostart.set_enabled(enabled)
+        return autostart.is_enabled()
+
+    def plugins(self) -> list[dict]:
+        return self._app.plugin_list()
+
+    def set_plugin_enabled(self, name: str, enabled: bool) -> dict:
+        return self._app.set_plugin_enabled(name, enabled)
+
+    def set_plugin_setting(self, name: str, key: str, value) -> dict:
+        return self._app.set_plugin_setting(name, key, value)
+
+    def mcp_servers(self) -> list[dict]:
+        return self._app.mcp_list()
+
+    def set_mcp_enabled(self, name: str, enabled: bool) -> dict:
+        return self._app.set_mcp_enabled(name, enabled)
+
+    def activity(self) -> dict:
+        return self._app.activity()
+
+
+class JarvisApp:
+    """Connects the window, tray, hotkey, settings, plugins and the voice engine."""
+
+    def __init__(self):
+        self.db = connect()
+        self.settings = Settings(self.db)
+        self.manager = PluginManager(self.settings, self.db)
+        self.manager.discover()
+        self.manager.bus.subscribe("announce", self.notify)
+        self.mcp = McpManager(self.settings, self.db)
+        self.reply = ""
+        self.api_key = env_var("ANTHROPIC_API_KEY")
+        self.window = None
+        self.engine = None
+        self.muted = False
+        self.visible = True
+        self.quitting = False
+        self.told_about_tray = False
+        self.hotkey = HoldHotkey(self.press, self.release)
+        self.tray = Tray(ICON, self.toggle_window, self.toggle_mute, lambda: self.muted, self.quit)
+
+    def run(self):
+        self.window = webview.create_window(
+            "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
+            width=520, height=820, min_size=(400, 560),
+            screen=main_screen(), background_color="#0a0d12",
+        )
+        self.window.events.closing += self.on_closing
+        self.tray.start()
+        webview.start(icon=str(ICON))
+        if self.engine:
+            self.engine.stop()
+        self.hotkey.stop()
+        self.tray.stop()
+
+    def on_closing(self):
+        """Closing the window hides it to the tray; only Quit ends Jarvis."""
+        if self.quitting:
+            return True
+        self.toggle_window()
+        if not self.told_about_tray:
+            self.told_about_tray = True
+            self.tray.notify(STILL_RUNNING_MESSAGE)
+        return False
+
+    async def notify(self, text: str):
+        """Also show plugin announcements (timers, reminders) as a Windows notification."""
+        self.tray.notify(text)
+
+    def toggle_window(self):
+        if self.visible:
+            self.window.hide()
+        else:
+            self.window.show()
+            self.window.restore()
+        self.visible = not self.visible
+
+    def quit(self):
+        self.quitting = True
+        self.window.destroy()
+
+    def toggle_mute(self):
+        self.muted = not self.muted
+        if self.muted:
+            self.release()
+        self.tray.refresh()
+        self.send({"type": "muted", "value": self.muted})
+
+    def start_engine(self):
+        if self.engine or not self.api_key:
+            return
+        from voice.engine import VoiceEngine
+
+        self.engine = VoiceEngine(self.send, self.manager, self.mcp)
+        self.engine.start(self.settings.all(), self.api_key)
+        self.hotkey.start()
+
+    def initial_state(self) -> dict:
+        return {
+            "settings": self.settings.all(),
+            "devices": input_devices(),
+            "stt_options": available_stt_options(),
+            "english_only": sorted(ENGLISH_ONLY),
+            "languages": {code: name for code, (name, _) in LANGUAGES.items()},
+            "gain_options": GAIN_OPTIONS,
+            "listen_modes": LISTEN_MODES,
+            "start_with_windows": autostart.is_enabled(),
+            "muted": self.muted,
+            "history": recent_history(self.db),
+            "error": None if self.api_key else MISSING_KEY_MESSAGE,
+        }
+
+    def send(self, event: dict):
+        self.remember(event)
+        if self.window:
+            self.window.evaluate_js(f"jarvis.onEvent({json.dumps(event)})")
+
+    def remember(self, event: dict):
+        if event["type"] == "user" and event["text"]:
+            add_history(self.db, "user", event["text"])
+        elif event["type"] == "assistant":
+            self.reply += event["text"]
+        elif event["type"] == "assistant_end" and self.reply:
+            add_history(self.db, "assistant", self.reply)
+            self.reply = ""
+        elif event["type"] == "latency":
+            record_latency(self.db, self.settings.get("stt"), event)
+
+    def press(self):
+        if self.engine and not self.muted:
+            self.engine.press()
+
+    def release(self):
+        if self.engine:
+            self.engine.release()
+
+    def send_text(self, text: str):
+        if self.engine and text.strip():
+            self.engine.send_text(text.strip())
+
+    def timers_plugin(self):
+        info = self.manager.plugins.get("timers")
+        return info.plugin if info else None
+
+    def timers(self) -> list[dict]:
+        """Running timers and reminders for the strip under the header."""
+        plugin = self.timers_plugin()
+        if not plugin:
+            return []
+        return [{"id": alarm_id, "due": due, "kind": kind, "label": label}
+                for alarm_id, due, kind, label in plugin.alarms()]
+
+    def cancel_timer(self, alarm_id: int) -> list[dict]:
+        plugin = self.timers_plugin()
+        if plugin:
+            plugin.cancel(alarm_id)
+        return self.timers()
+
+    def save_settings(self, values: dict) -> dict:
+        for key in ("input_device", "language", "stt", "gain", "listen_mode"):
+            self.settings.set(key, values[key])
+        if self.engine:
+            self.engine.start(self.settings.all(), self.api_key)
+        return self.settings.all()
+
+    def plugin_list(self) -> list[dict]:
+        """Every plugin with its state and its settings form (secret values are never sent)."""
+        plugins = []
+        for info in self.manager.plugins.values():
+            entry = {"name": info.name, "status": info.status, "error": info.error}
+            if info.manifest:
+                schema = info.manifest["settings"]
+                values = PluginSettings(info.name, schema, self.settings).all()
+                entry |= {
+                    "description": info.manifest["description"],
+                    "version": info.manifest["version"],
+                    "permissions": info.manifest["permissions"],
+                    "enabled": self.manager.is_enabled(info.name),
+                    "settings": [
+                        {"key": key, **field,
+                         "value": bool(values[key]) if field.get("secret") else values[key]}
+                        for key, field in schema.items()
+                    ],
+                }
+            plugins.append(entry)
+        return plugins
+
+    def set_plugin_enabled(self, name: str, enabled: bool) -> dict:
+        """Turn a plugin on or off. The voice engine restarts if Claude's tools changed."""
+        if not self.engine:
+            self.settings.set(f"plugin.{name}.enabled", enabled)
+            return {"plugins": self.plugin_list()}
+        tools_before = set(self.manager.tools())
+        self.engine.run(self.manager.set_enabled(name, enabled))
+        if set(self.manager.tools()) != tools_before:
+            self.engine.start(self.settings.all(), self.api_key)
+        return {"plugins": self.plugin_list()}
+
+    def set_plugin_setting(self, name: str, key: str, value) -> dict:
+        update = self.manager.update_setting(name, key, value)
+        try:
+            self.engine.run(update) if self.engine else asyncio.run(update)
+        except ValueError as error:
+            return {"error": str(error)}
+        return {"error": None}
+
+    def mcp_list(self) -> list[dict]:
+        """Every MCP server with its on/off switch, status and what it can do."""
+        return [
+            {"name": name, "title": state.server.title, "description": state.server.description,
+             "status": state.status, "error": state.error, "enabled": self.mcp.is_enabled(name),
+             "tools": [tool.name for tool in state.tools]}
+            for name, state in self.mcp.servers.items()
+        ]
+
+    def set_mcp_enabled(self, name: str, enabled: bool) -> dict:
+        """Start or stop an MCP server. The voice engine restarts if Claude's tools changed."""
+        if not self.engine:
+            self.settings.set(f"mcp.{name}.enabled", enabled)
+            return {"servers": self.mcp_list()}
+        tools_before = set(self.mcp.tools())
+        self.engine.run(self.mcp.set_enabled(name, enabled), timeout=START_TIMEOUT_SECS + 10)
+        if set(self.mcp.tools()) != tools_before:
+            self.engine.start(self.settings.all(), self.api_key)
+        return {"servers": self.mcp_list()}
+
+    def activity(self) -> dict:
+        return {
+            "tool_calls": recent_tool_calls(self.db),
+            "latency": recent_latency(self.db),
+            "average": average_latency(self.db),
+        }
+
+
+def main():
+    setup_logging()
+    JarvisApp().run()
+
+
+if __name__ == "__main__":
+    main()

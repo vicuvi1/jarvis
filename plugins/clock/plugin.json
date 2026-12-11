@@ -1,0 +1,17 @@
+{
+  "name": "clock",
+  "version": "1.0.0",
+  "description": "Tells the time and date instantly, and gives Claude the current date and time.",
+  "class": "ClockPlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {
+    "time_format": {
+      "type": "string",
+      "title": "Time format",
+      "description": "How Jarvis says the time.",
+      "default": "24h",
+      "enum": ["24h", "12h"]
+    }
+  }
+}

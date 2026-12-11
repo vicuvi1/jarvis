@@ -6,7 +6,8 @@ Haiku, easy to add many plugins over time.
 
 ## Hard constraints
 - No GPU. Everything local runs on CPU.
-- Bad webcam mic → push-to-talk first, wake word later (Phase 6).
+- Bad webcam mic → push-to-talk is the default; "Hey Jarvis" wake word is an option
+  (openWakeWord; its ready-made model is non-commercial, fine for personal use).
 - Latency targets: simple commands < 500 ms; LLM answers < 1 s to first spoken word.
 - The user must be able to understand and explain all the code: simple, readable,
   no clever abstractions, no unnecessary frameworks (Pipecat is the one deliberate exception).
@@ -31,9 +32,13 @@ Haiku, easy to add many plugins over time.
 - LLM: `claude-haiku-5-5` via Pipecat `AnthropicLLMService`, streaming + function calling.
   Key from env var `ANTHROPIC_API_KEY`, never hardcoded.
 - STT (all via Pipecat, chosen in settings):
-  - **Default: Moonshine base** (CPU, ONNX, English model). Spike: 464 ms end of speech →
-    transcript vs 917 ms for Whisper base.
-  - Options: Whisper (faster-whisper, CPU int8) and Deepgram streaming (cloud, needs a key).
+  - **Default: Whisper small.en** (faster-whisper, CPU int8). The user's decision after the
+    accuracy test: with the webcam mic Moonshine base had 39–60 % word errors, Whisper small
+    7–24 %, at ~1.4–2 s per clip. Revisit (switch back to Moonshine) once there's a better mic.
+  - Options: Moonshine base (CPU, ONNX, English model; ~90 ms per clip, 464 ms end of speech →
+    transcript in the spike), Whisper base, and Deepgram (cloud, needs a key).
+  - Language setting (`voice/speech.py` LANGUAGES): sets the STT language, the reply language
+    in the system prompt and the Piper voice.
   - **Moonshine is treated as English-only.** We use only its English model. Non-English mode
     must use Whisper or Deepgram: when the language setting isn't English, the settings must
     not offer Moonshine. Moonshine's few non-English models are not used; some of them
@@ -51,9 +56,11 @@ Haiku, easy to add many plugins over time.
 - Secrets: OS keyring (`keyring`), never plain-text files
 
 ## Architecture
-- `core/`    event bus, config, logging, plugin manager, latency logger
+- `core/`    event bus, paths, settings, secrets, SQLite db, logging, latency, plugin manager
 - `brain/`   intent router (zero-LLM regex/keyword) as a Pipecat FrameProcessor, tool bridge
-             (plugin tools → `llm.register_function` + tools schema), confirm gate, tool-call log
+             (plugin tools → `llm.register_function` + tools schema), confirm gate, tool-call log,
+             MCP servers (`brain/mcp_servers.py`: Pipecat's MCP client; tools go through the same
+             bridge, results untrusted, only explicitly listed read-only tools are "safe")
 - `voice/`   Pipecat pipeline assembly, STT provider choice, push-to-talk gate, latency probe
 - `ui/`      pywebview window, chat view, status indicator, settings page
 - `plugins/` one folder per plugin
@@ -65,12 +72,12 @@ reply as speech directly and skip the LLM; no match → pass on to aggregator �
 plugin tools → confirm gate / tool log → streamed reply → Piper per sentence.
 
 ## Plugin contract
-(Exact interface goes in `core/plugin.py` in Phase 1; this is the summary.)
+(Exact interface: `core/plugin.py`; manifest rules: `core/manifest.py`. This is the summary.)
 
 Each plugin = folder `plugins/<name>/` with:
 - `plugin.json`: `name`, `version`, `description`, `class`, `enabled` (default; user override
   lives in SQLite), `permissions`, `settings` (flat schema: field → {type, title, description,
-  default, enum?, min?, max?, secret?})
+  default, enum?, min?, max?, secret?}); `secret` fields must be strings and live in the keyring
 - `plugin.py`: one class extending `BasePlugin`
 
 `BasePlugin`:
@@ -81,6 +88,9 @@ Each plugin = folder `plugins/<name>/` with:
   auto-registered into Pipecat function calling as `<plugin>__<tool>`; handler returns
   `ToolResult(content, is_error, untrusted)`
 - risk: `"safe"` runs immediately; `"confirm"` → assistant asks out loud, waits for yes
+  (intents and tools can set `confirm_prompt`, formatted with the regex groups / tool args)
+- A plugin makes Jarvis speak on its own (timer done) with
+  `await self.ctx.bus.publish("announce", text)`
 - `self.ctx`: `bus`, `settings`, `store` (own SQLite file), `secrets` (keyring, needs
   `"secrets"` permission), `log`
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.

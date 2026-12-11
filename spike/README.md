@@ -17,13 +17,12 @@ Goal: check that Pipecat's local voice loop works and is fast enough on a CPU.
 ## Run it on Windows
 
 ```powershell
-pip install "pipecat-ai[silero,whisper,moonshine,anthropic,piper,local]>=1.18,<2"
-$env:ANTHROPIC_API_KEY = "sk-ant-..."
-python spike/local_voice.py                 # Moonshine, voice prompt, clause chunking
-python spike/local_voice.py --vad-stop 0.2  # shorter end-of-turn silence
-python spike/bench.py --baseline            # before: original spike settings
-python spike/bench.py                       # after: voice prompt + clause chunking + caching
-python spike/bench.py --vad-stop 0.2        # after, with 200 ms VAD stop
+# once: create .venv and install (see the main README)
+.\.venv\Scripts\python spike/local_voice.py                 # Moonshine, voice prompt, clause chunking
+.\.venv\Scripts\python spike/local_voice.py --vad-stop 0.2  # shorter end-of-turn silence
+.\.venv\Scripts\python spike/bench.py --baseline            # before: original spike settings
+.\.venv\Scripts\python spike/bench.py                       # after: voice prompt + clause chunking + caching
+.\.venv\Scripts\python spike/bench.py --vad-stop 0.2        # after, with 200 ms VAD stop
 ```
 
 Models (Whisper, Moonshine, Piper voices) download on first run.
@@ -117,11 +116,11 @@ Problem: the webcam mic gives errors like "Tell me about yourself" → "Turned m
 yourself", and invented phrases from noise ("The cake of him").
 
 ```powershell
-python spike/record.py --list-devices      # find the webcam mic's number
-python spike/record.py --device 3          # read 20 phrases; Enter to start/stop each
-python spike/accuracy.py                   # WER table for all STT options
-python spike/accuracy.py --gain auto       # same, with each clip boosted to -3 dBFS peak
-python spike/accuracy.py --details         # every transcript, to see the kind of errors
+.\.venv\Scripts\python spike/record.py --list-devices      # find the webcam mic's number
+.\.venv\Scripts\python spike/record.py --device 3          # read 20 phrases; Enter to start/stop each
+.\.venv\Scripts\python spike/accuracy.py                   # WER table for all STT options
+.\.venv\Scripts\python spike/accuracy.py --gain auto       # same, with each clip boosted to -3 dBFS peak
+.\.venv\Scripts\python spike/accuracy.py --details         # every transcript, to see the kind of errors
 $env:DEEPGRAM_API_KEY = "..."              # optional: adds Deepgram to the table
 ```
 
@@ -141,3 +140,24 @@ voice, only proves the scripts work):
 
 Moonshine small added "Yeah" before most phrases when there was noise before the speech.
 Whisper base had one 10 s outlier (decoder fallback on a noisy clip).
+
+## Accuracy results with the user's voice (2026-12-10)
+
+Same 20 phrases, `--gain auto`, WER (lower is better). Three recordings: webcam mic at the old
+Windows level (speech -48 dBFS), webcam mic at 100 % (-34 dBFS), Galaxy Buds3 Pro over Bluetooth.
+
+| STT | webcam quiet | webcam 100 % | Buds | avg ms |
+|---|---:|---:|---:|---:|
+| whisper-small.en | **7.4 %** | 24.2 % | 26.3 % | 1400–2300 |
+| whisper-small.en-fast (beam 1, 8 threads) | 12.6 % | 22.1 % | 28.4 % | 1370–2000 |
+| whisper-distil-small.en-fast | 13.7 % | 37.9 % | 25.3 % | 1300–1700 |
+| whisper-distil-medium.en-fast | 14.7 % | 32.6 % | 26.3 % | ~3700 |
+| whisper-large-v3-turbo-fast | 9.5 % | 26.3 % | 17.9 % | ~7000 |
+| whisper-base.en | 21.1 % | 40.0 % | 28.4 % | 650–1300 |
+| moonshine-base | 38.9 % | 60.0 % | 41.1 % | ~90 |
+
+Webcam 100 % and Buds each have clips with no speech in them (recording stopped too early), which
+adds ~6–15 % to every option there. Findings: louder input didn't help (the webcam mic's sound is
+muffled, not just quiet); the Buds run as a Bluetooth phone-call mic on Windows (narrow band,
+heavy noise suppression); greedy decoding / more threads saves ~25 % time but costs a little
+accuracy, so the app uses Pipecat's default Whisper settings. Moonshine needs a better mic.
