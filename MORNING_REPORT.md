@@ -20,7 +20,7 @@ the rest. Everything is on `feature/desktop-app`; nothing was pushed to `main`.
 | **Fix:** an expired Google sign-in disabled the plugin after 3 tries; now it starts a new sign-in. Google offline counts as temporary | 6af1bce |
 | **Fix:** two risky tools in one Claude reply: the second replaced the first; now refused. Asked-for and refused risky tool calls are logged too | c126fbf |
 | **Fix:** window updates (each word, mic level) no longer block the audio loop; timer announcements during an engine restart are spoken once it's back | 557703a |
-| **Fix (safety):** text mode (`core.plugins_cli`) ran risky intents and tools without asking; now asks yes/no | (this commit) |
+| **Fix (safety):** text mode (`core.plugins_cli`) ran risky intents and tools without asking; now asks yes/no | 3ae3153 |
 
 ## UNTESTED ON WINDOWS
 Everything overnight was tested on Linux with fakes for Windows, audio and Claude. Not tried for real:
