@@ -256,3 +256,17 @@ def test_secret_settings_go_to_keyring_not_sqlite(tmp_path, monkeypatch):
     asyncio.run(manager.update_setting("mail", "password", "hunter2"))
     assert stored == {"mail.password": "hunter2"}
     assert "hunter2" not in str(db.execute("SELECT * FROM settings").fetchall())
+
+
+async def test_every_intent_example_matches_its_own_intent(tmp_path):
+    db = connect(tmp_path / "jarvis.db")
+    manager = PluginManager(Settings(db), db, plugins_dir=PLUGINS_DIR, data_dir=tmp_path / "d")
+    await manager.load_all()
+    try:
+        for info in manager.plugins.values():
+            for intent in info.intents:
+                for example in intent.examples:
+                    found = manager.match(example)
+                    assert found and found[1] is intent, f"{info.name}: {example!r}"
+    finally:
+        await manager.teardown_all()
