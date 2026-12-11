@@ -41,8 +41,9 @@ class WakeWordGate(PushToTalkGate):
     ends without the talk key: had_speech False means nothing was said after the wake word.
     """
 
-    def __init__(self, gain, model, on_wake: Callable, on_end: Callable[[bool], None]):
-        super().__init__(gain=gain)
+    def __init__(self, gain, model, on_wake: Callable, on_end: Callable[[bool], None],
+                 on_level=None):
+        super().__init__(gain=gain, on_level=on_level)
         self.model = model
         self.on_wake = on_wake
         self.on_end = on_end

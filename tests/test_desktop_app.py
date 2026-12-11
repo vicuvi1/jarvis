@@ -186,3 +186,23 @@ def test_typed_text_goes_to_the_engine(tmp_path, monkeypatch):
     app.send_text("  what time is it  ")
     app.send_text("   ")
     assert sent == ["what time is it"]
+
+
+def test_gate_reports_mic_level_while_held():
+    levels = []
+    gate = PushToTalkGate(gain="off", on_level=levels.append)
+    gate.held = True
+    gate.report_level(frame(np.full(1600, 3277)))
+    gate.report_level(frame(np.full(1600, 3277)))
+    assert levels == [-20.0]
+
+
+async def test_dashboard_without_engine(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    app.manager.data_dir = tmp_path / "plugins"
+    await app.manager.load_all()
+    app.plugin("notes").add("buy milk")
+    data = app.dashboard()
+    assert [note["text"] for note in data["notes"]] == ["buy milk"]
+    assert data["weather"] is None and data["timers"] == []
+    await app.manager.teardown_all()
