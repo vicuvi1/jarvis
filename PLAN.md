@@ -81,6 +81,17 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
   ends the turn after 0.8 s of silence; push-to-talk still works. The ready-made model is
   CC BY-NC-SA (non-commercial): fine for personal use
 
+## Extra — MCP tool servers — done
+- `brain/mcp_servers.py`: Pipecat's MCP client starts each server turned on in ⚙ (stdio);
+  its tools reach Claude as `<server>__<tool>` through the same bridge as plugin tools:
+  confirm gate, results always untrusted, every call in the tool-call log
+- Only listed tools are used (the server is also started with `--tools`); only clearly
+  read-only ones are "safe", everything else asks for a spoken yes
+- A server that can't start (no `uvx`, crash, 2-minute timeout) or fails 3 calls in a row
+  is stopped and shows the problem in ⚙; the app keeps running
+- First server: Windows-MCP (off by default): Snapshot and Wait (safe); App, Click, Type,
+  Scroll, Shortcut (confirm). Its PowerShell, files, registry and process tools are not used
+
 ## Extra — Kokoro voice — done
 - ⚙ Settings → Voice: Piper (default, fastest) or Kokoro (`pipecat.services.kokoro`,
   kokoro-onnx, Apache-2.0), plus a Kokoro voice (US/UK, female/male). Kokoro is English-only

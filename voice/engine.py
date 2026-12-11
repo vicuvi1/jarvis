@@ -31,6 +31,7 @@ from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.transports.local.audio import LocalAudioTransport, LocalAudioTransportParams
 from pipecat.workers.runner import WorkerRunner
 
+from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from core.plugin_manager import PluginManager
 from voice.push_to_talk import PushToTalkGate
@@ -61,12 +62,15 @@ class VoiceEngine:
 
     Events sent to on_event (dicts): status (loading / idle / listening / thinking /
     speaking), user (transcript), assistant (streamed text), assistant_end, latency, error.
-    Plugins are loaded on the engine's own event loop the first time it starts.
+    Plugins and MCP servers are loaded on the engine's own event loop the first time it starts.
     """
 
-    def __init__(self, on_event: Callable[[dict], None], manager: PluginManager):
+    def __init__(
+        self, on_event: Callable[[dict], None], manager: PluginManager, mcp: McpManager
+    ):
         self.on_event = on_event
         self.manager = manager
+        self.mcp = mcp
         self.manager.bus.subscribe("announce", self._announce)
         self.plugins_loaded = False
         self.brain = None
@@ -113,6 +117,7 @@ class VoiceEngine:
     async def _start(self, settings: dict, api_key: str):
         if not self.plugins_loaded:
             await self.manager.load_all()
+            await self.mcp.start_all()
             self.plugins_loaded = True
         self.session = aiohttp.ClientSession()
         transport = LocalAudioTransport(
@@ -132,7 +137,7 @@ class VoiceEngine:
         tts = await asyncio.to_thread(
             make_tts, language, settings["tts"], settings["kokoro_voice"]
         )
-        brain = self.brain = build_brain(self.manager, api_key, self._on_say, language)
+        brain = self.brain = build_brain(self.manager, api_key, self._on_say, language, self.mcp)
         self.transcript_tap = EventTap((TranscriptionFrame,), self._on_transcript)
         pipeline = Pipeline([
             transport.input(),
@@ -159,6 +164,7 @@ class VoiceEngine:
     async def shutdown(self):
         await self._stop()
         await self.manager.teardown_all()
+        await self.mcp.stop_all()
 
     async def _stop(self):
         if self.runner:

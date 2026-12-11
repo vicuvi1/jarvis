@@ -7,6 +7,7 @@ import json
 
 import webview
 
+from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from core.db import add_history, connect, recent_history, recent_tool_calls
 from core.latency import average_latency, recent_latency, record_latency
 from core.log import setup_logging
@@ -85,6 +86,12 @@ class Api:
     def set_plugin_setting(self, name: str, key: str, value) -> dict:
         return self._app.set_plugin_setting(name, key, value)
 
+    def mcp_servers(self) -> list[dict]:
+        return self._app.mcp_list()
+
+    def set_mcp_enabled(self, name: str, enabled: bool) -> dict:
+        return self._app.set_mcp_enabled(name, enabled)
+
     def activity(self) -> dict:
         return self._app.activity()
 
@@ -98,6 +105,7 @@ class JarvisApp:
         self.manager = PluginManager(self.settings, self.db)
         self.manager.discover()
         self.manager.bus.subscribe("announce", self.notify)
+        self.mcp = McpManager(self.settings, self.db)
         self.reply = ""
         self.api_key = env_var("ANTHROPIC_API_KEY")
         self.window = None
@@ -161,7 +169,7 @@ class JarvisApp:
             return
         from voice.engine import VoiceEngine
 
-        self.engine = VoiceEngine(self.send, self.manager)
+        self.engine = VoiceEngine(self.send, self.manager, self.mcp)
         self.engine.start(self.settings.all(), self.api_key)
         self.hotkey.start()
 
@@ -277,6 +285,26 @@ class JarvisApp:
         except ValueError as error:
             return {"error": str(error)}
         return {"error": None}
+
+    def mcp_list(self) -> list[dict]:
+        """Every MCP server with its on/off switch, status and what it can do."""
+        return [
+            {"name": name, "title": state.server.title, "description": state.server.description,
+             "status": state.status, "error": state.error, "enabled": self.mcp.is_enabled(name),
+             "tools": [tool.name for tool in state.tools]}
+            for name, state in self.mcp.servers.items()
+        ]
+
+    def set_mcp_enabled(self, name: str, enabled: bool) -> dict:
+        """Start or stop an MCP server. The voice engine restarts if Claude's tools changed."""
+        if not self.engine:
+            self.settings.set(f"mcp.{name}.enabled", enabled)
+            return {"servers": self.mcp_list()}
+        tools_before = set(self.mcp.tools())
+        self.engine.run(self.mcp.set_enabled(name, enabled), timeout=START_TIMEOUT_SECS + 10)
+        if set(self.mcp.tools()) != tools_before:
+            self.engine.start(self.settings.all(), self.api_key)
+        return {"servers": self.mcp_list()}
 
     def activity(self) -> dict:
         return {

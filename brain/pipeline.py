@@ -107,14 +107,19 @@ class Brain:
 
 
 def build_brain(
-    manager: PluginManager, api_key: str, on_say: Callable[[str], None], language: str = "en"
+    manager: PluginManager,
+    api_key: str,
+    on_say: Callable[[str], None],
+    language: str = "en",
+    mcp=None,
 ) -> Brain:
-    """on_say(text) is called for everything Jarvis says without Claude writing it."""
+    """on_say(text) is called for everything Jarvis says without Claude writing it.
+    mcp: the McpManager, whose running servers' tools Claude can use too."""
     confirm = ConfirmGate()
-    tools = tools_schema(manager)
+    tools = tools_schema(manager, mcp)
     context = LLMContext(tools=tools) if tools else LLMContext()
     llm = make_llm(api_key, language)
-    register_tools(llm, manager, confirm, on_say)
+    register_tools(llm, manager, confirm, on_say, mcp)
     aggregators = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(

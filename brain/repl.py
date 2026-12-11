@@ -20,6 +20,7 @@ from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.workers.runner import WorkerRunner
 
+from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from core.db import connect
 from core.log import setup_logging
@@ -70,11 +71,13 @@ class ReplyPrinter(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-async def chat(manager: PluginManager, api_key: str, lines=None, language: str = "en"):
+async def chat(
+    manager: PluginManager, api_key: str, lines=None, language: str = "en", mcp=None
+):
     """Run the REPL. lines: optional list of inputs instead of the keyboard (for tests)."""
     printer = ReplyPrinter()
     text_input = TextInput()
-    brain = build_brain(manager, api_key, printer.say, language)
+    brain = build_brain(manager, api_key, printer.say, language, mcp)
     pipeline = Pipeline([
         text_input,
         brain.router,
@@ -114,10 +117,16 @@ async def main():
     db = connect()
     manager = PluginManager(Settings(db), db)
     await manager.load_all()
+    mcp = McpManager(Settings(db), db)
+    await mcp.start_all()
     loaded = [name for name, info in manager.plugins.items() if info.status == "loaded"]
-    print(f"Plugins: {', '.join(loaded) or 'none'}. Type a message, empty line to quit.")
-    await chat(manager, api_key, language=Settings(db).get("language"))
+    servers = [f"{name} ({state.status})" for name, state in mcp.servers.items()
+               if mcp.is_enabled(name)]
+    print(f"Plugins: {', '.join(loaded) or 'none'}. MCP servers: {', '.join(servers) or 'none'}.")
+    print("Type a message, empty line to quit.")
+    await chat(manager, api_key, language=Settings(db).get("language"), mcp=mcp)
     await manager.teardown_all()
+    await mcp.stop_all()
 
 
 if __name__ == "__main__":

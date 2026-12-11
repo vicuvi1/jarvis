@@ -103,11 +103,32 @@ def test_hotkey_swallows_1_only_while_ctrl_is_held():
     press_one(hotkey, 0x0101)
     assert events == ["press", "release"] and len(swallowed) == 3
 
+class FakeTray:
+    """Stands in for the real tray icon: pystray never unregisters an icon's window class,
+    so many real icons in one test run can clash ("Class already exists")."""
+
+    def __init__(self, *args):
+        pass
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def notify(self, text):
+        pass
+
+    def refresh(self):
+        pass
+
+
 def make_app(tmp_path, monkeypatch):
     import ui.app
     from core.db import connect as real_connect
 
     monkeypatch.setattr(ui.app, "connect", lambda: real_connect(tmp_path / "jarvis.db"))
+    monkeypatch.setattr(ui.app, "Tray", FakeTray)
     return ui.app.JarvisApp()
 
 
@@ -147,7 +168,6 @@ def test_mute_blocks_the_talk_key(tmp_path, monkeypatch):
     calls = []
     app.engine = type("Engine", (), {"press": lambda s: calls.append("press"),
                                       "release": lambda s: calls.append("release")})()
-    app.tray.refresh = lambda: None
     app.toggle_mute()
     app.press()
     assert app.muted and "press" not in calls
