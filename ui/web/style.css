@@ -283,6 +283,20 @@ main::-webkit-scrollbar-thumb, .panel-body::-webkit-scrollbar-thumb, .dashboard:
   overflow-wrap: anywhere;
   user-select: text;
 }
+.message.jarvis .bubble { white-space: normal; }
+.bubble p { margin: 0; white-space: pre-wrap; }
+.bubble p:empty { height: 0.6em; }
+.bubble p.heading { font-weight: 600; }
+.bubble ul, .bubble ol { margin: 4px 0; padding-left: 22px; }
+.bubble li { margin: 2px 0; padding-left: 2px; }
+.bubble li::marker { color: var(--muted); }
+.bubble strong { font-weight: 600; color: #fff; }
+.bubble code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  font: 13px Consolas, "Cascadia Mono", monospace;
+}
 .message.user .bubble {
   background: linear-gradient(135deg, #5b5cf0, #8a5cff);
   border-bottom-right-radius: 6px;
@@ -307,6 +321,8 @@ main::-webkit-scrollbar-thumb, .panel-body::-webkit-scrollbar-thumb, .dashboard:
 }
 .chip { padding: 1px 8px; border-radius: 999px; background: var(--card); color: var(--muted); }
 .chip.instant { color: #ffd479; background: rgba(255, 212, 121, 0.1); }
+.message .chip { opacity: 0; transition: opacity 0.2s; }
+.message:hover .chip, .message.jarvis:nth-last-child(1 of .message.jarvis) .chip { opacity: 1; }
 
 .message.pending .bubble { display: flex; gap: 5px; padding: 15px 18px; }
 .message.pending .bubble i {
@@ -564,6 +580,7 @@ body[data-state="speaking"] .orb-mic { display: none; }
 
 .weather { display: flex; flex-direction: column; gap: 3px; }
 .weather-main { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+.weather-icon { align-self: center; font-size: 30px; line-height: 1; }
 .weather-temp { font: 600 38px/1 var(--display); letter-spacing: -0.8px; }
 .weather-now { color: var(--text); font-size: 15px; text-transform: capitalize; }
 .weather-city { color: var(--text); font-size: 13px; font-weight: 500; }
@@ -593,6 +610,19 @@ body[data-state="speaking"] .orb-mic { display: none; }
   font-size: 13px;
   animation: rise 0.25s var(--ease);
 }
+.item.timer { position: relative; overflow: hidden; }
+.item.timer::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: calc(var(--left, 1) * 100%);
+  background: var(--cyan);
+  opacity: 0.7;
+  transition: width 1s linear;
+}
+.item.timer.soon::after { background: var(--loading); }
 .item-icon { flex: none; width: 18px; text-align: center; }
 .item-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-side { flex: none; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }

@@ -125,7 +125,11 @@ function addMessage(kind, text, date = new Date()) {
   $("empty")?.remove();
   $("thinking")?.remove();
   const message = element("div", `message ${kind}`);
-  message.append(element("div", "bubble", text));
+  const bubble = element("div", "bubble");
+  message.raw = text;
+  if (kind === "jarvis") renderReply(bubble, text);
+  else bubble.textContent = text;
+  message.append(bubble);
   const meta = element("div", "meta");
   meta.append(element("span", "", timeLabel(date)));
   message.append(meta);
@@ -143,8 +147,43 @@ function addUserMessage(text) {
 function addReplyText(text) {
   $("thinking")?.remove();
   if (!currentReply) currentReply = addMessage("jarvis", "");
-  currentReply.querySelector(".bubble").textContent += text;
+  currentReply.raw += text;
+  renderReply(currentReply.querySelector(".bubble"), currentReply.raw);
   scrollDown();
+}
+
+function renderReply(bubble, text) {
+  bubble.replaceChildren();
+  let list = null;
+  for (const line of text.split("\n")) {
+    const item = line.match(/^\s*(?:[-*•]|(\d+)\.)\s+(.*)$/);
+    if (item) {
+      const kind = item[1] ? "ol" : "ul";
+      if (!list || list.tagName.toLowerCase() !== kind) {
+        list = element(kind);
+        bubble.append(list);
+      }
+      list.append(addInline(element("li"), item[2]));
+      continue;
+    }
+    list = null;
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    const paragraph = addInline(element("p", heading ? "heading" : ""), heading ? heading[1] : line);
+    bubble.append(paragraph);
+  }
+}
+
+function addInline(node, text) {
+  for (const part of text.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      node.append(element("strong", "", part.slice(2, -2)));
+    } else if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      node.append(element("code", "", part.slice(1, -1)));
+    } else if (part) {
+      node.append(part);
+    }
+  }
+  return node;
 }
 
 function addLatency({ stt, llm, audio }) {
@@ -180,6 +219,7 @@ function sendTyped(event) {
 }
 
 let timers = [];
+const timerLengths = {};
 
 function formatLeft(seconds) {
   const s = Math.max(0, Math.round(seconds));
@@ -200,7 +240,9 @@ function renderTimers() {
   if (!timers.length) $("timers").append(emptyNote("None running. Try “set a timer for 10 minutes”."));
   for (const timer of timers) {
     const left = timer.due - now;
+    timerLengths[timer.id] ??= Math.max(left, 1);
     const row = element("div", `item ${timer.kind} ${timer.kind === "timer" && left < 60 ? "soon" : ""}`);
+    if (timer.kind === "timer") row.style.setProperty("--left", Math.max(0, left / timerLengths[timer.id]).toFixed(3));
     row.title = timer.label;
     row.append(element("span", "item-icon", timer.kind === "timer" ? "⏱" : "🔔"));
     row.append(element("span", "item-text", timer.label));
@@ -243,6 +285,7 @@ function renderWeather(weather) {
     return;
   }
   const main = element("div", "weather-main");
+  main.append(element("span", "weather-icon", weatherIcon(weather.now)));
   main.append(element("span", "weather-temp", `${weather.temp}°`));
   main.append(element("span", "weather-now", weather.now));
   box.append(main);
@@ -250,6 +293,18 @@ function renderWeather(weather) {
   const rain = weather.rain == null ? "" : ` · ${weather.rain}% rain`;
   box.append(element("div", "weather-line", `Today ${weather.high}° / ${weather.low}°${rain}`));
   box.append(element("div", "weather-line", `Tomorrow: ${weather.tomorrow}`));
+}
+
+function weatherIcon(description) {
+  const text = (description || "").toLowerCase();
+  if (/thunder|storm/.test(text)) return "⛈️";
+  if (/snow|sleet|ice/.test(text)) return "❄️";
+  if (/rain|drizzle|shower/.test(text)) return "🌧️";
+  if (/fog|mist|haze/.test(text)) return "🌫️";
+  if (/partly|few clouds|scattered/.test(text)) return "⛅";
+  if (/cloud|overcast/.test(text)) return "☁️";
+  if (/clear|sun/.test(text)) return "☀️";
+  return "🌡️";
 }
 
 function renderSpeed(speed) {
