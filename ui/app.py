@@ -69,6 +69,12 @@ class Api:
     def save_settings(self, values: dict) -> dict:
         return self._app.save_settings(values)
 
+    def memories(self) -> list[dict]:
+        return self._app.memories()
+
+    def forget_memory(self, fact_id: int) -> list[dict]:
+        return self._app.forget_memory(fact_id)
+
     def toggle_mute(self):
         self._app.toggle_mute()
 
@@ -225,6 +231,24 @@ class JarvisApp:
         if plugin:
             plugin.cancel(alarm_id)
         return self.timers()
+
+    def memory_plugin(self):
+        info = self.manager.plugins.get("memory")
+        return info.plugin if info else None
+
+    def memories(self) -> list[dict]:
+        """Saved facts for the Memory section of the settings page, newest first."""
+        plugin = self.memory_plugin()
+        if not plugin:
+            return []
+        return [{"id": fact_id, "ts": ts, "text": text}
+                for fact_id, ts, text in reversed(plugin.facts())]
+
+    def forget_memory(self, fact_id: int) -> list[dict]:
+        plugin = self.memory_plugin()
+        if plugin:
+            plugin.forget(fact_id)
+        return self.memories()
 
     def save_settings(self, values: dict) -> dict:
         for key in ("input_device", "language", "stt", "gain", "listen_mode"):

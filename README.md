@@ -102,10 +102,17 @@ What you can ask (instant answers, no Claude needed):
 | notes | "Note: buy milk", "What are my notes?", "Delete the last note" |
 | weather | "What's the weather?", "Will it rain tomorrow?" (set your city in ⚙ first) |
 | system | "Open Spotify", "Volume up", "Set the volume to 30" |
+| memory | "Remember that my sister is Ana", "What do you remember about me?", "Forget everything about me" |
 
 Anything else goes to Claude, which can use the same plugins ("what's the weather in Paris
 this weekend?"). Changing the volume, cancelling timers and deleting notes ask for a spoken
 yes first.
+
+**Memory.** Jarvis remembers facts you tell it between days ("remember I like 21 degrees"),
+stored only in `data/plugins/memory.db`. Claude sees the saved facts with every question, so
+"set the heating the way I like it" or "what's my sister's name?" just work; Claude can also
+save a fact itself when you ask in other words, and forgetting one asks for a yes first. ⚙ →
+Memory lists every fact with a × to delete it.
 
 Press the talk key while Jarvis is speaking to cut it off. Saying only "stop" or "never mind"
 keeps it quiet. The language setting changes what Jarvis understands, the language it replies

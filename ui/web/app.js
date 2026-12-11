@@ -249,7 +249,28 @@ function element(tag, className, text) {
 
 async function openSettings() {
   $("settings").hidden = false;
+  renderMemories(await window.pywebview.api.memories());
   renderPlugins(await window.pywebview.api.plugins());
+}
+
+function renderMemories(memories) {
+  $("memories").innerHTML = "";
+  if (!memories.length) {
+    $("memories").append(element("li", "note", "Nothing saved yet."));
+    return;
+  }
+  for (const memory of memories) {
+    const item = element("li", "memory");
+    item.append(element("span", "memory-text", memory.text));
+    const forget = element("button", "memory-forget", "×");
+    forget.title = "Forget";
+    forget.setAttribute("aria-label", `Forget ${memory.text}`);
+    forget.addEventListener("click", async () => {
+      renderMemories(await window.pywebview.api.forget_memory(memory.id));
+    });
+    item.append(forget);
+    $("memories").append(item);
+  }
 }
 
 function renderPlugins(plugins) {

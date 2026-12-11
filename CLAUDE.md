@@ -85,6 +85,8 @@ Each plugin = folder `plugins/<name>/` with:
 - `tools()` → list of `Tool(name, description, input_schema, handler, risk, confirm_prompt)`,
   auto-registered into Pipecat function calling as `<plugin>__<tool>`; handler returns
   `ToolResult(content, is_error, untrusted)`
+- `prompt_context()` → str: saved data (e.g. remembered facts) the brain appends to Claude's
+  system prompt in `<plugin_data>` tags before each turn, only re-sent when it changes
 - risk: `"safe"` runs immediately; `"confirm"` → assistant asks out loud, waits for yes
   (intents and tools can set `confirm_prompt`, formatted with the regex groups / tool args)
 - A plugin makes Jarvis speak on its own (timer done) with

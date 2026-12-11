@@ -1,0 +1,18 @@
+{
+  "name": "memory",
+  "version": "1.0.0",
+  "description": "Remembers facts about you between days (\"remember that my sister is Ana\") and gives them to Claude. Stored only on this PC.",
+  "class": "MemoryPlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {
+    "prompt_limit": {
+      "type": "integer",
+      "title": "Facts Claude always sees",
+      "description": "The newest facts are added to every question. Older ones Claude finds with a search.",
+      "default": 100,
+      "min": 5,
+      "max": 300
+    }
+  }
+}
