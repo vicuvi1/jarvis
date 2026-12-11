@@ -27,7 +27,37 @@ the rest. Everything is on `feature/desktop-app`; nothing was pushed to `main`.
 - **Example plugin name:** the Phase 1 example plugin is `clock` (time + date), not `time_date`.
 
 ## What to run on your PC
-(filled in at the end)
+In PowerShell, in your `jarvis` folder:
+
+1. Get the branch:
+   ```powershell
+   git fetch origin
+   git checkout feature/desktop-app
+   git pull
+   ```
+2. Update the dependencies:
+   ```powershell
+   .\.venv\Scripts\python -m pip install -e ".[dev]"
+   ```
+3. Run the tests (all should pass; none are skipped on Windows):
+   ```powershell
+   .\.venv\Scripts\python -m pytest -q
+   ```
+4. Try the plugins in text mode, no mic needed. Type `take a screenshot` (a PNG appears in
+   Pictures\Screenshots), then `lock the computer` (it asks first; type `yes` only if you want it locked):
+   ```powershell
+   .\.venv\Scripts\python -m core.plugins_cli
+   ```
+5. Start the app from source (no console window):
+   ```powershell
+   .\.venv\Scripts\pythonw -m ui.app
+   ```
+   Hold **Ctrl+1**, say "take a screenshot", release. Then say "lock the computer" and answer "no".
+6. Optional: build the exe and point the shortcuts at it:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\build.ps1
+   powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
+   ```
 
 ## What I'd do next
 (filled in at the end)
