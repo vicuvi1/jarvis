@@ -18,7 +18,7 @@ from ui import autostart
 from ui.hotkey import HoldHotkey
 from ui.tray import Tray
 from voice.audio import input_devices
-from voice.speech import LANGUAGES
+from voice.speech import ENGLISH_ONLY_TTS, KOKORO_VOICES, LANGUAGES, TTS_OPTIONS
 from voice.stt import ENGLISH_ONLY, available_stt_options
 
 WEB_DIR = PROJECT_DIR / "ui" / "web"
@@ -172,6 +172,9 @@ class JarvisApp:
             "stt_options": available_stt_options(),
             "english_only": sorted(ENGLISH_ONLY),
             "languages": {code: name for code, (name, _) in LANGUAGES.items()},
+            "tts_options": TTS_OPTIONS,
+            "english_only_tts": sorted(ENGLISH_ONLY_TTS),
+            "kokoro_voices": KOKORO_VOICES,
             "gain_options": GAIN_OPTIONS,
             "listen_modes": LISTEN_MODES,
             "start_with_windows": autostart.is_enabled(),
@@ -227,7 +230,8 @@ class JarvisApp:
         return self.timers()
 
     def save_settings(self, values: dict) -> dict:
-        for key in ("input_device", "language", "stt", "gain", "listen_mode"):
+        for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",
+                    "kokoro_voice"):
             self.settings.set(key, values[key])
         if self.engine:
             self.engine.start(self.settings.all(), self.api_key)

@@ -1,5 +1,6 @@
 import numpy as np
-from pipecat.frames.frames import InputAudioRawFrame
+import pytest
+from pipecat.frames.frames import InputAudioRawFrame, TTSAudioRawFrame
 from pynput import keyboard
 
 from core.db import connect
@@ -186,3 +187,31 @@ def test_typed_text_goes_to_the_engine(tmp_path, monkeypatch):
     app.send_text("  what time is it  ")
     app.send_text("   ")
     assert sent == ["what time is it"]
+
+
+def test_kokoro_falls_back_to_piper_for_other_languages():
+    from voice.speech import tts_for_language
+
+    assert tts_for_language("kokoro", "en") == "kokoro"
+    assert tts_for_language("kokoro", "de") == "piper"
+    assert tts_for_language("piper", "de") == "piper"
+
+
+def test_kokoro_settings_have_good_defaults():
+    from voice.speech import KOKORO_VOICES, TTS_OPTIONS
+
+    assert DEFAULTS["tts"] in TTS_OPTIONS
+    assert DEFAULTS["kokoro_voice"] in KOKORO_VOICES
+
+
+async def test_kokoro_speaks_the_first_clause_first():
+    from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR
+
+    from voice.speech import FirstClauseAggregator, make_tts
+
+    if not (KOKORO_CACHE_DIR / "kokoro-v1.0.onnx").exists():
+        pytest.skip("Kokoro model not downloaded")
+    tts = make_tts("en", "kokoro", "am_michael")
+    assert isinstance(tts._text_aggregator, FirstClauseAggregator)
+    frames = [frame async for frame in tts.run_tts("Hello there.", "test")]
+    assert any(isinstance(frame, TTSAudioRawFrame) for frame in frames)

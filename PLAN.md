@@ -80,3 +80,13 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Wake word mode (`voice/wake_word.py`): openWakeWord "hey_jarvis" on CPU, then Silero VAD
   ends the turn after 0.8 s of silence; push-to-talk still works. The ready-made model is
   CC BY-NC-SA (non-commercial): fine for personal use
+
+## Extra — Kokoro voice — done
+- ⚙ Settings → Voice: Piper (default, fastest) or Kokoro (`pipecat.services.kokoro`,
+  kokoro-onnx, Apache-2.0), plus a Kokoro voice (US/UK, female/male). Kokoro is English-only
+  here: for other languages Jarvis speaks with Piper (`tts_for_language`)
+- Both use `FirstClauseAggregator` for the first chunk
+- Measured on this PC (CPU), time to first audio: first chunk (5 words) Piper ~90 ms vs
+  Kokoro ~700–780 ms; a 16-word sentence Piper ~200 ms vs Kokoro ~1.8–2.2 s. Kokoro still
+  runs ~2.5× faster than real time, so only the first word is later, not the rest
+- Kokoro model (~330 MB) downloads on first use to `~/.cache/pipecat/kokoro-onnx`

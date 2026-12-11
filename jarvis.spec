@@ -11,6 +11,7 @@ hiddenimports = [
     "pipecat.services.moonshine.stt",
     "pipecat.services.deepgram.stt",
     "pipecat.services.piper.tts",
+    "pipecat.services.kokoro.tts",
     "pipecat.services.anthropic.llm",
     "pipecat.transports.local.audio",
     "pipecat.audio.vad.silero",
@@ -23,7 +24,7 @@ hiddenimports = [
 ]
 for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "piper",
                 "openwakeword", "moonshine_voice", "tokenizers", "clr_loader", "pythonnet",
-                "comtypes", "pycaw"]:
+                "comtypes", "pycaw", "kokoro_onnx", "espeakng_loader", "phonemizer"]:
     package_datas, package_binaries, package_imports = collect_all(package)
     datas += package_datas
     binaries += package_binaries
@@ -31,7 +32,8 @@ for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "pipe
 for jarvis_package in ["core", "brain", "voice", "ui"]:
     hiddenimports += collect_submodules(jarvis_package)
 datas += collect_data_files("pipecat")
-for distribution in ["pipecat-ai", "jarvis", "openwakeword", "piper-tts", "pywebview", "pycaw"]:
+for distribution in ["pipecat-ai", "jarvis", "openwakeword", "piper-tts", "pywebview", "pycaw",
+                     "kokoro-onnx"]:
     datas += copy_metadata(distribution, recursive=True)
 
 analysis = Analysis(

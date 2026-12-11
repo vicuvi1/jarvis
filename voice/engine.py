@@ -2,7 +2,7 @@
 
 Pipeline:
     mic -> PushToTalkGate -> STT -> RouterProcessor -> user aggregator -> Haiku (plugin tools)
-        -> Piper -> speakers -> assistant aggregator
+        -> Piper or Kokoro -> speakers -> assistant aggregator
 
 The router answers plugin intents itself (no Haiku); see brain/pipeline.py.
 """
@@ -129,7 +129,9 @@ class VoiceEngine:
             self.gate = PushToTalkGate(gain=settings["gain"])
         language = settings["language"]
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
-        tts = await asyncio.to_thread(make_tts, language)
+        tts = await asyncio.to_thread(
+            make_tts, language, settings["tts"], settings["kokoro_voice"]
+        )
         brain = self.brain = build_brain(self.manager, api_key, self._on_say, language)
         self.transcript_tap = EventTap((TranscriptionFrame,), self._on_transcript)
         pipeline = Pipeline([
