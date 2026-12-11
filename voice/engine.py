@@ -26,7 +26,7 @@ from pipecat.frames.frames import (
     TTSSpeakFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
-from pipecat.pipeline.worker import PipelineWorker
+from pipecat.pipeline.worker import PipelineWorker, ProcessorUnusablePolicy
 from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.transports.local.audio import LocalAudioTransport, LocalAudioTransportParams
 from pipecat.workers.runner import WorkerRunner
@@ -34,12 +34,18 @@ from pipecat.workers.runner import WorkerRunner
 from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from core.plugin_manager import PluginManager
+from voice.audio import existing_input_device
 from voice.push_to_talk import PushToTalkGate
 from voice.speech import make_tts, warm_up
 from voice.stt import make_stt
 from voice.wake_word import WakeWordGate, load_turn_model, load_wake_model
 
 NO_TRANSCRIPT_TIMEOUT_SECS = 10
+MIC_SILENT_RESTART_SECS = 8
+WATCH_EVERY_SECS = 4
+RESTART_DELAY_SECS = 3
+CLAUDE_UNREACHABLE = "I can't reach Claude right now. Please try again in a moment."
+SPOKEN_ERROR_EVERY_SECS = 20
 
 
 class EventTap(FrameProcessor):
@@ -85,6 +91,9 @@ class VoiceEngine:
         self.gate: PushToTalkGate | None = None
         self.transcript_tap: EventTap | None = None
         self.turn: dict = {}
+        self.started_with: tuple[dict, str] | None = None
+        self.watch_task: asyncio.Task | None = None
+        self.error_spoken_at = 0.0
 
     def start(self, settings: dict, api_key: str):
         asyncio.run_coroutine_threadsafe(self._restart(settings, api_key), self.loop)
@@ -122,6 +131,7 @@ class VoiceEngine:
 
     async def _restart(self, settings: dict, api_key: str):
         await self._stop()
+        self.started_with = (settings, api_key)
         self.on_event({"type": "status", "value": "loading"})
         try:
             await self._start(settings, api_key)
@@ -141,7 +151,7 @@ class VoiceEngine:
             LocalAudioTransportParams(
                 audio_in_enabled=True,
                 audio_out_enabled=True,
-                input_device_index=settings["input_device"],
+                input_device_index=existing_input_device(settings["input_device"]),
             )
         )
         if settings["listen_mode"] == "wake_word":
@@ -181,18 +191,48 @@ class VoiceEngine:
             brain.assistant_aggregator,
         ])
         self.runner = WorkerRunner(handle_sigint=False)
-        await self.runner.add_workers(PipelineWorker(pipeline, cancel_on_idle_timeout=False))
+        await self.runner.add_workers(PipelineWorker(
+            pipeline, cancel_on_idle_timeout=False,
+            processor_unusable_policy=ProcessorUnusablePolicy.CANCEL,
+        ))
         self.run_task = asyncio.create_task(self.runner.run())
+        self.run_task.add_done_callback(self._pipeline_ended)
+        self.watch_task = asyncio.create_task(self._watch_mic())
+
+    def _pipeline_ended(self, task: asyncio.Task):
+        """The pipeline stopped without us asking (a part broke): start it again."""
+        if task is self.run_task:
+            logger.warning("Voice pipeline ended unexpectedly; restarting")
+            asyncio.create_task(self._heal())
+
+    async def _watch_mic(self):
+        """No audio from the mic for a while (device unplugged, PC woke from sleep): restart."""
+        while True:
+            await asyncio.sleep(WATCH_EVERY_SECS)
+            if self.gate and time.monotonic() - self.gate.last_audio_at > MIC_SILENT_RESTART_SECS:
+                logger.warning("No audio from the microphone; restarting the voice engine")
+                await self._heal()
+                return
+
+    async def _heal(self):
+        await asyncio.sleep(RESTART_DELAY_SECS)
+        if self.started_with:
+            await self._restart(*self.started_with)
 
     async def shutdown(self):
+        self.started_with = None
         await self._stop()
         await self.manager.teardown_all()
         await self.mcp.stop_all()
 
     async def _stop(self):
+        if self.watch_task and self.watch_task is not asyncio.current_task():
+            self.watch_task.cancel()
+        self.watch_task = None
         if self.runner:
+            run_task, self.run_task = self.run_task, None
             await self.runner.cancel()
-            await self.run_task
+            await run_task
         if self.session:
             await self.session.close()
         self.runner = self.run_task = self.session = self.gate = self.brain = None
@@ -246,6 +286,11 @@ class VoiceEngine:
 
     def _on_error(self, frame: ErrorFrame):
         self.on_event({"type": "error", "message": str(frame.error)})
+        now = time.monotonic()
+        if self.brain and frame.processor is self.brain.llm and (
+                now - self.error_spoken_at > SPOKEN_ERROR_EVERY_SECS):
+            self.error_spoken_at = now
+            asyncio.create_task(self._announce(CLAUDE_UNREACHABLE))
 
     def _on_transcript(self, frame: TranscriptionFrame):
         if self.turn and "stt" not in self.turn:

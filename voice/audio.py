@@ -22,6 +22,13 @@ def apply_gain(samples: np.ndarray, gain_db: float) -> np.ndarray:
     return np.clip(scaled, -32768, 32767).astype(np.int16)
 
 
+def existing_input_device(index: int | None) -> int | None:
+    """The saved microphone if it is still plugged in, else None (Windows' default mic)."""
+    if index is None:
+        return None
+    return index if any(device["index"] == index for device in input_devices()) else None
+
+
 def input_devices() -> list[dict]:
     """Microphones from Windows' default audio API (MME), as {"index", "name"}."""
     audio = pyaudio.PyAudio()
