@@ -22,6 +22,7 @@ hiddenimports = [
     "pystray._win32",
     "keyring.backends.Windows",
     "pycaw.pycaw",
+    "PIL.ImageGrab",
     "aiohttp",
 ]
 for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "piper",

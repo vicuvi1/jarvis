@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from pipecat.audio.turn.base_turn_analyzer import EndOfTurnState
 from pipecat.audio.vad.vad_analyzer import VADState
 from pipecat.frames.frames import InputAudioRawFrame
@@ -177,6 +178,7 @@ async def test_muted_mic_hears_nothing_not_even_the_wake_word():
     assert gate.chunks == []
 
 
+@pytest.mark.windows_only
 def test_only_one_jarvis_at_a_time(monkeypatch):
     from ui import single_instance
 
