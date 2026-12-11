@@ -250,6 +250,32 @@ function element(tag, className, text) {
 async function openSettings() {
   $("settings").hidden = false;
   renderPlugins(await window.pywebview.api.plugins());
+  renderMcpServers(await window.pywebview.api.mcp_servers());
+}
+
+function renderMcpServers(servers) {
+  $("mcp-servers").innerHTML = "";
+  for (const server of servers) $("mcp-servers").appendChild(mcpCard(server));
+}
+
+function mcpCard(server) {
+  const card = element("div", "card plugin");
+  const top = element("div", "plugin-top");
+  const badge = element("span", `badge ${server.status}`, STATUS_NAMES[server.status] || server.status);
+  top.append(element("span", "plugin-name", server.title), badge);
+  const toggle = switchInput(server.enabled, async (checked) => {
+    badge.textContent = checked ? "Starting…" : "Stopping…";
+    const result = await window.pywebview.api.set_mcp_enabled(server.name, checked);
+    renderMcpServers(result.servers);
+  });
+  toggle.title = "Turn on or off";
+  top.append(toggle);
+  card.append(top, element("p", "plugin-description", server.description));
+  if (server.error) card.append(element("p", "plugin-problem", server.error));
+  if (server.tools.length) {
+    card.append(element("p", "plugin-description", `Tools: ${server.tools.join(", ")}`));
+  }
+  return card;
 }
 
 function renderPlugins(plugins) {
