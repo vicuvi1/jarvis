@@ -27,6 +27,7 @@ import time
 from pathlib import Path
 
 import aiohttp
+import numpy as np
 from num2words import num2words
 
 import voice_common
@@ -52,6 +53,8 @@ OPTIONS = [
     "whisper-distil-small.en-fast",
     "whisper-distil-medium.en-fast",
     "whisper-large-v3-turbo-fast",
+    "parakeet-tdt-v2-int8",
+    "parakeet-tdt-v2",
     "deepgram",
 ]
 WHISPER_MODELS = {
@@ -76,7 +79,23 @@ def tuned_whisper(model: str, threads: int):
     return TunedWhisperSTTService(settings=WhisperSTTService.Settings(model=model))
 
 
+class ParakeetSTT:
+    """NVIDIA Parakeet TDT 0.6B (English) on CPU via onnx-asr, with the same run_stt() as Pipecat."""
+
+    def __init__(self, quantization: str | None):
+        import onnx_asr
+
+        self.model = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v2", quantization=quantization)
+
+    async def run_stt(self, audio: bytes):
+        waveform = np.frombuffer(audio, dtype=np.int16).astype(np.float32) / 32768
+        text = await asyncio.to_thread(self.model.recognize, waveform, sample_rate=16000)
+        yield TranscriptionFrame(text=text, user_id="", timestamp="")
+
+
 def make_stt(option: str, session: aiohttp.ClientSession, threads: int):
+    if option.startswith("parakeet"):
+        return ParakeetSTT("int8" if option.endswith("-int8") else None)
     if option.startswith("moonshine"):
         from pipecat.services.moonshine.stt import MoonshineSTTService
 

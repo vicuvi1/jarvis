@@ -62,8 +62,8 @@ class WakeWordGate(PushToTalkGate):
     """
 
     def __init__(self, gain, model, turn_model, on_wake: Callable,
-                 on_end: Callable[[bool], None]):
-        super().__init__(gain=gain)
+                 on_end: Callable[[bool], None], on_level=None):
+        super().__init__(gain=gain, on_level=on_level)
         self.model = model
         self.turn_model = turn_model
         self.on_wake = on_wake

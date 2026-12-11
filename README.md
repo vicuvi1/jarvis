@@ -81,13 +81,19 @@ Then double-click **Jarvis**. It runs without a console window (`pythonw -m ui.a
   use the mic gain setting (with "auto", set from how loud you said "Hey Jarvis").
 - Or type a question in the box at the bottom and press Enter: it's answered (and spoken)
   exactly like a spoken one.
-- Running timers and reminders show as pills under the header with a live countdown; × cancels.
+- The window is a dashboard: the conversation on the left; on the right the time, weather
+  (your city), running timers and reminders with a live countdown (× cancels), your latest
+  notes and how fast Jarvis answers (click it for details). Below 900 px wide only the
+  conversation shows.
+- While you talk, the orb grows and shrinks with your actual mic volume, so you can see it
+  hears you.
 - The window opens with your last 20 messages (under "Earlier"), so you can scroll back.
 - The status under the name shows Starting / Ready / Listening / Thinking / Speaking.
 - Under each answer: the time, ⚡ instant when no Claude was needed, and how fast it heard
   and answered you.
 - ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
-  (Moonshine / Whisper / Deepgram if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins.
+  (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram
+  if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins.
 - Voice: **Piper** (default) or **Kokoro**, which sounds more natural but starts speaking about
   0.55 s later on a CPU (Piper ~0.1 s, Kokoro ~0.65 s for the first words). Kokoro has US and
   UK voices and is English-only: in other languages Jarvis uses Piper. Its model (~120 MB with
@@ -110,10 +116,17 @@ What you can ask (instant answers, no Claude needed):
 | notes | "Note: buy milk", "What are my notes?", "Delete the last note" |
 | weather | "What's the weather?", "Will it rain tomorrow?" (set your city in ⚙ first) |
 | system | "Open Spotify", "Volume up", "Set the volume to 30" |
+| memory | "Remember that my sister is Ana", "What do you remember about me?", "Forget everything about me" |
 
 Anything else goes to Claude, which can use the same plugins ("what's the weather in Paris
 this weekend?"). Changing the volume, cancelling timers and deleting notes ask for a spoken
 yes first.
+
+**Memory.** Jarvis remembers facts you tell it between days ("remember I like 21 degrees"),
+stored only in `data/plugins/memory.db`. Claude sees the saved facts with every question, so
+"set the heating the way I like it" or "what's my sister's name?" just work; Claude can also
+save a fact itself when you ask in other words, and forgetting one asks for a yes first. ⚙ →
+Memory lists every fact with a × to delete it.
 
 ### Windows control (MCP tool servers)
 

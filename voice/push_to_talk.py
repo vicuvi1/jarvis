@@ -14,6 +14,7 @@ from pipecat.processors.frame_processor import FrameProcessor
 from voice.audio import apply_gain, gain_db_for
 
 MIN_SECONDS = 0.3
+LEVEL_EVERY_SECS = 0.08
 
 
 class PushToTalkGate(FrameProcessor):
@@ -24,9 +25,11 @@ class PushToTalkGate(FrameProcessor):
     once: no waiting for silence. Pressing also interrupts Jarvis if it is speaking.
     """
 
-    def __init__(self, gain="auto"):
+    def __init__(self, gain="auto", on_level=None):
         super().__init__()
         self.gain = gain
+        self.on_level = on_level
+        self.level_sent_at = 0.0
         self.held = False
         self.chunks: list[InputAudioRawFrame] = []
         self.released_at: float | None = None
@@ -52,6 +55,16 @@ class PushToTalkGate(FrameProcessor):
         await self.push_frame(ProposedUserStoppedSpeakingFrame())
         return speech is not None
 
+    def report_level(self, frame: InputAudioRawFrame):
+        """Send the mic volume (dBFS) to on_level a few times a second, for the UI."""
+        now = time.perf_counter()
+        if not self.on_level or now - self.level_sent_at < LEVEL_EVERY_SECS:
+            return
+        self.level_sent_at = now
+        samples = np.frombuffer(frame.audio, dtype=np.int16).astype(np.float32)
+        rms = float(np.sqrt(np.mean(samples ** 2))) if len(samples) else 0.0
+        self.on_level(round(20 * np.log10(max(rms, 1.0) / 32768), 1))
+
     def recording(self) -> InputAudioRawFrame | None:
         if not self.chunks:
             return None
@@ -69,5 +82,6 @@ class PushToTalkGate(FrameProcessor):
         if isinstance(frame, InputAudioRawFrame):
             if self.held:
                 self.chunks.append(frame)
+                self.report_level(frame)
             return
         await self.push_frame(frame, direction)

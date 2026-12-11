@@ -61,7 +61,8 @@ class VoiceEngine:
     """Starts, stops and talks to the voice pipeline. Safe to call from any thread.
 
     Events sent to on_event (dicts): status (loading / idle / listening / thinking /
-    speaking), user (transcript), assistant (streamed text), assistant_end, latency, error.
+    speaking), user (transcript), assistant (streamed text), assistant_end, latency, error,
+    level (mic volume in dBFS while listening).
     Plugins and MCP servers are loaded on the engine's own event loop the first time it starts.
     """
 
@@ -131,9 +132,9 @@ class VoiceEngine:
             model = await asyncio.to_thread(load_wake_model)
             turn_model = await asyncio.to_thread(load_turn_model)
             self.gate = WakeWordGate(settings["gain"], model, turn_model,
-                                     self._on_wake, self._after_turn)
+                                     self._on_wake, self._after_turn, on_level=self._on_level)
         else:
-            self.gate = PushToTalkGate(gain=settings["gain"])
+            self.gate = PushToTalkGate(gain=settings["gain"], on_level=self._on_level)
         language = settings["language"]
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
         tts = await asyncio.to_thread(
@@ -207,6 +208,9 @@ class VoiceEngine:
         self.turn = {"released": self.gate.released_at}
         self.on_event({"type": "status", "value": "thinking"})
         asyncio.create_task(self._watch_for_transcript(self.turn))
+
+    def _on_level(self, dbfs: float):
+        self.on_event({"type": "level", "value": dbfs})
 
     def _on_wake(self):
         self.on_event({"type": "status", "value": "listening"})

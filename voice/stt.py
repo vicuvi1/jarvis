@@ -1,4 +1,5 @@
-"""Speech-to-text choice. Moonshine is English-only; Whisper and Deepgram can do other languages.
+"""Speech-to-text choice. Parakeet and Moonshine are English-only; Whisper and Deepgram can do
+other languages.
 
 We only use Moonshine's English model (some of its other models have a non-commercial
 license), so for any other language the settings don't offer it.
@@ -8,9 +9,10 @@ from pipecat.transcriptions.language import Language
 
 from core.settings import env_var
 
-ENGLISH_ONLY = {"moonshine-base"}
+ENGLISH_ONLY = {"parakeet", "moonshine-base"}
 NON_ENGLISH_FALLBACK = "whisper-small.en"
 STT_OPTIONS = {
+    "parakeet": "Parakeet (local, fast and accurate, English only)",
     "moonshine-base": "Moonshine base (fastest, English only)",
     "whisper-base.en": "Whisper base (local)",
     "whisper-small.en": "Whisper small (local, accurate, slower)",
@@ -40,6 +42,10 @@ def whisper_model(name: str, language: str) -> str:
 
 def make_stt(name: str, session: aiohttp.ClientSession, language: str = "en"):
     name = stt_for_language(name, language)
+    if name == "parakeet":
+        from voice.parakeet import ParakeetSTTService
+
+        return ParakeetSTTService()
     if name.startswith("whisper-"):
         from pipecat.services.whisper.stt import WhisperSTTService
 

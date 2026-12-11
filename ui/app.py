@@ -4,6 +4,7 @@ Run with:  .venv\\Scripts\\pythonw -m ui.app   (or the "Jarvis" shortcut)
 """
 import asyncio
 import json
+import time
 
 import webview
 
@@ -32,6 +33,7 @@ MISSING_KEY_MESSAGE = (
 )
 LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)",
                 "wake_word": "Wake word: say \"Hey Jarvis\""}
+WEATHER_EVERY_SECS = 600
 STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+1 works; Quit is in this menu."
 
 
@@ -70,6 +72,12 @@ class Api:
     def save_settings(self, values: dict) -> dict:
         return self._app.save_settings(values)
 
+    def memories(self) -> list[dict]:
+        return self._app.memories()
+
+    def forget_memory(self, fact_id: int) -> list[dict]:
+        return self._app.forget_memory(fact_id)
+
     def toggle_mute(self):
         self._app.toggle_mute()
 
@@ -95,6 +103,9 @@ class Api:
     def activity(self) -> dict:
         return self._app.activity()
 
+    def dashboard(self) -> dict:
+        return self._app.dashboard()
+
 
 class JarvisApp:
     """Connects the window, tray, hotkey, settings, plugins and the voice engine."""
@@ -114,14 +125,15 @@ class JarvisApp:
         self.visible = True
         self.quitting = False
         self.told_about_tray = False
+        self.weather_cache: tuple[float, dict | None] = (0.0, None)
         self.hotkey = HoldHotkey(self.press, self.release)
         self.tray = Tray(ICON, self.toggle_window, self.toggle_mute, lambda: self.muted, self.quit)
 
     def run(self):
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
-            width=520, height=820, min_size=(400, 560),
-            screen=main_screen(), background_color="#0a0d12",
+            width=1180, height=800, min_size=(760, 560),
+            screen=main_screen(), background_color="#07080c",
         )
         self.window.events.closing += self.on_closing
         self.tray.start()
@@ -219,23 +231,66 @@ class JarvisApp:
         if self.engine and text.strip():
             self.engine.send_text(text.strip())
 
-    def timers_plugin(self):
-        info = self.manager.plugins.get("timers")
+    def plugin(self, name: str):
+        info = self.manager.plugins.get(name)
         return info.plugin if info else None
 
     def timers(self) -> list[dict]:
-        """Running timers and reminders for the strip under the header."""
-        plugin = self.timers_plugin()
+        """Running timers and reminders, for the dashboard."""
+        plugin = self.plugin("timers")
         if not plugin:
             return []
         return [{"id": alarm_id, "due": due, "kind": kind, "label": label}
                 for alarm_id, due, kind, label in plugin.alarms()]
 
     def cancel_timer(self, alarm_id: int) -> list[dict]:
-        plugin = self.timers_plugin()
+        plugin = self.plugin("timers")
         if plugin:
             plugin.cancel(alarm_id)
         return self.timers()
+
+    def notes(self) -> list[dict]:
+        plugin = self.plugin("notes")
+        if not plugin:
+            return []
+        return [{"id": note_id, "ts": ts, "text": text} for note_id, ts, text in plugin.newest(5)]
+
+    def weather(self) -> dict | None:
+        """The weather card's data, fetched at most every 10 minutes."""
+        fetched_at, cached = self.weather_cache
+        plugin = self.plugin("weather")
+        if not plugin or not self.engine:
+            return None
+        if cached and "error" not in cached and time.time() - fetched_at < WEATHER_EVERY_SECS:
+            return cached
+        try:
+            summary = self.engine.run(plugin.summary(), timeout=10)
+        except Exception:  # noqa: BLE001
+            summary = {"error": "I can't reach the weather service right now."}
+        self.weather_cache = (time.time(), summary)
+        return summary
+
+    def dashboard(self) -> dict:
+        return {
+            "timers": self.timers(),
+            "notes": self.notes(),
+            "weather": self.weather(),
+            "speed": average_latency(self.db),
+        }
+
+    def memories(self) -> list[dict]:
+        """Saved facts for the Memory section of the settings page, newest first."""
+        plugin = self.plugin("memory")
+        if not plugin:
+            return []
+        return [{"id": fact_id, "ts": ts, "text": text}
+                for fact_id, ts, text in reversed(plugin.facts())]
+
+    def forget_memory(self, fact_id: int) -> list[dict]:
+        plugin = self.plugin("memory")
+        if plugin:
+            plugin.forget(fact_id)
+        return self.memories()
 
     def save_settings(self, values: dict) -> dict:
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",

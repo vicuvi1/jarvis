@@ -6,13 +6,19 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from pipecat.frames.frames import LLMMessagesAppendFrame, TranscriptionFrame, TTSSpeakFrame
+from pipecat.frames.frames import (
+    LLMMessagesAppendFrame,
+    LLMUpdateSettingsFrame,
+    TranscriptionFrame,
+    TTSSpeakFrame,
+)
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.services.settings import LLMSettings
 from pipecat.turns.user_start.external_user_turn_start_strategy import (
     ExternalUserTurnStartStrategy,
 )
@@ -23,11 +29,22 @@ from brain.confirm import ConfirmGate, PendingAction, is_no, is_stop, is_yes
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
 from core.plugin_manager import PluginManager
-from voice.speech import make_llm
+from voice.speech import make_llm, voice_prompt
 
 DECLINED_REPLY = "Okay, I won't."
 DECLINED_NOTE = "[The user said no. The action did not run.]"
 CANCELLED_NOTE = "[The user didn't answer the confirmation, so that action was cancelled and did not run.]"
+
+
+def system_prompt(base: str, contexts: dict[str, str]) -> str:
+    """The voice system prompt, then each plugin's saved data (like remembered facts) wrapped
+    in <plugin_data> tags. The data goes last so the cached prefix (tools + base prompt) only
+    changes when the data does."""
+    parts = [base]
+    for name, text in contexts.items():
+        text = text.replace("</plugin_data>", "</ plugin_data>")
+        parts.append(f'<plugin_data plugin="{name}">\n{text}\n</plugin_data>')
+    return "\n\n".join(parts)
 
 
 class RouterProcessor(FrameProcessor):
@@ -39,13 +56,23 @@ class RouterProcessor(FrameProcessor):
     - a plugin intent matches: Jarvis speaks the plugin's reply and Claude is skipped
       (the exchange is still written to Claude's context, so follow-ups make sense)
     - otherwise the transcript goes on to Claude
+
+    Before Claude answers, the system prompt is refreshed when plugin data (memories) changed.
     """
 
-    def __init__(self, router: Router, confirm: ConfirmGate, on_say: Callable[[str], None]):
+    def __init__(
+        self,
+        router: Router,
+        confirm: ConfirmGate,
+        on_say: Callable[[str], None],
+        base_prompt: str = "",
+    ):
         super().__init__()
         self.router = router
         self.confirm = confirm
         self.on_say = on_say
+        self.base_prompt = base_prompt
+        self.sent_prompt = base_prompt
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
@@ -67,6 +94,7 @@ class RouterProcessor(FrameProcessor):
             return True
         reply = await self.router.answer(text)
         if reply is None:
+            await self.refresh_system_prompt()
             return False
         await self.say(text, reply.text)
         return True
@@ -79,11 +107,21 @@ class RouterProcessor(FrameProcessor):
         result = await action.run()
         if action.from_tool:
             message = f"{text}\n[The user confirmed. The action ran. Result: {result}]"
+            await self.refresh_system_prompt()
             await self.push_frame(
                 LLMMessagesAppendFrame(messages=[{"role": "user", "content": message}], run_llm=True)
             )
         else:
             await self.say(text, result)
+
+    async def refresh_system_prompt(self):
+        if not self.base_prompt:
+            return
+        prompt = system_prompt(self.base_prompt, await self.router.manager.prompt_context())
+        if prompt != self.sent_prompt:
+            self.sent_prompt = prompt
+            delta = LLMSettings(system_instruction=prompt)
+            await self.push_frame(LLMUpdateSettingsFrame(delta=delta))
 
     async def say(self, user_text: str, reply: str):
         """Speak a reply Claude didn't write, and write both sides to Claude's context."""
@@ -131,7 +169,7 @@ def build_brain(
         ),
     )
     return Brain(
-        router=RouterProcessor(Router(manager, confirm), confirm, on_say),
+        router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language)),
         user_aggregator=aggregators.user(),
         llm=llm,
         assistant_aggregator=aggregators.assistant(),

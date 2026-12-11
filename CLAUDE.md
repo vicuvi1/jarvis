@@ -32,10 +32,11 @@ Haiku, easy to add many plugins over time.
 - LLM: `claude-haiku-5-5` via Pipecat `AnthropicLLMService`, streaming + function calling.
   Key from env var `ANTHROPIC_API_KEY`, never hardcoded.
 - STT (all via Pipecat, chosen in settings):
-  - **Default: Whisper small.en** (faster-whisper, CPU int8). The user's decision after the
-    accuracy test: with the webcam mic Moonshine base had 39–60 % word errors, Whisper small
-    7–24 %, at ~1.4–2 s per clip. Revisit (switch back to Moonshine) once there's a better mic.
-  - Options: Moonshine base (CPU, ONNX, English model; ~90 ms per clip, 464 ms end of speech →
+  - **Default: Parakeet** (NVIDIA Parakeet TDT 0.6B v2 via onnx-asr, CPU int8, English only;
+    `voice/parakeet.py`). The user's decision after the accuracy test on their webcam/Buds
+    recordings: Parakeet 18–26 % word errors at 0.16–0.38 s per clip, Whisper small 7–26 % at
+    1.6–3.1 s, Moonshine base 39–60 % at ~0.1 s. Non-English falls back to Whisper small.
+  - Options: Whisper small.en (faster-whisper, CPU int8), Moonshine base (CPU, ONNX, English model; ~90 ms per clip, 464 ms end of speech →
     transcript in the spike), Whisper base, and Deepgram (cloud, needs a key).
   - Language setting (`voice/speech.py` LANGUAGES): sets the STT language, the reply language
     in the system prompt and the Piper voice.
@@ -88,6 +89,8 @@ Each plugin = folder `plugins/<name>/` with:
 - `tools()` → list of `Tool(name, description, input_schema, handler, risk, confirm_prompt)`,
   auto-registered into Pipecat function calling as `<plugin>__<tool>`; handler returns
   `ToolResult(content, is_error, untrusted)`
+- `prompt_context()` → str: saved data (e.g. remembered facts) the brain appends to Claude's
+  system prompt in `<plugin_data>` tags before each turn, only re-sent when it changes
 - risk: `"safe"` runs immediately; `"confirm"` → assistant asks out loud, waits for yes
   (intents and tools can set `confirm_prompt`, formatted with the regex groups / tool args)
 - A plugin makes Jarvis speak on its own (timer done) with

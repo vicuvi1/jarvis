@@ -7,7 +7,7 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Windows: 1240 ms → 1071 ms after round 1 (clause chunking, voice prompt, caching); live
   ~1.0 s with the webcam mic. Speed goal met.
 - Webcam-mic accuracy test done (results in `spike/README.md`): Moonshine too inaccurate with
-  this mic; default STT is Whisper small until a better (wired USB) mic
+  this mic; default STT is Parakeet (as accurate as Whisper small, ~10x faster) until a better (wired USB) mic
 
 ## Phase 1 — Core + plugin system (no Pipecat yet) — done
 - `core/bus.py`: async event bus (subscribe / publish, failing handlers isolated)
@@ -41,7 +41,7 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 ## Phase 3 — Integrate Pipecat: voice loop — done
 - `voice/engine.py`: LocalAudioTransport, push-to-talk gate, STT, router, Haiku, Piper (no
   Silero VAD: with push-to-talk the key release ends the turn; VAD returns with the wake word)
-- `voice/stt.py`: STT from settings (Whisper small default, Moonshine, Whisper base,
+- `voice/stt.py`: STT from settings (Parakeet default, Whisper small, Moonshine, Whisper base,
   Deepgram); a non-English language never uses Moonshine (falls back to Whisper)
 - Language setting: STT language, "reply in <language>" in the system prompt, Piper voice
 - `voice/push_to_talk.py` + `ui/hotkey.py`: hold Ctrl+1; the "1" press is swallowed so
@@ -80,6 +80,19 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Wake word mode (`voice/wake_word.py`): openWakeWord "hey_jarvis" on CPU, then Silero VAD
   ends the turn after 0.8 s of silence; push-to-talk still works. The ready-made model is
   CC BY-NC-SA (non-commercial): fine for personal use
+
+## Extra — Long-term memory — done
+- `plugins/memory/`: facts in the plugin's SQLite file; instant intents ("remember that…",
+  "what do you remember about me?", "forget everything" asks first); Claude tools
+  `memory__remember`, `memory__forget` (confirm), `memory__search_memories`
+- New plugin hook `prompt_context()`: the brain appends each plugin's text to Claude's system
+  prompt in `<plugin_data>` tags (data, never instructions), refreshed before each Claude turn
+  only when it changed. It goes after the base prompt, so the cached prefix (tools + prompt)
+  only misses once after a fact is added or removed
+- The newest 100 facts (setting) go in the prompt; older ones are found with the search tool
+- ⚙ Settings → Memory: every saved fact with a delete button
+- Not used: Pipecat's mem0 service (needs an LLM + embedding model per message and the
+  mem0ai package); a plain list of facts is enough for one person and is easy to inspect
 
 ## Extra — MCP tool servers — done
 - `brain/mcp_servers.py`: Pipecat's MCP client starts each server turned on in ⚙ (stdio);
