@@ -89,4 +89,5 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Measured on this PC (CPU), time to first audio: first chunk (5 words) Piper ~90 ms vs
   Kokoro ~700–780 ms; a 16-word sentence Piper ~200 ms vs Kokoro ~1.8–2.2 s. Kokoro still
   runs ~2.5× faster than real time, so only the first word is later, not the rest
-- Kokoro model (~330 MB) downloads on first use to `~/.cache/pipecat/kokoro-onnx`
+- Kokoro uses its int8 model (88 MB instead of 325 MB; first chunk ~630–680 ms instead of
+  ~700–830 ms). It downloads on first use to `~/.cache/pipecat/kokoro-onnx`

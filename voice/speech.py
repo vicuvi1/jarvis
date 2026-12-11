@@ -51,6 +51,11 @@ KOKORO_VOICES = {
     "bf_emma": "Emma (female, UK)",
     "bm_george": "George (male, UK)",
 }
+KOKORO_MODEL_FILE = "kokoro-v1.0.int8.onnx"
+KOKORO_MODEL_URL = (
+    "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+    + KOKORO_MODEL_FILE
+)
 LLM_MODEL = "claude-haiku-5-5"
 FIRST_CHUNK_MAX_WORDS = 8
 FIRST_CHUNK_BREAKS = ",;:.!?—"
@@ -125,11 +130,21 @@ def tts_for_language(name: str, language: str) -> str:
 
 def make_tts(language: str = "en", name: str = "piper",
              kokoro_voice: str = "af_heart") -> TTSService:
-    """Piper with the voice for the language (see LANGUAGES), or Kokoro for English."""
-    if tts_for_language(name, language) == "kokoro":
-        from pipecat.services.kokoro.tts import KokoroTTSService
+    """Piper with the voice for the language (see LANGUAGES), or Kokoro for English.
 
-        tts = KokoroTTSService(settings=KokoroTTSService.Settings(voice=kokoro_voice))
+    Kokoro uses its int8 model: smaller and 70-150 ms faster to first audio on a CPU than
+    the full model Pipecat downloads by default.
+    """
+    if tts_for_language(name, language) == "kokoro":
+        from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR, KokoroTTSService, _download_file
+
+        model_path = KOKORO_CACHE_DIR / KOKORO_MODEL_FILE
+        if not model_path.exists():
+            _download_file(KOKORO_MODEL_URL, model_path)
+        tts = KokoroTTSService(
+            model_path=str(model_path),
+            settings=KokoroTTSService.Settings(voice=kokoro_voice),
+        )
     else:
         voice = LANGUAGES[language][1]
         tts = PiperTTSService(settings=PiperTTSService.Settings(voice=voice))

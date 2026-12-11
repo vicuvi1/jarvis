@@ -86,9 +86,9 @@ Then double-click **Jarvis**. It runs without a console window (`pythonw -m ui.a
 - ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
   (Moonshine / Whisper / Deepgram if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins.
 - Voice: **Piper** (default) or **Kokoro**, which sounds more natural but starts speaking about
-  0.6 s later on a CPU (Piper ~0.1 s, Kokoro ~0.7 s for the first words). Kokoro has US and UK
-  voices and is English-only: in other languages Jarvis uses Piper. Its model (~330 MB)
-  downloads the first time you pick it.
+  0.55 s later on a CPU (Piper ~0.1 s, Kokoro ~0.65 s for the first words). Kokoro has US and
+  UK voices and is English-only: in other languages Jarvis uses Piper. Its model (~120 MB with
+  the voices) downloads the first time you pick it.
   Saved in `data/jarvis.db`.
 - If `ANTHROPIC_API_KEY` is missing, the window says so instead of starting.
 - Logs: `logs/jarvis.log`. To run with a console for debugging: `.\.venv\Scripts\python -m ui.app`.

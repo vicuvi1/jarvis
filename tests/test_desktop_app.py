@@ -207,9 +207,9 @@ def test_kokoro_settings_have_good_defaults():
 async def test_kokoro_speaks_the_first_clause_first():
     from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR
 
-    from voice.speech import FirstClauseAggregator, make_tts
+    from voice.speech import KOKORO_MODEL_FILE, FirstClauseAggregator, make_tts
 
-    if not (KOKORO_CACHE_DIR / "kokoro-v1.0.onnx").exists():
+    if not (KOKORO_CACHE_DIR / KOKORO_MODEL_FILE).exists():
         pytest.skip("Kokoro model not downloaded")
     tts = make_tts("en", "kokoro", "am_michael")
     assert isinstance(tts._text_aggregator, FirstClauseAggregator)
