@@ -6,12 +6,15 @@ listens to the whole question to decide whether you have finished or are only pa
 mid-sentence. If Smart Turn keeps saying "not finished", a longer silence ends the turn anyway.
 Both hear the audio with the mic gain applied: with "auto", the gain that brings the
 "Hey Jarvis" you just said to -3 dBFS, so a quiet mic still ends the turn.
-The talk key still works.
+After Jarvis finishes speaking, a follow-up needs no "Hey Jarvis" for FOLLOW_UP_SECS: if VAD
+hears you start talking, a new turn opens (with the last moment of audio, so the first word
+isn't cut off). The talk key still works.
 
 Note: openWakeWord's ready-made "hey_jarvis" model is licensed for non-commercial use only
 (CC BY-NC-SA 4.0). Fine for a personal assistant; train your own model before selling Jarvis.
 """
 import asyncio
+import time
 from collections.abc import Callable
 
 import numpy as np
@@ -33,6 +36,8 @@ FALLBACK_PAUSE_SECS = 1.5
 NO_SPEECH_TIMEOUT_SECS = 5
 MAX_TURN_SECS = 20
 RECENT_SECS = 2
+FOLLOW_UP_SECS = 6
+FOLLOW_UP_LEAD_SECS = 0.6
 
 
 def load_wake_model():
@@ -79,6 +84,12 @@ class WakeWordGate(PushToTalkGate):
         self.heard_speech = False
         self.speaking = False
         self.turn_task: asyncio.Task | None = None
+        self.follow_up_until = 0.0
+
+    def open_follow_up(self):
+        """Jarvis just finished speaking: listen for a follow-up without the wake word."""
+        if not self.held:
+            self.follow_up_until = time.monotonic() + FOLLOW_UP_SECS
 
     def wake_word_heard(self, frame: InputAudioRawFrame) -> bool:
         """Feed the audio to openWakeWord in 80 ms chunks; True if one chunk scored high."""
@@ -92,9 +103,26 @@ class WakeWordGate(PushToTalkGate):
                 heard = True
         return heard
 
-    async def start_wake_turn(self):
+    async def follow_up_started(self, frame: InputAudioRawFrame) -> bool:
+        """True when, inside the follow-up window, VAD hears the user start talking."""
+        if time.monotonic() > self.follow_up_until:
+            return False
+        audio = apply_gain(np.frombuffer(frame.audio, dtype=np.int16), self.turn_gain_db)
+        return await self.vad.analyze_audio(audio.tobytes()) == VADState.SPEAKING
+
+    async def start_follow_up_turn(self):
+        lead = self.recent[-int(FOLLOW_UP_LEAD_SECS * SAMPLE_RATE):]
+        await self.start_wake_turn(keep_gain=True)
+        self.chunks.append(InputAudioRawFrame(audio=lead.tobytes(), sample_rate=SAMPLE_RATE,
+                                              num_channels=1))
+        self.heard_speech = True
+        self.speaking = True
+
+    async def start_wake_turn(self, keep_gain: bool = False):
         self.model.reset()
-        self.turn_gain_db = gain_db_for(self.recent, self.gain)
+        self.follow_up_until = 0.0
+        if not keep_gain:
+            self.turn_gain_db = gain_db_for(self.recent, self.gain)
         self.recent = np.zeros(0, dtype=np.int16)
         self.pending = np.zeros(0, dtype=np.int16)
         self.by_wake = True
@@ -156,5 +184,8 @@ class WakeWordGate(PushToTalkGate):
             return
         if not self.held and self.wake_word_heard(frame):
             await self.start_wake_turn()
+            return
+        if not self.held and await self.follow_up_started(frame):
+            await self.start_follow_up_turn()
             return
         await super().process_frame(frame, direction)

@@ -214,3 +214,16 @@ async def test_google_without_client_says_how_to_set_it_up(jarvis):
     assert tools["google__gmail_send"][1].risk == "confirm"
     assert tools["google__calendar_add_event"][1].risk == "confirm"
     assert tools["google__gmail_search"][1].risk == "safe"
+
+
+def test_morning_greeting_once_a_day_in_the_morning_when_the_user_is_there():
+    from datetime import datetime
+
+    from plugins.briefing.plugin import greeting_due
+
+    morning = datetime(2026, 12, 12, 8, 30)
+    assert greeting_due(morning, "2026-12-11", 7, idle_secs=5)
+    assert not greeting_due(morning, "2026-12-12", 7, idle_secs=5)
+    assert not greeting_due(morning, None, 9, idle_secs=5)
+    assert not greeting_due(datetime(2026, 12, 12, 13, 0), None, 7, idle_secs=5)
+    assert not greeting_due(morning, None, 7, idle_secs=600)

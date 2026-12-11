@@ -138,3 +138,29 @@ async def test_the_vad_hears_the_mic_with_the_gain_of_the_wake_word():
     await gate.process_frame(frame(100), None)
     assert 2300 <= gate.vad.heard[0] <= 2330
 
+
+
+async def test_a_follow_up_right_after_an_answer_needs_no_wake_word():
+    events = []
+    gate = make_gate(events, FakeTurnModel([EndOfTurnState.COMPLETE]))
+    gate.open_follow_up()
+    gate.vad = FakeVad([VADState.QUIET, VADState.SPEAKING] + [VADState.SPEAKING] * 3 + [VADState.QUIET])
+    await gate.process_frame(frame(5), None)
+    assert events == []
+    await gate.process_frame(frame(5), None)
+    assert events == ["wake"] and gate.by_wake and len(gate.chunks) == 1
+    for _ in range(4):
+        await gate.process_frame(frame(5), None)
+    assert events == ["wake", "end:True"]
+
+
+async def test_no_follow_up_after_the_window_closes(monkeypatch):
+    from voice import wake_word
+
+    events = []
+    gate = make_gate(events)
+    gate.open_follow_up()
+    monkeypatch.setattr(wake_word.time, "monotonic", lambda: gate.follow_up_until + 1)
+    gate.vad = FakeVad([VADState.SPEAKING])
+    await gate.process_frame(frame(5), None)
+    assert events == [] and not gate.held

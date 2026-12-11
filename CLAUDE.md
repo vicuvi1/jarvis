@@ -102,7 +102,10 @@ Each plugin = folder `plugins/<name>/` with:
 - risk: `"safe"` runs immediately; `"confirm"` → assistant asks out loud, waits for yes
   (intents and tools can set `confirm_prompt`, formatted with the regex groups / tool args)
 - A plugin makes Jarvis speak on its own (timer done) with
-  `await self.ctx.bus.publish("announce", text)`
+  `await self.ctx.bus.publish("announce", text)`, or asks Claude something as if the user
+  had said it (morning greeting) with `await self.ctx.bus.publish("ask", text)`
+- `"plugins"` permission: `self.ctx.run_tool(full_name, args)` calls another plugin's
+  `"safe"` tool (the briefing gathers weather, calendar, timers and notes this way)
 - `self.ctx`: `bus`, `settings`, `store` (own SQLite file), `secrets` (keyring, needs
   `"secrets"` permission), `log`
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.

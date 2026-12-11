@@ -73,6 +73,7 @@ class VoiceEngine:
         self.manager = manager
         self.mcp = mcp
         self.manager.bus.subscribe("announce", self._announce)
+        self.manager.bus.subscribe("ask", self._send_text)
         self.plugins_loaded = False
         self.brain = None
         self.loop = asyncio.new_event_loop()
@@ -261,3 +262,5 @@ class VoiceEngine:
             self.on_event({"type": "status", "value": "speaking"})
         elif not (self.gate and self.gate.held):
             self.on_event({"type": "status", "value": "idle"})
+            if isinstance(self.gate, WakeWordGate):
+                self.gate.open_follow_up()
