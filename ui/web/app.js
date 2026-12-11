@@ -281,11 +281,26 @@ function fillSttOptions(language, selected) {
   fillSelect($("stt"), options, selected);
 }
 
+function fillTtsOptions(language, selected) {
+  const options = Object.entries(state.tts_options).filter(
+    ([key]) => language === "en" || !state.english_only_tts.includes(key)
+  );
+  if (!options.some(([key]) => key === selected)) selected = options[0][0];
+  fillSelect($("tts"), options, selected);
+  showKokoroVoice();
+}
+
+function showKokoroVoice() {
+  $("kokoro-voice-row").hidden = $("tts").value !== "kokoro";
+}
+
 function fillSettings() {
   const devices = [["", "System default"], ...state.devices.map((d) => [d.index, d.name])];
   fillSelect($("input-device"), devices, state.settings.input_device ?? "");
   fillSelect($("language"), Object.entries(state.languages), state.settings.language);
   fillSttOptions(state.settings.language, state.settings.stt);
+  fillTtsOptions(state.settings.language, state.settings.tts);
+  fillSelect($("kokoro-voice"), Object.entries(state.kokoro_voices), state.settings.kokoro_voice);
   fillSelect($("gain"), Object.entries(state.gain_options), state.settings.gain);
   fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
   $("start-with-windows").checked = state.start_with_windows;
@@ -297,6 +312,8 @@ async function saveSettings() {
     input_device: device === "" ? null : Number(device),
     language: $("language").value,
     stt: $("stt").value,
+    tts: $("tts").value,
+    kokoro_voice: $("kokoro-voice").value,
     gain: $("gain").value,
     listen_mode: $("listen-mode").value,
   });
@@ -494,7 +511,11 @@ $("speed-tile").addEventListener("click", openActivity);
 $("start-with-windows").addEventListener("change", async (event) => {
   event.target.checked = await window.pywebview.api.set_start_with_windows(event.target.checked);
 });
-$("language").addEventListener("change", () => fillSttOptions($("language").value, $("stt").value));
+$("language").addEventListener("change", () => {
+  fillSttOptions($("language").value, $("stt").value);
+  fillTtsOptions($("language").value, $("tts").value);
+});
+$("tts").addEventListener("change", showKokoroVoice);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     $("settings").hidden = true;

@@ -25,7 +25,7 @@ Open PowerShell in the project folder.
    ```
 
 2. Install dependencies into it (Pipecat with Silero, Whisper, Moonshine, Deepgram, Anthropic,
-   Piper and local audio; `dev` adds the test tools):
+   Piper, Kokoro and local audio; `dev` adds the test tools):
 
    ```powershell
    .\.venv\Scripts\python -m pip install -e ".[dev]"
@@ -48,7 +48,8 @@ Open PowerShell in the project folder.
    .\.venv\Scripts\python -m pytest
    ```
 
-Model files (Whisper, Moonshine, Piper voices) download on first run and are git-ignored.
+Model files (Whisper, Moonshine, Piper and Kokoro voices) download on first use, outside the
+project or git-ignored.
 
 ## Launch Jarvis
 
@@ -92,7 +93,11 @@ Then double-click **Jarvis**. It runs without a console window (`pythonw -m ui.a
   and answered you.
 - ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
   (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram
-  if `DEEPGRAM_API_KEY` is set), mic gain, and plugins.
+  if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins.
+- Voice: **Piper** (default) or **Kokoro**, which sounds more natural but starts speaking about
+  0.55 s later on a CPU (Piper ~0.1 s, Kokoro ~0.65 s for the first words). Kokoro has US and
+  UK voices and is English-only: in other languages Jarvis uses Piper. Its model (~120 MB with
+  the voices) downloads the first time you pick it.
   Saved in `data/jarvis.db`.
 - If `ANTHROPIC_API_KEY` is missing, the window says so instead of starting.
 - Logs: `logs/jarvis.log`. To run with a console for debugging: `.\.venv\Scripts\python -m ui.app`.

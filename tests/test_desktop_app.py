@@ -1,5 +1,6 @@
 import numpy as np
-from pipecat.frames.frames import InputAudioRawFrame
+import pytest
+from pipecat.frames.frames import InputAudioRawFrame, TTSAudioRawFrame
 from pynput import keyboard
 
 from core.db import connect
@@ -104,11 +105,32 @@ def test_hotkey_swallows_1_only_while_ctrl_is_held():
     press_one(hotkey, 0x0101)
     assert events == ["press", "release"] and len(swallowed) == 3
 
+class FakeTray:
+    """Stands in for the real tray icon: pystray never unregisters an icon's window class,
+    so many real icons in one test run can clash ("Class already exists")."""
+
+    def __init__(self, *args):
+        pass
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def notify(self, text):
+        pass
+
+    def refresh(self):
+        pass
+
+
 def make_app(tmp_path, monkeypatch):
     import ui.app
     from core.db import connect as real_connect
 
     monkeypatch.setattr(ui.app, "connect", lambda: real_connect(tmp_path / "jarvis.db"))
+    monkeypatch.setattr(ui.app, "Tray", FakeTray)
     return ui.app.JarvisApp()
 
 
@@ -148,7 +170,6 @@ def test_mute_blocks_the_talk_key(tmp_path, monkeypatch):
     calls = []
     app.engine = type("Engine", (), {"press": lambda s: calls.append("press"),
                                       "release": lambda s: calls.append("release")})()
-    app.tray.refresh = lambda: None
     app.toggle_mute()
     app.press()
     assert app.muted and "press" not in calls
@@ -208,3 +229,31 @@ async def test_dashboard_without_engine(tmp_path, monkeypatch):
     assert [note["text"] for note in data["notes"]] == ["buy milk"]
     assert data["weather"] is None and data["timers"] == []
     await app.manager.teardown_all()
+
+
+def test_kokoro_falls_back_to_piper_for_other_languages():
+    from voice.speech import tts_for_language
+
+    assert tts_for_language("kokoro", "en") == "kokoro"
+    assert tts_for_language("kokoro", "de") == "piper"
+    assert tts_for_language("piper", "de") == "piper"
+
+
+def test_kokoro_settings_have_good_defaults():
+    from voice.speech import KOKORO_VOICES, TTS_OPTIONS
+
+    assert DEFAULTS["tts"] in TTS_OPTIONS
+    assert DEFAULTS["kokoro_voice"] in KOKORO_VOICES
+
+
+async def test_kokoro_speaks_the_first_clause_first():
+    from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR
+
+    from voice.speech import KOKORO_MODEL_FILE, FirstClauseAggregator, make_tts
+
+    if not (KOKORO_CACHE_DIR / KOKORO_MODEL_FILE).exists():
+        pytest.skip("Kokoro model not downloaded")
+    tts = make_tts("en", "kokoro", "am_michael")
+    assert isinstance(tts._text_aggregator, FirstClauseAggregator)
+    frames = [frame async for frame in tts.run_tts("Hello there.", "test")]
+    assert any(isinstance(frame, TTSAudioRawFrame) for frame in frames)
