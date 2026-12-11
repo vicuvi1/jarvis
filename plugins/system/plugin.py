@@ -70,36 +70,26 @@ class SystemPlugin(BasePlugin):
             Intent(
                 patterns=[r"(?:turn (?:the )?volume|volume) up|turn it up|louder"],
                 handler=self.volume_up,
-                risk="confirm",
-                confirm_prompt="Turn the volume up?",
                 examples=["Volume up"],
             ),
             Intent(
                 patterns=[r"(?:turn (?:the )?volume|volume) down|turn it down|quieter"],
                 handler=self.volume_down,
-                risk="confirm",
-                confirm_prompt="Turn the volume down?",
                 examples=["Volume down"],
             ),
             Intent(
                 patterns=[r"(?:set (?:the )?)?volume (?:to )?(?P<level>\d{1,3})(?: ?%| percent)?"],
                 handler=self.volume_to,
-                risk="confirm",
-                confirm_prompt="Set the volume to {level} percent?",
                 examples=["Set the volume to 40"],
             ),
             Intent(
                 patterns=[r"mute(?: the)?(?: sound| volume| audio| speakers)?"],
                 handler=self.mute,
-                risk="confirm",
-                confirm_prompt="Mute the sound?",
                 examples=["Mute the sound"],
             ),
             Intent(
                 patterns=[r"unmute(?: the)?(?: sound| volume| audio| speakers)?"],
                 handler=self.unmute,
-                risk="confirm",
-                confirm_prompt="Unmute the sound?",
                 examples=["Unmute"],
             ),
             Intent(
@@ -131,8 +121,6 @@ class SystemPlugin(BasePlugin):
                     "required": ["level"],
                 },
                 handler=self.set_volume_tool,
-                risk="confirm",
-                confirm_prompt="Set the volume to {level} percent?",
             ),
             Tool(
                 name="set_mute",
@@ -143,8 +131,6 @@ class SystemPlugin(BasePlugin):
                     "required": ["muted"],
                 },
                 handler=self.set_mute_tool,
-                risk="confirm",
-                confirm_prompt="Change the mute setting?",
             ),
             Tool(
                 name="open_app",

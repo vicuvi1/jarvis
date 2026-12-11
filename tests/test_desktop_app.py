@@ -169,10 +169,11 @@ def test_mute_blocks_the_talk_key(tmp_path, monkeypatch):
     app = make_app(tmp_path, monkeypatch)
     calls = []
     app.engine = type("Engine", (), {"press": lambda s: calls.append("press"),
-                                      "release": lambda s: calls.append("release")})()
+                                      "release": lambda s: calls.append("release"),
+                                      "set_muted": lambda s, m: calls.append(f"muted:{m}")})()
     app.toggle_mute()
     app.press()
-    assert app.muted and "press" not in calls
+    assert app.muted and "press" not in calls and "muted:True" in calls
     app.toggle_mute()
     app.press()
     assert calls[-1] == "press"

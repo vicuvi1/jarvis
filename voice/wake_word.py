@@ -174,7 +174,8 @@ class WakeWordGate(PushToTalkGate):
         return False
 
     async def process_frame(self, frame, direction):
-        if not isinstance(frame, InputAudioRawFrame) or frame.sample_rate != SAMPLE_RATE:
+        if (not isinstance(frame, InputAudioRawFrame) or frame.sample_rate != SAMPLE_RATE
+                or self.muted):
             await super().process_frame(frame, direction)
             return
         if self.by_wake:

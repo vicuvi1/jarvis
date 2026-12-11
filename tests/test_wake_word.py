@@ -164,3 +164,24 @@ async def test_no_follow_up_after_the_window_closes(monkeypatch):
     gate.vad = FakeVad([VADState.SPEAKING])
     await gate.process_frame(frame(5), None)
     assert events == [] and not gate.held
+
+
+async def test_muted_mic_hears_nothing_not_even_the_wake_word():
+    events = []
+    gate = make_gate(events)
+    gate.muted = True
+    await gate.process_frame(frame(1000), None)
+    assert events == [] and not gate.held
+    await gate.press()
+    await gate.process_frame(frame(5), None)
+    assert gate.chunks == []
+
+
+def test_only_one_jarvis_at_a_time(monkeypatch):
+    from ui import single_instance
+
+    monkeypatch.setattr(single_instance, "MUTEX_NAME", "Local\\JarvisTestMutex")
+    assert single_instance.claim()
+    first = single_instance._mutex
+    assert not single_instance.claim()
+    single_instance._mutex = first

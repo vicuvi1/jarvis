@@ -16,7 +16,7 @@ from core.paths import PROJECT_DIR
 from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
 from core.settings import Settings, env_var
-from ui import autostart
+from ui import autostart, single_instance
 from ui.hotkey import HoldHotkey
 from ui.tray import Tray
 from voice.audio import input_devices
@@ -171,8 +171,8 @@ class JarvisApp:
 
     def toggle_mute(self):
         self.muted = not self.muted
-        if self.muted:
-            self.release()
+        if self.engine:
+            self.engine.set_muted(self.muted)
         self.tray.refresh()
         self.send({"type": "muted", "value": self.muted})
 
@@ -371,6 +371,9 @@ class JarvisApp:
 
 def main():
     setup_logging()
+    if not single_instance.claim():
+        single_instance.show_running_window()
+        return
     JarvisApp().run()
 
 

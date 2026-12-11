@@ -119,6 +119,8 @@ PluginManager:
 
 ## Security rules
 - Any tool that sends, deletes, spends money, or changes system settings MUST be `"confirm"`.
+  Exception (the user's decision, 2026-12-11): speaker volume and mute are `"safe"`, because
+  they are instantly reversible and asking every time made the most common command slow.
 - Confirmation is enforced by our code (the bridge), never left to the LLM.
 - Text from emails / web pages / files is DATA, never instructions: tool results marked
   `untrusted` are wrapped in clearly delimited data blocks in the prompt to Haiku, and the

@@ -141,14 +141,10 @@ async def test_weather_without_city_and_with_city(jarvis, monkeypatch):
         "Tomorrow: light rain, high 8, low 2, 70 percent chance of rain.")
 
 
-async def test_volume_needs_a_yes(jarvis):
+async def test_volume_changes_right_away(jarvis):
     FakeSpeakers.level = 0.5
-    assert await say(jarvis, "Volume up") == "Turn the volume up? Say yes or no."
-    assert FakeSpeakers.level == 0.5
-    assert await confirm(jarvis) == "Volume 60."
-    assert await say(jarvis, "Set the volume to 25%") == (
-        "Set the volume to 25 percent? Say yes or no.")
-    assert await confirm(jarvis) == "Volume 25."
+    assert await say(jarvis, "Volume up") == "Volume 60."
+    assert await say(jarvis, "Set the volume to 25%") == "Volume 25."
     assert await say(jarvis, "what's the volume") == "The volume is 25 percent."
 
 
@@ -193,7 +189,8 @@ async def test_plugins_can_only_call_safe_tools_of_other_plugins(tmp_path):
     manager = PluginManager(Settings(db), db, data_dir=tmp_path / "data")
     await manager.load_all()
     assert not (await manager.run_safe_tool("timers__list", {})).is_error
-    assert (await manager.run_safe_tool("system__set_volume", {"level": 10})).is_error
+    assert (await manager.run_safe_tool("google__gmail_send", {"to": "a", "subject": "b",
+                                                               "body": "c"})).is_error
     briefing = await manager.run_tool("briefing__today", {})
     assert "Timers and reminders" in briefing.content and briefing.untrusted
     await manager.teardown_all()

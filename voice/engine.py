@@ -75,6 +75,7 @@ class VoiceEngine:
         self.manager.bus.subscribe("announce", self._announce)
         self.manager.bus.subscribe("ask", self._send_text)
         self.plugins_loaded = False
+        self.muted = False
         self.brain = None
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
@@ -97,6 +98,20 @@ class VoiceEngine:
 
     def press(self):
         asyncio.run_coroutine_threadsafe(self._press(), self.loop)
+
+    def set_muted(self, muted: bool):
+        """Mute: the microphone audio is dropped completely, wake word included."""
+        self.muted = muted
+        asyncio.run_coroutine_threadsafe(self._apply_mute(), self.loop)
+
+    async def _apply_mute(self):
+        if not self.gate:
+            return
+        self.gate.muted = self.muted
+        if self.muted and isinstance(self.gate, WakeWordGate) and self.gate.by_wake:
+            await self.gate.end_wake_turn()
+        elif self.muted:
+            await self._release()
 
     def release(self):
         asyncio.run_coroutine_threadsafe(self._release(), self.loop)
@@ -136,6 +151,7 @@ class VoiceEngine:
                                      self._on_wake, self._after_turn, on_level=self._on_level)
         else:
             self.gate = PushToTalkGate(gain=settings["gain"], on_level=self._on_level)
+        self.gate.muted = self.muted
         language = settings["language"]
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
         tts = await asyncio.to_thread(
