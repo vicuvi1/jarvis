@@ -172,6 +172,17 @@ in, and its voice (the first use of a language downloads its voice, about 60 MB)
 6. Ask "What's on my calendar today?". Your browser opens Google's sign-in once; allow
    access, then ask again. Sending an email or adding an event always asks for a spoken yes.
 
+### Alarms and reminders on your phone
+
+"Wake me up at 6:30 every weekday", "Set an alarm for 7 am". An alarm rings with Windows'
+alarm sound until you say or type anything; "Snooze" (or "Snooze for 5 minutes") brings it
+back.
+
+To also get timers, reminders and alarms on your phone when you're away from the PC:
+install the free **ntfy** app, subscribe to a long, random topic name (anyone who knows
+the name can read it), and enter the same name in ⚙ → Plugins → phone. "Send this to my
+phone" works too and asks for a yes first.
+
 ### Fixing words Jarvis keeps mishearing
 
 ```powershell

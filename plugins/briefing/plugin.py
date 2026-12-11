@@ -6,9 +6,9 @@ the PC (a key press or mouse move in the last minute), the plugin asks Jarvis fo
 briefing, as if the user had said "Good morning".
 """
 import asyncio
-import ctypes
 from datetime import date, datetime
 
+from core.idle import seconds_since_input
 from core.plugin import BasePlugin, Tool, ToolResult
 
 SECTIONS = [
@@ -22,17 +22,6 @@ SECTIONS = [
 CHECK_EVERY_SECS = 60
 ACTIVE_WITHIN_SECS = 60
 GREETING = "Good morning! (Automatic morning briefing.)"
-
-
-class LastInput(ctypes.Structure):
-    _fields_ = [("size", ctypes.c_uint), ("time", ctypes.c_uint)]
-
-
-def seconds_since_input() -> float:
-    """How long ago the user last pressed a key or moved the mouse (Windows)."""
-    info = LastInput(ctypes.sizeof(LastInput), 0)
-    ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info))
-    return (ctypes.windll.kernel32.GetTickCount() - info.time) / 1000
 
 
 def greeting_due(now: datetime, last_greeted: str | None, hour: int, idle_secs: float) -> bool:

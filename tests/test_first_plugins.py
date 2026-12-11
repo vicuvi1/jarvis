@@ -1,3 +1,4 @@
+import asyncio
 import json
 import subprocess
 import sys
@@ -70,8 +71,8 @@ async def confirm(jarvis) -> str:
 
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
-    names = ["briefing", "clipboard", "clock", "google", "media", "memory", "notes", "system",
-             "timers", "weather", "web"]
+    names = ["briefing", "clipboard", "clock", "google", "media", "memory", "notes", "phone",
+             "system", "timers", "weather", "web"]
     assert statuses == {name: "loaded" for name in names}
 
 
@@ -99,7 +100,48 @@ async def test_timer_is_set_listed_and_announced(jarvis):
     plugin = jarvis.manager.plugins["timers"].plugin
     await plugin.announce_due(time.time() + 301)
     assert jarvis.announced == ["Your timer for 5 minutes is done."]
-    assert await say(jarvis, "What timers do I have?") == "You have no timers or reminders."
+    assert await say(jarvis, "What timers do I have?") == "You have no timers, reminders or alarms."
+
+
+def test_alarm_repeats():
+    from datetime import datetime
+
+    from plugins.timers.plugin import first_allowed, next_after, repeat_key
+
+    assert repeat_key("every weekday") == "weekdays"
+    assert repeat_key("on weekends") == "weekends"
+    assert repeat_key("every day") == repeat_key("daily") == "daily"
+    assert repeat_key(None) == ""
+    friday = datetime(2026, 12, 11, 7, 0)
+    assert next_after(friday, "weekdays", friday) == datetime(2026, 12, 14, 7, 0)
+    assert next_after(friday, "daily", friday) == datetime(2026, 12, 12, 7, 0)
+    assert first_allowed(datetime(2026, 12, 12, 7, 0), "weekdays") == datetime(2026, 12, 14, 7, 0)
+    week_later = datetime(2026, 12, 18, 9, 0)
+    assert next_after(friday, "daily", week_later) == datetime(2026, 12, 19, 7, 0)
+
+
+async def test_alarm_rings_until_heard_and_snoozes(jarvis, monkeypatch):
+    import sys
+
+    plugin = jarvis.manager.plugins["timers"].plugin
+    timers = sys.modules[type(plugin).__module__]
+    played = []
+    monkeypatch.setattr(timers, "play_alarm", played.append)
+    monkeypatch.setattr(timers, "RING_AFTER_SECS", 0)
+    reply = await say(jarvis, "Wake me up at 6:30 every weekday")
+    assert reply.startswith("Alarm set for 06:30 every weekday, starting")
+    due = plugin.alarms()[0][1]
+    await plugin.announce_due(due + 1)
+    assert jarvis.announced[-1] == "It's 06:30. This is your alarm."
+    assert len(plugin.alarms()) == 1 and plugin.alarms()[0][1] > due
+    await asyncio.sleep(0.05)
+    assert played == [True]
+    await jarvis.manager.bus.publish("heard", "snooze")
+    await asyncio.sleep(0.05)
+    assert played == [True, False]
+    assert await say(jarvis, "Snooze for 5 minutes") == "Snoozed for 5 minutes."
+    assert len(plugin.alarms()) == 2
+    assert await say(jarvis, "Snooze") == "There's nothing to snooze."
 
 
 async def test_reminders_and_cancel_needs_a_yes(jarvis):
@@ -279,3 +321,31 @@ async def test_lock_asks_first(jarvis, monkeypatch):
     assert await confirm(jarvis) == "Locked."
     assert locked == [1]
     assert jarvis.manager.tools()["system__lock_pc"][1].risk == "confirm"
+
+
+async def test_phone_gets_announcements_only_when_away_and_set_up(jarvis, monkeypatch):
+    info = jarvis.manager.plugins["phone"]
+    phone = sys.modules[type(info.plugin).__module__]
+    pushed = []
+    saved = {"topic": ""}
+    settings = info.plugin.ctx.settings
+    real_get = settings.get
+    monkeypatch.setattr(settings, "get", lambda key: saved[key] if key in saved else real_get(key))
+
+    async def fake_push(text):
+        pushed.append(text)
+
+    monkeypatch.setattr(info.plugin, "push", fake_push)
+    monkeypatch.setattr(phone, "seconds_since_input", lambda: 600)
+    await jarvis.manager.bus.publish("announce", "Reminder: call mom.")
+    assert pushed == []
+    assert (await jarvis.manager.run_tool("phone__send", {"text": "hi"})).is_error
+    saved["topic"] = "victor-jarvis-8f3k2"
+    await jarvis.manager.bus.publish("announce", "Reminder: call mom.")
+    assert pushed == ["Reminder: call mom."]
+    monkeypatch.setattr(phone, "seconds_since_input", lambda: 5)
+    await jarvis.manager.bus.publish("announce", "Your timer is done.")
+    assert pushed == ["Reminder: call mom."]
+    assert info.tools[0].risk == "confirm"
+    saved["topic"] = "bad topic/with spaces"
+    assert info.plugin.topic() == ""

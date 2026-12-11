@@ -4,7 +4,7 @@
                                                                    ... -> assistant aggregator
 """
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -78,8 +78,12 @@ class RouterProcessor(FrameProcessor):
         confirm: ConfirmGate,
         on_say: Callable[[str], None],
         base_prompt: str = "",
+        on_heard: Callable[[str], Awaitable[None]] | None = None,
     ):
+        """on_heard(text) runs first for everything the user says or types (a ringing
+        alarm stops on it)."""
         super().__init__()
+        self.on_heard = on_heard
         self.router = router
         self.confirm = confirm
         self.on_say = on_say
@@ -100,6 +104,8 @@ class RouterProcessor(FrameProcessor):
     async def handle(self, text: str) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
         await self.start_fresh_after_a_break()
+        if self.on_heard:
+            await self.on_heard(text)
         action = self.confirm.take()
         if action and (is_yes(text) or is_no(text)):
             await self.answer_confirmation(text, action)
@@ -195,7 +201,8 @@ def build_brain(
         ),
     )
     return Brain(
-        router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language)),
+        router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language),
+                               on_heard=lambda text: manager.bus.publish("heard", text)),
         user_aggregator=aggregators.user(),
         llm=llm,
         assistant_aggregator=aggregators.assistant(),
