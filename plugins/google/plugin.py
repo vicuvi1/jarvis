@@ -26,13 +26,37 @@ NO_CLIENT = ("Google isn't set up yet. Add the OAuth client ID and secret in Jar
              "under the google plugin.")
 SIGN_IN_STARTED = "I opened Google sign-in in your browser. Finish it there, then ask me again."
 MAX_EMAILS = 10
+MAX_EMAIL_CHARS = 4000
 
 
 def event_line(event: dict) -> str:
     start = event["start"].get("dateTime") or event["start"].get("date")
     when = "all day" if "date" in event["start"] else datetime.fromisoformat(start).strftime("%H:%M")
     where = f" at {event['location']}" if event.get("location") else ""
-    return f"{when}: {event.get('summary', '(no title)')}{where}"
+    ident = f" [id {event['id']}]" if event.get("id") else ""
+    return f"{when}: {event.get('summary', '(no title)')}{where}{ident}"
+
+
+def when_field(value: str) -> dict:
+    """"2026-12-12" is an all-day date; "2026-12-12T15:00" a local time."""
+    if "T" not in value:
+        return {"date": value}
+    return {"dateTime": datetime.fromisoformat(value).astimezone().isoformat()}
+
+
+def next_day(date: str) -> str:
+    return (datetime.fromisoformat(date) + timedelta(days=1)).date().isoformat()
+
+
+def plain_text(payload: dict) -> str:
+    """The text/plain body of an email, searching its parts."""
+    if payload.get("mimeType") == "text/plain" and payload.get("body", {}).get("data"):
+        return base64.urlsafe_b64decode(payload["body"]["data"]).decode("utf-8", "replace")
+    for part in payload.get("parts", []):
+        text = plain_text(part)
+        if text:
+            return text
+    return ""
 
 
 def header(message: dict, name: str) -> str:
@@ -109,13 +133,34 @@ class GooglePlugin(BasePlugin):
                  handler=self.calendar_events),
             Tool(name="calendar_add_event",
                  description="Add an event to the user's Google Calendar. start and end are local "
-                             "ISO date-times like 2026-12-12T15:00.",
+                             "ISO date-times like 2026-12-12T15:00, or dates like 2026-12-12 for "
+                             "an all-day event (end may then be left out).",
                  input_schema={"type": "object", "properties": {
                      "title": {"type": "string"}, "start": {"type": "string"},
-                     "end": {"type": "string"}, "location": {"type": "string", "default": ""}},
-                     "required": ["title", "start", "end"]},
+                     "end": {"type": "string", "default": ""},
+                     "location": {"type": "string", "default": ""}},
+                     "required": ["title", "start"]},
                  handler=self.calendar_add_event, risk="confirm",
                  confirm_prompt="Add {title} to your calendar on {start}?"),
+            Tool(name="calendar_update_event",
+                 description="Move or rename an event. event_id is the [id ...] from the event "
+                             "lists (never say ids out loud); title is the event's title as it "
+                             "will be. Leave out what doesn't change.",
+                 input_schema={"type": "object", "properties": {
+                     "event_id": {"type": "string"}, "title": {"type": "string"},
+                     "start": {"type": "string", "default": ""},
+                     "end": {"type": "string", "default": ""},
+                     "location": {"type": "string", "default": ""}},
+                     "required": ["event_id", "title"]},
+                 handler=self.calendar_update_event, risk="confirm",
+                 confirm_prompt="Change {title} in your calendar?"),
+            Tool(name="calendar_delete_event",
+                 description="Delete an event. event_id is the [id ...] from the event lists.",
+                 input_schema={"type": "object", "properties": {
+                     "event_id": {"type": "string"}, "title": {"type": "string"}},
+                     "required": ["event_id", "title"]},
+                 handler=self.calendar_delete_event, risk="confirm",
+                 confirm_prompt="Delete {title} from your calendar?"),
             Tool(name="gmail_search",
                  description="The user's latest emails (sender, subject, short preview). query uses "
                              "Gmail search syntax, e.g. 'is:unread' or 'from:anna'.",
@@ -123,6 +168,12 @@ class GooglePlugin(BasePlugin):
                      "query": {"type": "string", "default": "in:inbox"},
                      "count": {"type": "integer", "minimum": 1, "maximum": MAX_EMAILS, "default": 3}}},
                  handler=self.gmail_search),
+            Tool(name="gmail_read",
+                 description="The full text of one email. email_id is the [id ...] from "
+                             "gmail_search (never say ids out loud).",
+                 input_schema={"type": "object", "properties": {"email_id": {"type": "string"}},
+                               "required": ["email_id"]},
+                 handler=self.gmail_read),
             Tool(name="gmail_send", description="Send an email from the user's Gmail.",
                  input_schema={"type": "object", "properties": {
                      "to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}},
@@ -157,12 +208,33 @@ class GooglePlugin(BasePlugin):
 
     async def calendar_add_event(self, args: dict) -> ToolResult:
         def add(api):
+            end = args.get("end") or (next_day(args["start"]) if "T" not in args["start"] else "")
+            if not end:
+                return ToolResult("An event at a time needs an end time.", is_error=True)
             event = {"summary": args["title"], "location": args.get("location", ""),
-                     "start": {"dateTime": datetime.fromisoformat(args["start"]).astimezone().isoformat()},
-                     "end": {"dateTime": datetime.fromisoformat(args["end"]).astimezone().isoformat()}}
+                     "start": when_field(args["start"]), "end": when_field(end)}
             api.events().insert(calendarId="primary", body=event).execute()
             return ToolResult(f"Added {args['title']}.")
         return await self.call(add, "calendar", "v3")
+
+    async def calendar_update_event(self, args: dict) -> ToolResult:
+        def update(api):
+            change = {"summary": args["title"]}
+            if args.get("location"):
+                change["location"] = args["location"]
+            if args.get("start"):
+                change["start"] = when_field(args["start"])
+            if args.get("end"):
+                change["end"] = when_field(args["end"])
+            api.events().patch(calendarId="primary", eventId=args["event_id"], body=change).execute()
+            return ToolResult(f"Changed {args['title']}.")
+        return await self.call(update, "calendar", "v3")
+
+    async def calendar_delete_event(self, args: dict) -> ToolResult:
+        def delete(api):
+            api.events().delete(calendarId="primary", eventId=args["event_id"]).execute()
+            return ToolResult(f"Deleted {args['title']}.")
+        return await self.call(delete, "calendar", "v3")
 
     async def gmail_search(self, args: dict) -> ToolResult:
         def search(api):
@@ -176,10 +248,20 @@ class GooglePlugin(BasePlugin):
                 message = api.users().messages().get(
                     userId="me", id=item["id"], format="metadata",
                     metadataHeaders=["From", "Subject", "Date"]).execute()
-                lines.append(f"From: {header(message, 'From')}\nSubject: {header(message, 'Subject')}\n"
+                lines.append(f"[id {item['id']}]\nFrom: {header(message, 'From')}\n"
+                             f"Subject: {header(message, 'Subject')}\n"
                              f"Date: {header(message, 'Date')}\nPreview: {message.get('snippet', '')}")
             return ToolResult("\n\n".join(lines), untrusted=True)
         return await self.call(search, "gmail", "v1")
+
+    async def gmail_read(self, args: dict) -> ToolResult:
+        def read(api):
+            message = api.users().messages().get(userId="me", id=args["email_id"], format="full").execute()
+            body = plain_text(message["payload"]) or message.get("snippet", "")
+            return ToolResult(f"From: {header(message, 'From')}\nSubject: {header(message, 'Subject')}\n"
+                              f"Date: {header(message, 'Date')}\n\n{body[:MAX_EMAIL_CHARS]}",
+                              untrusted=True)
+        return await self.call(read, "gmail", "v1")
 
     async def gmail_send(self, args: dict) -> ToolResult:
         def send(api):
