@@ -10,6 +10,8 @@ Goal: check that Pipecat's local voice loop works and is fast enough on a CPU.
   `spike/my_voice/` (gitignored), printing the input level after each take.
 - `accuracy.py`: runs every STT option on those recordings; prints WER, words invented on the
   silence clip, and transcription time. `--gain 12` / `--gain auto` boosts the audio first.
+- `smart_turn_bench.py`: wake word mode end of turn, old 0.8 s VAD vs. Smart Turn, on those
+  recordings and on Piper questions with a pause inside the sentence (results in PLAN.md).
 - `audio_utils.py`: phrase list, WAV read/write, level (speech / noise / SNR / peak) and gain.
 - `voice_common.py`: shared voice system prompt, fast-start TTS chunking (`FirstClauseAggregator`),
   LLM with prompt caching, VAD settings, logging (`--debug` to see Pipecat's DEBUG logs).

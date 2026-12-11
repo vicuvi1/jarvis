@@ -37,7 +37,7 @@ from core.plugin_manager import PluginManager
 from voice.push_to_talk import PushToTalkGate
 from voice.speech import make_tts
 from voice.stt import make_stt
-from voice.wake_word import WakeWordGate, load_wake_model
+from voice.wake_word import WakeWordGate, load_turn_model, load_wake_model
 
 NO_TRANSCRIPT_TIMEOUT_SECS = 10
 
@@ -130,8 +130,9 @@ class VoiceEngine:
         )
         if settings["listen_mode"] == "wake_word":
             model = await asyncio.to_thread(load_wake_model)
-            self.gate = WakeWordGate(settings["gain"], model, self._on_wake, self._after_turn,
-                                     on_level=self._on_level)
+            turn_model = await asyncio.to_thread(load_turn_model)
+            self.gate = WakeWordGate(settings["gain"], model, turn_model,
+                                     self._on_wake, self._after_turn, on_level=self._on_level)
         else:
             self.gate = PushToTalkGate(gain=settings["gain"], on_level=self._on_level)
         language = settings["language"]

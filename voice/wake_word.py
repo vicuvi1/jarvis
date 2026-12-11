@@ -1,7 +1,12 @@
 """Wake word mode: say "Hey Jarvis", then your question; Jarvis answers when you stop talking.
 
 openWakeWord listens for "Hey Jarvis" on the CPU (about 2 ms per 80 ms of audio). After it
-hears it, Silero VAD decides when you have finished speaking. The talk key still works.
+hears it, Silero VAD notices short pauses and Pipecat's Smart Turn model (local, CPU, ONNX)
+listens to the whole question to decide whether you have finished or are only pausing
+mid-sentence. If Smart Turn keeps saying "not finished", a longer silence ends the turn anyway.
+Both hear the audio with the mic gain applied: with "auto", the gain that brings the
+"Hey Jarvis" you just said to -3 dBFS, so a quiet mic still ends the turn.
+The talk key still works.
 
 Note: openWakeWord's ready-made "hey_jarvis" model is licensed for non-commercial use only
 (CC BY-NC-SA 4.0). Fine for a personal assistant; train your own model before selling Jarvis.
@@ -10,19 +15,24 @@ import asyncio
 from collections.abc import Callable
 
 import numpy as np
+from pipecat.audio.turn.base_turn_analyzer import EndOfTurnState
+from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams, VADState
 from pipecat.frames.frames import InputAudioRawFrame, ProposedUserStoppedSpeakingFrame
 
+from voice.audio import apply_gain, gain_db_for
 from voice.push_to_talk import PushToTalkGate
 
 WAKE_MODEL = "hey_jarvis"
 WAKE_THRESHOLD = 0.5
 CHUNK_SAMPLES = 1280
 SAMPLE_RATE = 16000
-STOP_SECS = 0.8
+SHORT_PAUSE_SECS = 0.2
+FALLBACK_PAUSE_SECS = 1.5
 NO_SPEECH_TIMEOUT_SECS = 5
 MAX_TURN_SECS = 20
+RECENT_SECS = 2
 
 
 def load_wake_model():
@@ -34,29 +44,47 @@ def load_wake_model():
     return Model(wakeword_models=[WAKE_MODEL], inference_framework="onnx")
 
 
+def load_turn_model():
+    """Load Smart Turn v3 (ships inside Pipecat, ~8 MB, no download)."""
+    from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
+
+    params = SmartTurnParams(stop_secs=FALLBACK_PAUSE_SECS - SHORT_PAUSE_SECS)
+    return LocalSmartTurnAnalyzerV3(params=params)
+
+
 class WakeWordGate(PushToTalkGate):
     """A push-to-talk gate that also opens by itself when it hears "Hey Jarvis".
 
+    After a short pause (SHORT_PAUSE_SECS) the turn model is asked whether the user has
+    finished; if not, the gate keeps listening until FALLBACK_PAUSE_SECS of silence.
     on_wake() is called when the wake word is heard, on_end(had_speech) when the turn
     ends without the talk key: had_speech False means nothing was said after the wake word.
     """
 
-    def __init__(self, gain, model, on_wake: Callable, on_end: Callable[[bool], None],
-                 on_level=None):
+    def __init__(self, gain, model, turn_model, on_wake: Callable,
+                 on_end: Callable[[bool], None], on_level=None):
         super().__init__(gain=gain, on_level=on_level)
         self.model = model
+        self.turn_model = turn_model
         self.on_wake = on_wake
         self.on_end = on_end
-        self.vad = SileroVADAnalyzer(params=VADParams(stop_secs=STOP_SECS))
+        self.vad = SileroVADAnalyzer(params=VADParams(stop_secs=SHORT_PAUSE_SECS))
         self.vad.set_sample_rate(SAMPLE_RATE)
+        self.turn_model.set_sample_rate(SAMPLE_RATE)
+        self.turn_model.update_vad_start_secs(self.vad.params.start_secs)
         self.pending = np.zeros(0, dtype=np.int16)
+        self.recent = np.zeros(0, dtype=np.int16)
+        self.turn_gain_db = 0.0
         self.by_wake = False
         self.heard_speech = False
+        self.speaking = False
         self.turn_task: asyncio.Task | None = None
 
     def wake_word_heard(self, frame: InputAudioRawFrame) -> bool:
         """Feed the audio to openWakeWord in 80 ms chunks; True if one chunk scored high."""
-        self.pending = np.concatenate([self.pending, np.frombuffer(frame.audio, dtype=np.int16)])
+        samples = np.frombuffer(frame.audio, dtype=np.int16)
+        self.recent = np.concatenate([self.recent, samples])[-RECENT_SECS * SAMPLE_RATE:]
+        self.pending = np.concatenate([self.pending, samples])
         heard = False
         while len(self.pending) >= CHUNK_SAMPLES:
             chunk, self.pending = self.pending[:CHUNK_SAMPLES], self.pending[CHUNK_SAMPLES:]
@@ -66,15 +94,20 @@ class WakeWordGate(PushToTalkGate):
 
     async def start_wake_turn(self):
         self.model.reset()
+        self.turn_gain_db = gain_db_for(self.recent, self.gain)
+        self.recent = np.zeros(0, dtype=np.int16)
         self.pending = np.zeros(0, dtype=np.int16)
         self.by_wake = True
         self.heard_speech = False
+        self.speaking = False
+        self.turn_model.clear()
         await self.press()
         self.on_wake()
         self.turn_task = asyncio.create_task(self.limit_turn())
 
     async def end_wake_turn(self):
         self.by_wake = False
+        self.turn_model.clear()
         if self.turn_task and self.turn_task is not asyncio.current_task():
             self.turn_task.cancel()
         if self.heard_speech:
@@ -95,16 +128,30 @@ class WakeWordGate(PushToTalkGate):
         if self.by_wake:
             await self.end_wake_turn()
 
+    async def turn_finished(self, audio: bytes) -> bool:
+        """VAD notices a short pause, then the turn model decides if the user is done."""
+        audio = apply_gain(np.frombuffer(audio, dtype=np.int16), self.turn_gain_db).tobytes()
+        state = await self.vad.analyze_audio(audio)
+        paused = self.speaking and state == VADState.QUIET
+        if state == VADState.SPEAKING:
+            self.heard_speech = True
+            self.speaking = True
+        elif paused:
+            self.speaking = False
+        if self.turn_model.append_audio(audio, self.speaking) == EndOfTurnState.COMPLETE:
+            return True
+        if paused:
+            verdict, _ = await self.turn_model.analyze_end_of_turn()
+            return verdict == EndOfTurnState.COMPLETE
+        return False
+
     async def process_frame(self, frame, direction):
         if not isinstance(frame, InputAudioRawFrame) or frame.sample_rate != SAMPLE_RATE:
             await super().process_frame(frame, direction)
             return
         if self.by_wake:
             await super().process_frame(frame, direction)
-            state = await self.vad.analyze_audio(frame.audio)
-            if state == VADState.SPEAKING:
-                self.heard_speech = True
-            elif state == VADState.QUIET and self.heard_speech:
+            if await self.turn_finished(frame.audio):
                 await self.end_wake_turn()
             return
         if not self.held and self.wake_word_heard(frame):
