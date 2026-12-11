@@ -427,6 +427,7 @@ body[data-state="speaking"] .orb-mic { display: none; }
 .row-title { font-size: 14px; }
 
 label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 13px; }
+label[hidden] { display: none; }
 
 select, input[type="text"], input[type="password"], input[type="number"] {
   width: 100%;

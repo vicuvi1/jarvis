@@ -109,3 +109,14 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
   the "Hey Jarvis" just said to -3 dBFS). Before, the VAD heard the raw level: at the webcam
   mic's level (peak about -38 dBFS) the old gate never ended a turn on any of the 20
   recordings; now it ends all 20 (median ~420 ms, `smart_turn_bench.py --raw`)
+
+## Extra — Kokoro voice — done
+- ⚙ Settings → Voice: Piper (default, fastest) or Kokoro (`pipecat.services.kokoro`,
+  kokoro-onnx, Apache-2.0), plus a Kokoro voice (US/UK, female/male). Kokoro is English-only
+  here: for other languages Jarvis speaks with Piper (`tts_for_language`)
+- Both use `FirstClauseAggregator` for the first chunk
+- Measured on this PC (CPU), time to first audio: first chunk (5 words) Piper ~90 ms vs
+  Kokoro ~700–780 ms; a 16-word sentence Piper ~200 ms vs Kokoro ~1.8–2.2 s. Kokoro still
+  runs ~2.5× faster than real time, so only the first word is later, not the rest
+- Kokoro uses its int8 model (88 MB instead of 325 MB; first chunk ~630–680 ms instead of
+  ~700–830 ms). It downloads on first use to `~/.cache/pipecat/kokoro-onnx`

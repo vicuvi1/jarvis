@@ -46,7 +46,8 @@ Haiku, easy to add many plugins over time.
 - VAD: Silero (Pipecat `SileroVADAnalyzer`). VAD stop time = longest pause allowed inside a
   sentence: 0.2 s splits questions at 250 ms pauses, so default is 0.3 s. With push-to-talk,
   key release ends the turn (no VAD wait).
-- TTS: Piper (Pipecat `PiperTTSService`) while the LLM streams. First chunk of each reply goes
+- TTS: Piper (Pipecat `PiperTTSService`, default) or Kokoro (`KokoroTTSService`, English only,
+  int8 model, ~0.55 s slower to first audio on CPU; chosen in settings) while the LLM streams. First chunk of each reply goes
   to Piper at the first clause break or after 8 words (`FirstClauseAggregator`), then full
   sentences. Voice system prompt asks for a < 8-word first sentence.
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
