@@ -30,7 +30,12 @@ Haiku, easy to add many plugins over time.
 - Python 3.11+, asyncio
 - Engine: Pipecat with Local audio transport
 - LLM: `claude-haiku-5-5` via Pipecat `AnthropicLLMService`, streaming + function calling.
-  Key from env var `ANTHROPIC_API_KEY`, never hardcoded.
+  Key from env var `ANTHROPIC_API_KEY`, never hardcoded. Effort low, adaptive thinking with
+  `block_binding.prefix_mismatch_behavior: "drop_block"` (beta `thinking-binding-controls-2026-08-01`):
+  Haiku 5.5 binds thinking blocks to the exact history, and interrupted replies / memory changes
+  edit it, which otherwise makes the next request fail with a 400 and stops the voice engine.
+  Each transcript sent to Claude ends with a `[Now: <local date, time>]` note, so date/time
+  answers need no clock-tool round trip.
 - STT (all via Pipecat, chosen in settings):
   - **Default: Parakeet** (NVIDIA Parakeet TDT 0.6B v2 via onnx-asr, CPU int8, English only;
     `voice/parakeet.py`). The user's decision after the accuracy test on their webcam/Buds
@@ -49,8 +54,10 @@ Haiku, easy to add many plugins over time.
   key release ends the turn (no VAD wait).
 - TTS: Piper (Pipecat `PiperTTSService`, default) or Kokoro (`KokoroTTSService`, English only,
   int8 model, ~0.55 s slower to first audio on CPU; chosen in settings) while the LLM streams. First chunk of each reply goes
-  to Piper at the first clause break or after 8 words (`FirstClauseAggregator`), then full
-  sentences. Voice system prompt asks for a < 8-word first sentence.
+  to Piper at the first clause break or after 8 words (`FirstClauseAggregator`; 3 words for
+  Kokoro, which needs ~0.3 s + ~0.09 s per word), then full sentences. The TTS speaks one word
+  into nothing at engine start (`warm_up`), so the first answer doesn't wait for the model
+  to load (Kokoro: 1.8 s). Voice system prompt asks for a < 8-word first sentence.
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
 - UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey via pynput

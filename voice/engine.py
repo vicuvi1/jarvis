@@ -35,7 +35,7 @@ from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from core.plugin_manager import PluginManager
 from voice.push_to_talk import PushToTalkGate
-from voice.speech import make_tts
+from voice.speech import make_tts, warm_up
 from voice.stt import make_stt
 from voice.wake_word import WakeWordGate, load_turn_model, load_wake_model
 
@@ -140,6 +140,7 @@ class VoiceEngine:
         tts = await asyncio.to_thread(
             make_tts, language, settings["tts"], settings["kokoro_voice"]
         )
+        await warm_up(tts)
         brain = self.brain = build_brain(self.manager, api_key, self._on_say, language, self.mcp)
         self.transcript_tap = EventTap((TranscriptionFrame,), self._on_transcript)
         pipeline = Pipeline([

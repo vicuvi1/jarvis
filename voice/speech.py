@@ -30,7 +30,9 @@ VOICE_SYSTEM_PROMPT = (
     "- Then add one or two short sentences of detail only if they help.\n"
     "- Keep answers brief unless the user asks for more.\n"
     "- Plain spoken words only: no markdown, lists, emoji or symbols.\n"
-    "- Use your tools when they help. For the date or time, call the clock tool.\n"
+    "- Use your tools when they help. Each user message ends with the current local date "
+    "and time in a [Now: ...] note from the app: use it for the date and time, don't call a "
+    "tool for that, and never read the note aloud.\n"
     "- Never ask the user to confirm an action yourself: call the tool directly. The app "
     "asks the user out loud before anything risky runs.\n"
     "- Some earlier replies were spoken by the app's plugins, not by you. Don't comment on "
@@ -60,6 +62,8 @@ KOKORO_MODEL_URL = (
 )
 LLM_MODEL = "claude-haiku-5-5"
 FIRST_CHUNK_MAX_WORDS = 8
+KOKORO_FIRST_CHUNK_MAX_WORDS = 3
+WARM_UP_TEXT = "Ready."
 FIRST_CHUNK_BREAKS = ",;:.!?—"
 
 
@@ -110,13 +114,15 @@ class FirstClauseAggregator(SimpleTextAggregator):
         await super().reset()
 
 
-def use_first_clause_chunks(tts: TTSService) -> TTSService:
+def use_first_clause_chunks(tts: TTSService,
+                            max_first_words: int = FIRST_CHUNK_MAX_WORDS) -> TTSService:
     """Make a TTS service chunk text with FirstClauseAggregator instead of whole sentences.
 
     Pipecat 1.18 has no constructor argument for a custom text aggregator, so this swaps
     the private attribute after setup.
     """
     tts._text_aggregator = FirstClauseAggregator(
+        max_first_words=max_first_words,
         aggregation_type=tts._text_aggregation_mode,
         language=tts._text_aggregator.language,
     )
@@ -135,7 +141,8 @@ def make_tts(language: str = "en", name: str = "piper",
     """Piper with the voice for the language (see LANGUAGES), or Kokoro for English.
 
     Kokoro uses its int8 model: smaller and 70-150 ms faster to first audio on a CPU than
-    the full model Pipecat downloads by default.
+    the full model Pipecat downloads by default. Kokoro needs ~0.3 s plus ~0.09 s per word
+    before its first audio, so its first chunk is at most 3 words (Piper's: 8).
     """
     if tts_for_language(name, language) == "kokoro":
         from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR, KokoroTTSService, _download_file
@@ -147,14 +154,22 @@ def make_tts(language: str = "en", name: str = "piper",
             model_path=str(model_path),
             settings=KokoroTTSService.Settings(voice=kokoro_voice),
         )
-    else:
-        voice = LANGUAGES[language][1]
-        tts = PiperTTSService(settings=PiperTTSService.Settings(voice=voice))
+        return use_first_clause_chunks(tts, KOKORO_FIRST_CHUNK_MAX_WORDS)
+    voice = LANGUAGES[language][1]
+    tts = PiperTTSService(settings=PiperTTSService.Settings(voice=voice))
     return use_first_clause_chunks(tts)
 
 
 def voice_prompt(language: str = "en") -> str:
     return VOICE_SYSTEM_PROMPT.format(language=LANGUAGES[language][0])
+
+
+# Haiku 5.5 ties each thinking block to the exact conversation before it. Jarvis changes
+# that history in normal use (an interrupted reply keeps only what was spoken, a new memory
+# changes the system prompt), and then the API refuses the next request with a 400 unless
+# it is told to drop the outdated thinking blocks instead.
+THINKING = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
+BETA_HEADER = "interleaved-thinking-2025-05-14,thinking-binding-controls-2026-08-01"
 
 
 def make_llm(api_key: str, language: str = "en") -> AnthropicLLMService:
@@ -164,5 +179,14 @@ def make_llm(api_key: str, language: str = "en") -> AnthropicLLMService:
             model=LLM_MODEL,
             system_instruction=voice_prompt(language),
             enable_prompt_caching=True,
+            effort="low",
+            extra={"thinking": THINKING, "extra_headers": {"anthropic-beta": BETA_HEADER}},
         ),
     )
+
+
+async def warm_up(tts: TTSService):
+    """Speak a word into nothing, so the first real answer doesn't wait for the voice model
+    to load (Kokoro's first sentence takes ~1.8 s, later ones ~0.4 s)."""
+    async for _ in tts.run_tts(WARM_UP_TEXT, "warm-up"):
+        pass

@@ -199,3 +199,32 @@ async def test_stop_says_nothing(manager):
     processor = router_processor(manager, gate, said)
     assert await processor.handle("Stop!") is True
     assert said == [] and processor.pushed == []
+
+
+def test_claude_gets_the_local_time_with_each_question():
+    from datetime import datetime
+
+    from brain.pipeline import with_time_note
+
+    note = with_time_note("how many days until christmas", datetime(2026, 12, 11, 9, 5))
+    assert note == "how many days until christmas\n[Now: Friday 11 December 2026, 09:05]"
+
+
+def test_kokoro_first_chunk_is_short():
+    from voice.speech import KOKORO_FIRST_CHUNK_MAX_WORDS, FirstClauseAggregator
+
+    aggregator = FirstClauseAggregator(max_first_words=KOKORO_FIRST_CHUNK_MAX_WORDS)
+    aggregator._text = "The capital is"
+    assert aggregator._first_chunk_ready()
+    aggregator._text = "The capital"
+    assert not aggregator._first_chunk_ready()
+
+
+def test_claude_drops_outdated_thinking_instead_of_failing():
+    from voice.speech import BETA_HEADER, make_llm
+
+    llm = make_llm("test-key")
+    extra = llm._settings.extra
+    assert extra["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block"
+    assert "thinking-binding-controls-2026-08-01" in BETA_HEADER
+    assert llm._settings.effort == "low"

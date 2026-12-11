@@ -5,6 +5,7 @@
 """
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from pipecat.frames.frames import (
     LLMMessagesAppendFrame,
@@ -36,6 +37,13 @@ DECLINED_NOTE = "[The user said no. The action did not run.]"
 CANCELLED_NOTE = "[The user didn't answer the confirmation, so that action was cancelled and did not run.]"
 
 
+def with_time_note(text: str, now: datetime | None = None) -> str:
+    """The transcript as Claude gets it: with the local date and time at the end, so Claude
+    answers time and date questions without a slow round trip to the clock tool."""
+    now = now or datetime.now()
+    return f"{text}\n[Now: {now:%A %d %B %Y, %H:%M}]"
+
+
 def system_prompt(base: str, contexts: dict[str, str]) -> str:
     """The voice system prompt, then each plugin's saved data (like remembered facts) wrapped
     in <plugin_data> tags. The data goes last so the cached prefix (tools + base prompt) only
@@ -55,7 +63,7 @@ class RouterProcessor(FrameProcessor):
     - "stop", "never mind"...: nothing is said (pressing the talk key already silenced Jarvis)
     - a plugin intent matches: Jarvis speaks the plugin's reply and Claude is skipped
       (the exchange is still written to Claude's context, so follow-ups make sense)
-    - otherwise the transcript goes on to Claude
+    - otherwise the transcript goes on to Claude, with the current date and time added
 
     Before Claude answers, the system prompt is refreshed when plugin data (memories) changed.
     """
@@ -78,8 +86,10 @@ class RouterProcessor(FrameProcessor):
         await super().process_frame(frame, direction)
         is_transcript = isinstance(frame, TranscriptionFrame) and frame.text.strip()
         downstream = direction == FrameDirection.DOWNSTREAM
-        if downstream and is_transcript and await self.handle(frame.text.strip()):
-            return
+        if downstream and is_transcript:
+            if await self.handle(frame.text.strip()):
+                return
+            frame.text = with_time_note(frame.text.strip())
         await self.push_frame(frame, direction)
 
     async def handle(self, text: str) -> bool:
@@ -106,7 +116,7 @@ class RouterProcessor(FrameProcessor):
             return
         result = await action.run()
         if action.from_tool:
-            message = f"{text}\n[The user confirmed. The action ran. Result: {result}]"
+            message = with_time_note(f"{text}\n[The user confirmed. The action ran. Result: {result}]")
             await self.refresh_system_prompt()
             await self.push_frame(
                 LLMMessagesAppendFrame(messages=[{"role": "user", "content": message}], run_llm=True)
