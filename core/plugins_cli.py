@@ -21,9 +21,19 @@ def print_plugins(manager: PluginManager):
             print(f"  tool    {info.name}__{tool.name}  ({tool.risk}) {tool.description}")
 
 
+async def confirmed(prompt: str) -> bool:
+    """Risky intents and tools ask first here too, like they do out loud in the app."""
+    answer = await asyncio.to_thread(input, f"  {prompt} (yes/no) ")
+    return answer.strip().lower() in ("y", "yes")
+
+
 async def handle(manager: PluginManager, line: str):
     command, _, argument = line.partition(" ")
     if command == "/tool":
+        found = manager.tools().get(argument)
+        if found and found[1].risk == "confirm" and not await confirmed(f"Run {argument}?"):
+            print("  (not run)")
+            return
         result = await manager.run_tool(argument, {})
         print(f"  -> {result.content}" + ("  (error)" if result.is_error else ""))
     elif command in ("/enable", "/disable"):
@@ -35,6 +45,10 @@ async def handle(manager: PluginManager, line: str):
             print("  (no intent matched: this would go to Claude)")
             return
         info, intent, match = found
+        if intent.risk == "confirm" and not await confirmed(
+                (intent.confirm_prompt or "Do that?").format(**match.groups)):
+            print("  (not run)")
+            return
         print(f"  [{info.name}] {await manager.run_intent(info, intent, match)}")
 
 

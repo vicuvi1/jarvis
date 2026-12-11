@@ -12,13 +12,32 @@ the rest. Everything is on `feature/desktop-app`; nothing was pushed to `main`.
 | System plugin: "take a screenshot" (saved to Pictures\Screenshots) and "lock the computer" (asks first) | 682fb5b |
 | Voice engine tests | 954e687 |
 | README/PLAN updated (screenshot/lock, volume needs no yes, PLUGINS.md link) | dc16e7f |
-| 67 more tests: web, weather, media, Google plugins; STT/TTS choice per language (Moonshine/Parakeet never for non-English). Coverage 67% → 79% | (this commit) |
+| 67 more tests: web, weather, media, Google plugins; STT/TTS choice per language (Moonshine/Parakeet never for non-English). Coverage 67% → 79% | ae3906b |
+| **Fix (safety):** "Okay, never mind, don't send it" counted as yes to a risky action. Now only a plain yes ("yes", "okay, do it") runs it | 02b1fc0 |
+| **Fix:** no microphone → clear message and a retry every 30 s (was: silent restart loop forever) | 9061002 |
+| **Fix:** two restarts at once (saving settings while loading) left two pipelines listening; now one at a time | 9061002 |
+| **Fix:** rejected API key / no credit get their own message; status no longer sticks on "thinking" after a Claude error; quit always removes the tray icon | 9061002 |
+| **Fix:** an expired Google sign-in disabled the plugin after 3 tries; now it starts a new sign-in. Google offline counts as temporary | 6af1bce |
+| **Fix:** two risky tools in one Claude reply: the second replaced the first; now refused. Asked-for and refused risky tool calls are logged too | c126fbf |
+| **Fix:** window updates (each word, mic level) no longer block the audio loop; timer announcements during an engine restart are spoken once it's back | 557703a |
+| **Fix (safety):** text mode (`core.plugins_cli`) ran risky intents and tools without asking; now asks yes/no | (this commit) |
 
 ## UNTESTED ON WINDOWS
-- Screenshot (`PIL.ImageGrab`, all screens) and lock (`LockWorkStation`): tested with mocks only.
+Everything overnight was tested on Linux with fakes for Windows, audio and Claude. Not tried for real:
+- Screenshot (`PIL.ImageGrab`, all screens) and lock (`LockWorkStation`).
+- No-microphone message: unplug the mic (or disable it in Sound settings) and start Jarvis; it
+  should say "No microphone found" and recover within 30 s of plugging it back in.
+- Rejected-key message: depends on Pipecat tagging a 401 as an authentication error (it does in
+  its source; not seen live).
+- Window updates from a separate thread (`evaluate_js` in `send_to_page`): check that the chat
+  still streams word by word and the mic level still moves.
+- The built exe: `PIL.ImageGrab` was added to the hidden imports; rebuild to check.
 
 ## Skipped / failed
-- Nothing skipped so far. `web` search stays: it uses Anthropic's web search on your existing key (about $0.01 per search), no new service.
+- Nothing failed.
+- Startup speed: not changed. ~1.8 s of imports before the window on the cloud CPU; models load
+  after the window shows. Lazy imports could save ~0.5 s but make the code harder to follow.
+- Tests leave SQLite connections open (ResourceWarnings in test fixtures only, not in the app). Not fixed. `web` search stays: it uses Anthropic's web search on your existing key (about $0.01 per search), no new service.
 
 ## Needs Victor
 - **Hotkey:** the backlog says Ctrl+Space, but you switched to **Ctrl+1** earlier (commit 282073e). I kept Ctrl+1.
@@ -27,6 +46,8 @@ the rest. Everything is on `feature/desktop-app`; nothing was pushed to `main`.
   Whisper and Deepgram are still in settings.
 - **Shortcut script location:** `install_shortcuts.ps1` is at the repo root, not `scripts/`. I left it there
   so the README and build steps stay valid.
+- **Another session was pushing to this branch overnight** (auto gain, mishearings script,
+  clipboard plugin, more Google tools). I merged its work each time (no force-push); all tests pass together.
 - **Example plugin name:** the Phase 1 example plugin is `clock` (time + date), not `time_date`.
 
 ## What to run on your PC
@@ -47,7 +68,7 @@ In PowerShell, in your `jarvis` folder:
    .\.venv\Scripts\python -m pytest -q
    ```
 4. Try the plugins in text mode, no mic needed. Type `take a screenshot` (a PNG appears in
-   Pictures\Screenshots), then `lock the computer` (it asks first; type `yes` only if you want it locked):
+   Pictures\Screenshots), then `lock the computer`: it now asks first. Type `no` (or `yes` to really lock):
    ```powershell
    .\.venv\Scripts\python -m core.plugins_cli
    ```
@@ -63,4 +84,7 @@ In PowerShell, in your `jarvis` folder:
    ```
 
 ## What I'd do next
-(filled in at the end)
+1. Your accuracy test results → confirm Parakeet vs Moonshine and the gain default.
+2. Try the robustness fixes live (unplug mic; wrong key with `setx ANTHROPIC_API_KEY "bad"` then restart).
+3. Close SQLite connections in test fixtures to silence the warnings.
+4. If startup feels slow on your PC, measure it before trying lazy imports.
