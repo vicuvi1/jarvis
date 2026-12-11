@@ -80,3 +80,18 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Wake word mode (`voice/wake_word.py`): openWakeWord "hey_jarvis" on CPU, then Silero VAD
   ends the turn after 0.8 s of silence; push-to-talk still works. The ready-made model is
   CC BY-NC-SA (non-commercial): fine for personal use
+
+## Smart Turn for wake word mode — done
+- `WakeWordGate` (`voice/wake_word.py`): Silero VAD notices a 0.2 s pause, then Pipecat's
+  local Smart Turn v3 model (CPU ONNX, bundled in Pipecat, no download) decides whether the
+  question is finished; if not, it keeps listening. 1.5 s of silence ends the turn anyway.
+  Push-to-talk is unchanged.
+- Measured with `spike/smart_turn_bench.py` (end of speech → turn ended, this PC):
+  - The user's 20 quiet-room recordings: median ~920 ms before (0.8 s VAD) → ~390 ms;
+    2 of them were judged "not finished" and waited for the fallback (~1.57 s)
+  - Smart Turn check: 60–150 ms per check (depends on what else the PC is doing)
+  - Mid-sentence pauses (Piper voice, pause put inside the sentence): "Open Spotify and…
+    (1 s) play some jazz" is no longer cut off; "Set a timer for… (1 s) ten minutes" still
+    is: Smart Turn judges Piper's "Set a timer for" finished. Results on synthetic speech change
+    with the background noise, so try real hesitations by voice
+
