@@ -1,13 +1,27 @@
 # Creates "Jarvis" shortcuts on the Desktop and in the Start Menu.
-# They start the app with pythonw (no console window) from the project's .venv.
-# Run from the project folder:  powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1
+# By default they start the source version with pythonw (no console window) from the .venv.
+# With -Exe they start the built dist\Jarvis\Jarvis.exe instead (build it with .\build.ps1).
+# Run from the project folder:  powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 [-Exe]
+
+param([switch]$Exe)
 
 $project = $PSScriptRoot
-$pythonw = Join-Path $project ".venv\Scripts\pythonw.exe"
 $icon = Join-Path $project "ui\jarvis.ico"
 
-if (-not (Test-Path $pythonw)) {
-    Write-Error "No .venv found. Create it first (see README.md)."
+if ($Exe) {
+    $target = Join-Path $project "dist\Jarvis\Jarvis.exe"
+    $arguments = ""
+    $workdir = Split-Path $target
+    $missing = "No Jarvis.exe found. Build it first: .\build.ps1"
+} else {
+    $target = Join-Path $project ".venv\Scripts\pythonw.exe"
+    $arguments = "-m ui.app"
+    $workdir = $project
+    $missing = "No .venv found. Create it first (see README.md)."
+}
+
+if (-not (Test-Path $target)) {
+    Write-Error $missing
     exit 1
 }
 
@@ -16,11 +30,11 @@ $folders = @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPa
 
 foreach ($folder in $folders) {
     $shortcut = $shell.CreateShortcut((Join-Path $folder "Jarvis.lnk"))
-    $shortcut.TargetPath = $pythonw
-    $shortcut.Arguments = "-m ui.app"
-    $shortcut.WorkingDirectory = $project
+    $shortcut.TargetPath = $target
+    $shortcut.Arguments = $arguments
+    $shortcut.WorkingDirectory = $workdir
     $shortcut.IconLocation = $icon
     $shortcut.Description = "Jarvis voice assistant"
     $shortcut.Save()
-    Write-Output "Created $(Join-Path $folder 'Jarvis.lnk')"
+    Write-Output "Created $(Join-Path $folder 'Jarvis.lnk') -> $target"
 }

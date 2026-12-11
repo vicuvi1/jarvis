@@ -73,6 +73,12 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1
 
 Then double-click **Jarvis**. It runs without a console window (`pythonw -m ui.app`).
 
+To point the same shortcuts at the built `dist\Jarvis\Jarvis.exe` instead (Option A), add `-Exe`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
+```
+
 - Hold the orb, or hold **Ctrl+1** anywhere in Windows, and speak. Release to send.
 - Or switch ⚙ → "How to talk to Jarvis" to **Wake word**: say "Hey Jarvis", then your
   question; Jarvis answers when you stop talking (Ctrl+1 keeps working too). After a 0.2 s
