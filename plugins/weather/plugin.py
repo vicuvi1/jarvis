@@ -75,6 +75,29 @@ class WeatherPlugin(BasePlugin):
         })
         return name, data
 
+    async def summary(self) -> dict:
+        """Current weather for the user's city, for the dashboard card."""
+        city = self.ctx.settings.get("city")
+        if not city:
+            return {"error": NO_CITY}
+        try:
+            name, data = await self.forecast(city)
+        except PlaceNotFound:
+            return {"error": f"I couldn't find {city}."}
+        except (aiohttp.ClientError, TimeoutError):
+            return {"error": OFFLINE}
+        current, daily = data["current"], data["daily"]
+        return {
+            "city": name,
+            "unit": "F" if self.ctx.settings.get("units") == "fahrenheit" else "C",
+            "temp": round(current["temperature_2m"]),
+            "now": WEATHER_WORDS.get(current["weather_code"], "mixed weather"),
+            "high": round(daily["temperature_2m_max"][0]),
+            "low": round(daily["temperature_2m_min"][0]),
+            "rain": daily["precipitation_probability_max"][0],
+            "tomorrow": describe_day(daily, 1),
+        }
+
     def intents(self) -> list[Intent]:
         return [
             Intent(

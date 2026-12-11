@@ -29,13 +29,17 @@ let muted = false;
 
 const jarvis = {
   onEvent(event) {
-    if (event.type === "status") setStatus(event.value);
+    if (event.type === "status") {
+      if (lastStatus === "loading" && event.value === "idle") refreshDashboard();
+      setStatus(event.value);
+    }
     else if (event.type === "user") addUserMessage(event.text);
     else if (event.type === "assistant") addReplyText(event.text);
     else if (event.type === "assistant_end") {
       currentReply = null;
-      refreshTimers();
+      refreshDashboard();
     }
+    else if (event.type === "level") setLevel(event.value);
     else if (event.type === "latency") addLatency(event);
     else if (event.type === "error") showBanner(event.message);
     else if (event.type === "muted") setMuted(event.value);
@@ -52,6 +56,12 @@ function setStatus(value) {
   $("talk").disabled = muted || value === "loading" || value === "error";
   $("ask-input").disabled = $("ask-send").disabled = value === "loading" || value === "error";
   if (value === "listening") hideBanner();
+  else setLevel(null);
+}
+
+function setLevel(dbfs) {
+  const level = dbfs === null ? 0 : Math.min(1, Math.max(0, (dbfs + 60) / 35));
+  document.body.style.setProperty("--level", level.toFixed(2));
 }
 
 function setMuted(value) {
@@ -152,20 +162,24 @@ function formatLeft(seconds) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
 }
 
+function emptyNote(text) {
+  return element("p", "empty-note", text);
+}
+
 function renderTimers() {
   const now = Date.now() / 1000;
   timers = timers.filter((timer) => timer.due > now - 2);
-  $("timers").hidden = !timers.length;
   $("timers").innerHTML = "";
+  if (!timers.length) $("timers").append(emptyNote("None running. Try “set a timer for 10 minutes”."));
   for (const timer of timers) {
     const left = timer.due - now;
-    const pill = element("div", `timer ${timer.kind === "timer" && left < 60 ? "soon" : ""}`);
-    pill.title = timer.label;
-    pill.append(element("span", "", timer.kind === "timer" ? "⏱" : "🔔"));
-    pill.append(element("span", "timer-label", timer.label));
+    const row = element("div", `item ${timer.kind === "timer" && left < 60 ? "soon" : ""}`);
+    row.title = timer.label;
+    row.append(element("span", "", timer.kind === "timer" ? "⏱" : "🔔"));
+    row.append(element("span", "item-text", timer.label));
     const when = timer.kind === "timer" || left < 3600
       ? formatLeft(left) : timeLabel(new Date(timer.due * 1000));
-    pill.append(element("span", "timer-time", when));
+    row.append(element("span", "timer-time", when));
     const cancel = element("button", "", "×");
     cancel.title = "Cancel";
     cancel.setAttribute("aria-label", `Cancel ${timer.label}`);
@@ -173,15 +187,65 @@ function renderTimers() {
       timers = await window.pywebview.api.cancel_timer(timer.id);
       renderTimers();
     });
-    pill.append(cancel);
-    $("timers").append(pill);
+    row.append(cancel);
+    $("timers").append(row);
   }
 }
 
-async function refreshTimers() {
-  if (!window.pywebview?.api) return;
-  timers = await window.pywebview.api.timers();
+function renderNotes(notes) {
+  $("notes").innerHTML = "";
+  if (!notes.length) $("notes").append(emptyNote("No notes yet. Try “note: buy milk”."));
+  for (const note of [...notes].reverse()) {
+    const row = element("div", "item");
+    row.title = note.text;
+    row.append(element("span", "item-text", note.text));
+    row.append(element("span", "item-side", timeLabel(new Date(note.ts * 1000))));
+    $("notes").append(row);
+  }
+}
+
+function renderWeather(weather) {
+  const box = $("weather");
+  box.innerHTML = "";
+  if (!weather) {
+    box.append(emptyNote("Available once Jarvis has started."));
+    return;
+  }
+  if (weather.error) {
+    box.append(emptyNote(weather.error));
+    return;
+  }
+  const main = element("div", "weather-main");
+  main.append(element("span", "weather-temp", `${weather.temp}°`));
+  main.append(element("span", "weather-now", weather.now));
+  box.append(main);
+  box.append(element("div", "weather-city", weather.city));
+  const rain = weather.rain == null ? "" : ` · ${weather.rain}% rain`;
+  box.append(element("div", "weather-line", `Today ${weather.high}° / ${weather.low}°${rain}`));
+  box.append(element("div", "weather-line", `Tomorrow: ${weather.tomorrow}`));
+}
+
+function renderSpeed(speed) {
+  const seconds = (value) => (value == null ? "–" : `${(value / 1000).toFixed(1)} s`);
+  $("speed-heard").textContent = seconds(speed.stt);
+  $("speed-spoke").textContent = seconds(speed.audio);
+}
+
+function tickClock() {
+  const now = new Date();
+  $("clock").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  $("today").textContent = now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
   renderTimers();
+}
+
+async function refreshDashboard() {
+  if (!window.pywebview?.api) return;
+  const data = await window.pywebview.api.dashboard();
+  timers = data.timers;
+  renderTimers();
+  renderNotes(data.notes);
+  renderWeather(data.weather);
+  renderSpeed(data.speed);
 }
 
 function press() {
@@ -400,6 +464,7 @@ $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mut
 $("settings-close").addEventListener("click", () => ($("settings").hidden = true));
 $("settings-save").addEventListener("click", saveSettings);
 $("ask").addEventListener("submit", sendTyped);
+$("speed-tile").addEventListener("click", openActivity);
 $("start-with-windows").addEventListener("change", async (event) => {
   event.target.checked = await window.pywebview.api.set_start_with_windows(event.target.checked);
 });
@@ -411,14 +476,15 @@ document.addEventListener("keydown", (event) => {
   }
 });
 greet();
+tickClock();
+setInterval(tickClock, 1000);
 
 window.addEventListener("pywebviewready", async () => {
   state = await window.pywebview.api.ready();
   showHistory(state.history);
   fillSettings();
-  refreshTimers();
-  setInterval(renderTimers, 1000);
-  setInterval(refreshTimers, 5000);
+  refreshDashboard();
+  setInterval(refreshDashboard, 30000);
   setMuted(state.muted);
   if (state.error) {
     setStatus("error");

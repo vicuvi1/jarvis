@@ -77,13 +77,19 @@ Then double-click **Jarvis**. It runs without a console window (`pythonw -m ui.a
   question; Jarvis answers when you stop talking (Ctrl+1 keeps working too).
 - Or type a question in the box at the bottom and press Enter: it's answered (and spoken)
   exactly like a spoken one.
-- Running timers and reminders show as pills under the header with a live countdown; × cancels.
+- The window is a dashboard: the conversation on the left; on the right the time, weather
+  (your city), running timers and reminders with a live countdown (× cancels), your latest
+  notes and how fast Jarvis answers (click it for details). Below 900 px wide only the
+  conversation shows.
+- While you talk, the orb grows and shrinks with your actual mic volume, so you can see it
+  hears you.
 - The window opens with your last 20 messages (under "Earlier"), so you can scroll back.
 - The status under the name shows Starting / Ready / Listening / Thinking / Speaking.
 - Under each answer: the time, ⚡ instant when no Claude was needed, and how fast it heard
   and answered you.
 - ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
-  (Moonshine / Whisper / Deepgram if `DEEPGRAM_API_KEY` is set), mic gain, and plugins.
+  (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram
+  if `DEEPGRAM_API_KEY` is set), mic gain, and plugins.
   Saved in `data/jarvis.db`.
 - If `ANTHROPIC_API_KEY` is missing, the window says so instead of starting.
 - Logs: `logs/jarvis.log`. To run with a console for debugging: `.\.venv\Scripts\python -m ui.app`.
