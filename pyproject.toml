@@ -13,6 +13,8 @@ dependencies = [
     "pycaw>=20240210",
     "winrt-Windows.Media.Control>=3.2",
     "winrt-Windows.Foundation>=3.2",
+    "google-api-python-client>=2.150",
+    "google-auth-oauthlib>=1.2",
     "openwakeword>=0.6",
     "onnx-asr[hub]>=0.13",
 ]

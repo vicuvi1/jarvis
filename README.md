@@ -149,6 +149,29 @@ Press the talk key while Jarvis is speaking to cut it off. Saying only "stop" or
 keeps it quiet. The language setting changes what Jarvis understands, the language it replies
 in, and its voice (the first use of a language downloads its voice, about 60 MB).
 
+### Web search, media, briefing
+
+- **Web search** ("Who won the match last night?"): Claude searches with Anthropic's web
+  search, about $0.01 per search on your API bill. Answers that need it take ~4–6 s.
+- **Media** ("Pause the music", "Next song", "What's playing?"): controls whatever app is
+  playing (Spotify, YouTube in the browser, ...) through Windows' media controls.
+- **Briefing** ("Good morning"): weather, today's calendar, timers and notes in a few sentences.
+
+### Google Calendar and Gmail (one-time setup, ~15 minutes)
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/), create a project (any name).
+2. *APIs & Services → Library*: enable **Google Calendar API** and **Gmail API**.
+3. *APIs & Services → OAuth consent screen*: choose **External**, fill in the app name and
+   your email, and add your own Google address under **Test users**. Then set the
+   publishing status to **In production**: otherwise Google signs you out every 7 days.
+   Google will warn that the app isn't verified; that's expected for your own app.
+4. *APIs & Services → Credentials → Create credentials → OAuth client ID*, type
+   **Desktop app**. Copy the client ID and client secret.
+5. In Jarvis: ⚙ → Plugins → google, paste both and Save. They're stored in Windows
+   Credential Manager, never in a file.
+6. Ask "What's on my calendar today?". Your browser opens Google's sign-in once; allow
+   access, then ask again. Sending an email or adding an event always asks for a spoken yes.
+
 ## Project layout
 
 ```

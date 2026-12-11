@@ -27,7 +27,8 @@ hiddenimports = [
 for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "piper",
                 "openwakeword", "moonshine_voice", "onnx_asr", "tokenizers", "clr_loader", "pythonnet",
                 "comtypes", "pycaw", "pipecat_resampler", "kokoro_onnx", "espeakng_loader",
-                "phonemizer", "winrt"]:
+                "phonemizer", "winrt", "googleapiclient", "google_auth_oauthlib", "google.auth",
+                "google.oauth2", "httplib2", "oauthlib", "requests_oauthlib"]:
     package_datas, package_binaries, package_imports = collect_all(package)
     datas += package_datas
     binaries += package_binaries
@@ -36,7 +37,7 @@ for jarvis_package in ["core", "brain", "voice", "ui"]:
     hiddenimports += collect_submodules(jarvis_package)
 datas += collect_data_files("pipecat")
 for distribution in ["pipecat-ai", "jarvis", "openwakeword", "piper-tts", "pywebview", "pycaw",
-                     "onnx-asr", "kokoro-onnx"]:
+                     "onnx-asr", "kokoro-onnx", "google-api-python-client", "google-auth"]:
     datas += copy_metadata(distribution, recursive=True)
 
 analysis = Analysis(

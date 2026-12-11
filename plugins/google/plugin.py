@@ -1,0 +1,187 @@
+"""Google Calendar and Gmail through Google's official API client.
+
+The first time a tool runs, Jarvis opens Google's sign-in page in the browser. The login
+token is kept in Windows Credential Manager and renewed automatically after that.
+"""
+import asyncio
+import base64
+import json
+from datetime import datetime, timedelta
+from email.message import EmailMessage
+
+from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
+from google_auth_oauthlib.flow import InstalledAppFlow
+from googleapiclient.discovery import build
+
+from core.plugin import BasePlugin, Tool, ToolResult
+
+SCOPES = [
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.send",
+]
+NO_CLIENT = ("Google isn't set up yet. Add the OAuth client ID and secret in Jarvis settings, "
+             "under the google plugin.")
+SIGN_IN_STARTED = "I opened Google sign-in in your browser. Finish it there, then ask me again."
+MAX_EMAILS = 10
+
+
+def event_line(event: dict) -> str:
+    start = event["start"].get("dateTime") or event["start"].get("date")
+    when = "all day" if "date" in event["start"] else datetime.fromisoformat(start).strftime("%H:%M")
+    where = f" at {event['location']}" if event.get("location") else ""
+    return f"{when}: {event.get('summary', '(no title)')}{where}"
+
+
+def header(message: dict, name: str) -> str:
+    for item in message["payload"].get("headers", []):
+        if item["name"].lower() == name.lower():
+            return item["value"]
+    return ""
+
+
+class GooglePlugin(BasePlugin):
+    """Reads the calendar and inbox; adds events and sends email only after a spoken yes."""
+
+    async def setup(self):
+        self.signing_in = False
+
+    def credentials(self) -> Credentials | None:
+        saved = self.ctx.secrets.get("token")
+        if not saved:
+            return None
+        creds = Credentials.from_authorized_user_info(json.loads(saved), SCOPES)
+        if not creds.valid and creds.refresh_token:
+            creds.refresh(Request())
+            self.ctx.secrets.set("token", creds.to_json())
+        return creds if creds.valid else None
+
+    def sign_in(self):
+        client = {"installed": {
+            "client_id": self.ctx.settings.get("client_id"),
+            "client_secret": self.ctx.settings.get("client_secret"),
+            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+            "token_uri": "https://oauth2.googleapis.com/token",
+            "redirect_uris": ["http://localhost"],
+        }}
+        try:
+            creds = InstalledAppFlow.from_client_config(client, SCOPES).run_local_server(
+                port=0, open_browser=True, timeout_seconds=300)
+            self.ctx.secrets.set("token", creds.to_json())
+        finally:
+            self.signing_in = False
+
+    async def service(self, name: str, version: str):
+        """The API client, or None after starting the browser sign-in."""
+        if not (self.ctx.settings.get("client_id") and self.ctx.settings.get("client_secret")):
+            raise PermissionError(NO_CLIENT)
+        creds = await asyncio.to_thread(self.credentials)
+        if creds:
+            return build(name, version, credentials=creds, cache_discovery=False)
+        if not self.signing_in:
+            self.signing_in = True
+            asyncio.get_running_loop().run_in_executor(None, self.sign_in)
+        return None
+
+    async def call(self, work, name: str, version: str) -> ToolResult:
+        try:
+            api = await self.service(name, version)
+            if api is None:
+                return ToolResult(SIGN_IN_STARTED)
+            return await asyncio.to_thread(work, api)
+        except PermissionError as error:
+            return ToolResult(str(error), is_error=True)
+
+    def tools(self) -> list[Tool]:
+        return [
+            Tool(name="calendar_today", description="Today's events from the user's Google Calendar.",
+                 input_schema={"type": "object", "properties": {}}, handler=self.calendar_today),
+            Tool(name="calendar_events",
+                 description="Google Calendar events for the next days (1 = today and tomorrow).",
+                 input_schema={"type": "object", "properties": {
+                     "days": {"type": "integer", "minimum": 1, "maximum": 31, "default": 7}}},
+                 handler=self.calendar_events),
+            Tool(name="calendar_add_event",
+                 description="Add an event to the user's Google Calendar. start and end are local "
+                             "ISO date-times like 2026-12-12T15:00.",
+                 input_schema={"type": "object", "properties": {
+                     "title": {"type": "string"}, "start": {"type": "string"},
+                     "end": {"type": "string"}, "location": {"type": "string", "default": ""}},
+                     "required": ["title", "start", "end"]},
+                 handler=self.calendar_add_event, risk="confirm",
+                 confirm_prompt="Add {title} to your calendar on {start}?"),
+            Tool(name="gmail_search",
+                 description="The user's latest emails (sender, subject, short preview). query uses "
+                             "Gmail search syntax, e.g. 'is:unread' or 'from:anna'.",
+                 input_schema={"type": "object", "properties": {
+                     "query": {"type": "string", "default": "in:inbox"},
+                     "count": {"type": "integer", "minimum": 1, "maximum": MAX_EMAILS, "default": 3}}},
+                 handler=self.gmail_search),
+            Tool(name="gmail_send", description="Send an email from the user's Gmail.",
+                 input_schema={"type": "object", "properties": {
+                     "to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}},
+                     "required": ["to", "subject", "body"]},
+                 handler=self.gmail_send, risk="confirm",
+                 confirm_prompt="Send the email to {to} with the subject {subject}?"),
+        ]
+
+    def list_events(self, api, start: datetime, end: datetime) -> ToolResult:
+        found = api.events().list(
+            calendarId="primary", timeMin=start.astimezone().isoformat(),
+            timeMax=end.astimezone().isoformat(), singleEvents=True, orderBy="startTime",
+        ).execute().get("items", [])
+        if not found:
+            return ToolResult("No events.")
+        days = {}
+        for event in found:
+            day = (event["start"].get("dateTime") or event["start"]["date"])[:10]
+            days.setdefault(day, []).append(event_line(event))
+        text = "\n".join(f"{day}:\n  " + "\n  ".join(lines) for day, lines in days.items())
+        return ToolResult(text, untrusted=True)
+
+    async def calendar_today(self, args: dict) -> ToolResult:
+        today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        return await self.call(lambda api: self.list_events(api, today, today + timedelta(days=1)),
+                               "calendar", "v3")
+
+    async def calendar_events(self, args: dict) -> ToolResult:
+        today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        end = today + timedelta(days=args.get("days", 7) + 1)
+        return await self.call(lambda api: self.list_events(api, today, end), "calendar", "v3")
+
+    async def calendar_add_event(self, args: dict) -> ToolResult:
+        def add(api):
+            event = {"summary": args["title"], "location": args.get("location", ""),
+                     "start": {"dateTime": datetime.fromisoformat(args["start"]).astimezone().isoformat()},
+                     "end": {"dateTime": datetime.fromisoformat(args["end"]).astimezone().isoformat()}}
+            api.events().insert(calendarId="primary", body=event).execute()
+            return ToolResult(f"Added {args['title']}.")
+        return await self.call(add, "calendar", "v3")
+
+    async def gmail_search(self, args: dict) -> ToolResult:
+        def search(api):
+            ids = api.users().messages().list(
+                userId="me", q=args.get("query", "in:inbox"), maxResults=args.get("count", 3),
+            ).execute().get("messages", [])
+            if not ids:
+                return ToolResult("No emails found.")
+            lines = []
+            for item in ids:
+                message = api.users().messages().get(
+                    userId="me", id=item["id"], format="metadata",
+                    metadataHeaders=["From", "Subject", "Date"]).execute()
+                lines.append(f"From: {header(message, 'From')}\nSubject: {header(message, 'Subject')}\n"
+                             f"Date: {header(message, 'Date')}\nPreview: {message.get('snippet', '')}")
+            return ToolResult("\n\n".join(lines), untrusted=True)
+        return await self.call(search, "gmail", "v1")
+
+    async def gmail_send(self, args: dict) -> ToolResult:
+        def send(api):
+            email = EmailMessage()
+            email["To"], email["Subject"] = args["to"], args["subject"]
+            email.set_content(args["body"])
+            raw = base64.urlsafe_b64encode(email.as_bytes()).decode()
+            api.users().messages().send(userId="me", body={"raw": raw}).execute()
+            return ToolResult(f"Sent to {args['to']}.")
+        return await self.call(send, "gmail", "v1")

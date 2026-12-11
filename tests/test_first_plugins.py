@@ -69,7 +69,8 @@ async def confirm(jarvis) -> str:
 
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
-    names = ["briefing", "clock", "media", "memory", "notes", "system", "timers", "weather", "web"]
+    names = ["briefing", "clock", "google", "media", "memory", "notes", "system", "timers",
+             "weather", "web"]
     assert statuses == {name: "loaded" for name in names}
 
 
@@ -196,3 +197,20 @@ async def test_plugins_can_only_call_safe_tools_of_other_plugins(tmp_path):
     briefing = await manager.run_tool("briefing__today", {})
     assert "Timers and reminders" in briefing.content and briefing.untrusted
     await manager.teardown_all()
+
+
+def test_google_events_read_as_short_lines():
+    from plugins.google.plugin import event_line
+
+    assert event_line({"summary": "Dentist", "location": "Main St",
+                       "start": {"dateTime": "2026-12-12T15:30:00+02:00"}}) == "15:30: Dentist at Main St"
+    assert event_line({"summary": "Holiday", "start": {"date": "2026-12-25"}}) == "all day: Holiday"
+
+
+async def test_google_without_client_says_how_to_set_it_up(jarvis):
+    result = await jarvis.manager.run_tool("google__calendar_today", {})
+    assert result.is_error and "settings" in result.content
+    tools = jarvis.manager.tools()
+    assert tools["google__gmail_send"][1].risk == "confirm"
+    assert tools["google__calendar_add_event"][1].risk == "confirm"
+    assert tools["google__gmail_search"][1].risk == "safe"

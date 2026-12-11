@@ -1,0 +1,23 @@
+{
+  "name": "google",
+  "version": "1.0.0",
+  "description": "Google Calendar and Gmail: today's events, adding events, reading and sending email. Sending and adding always ask for a spoken yes. Needs a Google OAuth client (see README).",
+  "class": "GooglePlugin",
+  "enabled": true,
+  "permissions": ["network", "secrets"],
+  "settings": {
+    "client_id": {
+      "type": "string",
+      "title": "OAuth client ID",
+      "description": "From Google Cloud Console → APIs & Services → Credentials (Desktop app).",
+      "default": "",
+      "secret": true
+    },
+    "client_secret": {
+      "type": "string",
+      "title": "OAuth client secret",
+      "default": "",
+      "secret": true
+    }
+  }
+}
