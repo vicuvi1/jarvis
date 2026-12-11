@@ -116,7 +116,7 @@ def test_announcements_from_plugins_are_shown(engine):
 
 
 def test_no_microphone_is_reported_and_retried(engine, monkeypatch):
-    monkeypatch.setattr(engine_module, "input_devices", lambda: [])
+    monkeypatch.setattr(engine_module, "input_devices", list)
     monkeypatch.setattr(engine_module, "RETRY_AFTER_FAILURE_SECS", 60)
 
     async def load_all():

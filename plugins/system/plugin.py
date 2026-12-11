@@ -9,7 +9,6 @@ from datetime import datetime
 from pathlib import Path
 
 from PIL import ImageGrab
-
 from pycaw.pycaw import AudioUtilities
 
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
