@@ -4,6 +4,10 @@ text; open them.
 Searching inside files uses an index: a table in the plugin's own SQLite file with the text
 of every document (SQLite's FTS5 full-text search). A background loop keeps it up to date:
 it reads files that are new or changed and forgets files that are gone.
+
+Asking about a long document ("what does the contract say about the notice period?") reads
+the whole file, cuts it into passages and returns the ones that match the question best,
+each with its page or part, ranked by the same FTS5 search in a throwaway in-memory table.
 """
 import asyncio
 import os
@@ -22,6 +26,7 @@ SKIP_FOLDERS = {"node_modules", "__pycache__", "venv", "site-packages", "appdata
 SEARCH_SECS = 10
 MAX_RESULTS = 10
 MAX_CHARS = 8000
+PASSAGE_CHARS = 1200
 MAX_PDF_PAGES = 30
 TEXT_TYPES = {".txt", ".md", ".csv", ".json", ".log", ".xml", ".html", ".ini", ".yaml", ".yml",
               ".py", ".js", ".ts", ".css", ".sql", ".srt", ".rtf", ".tex"}
@@ -100,11 +105,14 @@ def size_text(size: int) -> str:
     return f"{size / 1024 / 1024:.1f} MB"
 
 
-def pdf_text(path: Path, max_pages: int) -> str:
+def pdf_pages(path: Path, max_pages: int) -> list[str]:
     from pypdf import PdfReader
 
-    pages = PdfReader(path).pages[:max_pages]
-    return "\n".join(page.extract_text() or "" for page in pages)
+    return [page.extract_text() or "" for page in PdfReader(path).pages[:max_pages]]
+
+
+def pdf_text(path: Path, max_pages: int) -> str:
+    return "\n".join(pdf_pages(path, max_pages))
 
 
 def word_text(path: Path) -> str:
@@ -126,6 +134,62 @@ def file_text(path: Path, max_chars: int = MAX_CHARS,
         with open(path, encoding="utf-8", errors="replace") as file:
             return file.read(max_chars + 1)
     return None
+
+
+def file_parts(path: Path) -> list[tuple[str, str]] | None:
+    """The whole text (within the index limits) as (where, text) parts: one per page for a
+    PDF, a single part for other files. None for a type that can't be read as text."""
+    if path.suffix.lower() == ".pdf":
+        return [(f"page {number}", text)
+                for number, text in enumerate(pdf_pages(path, INDEX_PDF_PAGES), start=1)]
+    text = file_text(path, INDEX_MAX_CHARS)
+    return None if text is None else [("", text[:INDEX_MAX_CHARS])]
+
+
+def split_passages(parts: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Cut the parts into passages of about PASSAGE_CHARS, at paragraph ends where possible.
+    Each passage keeps where it is: its page, or "part 3 of 40" for files without pages."""
+    passages = []
+    for where, text in parts:
+        current = ""
+        for paragraph in re.split(r"\n\s*\n|\n", text):
+            if len(current) + len(paragraph) > PASSAGE_CHARS:
+                passages.append((where, current))
+                current = ""
+            while len(paragraph) > PASSAGE_CHARS:
+                passages.append((where, paragraph[:PASSAGE_CHARS]))
+                paragraph = paragraph[PASSAGE_CHARS:]
+            current += paragraph + "\n"
+        if current.strip():
+            passages.append((where, current))
+    passages = [(where, text.strip()) for where, text in passages if text.strip()]
+    if passages and not passages[0][0]:
+        passages = [(f"part {number} of {len(passages)}", text)
+                    for number, (_, text) in enumerate(passages, start=1)]
+    return passages
+
+
+def best_passages(passages: list[tuple[str, str]], question: str,
+                  budget: int = MAX_CHARS) -> list[tuple[str, str]]:
+    """The passages that match the question best (SQLite FTS5 ranking in a throwaway
+    in-memory table), as many as fit in budget characters, in the file's order."""
+    words = [word for word in re.findall(r"\w+", question) if len(word) >= 3]
+    if not words:
+        return []
+    table = sqlite3.connect(":memory:")
+    table.execute("CREATE VIRTUAL TABLE passages USING fts5(body, tokenize='porter unicode61')")
+    table.executemany("INSERT INTO passages (rowid, body) VALUES (?, ?)",
+                      [(number, text) for number, (_, text) in enumerate(passages)])
+    ranked = table.execute("SELECT rowid FROM passages WHERE passages MATCH ? ORDER BY rank",
+                           (" OR ".join(f'"{word}"' for word in words),)).fetchall()
+    table.close()
+    chosen, used = [], 0
+    for (number,) in ranked:
+        if used + len(passages[number][1]) > budget:
+            break
+        chosen.append(number)
+        used += len(passages[number][1])
+    return [passages[number] for number in sorted(chosen)]
 
 
 def update_index(store: sqlite3.Connection, folders: list[Path], stop: threading.Event) -> int:
@@ -273,10 +337,17 @@ class FilesPlugin(BasePlugin):
                      "query": {"type": "string", "description": "A few distinctive words"}}},
                  handler=self.search_text),
             Tool(name="read",
-                 description="The text inside a file found with find (text files, PDF, Word "
-                             f".docx; the first {MAX_CHARS} characters), to answer questions "
-                             "about it or summarize it.",
-                 input_schema=path_schema,
+                 description="The text inside a file found with find or search_text (text "
+                             f"files, PDF, Word .docx). Without question: the first {MAX_CHARS} "
+                             "characters, to summarize it. With question: the passages of the "
+                             "whole file that best match it, each marked with its page or "
+                             "part, so you can answer and say where it says so. To compare "
+                             "files, read each one with the same question.",
+                 input_schema={"type": "object", "required": ["path"], "properties": {
+                     "path": {"type": "string", "description": "Full path, from find"},
+                     "question": {"type": "string",
+                                  "description": "What to look for, in the document's words: "
+                                                 "\"notice period termination\""}}},
                  handler=self.read),
             Tool(name="open",
                  description="Open a file found with find in its usual app, for the user to "
@@ -318,6 +389,8 @@ class FilesPlugin(BasePlugin):
         path = self.allowed(args["path"])
         if not path:
             return ToolResult("No such file in the folders Jarvis may search.", is_error=True)
+        if args.get("question", "").strip():
+            return await self.read_for(path, args["question"])
         try:
             text = await asyncio.to_thread(file_text, path)
         except Exception as error:  # noqa: BLE001
@@ -329,6 +402,30 @@ class FilesPlugin(BasePlugin):
             return ToolResult(f"{path.name} has no readable text (maybe it is scanned pages).")
         cut = "\n[... cut off]" if len(text) > MAX_CHARS else ""
         return ToolResult(text[:MAX_CHARS] + cut, untrusted=True)
+
+    async def read_for(self, path: Path, question: str) -> ToolResult:
+        """The passages of the whole file that answer the question; a short file whole."""
+        try:
+            parts = await asyncio.to_thread(file_parts, path)
+        except Exception as error:  # noqa: BLE001
+            return ToolResult(f"Couldn't read {path.name}: {error}", is_error=True)
+        if parts is None:
+            return ToolResult(f"{path.suffix or 'This type of'} files can't be read as text. "
+                              "Offer to open it instead.", is_error=True)
+        passages = split_passages(parts)
+        if not passages:
+            return ToolResult(f"{path.name} has no readable text (maybe it is scanned pages).")
+        if sum(len(text) for _, text in passages) <= MAX_CHARS:
+            chosen, note = passages, "[The whole file]"
+        else:
+            chosen = best_passages(passages, question)
+            note = (f"[The {len(chosen)} passages of {len(passages)} that best match "
+                    f"\"{question}\"]")
+            if not chosen:
+                chosen = passages[:MAX_CHARS // PASSAGE_CHARS]
+                note = "[No passage matches those words; this is the beginning. Try other words.]"
+        lines = [f"{path.name}, {note}"] + [f"--- {where} ---\n{text}" for where, text in chosen]
+        return ToolResult("\n".join(lines), untrusted=True)
 
     async def open(self, args: dict) -> ToolResult:
         path = self.allowed(args["path"])
