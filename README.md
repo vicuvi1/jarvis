@@ -200,6 +200,11 @@ protocol", or press Run.
 - By voice, one with clicks or typing shows its steps and asks for one yes.
 - Moving the mouse, pressing Esc or saying "stop" ends it. A step that fails ends it too.
 - Send, Delete, Pay and similar always ask for their own yes. Tick "Ask me first" to ask at any step.
+- **Run n8n workflow** starts something in [n8n](https://n8n.io), like adding a row to a sheet. n8n must
+  be running, on this PC or with an https address. In n8n, start the workflow with a **Webhook** node
+  set to POST, publish it, and copy its Production URL into the step. The text you add arrives as
+  `body.text`. If the node responds "Immediately", Jarvis only knows that the workflow started; choose
+  "When Last Node Finishes" to hear about errors. A key for n8n goes in ⚙ under the protocols plugin.
 - Don't write passwords in a step: steps are saved as plain text on this PC. Jarvis also refuses to
   type into password fields it can recognize.
 

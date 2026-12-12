@@ -201,6 +201,8 @@ Each plugin = folder `plugins/<name>/` with:
   the app gives no name; nothing is clicked when that window is covered. One yes
   starts it, `must_ask` forces another one for send/delete/pay (by the button's real name too), and
   `Guard` stops it when the user moves the mouse, presses Esc or says stop. Typed text is never logged
+- `n8n.py` starts an n8n workflow through its webhook: https or this PC only, sent once (never repeated), and
+  such a protocol always needs a yes to start by voice, because the workflow can do anything
 - `recorder.py` turns what the user does once into steps: pynput's listener threads only fill a queue,
   `run()` makes the steps. Typed text is kept only when Windows says it is a normal text field
 - Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step.

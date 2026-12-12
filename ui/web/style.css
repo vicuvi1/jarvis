@@ -423,6 +423,8 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 .step-fields textarea { padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-2); color: var(--text); font: inherit; line-height: 1.5; resize: vertical; }
 .step-fields .step-number-field { flex: 0 0 90px; width: 90px; }
 .step-fields select { flex: none; }
+.step-fields.stacked { flex-direction: column; align-items: stretch; }
+.step-fields.stacked input[type="text"] { flex: none; }
 .step-result { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .step-result:empty { display: none; }
 .step-result.good { color: var(--today); }

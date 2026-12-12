@@ -1,7 +1,7 @@
 """Protocols: a name runs the user's own list of steps, also clicks, typing and keys.
 
 Every step is done in order, and the first one that fails stops the protocol: the next click
-would land in the wrong place. A protocol that uses the mouse or keyboard asks for one yes when it
+would land in the wrong place. A protocol that uses the mouse, the keyboard or n8n asks for one yes when it
 starts by voice (a click on Run in the window is that yes). It stops when the user moves the mouse,
 presses Esc or says stop. A step that sends, deletes or pays asks again, however it was started.
 """
@@ -11,7 +11,7 @@ import re
 import time
 
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
-from plugins.protocols import hands
+from plugins.protocols import hands, n8n
 from plugins.protocols.hands import CantDo, NotYet
 from plugins.windows.plugin import find_window, open_windows, window_in_front
 
@@ -132,6 +132,11 @@ def clean_step(step: dict) -> dict:
         keys = text_of(step, "keys", "Which keys to press", 40)
         hands.parse_keys(keys)
         clean["keys"] = "+".join(hands.key_names(keys))
+    elif kind == "n8n":
+        clean |= {"name": text_of(step, "name", "The workflow's name", 60),
+                  "url": n8n.check_address(text_of(step, "url", "The workflow's address", 1000))}
+        if str(step.get("text") or "").strip():
+            clean["text"] = text_of(step, "text", "The text to send", MAX_TYPED)
     elif kind == "wait":
         clean["seconds"] = number_of(step, "seconds", "The waiting time", MAX_WAIT_SECS)
     else:
@@ -159,11 +164,17 @@ def describe(step: dict) -> str:
     return {"open_app": "Open {name}", "open_site": "Open {url}", "switch": "Switch to {name}",
             "volume": "Volume {level}", "song": "Play {query}", "keys": "Press {keys}",
             "wait": "Wait {seconds:g} s", "wait_window": "Wait until {name} is open",
+            "n8n": "Run {name} in n8n",
             }[kind].format(**step)
 
 
 def uses_hands(steps: list[dict]) -> bool:
     return any(step["do"] in HANDS for step in steps)
+
+
+def asks_first(steps: list[dict]) -> bool:
+    """Whether starting it by voice needs a yes: an n8n workflow can do anything too."""
+    return uses_hands(steps) or any(step["do"] == "n8n" for step in steps)
 
 
 def must_ask(step: dict, name_there: str = "", window_title: str = "") -> bool:
@@ -173,6 +184,8 @@ def must_ask(step: dict, name_there: str = "", window_title: str = "") -> bool:
         return True
     if step["do"] == "click":
         return bool(RISKY_NAME.search(step["label"]) or RISKY_NAME.search(name_there))
+    if step["do"] == "n8n":
+        return bool(RISKY_NAME.search(step["name"]))
     if step["do"] == "keys":
         return step["keys"] in RISKY_KEYS or (
             step["keys"] == "enter" and bool(CHAT_WINDOWS.search(window_title)))
@@ -252,11 +265,11 @@ class ProtocolsPlugin(BasePlugin):
             "steps TEXT, last_run REAL, last_result TEXT)")
         self.running: asyncio.Task | None = None
         self.guard: Guard | None = None
-        self.with_hands = Intent(
+        self.with_yes = Intent(
             patterns=[NEVER_MATCHES], handler=self.start_intent, risk="confirm",
             confirm_prompt="Start the {name} protocol?",
             preview=lambda match: self.steps_text(match.groups["name"]))
-        self.without_hands = Intent(patterns=[NEVER_MATCHES], handler=self.start_intent)
+        self.without_yes = Intent(patterns=[NEVER_MATCHES], handler=self.start_intent)
         self.unsubscribe = self.ctx.bus.subscribe("heard", self.on_heard)
 
     async def teardown(self):
@@ -311,14 +324,14 @@ class ProtocolsPlugin(BasePlugin):
     def refresh_names(self):
         """The router matches compiled patterns, which hold the saved names."""
         protocols = self.all()
-        for intent, hands_used in ((self.with_hands, True), (self.without_hands, False)):
+        for intent, asking in ((self.with_yes, True), (self.without_yes, False)):
             intent.patterns = name_patterns(
-                [one["name"] for one in protocols if uses_hands(one["steps"]) is hands_used])
+                [one["name"] for one in protocols if asks_first(one["steps"]) is asking])
             intent.compiled = [re.compile(pattern, re.IGNORECASE) for pattern in intent.patterns]
 
     def intents(self) -> list[Intent]:
         self.refresh_names()
-        return [self.with_hands, self.without_hands]
+        return [self.with_yes, self.without_yes]
 
     def tools(self) -> list[Tool]:
         return [Tool(
@@ -451,6 +464,10 @@ class ProtocolsPlugin(BasePlugin):
             result = await guard.during(self.ctx.run_tool(tool, {field: step[field]}))
             if result.is_error:
                 raise CantDo(result.content)
+        elif kind == "n8n":
+            await guard.during(n8n.run_workflow(
+                step["name"], step["url"], {"text": step.get("text", "")},
+                self.ctx.settings.get("n8n_key") or ""))
         elif kind == "wait":
             await guard.sleep(step["seconds"])
         elif kind == "wait_window":

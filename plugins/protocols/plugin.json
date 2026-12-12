@@ -1,9 +1,17 @@
 {
   "name": "protocols",
   "version": "1.0.0",
-  "description": "Protocols: a name runs your own list of steps (\"start the work protocol\"): open apps and websites, arrange windows, click a spot you chose, type, press keys and wait. Make them on the Protocols page. Moving the mouse or pressing Esc stops one that uses them. Stored only on this PC.",
+  "description": "Protocols: a name runs your own list of steps (\"start the work protocol\"): open apps and websites, arrange windows, click a spot you chose, type, press keys, wait and run an n8n workflow. Make them on the Protocols page. Moving the mouse or pressing Esc stops one that uses them. Stored only on this PC; an n8n step sends its text to the address you gave it.",
   "class": "ProtocolsPlugin",
   "enabled": true,
-  "permissions": ["plugins"],
-  "settings": {}
+  "permissions": ["plugins", "network", "secrets"],
+  "settings": {
+    "n8n_key": {
+      "type": "string",
+      "title": "Key for n8n",
+      "description": "Optional. In the Webhook node choose Header Auth, with X-Jarvis-Key as the name and a long random text as the value. Put the same text here, so only Jarvis can start your workflows.",
+      "default": "",
+      "secret": true
+    }
+  }
 }

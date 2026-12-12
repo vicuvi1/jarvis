@@ -14,6 +14,7 @@ const STEP_KINDS = {
   volume: { name: "Volume", field: "level", hint: "20", unit: "out of 100" },
   music: { name: "Music", field: "action", choices: {
     play: "Play", pause: "Pause", next: "Next song", previous: "Previous song" } },
+  n8n: { name: "Run n8n workflow" },
   song: { name: "Play a song", field: "query", hint: "lofi beats" },
 };
 const BUTTONS = { left: "Click", double: "Double-click", right: "Right-click" };
@@ -99,6 +100,7 @@ function addStep(kind) {
   const step = { do: kind };
   if (field) step[field] = choices ? Object.keys(choices)[0] : "";
   if (kind === "click") Object.assign(step, { spot: null, label: "", button: "left" });
+  if (kind === "n8n") Object.assign(step, { name: "", url: "", text: "" });
   editing.steps.push(step);
   renderSteps();
   const row = $("protocol-edit-steps").lastElementChild;
@@ -131,7 +133,7 @@ function stepRow(step, index) {
   const row = make("li", "protocol-step");
   const body = make("div", "step-body");
   const result = make("small", "step-result");
-  body.append(make("b", "step-kind", kind.name), step.do === "click" ? clickFields(step, result) : stepField(step, kind), result);
+  body.append(make("b", "step-kind", kind.name), stepFields(step, kind, result), result);
 
   const ask = make("label", "step-ask");
   const box = make("input");
@@ -166,6 +168,31 @@ function choice(choices, value, label, change) {
   select.append(...Object.entries(choices).map(([key, text]) => new Option(text, key, false, key === value)));
   select.addEventListener("change", () => change(select.value));
   return select;
+}
+
+function stepFields(step, kind, result) {
+  if (step.do === "click") return clickFields(step, result);
+  return step.do === "n8n" ? n8nFields(step) : stepField(step, kind);
+}
+
+function n8nFields(step) {
+  const holder = make("div", "step-fields stacked");
+  for (const [field, label, hint] of [
+    ["name", "Name", "What it does, like: Add a row to my sheet"],
+    ["url", "Address", "The Production URL from the Webhook node in n8n"],
+    ["text", "Text to send", "Optional. The workflow gets it as “text”"],
+  ]) {
+    const input = make("input");
+    input.type = "text";
+    input.value = step[field] || "";
+    input.placeholder = hint;
+    input.maxLength = field === "name" ? 60 : field === "url" ? 1000 : 2000;
+    input.setAttribute("aria-label", `${label} of the workflow`);
+    input.addEventListener("input", () => (step[field] = input.value));
+    holder.append(input);
+  }
+  holder.append(make("span", "note", "In n8n, set the Webhook node to POST and publish the workflow."));
+  return holder;
 }
 
 function stepField(step, { name, field, hint, choices, long, unit }) {

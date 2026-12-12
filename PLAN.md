@@ -410,6 +410,7 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - Tested with real clicks and typing in small test windows; not yet tried by hand in the app
 - Step 2 done 2026-12-12: "Record what I do" (`recorder.py`), and clicks that find the button by name
 - Looked at on GitHub first: Microsoft's Skill Recorder and OpenAdapt (ideas taken), Terminator,
-  workflow-use, Power Automate (not used). n8n fits later as a "Run n8n workflow" step
+  workflow-use, Power Automate (not used)
+- "Run n8n workflow" step done 2026-12-12 (`n8n.py`)
 - Next, when the user says so: 3. computer settings and steps inside web pages, 4. making a protocol
   by voice

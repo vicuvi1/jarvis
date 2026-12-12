@@ -444,3 +444,71 @@ async def test_a_button_that_is_gone_is_looked_for_once(pc, monkeypatch):
     await run(pc, click("Old one"))
     assert pc.did == ["click left"]
     assert tries[-2:] == [True, True]
+
+
+@pytest.fixture
+async def n8n_server():
+    """A pretend n8n on this PC, which answers with the status it is told to."""
+    from aiohttp import web
+
+    server = SimpleNamespace(status=200, got=[])
+
+    async def answer(request):
+        server.got.append((await request.json(), request.headers.get("X-Jarvis-Key")))
+        if server.status == 302:
+            return web.Response(status=302, headers={"Location": "/webhook/other"})
+        return web.Response(status=server.status)
+
+    app = web.Application()
+    app.router.add_post("/webhook/{name}", answer)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+    server.url = f"http://127.0.0.1:{port}/webhook/row"
+    yield server
+    await runner.cleanup()
+
+
+async def test_n8n_gets_the_text_and_the_key_once(pc, n8n_server, monkeypatch):
+    monkeypatch.setattr(type(pc.plugin.ctx.settings), "get",
+                        lambda self, key: "secret-key" if key == "n8n_key" else None)
+    await run(pc, {"do": "n8n", "name": "Add a row", "url": n8n_server.url, "text": "Standup"})
+    assert n8n_server.got == [({"text": "Standup"}, "secret-key")]
+    assert pc.jarvis.announced == ["Work: done."]
+
+
+@pytest.mark.parametrize(("status", "says"), [
+    (401, "key"), (404, "Publish"), (500, "failed"), (302, "failed")])
+async def test_n8n_problems_stop_the_protocol(pc, n8n_server, status, says):
+    n8n_server.status = status
+    await run(pc, {"do": "n8n", "name": "Add a row", "url": n8n_server.url},
+              {"do": "volume", "level": 5})
+    assert says in pc.jarvis.announced[0]
+    assert len(n8n_server.got) == 1
+    assert pc.did == []
+
+
+async def test_n8n_that_is_not_running(pc):
+    problem = await pc.plugin.try_step(
+        {"do": "n8n", "name": "Add a row", "url": "http://localhost:9/webhook/x"})
+    assert problem == "I can't reach n8n. Is it running?"
+
+
+@pytest.mark.parametrize("url", [
+    "http://example.com/webhook/x", "http://localhost.example.com/webhook/x", "localhost:5678/x",
+    "https://me:pw@example.com/webhook/x", "file:///c:/webhook/x", "http://[bad/webhook/x",
+    "http://localhost:5678/webhook-test/x"])
+def test_n8n_addresses_that_are_refused(pc, url):
+    with pytest.raises(CantDo):
+        pc.plugin.save("work", [{"do": "n8n", "name": "Add a row", "url": url}])
+
+
+async def test_n8n_asks_before_it_starts_and_again_for_sending(pc, n8n_server):
+    pc.plugin.save("sheet", [{"do": "n8n", "name": "Add a row", "url": n8n_server.url}])
+    assert "Start the sheet protocol?" in await say(pc.jarvis, "start the sheet protocol")
+    assert pc.jarvis.gate.pending.preview == "1. Run Add a row in n8n"
+    await run(pc, {"do": "n8n", "name": "Send the report", "url": n8n_server.url})
+    assert len(pc.asked) == 1
+    assert n8n_server.got == []
