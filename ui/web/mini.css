@@ -1,0 +1,22 @@
+/* Mini Jarvis: the eclipse on the left, what was heard and the answer on the right */
+body.mini {
+  --size: 92px;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 10px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: radial-gradient(230px 150px at 0 50%, color-mix(in srgb, var(--state) 22%, transparent), transparent), var(--bg-2);
+}
+.mini .halo { filter: blur(4px); }
+body.mini[data-state="idle"] :is(.halo, .eye) { animation: none; }
+.mini-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mini-text p { margin: 0; }
+.mini-heard { overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.mini-heard:empty { display: none; }
+.mini-said { display: flex; flex-direction: column-reverse; max-height: 66px; overflow: hidden; font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.asking .mini-said { max-height: 44px; font-weight: 600; }
+.mini-buttons { display: flex; gap: 8px; margin-top: 7px; }
+.mini .primary.small { min-height: 28px; padding: 4px 12px; font-size: 12.5px; }
+.mini [hidden] { display: none; }
+.mini-stop { align-self: flex-start; }

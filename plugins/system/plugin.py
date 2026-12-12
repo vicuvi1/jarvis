@@ -386,6 +386,11 @@ class SystemPlugin(BasePlugin):
             ),
         ]
 
+    async def volume(self, level: int | None = None) -> int:
+        """The speaker volume for the window's slider, after setting it if a level is given.
+        Moving a slider is not an action to undo."""
+        return get_volume() if level is None else set_volume(level)
+
     async def change_volume(self, level: int) -> int:
         """Set the volume; "undo that" sets it back to what it was."""
         before = get_volume()

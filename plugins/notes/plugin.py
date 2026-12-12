@@ -101,6 +101,8 @@ class NotesPlugin(BasePlugin):
                 handler=self.delete_tool,
                 risk="confirm",
                 confirm_prompt="Delete that note?",
+                preview=lambda args: next(
+                    (text for note_id, _, text in self.newest(self.count()) if note_id == args["id"]), ""),
             ),
         ]
 

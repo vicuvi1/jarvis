@@ -82,6 +82,25 @@ def recent_history(db: sqlite3.Connection, limit: int = 20) -> list[dict]:
     return [dict(zip(("ts", "role", "text"), row, strict=True)) for row in reversed(rows)]
 
 
+def find_requests(db: sqlite3.Connection, query: str, limit: int = 30) -> list[dict]:
+    """What the user asked that contains the words as typed, newest first (the search box)."""
+    words = query.split()
+    if not words:
+        return []
+    rows = db.execute(
+        "SELECT id, ts, text FROM history WHERE role = 'user' "
+        + "AND instr(lower(text), lower(?)) " * len(words)
+        + "ORDER BY id DESC LIMIT ?", (*words, limit)).fetchall()
+    return [dict(zip(("id", "ts", "text"), row, strict=True)) for row in rows]
+
+
+def conversation_from(db: sqlite3.Connection, message_id: int, limit: int = 12) -> list[dict]:
+    """An old request and what came after it, oldest first."""
+    rows = db.execute("SELECT ts, role, text FROM history WHERE id >= ? ORDER BY id LIMIT ?",
+                      (message_id, limit)).fetchall()
+    return [dict(zip(("ts", "role", "text"), row, strict=True)) for row in rows]
+
+
 def search_history(db: sqlite3.Connection, query: str, limit: int = 5) -> list[dict]:
     """The `limit` old messages that best match any word of the query (3+ letters), each with
     the message before and after it. Oldest first."""

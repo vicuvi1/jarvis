@@ -51,27 +51,29 @@ EXPIRES_AFTER_SECS = 60
 @dataclass
 class PendingAction:
     """An action waiting for a yes. run() does it and returns the result text.
-    from_tool: True when Claude asked for it (the result goes back to Claude)."""
+    from_tool: True when Claude asked for it (the result goes back to Claude).
+    preview: what exactly will happen, for the window only (the whole email)."""
 
     prompt: str
     run: Callable[[], Awaitable[str]]
     from_tool: bool
+    preview: str = ""
     created: float = field(default_factory=time.monotonic)
 
 
 class ConfirmGate:
     """Holds at most one action waiting for the user's yes or no.
-    on_change(prompt) is called with the question when one is asked, and with None when it
+    on_change(prompt, preview) is called with the question when one is asked, and with None when it
     is answered or dropped (the window shows Yes / No buttons meanwhile)."""
 
-    def __init__(self, on_change: Callable[[str | None], None] | None = None):
+    def __init__(self, on_change: Callable[[str | None, str], None] | None = None):
         self._pending: PendingAction | None = None
         self.on_change = on_change
 
     def ask(self, action: PendingAction):
         self._pending = action
         if self.on_change:
-            self.on_change(action.prompt)
+            self.on_change(action.prompt, action.preview)
 
     @property
     def pending(self) -> PendingAction | None:
@@ -84,7 +86,7 @@ class ConfirmGate:
         had_one = self._pending is not None
         action, self._pending = self.pending, None
         if had_one and self.on_change:
-            self.on_change(None)
+            self.on_change(None, "")
         return action
 
 

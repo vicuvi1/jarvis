@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Mini Jarvis</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="mini.css">
+</head>
+<body class="mini awake" data-state="idle" data-face="idle">
+  <button id="open" type="button" class="eclipse" title="Open Jarvis" aria-label="Open Jarvis">
+    <span class="halo"></span>
+    <span class="waves"><i></i><i></i><i></i></span>
+    <span class="rim"></span>
+    <span class="moon"></span>
+    <span class="orbit"><span class="arc"></span><span class="spark"></span></span>
+    <svg class="face" viewBox="0 0 200 200" aria-hidden="true">
+      <g class="look">
+        <g class="part idle listen think speak ask deaf">
+          <rect class="eye left" x="74.2" y="77.5" width="9.6" height="21" rx="4.8"/>
+          <rect class="eye right" x="116.2" y="77.5" width="9.6" height="21" rx="4.8"/>
+        </g>
+        <path class="part line happy" d="M69.5 92Q79 75 88.5 92M111.5 92Q121 75 130.5 92"/>
+        <path class="part line sleep" d="M70 88Q79 96 88 88M112 88Q121 96 130 88"/>
+        <path class="part line thin ask" d="M113 68Q121 63 129 68"/>
+        <path class="part line thin deaf" d="M70 73L85 68M130 73L115 68"/>
+        <path class="part line idle ask" d="M87 113Q100 124 113 113"/>
+        <path class="part line listen sleep" d="M93 115Q100 121 107 115"/>
+        <path class="part line think" d="M93 116L108 114"/>
+        <path class="part line deaf" d="M87 115q4.5 -6 9 0t9 0t9 0"/>
+        <path class="part mouth speak" d="M86 109Q100 112 114 109Q112 128 100 128Q88 128 86 109Z"/>
+        <path class="part happy" d="M82 106Q100 109 118 106Q115 129 100 129Q85 129 82 106Z"/>
+      </g>
+    </svg>
+  </button>
+  <div class="mini-text">
+    <p id="heard" class="mini-heard"></p>
+    <p id="said" class="mini-said">Listening…</p>
+    <div id="buttons" class="mini-buttons" hidden>
+      <button id="yes" type="button" class="primary small">Yes, do it</button>
+      <button id="look" type="button" class="primary small">See it first</button>
+      <button id="no" type="button" class="secondary small">No</button>
+    </div>
+  </div>
+  <button id="stop" type="button" class="secondary small mini-stop" hidden>Stop</button>
+  <script src="mini.js"></script>
+</body>
+</html>

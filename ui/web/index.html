@@ -16,6 +16,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h2v4H3zm4-4h2v12H7zm4-3h2v18h-2zm4 5h2v8h-2zm4 2h2v4h-2z"/></svg>
       <span><b id="talk-freely-title">Let's talk</b><small id="talk-freely-note">No key, no “Jarvis”. Just speak</small></span>
     </button>
+    <input id="find" class="find" type="search" placeholder="Find a request" aria-label="Find a request">
     <div id="runs" class="runs"></div>
     <div class="places">
       <button id="setup-button" type="button" class="place" hidden><span class="place-dot"></span>Connect<b id="bar-setup"></b></button>
@@ -79,6 +80,7 @@
       <section id="confirm" class="confirm-card" role="alertdialog" aria-labelledby="confirm-text" hidden>
         <p class="confirm-label">I need your yes</p>
         <p id="confirm-text" class="confirm-text"></p>
+        <div id="confirm-preview" class="confirm-preview" hidden></div>
         <div class="confirm-buttons">
           <button id="confirm-yes" type="button" class="primary">Yes, do it</button>
           <button id="confirm-no" type="button" class="secondary">No</button>
@@ -87,6 +89,17 @@
       </section>
     </main>
 
+    <div id="announcer" class="only-read-aloud" aria-live="polite"></div>
+    <section id="player" class="player" aria-label="Now playing" hidden>
+      <div class="player-song"><b id="player-title"></b><small id="player-artist"></small></div>
+      <button type="button" data-play="previous" aria-label="Previous" title="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM19 5v14L9.5 12z"/></svg></button>
+      <button type="button" id="player-toggle" data-play="pause" class="main-button" aria-label="Pause" title="Pause">
+        <svg class="when-playing" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/></svg>
+        <svg class="when-paused" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+      <button type="button" data-play="next" aria-label="Next" title="Next"><svg viewBox="0 0 24 24"><path d="M15.500 5H18v14h-2.500zM5 5v14l9.500-7z"/></svg></button>
+      <input id="player-volume" type="range" min="0" max="100" aria-label="Volume" title="Volume">
+    </section>
     <div id="timers" class="glance"></div>
     <form id="ask" class="ask" autocomplete="off">
       <div class="ask-line">
@@ -105,6 +118,19 @@
 
   <div id="scrim" class="scrim" hidden></div>
 
+  <aside id="past" class="panel" hidden>
+    <div class="panel-header">
+      <h2 id="past-date"></h2>
+      <button id="past-close" class="icon-button" aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.600 5.600-1.400 1.400-5.600-5.600L6.400 19 5 17.600l5.600-5.600L5 6.400z"/></svg>
+      </button>
+    </div>
+    <div class="panel-body">
+      <div id="past-messages" class="past-messages"></div>
+      <button id="past-again" type="button" class="primary">Ask this again</button>
+    </div>
+  </aside>
+
   <aside id="settings" class="panel" hidden>
     <div class="panel-header">
       <h2>Settings</h2>
@@ -121,6 +147,13 @@
             <div class="note">Jarvis starts in the tray when you sign in.</div>
           </div>
           <span class="switch"><input id="start-with-windows" type="checkbox"><span class="track"></span></span>
+        </div>
+        <div class="row">
+          <div>
+            <div class="row-title">Mini Jarvis</div>
+            <div class="note">While you work in another app, a small Jarvis in the corner shows what it heard, its answer, and its yes or no questions.</div>
+          </div>
+          <span class="switch"><input id="mini-window" type="checkbox"><span class="track"></span></span>
         </div>
       </section>
       <section class="card">

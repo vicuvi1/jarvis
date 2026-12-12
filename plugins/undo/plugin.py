@@ -40,6 +40,11 @@ class UndoPlugin(BasePlugin):
         itself a volume change): they are not kept."""
         if not self.undoing:
             self.step, self.step_at = step, time.monotonic()
+            await self.show(step["what"])
+
+    async def show(self, what: str | None):
+        """The window has an Undo button while there is something to undo."""
+        await self.ctx.bus.publish("can_undo", {"what": what, "secs": UNDO_WITHIN_SECS})
 
     def fresh_step(self) -> dict | None:
         if self.step and time.monotonic() - self.step_at > UNDO_WITHIN_SECS:
@@ -52,6 +57,7 @@ class UndoPlugin(BasePlugin):
     async def run(self, step: dict) -> bool:
         """Run a "safe" step. The slot is emptied first: an action is undone only once."""
         self.step, self.undoing = None, True
+        await self.show(None)
         try:
             result = await self.ctx.run_tool(step["tool"], step["args"])
         finally:
@@ -99,5 +105,6 @@ class UndoPlugin(BasePlugin):
                 return ToolResult(f"Undone: {step['what']}.")
             return ToolResult("The undo failed.", is_error=True)
         self.step = None
+        await self.show(None)
         return ToolResult(f"Not undone yet. To undo it, call {step['tool']} with "
                           f"{json.dumps(step['args'])} now. The app asks the user for a yes.")

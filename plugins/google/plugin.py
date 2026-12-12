@@ -83,6 +83,18 @@ def client_in(folder: Path) -> dict | None:
     return None
 
 
+def event_preview(args: dict) -> str:
+    """The event as it will be, for the yes card."""
+    fields = {"Title": "title", "Starts": "start", "Ends": "end", "Place": "location"}
+    return "\n".join(f"{name}: {args[key].replace('T', ' ')}" if key in ("start", "end") else f"{name}: {args[key]}"
+                     for name, key in fields.items() if args.get(key))
+
+
+def email_preview(args: dict) -> str:
+    """The whole email, for the yes card."""
+    return f"To: {args['to']}\nSubject: {args['subject']}\n\n{args['body']}"
+
+
 class GooglePlugin(BasePlugin):
     """Reads the calendar and inbox; adds events and sends email only after a spoken yes."""
 
@@ -181,7 +193,7 @@ class GooglePlugin(BasePlugin):
                      "location": {"type": "string", "default": ""}},
                      "required": ["title", "start"]},
                  handler=self.calendar_add_event, risk="confirm",
-                 confirm_prompt="Add {title} to your calendar on {start}?"),
+                 confirm_prompt="Add {title} to your calendar on {start}?", preview=event_preview),
             Tool(name="calendar_update_event",
                  description="Move or rename an event. event_id is the [id ...] from the event "
                              "lists (never say ids out loud); title is the event's title as it "
@@ -193,7 +205,7 @@ class GooglePlugin(BasePlugin):
                      "location": {"type": "string", "default": ""}},
                      "required": ["event_id", "title"]},
                  handler=self.calendar_update_event, risk="confirm",
-                 confirm_prompt="Change {title} in your calendar?"),
+                 confirm_prompt="Change {title} in your calendar?", preview=event_preview),
             Tool(name="calendar_delete_event",
                  description="Delete an event. event_id is the [id ...] from the event lists.",
                  input_schema={"type": "object", "properties": {
@@ -223,7 +235,8 @@ class GooglePlugin(BasePlugin):
                      "reply_to_id": {"type": "string", "default": ""}},
                      "required": ["to", "subject", "body"]},
                  handler=self.gmail_send, risk="confirm",
-                 confirm_prompt="Send the email to {to} with the subject {subject}?"),
+                 confirm_prompt="Send the email to {to} with the subject {subject}?",
+                 preview=email_preview),
         ]
 
     def list_events(self, api, start: datetime, end: datetime) -> ToolResult:

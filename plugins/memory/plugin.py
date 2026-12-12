@@ -410,6 +410,8 @@ class MemoryPlugin(BasePlugin):
                 handler=self.forget_tool,
                 risk="confirm",
                 confirm_prompt="Should I forget that?",
+                preview=lambda args: next(
+                    (text for fact_id, _, text in self.facts() if fact_id == args["id"]), ""),
             ),
             Tool(
                 name="search_memories",

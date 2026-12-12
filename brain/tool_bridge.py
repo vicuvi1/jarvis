@@ -3,6 +3,7 @@
 run_tool(): the PluginManager or the McpManager."""
 from collections.abc import Callable
 
+from loguru import logger
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.frames.frames import (
@@ -83,6 +84,16 @@ def confirm_prompt(tool: Tool, args: dict) -> str:
     return f"{question} Say yes or no."
 
 
+def preview(tool: Tool, args: dict) -> str:
+    """What exactly will happen, for the yes card. A preview that fails never blocks the question."""
+    make = getattr(tool, "preview", None)
+    try:
+        return make(args) if make else ""
+    except Exception:  # noqa: BLE001
+        logger.exception(f"No preview for {tool.name}")
+        return ""
+
+
 def register_tools(
     llm: LLMService,
     manager: PluginManager,
@@ -112,7 +123,8 @@ def make_handler(full_name, tool, source, confirm, on_say):
                 return
             log_tool_call(source.db, source_name, tool_name, args, "asked for a yes")
             prompt = confirm_prompt(tool, args)
-            confirm.ask(PendingAction(prompt=prompt, run=run, from_tool=True))
+            confirm.ask(PendingAction(prompt=prompt, run=run, from_tool=True,
+                                      preview=preview(tool, args)))
             await params.result_callback(
                 WAITING_FOR_CONFIRMATION.format(prompt=prompt),
                 properties=FunctionCallResultProperties(run_llm=False),
