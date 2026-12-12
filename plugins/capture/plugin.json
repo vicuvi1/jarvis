@@ -1,0 +1,9 @@
+{
+  "name": "capture",
+  "version": "1.0.0",
+  "description": "Quick capture by voice: select text in any app and say \"capture this\" (or \"capture this as idea for the report\", \"save this to my notes\"). The text, the window's title and your comment are saved as a note. Needs the selection and notes plugins.",
+  "class": "CapturePlugin",
+  "enabled": true,
+  "permissions": ["plugins"],
+  "settings": {}
+}
