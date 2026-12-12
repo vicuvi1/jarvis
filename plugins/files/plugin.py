@@ -8,6 +8,9 @@ it reads files that are new or changed and forgets files that are gone.
 Asking about a long document ("what does the contract say about the notice period?") reads
 the whole file, cuts it into passages and returns the ones that match the question best,
 each with its page or part, ranked by the same FTS5 search in a throwaway in-memory table.
+
+Files the user dropped on the window (give) may be read wherever they are, until the window lets
+go of them: Claude sees their paths, and "this file" means the newest one.
 """
 import asyncio
 import os
@@ -19,6 +22,9 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
+from PIL import Image
+
+from core.pictures import to_jpeg
 from core.plugin import BasePlugin, Tool, ToolResult
 
 HOME_FOLDERS = ("Documents", "Downloads", "Desktop")
@@ -34,6 +40,9 @@ OPEN_TYPES = TEXT_TYPES - {".py", ".js", ".ts", ".html"} | {
     ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".odt", ".epub",
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".mp3", ".wav", ".flac", ".m4a",
     ".mp4", ".mkv", ".mov", ".avi", ".zip"}
+PICTURE_TYPES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+MAX_GIVEN = 5
+CANT_READ = "I can read PDF, Word and text files, and look at pictures. Not {kind} files."
 WORD_XML = "word/document.xml"
 INDEX_TYPES = {".pdf", ".docx", ".txt", ".md", ".rtf", ".tex"}
 INDEX_MAX_BYTES = 30 * 1024 * 1024
@@ -249,11 +258,17 @@ def search_index(store: sqlite3.Connection, query: str,
     return []
 
 
+def jpeg_of(path: Path) -> bytes:
+    with Image.open(path) as picture:
+        return to_jpeg(picture)
+
+
 class FilesPlugin(BasePlugin):
-    """Read-only tools: find, search_text, read, open. All stay inside the user's chosen
-    folders."""
+    """Read-only tools: find, search_text, read, look, open. All stay inside the user's chosen
+    folders, and the files they gave to Jarvis themselves."""
 
     async def setup(self):
+        self.given: list[Path] = []
         self.ctx.store.executescript(INDEX_TABLES)
         self.stop = threading.Event()
         self.index_ready = bool(self.ctx.store.execute("SELECT 1 FROM indexed LIMIT 1").fetchone())
@@ -298,6 +313,37 @@ class FilesPlugin(BasePlugin):
         return self.ctx.store.execute(
             "SELECT path, changed FROM indexed ORDER BY changed DESC LIMIT ?", (count,)).fetchall()
 
+    def give(self, path: str) -> str | None:
+        """The user dropped this file on the window: it may be read now. Returns what is wrong
+        with it, or None."""
+        try:
+            real = Path(path).resolve(strict=True)
+        except OSError:
+            return "I can't find that file."
+        if not real.is_file():
+            return "Drop a file, not a folder."
+        kind = real.suffix.lower()
+        if kind not in TEXT_TYPES | PICTURE_TYPES | {".pdf", ".docx"}:
+            return CANT_READ.format(kind=kind or "such")
+        self.given = [*(old for old in self.given if old != real), real][-MAX_GIVEN:]
+        return None
+
+    def take_back(self, path: str | None = None):
+        """Let go of one given file, or of all."""
+        self.given = [old for old in self.given if path and str(old) != path]
+
+    def given_files(self) -> list[dict]:
+        return [{"path": str(path), "name": path.name,
+                 "picture": path.suffix.lower() in PICTURE_TYPES} for path in self.given]
+
+    def prompt_context(self) -> str:
+        if not self.given:
+            return ""
+        return "\n".join([
+            ("Files the user just dropped on the window. \"This\", \"this file\" or \"it\" means the "
+            "last one. Read a document with files__read, look at a picture with files__look, before "
+            "you answer about it:"), *(str(path) for path in self.given)])
+
     def folders(self) -> list[Path]:
         extra = [Path(part.strip()) for part in self.ctx.settings.get("extra_folders").split(";")
                  if part.strip()]
@@ -309,7 +355,7 @@ class FilesPlugin(BasePlugin):
             real = Path(path).resolve(strict=True)
         except OSError:
             return None
-        inside = any(real.is_relative_to(folder.resolve()) for folder in self.folders())
+        inside = real in self.given or any(real.is_relative_to(folder.resolve()) for folder in self.folders())
         return real if inside and real.is_file() else None
 
     def tools(self) -> list[Tool]:
@@ -349,6 +395,11 @@ class FilesPlugin(BasePlugin):
                                   "description": "What to look for, in the document's words: "
                                                  "\"notice period termination\""}}},
                  handler=self.read),
+            Tool(name="look",
+                 description="Look at a picture file (photo, screenshot, scanned page) found with "
+                             "find or dropped by the user, to say what is on it or read it.",
+                 input_schema=path_schema,
+                 handler=self.look),
             Tool(name="open",
                  description="Open a file found with find in its usual app, for the user to "
                              "look at (documents, pictures, audio, video; not programs).",
@@ -426,6 +477,16 @@ class FilesPlugin(BasePlugin):
                 note = "[No passage matches those words; this is the beginning. Try other words.]"
         lines = [f"{path.name}, {note}"] + [f"--- {where} ---\n{text}" for where, text in chosen]
         return ToolResult("\n".join(lines), untrusted=True)
+
+    async def look(self, args: dict) -> ToolResult:
+        path = self.allowed(args["path"])
+        if not path or path.suffix.lower() not in PICTURE_TYPES:
+            return ToolResult("No such picture in the folders Jarvis may search.", is_error=True)
+        try:
+            jpeg = await asyncio.to_thread(jpeg_of, path)
+        except Exception as error:  # noqa: BLE001
+            return ToolResult(f"Couldn't open {path.name}: {error}", is_error=True)
+        return ToolResult(f"The picture {path.name} follows.", image=jpeg)
 
     async def open(self, args: dict) -> ToolResult:
         path = self.allowed(args["path"])

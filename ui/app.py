@@ -13,6 +13,7 @@ from pathlib import Path
 
 import webview
 from loguru import logger
+from webview.dom import DOMEventHandler
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from brain.pipeline import IDLE_RESET_SECS
@@ -152,7 +153,13 @@ class Api:
         return self._app.open_conversation(conversation)
 
     def leave_conversation(self):
-        self._app.conversations.leave()
+        self._app.leave_conversation()
+
+    def pick_file(self):
+        self._app.pick_file()
+
+    def take_back_file(self, path: str):
+        self._app.take_back_files(path)
 
     def fix_heard(self, heard: str, meant: str) -> dict:
         return self._app.fix_heard(heard, meant)
@@ -300,6 +307,7 @@ class JarvisApp:
             screen=main_screen(), background_color="#0c0d10",
         )
         self.window.events.closing += self.on_closing
+        self.window.events.loaded += self.accept_drops
         self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.send_text, self.show_window)
         self.mini.set_enabled(self.settings.get("mini_window"))
         self.tray.start()
@@ -324,6 +332,39 @@ class JarvisApp:
             self.told_about_tray = True
             self.tray.notify(STILL_RUNNING_MESSAGE)
         return False
+
+    def accept_drops(self):
+        """Only the drop event that pywebview handles itself knows the full path of a file."""
+        self.window.dom.document.events.drop += DOMEventHandler(
+            self.on_drop, prevent_default=True, stop_propagation=True)
+
+    def on_drop(self, event: dict):
+        files = event.get("dataTransfer", {}).get("files", [])
+        self.give_files([file["pywebviewFullPath"] for file in files if "pywebviewFullPath" in file])
+
+    def pick_file(self):
+        chosen = self.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True)
+        self.give_files(chosen or [])
+
+    def give_files(self, paths: list[str]):
+        """The user dropped or picked files: from now on "this file" means them."""
+        plugin = self.plugin("files")
+        if not plugin:
+            self.send({"type": "error", "message": "The files plugin is off. Turn it on in Settings."})
+            return
+        problems = [problem for problem in map(plugin.give, paths) if problem]
+        if problems:
+            self.send({"type": "error", "message": problems[0]})
+        self.show_files()
+
+    def take_back_files(self, path: str | None = None):
+        plugin = self.plugin("files")
+        if plugin:
+            plugin.take_back(path)
+            self.show_files()
+
+    def show_files(self):
+        self.send({"type": "files", "files": self.plugin("files").given_files()})
 
     async def notify(self, text: str):
         """Also show plugin announcements (timers, reminders) as a Windows notification."""
@@ -488,12 +529,19 @@ class JarvisApp:
     def open_conversation(self, conversation: int) -> list[dict]:
         """Go on with an old conversation. Claude gets the end of it with the next question,
         unless it is the one Claude still has in its context."""
+        if conversation != self.conversations.current:
+            self.take_back_files()
         forgotten = time.time() - self.conversations.last > IDLE_RESET_SECS
         messages = self.conversations.open(conversation)
         if messages and self.engine:
             known = conversation == self.claude_knows and not forgotten
             self.engine.recall("" if known else self.conversations.recall_note(conversation))
         return messages
+
+    def leave_conversation(self):
+        """Back on the start page: what comes next has nothing to do with it, or its files."""
+        self.conversations.leave()
+        self.take_back_files()
 
     def title_conversations(self):
         """Only with Claude: another provider was chosen to keep conversations away from it."""

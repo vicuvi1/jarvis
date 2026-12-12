@@ -84,6 +84,7 @@ const jarvis = {
     else if (event.type === "conversation") setTalkingFreely(event.value);
     else if (event.type === "overheard") markOverheard();
     else if (event.type === "new_conversation") clearChat(event.id);
+    else if (event.type === "files") renderFiles(event.files);
     else if (event.type === "conversations") refreshConversations();
   },
 };
@@ -705,6 +706,38 @@ function addInline(node, text) {
 function addHistoryMessage(item) {
   addMessage(item.role === "user" ? "user" : "jarvis", item.text, new Date(item.ts * 1000), false);
 }
+
+/* Files you dropped on the window, or chose with +. The next questions are about them. */
+function renderFiles(files) {
+  $("files").hidden = !files.length;
+  const chips = files.map((file) => {
+    const chip = element("span", "file", file.name);
+    chip.title = file.path;
+    chip.append(crossButton(`Take ${file.name} away`, () => window.pywebview.api.take_back_file(file.path)));
+    return chip;
+  });
+  const newest = files[files.length - 1];
+  const questions = !newest ? [] : newest.picture ? ["What is on this picture?", "Read the text on it"]
+    : ["Summarize this file", "What do I have to do here?"];
+  if (files.filter((file) => !file.picture).length > 1) questions.push("Compare these files");
+  $("files").replaceChildren(...chips, ...questions.map((question) => {
+    const button = element("button", "idea", question);
+    button.type = "button";
+    button.addEventListener("click", ask(question));
+    return button;
+  }));
+  if (files.length) $("ask-input").focus();
+}
+
+/* Python gets the drop itself (ui/app.py): only there the full path of the file is known. */
+let dropTimer = null;
+document.addEventListener("dragover", (event) => {
+  if (!event.dataTransfer.types.includes("Files")) return;
+  event.preventDefault();
+  $("drop-here").hidden = false;
+  clearTimeout(dropTimer);
+  dropTimer = setTimeout(() => ($("drop-here").hidden = true), 250);
+});
 
 /* The start page. What you ask from there is a new conversation, unless something still runs. */
 function goHome() {
@@ -1762,6 +1795,7 @@ $("name-form").addEventListener("submit", (event) => {
   changeAbout("name", null, $("call-name").value);
   $("call-name").blur();
 });
+$("pick-file").addEventListener("click", () => window.pywebview.api.pick_file());
 $("home-button").addEventListener("click", goHome);
 $("talk-freely").addEventListener("click", () => window.pywebview.api.set_conversation(!talkingFreely));
 $("bar-mode").addEventListener("change", (event) => quickSetting("listen_mode", event.target.value));

@@ -104,8 +104,12 @@
       <input id="player-volume" type="range" min="0" max="100" aria-label="Volume" title="Volume">
     </section>
     <div id="timers" class="glance"></div>
+    <div id="files" class="files" hidden></div>
     <form id="ask" class="ask" autocomplete="off">
       <div class="ask-line">
+        <button id="pick-file" type="button" class="icon-button" title="Give Jarvis a file. You can also drop one on the window." aria-label="Give Jarvis a file">
+          <svg viewBox="0 0 24 24"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg>
+        </button>
         <input id="ask-input" type="text" placeholder="What should I do for you?" aria-label="Type a request">
         <button id="ask-send" type="submit" class="icon-button" title="Send" aria-label="Send">
           <svg viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
@@ -119,6 +123,7 @@
     </form>
   </div>
 
+  <div id="drop-here" class="drop-here" hidden><p>Drop it here</p><small>PDF, Word, text or a picture</small></div>
   <div id="scrim" class="scrim" hidden></div>
 
   <aside id="settings" class="panel" hidden>
