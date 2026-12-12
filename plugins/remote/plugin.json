@@ -1,0 +1,23 @@
+{
+  "name": "remote",
+  "version": "1.0.0",
+  "description": "Type to Jarvis from your phone on the home Wi-Fi (or use the phone keyboard's microphone). Jarvis answers on the PC. Off until you turn it on below; then a secret link is shown once, to open on the phone. Anything that needs a yes must still be confirmed at the PC.",
+  "class": "RemotePlugin",
+  "enabled": true,
+  "permissions": ["network", "secrets"],
+  "settings": {
+    "on": {
+      "type": "boolean",
+      "title": "Phone remote on",
+      "description": "Opens a small page on your home network address only. The link is not encrypted: use it only on a Wi-Fi you trust. Say \"new phone remote link\" to replace the link.",
+      "default": false
+    },
+    "port": {
+      "type": "integer",
+      "title": "Port",
+      "default": 8765,
+      "min": 1024,
+      "max": 65535
+    }
+  }
+}
