@@ -1,4 +1,6 @@
+import asyncio
 import contextlib
+import json
 import threading
 import time
 from types import SimpleNamespace
@@ -328,3 +330,60 @@ def test_dictated_text_is_typed_only_after_ctrl_is_let_go(monkeypatch):
     assert typed == ["Dear Ana,", enter, enter, "thanks", enter]
     assert hotkey_module.number_key_vk("2") == DICTATE_KEY_VK
     assert set(hotkey_module.DICTATION_KEYS) == {"off", *"23456789"}
+
+
+def test_window_shows_and_controls_routines_task_and_do_not_disturb(monkeypatch):
+    import ui.app as app_module
+
+    class Routines:
+        saved = ({"name": "work mode", "steps": ["open app", "set volume"]},)
+
+        def overview(self):
+            return list(self.saved)
+
+        async def run_and_tell(self, name):
+            return f"{name.capitalize()}: done." if self.saved else None
+
+        async def delete_tool(self, args):
+            self.saved = ()
+
+    class Tasks:
+        status = "running"
+
+        def newest(self):
+            return {"goal": "Find flights", "status": self.status, "result": "", "started": 1.0}
+
+        async def cancel(self, args):
+            self.status = "cancelled"
+
+    class Watchers:
+        until = 0.0
+
+        def disturb_until(self):
+            return self.until
+
+        def set_do_not_disturb(self, seconds):
+            self.until = 0.0 if seconds is None else time.time() + seconds
+
+    plugins = {"routines": Routines(), "tasks": Tasks(), "watchers": Watchers()}
+    app = SimpleNamespace(plugin=plugins.get, engine=SimpleNamespace(
+        run=lambda coroutine, timeout=30: asyncio.run(coroutine)))
+    for name in ("automation", "run_routine", "delete_routine", "cancel_task",
+                 "set_do_not_disturb"):
+        setattr(app, name, getattr(app_module.JarvisApp, name).__get__(app))
+
+    state = app.automation()
+    assert state["routines"][0]["steps"] == ["open app", "set volume"]
+    assert state["task"]["status"] == "running"
+    assert state["quiet"] == {"available": True, "on": False, "until": 0.0}
+    assert app.run_routine("work mode")["message"] == "Work mode: done."
+    assert app.cancel_task()["task"]["status"] == "cancelled"
+    assert app.set_do_not_disturb(True)["quiet"] == {"available": True, "on": True, "until": None}
+    assert json.dumps(app.automation())
+    assert app.set_do_not_disturb(False)["quiet"]["on"] is False
+    assert app.delete_routine("work mode")["routines"] == []
+    assert app.run_routine("work mode")["message"] == "That routine is gone."
+
+    plugins.clear()
+    assert app.automation() == {"routines": [], "task": None,
+                                "quiet": {"available": False, "on": False, "until": 0.0}}

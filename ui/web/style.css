@@ -855,3 +855,15 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   main { scroll-behavior: auto; }
 }
+
+/* Activity panel: background task, routines */
+.secondary.small { min-height: 28px; padding: 4px 12px; font-size: 12px; flex: none; }
+.task { display: flex; flex-direction: column; gap: 6px; }
+.task-status { font-size: 12px; font-weight: 600; color: var(--muted); }
+.task-status.running { color: var(--accent); }
+.task-status.failed { color: var(--error); }
+.task-goal { margin: 0; font-size: 14px; overflow-wrap: anywhere; user-select: text; }
+.task-result { user-select: text; }
+.routine-text { flex: 1; min-width: 0; }
+.routine-name { font-size: 14px; text-transform: capitalize; }
+.routine-steps { color: var(--faint); font-size: 12px; line-height: 1.5; }

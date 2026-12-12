@@ -140,8 +140,18 @@ class RoutinesPlugin(BasePlugin):
                 failed.append(f"{step_label(step['tool'])}: {result.content}")
         return len(steps) - len(failed), failed
 
+    def overview(self) -> list[dict]:
+        """Every routine with its steps in plain words, for the window."""
+        rows = self.ctx.store.execute("SELECT name, steps FROM routines ORDER BY name").fetchall()
+        return [{"name": name, "steps": [step_label(step["tool"]) for step in json.loads(steps)]}
+                for name, steps in rows]
+
     async def run_intent(self, match: IntentMatch) -> str | None:
-        name = clean_name(match.groups["name"])
+        return await self.run_and_tell(match.groups["name"])
+
+    async def run_and_tell(self, name: str) -> str | None:
+        """Run the routine and say how it went; None if there is no such routine."""
+        name = clean_name(name)
         outcome = await self.run(name)
         if outcome is None:
             return None

@@ -37,6 +37,7 @@ MISSING_KEY_MESSAGE = (
 LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)",
                 "wake_word": "Wake word: say \"Hey Jarvis\""}
 WEATHER_EVERY_SECS = 600
+ROUTINE_TIMEOUT_SECS = 120
 DICTATION_NOT_TYPED = "Nothing was typed: let go of Ctrl after dictating."
 STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+1 works; Quit is in this menu."
 
@@ -107,6 +108,21 @@ class Api:
 
     def activity(self) -> dict:
         return self._app.activity()
+
+    def automation(self) -> dict:
+        return self._app.automation()
+
+    def run_routine(self, name: str) -> dict:
+        return self._app.run_routine(name)
+
+    def delete_routine(self, name: str) -> dict:
+        return self._app.delete_routine(name)
+
+    def cancel_task(self) -> dict:
+        return self._app.cancel_task()
+
+    def set_do_not_disturb(self, on: bool) -> dict:
+        return self._app.set_do_not_disturb(on)
 
     def dashboard(self) -> dict:
         return self._app.dashboard()
@@ -407,6 +423,43 @@ class JarvisApp:
         if set(self.mcp.tools()) != tools_before:
             self.engine.start(self.settings.all(), self.api_key)
         return {"servers": self.mcp_list()}
+
+    def automation(self) -> dict:
+        """Routines, the newest background task and do-not-disturb, for the Activity panel."""
+        routines, tasks, watchers = (self.plugin(name) for name in ("routines", "tasks", "watchers"))
+        until = watchers.disturb_until() if watchers else 0.0
+        return {
+            "routines": routines.overview() if routines else [],
+            "task": tasks.newest() if tasks else None,
+            "quiet": {"available": bool(watchers), "on": until > time.time(),
+                      "until": None if until == float("inf") else until},
+        }
+
+    def run_routine(self, name: str) -> dict:
+        """Run a routine from the window; the result line is shown under the list."""
+        plugin = self.plugin("routines")
+        message = self.engine.run(plugin.run_and_tell(name), timeout=ROUTINE_TIMEOUT_SECS) \
+            if plugin and self.engine else None
+        return self.automation() | {"message": message or "That routine is gone."}
+
+    def delete_routine(self, name: str) -> dict:
+        plugin = self.plugin("routines")
+        if plugin and self.engine:
+            self.engine.run(plugin.delete_tool({"name": name}))
+        return self.automation()
+
+    def cancel_task(self) -> dict:
+        plugin = self.plugin("tasks")
+        if plugin and self.engine:
+            self.engine.run(plugin.cancel({}))
+            time.sleep(0.1)
+        return self.automation()
+
+    def set_do_not_disturb(self, on: bool) -> dict:
+        plugin = self.plugin("watchers")
+        if plugin:
+            plugin.set_do_not_disturb(float("inf") if on else None)
+        return self.automation()
 
     def activity(self) -> dict:
         return {

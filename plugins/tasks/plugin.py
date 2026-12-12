@@ -96,6 +96,16 @@ class TasksPlugin(BasePlugin):
                  for goal, status, result, started in rows]
         return "Background tasks, newest first:\n" + "\n".join(lines)
 
+    def newest(self) -> dict | None:
+        """The newest task of the last day, for the window."""
+        row = self.ctx.store.execute(
+            "SELECT goal, status, result, started FROM tasks WHERE started > ? "
+            "ORDER BY id DESC LIMIT 1", (time.time() - SHOWN_FOR_SECS,)).fetchone()
+        if not row:
+            return None
+        goal, status, result, started = row
+        return {"goal": goal, "status": status, "result": spoken_part(result), "started": started}
+
     async def start(self, args: dict) -> ToolResult:
         if self.running and not self.running.done():
             return ToolResult("A background task is already running. Only one at a time: "

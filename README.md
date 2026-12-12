@@ -182,6 +182,11 @@ takes several minutes (about 7 for 2,800 documents, about 100 MB on disk); after
 checks for new and changed files every half hour. Only the passages that match a question
 are sent to Claude. Turn it off in ⚙ under the files plugin ("Search inside files").
 
+**In the window.** The Activity panel (the chart icon) shows the newest background task
+with a Cancel button while it runs, a Do not disturb switch, and your routines with their
+steps, a Run button and × to delete one. To change a routine, say it again with the new
+steps; the new version replaces the old one.
+
 **Background tasks.** "In the background, compare the three best robot vacuums under 400
 euros and put the result in my notes." Jarvis says it's on it and stays free for other
 questions; a more capable Claude model (Opus, or Sonnet if you choose it in ⚙) works alone

@@ -586,8 +586,73 @@ function fillTable(body, rows) {
   }
 }
 
+const TASK_STATUS = {
+  running: "Working on it…", done: "Done", failed: "Failed", cancelled: "Cancelled",
+  stopped: "Stopped",
+};
+
+function renderAutomation(data) {
+  const task = $("task");
+  task.innerHTML = "";
+  if (!data.task) {
+    task.append(element("p", "note", "None today. Say \"in the background, research…\" to start one."));
+  } else {
+    const head = element("div", "row");
+    head.append(element("span", `task-status ${data.task.status}`,
+      `${TASK_STATUS[data.task.status] || data.task.status} · started ${clock(data.task.started)}`));
+    if (data.task.status === "running") {
+      const cancel = element("button", "secondary small", "Cancel");
+      cancel.addEventListener("click", async () => {
+        renderAutomation(await window.pywebview.api.cancel_task());
+      });
+      head.append(cancel);
+    }
+    task.append(head, element("p", "task-goal", data.task.goal));
+    if (data.task.result) task.append(element("p", "note task-result", data.task.result));
+  }
+
+  $("quiet-card").hidden = !data.quiet.available;
+  $("quiet-switch").checked = data.quiet.on;
+  $("quiet-note").textContent = !data.quiet.on
+    ? "Jarvis may speak up about meetings, email and rain."
+    : data.quiet.until
+      ? `Quiet until ${clock(data.quiet.until)}. Timers still ring.`
+      : "Quiet until you turn it off. Timers still ring.";
+
+  $("routines").innerHTML = "";
+  $("routine-message").textContent = data.message || "";
+  if (!data.routines.length) {
+    $("routines").append(element("li", "note",
+      "None yet. Say \"when I say work mode, open VS Code and play music\"."));
+  }
+  for (const routine of data.routines) {
+    const item = element("li", "memory");
+    const text = element("div", "routine-text");
+    text.append(element("div", "routine-name", routine.name),
+      element("div", "routine-steps", routine.steps.join(" → ")));
+    const run = element("button", "secondary small", "Run");
+    run.addEventListener("click", async () => {
+      run.disabled = true;
+      renderAutomation(await window.pywebview.api.run_routine(routine.name));
+    });
+    const remove = element("button", "memory-forget", "×");
+    remove.title = "Delete";
+    remove.setAttribute("aria-label", `Delete routine ${routine.name}`);
+    remove.addEventListener("click", async () => {
+      renderAutomation(await window.pywebview.api.delete_routine(routine.name));
+    });
+    item.append(text, run, remove);
+    $("routines").append(item);
+  }
+}
+
+async function refreshAutomation() {
+  if (!$("activity").hidden) renderAutomation(await window.pywebview.api.automation());
+}
+
 async function openActivity() {
   openPanel("activity");
+  renderAutomation(await window.pywebview.api.automation());
   const data = await window.pywebview.api.activity();
   const avg = data.average;
   $("avg-stt").textContent = ms(avg.stt);
@@ -615,6 +680,10 @@ $("talk").addEventListener("pointercancel", release);
 $("settings-button").addEventListener("click", openSettings);
 $("activity-button").addEventListener("click", openActivity);
 $("activity-close").addEventListener("click", closePanels);
+$("quiet-switch").addEventListener("change", async (event) => {
+  renderAutomation(await window.pywebview.api.set_do_not_disturb(event.target.checked));
+});
+setInterval(refreshAutomation, 5000);
 $("transcript-button").addEventListener("click", openTranscript);
 $("transcript-close").addEventListener("click", closePanels);
 $("confirm-yes").addEventListener("click", () => answerConfirm("yes"));

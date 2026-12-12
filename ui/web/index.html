@@ -161,6 +161,25 @@
       </button>
     </div>
     <div class="panel-body">
+      <section class="card">
+        <h3>Background task</h3>
+        <div id="task" class="task"></div>
+      </section>
+      <section id="quiet-card" class="card">
+        <div class="row">
+          <div>
+            <div class="row-title">Do not disturb</div>
+            <div id="quiet-note" class="note"></div>
+          </div>
+          <span class="switch"><input id="quiet-switch" type="checkbox"><span class="track"></span></span>
+        </div>
+      </section>
+      <section class="card">
+        <h3>Routines</h3>
+        <ul id="routines" class="memories"></ul>
+        <p id="routine-message" class="note"></p>
+      </section>
+      <h3 class="section-title">Speed</h3>
       <section class="stats">
         <div class="stat"><span class="stat-label">Transcript</span><span id="avg-stt" class="stat-value">–</span></div>
         <div class="stat"><span class="stat-label">First token</span><span id="avg-llm" class="stat-value">–</span></div>

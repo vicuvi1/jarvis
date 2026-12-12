@@ -267,3 +267,14 @@ tasks → cheaper screen follow-ups → cost view → tool count.
 - Real folders: 2,775 documents, first build 404 s (139 s of it the pauses between files),
   104 MB index, second pass 0.9 s, searches 2-5 ms. 141 files had almost no text (scans,
   empty or unreadable files)
+
+### Panels in the window — done
+- Activity panel: cards for the background task (status, goal, result, Cancel), Do not
+  disturb (switch) and Routines (steps, Run, delete); refreshed every 5 s while open
+- `ui/app.py`: `automation`, `run_routine`, `delete_routine`, `cancel_task`,
+  `set_do_not_disturb`; plugins gained `RoutinesPlugin.overview` / `run_and_tell` and
+  `TasksPlugin.newest`
+- Routines can't be edited in the window (steps are tool calls with arguments); saying the
+  routine again replaces it
+- Looked at in a browser with fake data (`.claude/launch.json` serves `ui/web`); not opened
+  in the real app
