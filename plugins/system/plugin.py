@@ -31,7 +31,13 @@ SITES = {
 }
 WM_CLOSE = 0x0010
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+DWMWA_CLOAKED = 14
+GWL_EXSTYLE = -20
+WS_EX_TOOLWINDOW = 0x80
 CLOSE_WAIT_SECS = 2.0
+EVERYTHING = ("everything", "all", "all apps", "all windows", "all of them")
+NEVER_CLOSED = ("explorer", "textinputhost", "shellexperiencehost", "searchhost",
+                "startmenuexperiencehost")
 SCREENSHOT_DIR = Path.home() / "Pictures" / "Screenshots"
 
 
@@ -76,7 +82,11 @@ def open_windows() -> list[tuple[int, str, str]]:
 
     def look(handle, _):
         length = user32.GetWindowTextLengthW(handle)
-        if not user32.IsWindowVisible(handle) or not length:
+        hidden = wintypes.DWORD()
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            handle, DWMWA_CLOAKED, ctypes.byref(hidden), ctypes.sizeof(hidden))
+        tool_window = user32.GetWindowLongW(handle, GWL_EXSTYLE) & WS_EX_TOOLWINDOW
+        if not user32.IsWindowVisible(handle) or not length or hidden.value or tool_window:
             return True
         title = ctypes.create_unicode_buffer(length + 1)
         user32.GetWindowTextW(handle, title, length + 1)
@@ -109,8 +119,11 @@ def ask_to_close(handle: int):
 
 def windows_of(app: str, windows: list[tuple[int, str, str]]) -> list[int]:
     """Handles of the windows that belong to the app the user named: the program is called
-    that ("notepad"), or the name is a whole word in the window's title."""
+    that ("notepad"), or the name is a whole word in the window's title. "everything" means
+    every app window, but never the desktop and taskbar (explorer)."""
     wanted = app.strip().lower().removesuffix(" app").removeprefix("the ")
+    if wanted in EVERYTHING:
+        return [handle for handle, _, program in windows if program not in NEVER_CLOSED]
     word = re.compile(rf"\b{re.escape(wanted)}\b")
     return [handle for handle, title, program in windows
             if wanted and (program == wanted.replace(" ", "") or word.search(title.lower()))]
@@ -247,10 +260,12 @@ class SystemPlugin(BasePlugin):
             ),
             Tool(
                 name="close_app",
-                description="Close an open app by name (all its windows), like clicking X. "
-                            "The result says whether it is really closed; an app with "
-                            "unsaved work stays open. Tell the user exactly that result. "
-                            "Use this, not a keyboard shortcut, to close apps.",
+                description="Close open apps (all their windows), like clicking X. name: one "
+                            "app, several separated by commas (\"Obsidian, Notion\") so the "
+                            "user is asked only once, or \"everything\" for all open apps. "
+                            "The result says which really closed; an app with unsaved work "
+                            "stays open. Tell the user exactly that result. Use this, "
+                            "never a keyboard shortcut or another tool, to close apps.",
                 input_schema={
                     "type": "object",
                     "properties": {"name": {"type": "string"}},
@@ -319,28 +334,37 @@ class SystemPlugin(BasePlugin):
         lock_pc()
         return "Locked."
 
-    async def close_app(self, name: str) -> tuple[bool, str]:
-        """Ask the app's windows to close, then look again: the reply only says "closed" when
-        they are really gone (an app with unsaved work stays open and asks to save)."""
-        handles = windows_of(name, open_windows())
-        if not handles:
-            return False, f"I don't see {name} open."
-        for handle in handles:
-            ask_to_close(handle)
+    async def close_apps(self, names: str) -> tuple[bool, str]:
+        """Ask the windows of each named app ("Obsidian, Notion", or "everything") to close,
+        then look again: an app is only called closed when its windows are really gone (one
+        with unsaved work stays open and asks to save)."""
+        apps = [name.strip() for name in re.split(r",| and ", names) if name.strip()]
+        asked = [app for app in apps if windows_of(app, open_windows())]
+        for app in asked:
+            for handle in windows_of(app, open_windows()):
+                ask_to_close(handle)
         waited = 0.0
-        while waited < CLOSE_WAIT_SECS and windows_of(name, open_windows()):
+        while waited < CLOSE_WAIT_SECS and any(windows_of(app, open_windows()) for app in asked):
             await asyncio.sleep(0.2)
             waited += 0.2
-        if windows_of(name, open_windows()):
-            return False, (f"I asked {name} to close, but it's still open. "
-                           "It may be asking to save your work.")
-        return True, f"Closed {name}."
+        stuck = [app for app in asked if windows_of(app, open_windows())]
+        closed = [app for app in asked if app not in stuck]
+        parts = []
+        if closed:
+            parts.append(f"Closed {' and '.join(closed)}.")
+        if stuck:
+            parts.append(f"{' and '.join(stuck)} didn't close; it may be asking to save "
+                         "your work.")
+        missing = [app for app in apps if app not in asked]
+        if missing:
+            parts.append(f"I don't see {' or '.join(missing)} open.")
+        return bool(closed) and not stuck, " ".join(parts)
 
     async def close_intent(self, match: IntentMatch) -> str:
-        return (await self.close_app(match.groups["app"]))[1]
+        return (await self.close_apps(match.groups["app"]))[1]
 
     async def close_app_tool(self, args: dict) -> ToolResult:
-        closed, said = await self.close_app(args["name"])
+        closed, said = await self.close_apps(args["name"])
         return ToolResult(said, is_error=not closed)
 
     async def open_app(self, name: str) -> str | None:
