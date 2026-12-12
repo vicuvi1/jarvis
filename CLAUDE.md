@@ -58,6 +58,10 @@ Haiku, easy to add many plugins over time.
   Kokoro, which needs ~0.3 s + ~0.09 s per word), then full sentences. The TTS speaks one word
   into nothing at engine start (`warm_up`), so the first answer doesn't wait for the model
   to load (Kokoro: 1.8 s). Voice system prompt asks for a < 8-word first sentence.
+- Background tasks (`plugins/tasks`) are the one place a second model runs: `claude-opus-5-5`
+  (the user can pick `claude-sonnet-5-5` in settings) in a plain Messages API tool loop inside
+  the plugin, not through Pipecat. It gets only "safe" plugin tools, one task at a time, a
+  step limit, effort medium, and the server-side refusal fallback (`fallbacks="default"`).
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
 - UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey (Ctrl+1) and
@@ -112,8 +116,8 @@ Each plugin = folder `plugins/<name>/` with:
   had said it (morning greeting) with `await self.ctx.bus.publish("ask", text)`
 - `"plugins"` permission: `self.ctx.run_tool(full_name, args)` calls another plugin's
   `"safe"` tool (the briefing gathers weather, calendar, timers and notes this way)
-  `self.ctx.safe_tools()` gives the full names of the tools it may call that way (the
-  routines plugin checks a new routine's steps against it)
+  `self.ctx.safe_tools()` gives those tools by full name (the routines plugin checks a new
+  routine's steps against it; the tasks plugin hands them to its background worker)
 - `"history"` permission: `self.ctx.search_history(query)` finds old chat messages (SQLite
   FTS5 index in `core/db.py`). They can quote emails or web pages: always return as `untrusted`
 - `self.ctx`: `bus`, `settings`, `store` (own SQLite file), `secrets` (keyring, needs

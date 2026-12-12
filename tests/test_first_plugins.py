@@ -76,7 +76,8 @@ async def confirm(jarvis) -> str:
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "clipboard", "clock", "files", "google", "media", "memory", "notes",
-             "phone", "routines", "screen", "system", "timers", "watchers", "weather", "web"]
+             "phone", "routines", "screen", "system", "tasks", "timers", "watchers", "weather",
+             "web"]
     assert statuses == {name: "loaded" for name in names}
 
 
@@ -588,3 +589,83 @@ async def test_files_open_documents_but_never_programs(my_files):
     program = await my_files.run("files__open", {"path": str(my_files.folder / "setup.exe")})
     outside = await my_files.run("files__open", {"path": str(my_files.outside)})
     assert program.is_error and outside.is_error and len(my_files.opened) == 1
+
+
+def claude_says(*blocks, stop_reason="end_turn"):
+    return SimpleNamespace(content=list(blocks), stop_reason=stop_reason,
+                           usage=SimpleNamespace(input_tokens=1, output_tokens=1))
+
+
+def text(words):
+    return SimpleNamespace(type="text", text=words)
+
+
+def tool_call(name, args, call_id="call_1"):
+    return SimpleNamespace(type="tool_use", name=name, input=args, id=call_id)
+
+
+def tasks_with(jarvis, monkeypatch, replies: list):
+    """The tasks plugin with Claude replaced by scripted replies; records what was sent."""
+    plugin = jarvis.manager.plugins["tasks"].plugin
+    sent = []
+
+    async def create(**request):
+        sent.append({**request, "messages": list(request["messages"])})
+        return replies.pop(0)
+
+    plugin.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+
+    async def close():
+        pass
+
+    plugin.client.close = close
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    return plugin, sent
+
+
+async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, monkeypatch):
+    plugin, sent = tasks_with(jarvis, monkeypatch, [
+        claude_says(tool_call("notes__add_note", {"text": "Flight: 120 euros"}),
+                    tool_call("system__lock_pc", {}, "call_2"), stop_reason="tool_use"),
+        claude_says(text("The cheapest flight is 120 euros. I saved it.\n---\nDetails: Wizz, 7:40")),
+    ])
+    started = await jarvis.manager.run_tool("tasks__start", {"goal": "Find a cheap flight"})
+    assert not started.is_error
+    busy = await jarvis.manager.run_tool("tasks__start", {"goal": "Another one"})
+    assert busy.is_error and "already running" in busy.content
+    await plugin.running
+
+    assert jarvis.announced == ["Background task done. The cheapest flight is 120 euros. I saved it."]
+    assert await say(jarvis, "What are my notes?") == "You have 1 note: Flight: 120 euros."
+    names = [tool["name"] for tool in sent[0]["tools"]]
+    assert "web__search" in names and names == sorted(names)
+    assert not [n for n in names if n.startswith(("tasks__", "screen__")) or n == "system__lock_pc"]
+    assert sent[0]["model"] == "claude-opus-5-5" and sent[0]["fallbacks"] == "default"
+    saved, refused = sent[1]["messages"][-1]["content"]
+    assert saved == {"type": "tool_result", "tool_use_id": "call_1", "content": "Saved.",
+                     "is_error": False}
+    assert refused["is_error"] and "confirmation" in refused["content"]
+    full = await jarvis.manager.run_tool("tasks__result", {})
+    assert "Status: done" in full.content and "Details: Wizz, 7:40" in full.content
+    assert "The cheapest flight" in (await jarvis.manager.prompt_context())["tasks"]
+
+
+async def test_background_task_stops_at_the_step_limit_and_can_be_cancelled(jarvis, monkeypatch):
+    again = [claude_says(text("Still looking."), tool_call("clock__now", {}), stop_reason="tool_use")
+             for _ in range(3)]
+    plugin, sent = tasks_with(jarvis, monkeypatch, again)
+    await jarvis.manager.update_setting("tasks", "max_steps", 3)
+    await jarvis.manager.run_tool("tasks__start", {"goal": "Endless job"})
+    await plugin.running
+    assert jarvis.announced == ["Background task done. I ran out of steps before finishing."]
+    assert sent[2]["messages"][-1]["content"][-1]["text"].startswith("This was your last step")
+
+    async def never(**request):
+        await asyncio.sleep(60)
+
+    plugin.client.beta.messages.create = never
+    await jarvis.manager.run_tool("tasks__start", {"goal": "Slow job"})
+    await asyncio.sleep(0)
+    assert (await jarvis.manager.run_tool("tasks__cancel", {})).content == "Cancelled."
+    await asyncio.gather(plugin.running, return_exceptions=True)
+    assert "Status: cancelled" in (await jarvis.manager.run_tool("tasks__result", {})).content

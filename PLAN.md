@@ -209,3 +209,17 @@ background tasks → smart home.
   most 10 s. On this PC: 46,000 files, ~4 s the first time, ~0.7 s after that
 - New dependency `pypdf` (pure Python), also added to `jarvis.spec`
 - Not built: searching the text inside files
+
+### Background tasks — done
+- `plugins/tasks`: tool `start(goal)` runs a Messages API tool loop in an asyncio task
+  (`solve`): ask Claude, run the tools it calls with `ctx.run_tool`, send the results back,
+  until it answers without a tool or the step limit is reached. Also `result` and `cancel`
+- Model `claude-opus-5-5` by default (setting; Sonnet 5.5 as the cheaper choice), effort
+  medium, prompt caching, refusal fallback. Tools: every "safe" plugin tool except its own
+  and the screen (MCP server tools are not included)
+- The answer's first sentences are announced; the rest after a `---` line is saved. The last
+  three tasks of the day are in Claude's prompt context, so Haiku can answer follow-ups
+- `result_text` moved from the bridge to `core/plugin.py` so plugins wrap untrusted tool
+  output the same way; `ctx.safe_tools()` now returns the tools, not just their names
+- Real run on this PC: "compare tomorrow's weather in Bergen and Lisbon" took 6 s, two
+  steps, both forecasts fetched in one step

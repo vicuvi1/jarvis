@@ -198,9 +198,9 @@ class PluginManager:
             return ToolResult(f"{full_name} needs the user's confirmation", is_error=True)
         return await self.run_tool(full_name, args)
 
-    def safe_tool_names(self) -> set[str]:
-        """Full names of the loaded tools a plugin may call through run_safe_tool."""
-        return {name for name, (_, tool) in self.tools().items() if tool.risk == "safe"}
+    def safe_tools(self) -> dict[str, Tool]:
+        """The loaded tools a plugin may call through run_safe_tool, by full name."""
+        return {name: tool for name, (_, tool) in self.tools().items() if tool.risk == "safe"}
 
     async def prompt_context(self) -> dict[str, str]:
         """Each loaded plugin's prompt_context() text, by plugin name (empty ones left out)."""
@@ -271,7 +271,7 @@ class PluginManager:
             secrets=Secrets(info.name) if "secrets" in manifest["permissions"] else None,
             log=logger.bind(plugin=info.name),
             run_tool=self.run_safe_tool if "plugins" in manifest["permissions"] else None,
-            safe_tools=self.safe_tool_names if "plugins" in manifest["permissions"] else None,
+            safe_tools=self.safe_tools if "plugins" in manifest["permissions"] else None,
             search_history=(partial(search_history, self.db)
                             if "history" in manifest["permissions"] else None),
         )

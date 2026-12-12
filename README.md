@@ -155,6 +155,15 @@ Claude can answer from them (the first 8,000 characters are sent to Claude), and
 documents and media for you. It never changes or deletes a file and never opens programs or
 scripts. It searches names, not the text inside files.
 
+**Background tasks.** "In the background, compare the three best robot vacuums under 400
+euros and put the result in my notes." Jarvis says it's on it and stays free for other
+questions; a more capable Claude model (Opus, or Sonnet if you choose it in ⚙) works alone
+with Jarvis's tools and Jarvis announces a short result when it is done. "Tell me the
+details" gives the rest, "cancel the background task" stops it. One task at a time, at most
+12 steps (change it in ⚙). The worker can only do what Jarvis does without asking, so it
+never sends, deletes or buys. Each task costs Claude credit: a few cents for a small one,
+more for long research.
+
 **Screen.** Ask about what you are looking at: "what's this error?", "summarize this page",
 "what does this setting do?". Jarvis takes a picture of the window you are working in (all
 screens when you typed the question in the Jarvis window, or ask about "my whole screen") and

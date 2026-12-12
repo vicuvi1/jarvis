@@ -54,6 +54,16 @@ class ToolResult:
     image: bytes | None = None
 
 
+def result_text(result: ToolResult) -> str:
+    """Tool output as Claude reads it. Untrusted text (emails, web pages, files) is wrapped
+    as data."""
+    content = result.content
+    if result.untrusted:
+        content = content.replace("</untrusted_data>", "</ untrusted_data>")
+        content = f"<untrusted_data>\n{content}\n</untrusted_data>"
+    return f"Error: {content}" if result.is_error else content
+
+
 @dataclass
 class Tool:
     """A function Claude can call. input_schema is a JSON schema for the arguments.
@@ -89,7 +99,7 @@ class PluginSettings:
 class PluginContext:
     """What a plugin gets from the app. secrets is None unless the manifest asks for the
     "secrets" permission; run_tool (call another plugin's "safe" tool by its full name, e.g.
-    "weather__forecast") and safe_tools (the full names of all tools it may call that way) are
+    "weather__forecast") and safe_tools (every tool it may call that way, by full name) are
     None unless it asks for the "plugins" permission; search_history (find
     old chat messages by words) is None unless it asks for the "history" permission."""
 
@@ -100,7 +110,7 @@ class PluginContext:
     secrets: Secrets | None
     log: object
     run_tool: Callable[[str, dict], Awaitable["ToolResult"]] | None = None
-    safe_tools: Callable[[], set[str]] | None = None
+    safe_tools: Callable[[], dict[str, "Tool"]] | None = None
     search_history: Callable[[str], list[dict]] | None = None
 
 

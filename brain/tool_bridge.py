@@ -15,7 +15,7 @@ from pipecat.services.llm_service import FunctionCallParams, LLMService
 
 from brain.confirm import ConfirmGate, PendingAction
 from core.db import log_tool_call
-from core.plugin import Tool, ToolResult
+from core.plugin import Tool, result_text
 from core.plugin_manager import PluginManager
 
 ANOTHER_ACTION_WAITING = (
@@ -48,15 +48,6 @@ def tools_schema(manager: PluginManager, mcp=None) -> ToolsSchema | None:
         for full_name, (_, tool) in source.tools().items()
     ]
     return ToolsSchema(standard_tools=tools) if tools else None
-
-
-def result_text(result: ToolResult) -> str:
-    """Tool output for Claude. Untrusted text (emails, web pages, files) is wrapped as data."""
-    content = result.content
-    if result.untrusted:
-        content = content.replace("</untrusted_data>", "</ untrusted_data>")
-        content = f"<untrusted_data>\n{content}\n</untrusted_data>"
-    return f"Error: {content}" if result.is_error else content
 
 
 def confirm_prompt(tool: Tool, args: dict) -> str:

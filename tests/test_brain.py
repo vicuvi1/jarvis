@@ -8,9 +8,9 @@ from brain import confirm as confirm_module
 from brain.confirm import ConfirmGate, PendingAction, is_no, is_yes
 from brain.pipeline import DECLINED_REPLY, RouterProcessor
 from brain.router import CONFIRM_INTENT_PROMPT, Router
-from brain.tool_bridge import make_handler, result_text, tools_schema
+from brain.tool_bridge import make_handler, tools_schema
 from core.db import connect, recent_tool_calls
-from core.plugin import ToolResult
+from core.plugin import ToolResult, result_text
 from core.plugin_manager import PluginManager
 from core.settings import Settings
 
