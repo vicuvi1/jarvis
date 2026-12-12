@@ -115,7 +115,7 @@ class VoiceEngine:
         self.mcp = mcp
         self.manager.bus.subscribe("announce", self._announce)
         self.manager.bus.subscribe("ask", partial(self._send_text, how="jarvis"))
-        self.turns = TurnLog(manager.db, lambda: manager.settings.get("keep_recordings"))
+        self.turns = TurnLog(manager.db, lambda: manager.app_settings.get("keep_recordings"))
         self.turn_opened_by = "key"
         self.provider: dict | None = None
         self.plugins_loaded = False
@@ -250,7 +250,7 @@ class VoiceEngine:
             stt,
             EventTap((TranscriptionFrame,), self._on_heard),
             CustomWords(parse_words(settings["custom_words"]),
-                        lambda: self.manager.settings.get("corrections")),
+                        lambda: self.manager.app_settings.get("corrections")),
             self.dictation,
             self.transcript_tap,
             brain.router,
