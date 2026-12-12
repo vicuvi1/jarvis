@@ -77,6 +77,13 @@ def search_history(db: sqlite3.Connection, query: str, limit: int = 5) -> list[d
     return [dict(zip(("ts", "role", "text"), row, strict=True)) for row in rows]
 
 
+def user_messages(db: sqlite3.Connection, since: float) -> list[tuple[float, str]]:
+    """What the user said or typed since that time, oldest first, as (time, text)."""
+    return db.execute(
+        "SELECT ts, text FROM history WHERE role = 'user' AND ts > ? ORDER BY ts", (since,)
+    ).fetchall()
+
+
 def recent_tool_calls(db: sqlite3.Connection, limit: int = 50) -> list[dict]:
     rows = db.execute(
         "SELECT ts, plugin, tool, args, status FROM tool_calls ORDER BY id DESC LIMIT ?", (limit,)

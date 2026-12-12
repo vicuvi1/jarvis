@@ -287,3 +287,15 @@ tasks → cheaper screen follow-ups → cost view → tool count.
   "what did I miss?"; or through tool `watchers__missed`, which the briefing's `today` now
   includes
 - Not checked with real email or calendar (Google is not set up on this PC)
+
+### Learn routines from use — done
+- Source: the user's own sentences in the history table (`ctx.user_messages`, new, needs the
+  `history` permission). The tool-call log was not usable for this: instant commands are
+  not tool calls, and plugins' own background calls are in it
+- `plugins/routines`: `as_command` keeps short non-question sentences; `repeated_groups`
+  finds 2-4 commands said within 3 minutes of each other on 3+ different days
+- `offer_habit` (every 10 minutes): announces one offer right after the user said the group
+  again, at most one a day, never a group (or part of one) twice. For 10 minutes Claude's
+  prompt context says what was offered; on "make that a routine" Claude calls
+  `routines__save`, which asks for a yes as always. Setting `suggest` (on by default)
+- Real history on this PC: 23 messages on 2 days, so nothing to offer yet

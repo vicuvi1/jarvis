@@ -101,7 +101,8 @@ class PluginContext:
     "secrets" permission; run_tool (call another plugin's "safe" tool by its full name, e.g.
     "weather__forecast") and safe_tools (every tool it may call that way, by full name) are
     None unless it asks for the "plugins" permission; search_history (find
-    old chat messages by words) is None unless it asks for the "history" permission."""
+    old chat messages by words) and user_messages (what the user said since a time) are None
+    unless it asks for the "history" permission."""
 
     name: str
     bus: EventBus
@@ -112,6 +113,7 @@ class PluginContext:
     run_tool: Callable[[str, dict], Awaitable["ToolResult"]] | None = None
     safe_tools: Callable[[], dict[str, "Tool"]] | None = None
     search_history: Callable[[str], list[dict]] | None = None
+    user_messages: Callable[[float], list[tuple[float, str]]] | None = None
 
 
 class BasePlugin:

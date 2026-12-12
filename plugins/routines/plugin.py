@@ -1,6 +1,15 @@
-"""Routines: a name the user says ("work mode") runs a saved list of other plugins' tools."""
+"""Routines: a name the user says ("work mode") runs a saved list of other plugins' tools.
+
+Habits: the plugin also looks through what the user said in the last weeks. Commands said
+together (within a few minutes) on several different days are offered once as a routine;
+if the user agrees, Claude saves it with the normal save tool, which asks for a yes.
+"""
+import asyncio
 import json
 import re
+import time
+from datetime import date
+from itertools import combinations
 
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
@@ -19,6 +28,19 @@ STEPS_SCHEMA = {
         "required": ["tool"],
     },
 }
+HABIT_CHECK_SECS = 10 * 60
+HABIT_DAYS = 30
+HABIT_MIN_DAYS = 3
+SESSION_GAP_SECS = 180
+GROUP_SIZES = (2, 3, 4)
+COMMAND_MAX_WORDS = 8
+JUST_NOW_SECS = 15 * 60
+OFFER_EVERY_SECS = 24 * 3600
+OFFER_OPEN_SECS = 10 * 60
+QUESTION_START = re.compile(
+    r"(?:what|who|when|where|why|how|which|is|are|am|was|do|does|did|can|could|will|would|"
+    r"should|tell me|explain)\b")
+NOT_COMMANDS = {"yes", "no", "okay", "ok", "thanks", "thank you", "stop", "cancel", "never mind"}
 NAME_SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
 
 
@@ -27,6 +49,50 @@ def clean_name(name: str) -> str:
     name = re.sub(r"[^\w\s']", "", name.lower()).strip()
     name = re.sub(r"^(?:the|my) ", "", name)
     return re.sub(r" routine$", "", name).strip()
+
+
+def as_command(text: str) -> str | None:
+    """The sentence in a form that compares ("Open Spotify." -> "open spotify"), or None
+    when it is not a short command: a question, an answer like "yes", or a long sentence."""
+    if text.strip().endswith("?"):
+        return None
+    words = re.sub(r"[^\w\s']", "", text.lower()).split()
+    sentence = " ".join(words)
+    if not words or len(words) > COMMAND_MAX_WORDS or sentence in NOT_COMMANDS:
+        return None
+    return None if QUESTION_START.match(sentence) else sentence
+
+
+def repeated_groups(messages: list[tuple[float, str]],
+                    min_days: int = HABIT_MIN_DAYS) -> list[tuple[tuple[str, ...], float]]:
+    """Groups of 2 to 4 commands the user said together on at least min_days different days,
+    as (the commands, when the last such time began). Biggest group first, then the
+    one seen on the most days. "Together" means no pause longer than SESSION_GAP_SECS."""
+    sessions, last_ts = [], 0.0
+    for ts, text in messages:
+        if ts - last_ts > SESSION_GAP_SECS:
+            sessions.append((ts, set()))
+        command = as_command(text)
+        if command:
+            sessions[-1][1].add(command)
+        last_ts = ts
+    days: dict[tuple[str, ...], set[date]] = {}
+    seen: dict[tuple[str, ...], float] = {}
+    for ts, commands in sessions:
+        if len(commands) > max(GROUP_SIZES):
+            continue
+        for size in GROUP_SIZES:
+            for group in combinations(sorted(commands), size):
+                days.setdefault(group, set()).add(date.fromtimestamp(ts))
+                seen[group] = ts
+    often = [group for group in days if len(days[group]) >= min_days]
+    often.sort(key=lambda group: (len(group), len(days[group])), reverse=True)
+    return [(group, seen[group]) for group in often]
+
+
+def spoken_list(commands: tuple[str, ...]) -> str:
+    quoted = [f'"{command}"' for command in commands]
+    return ", ".join(quoted[:-1]) + f" and {quoted[-1]}"
 
 
 def step_label(tool: str) -> str:
@@ -41,7 +107,44 @@ class RoutinesPlugin(BasePlugin):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS routines (name TEXT PRIMARY KEY, steps TEXT)"
         )
+        self.ctx.store.execute(
+            "CREATE TABLE IF NOT EXISTS offered (commands TEXT PRIMARY KEY, ts REAL)"
+        )
         self.by_name = Intent(patterns=[self.name_pattern()], handler=self.run_intent)
+        self.habits = asyncio.create_task(self.watch_habits())
+
+    async def teardown(self):
+        self.habits.cancel()
+
+    async def watch_habits(self):
+        while True:
+            await asyncio.sleep(HABIT_CHECK_SECS)
+            if self.ctx.settings.get("suggest"):
+                await self.offer_habit(time.time())
+
+    def offers(self) -> list[tuple[tuple[str, ...], float]]:
+        """Every group offered so far with the time of the offer, newest first."""
+        rows = self.ctx.store.execute("SELECT commands, ts FROM offered ORDER BY ts DESC")
+        return [(tuple(json.loads(commands)), ts) for commands, ts in rows.fetchall()]
+
+    async def offer_habit(self, now: float):
+        """Offer one repeated group as a routine: only right after the user said it again
+        (so they are there), at most one offer a day, and never the same group, or a part of
+        one, twice."""
+        offers = self.offers()
+        if offers and now - offers[0][1] < OFFER_EVERY_SECS:
+            return
+        messages = self.ctx.user_messages(now - HABIT_DAYS * 86400)
+        for group, last_said in repeated_groups(messages):
+            if now - last_said > JUST_NOW_SECS:
+                continue
+            if any(set(group) <= set(offered) for offered, _ in offers):
+                continue
+            self.ctx.store.execute("INSERT INTO offered VALUES (?, ?)", (json.dumps(group), now))
+            await self.ctx.bus.publish(
+                "announce", f"You often say {spoken_list(group)} together. Want one command "
+                            "for all of it? Just say: make that a routine.")
+            return
 
     def names(self) -> list[str]:
         rows = self.ctx.store.execute("SELECT name FROM routines ORDER BY name").fetchall()
@@ -104,12 +207,21 @@ class RoutinesPlugin(BasePlugin):
         ]
 
     def prompt_context(self) -> str:
+        parts = []
         names = self.names()
-        if not names:
-            return ""
-        return ("Routines the user saved: " + ", ".join(names) + ". Saying a name runs its "
+        if names:
+            parts.append(
+                "Routines the user saved: " + ", ".join(names) + ". Saying a name runs its "
                 "steps at once, without you; the app then answers \"<Name>: done.\" in your "
                 "place, so that reply means the steps really ran.")
+        offers = self.offers()
+        if offers and time.time() - offers[0][1] < OFFER_OPEN_SECS:
+            parts.append(
+                f"You just offered the user a routine for commands they often say together: "
+                f"{spoken_list(offers[0][0])}. If they accept (\"make that a routine\", "
+                "\"yes, do that\"), ask what to call it unless they said a name, then call "
+                "routines__save with steps that do what those commands do.")
+        return "\n".join(parts)
 
     def problem_with(self, name: str, steps: list) -> str | None:
         """Why this routine can't be saved, or None when it is fine."""

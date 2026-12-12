@@ -4,9 +4,11 @@ Run with:  .venv\\Scripts\\pythonw -m ui.app   (or the "Jarvis" shortcut)
 """
 import asyncio
 import json
+import os
 import queue
 import threading
 import time
+from datetime import datetime
 
 import webview
 from loguru import logger
@@ -19,6 +21,7 @@ from core.paths import PROJECT_DIR
 from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
 from core.settings import Settings, env_var
+from plugins.watchers.plugin import emails, meetings_today
 from ui import STARTED_AT, autostart, single_instance
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
 from ui.tray import Tray
@@ -37,6 +40,8 @@ MISSING_KEY_MESSAGE = (
 LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)",
                 "wake_word": "Wake word: say \"Hey Jarvis\""}
 WEATHER_EVERY_SECS = 600
+GOOGLE_EVERY_SECS = 300
+UNREAD_EMAIL = "in:inbox is:unread newer_than:2d"
 ROUTINE_TIMEOUT_SECS = 120
 DICTATION_NOT_TYPED = "Nothing was typed: let go of Ctrl after dictating."
 STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+1 works; Quit is in this menu."
@@ -149,6 +154,7 @@ class JarvisApp:
         self.quitting = False
         self.told_about_tray = False
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
+        self.google_cache: tuple[float, dict | None] = (0.0, None)
         self.hotkey = HoldHotkey(self.press, self.release)
         self.dictate_hotkey: HoldHotkey | None = None
         self.tray = Tray(ICON, self.toggle_window, self.toggle_mute, lambda: self.muted, self.quit)
@@ -157,7 +163,7 @@ class JarvisApp:
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
             width=1180, height=800, min_size=(760, 560),
-            screen=main_screen(), background_color="#07080c",
+            screen=main_screen(), background_color="#0c0d10",
         )
         self.window.events.closing += self.on_closing
         self.tray.start()
@@ -332,11 +338,56 @@ class JarvisApp:
         self.weather_cache = (time.time(), summary)
         return summary
 
+    def google(self) -> dict | None:
+        """Today's meetings and the unread emails for the Today and Mail cards, fetched at
+        most every five minutes. None when Google isn't connected."""
+        fetched_at, cached = self.google_cache
+        if not self.plugin("google") or not self.engine:
+            return None
+        if time.time() - fetched_at < GOOGLE_EVERY_SECS:
+            return cached
+        try:
+            calendar = self.engine.run(self.manager.run_safe_tool(
+                "google__calendar_today", {"background": True}), timeout=15)
+            inbox = self.engine.run(self.manager.run_safe_tool(
+                "google__gmail_search", {"query": UNREAD_EMAIL, "count": 3, "background": True}),
+                timeout=15)
+        except Exception:  # noqa: BLE001
+            return cached
+        found = None
+        if not calendar.is_error and not inbox.is_error:
+            found = {
+                "events": [{"time": start.strftime("%H:%M"), "title": title}
+                           for start, title in meetings_today(calendar.content, datetime.now())],
+                "emails": [{"sender": sender, "subject": subject}
+                           for _, sender, subject in emails(inbox.content)],
+            }
+        self.google_cache = (time.time(), found)
+        return found
+
+    def new_files(self) -> list[dict]:
+        plugin = self.plugin("files")
+        if not plugin:
+            return []
+        return [{"name": os.path.basename(path), "changed": changed}
+                for path, changed in plugin.newest(3)]
+
+    def memory_card(self) -> dict:
+        facts = self.memories()
+        return {"count": len(facts), "newest": facts[0]["text"] if facts else None}
+
     def dashboard(self) -> dict:
+        """Everything the first page shows: the six cards, the timers and the weather."""
+        tasks, notes = self.plugin("tasks"), self.plugin("notes")
         return {
             "timers": self.timers(),
             "notes": self.notes(),
+            "note_count": notes.count() if notes else 0,
             "weather": self.weather(),
+            "google": self.google(),
+            "files": self.new_files(),
+            "memory": self.memory_card(),
+            "task": tasks.newest() if tasks else None,
             "speed": average_latency(self.db),
         }
 

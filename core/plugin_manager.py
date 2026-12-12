@@ -16,7 +16,7 @@ import httpx
 from loguru import logger
 
 from core.bus import EventBus
-from core.db import log_tool_call, search_history
+from core.db import log_tool_call, search_history, user_messages
 from core.manifest import ManifestError, load_manifest, value_problems
 from core.paths import DATA_DIR, PLUGINS_DIR
 from core.plugin import (
@@ -274,6 +274,8 @@ class PluginManager:
             safe_tools=self.safe_tools if "plugins" in manifest["permissions"] else None,
             search_history=(partial(search_history, self.db)
                             if "history" in manifest["permissions"] else None),
+            user_messages=(partial(user_messages, self.db)
+                           if "history" in manifest["permissions"] else None),
         )
         return plugin_class(context)
 

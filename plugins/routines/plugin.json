@@ -4,6 +4,13 @@
   "description": "Routines: one phrase runs several actions. Say \"when I say work mode, open VS Code, set the volume to 30 and play music\" to save one (asks first), then just say \"work mode\". Steps can be any action that needs no confirmation.",
   "class": "RoutinesPlugin",
   "enabled": true,
-  "permissions": ["plugins"],
-  "settings": {}
+  "permissions": ["plugins", "history"],
+  "settings": {
+    "suggest": {
+      "type": "boolean",
+      "title": "Suggest routines",
+      "description": "When you say the same commands together on three different days, Jarvis offers once to make them a routine. It looks only at your own sentences from the last 30 days, on this PC.",
+      "default": true
+    }
+  }
 }

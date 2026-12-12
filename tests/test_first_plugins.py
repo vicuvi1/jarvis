@@ -823,3 +823,52 @@ async def test_missed_things_go_into_the_briefing_once_and_old_ones_are_dropped(
     many = [f"Email {number}." for number in range(1, 8)]
     assert catch_up_text(many) == ("While I was quiet: Email 3. Email 4. Email 5. Email 6. "
                                    "Email 7. And 2 more before that.")
+
+
+def mornings(days: int, *sentences, start=1_797_000_000.0) -> list[tuple[float, str]]:
+    """The same sentences said a few seconds apart on `days` mornings in a row."""
+    return [(start + day * 86400 + number * 20, sentence)
+            for day in range(days) for number, sentence in enumerate(sentences)]
+
+
+def test_commands_said_together_on_several_days_are_found():
+    from plugins.routines.plugin import as_command, repeated_groups
+
+    assert as_command("Open Spotify.") == "open spotify"
+    for not_a_command in ("What's the weather?", "what time is it", "Yes.", "thank you",
+                          "please write a long email to my landlord about the broken heating"):
+        assert as_command(not_a_command) is None
+
+    said = mornings(3, "Open Spotify.", "What's the weather?", "Volume 30", "Yes")
+    assert repeated_groups(said) == [(("open spotify", "volume 30"), said[-4][0])]
+    assert repeated_groups(mornings(2, "Open Spotify.", "Volume 30")) == []
+    same_day = [(1_797_000_000.0 + round_ * 3600 + n * 20, text)
+                for round_ in range(4) for n, text in enumerate(("open spotify", "volume 30"))]
+    assert repeated_groups(same_day) == []
+    apart = [(ts + number % 2 * 3600, text) for number, (ts, text)
+             in enumerate(mornings(3, "open spotify", "volume 30"))]
+    assert repeated_groups(apart) == []
+    three = repeated_groups(mornings(3, "open spotify", "volume 30", "play music"))
+    assert three[0][0] == ("open spotify", "play music", "volume 30") and len(three) == 4
+
+
+async def test_a_habit_is_offered_once_as_a_routine(jarvis):
+    plugin = jarvis.manager.plugins["routines"].plugin
+    said = mornings(3, "Open Spotify.", "Volume 30", "Play music")
+    plugin.ctx.user_messages = lambda since: [row for row in said if row[0] > since]
+    now = said[-1][0] + 60
+
+    await plugin.offer_habit(now + 3600)
+    assert jarvis.announced == []
+    await plugin.offer_habit(now)
+    assert jarvis.announced == [('You often say "open spotify", "play music" and "volume 30" '
+                                 "together. Want one command for all of it? Just say: make "
+                                 "that a routine.")]
+    plugin.ctx.store.execute("UPDATE offered SET ts = ?", (time.time(),))
+    assert "routines__save" in plugin.prompt_context()
+    await plugin.offer_habit(now + 2 * 86400)
+    said += [(now + 2 * 86400 - 30, "open spotify"), (now + 2 * 86400 - 10, "volume 30")]
+    await plugin.offer_habit(now + 2 * 86400)
+    assert len(jarvis.announced) == 1
+    plugin.ctx.store.execute("UPDATE offered SET ts = 0")
+    assert "routines__save" not in plugin.prompt_context()

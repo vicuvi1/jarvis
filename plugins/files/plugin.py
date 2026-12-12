@@ -229,6 +229,11 @@ class FilesPlugin(BasePlugin):
         self.index_ready = not self.stop.is_set()
         return read
 
+    def newest(self, count: int) -> list[tuple[str, float]]:
+        """The indexed files changed last, as (path, modified time), for the window."""
+        return self.ctx.store.execute(
+            "SELECT path, changed FROM indexed ORDER BY changed DESC LIMIT ?", (count,)).fetchall()
+
     def folders(self) -> list[Path]:
         extra = [Path(part.strip()) for part in self.ctx.settings.get("extra_folders").split(";")
                  if part.strip()]

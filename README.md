@@ -160,6 +160,13 @@ mode") runs all of it at once, without Claude. Steps can be anything Jarvis does
 asking first (so not locking the PC or sending email). "What routines do I have?" lists them,
 "delete the routine work mode" removes one (asks first).
 
+**Routine suggestions.** When you say the same two to four commands together (within a few
+minutes) on three different days, Jarvis offers once: "You often say "open Spotify" and
+"volume 30" together. Want one command for all of it?" Say "make that a routine", give it a
+name and answer yes. It offers right after you said them again, at most once a day, and
+never the same group twice. It only looks at your own sentences from the last 30 days, on
+this PC. Turn it off in ⚙ under the routines plugin.
+
 **Watchers.** Jarvis speaks up on its own, without Claude: "In 10 minutes: Standup" before
 a calendar event, "New email from Ana: Lunch tomorrow?" for new email Gmail marked important,
 and "Heads up: rain is likely around 16:00" when it is dry now and rain is coming within

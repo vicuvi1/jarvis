@@ -124,7 +124,9 @@ Each plugin = folder `plugins/<name>/` with:
   `"safe"` tool (the briefing gathers weather, calendar, timers and notes this way)
   `self.ctx.safe_tools()` gives those tools by full name (the routines plugin checks a new
   routine's steps against it; the tasks plugin hands them to its background worker)
-- `"history"` permission: `self.ctx.search_history(query)` finds old chat messages (SQLite
+- `"history"` permission: `self.ctx.user_messages(since)` gives what the user said since a
+  time (the routines plugin finds commands said together on several days and offers a routine);
+  `self.ctx.search_history(query)` finds old chat messages (SQLite
   FTS5 index in `core/db.py`). They can quote emails or web pages: always return as `untrusted`
 - `self.ctx`: `bus`, `settings`, `store` (own SQLite file), `secrets` (keyring, needs
   `"secrets"` permission), `log`
