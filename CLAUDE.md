@@ -69,6 +69,17 @@ Haiku, easy to add many plugins over time.
   `WakeWordGate` listens while Jarvis thinks and speaks; speech opens a turn, which interrupts.
   Sound that lost more than 14 dB to the canceller is Jarvis's own leftover echo and is ignored
   (simulated with the user's recordings: 0 self-interruptions in 51 trials).
+- Noise (a turn without words): checking for words before interrupting doesn't work (the first
+  second of a noise also transcribes to words), so Jarvis is cut off and then goes on:
+  `_on_nothing_heard` in `voice/engine.py` speaks the part not spoken yet, or asks Claude again
+  if it hadn't begun (never while a tool runs). After two false cuts in one reply it stops
+  listening until that reply is over.
+- Other apps get quieter during a conversation (setting `quiet_music`, on by default):
+  `voice/ducking.py` follows the engine's status and sets their Windows volume to 20 %; the
+  originals are in `data/turned_down.json` until they are back, so a crash can't lose them.
+- Staying quiet (`brain/confirm.py`): `is_stop` (also "still", "wait", "no no no") and
+  `needs_no_answer` ("okay, thanks" unless Jarvis's last words were a question; a lone
+  "okay, so"). "Yes, save it" is a yes only when the verb means what the question asked.
 - Whoever opens a user turn (`PushToTalkGate.press`, `_send_text`) calls `broadcast_interruption()`
   itself, before anything else. Pipecat's turn strategy must not do it: it skips it while the
   last turn still counts as open (up to 5 s after an instant reply), and it comes late enough

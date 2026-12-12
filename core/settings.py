@@ -21,6 +21,7 @@ DEFAULTS = {
     "dictation_cleanup": False,
     "follow_up": True,
     "barge_in": True,
+    "quiet_music": True,
     "explain_key": "3",
     "brain": "claude",
     "providers": [],

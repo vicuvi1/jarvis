@@ -68,7 +68,7 @@ class WakeWordGate(PushToTalkGate):
 
     After a short pause (SHORT_PAUSE_SECS) the turn model is asked whether the user has
     finished; if not, the gate keeps listening until FALLBACK_PAUSE_SECS of silence.
-    on_wake() is called when a turn opens without the key, on_end(had_speech) when the turn
+    on_wake() is called just before a turn opens without the key, on_end(had_speech) when the turn
     ends without the talk key: had_speech False means nothing was said after the name.
     """
 
@@ -186,8 +186,8 @@ class WakeWordGate(PushToTalkGate):
         self.heard_speech = False
         self.speaking = False
         self.turn_model.clear()
-        await self.press()
         self.on_wake()
+        await self.press()
         self.turn_task = asyncio.create_task(self.limit_turn())
 
     async def end_wake_turn(self):

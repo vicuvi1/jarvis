@@ -29,7 +29,7 @@ from pipecat.turns.user_start.external_user_turn_start_strategy import (
 from pipecat.turns.user_stop.external_user_turn_stop_strategy import ExternalUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
-from brain.confirm import ConfirmGate, PendingAction, is_no, is_stop, is_yes
+from brain.confirm import ConfirmGate, PendingAction, is_no, is_stop, is_yes, needs_no_answer
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
 from core import providers
@@ -68,6 +68,8 @@ class RouterProcessor(FrameProcessor):
     - an action waits for confirmation: a yes runs it, a no cancels it (neither reaches
       Claude); anything else cancels it and is handled as a new request
     - "stop", "never mind"...: nothing is said (pressing the talk key already silenced Jarvis)
+    - "okay, thanks" or an unfinished "okay, so": nothing is said either, but Claude's context
+      gets it, so the next sentence makes sense
     - a plugin intent matches: Jarvis speaks the plugin's reply and Claude is skipped
       (the exchange is still written to Claude's context, so follow-ups make sense)
     - otherwise the transcript goes on to Claude, with the current date and time added
@@ -83,14 +85,17 @@ class RouterProcessor(FrameProcessor):
         base_prompt: str = "",
         on_heard: Callable[[str], Awaitable[None]] | None = None,
         on_handled: Callable[[str, str], None] = lambda kind, detail: None,
+        jarvis_asked: Callable[[], bool] = lambda: False,
     ):
         """on_heard(text) runs first for everything the user says or types (a ringing
         alarm stops on it). on_handled(kind, detail) is told what was handled here without
-        Claude, for the talk log: "stop", "instant" (detail: the plugin), "confirmed" or
-        "declined" (detail: the question that was asked), then "ran" (detail: the result)."""
+        Claude, for the talk log: "stop", "quiet", "instant" (detail: the plugin), "confirmed" or
+        "declined" (detail: the question that was asked), then "ran" (detail: the result).
+        jarvis_asked(): the last thing Jarvis said was a question."""
         super().__init__()
         self.on_heard = on_heard
         self.on_handled = on_handled
+        self.jarvis_asked = jarvis_asked
         self.router = router
         self.confirm = confirm
         self.on_say = on_say
@@ -114,13 +119,17 @@ class RouterProcessor(FrameProcessor):
         if self.on_heard:
             await self.on_heard(text)
         action = self.confirm.take()
-        if action and (is_yes(text) or is_no(text)):
+        if action and (is_yes(text, action.prompt) or is_no(text)):
             await self.answer_confirmation(text, action)
             return True
         if action and action.from_tool:
             await self.add_to_context(CANCELLED_NOTE)
         if is_stop(text):
             self.on_handled("stop", "")
+            return True
+        if needs_no_answer(text, self.jarvis_asked()):
+            self.on_handled("quiet", "")
+            await self.add_to_context(text)
             return True
         reply = await self.router.answer(text)
         if reply is None:
@@ -139,8 +148,9 @@ class RouterProcessor(FrameProcessor):
         self.last_turn = now
 
     async def answer_confirmation(self, text: str, action: PendingAction):
-        self.on_handled("confirmed" if is_yes(text) else "declined", action.prompt)
-        if not is_yes(text):
+        said_yes = is_yes(text, action.prompt)
+        self.on_handled("confirmed" if said_yes else "declined", action.prompt)
+        if not said_yes:
             note = f"{text}\n{DECLINED_NOTE}" if action.from_tool else text
             await self.say(note, DECLINED_REPLY)
             return
@@ -175,6 +185,16 @@ class RouterProcessor(FrameProcessor):
         if reply:
             messages.append({"role": "assistant", "content": reply})
         await self.push_frame(LLMMessagesAppendFrame(messages=messages, run_llm=False))
+
+
+def ends_with_question(messages: list) -> bool:
+    """True when the last thing Jarvis said ends with a question."""
+    for message in reversed(messages):
+        if isinstance(message, dict) and message.get("role") == "assistant":
+            text = message.get("content")
+            if isinstance(text, str) and text.strip():
+                return text.strip().endswith("?")
+    return False
 
 
 @dataclass
@@ -236,7 +256,8 @@ def build_brain(
     return Brain(
         router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language),
                                on_heard=lambda text: manager.bus.publish("heard", text),
-                               on_handled=on_handled),
+                               on_handled=on_handled,
+                               jarvis_asked=lambda: ends_with_question(context.messages)),
         user_aggregator=aggregators.user(),
         llm=llm,
         assistant_aggregator=aggregators.assistant(),

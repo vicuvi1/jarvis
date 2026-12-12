@@ -5,7 +5,7 @@ user's webcam mic it was about as accurate as Whisper small but ~10x faster (0.2
 per clip). The model (~650 MB) downloads from Hugging Face on first use and is cached.
 """
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from functools import lru_cache
 
 import numpy as np
@@ -34,7 +34,10 @@ def transcribe(samples: np.ndarray) -> str:
 
 
 class ParakeetSTTService(SegmentedSTTService):
-    """Transcribes each finished speech segment in one go with Parakeet."""
+    """Transcribes each finished speech segment in one go with Parakeet.
+    on_nothing_heard() is called when there were no words in it."""
+
+    on_nothing_heard: Callable[[], None] | None = None
 
     def __init__(self, **kwargs):
         super().__init__(settings=STTSettings(model=MODEL, language=Language.EN), **kwargs)
@@ -57,3 +60,5 @@ class ParakeetSTTService(SegmentedSTTService):
         await self.stop_processing_metrics()
         if text:
             yield TranscriptionFrame(text, self._user_id, time_now_iso8601(), Language.EN)
+        elif self.on_nothing_heard:
+            self.on_nothing_heard()

@@ -179,7 +179,7 @@ def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
     if not text and over:
         add("Nothing understood",
             f"Speech recognition got no words out of {turn['secs'] or 0:.1f} s of sound.")
-    elif not reply and not turn["error"] and turn["answered_by"] != "stop" and over:
+    elif not reply and not turn["error"] and turn["answered_by"] not in ("stop", "quiet") and over:
         if said_next:
             add("Cut off", "You spoke again before Jarvis answered.")
         else:

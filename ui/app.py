@@ -584,7 +584,7 @@ class JarvisApp:
     def save_settings(self, values: dict) -> dict:
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",
                     "kokoro_voice", "custom_words", "dictation_key", "dictation_cleanup",
-                    "follow_up", "barge_in", "explain_key"):
+                    "follow_up", "barge_in", "quiet_music", "explain_key"):
             self.settings.set(key, values[key])
         if self.engine:
             self.engine.start(self.settings.all(), self.api_key)

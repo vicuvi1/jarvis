@@ -52,6 +52,7 @@ def whole_engine(tmp_path, monkeypatch):
     settings = Settings(db)
     settings.set("follow_up", False)
     settings.set("barge_in", False)
+    settings.set("quiet_music", False)
     manager = PluginManager(settings, db, plugins_dir=tmp_path / "plugins",
                             data_dir=tmp_path / "data")
     microphone, speaker = PassOn(), Speaks()

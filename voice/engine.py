@@ -25,12 +25,14 @@ from pipecat.frames.frames import (
     InputAudioRawFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
+    LLMRunFrame,
     LLMTextFrame,
     ProposedUserStartedSpeakingFrame,
     ProposedUserStoppedSpeakingFrame,
     TranscriptionFrame,
     TTSAudioRawFrame,
     TTSSpeakFrame,
+    TTSTextFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker, ProcessorUnusablePolicy
@@ -51,9 +53,10 @@ from core.work import Work
 from voice.audio import existing_input_device, input_devices
 from voice.custom_words import CustomWords, parse_words
 from voice.dictation import DictationSwitch, clean_up, spoken_commands
+from voice.ducking import MusicDucker
 from voice.echo import EchoCancellingTransport
 from voice.name import without_name
-from voice.parakeet import load_parakeet, transcribe
+from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe
 from voice.push_to_talk import PushToTalkGate
 from voice.speech import make_tts, warm_up
 from voice.stt import make_stt
@@ -79,6 +82,7 @@ OFFLINE = "I'm offline. Timers, volume, routines and other instant commands stil
 SPOKEN_ERROR_EVERY_SECS = 20
 WORK_MODE_STEPS = 2
 OWN_WORK = "tasks__"
+FALSE_CUTS_ALLOWED = 2
 
 
 class NoMicrophone(Exception):
@@ -113,7 +117,8 @@ class VoiceEngine:
     def __init__(
         self, on_event: Callable[[dict], None], manager: PluginManager, mcp: McpManager
     ):
-        self.on_event = on_event
+        self.send_event = on_event
+        self.ducker = MusicDucker()
         self.manager = manager
         self.mcp = mcp
         self.manager.bus.subscribe("announce", self._announce)
@@ -143,9 +148,21 @@ class VoiceEngine:
         self.unspoken: list[str] = []
         self.follow_up = False
         self.barge_in = False
+        self.asked = ""
         self.reply_given = False
         self.claude_busy = False
         self.tools_running = False
+        self.reply_text = ""
+        self.words_spoken = 0
+        self.claude_silent = False
+        self.cut_off = ""
+        self.ask_again = False
+        self.false_cuts = 0
+
+    def on_event(self, event: dict):
+        if event["type"] == "status":
+            self.ducker.follow(event["value"])
+        self.send_event(event)
 
     def start(self, settings: dict, api_key: str):
         asyncio.run_coroutine_threadsafe(self._restart(settings, api_key), self.loop)
@@ -222,6 +239,8 @@ class VoiceEngine:
         wake_word = settings["listen_mode"] == "wake_word"
         self.follow_up = settings["follow_up"]
         self.barge_in = settings["barge_in"]
+        self.ducker.enabled = settings["quiet_music"]
+        self.ducker.restore()
         if wake_word or self.follow_up or self.barge_in:
             if wake_word:
                 await asyncio.to_thread(load_parakeet)
@@ -237,6 +256,8 @@ class VoiceEngine:
         tts = await asyncio.to_thread(
             make_tts, language, settings["tts"], settings["kokoro_voice"]
         )
+        if isinstance(stt, ParakeetSTTService):
+            stt.on_nothing_heard = self._on_nothing_heard
         await warm_up(tts)
         self.provider = providers.chosen(settings)
         brain = self.brain = build_brain(
@@ -269,6 +290,7 @@ class VoiceEngine:
                 self._on_audio,
             ),
             transport.output(),
+            EventTap((TTSTextFrame,), self._on_spoken),
             brain.assistant_aggregator,
         ])
         self.runner = WorkerRunner(handle_sigint=False)
@@ -310,6 +332,7 @@ class VoiceEngine:
         self.started_with = None
         async with self.restart_lock:
             await self._stop()
+        await asyncio.wrap_future(self.ducker.restore())
         await self.manager.teardown_all()
         await self.mcp.stop_all()
 
@@ -330,6 +353,7 @@ class VoiceEngine:
     async def _press(self, dictate: bool = False):
         if self.gate:
             self.reply_given = False
+            self._new_reply()
             self.turn_opened_by = "key"
             self.dictation.on = dictate
             self._stop_work()
@@ -379,6 +403,7 @@ class VoiceEngine:
             self.on_event({"type": "error", "message": "Jarvis is still starting. Try again."})
             return
         self.turn = {}
+        self._new_reply()
         self.turns.begin(how)
         self.turns.set(text=text)
         self._stop_work()
@@ -406,11 +431,50 @@ class VoiceEngine:
         self.on_event({"type": "level", "value": dbfs})
 
     def _on_wake(self):
+        self._remember_cut_off()
         self.reply_given = False
         self.turn_opened_by = "voice"
         self.dictation.on = False
         self._stop_work()
         self.on_event({"type": "status", "value": "listening"})
+
+    def _new_reply(self):
+        """The user really said something: whatever was cut off no longer matters."""
+        self.reply_text, self.words_spoken = "", 0
+        self.cut_off, self.ask_again, self.false_cuts = "", False, 0
+
+    def _on_spoken(self, frame: TTSTextFrame):
+        """A sentence (or the first few words) was played to the end."""
+        self.words_spoken += len(frame.text.split())
+
+    def _remember_cut_off(self):
+        """A sound is about to interrupt Jarvis: keep what is needed to go on if it was only
+        noise. Either the part of a finished reply that wasn't spoken yet, or that Claude
+        hadn't begun to answer. Not while a tool runs: it could do something twice."""
+        unspoken = " ".join(self.reply_text.split()[self.words_spoken:])
+        self.cut_off = "" if self.claude_busy else unspoken
+        self.ask_again = (self.claude_busy and self.claude_silent and not self.tools_running
+                          and not unspoken)
+
+    def _on_nothing_heard(self):
+        """The sound had no words in it (a cough, a door, music)."""
+        if self.dictation.on:
+            return
+        self.turn = {}
+        if self.turn_opened_by == "key":
+            self.on_event({"type": "error", "message": "Didn't catch that. Try again."})
+        cut_off, ask_again = self.cut_off, self.ask_again
+        self.cut_off, self.ask_again = "", False
+        if not cut_off and not ask_again:
+            self.on_event({"type": "status", "value": "idle"})
+            return
+        self.false_cuts += 1
+        self.reply_given = True
+        frame = LLMRunFrame()
+        if cut_off:
+            self.reply_text, self.words_spoken = cut_off, 0
+            frame = TTSSpeakFrame(cut_off, append_to_context=True)
+        asyncio.create_task(self.brain.router.push_frame(frame))
 
     async def _watch_for_transcript(self, turn: dict):
         await asyncio.sleep(NO_TRANSCRIPT_TIMEOUT_SECS)
@@ -483,6 +547,8 @@ class VoiceEngine:
                 self._show_work()
             return
         self.turns.answered_by(f"instant: {detail}" if kind == "instant" else kind)
+        if kind == "quiet":
+            self._after_stop()
         if kind == "confirmed":
             self.turns.action("confirmed", detail, {})
         if self.work and self.work.status == "asking" and kind in ("confirmed", "declined"):
@@ -494,7 +560,7 @@ class VoiceEngine:
     def _begin_work(self, text: str):
         """A new request, unless it is the yes or no the current work is waiting for."""
         if self.work and self.work.status == "asking":
-            if is_yes(text) or is_no(text):
+            if is_yes(text, self.asked) or is_no(text):
                 return
             self.work.finish("stopped")
             self._show_work()
@@ -537,6 +603,7 @@ class VoiceEngine:
     def _on_transcript(self, frame: TranscriptionFrame):
         frame.text = without_name(frame.text.strip())
         self.restarts_in_a_row = 0
+        self._new_reply()
         if self.turn and "stt" not in self.turn:
             self.turn["stt"] = self._ms_since_release()
             self.turns.set(stt_ms=self.turn["stt"])
@@ -547,7 +614,7 @@ class VoiceEngine:
             self._after_stop()
 
     def _after_stop(self):
-        """The user said "stop": Jarvis is silent already; listen for what they want instead."""
+        """The user said "stop", or "okay, thanks": Jarvis is silent already; listen for what they want instead."""
         if not self.gate.held:
             self.on_event({"type": "status", "value": "idle"})
             if self.follow_up:
@@ -563,9 +630,11 @@ class VoiceEngine:
             self.unspoken.append(text)
 
     def _on_confirm(self, prompt: str | None):
+        self.asked = prompt or self.asked
         self.on_event({"type": "confirm", "prompt": prompt})
 
     def _on_say(self, text: str):
+        self.reply_text += f" {text}"
         self.on_event({"type": "assistant", "text": text})
         self.on_event({"type": "assistant_end"})
 
@@ -582,14 +651,17 @@ class VoiceEngine:
         """Shows Claude's reply as it streams, and keeps track of whether Claude is done:
         after a tool call the reply isn't over, the real answer is still to come."""
         if isinstance(frame, LLMFullResponseStartFrame):
-            self.claude_busy = True
+            self.claude_busy = self.claude_silent = True
             self.tools_running = False
+            self.reply_text += " "
             self.turns.answered_by(self.provider["name"] if self.provider else "Claude")
             self.turns.next_part()
         elif isinstance(frame, FunctionCallsStartedFrame):
             self.tools_running = True
         elif isinstance(frame, LLMTextFrame):
             self.reply_given = True
+            self.claude_silent = False
+            self.reply_text += frame.text
             if self.turn and "llm" not in self.turn:
                 self.turn["llm"] = self._ms_since_release()
             self.turns.add_reply(frame.text)
@@ -623,7 +695,7 @@ class VoiceEngine:
                                                       if k != "released"}})
         elif isinstance(frame, BotStartedSpeakingFrame):
             self.on_event({"type": "status", "value": "speaking"})
-            if self.barge_in:
+            if self.barge_in and self.false_cuts < FALSE_CUTS_ALLOWED:
                 self.gate.open_while_speaking()
             elif isinstance(self.gate, WakeWordGate):
                 self.gate.close_follow_up()

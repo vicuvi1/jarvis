@@ -348,3 +348,11 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - `files__read` with a `question`, the travel watcher, `plugins/second_opinion`
 - Not built: WhatsApp (no official way to send), audio from the phone, system audio in
   meeting notes, departure times from emails, Romanian instant commands
+
+### Natural conversation — done 2026-12-12
+- From the user's talk log: "stop" heard as "Still", "Yes, save it" not taken as a yes, replies
+  cut off by noise (6 of 41 recordings had no words), an answer to every "okay", music over the words
+- `brain/confirm.py`, `voice/ducking.py` (setting `quiet_music`), `_on_nothing_heard` in
+  `voice/engine.py`; tests in `tests/test_natural_talk.py`
+- Next, not started: actions that finish (play the actual song, app in front, check before
+  saying "done", common commands instant), then remembering more about the user

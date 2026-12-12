@@ -641,6 +641,7 @@ function fillSettings() {
   fillSelect($("explain-key"), Object.entries(state.dictation_keys), state.settings.explain_key);
   $("follow-up").checked = state.settings.follow_up;
   $("barge-in").checked = state.settings.barge_in;
+  $("quiet-music").checked = state.settings.quiet_music;
   fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
   $("start-with-windows").checked = state.start_with_windows;
   fillBarPicks();
@@ -661,6 +662,7 @@ async function saveSettings() {
     explain_key: $("explain-key").value,
     follow_up: $("follow-up").checked,
     barge_in: $("barge-in").checked,
+    quiet_music: $("quiet-music").checked,
     listen_mode: $("listen-mode").value,
   });
   fillBarPicks();
@@ -936,7 +938,7 @@ function handledBy(turn) {
   const who = turn.answered_by;
   if (!who) return "nobody";
   if (who.startsWith("instant: ")) return `instant command (${who.slice(9)}), no AI`;
-  return { stop: "stopped talking", confirmed: "you said yes", declined: "you said no" }[who] || who;
+  return { stop: "stopped talking", quiet: "stayed quiet", confirmed: "you said yes", declined: "you said no" }[who] || who;
 }
 
 function detailRow(label, value, className) {
