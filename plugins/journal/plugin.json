@@ -1,0 +1,24 @@
+{
+  "name": "journal",
+  "version": "1.0.0",
+  "description": "\"What did I do today?\": a few lines about your day, made by Claude Haiku from what you asked Jarvis, today's calendar and today's notes, and saved in your notes. \"What did I do on Tuesday?\" reads a day back. Can also write it by itself each evening. Each journal costs a fraction of a cent.",
+  "class": "JournalPlugin",
+  "enabled": true,
+  "permissions": ["history", "plugins", "network"],
+  "settings": {
+    "evening_journal": {
+      "type": "boolean",
+      "title": "Write the journal each evening",
+      "description": "Jarvis writes the day's journal by itself (silently) at the hour below, if it is running then.",
+      "default": false
+    },
+    "evening_hour": {
+      "type": "integer",
+      "title": "Evening hour",
+      "description": "When the evening journal is written.",
+      "default": 21,
+      "min": 16,
+      "max": 23
+    }
+  }
+}
