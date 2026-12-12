@@ -98,7 +98,21 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
   quiet minutes). "That was wrong" under an answer helps you correct it.
 - **Jarvis heard you wrong?** Click "Not what I said? Fix it" under your sentence, correct it and
   press "Ask again": Jarvis does it with the right words and remembers them for next time.
-- "Find a request" on the left searches everything you ever asked.
+- The left side lists your conversations by title. Click one to read it and go on with it. The
+  search box finds everything you ever asked.
+- The start page greets you by name (set it in "About you") and shows what matters most now: your
+  next event, a finished job, today's tasks. The small buttons below are always there.
+- The typing box grows with your text (Shift+Enter for a new line, ↑ for what you typed last). Its
+  round button talks while you hold it, sends what you typed, and stops Jarvis while it is busy.
+- **Drop a file** on the window, or click +: a PDF, Word or text file, or a picture. Then ask about
+  it. Jarvis can read it until you take it away or start a new conversation.
+- **My things** has your notes, to-dos, timers, routines, projects and pinned answers on one page, to
+  add, change and delete.
+- **Pin** under an answer keeps it on the start page.
+- **Projects** keep notes, files, answers and tasks together. Say "this is for the Rome project", or
+  start one in My things. While it is open, Jarvis knows what is in it and files you drop go into it.
+- When a sentence was probably heard wrong, or went wrong twice, Jarvis asks you about it in the
+  talk log: at most three questions, one click or one line each.
 - While music or a video plays, its title, buttons and the volume are above the typing box.
 - Answers show tables, links and code properly, with Copy under each. After something that can be
   reversed there is an Undo button for five minutes. Before an email is sent or an event is
@@ -120,7 +134,7 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 
 Closing the window hides Jarvis to the tray (bottom right of the taskbar); Ctrl+1 keeps
 working. Use the tray icon to show it again, mute the microphone, or quit. In the window:
-🎙 mutes the microphone. On the left are "About you", "Activity and routines" (also the speed of
+🎙 mutes the microphone. On the left are "About you", "Activity" (also the speed of
 recent answers and tool calls), the talk log, spending and the settings with every plugin.
 
 What you can ask (instant answers, no Claude needed):
@@ -130,6 +144,7 @@ What you can ask (instant answers, no Claude needed):
 | clock | "What time is it?", "What day is it?" |
 | timers | "Set a timer for 5 minutes", "Remind me at 6 pm to call mom", "How much time is left?" |
 | notes | "Note: buy milk", "What are my notes?", "Delete the last note" |
+| projects | "This is for the Rome project", "Start a project called Kitchen", "Close the project" |
 | weather | "What's the weather?", "Will it rain tomorrow?" ("My city is Chisinau" once) |
 | system | "Open Spotify", "Open Notepad and YouTube", "When I say my money app, I mean Excel", "Close Notepad" (asks first), "Volume up", "Set the volume to 30", "Take a screenshot", "Lock the computer" |
 | memory | "Remember that my sister is Ana", "What do you remember about me?", "Forget everything about me" |
@@ -263,9 +278,9 @@ takes several minutes (about 7 for 2,800 documents, about 100 MB on disk); after
 checks for new and changed files every half hour. Only the passages that match a question
 are sent to Claude. Turn it off in ⚙ under the files plugin ("Search inside files").
 
-**In the window.** "Activity and routines" shows the newest background task
-with a Cancel button while it runs, a Do not disturb switch, and your routines with their
-steps, a Run button and × to delete one. To change a routine, say it again with the new
+**In the window.** "Activity" shows the newest background task with a Cancel button while it
+runs, and a Do not disturb switch. "My things" has your routines with their steps, a Run button
+and × to delete one. To change a routine, say it again with the new
 steps; the new version replaces the old one.
 
 **Background tasks.** "In the background, compare the three best robot vacuums under 400

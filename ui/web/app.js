@@ -50,6 +50,8 @@ const IDEAS_SHOWN = 5;
 const GO_ON_DAYS = 2;
 const SURE_SECS = 3;
 const PINS_SHOWN = 3;
+const TOO_SHORT_MS = 350;
+const VOICE_BARS = 56;
 const STATUS_NAMES = { loaded: "On", disabled: "Off", failed: "Failed", invalid: "Broken" };
 
 const $ = (id) => document.getElementById(id);
@@ -107,7 +109,7 @@ function setStatus(value) {
       : shown === "listening" && !held ? "" : HINTS[shown] || "";
   if ($("hint").dataset.shown !== hint) $("hint").innerHTML = $("hint").dataset.shown = hint;
   $("talk").disabled = $("talk-freely").disabled = muted || cannotAsk();
-  $("ask-input").disabled = $("ask-send").disabled = cannotAsk();
+  showAskBox();
   document.querySelectorAll(".offer, .idea, .confirm-card button").forEach((button) => (button.disabled = cannotAsk()));
   showFace();
   showHeadline();
@@ -417,6 +419,7 @@ function showHome(on) {
   document.body.classList.remove("at-things");
   document.body.classList.toggle("at-home", on);
   showHeadline();
+  showAskBox();
   renderRuns();
   if (on) refreshDashboard();
 }
@@ -758,6 +761,7 @@ function carry(change) {
   Object.assign(carried, change);
   const { project, files } = carried;
   $("carried").hidden = !files.length && !project;
+  showAskBox();
   document.body.classList.toggle("in-project", Boolean(project));
   const chips = files.map((file) => {
     const chip = element("span", "file", file.name);
@@ -804,13 +808,94 @@ function goHome() {
   window.pywebview.api.leave_conversation();
 }
 
-function sendTyped(event) {
-  event.preventDefault();
-  const text = $("ask-input").value.trim();
-  if (!text || $("ask-input").disabled) return;
-  $("ask-input").value = "";
+/* The typing box. Its big button talks while the box is empty, sends what you typed, and
+   stops Jarvis while it is busy. */
+
+let lastTyped = "";
+let holdTipUntil = 0;
+
+const BUTTON_LABELS = { talk: "Hold to talk", send: "Send", stop: "Stop" };
+
+function showAskBox() {
+  const input = $("ask-input");
+  const shown = document.body.dataset.state;
+  const empty = !input.value.trim();
+  const job = !empty ? "send" : ["thinking", "speaking"].includes(shown) ? "stop" : "talk";
+  const button = $("ask-main");
+  $("ask").classList.toggle("empty", empty);
+  input.disabled = cannotAsk();
+  input.placeholder = askPlaceholder(shown);
+  button.dataset.job = job;
+  button.title = BUTTON_LABELS[job];
+  button.setAttribute("aria-label", BUTTON_LABELS[job]);
+  button.disabled = cannotAsk() || (job === "talk" && muted);
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight}px`;
+}
+
+function askPlaceholder(shown) {
+  if (shown === "listening") return "";
+  if (shown === "loading") return "Starting up…";
+  if (Date.now() < holdTipUntil) return "Keep the button down while you talk";
+  const file = carried.files[carried.files.length - 1];
+  if (file) return `Ask about ${file.name}`;
+  if (carried.project) return `Ask about ${carried.project}, or add something to it`;
+  return atHome() ? "Ask me anything, or drop a file here" : "Ask more, or something new";
+}
+
+function sendTyped() {
+  const input = $("ask-input");
+  const text = input.value.trim();
+  if (!text || input.disabled) return;
+  lastTyped = text;
+  input.value = "";
+  showAskBox();
   hideBanner();
   window.pywebview.api.send_text(text);
+}
+
+function askKey(event) {
+  const input = $("ask-input");
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    sendTyped();
+  } else if (event.key === "ArrowUp" && !input.value && lastTyped) {
+    event.preventDefault();
+    startTyping(lastTyped);
+  }
+}
+
+/* A letter typed anywhere on the page starts a request */
+function typeAnywhere(event) {
+  const busy = event.target.closest("input, textarea, select, button") || !$("scrim").hidden;
+  const letter = event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.altKey && !event.metaKey;
+  if (letter && !busy && !$("ask-input").disabled) $("ask-input").focus();
+}
+
+let mainPressedAt = 0;
+
+function pressMain(event) {
+  if ($("ask-main").dataset.job !== "talk" || event.button) return;
+  $("ask-main").setPointerCapture(event.pointerId);
+  mainPressedAt = Date.now();
+  press();
+}
+
+function releaseMain() {
+  if (!held) return;
+  release();
+  if (Date.now() - mainPressedAt > TOO_SHORT_MS) return;
+  holdTipUntil = Date.now() + 2500;
+  showAskBox();
+  setTimeout(showAskBox, 2600);
+}
+
+/* Not for "talk": that one works while it is held down. detail is 0 when a key clicked it. */
+function clickMain(event) {
+  const job = $("ask-main").dataset.job;
+  if (job === "send") sendTyped();
+  else if (job === "stop" && Date.now() - mainPressedAt > TOO_SHORT_MS) window.pywebview.api.send_text("Stop");
+  else if (job === "talk" && event.detail === 0) startTyping("");
 }
 
 let timers = [];
@@ -1005,8 +1090,11 @@ function renderOffers(data) {
 }
 
 function startTyping(text) {
-  $("ask-input").value = text;
-  $("ask-input").focus();
+  const input = $("ask-input");
+  input.value = text;
+  showAskBox();
+  input.focus();
+  input.setSelectionRange(text.length, text.length);
 }
 
 /* About you: everything Jarvis keeps, to check and correct */
@@ -2037,6 +2125,18 @@ for (const kind of ["task", "note"]) {
 $("project-close").addEventListener("click", closePanels);
 $("new-reminder").addEventListener("click", () => startTyping("Remind me "));
 $("new-routine").addEventListener("click", () => startTyping("Make a routine called "));
+$("voice").append(...Array.from({ length: VOICE_BARS }, () => element("i")));
+$("ask-input").addEventListener("input", showAskBox);
+$("ask-input").addEventListener("keydown", askKey);
+$("ask-main").addEventListener("pointerdown", pressMain);
+$("ask-main").addEventListener("pointerup", releaseMain);
+$("ask-main").addEventListener("pointercancel", releaseMain);
+$("ask-main").addEventListener("click", clickMain);
+$("ask").addEventListener("click", (event) => {
+  if (!event.target.closest("button, select, label, .file")) $("ask-input").focus();
+});
+document.addEventListener("keydown", typeAnywhere);
+window.addEventListener("resize", showAskBox);
 $("pick-file").addEventListener("click", () => window.pywebview.api.pick_file());
 $("home-button").addEventListener("click", goHome);
 $("talk-freely").addEventListener("click", () => window.pywebview.api.set_conversation(!talkingFreely));
@@ -2085,7 +2185,6 @@ $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mut
 $("settings-close").addEventListener("click", closePanels);
 $("scrim").addEventListener("click", closePanels);
 $("settings-save").addEventListener("click", saveSettings);
-$("ask").addEventListener("submit", sendTyped);
 $("start-with-windows").addEventListener("change", async (event) => {
   event.target.checked = await window.pywebview.api.set_start_with_windows(event.target.checked);
 });

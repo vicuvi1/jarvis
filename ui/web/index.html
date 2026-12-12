@@ -151,21 +151,24 @@
       <input id="player-volume" type="range" min="0" max="100" aria-label="Volume" title="Volume">
     </section>
     <div id="timers" class="glance"></div>
-    <div id="carried" class="files" hidden></div>
-    <form id="ask" class="ask" autocomplete="off">
-      <div class="ask-line">
-        <button id="pick-file" type="button" class="icon-button" title="Give Jarvis a file. You can also drop one on the window." aria-label="Give Jarvis a file">
+    <form id="ask" class="ask empty" autocomplete="off">
+      <div id="carried" class="files" hidden></div>
+      <div class="ask-field">
+        <textarea id="ask-input" rows="1" maxlength="20000" aria-label="Type a request"></textarea>
+        <div id="voice" class="voice" aria-hidden="true"></div>
+      </div>
+      <div class="ask-tools">
+        <button id="pick-file" type="button" class="ask-tool" title="Give Jarvis a file. You can also drop one on the window." aria-label="Give Jarvis a file">
           <svg viewBox="0 0 24 24"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg>
         </button>
-        <input id="ask-input" type="text" placeholder="What should I do for you?" aria-label="Type a request">
-        <button id="ask-send" type="submit" class="icon-button" title="Send" aria-label="Send">
-          <svg viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
+        <label class="pick" title="The AI that answers you"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500 14.100 9.900 21.500 12l-7.400 2.100L12 21.500l-2.100-7.400L2.500 12l7.400-2.100z"/></svg><select id="bar-brain" aria-label="AI that answers"></select></label>
+        <label class="pick" title="Microphone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg><select id="bar-mic" aria-label="Microphone"></select></label>
+        <label class="pick" title="How Jarvis listens"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h2v4H3zm4-4h2v12H7zm4-3h2v18h-2zm4 5h2v8h-2zm4 2h2v4h-2z"/></svg><select id="bar-mode" aria-label="How Jarvis listens"></select></label>
+        <button id="ask-main" type="button" class="ask-main" aria-label="Hold to talk">
+          <svg class="for-talk" viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg>
+          <svg class="for-send" viewBox="0 0 24 24"><path d="M11 20V7.800l-5.300 5.300L4.300 11.700 12 4l7.700 7.700-1.400 1.400L13 7.800V20z"/></svg>
+          <svg class="for-stop" viewBox="0 0 24 24"><rect x="6.500" y="6.500" width="11" height="11" rx="2.500"/></svg>
         </button>
-      </div>
-      <div class="picks">
-        <label class="pick" title="The AI that answers you"><select id="bar-brain" aria-label="AI that answers"></select></label>
-        <label class="pick" title="Microphone. The bar moves while Jarvis listens to you."><span class="meter"><i></i></span><select id="bar-mic" aria-label="Microphone"></select></label>
-        <label class="pick" title="How Jarvis listens"><select id="bar-mode" aria-label="How Jarvis listens"></select></label>
       </div>
     </form>
   </div>

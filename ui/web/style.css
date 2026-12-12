@@ -305,7 +305,8 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 /* Start page: things Jarvis can do for you right now */
 
 .start { display: none; width: var(--column); flex-direction: column; gap: 14px; margin: 16px 0 auto; padding-bottom: 12px; }
-.at-home .start { display: flex; }
+/* With a long text in the typing box the cards slide behind it */
+.at-home .start { display: flex; min-height: 0; }
 .offers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .offer {
   --c: var(--job);
@@ -569,39 +570,67 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 .glance-chip button:hover { background: var(--line); color: var(--text); }
 
 .ask {
+  position: relative;
+  z-index: 1;
   flex: none;
   width: var(--column);
-  margin-bottom: 18px;
-  padding: 8px 8px 6px 20px;
-  border: 1px solid var(--line-strong);
-  border-radius: 22px;
-  box-shadow: 0 20px 50px -20px #000;
-  background: var(--surface);
-  transition: border-color 0.2s, box-shadow 0.2s;
+  margin: 10px 0 18px;
+  padding: 16px 12px 12px;
+  border: 1px solid transparent;
+  border-radius: 26px;
+  /* The card, and behind it the edge: the same six colours of light as the eclipse */
+  background: linear-gradient(170deg, #23262e, #15171b) padding-box, linear-gradient(var(--edge), var(--edge)) border-box, var(--colours) border-box;
+  --edge: #30343d;
+  box-shadow: 0 26px 60px -24px #000, inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  cursor: text;
 }
-.ask:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent); }
-.ask-line { display: flex; align-items: center; gap: 8px; }
-.picks { display: flex; align-items: center; gap: 4px; margin-left: -8px; }
-.ask input[type="text"] {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
+.ask:hover { --edge: #434853; }
+.ask:focus-within { --edge: rgba(20, 22, 27, 0.25); }
+body:is([data-state="listening"], [data-state="thinking"], [data-state="speaking"]) .ask { --edge: var(--state); }
+.ask::before { content: ""; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; box-shadow: 0 0 70px -14px var(--state); opacity: 0; transition: opacity 0.3s; }
+body:is([data-state="listening"], [data-state="thinking"], [data-state="speaking"]) .ask::before { opacity: 0.75; }
+.ask-field { position: relative; padding: 0 10px; }
+.ask textarea {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  max-height: min(220px, 34vh);
   margin: 0;
   padding: 0;
   border: 0;
   outline: 0;
+  resize: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
   background: transparent;
   color: var(--text);
-  font: 16px var(--font);
+  font: 400 17px/28px var(--font);
 }
-.ask input:focus, .ask input:hover { box-shadow: none; border: 0; }
-.ask input::placeholder { color: var(--faint); }
-.ask button { width: 40px; height: 40px; border-radius: 12px; background: #fff; color: var(--ink); }
-.ask button svg { width: 17px; height: 17px; }
-.ask button:hover { background: #fff; color: var(--ink); filter: brightness(0.9); }
-.ask #pick-file { width: 32px; height: 32px; margin-left: -10px; background: none; color: var(--muted); }
-.ask #pick-file:hover { background: var(--card-hover); color: var(--text); filter: none; }
-.files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: var(--column); margin-bottom: 8px; }
+.ask textarea::placeholder { color: var(--faint); }
+.ask textarea:disabled { opacity: 0.5; }
+
+/* Your voice, in place of the words while you talk */
+.voice { position: absolute; inset: 0 10px; display: flex; align-items: center; justify-content: space-between; opacity: 0; pointer-events: none; }
+body[data-state="listening"] .ask.empty .voice { opacity: 1; }
+.voice i { width: 4px; height: 26px; border-radius: 4px; background: var(--state); transform: scaleY(calc(0.16 + var(--level) * var(--tall, 0.6))); transition: transform 0.12s; }
+.voice i:nth-child(3n + 2) { --tall: 0.84; }
+.voice i:nth-child(5n + 3) { --tall: 0.4; }
+.voice i:nth-child(4n + 1) { --tall: 0.7; }
+.voice i:nth-child(7n + 4) { --tall: 0.28; }
+
+.ask-tools { display: flex; align-items: center; gap: 2px; margin-top: 14px; }
+.ask-tool { flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-right: 4px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: none; color: #d5d8de; cursor: pointer; }
+.ask-tool:hover { background: var(--card-hover); color: var(--text); }
+.ask-tool svg { width: 16px; height: 16px; fill: currentColor; }
+.ask-main { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-left: auto; padding: 0; border: 0; border-radius: 50%; background: #fff; color: var(--ink); cursor: pointer; touch-action: none; transition: transform 0.15s var(--ease), background 0.2s; }
+.ask-main:hover:not(:disabled) { transform: scale(1.06); }
+.ask-main:active:not(:disabled) { transform: scale(0.94); }
+.ask-main:disabled { opacity: 0.35; cursor: default; }
+.ask-main svg { grid-area: 1 / 1; width: 21px; height: 21px; fill: currentColor; opacity: 0; transform: scale(0.5); transition: opacity 0.15s, transform 0.2s var(--ease); }
+.ask-main[data-job="talk"] .for-talk, .ask-main[data-job="send"] .for-send, .ask-main[data-job="stop"] .for-stop { opacity: 1; transform: none; }
+.ask-main[data-job="stop"], body[data-state="listening"] .ask-main[data-job="talk"] { background: var(--state); }
+.files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 4px 14px; cursor: default; }
 .files[hidden] { display: none; }
 .file { display: flex; align-items: center; gap: 4px; max-width: 300px; padding: 4px 5px 4px 14px; border: 1px solid color-mix(in srgb, var(--files) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--files) 12%, var(--bg-2)); font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
 .open-project { border-color: color-mix(in srgb, var(--mail) 50%, transparent); background: color-mix(in srgb, var(--mail) 14%, var(--bg-2)); }
@@ -613,28 +642,28 @@ body:not(.in-project) .keep { display: none; }
 .drop-here[hidden] { display: none; }
 .drop-here p { margin: 0; font: 600 28px/1.2 var(--display); letter-spacing: -0.5px; }
 .drop-here small { color: var(--muted); font-size: 15px; }
-.ask input:disabled, .ask button:disabled { opacity: 0.4; cursor: default; }
-
-label.pick { flex-direction: row; align-items: center; gap: 7px; min-width: 0; padding: 0 2px 0 8px; border-radius: 9px; }
-label.pick:hover { background: var(--card-hover); }
-.meter { display: flex; align-items: flex-end; flex: none; width: 5px; height: 16px; border-radius: 3px; background: var(--line-strong); overflow: hidden; }
-.meter i { width: 100%; height: calc(var(--level) * 100%); background: var(--accent); transition: height 0.1s; }
+/* The AI, the microphone and the key: quiet until you point at them */
+label.pick { flex-direction: row; align-items: center; gap: 6px; min-width: 0; padding: 0 2px 0 10px; border-radius: 999px; color: var(--muted); cursor: pointer; transition: background 0.15s, color 0.15s; }
+label.pick:hover, label.pick:focus-within { background: var(--card-hover); color: var(--text); }
+.pick svg { flex: none; width: 14px; height: 14px; fill: currentColor; }
 .pick select {
   field-sizing: content;
   margin: 0;
   width: auto;
   max-width: 190px;
-  min-height: 30px;
-  padding: 0 28px 0 0;
+  min-height: 34px;
+  padding: 0 26px 0 0;
   border: 0;
   background-color: transparent;
   background-position: right 4px center;
-  color: var(--text);
-  font: 600 13px var(--font);
+  color: inherit;
+  font: 500 13px var(--font);
   text-overflow: ellipsis;
+  cursor: pointer;
 }
 .pick select:focus { box-shadow: none; }
-.pick select:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.pick select:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 999px; }
+.pick option { background: var(--bg-3); color: var(--text); }
 
 kbd {
   display: inline-block;
@@ -1161,8 +1190,11 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
   .offers, .things-cards { grid-template-columns: 1fr; }
   .pick select { max-width: 130px; }
 }
+@media (max-height: 860px) {
+  .at-home:has(.pin-card) { --size: 150px; }
+}
 @media (max-height: 700px) {
-  .at-home { --size: 120px; }
+  .at-home, .at-home:has(.pin-card) { --size: 120px; }
   .offer small { -webkit-line-clamp: 1; }
   .offer:not(.main-offer) span, .pins { display: none; }
   .ideas { max-height: 37px; overflow: hidden; }

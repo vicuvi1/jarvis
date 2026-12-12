@@ -386,3 +386,12 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - Mini Jarvis: tested next to another app, which kept the keyboard every time; not yet tried on two
   screens with different scaling
 - Left out on purpose: spoken tips, pop-up suggestions, live words while speaking, more questions
+
+### Conversations, my day, files and projects — done 2026-12-12
+- `core/conversations.py`: every message belongs to a conversation (a pause of 10 minutes ends it),
+  Claude Haiku writes the titles, an old one can go on
+- Start page with one big card for what matters now; greeting by name
+- Files dropped on the window (`files.give`, `files__look` for pictures), pinned answers (table
+  `pins`), `ui/things.py` (My things), `plugins/projects`
+- `core/questions.py`: at most three questions about mistakes instead of a number to check
+- Tested with sample data and a real file dropped by the browser engine; not yet tried by hand

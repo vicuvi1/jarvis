@@ -181,6 +181,15 @@ Each plugin = folder `plugins/<name>/` with:
   ideas from the user or Claude, and commands that could be instant). Before improving Jarvis, read
   `scripts/mistakes.py` (its report of the open ones), and run it with `--reviewed` once they are
   fixed. `plugins/mistakes` keeps lessons the user taught by correcting Jarvis
+- Conversations: `core/conversations.py` groups the history (column `history.conversation`); a pause of
+  10 minutes or going to the start page ends one. Opening an old one puts its end into Claude's
+  context with the next question (`recalled` in `brain/pipeline.py`), wrapped as data. Titles come
+  from one small Haiku call, only while Claude is the brain
+- What the user gives Jarvis for one conversation ends with it: files dropped on the window
+  (`FilesPlugin.give`, the only files readable outside the chosen folders) and the open project
+  (`plugins/projects`, bus topic `"project"`)
+- `core/questions.py` picks the few questions about mistakes only the user can answer, with plain rules
+- `ui/things.py` is the "My things" page. A click in the window is the yes that voice asks for
 - `not_ready()` on a plugin says why it can't work yet (Google not connected, no city). Calls with
   `"background": true` then stop before they run or get logged
 - `Intent(quick=True)` may be one of several commands in a sentence ("next one and volume down",
