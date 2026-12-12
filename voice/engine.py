@@ -14,6 +14,7 @@ from collections.abc import Callable
 from functools import partial
 
 import aiohttp
+import anthropic
 from loguru import logger
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
@@ -60,6 +61,7 @@ KEY_REJECTED = ("Claude rejected the API key. Check ANTHROPIC_API_KEY "
                 "(setx ANTHROPIC_API_KEY \"sk-ant-...\") and restart Jarvis.")
 NO_CREDIT = "Your Anthropic account is out of credit. Add credit at console.anthropic.com."
 CLAUDE_UNREACHABLE = "I can't reach Claude right now. Please try again in a moment."
+OFFLINE = "I'm offline. Timers, volume, routines and other instant commands still work."
 SPOKEN_ERROR_EVERY_SECS = 20
 
 
@@ -379,9 +381,15 @@ class VoiceEngine:
         return round((time.perf_counter() - self.turn["released"]) * 1000)
 
     def _on_error(self, frame: ErrorFrame):
+        """Shows every error. One from Claude is also spoken: no connection (said after
+        every question that needed Claude), a rejected key, no credit, or anything else."""
         from_claude = self.brain is not None and frame.processor is self.brain.llm
+        offline = (frame.category is ErrorCategory.CONNECTIVITY
+                   or isinstance(frame.exception, anthropic.APIConnectionError))
         message, spoken = str(frame.error), CLAUDE_UNREACHABLE
-        if frame.category in (ErrorCategory.AUTHENTICATION, ErrorCategory.AUTHORIZATION):
+        if offline:
+            message = spoken = OFFLINE
+        elif frame.category in (ErrorCategory.AUTHENTICATION, ErrorCategory.AUTHORIZATION):
             message, spoken = KEY_REJECTED, "Claude rejected my API key. Details are on screen."
         elif frame.category is ErrorCategory.QUOTA:
             message, spoken = NO_CREDIT, "Your Anthropic account is out of credit."
@@ -390,7 +398,7 @@ class VoiceEngine:
             return
         self.on_event({"type": "status", "value": "idle"})
         now = time.monotonic()
-        if now - self.error_spoken_at > SPOKEN_ERROR_EVERY_SECS:
+        if offline or now - self.error_spoken_at > SPOKEN_ERROR_EVERY_SECS:
             self.error_spoken_at = now
             asyncio.create_task(self._announce(spoken))
 
