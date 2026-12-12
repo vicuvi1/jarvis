@@ -26,7 +26,7 @@ hiddenimports = [
     "winsound",
     "aiohttp",
 ]
-for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "piper",
+for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "piper", "piper_tts",
                 "openwakeword", "moonshine_voice", "onnx_asr", "tokenizers", "clr_loader", "pythonnet",
                 "comtypes", "pycaw", "pipecat_resampler", "kokoro_onnx", "espeakng_loader",
                 "phonemizer", "winrt", "googleapiclient", "google_auth_oauthlib", "google.auth",
