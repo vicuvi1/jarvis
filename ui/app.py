@@ -21,8 +21,9 @@ from core.log import setup_logging
 from core.paths import PROJECT_DIR
 from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
+from core.secrets import Secrets
 from core.settings import Settings, env_var
-from core.turns import delete_recordings, load_recording, recent_turns
+from core.turns import delete_recordings, load_recording, recent_turns, speed_per_ai
 from core.usage import log_usage, spend_report
 from plugins.watchers.plugin import emails, meetings_today
 from ui import STARTED_AT, autostart, single_instance
@@ -30,6 +31,7 @@ from ui.explain import explain_request
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
 from ui.tray import Tray
 from voice.audio import input_devices
+from voice.corrections import add_correction, learn
 from voice.speech import ENGLISH_ONLY_TTS, KOKORO_VOICES, LANGUAGES, TTS_OPTIONS
 from voice.stt import ENGLISH_ONLY, available_stt_options
 
@@ -47,6 +49,8 @@ WEATHER_EVERY_SECS = 600
 GOOGLE_EVERY_SECS = 300
 UNREAD_EMAIL = "in:inbox is:unread newer_than:2d"
 ROUTINE_TIMEOUT_SECS = 120
+SPEED_DAYS = 7
+LIMIT_WARNINGS = (100, 80)
 GOODBYE_SECS = 2.5
 DICTATION_NOT_TYPED = "Nothing was typed: let go of Ctrl after dictating."
 STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+1 works; Quit is in this menu."
@@ -146,6 +150,21 @@ class Api:
     def set_keep_recordings(self, keep: bool) -> dict:
         return self._app.set_keep_recordings(keep)
 
+    def teach(self, heard: str, meant: str) -> dict:
+        return self._app.teach(heard, meant)
+
+    def corrections(self) -> list[dict]:
+        return self._app.settings.get("corrections")
+
+    def forget_correction(self, heard: str) -> list[dict]:
+        return self._app.forget_correction(heard)
+
+    def quick_setting(self, key: str, value) -> dict:
+        return self._app.quick_setting(key, value)
+
+    def set_daily_limit(self, dollars: str) -> dict:
+        return self._app.set_daily_limit(dollars)
+
     def spending(self, since: float) -> dict:
         return spend_report(self._app.db, since)
 
@@ -188,6 +207,7 @@ class JarvisApp:
         self.told_about_tray = False
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
         self.google_cache: tuple[float, dict | None] = (0.0, None)
+        self.limit_warned = ("", 0)
         self.hotkey = HoldHotkey(self.press, self.release)
         self.dictate_hotkey: HoldHotkey | None = None
         self.explain_hotkey: HoldHotkey | None = None
@@ -444,6 +464,8 @@ class JarvisApp:
     def dashboard(self) -> dict:
         """Everything the first page shows: the six cards, timers, weather and the bottom bar."""
         tasks, notes = self.plugin("tasks"), self.plugin("notes")
+        today = self.today()
+        self.warn_about_spending(today["spent"])
         return {
             "timers": self.timers(),
             "notes": self.notes(),
@@ -454,7 +476,8 @@ class JarvisApp:
             "memory": self.memory_card(),
             "task": tasks.newest() if tasks else None,
             "speed": average_latency(self.db),
-            "today": self.today(),
+            "today": today,
+            "setup": self.missing_setup(),
         }
 
     def today(self) -> dict:
@@ -464,7 +487,80 @@ class JarvisApp:
             "problems": sum(1 for turn in recent_turns(self.db)
                             if turn["ts"] >= midnight and turn["problems"]),
             "spent": spend_report(self.db, midnight)["total"],
+            "limit": self.settings.get("daily_limit"),
         }
+
+    def warn_about_spending(self, spent: dict | None):
+        """Say it once a day at 80 % of the daily limit and once at 100 %. Nothing is blocked."""
+        limit = self.settings.get("daily_limit")
+        if not limit or not spent or not self.engine:
+            return
+        used = spent["dollars"] / limit * 100
+        reached = next((percent for percent in LIMIT_WARNINGS if used >= percent), 0)
+        date = datetime.now().date().isoformat()
+        warned_date, warned = self.limit_warned
+        if reached <= (warned if warned_date == date else 0):
+            return
+        self.limit_warned = (date, reached)
+        text = ("You have reached your AI spending limit for today." if reached == 100
+                else "You have used 80 percent of your AI spending limit for today.")
+        asyncio.run_coroutine_threadsafe(self.manager.bus.publish("announce", text),
+                                         self.engine.loop)
+
+    def set_daily_limit(self, dollars: str) -> dict:
+        """Empty or 0 turns the limit off."""
+        try:
+            limit = float(dollars or 0)
+        except ValueError:
+            limit = -1
+        if not 0 <= limit < 1_000_000:
+            return {"limit": self.settings.get("daily_limit"), "error": "Type an amount, like 0.50."}
+        self.settings.set("daily_limit", limit)
+        self.limit_warned = ("", 0)
+        return {"limit": limit, "error": None}
+
+    def missing_setup(self) -> list[dict]:
+        """What the plugins that are on still need from the user, as {plugin, text}."""
+        missing = []
+        if self.plugin("weather") and not self.plugin_settings("weather").get("city"):
+            missing.append({"plugin": "weather", "text": "Type your city for the weather"})
+        if self.plugin("google"):
+            google = self.plugin_settings("google")
+            if not (google.get("client_id") and google.get("client_secret")):
+                missing.append({"plugin": "google",
+                                "text": "Connect Google for your calendar and email"})
+            elif not Secrets("google").get("token"):
+                missing.append({"plugin": "google", "text": "Sign in to Google: ask "
+                                                            "“What's on my calendar today?”"})
+        return missing
+
+    def plugin_settings(self, name: str) -> PluginSettings:
+        schema = self.manager.plugins[name].manifest["settings"]
+        return PluginSettings(name, schema, self.settings)
+
+    def teach(self, heard: str, meant: str) -> dict:
+        """The user typed in the talk log what they really said."""
+        try:
+            learned = learn(heard, meant)
+        except ValueError as error:
+            return {"learned": None, "error": str(error)}
+        self.settings.set("corrections",
+                          add_correction(self.settings.get("corrections"), learned))
+        return {"learned": learned, "error": None}
+
+    def forget_correction(self, heard: str) -> list[dict]:
+        kept = [c for c in self.settings.get("corrections") if c["heard"] != heard]
+        self.settings.set("corrections", kept)
+        return kept
+
+    def quick_setting(self, key: str, value) -> dict:
+        """The microphone or the listening mode, changed in the bar under the typing box."""
+        allowed = {"input_device": [None, *(device["index"] for device in input_devices())],
+                   "listen_mode": list(LISTEN_MODES)}
+        if value in allowed.get(key, []):
+            self.settings.set(key, value)
+            self.restart_engine()
+        return self.settings.all()
 
     def memories(self) -> list[dict]:
         """Saved facts for the Memory section of the settings page, newest first."""
@@ -591,6 +687,7 @@ class JarvisApp:
 
     def talk_log(self) -> dict:
         return {"turns": recent_turns(self.db),
+                "speeds": speed_per_ai(self.db, time.time() - SPEED_DAYS * 86400),
                 "keep_recordings": self.settings.get("keep_recordings")}
 
     def set_keep_recordings(self, keep: bool) -> dict:

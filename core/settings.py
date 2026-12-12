@@ -25,6 +25,8 @@ DEFAULTS = {
     "brain": "claude",
     "providers": [],
     "keep_recordings": True,
+    "corrections": [],
+    "daily_limit": 0,
 }
 
 

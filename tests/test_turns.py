@@ -25,6 +25,7 @@ from core.turns import (
     load_recording,
     recent_turns,
     save_recording,
+    speed_per_ai,
 )
 from tests.test_engine import engine  # noqa: F401
 
@@ -135,6 +136,16 @@ def test_problems_the_rules_find():
                          None, 5000.0)
     assert slow == [{"kind": "Slow", "text": "3.2 s until the first word, 2.8 s of it "
                                              "working out the answer."}]
+
+
+def test_speed_per_ai_counts_instant_commands_together(db):
+    for who, ms in (("Claude", 2000), ("Claude", 1000), ("instant: clock", 300),
+                    ("instant: system", 500), ("Groq", None)):
+        db.execute("INSERT INTO turns (ts, how, answered_by, audio_ms) VALUES (10, 'key', ?, ?)",
+                   (who, ms))
+    assert speed_per_ai(db, 5) == [{"name": "Instant commands", "ms": 400.0, "turns": 2},
+                                   {"name": "Claude", "ms": 1500.0, "turns": 2}]
+    assert speed_per_ai(db, 20) == []
 
 
 def test_a_turn_still_being_answered_is_not_a_problem():

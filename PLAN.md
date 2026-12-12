@@ -330,6 +330,8 @@ tasks → cheaper screen follow-ups → cost view → tool count.
 - `core/providers.py`: OpenAI-compatible providers, keys in the keyring; `OtherLLM` in
   `voice/speech.py` answers instead of Haiku when the setting `brain` names one
 - Tested against a local stand-in server only, not yet with a real provider
+- Bar under the typing box: problems and spend today, setup reminder, microphone with level,
+  listening mode, AI. Daily limit (warns only), speed per AI, corrections taught in the talk log
 
 ## Agents round — built by seven agents in parallel, merged 2026-12-12
 Tested with stand-ins only; see the README section "More things Jarvis can do".

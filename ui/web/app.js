@@ -426,14 +426,49 @@ async function refreshDashboard() {
   renderTimers();
   renderWeather(data.weather);
   renderTiles(data);
-  renderBar(data.today);
+  renderBar(data.today, data.setup);
 }
 
-function renderBar(today) {
+let dailyLimit = 0;
+
+function renderBar(today, setup) {
+  dailyLimit = today.limit;
   const problems = today.problems;
   $("bar-problems").textContent = problems ? `${problems} ${problems === 1 ? "problem" : "problems"} today` : "";
   $("bar-problems").classList.toggle("bad", problems > 0);
-  $("bar-spent").textContent = today.spent ? groupCost(today.spent) : "$0";
+  const used = today.limit && today.spent ? today.spent.dollars / today.limit : 0;
+  $("bar-spent").textContent = (today.spent ? groupCost(today.spent) : "$0") + (today.limit ? ` of ${money(today.limit)}` : "");
+  $("bar-spent").classList.toggle("warn", used >= 0.8 && used < 1);
+  $("bar-spent").classList.toggle("bad", used >= 1);
+  renderSetup(setup);
+}
+
+function renderSetup(setup) {
+  $("setup-button").hidden = $("setup-card").hidden = !setup.length;
+  $("bar-setup").textContent = `${setup.length} to set up`;
+  $("setup-items").replaceChildren(...setup.map((item) => {
+    const button = element("button", "secondary small", item.text);
+    button.addEventListener("click", () => {
+      $(`plugin-${item.plugin}`)?.scrollIntoView({ block: "center" });
+      $(`plugin-${item.plugin}`)?.querySelector("input[type=text], input[type=password]")?.focus();
+    });
+    return button;
+  }));
+}
+
+const SHORT_MODES = { push_to_talk: "Hold Ctrl+1", wake_word: "Say “Jarvis”" };
+
+function fillBarPicks() {
+  const modes = Object.keys(state.listen_modes).map((mode) => [mode, SHORT_MODES[mode] || mode]);
+  fillSelect($("bar-mode"), modes, state.settings.listen_mode);
+  fillSelect($("bar-mic"), [["", "Default mic"], ...state.devices.map((d) => [d.index, d.name])],
+    state.settings.input_device ?? "");
+}
+
+async function quickSetting(key, value) {
+  hideBanner();
+  state.settings = await window.pywebview.api.quick_setting(key, value);
+  fillSettings();
 }
 
 function press() {
@@ -498,6 +533,7 @@ function fillSettings() {
   $("barge-in").checked = state.settings.barge_in;
   fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
   $("start-with-windows").checked = state.start_with_windows;
+  fillBarPicks();
 }
 
 async function saveSettings() {
@@ -517,6 +553,7 @@ async function saveSettings() {
     barge_in: $("barge-in").checked,
     listen_mode: $("listen-mode").value,
   });
+  fillBarPicks();
   setStatus(lastStatus);
   closePanels();
 }
@@ -545,6 +582,7 @@ function element(tag, className, text) {
 
 async function openSettings() {
   openPanel("settings");
+  renderCorrections(await window.pywebview.api.corrections());
   renderProviders(await window.pywebview.api.providers());
   renderMemories(await window.pywebview.api.memories());
   renderPlugins(await window.pywebview.api.plugins());
@@ -613,6 +651,7 @@ function switchInput(checked, onChange) {
 
 function pluginCard(plugin) {
   const card = element("div", "card plugin");
+  card.id = `plugin-${plugin.name}`;
   const top = element("div", "plugin-top");
   top.append(element("span", "plugin-name", plugin.name));
   if (plugin.version) top.append(element("span", "plugin-version", `v${plugin.version}`));
@@ -664,6 +703,7 @@ function settingField(pluginName, field) {
     else if (field.type === "number" || field.type === "integer") value = Number(value);
     const result = await window.pywebview.api.set_plugin_setting(pluginName, field.key, value);
     error.textContent = result.error || "";
+    if (!result.error) refreshDashboard();
     if (field.secret && !result.error) {
       input.value = "";
       input.placeholder = value ? "Saved (type to replace)" : "Not set";
@@ -795,6 +835,47 @@ function detailRow(label, value, className) {
   return row;
 }
 
+function teachForm(turn) {
+  const form = element("form", "teach");
+  form.autocomplete = "off";
+  const line = element("div", "inline-form");
+  const input = element("input");
+  input.type = "text";
+  input.value = turn.text;
+  input.setAttribute("aria-label", "What you really said");
+  const button = element("button", "secondary small", "Teach");
+  button.type = "submit";
+  const note = element("p", "note", "Heard wrong? Change the words to what you really said.");
+  line.append(input, button);
+  form.append(line, note);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const { learned, error } = await window.pywebview.api.teach(turn.text, input.value);
+    note.classList.toggle("bad-text", Boolean(error));
+    note.textContent = error || `Learned. From now on: ${correctionText(learned)}`;
+  });
+  return form;
+}
+
+function correctionText(correction) {
+  return `“${correction.heard}” → “${correction.meant}”${correction.whole ? " (only as a whole sentence)" : ""}`;
+}
+
+function renderCorrections(corrections) {
+  $("corrections").replaceChildren(...corrections.map((correction) => {
+    const item = element("li", "memory");
+    const forget = element("button", "memory-forget", "×");
+    forget.title = "Forget";
+    forget.setAttribute("aria-label", `Forget ${correction.heard}`);
+    forget.addEventListener("click", async () => {
+      renderCorrections(await window.pywebview.api.forget_correction(correction.heard));
+    });
+    item.append(element("span", "memory-text", correctionText(correction)), forget);
+    return item;
+  }));
+  if (!corrections.length) $("corrections").append(element("li", "note", "Nothing yet."));
+}
+
 function turnCard(turn) {
   const card = element("details", "turn");
   card.classList.toggle("bad", turn.problems.length > 0);
@@ -829,6 +910,7 @@ function turnCard(turn) {
   if (turn.audio_ms != null) {
     body.append(detailRow("Speed", `words after ${ms(turn.stt_ms)}, ${turn.llm_ms == null ? "" : `answer after ${ms(turn.llm_ms)}, `}voice after ${ms(turn.audio_ms)}`));
   }
+  if (turn.text && (turn.how === "key" || turn.how === "voice")) body.append(teachForm(turn));
   card.append(body);
   card.addEventListener("toggle", () => {
     if (card.open && turn.recording && !audio.childNodes.length) showRecording(audio, turn.id);
@@ -893,7 +975,15 @@ function renderTurns() {
 function showTalkLog(data) {
   turns = data.turns;
   $("keep-recordings").checked = data.keep_recordings;
+  renderSpeeds(data.speeds);
   renderTurns();
+}
+
+function renderSpeeds(speeds) {
+  $("speed-card").hidden = !speeds.length;
+  const slowest = Math.max(...speeds.map((speed) => speed.ms));
+  $("speeds").replaceChildren(...speeds.map((speed) => barRow(speed.name, `${(speed.ms / 1000).toFixed(1)} s`,
+    speed.ms / slowest, `${speed.turns} ${speed.turns === 1 ? "answer" : "answers"}`)));
 }
 
 async function openTalkLog() {
@@ -926,25 +1016,36 @@ function groupCost(group) {
   return group.unpriced === group.calls ? "no price" : money(group.dollars);
 }
 
+function barRow(name, value, share, note) {
+  const row = element("div", "bar-row");
+  const top = element("div", "bar-top");
+  top.append(element("span", "bar-name", name), element("b", "", value));
+  const track = element("div", "bar-track");
+  const fill = element("i");
+  fill.style.width = `${share * 100}%`;
+  track.append(fill);
+  row.append(top, track, element("span", "note", note));
+  return row;
+}
+
 function renderBars(box, groups, name = (group) => group.name) {
   const most = Math.max(...groups.map((group) => group.dollars), 0);
-  box.replaceChildren(...groups.map((group) => {
-    const row = element("div", "bar-row");
-    const top = element("div", "bar-top");
-    top.append(element("span", "bar-name", name(group)), element("b", "", groupCost(group)));
-    const track = element("div", "bar-track");
-    const fill = element("i");
-    fill.style.width = `${most ? (group.dollars / most) * 100 : 0}%`;
-    track.append(fill);
-    row.append(top, track, element("span", "note",
-      `${group.calls} ${group.calls === 1 ? "call" : "calls"} · ${tokens(group.tokens_in)} tokens in, ${tokens(group.tokens_out)} out`));
-    return row;
-  }));
+  box.replaceChildren(...groups.map((group) => barRow(name(group), groupCost(group),
+    most ? group.dollars / most : 0,
+    `${group.calls} ${group.calls === 1 ? "call" : "calls"} · ${tokens(group.tokens_in)} tokens in, ${tokens(group.tokens_out)} out`)));
   if (!groups.length) box.append(element("p", "note", "Nothing in this period."));
+}
+
+function showLimit(limit, error) {
+  dailyLimit = limit;
+  if (!error) $("limit").value = limit || "";
+  $("limit-note").classList.toggle("bad-text", Boolean(error));
+  $("limit-note").textContent = error || "In dollars. Jarvis tells you at 80 % and at 100 %, but keeps working. Empty means no limit.";
 }
 
 async function openSpending() {
   openPanel("spending");
+  showLimit(dailyLimit);
   $("spend-periods").replaceChildren(...Object.entries(PERIODS).map(([name, label]) =>
     filterButton(label, name === period, () => { period = name; openSpending(); })));
   const asked = period;
@@ -1056,6 +1157,20 @@ $("keep-recordings").addEventListener("change", async (event) => {
 });
 $("spending-button").addEventListener("click", openSpending);
 $("spending-close").addEventListener("click", closePanels);
+$("limit-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const result = await window.pywebview.api.set_daily_limit($("limit").value.trim().replace(",", "."));
+  showLimit(result.limit, result.error);
+  refreshDashboard();
+});
+$("setup-button").addEventListener("click", async () => {
+  await openSettings();
+  $("setup-card").scrollIntoView({ block: "center" });
+});
+$("bar-mode").addEventListener("change", (event) => quickSetting("listen_mode", event.target.value));
+$("bar-mic").addEventListener("change", (event) => {
+  quickSetting("input_device", event.target.value === "" ? null : Number(event.target.value));
+});
 async function chooseBrain(brain) {
   hideBanner();
   renderProviders(await window.pywebview.api.choose_brain(brain));

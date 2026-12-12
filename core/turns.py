@@ -150,6 +150,15 @@ def recent_turns(db: sqlite3.Connection, limit: int = 100, folder: Path = RECORD
     return turns
 
 
+def speed_per_ai(db: sqlite3.Connection, since: float) -> list[dict]:
+    """Average time to the first spoken word for each AI, and for instant commands."""
+    rows = db.execute(
+        "SELECT CASE WHEN answered_by LIKE 'instant%' THEN 'Instant commands' ELSE answered_by END "
+        "AS who, AVG(audio_ms), COUNT(*) FROM turns WHERE ts >= ? AND audio_ms IS NOT NULL "
+        "AND answered_by IS NOT NULL GROUP BY who ORDER BY 2", (since,))
+    return [{"name": name, "ms": ms, "turns": count} for name, ms, count in rows]
+
+
 def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
     """What seems to have gone wrong in a turn, as {kind, text}. newer is the turn after it:
     what the user said next often shows that the answer was wrong."""

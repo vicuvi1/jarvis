@@ -192,6 +192,14 @@ failed, kept talking, you corrected it, slow. The last 50 recordings stay on thi
 `data/recordings`; the switch at the bottom turns that off and deletes them. Dictation is never
 logged.
 
+**Teach it what you said.** Open a turn in the talk log, change the words to what you really said
+and press Teach. "Open this code" corrected to "Open VS Code" works from the next sentence on,
+while "explain this code" stays as it is. ⚙ → "Corrections you taught" lists them and forgets them.
+
+**The bar under the typing box** also shows what still needs setting up, the microphone (with a
+level meter that moves while Jarvis listens) and how Jarvis listens. Spending has a daily limit:
+Jarvis tells you at 80 % and at 100 %, and keeps working.
+
 **Other AI providers.** Pick the AI at the bottom right of the window; "Add another AI…" adds one: any service that speaks the
 OpenAI chat protocol (OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, xAI, or Ollama on this
 PC). Paste its key and the model's name, press Test, then choose it. It then gets everything you

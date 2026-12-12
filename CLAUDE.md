@@ -58,6 +58,9 @@ Haiku, easy to add many plugins over time.
 - Custom words (`voice/custom_words.py`, right after the STT): the user's list of names and
   terms (setting `custom_words`) replaces near-misses in every transcript (difflib similarity
   ≥ 0.8, words of 5+ letters; shorter ones only on an exact letter match).
+- Corrections (`voice/corrections.py`, setting `corrections`): taught by the user in the talk log,
+  applied right after the custom words, read for every transcript (no restart). Learned with the
+  neighbouring words, or for the whole sentence only, so common words are never replaced alone.
 - VAD: Silero (Pipecat `SileroVADAnalyzer`). VAD stop time = longest pause allowed inside a
   sentence: 0.2 s splits questions at 250 ms pauses, so default is 0.3 s. With push-to-talk,
   key release ends the turn (no VAD wait).

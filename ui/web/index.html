@@ -126,13 +126,23 @@
   </div>
   <div class="bar">
     <button id="talk-log-button" type="button" class="bar-item" title="What Jarvis heard and did">
-      <svg viewBox="0 0 24 24"><path d="M3 10h2v4H3zm4-4h2v12H7zm4-3h2v18h-2zm4 5h2v8h-2zm4 2h2v4h-2z"/></svg><span>Talk log</span><span id="bar-problems" class="bar-value"></span>
+      <svg viewBox="0 0 24 24"><path d="M3 10h2v4H3zm4-4h2v12H7zm4-3h2v18h-2zm4 5h2v8h-2zm4 2h2v4h-2z"/></svg><span class="bar-label">Talk log</span><span id="bar-problems" class="bar-value"></span>
     </button>
     <button id="spending-button" type="button" class="bar-item" title="What the AI costs">
-      <svg viewBox="0 0 24 24"><path d="M3 6h16v2h2v12H3zm2 4v8h14v-8zm10 3h3v2h-3z"/></svg><span>Spent today</span><span id="bar-spent" class="bar-value"></span>
+      <svg viewBox="0 0 24 24"><path d="M3 6h16v2h2v12H3zm2 4v8h14v-8zm10 3h3v2h-3z"/></svg><span class="bar-label">Spent today</span><span id="bar-spent" class="bar-value"></span>
     </button>
-    <label class="bar-item bar-brain" title="The AI that answers your questions">
-      <span>AI</span><select id="bar-brain" aria-label="AI that answers"></select>
+    <button id="setup-button" type="button" class="bar-item" title="What still needs setting up" hidden>
+      <svg viewBox="0 0 24 24"><path d="M12 2 1 21h22zm-1 7h2v6h-2zm0 8h2v2h-2z"/></svg><span id="bar-setup" class="bar-value"></span>
+    </button>
+    <span class="bar-space"></span>
+    <label class="bar-item bar-pick" title="Microphone. The bar moves while Jarvis listens to you.">
+      <span class="meter"><i></i></span><select id="bar-mic" aria-label="Microphone"></select>
+    </label>
+    <label class="bar-item bar-pick" title="How Jarvis listens">
+      <select id="bar-mode" aria-label="How Jarvis listens"></select>
+    </label>
+    <label class="bar-item bar-pick" title="The AI that answers your questions">
+      <select id="bar-brain" aria-label="AI that answers"></select>
     </label>
   </div>
 
@@ -158,6 +168,11 @@
       </button>
     </div>
     <div class="panel-body">
+      <section id="setup-card" class="card" hidden>
+        <h3>Still to set up</h3>
+        <div id="setup-items" class="setup-items"></div>
+        <p class="note">Don't need one of these? Turn its plugin off and the reminder goes away.</p>
+      </section>
       <section class="card">
         <h3>General</h3>
         <div class="row">
@@ -206,6 +221,11 @@
         </div>
         <button id="settings-save" class="primary">Save voice settings</button>
         <p class="note">Saving restarts the voice engine (a few seconds).</p>
+      </section>
+      <section class="card">
+        <h3>Corrections you taught</h3>
+        <p class="note">Open a turn in the talk log and type what you really said to add one.</p>
+        <ul id="corrections" class="memories"></ul>
       </section>
       <section class="card">
         <h3>AI that answers</h3>
@@ -263,6 +283,10 @@
         <p id="problem-summary" class="plugin-description"></p>
         <div id="problem-kinds" class="filters"></div>
       </section>
+      <section id="speed-card" class="card">
+        <h3>Time to the first word, last 7 days</h3>
+        <div id="speeds" class="bars"></div>
+      </section>
       <div id="turns" class="turns"></div>
       <section class="card">
         <div class="row">
@@ -291,6 +315,14 @@
         <div class="stat"><span class="stat-label">Tokens</span><span id="spend-tokens" class="stat-value">–</span></div>
       </section>
       <p id="spend-note" class="note"></p>
+      <section class="card">
+        <h3>Daily limit</h3>
+        <form id="limit-form" class="inline-form" autocomplete="off">
+          <input id="limit" type="text" inputmode="decimal" placeholder="No limit" aria-label="Daily limit in dollars">
+          <button type="submit" class="secondary">Save</button>
+        </form>
+        <p id="limit-note" class="note"></p>
+      </section>
       <section class="card"><h3>What it went to</h3><div id="spend-sources" class="bars"></div></section>
       <section class="card"><h3>Which AI</h3><div id="spend-models" class="bars"></div></section>
       <section class="card"><h3>Day by day</h3><div id="spend-days" class="bars"></div></section>

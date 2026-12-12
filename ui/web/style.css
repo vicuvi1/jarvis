@@ -702,12 +702,17 @@ body[data-face="speak"] .mouth { animation: talk 1.5s ease-in-out infinite; }
 .bar-item svg { width: 15px; height: 15px; fill: currentColor; }
 .bar-value { color: var(--text); font-weight: 600; }
 .bar-value.bad { color: var(--error); }
-label.bar-brain { flex-direction: row; align-items: center; min-width: 0; margin: 0 0 0 auto; padding-right: 0; }
-.bar-brain select {
+.bar-item[hidden] { display: none; }
+.bar-value.warn { color: var(--files); }
+.bar-space { flex: 1; }
+label.bar-pick { flex-direction: row; align-items: center; min-width: 0; margin: 0; padding-right: 0; }
+.meter { display: flex; align-items: flex-end; flex: none; width: 5px; height: 16px; border-radius: 3px; background: var(--line-strong); overflow: hidden; }
+.meter i { width: 100%; height: calc(var(--level) * 100%); background: var(--accent); transition: height 0.1s; }
+.bar-pick select {
   field-sizing: content;
   margin: 0;
   width: auto;
-  max-width: 260px;
+  max-width: 190px;
   min-height: 30px;
   padding: 0 28px 0 0;
   border: 0;
@@ -717,8 +722,8 @@ label.bar-brain { flex-direction: row; align-items: center; min-width: 0; margin
   font: 600 13px var(--font);
   text-overflow: ellipsis;
 }
-.bar-brain select:focus { box-shadow: none; }
-.bar-brain select:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.bar-pick select:focus { box-shadow: none; }
+.bar-pick select:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
 
 /* Small windows: only the eclipse and the words */
 
@@ -1066,3 +1071,18 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 .provider-form[hidden] { display: none; }
 .price-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .provider-name { font-size: 14px; }
+
+/* Corrections, setup reminder, daily limit */
+.inline-form { display: flex; gap: 8px; }
+.inline-form input { flex: 1; min-width: 0; margin: 0; }
+.inline-form button { flex: none; }
+.teach { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.setup-items { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.setup-items button { text-align: left; }
+
+@media (max-width: 1000px) {
+  .bar { gap: 0; }
+  .bar-item { padding: 0 7px; }
+  .bar-pick select { max-width: 120px; }
+  .bar-item .bar-label { display: none; }
+}
