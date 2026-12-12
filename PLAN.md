@@ -278,3 +278,12 @@ tasks → cheaper screen follow-ups → cost view → tool count.
   routine again replaces it
 - Looked at in a browser with fake data (`.claude/launch.json` serves `ui/web`); not opened
   in the real app
+
+### Morning catch-up — done
+- `plugins/watchers`: during quiet hours or do not disturb, `say(..., later=...)` keeps new
+  email and started meetings in table `missed` (rain warnings are dropped)
+- Told once, then emptied (`take_missed`, last 24 hours only): by `catch_up` after the quiet
+  time when the user has been at the PC for three checks in a row; by the zero-LLM intent
+  "what did I miss?"; or through tool `watchers__missed`, which the briefing's `today` now
+  includes
+- Not checked with real email or calendar (Google is not set up on this PC)

@@ -168,6 +168,11 @@ weather plugin. Until then the watchers stay silent. They are also silent from 2
 (change it in ⚙) and after "do not disturb" or "do not disturb for two hours", until "do not
 disturb off". Timers and reminders still ring. Each watcher has its own switch in ⚙.
 
+What they notice during quiet time is not lost: new email and meetings that started are kept
+for a day and told once. You hear "While I was quiet: …" when you have been back at the PC
+for about three minutes, or right away when you ask "what did I miss?", or as part of the
+morning briefing if that reaches you first. Rain warnings are not kept.
+
 **Files.** "Find the PDF about taxes I downloaded last week", "what does my rental contract
 say about the notice period?", "open the newest screenshot". Jarvis searches file names in
 Documents, Downloads and Desktop (add more folders in ⚙), reads text, PDF and Word files so

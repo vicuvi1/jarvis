@@ -16,6 +16,7 @@ SECTIONS = [
     ("Calendar today", "google__calendar_today"),
     ("Timers and reminders", "timers__list"),
     ("Notes", "notes__list_notes"),
+    ("Noticed while Jarvis was quiet (night, do not disturb)", "watchers__missed"),
 ]
 
 
@@ -59,9 +60,11 @@ class BriefingPlugin(BasePlugin):
                 name="today",
                 description=(
                     "Everything about today in one call: weather, calendar events, timers and "
-                    "reminders, and notes. Call it when the user says good morning or asks for a "
-                    "briefing or how their day looks, then summarize it in three or four short "
-                    "spoken sentences: weather first, then what is due today."
+                    "reminders, notes, and what Jarvis noticed while it was quiet. Call it when "
+                    "the user says good morning or asks for a briefing or how their day looks, "
+                    "then summarize it in three or four short "
+                    "spoken sentences: weather first, then what is due today, then "
+                    "anything noticed while Jarvis was quiet."
                 ),
                 input_schema={"type": "object", "properties": {}},
                 handler=self.today,

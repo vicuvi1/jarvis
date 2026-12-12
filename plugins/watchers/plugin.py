@@ -2,13 +2,16 @@
 
 Once a minute the plugin looks at what other plugins' tools return (calendar, Gmail search,
 weather forecast) and announces only what is new. No Claude involved. Nothing is said during
-the quiet hours or while "do not disturb" is on; things noticed then are not said later.
+the quiet hours or while "do not disturb" is on. New email and meetings that started then
+are kept and told later (the catch-up): when the user is back at the PC after the quiet
+time, when they ask "what did I miss?", or in the morning briefing. Rain warnings are dropped.
 """
 import asyncio
 import re
 import time
 from datetime import datetime, timedelta
 
+from core.idle import seconds_since_input
 from core.numbers import spoken_number
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
@@ -22,6 +25,11 @@ EMAIL_BLOCK = re.compile(r"\[id ([^\]]+)\]\nFrom: (.*)\nSubject: (.*)")
 RAIN_HOUR = re.compile(r"(\d\d):00 (\d+)%")
 RAIN_LINE = "Chance of rain in the next hours:"
 UNITS = {"minute": 60, "hour": 3600}
+MISSED_KEPT_SECS = 24 * 3600
+MISSED_SHOWN = 5
+ACTIVE_WITHIN_SECS = 60
+PRESENT_CHECKS = 3
+NOTHING_MISSED = "Nothing: no meetings or important email while I was quiet."
 
 
 def is_quiet(hour: int, quiet_from: int, quiet_until: int) -> bool:
@@ -77,11 +85,20 @@ def rain_ahead(forecast_text: str, percent: int) -> str | None:
     return None
 
 
+def catch_up_text(missed: list[str]) -> str:
+    """One spoken line for what was kept during quiet time: the newest few, then a count."""
+    more = len(missed) - MISSED_SHOWN
+    tail = f" And {more} more before that." if more > 0 else ""
+    return f"While I was quiet: {' '.join(missed[-MISSED_SHOWN:])}{tail}"
+
+
 class WatchersPlugin(BasePlugin):
     """Checks once a minute and announces what is new, unless told not to disturb."""
 
     async def setup(self):
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS quiet (until REAL)")
+        self.ctx.store.execute("CREATE TABLE IF NOT EXISTS missed (ts REAL, text TEXT)")
+        self.present_checks = 0
         self.checks = 0
         self.meetings: list[tuple[datetime, str]] = []
         self.announced: set[tuple[datetime, str]] = set()
@@ -112,17 +129,19 @@ class WatchersPlugin(BasePlugin):
             for meeting in self.meetings_starting(now, setting("meeting_minutes")):
                 minutes = max(1, round((meeting[0] - now).total_seconds() / 60))
                 unit = "minute" if minutes == 1 else "minutes"
-                await self.say(now, sentence(f"In {minutes} {unit}: {meeting[1]}"))
+                await self.say(now, sentence(f"In {minutes} {unit}: {meeting[1]}"),
+                               later=sentence(f"{meeting[1]} started at {meeting[0]:%H:%M}"))
         if setting("email") and fetch:
             new = await self.new_emails(setting("email_query"))
             if new:
-                await self.say(now, email_announcement(new))
+                await self.say(now, email_announcement(new), later=email_announcement(new))
         if setting("rain") and weather and time.time() - self.rain_warned_at > RAIN_WARNING_EVERY_SECS:
             result = await self.ctx.run_tool("weather__forecast", {})
             hour = None if result.is_error else rain_ahead(result.content, setting("rain_percent"))
             if hour:
                 self.rain_warned_at = time.time()
                 await self.say(now, f"Heads up: rain is likely around {hour}.")
+        await self.catch_up(now)
 
     async def fetch_meetings(self, now: datetime):
         result = await self.ctx.run_tool("google__calendar_today", {"background": True})
@@ -161,13 +180,37 @@ class WatchersPlugin(BasePlugin):
         if seconds is not None:
             self.ctx.store.execute("INSERT INTO quiet VALUES (?)", (time.time() + seconds,))
 
-    async def say(self, now: datetime, text: str):
+    def quiet_now(self, now: datetime) -> bool:
         setting = self.ctx.settings.get
-        if time.time() < self.disturb_until():
+        return (time.time() < self.disturb_until()
+                or is_quiet(now.hour, setting("quiet_from"), setting("quiet_until")))
+
+    async def say(self, now: datetime, text: str, later: str | None = None):
+        """Announce it, or during quiet time keep `later` (if given) for the catch-up."""
+        if not self.quiet_now(now):
+            await self.ctx.bus.publish("announce", text)
+        elif later:
+            self.ctx.store.execute("INSERT INTO missed VALUES (?, ?)", (time.time(), later))
+
+    def take_missed(self) -> list[str]:
+        """What was kept in the last day, oldest first. The list is emptied: told once."""
+        rows = self.ctx.store.execute(
+            "SELECT text FROM missed WHERE ts > ? ORDER BY ts",
+            (time.time() - MISSED_KEPT_SECS,)).fetchall()
+        self.ctx.store.execute("DELETE FROM missed")
+        return [text for (text,) in rows]
+
+    async def catch_up(self, now: datetime):
+        """After quiet time, once the user has been at the PC for a few checks in a row, say
+        what was kept. The wait lets the morning briefing take it first if that is on."""
+        if self.quiet_now(now) or seconds_since_input() >= ACTIVE_WITHIN_SECS:
+            self.present_checks = 0
             return
-        if is_quiet(now.hour, setting("quiet_from"), setting("quiet_until")):
-            return
-        await self.ctx.bus.publish("announce", text)
+        self.present_checks += 1
+        if self.present_checks >= PRESENT_CHECKS:
+            missed = self.take_missed()
+            if missed:
+                await self.ctx.bus.publish("announce", catch_up_text(missed))
 
     def intents(self) -> list[Intent]:
         return [
@@ -183,6 +226,12 @@ class WatchersPlugin(BasePlugin):
                 handler=self.loud_intent,
                 examples=["Do not disturb off", "You can talk again"],
             ),
+            Intent(
+                patterns=[r"what did i miss", r"did i miss (?:anything|something)",
+                          r"(?:is there )?anything new while (?:i was away|you were quiet)"],
+                handler=self.missed_intent,
+                examples=["What did I miss?"],
+            ),
         ]
 
     def tools(self) -> list[Tool]:
@@ -196,6 +245,12 @@ class WatchersPlugin(BasePlugin):
                                               "minutes": {"type": "integer", "minimum": 1}},
                                "required": ["on"]},
                  handler=self.quiet_tool),
+            Tool(name="missed",
+                 description="What Jarvis noticed but did not say during quiet hours or do "
+                             "not disturb: new important email and meetings that started. "
+                             "Reading it empties the list, so tell the user all of it.",
+                 input_schema={"type": "object", "properties": {}},
+                 handler=self.missed_tool),
         ]
 
     async def quiet_intent(self, match: IntentMatch) -> str | None:
@@ -212,6 +267,16 @@ class WatchersPlugin(BasePlugin):
     async def loud_intent(self, match: IntentMatch) -> str:
         self.set_do_not_disturb(None)
         return "Okay, I'll speak up again."
+
+    async def missed_intent(self, match: IntentMatch) -> str:
+        missed = self.take_missed()
+        return catch_up_text(missed) if missed else NOTHING_MISSED
+
+    async def missed_tool(self, args: dict) -> ToolResult:
+        missed = self.take_missed()
+        if not missed:
+            return ToolResult("Nothing was missed.")
+        return ToolResult("\n".join(missed), untrusted=True)
 
     async def quiet_tool(self, args: dict) -> ToolResult:
         if not args["on"]:

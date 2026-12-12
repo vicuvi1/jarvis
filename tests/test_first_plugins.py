@@ -770,3 +770,56 @@ async def test_files_are_found_by_the_words_inside_them(jarvis, my_files):
     await jarvis.manager.update_setting("files", "search_inside", False)
     off = await my_files.run("files__search_text", {"query": "passport"})
     assert off.is_error and "turned off" in off.content
+
+
+async def test_watchers_keep_what_they_noticed_while_quiet_and_tell_it_later(jarvis, monkeypatch):
+    import sys
+
+    replies = {"google__calendar_today": CALENDAR,
+               "google__gmail_search": INBOX.split("\n\n")[1],
+               "weather__forecast": FORECAST}
+    plugin, _ = watchers_with(jarvis, replies)
+    module = sys.modules[type(plugin).__module__]
+    idle = {"secs": 0.0}
+    monkeypatch.setattr(module, "seconds_since_input", lambda: idle["secs"])
+
+    assert await say(jarvis, "What did I miss?") == module.NOTHING_MISSED
+    await say(jarvis, "Do not disturb")
+    await plugin.check(datetime(2026, 12, 14, 9, 21))
+    replies["google__gmail_search"] = INBOX
+    plugin.checks = 0
+    await plugin.check(datetime(2026, 12, 14, 9, 22))
+    assert jarvis.announced == []
+
+    await say(jarvis, "Do not disturb off")
+    idle["secs"] = 600
+    await plugin.check(datetime(2026, 12, 14, 9, 40))
+    idle["secs"] = 0
+    await plugin.check(datetime(2026, 12, 14, 9, 41))
+    await plugin.check(datetime(2026, 12, 14, 9, 42))
+    assert jarvis.announced == []
+    await plugin.check(datetime(2026, 12, 14, 9, 43))
+    assert jarvis.announced == [("While I was quiet: Standup at Room 2 started at 09:30. "
+                                 "New email from Ana Pop: Lunch tomorrow?")]
+    await plugin.check(datetime(2026, 12, 14, 9, 44))
+    assert len(jarvis.announced) == 1
+    assert await say(jarvis, "Did I miss anything?") == module.NOTHING_MISSED
+
+
+async def test_missed_things_go_into_the_briefing_once_and_old_ones_are_dropped(jarvis):
+    from plugins.watchers.plugin import catch_up_text
+
+    plugin, _ = watchers_with(jarvis, {})
+    night = datetime(2026, 12, 14, 23, 30)
+    await plugin.say(night, "said now", later="New email from Ana Pop: Lunch tomorrow?")
+    await plugin.say(night, "rain", later=None)
+    plugin.ctx.store.execute("INSERT INTO missed VALUES (?, ?)", (1_000_000.0, "ancient news"))
+    briefing = await jarvis.manager.run_tool("briefing__today", {})
+    assert "Noticed while Jarvis was quiet" in briefing.content
+    assert "Lunch tomorrow?" in briefing.content and "ancient news" not in briefing.content
+    again = await jarvis.manager.run_tool("watchers__missed", {})
+    assert again.content == "Nothing was missed." and not again.untrusted
+
+    many = [f"Email {number}." for number in range(1, 8)]
+    assert catch_up_text(many) == ("While I was quiet: Email 3. Email 4. Email 5. Email 6. "
+                                   "Email 7. And 2 more before that.")
