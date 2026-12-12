@@ -740,3 +740,33 @@ async def test_selection_refuses_without_a_selection_or_in_another_window(jarvis
     too_long = await run("selection__read", {})
     assert too_long.content.endswith("too long to replace]")
     assert (await run("selection__replace", {"text": "short"})).is_error
+
+
+async def test_files_are_found_by_the_words_inside_them(jarvis, my_files):
+    plugin = jarvis.manager.plugins["files"].plugin
+    early = await my_files.run("files__search_text", {"query": "notice period"})
+    assert early.content.startswith("No file has those words") and "still being built" in early.content
+    assert not early.untrusted
+
+    assert await plugin.refresh_index() == 3
+    assert await plugin.refresh_index() == 0
+    found = await my_files.run("files__search_text", {"query": "notice period"})
+    lines = found.content.splitlines()
+    assert found.untrusted and lines[0].startswith(str(my_files.folder / "Contract.docx"))
+    assert "30 days" in lines[1] and "still being built" not in found.content
+    refund = await my_files.run("files__search_text", {"query": "refunds passport"})
+    assert "Tax return 2025.txt" in refund.content and "skip me" not in refund.content
+    by_name = await my_files.run("files__search_text", {"query": "contract"})
+    assert "Contract.docx" in by_name.content
+
+    (my_files.folder / "Contract.docx").unlink()
+    (my_files.folder / "old tax notes.txt").write_text("the passport number is here")
+    assert await plugin.refresh_index() == 1
+    gone = await my_files.run("files__search_text", {"query": "notice period"})
+    assert gone.content.startswith("No file has those words")
+    changed = await my_files.run("files__search_text", {"query": "passport"})
+    assert "old tax notes.txt" in changed.content
+
+    await jarvis.manager.update_setting("files", "search_inside", False)
+    off = await my_files.run("files__search_text", {"query": "passport"})
+    assert off.is_error and "turned off" in off.content

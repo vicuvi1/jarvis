@@ -1,11 +1,17 @@
 {
   "name": "files",
   "version": "1.0.0",
-  "description": "Finds files in your Documents, Downloads and Desktop by name, type and date (\"find the PDF about taxes I downloaded last week\"), reads text, PDF and Word files so Claude can answer questions about them, and opens a file for you. Only reads: nothing is changed or deleted.",
+  "description": "Finds files in your Documents, Downloads and Desktop by name, type and date (\"find the PDF about taxes I downloaded last week\"), finds files by the words inside them (\"which document mentions the notice period?\"), reads text, PDF and Word files so Claude can answer questions about them, and opens a file for you. Only reads: nothing is changed or deleted.",
   "class": "FilesPlugin",
   "enabled": true,
   "permissions": ["files"],
   "settings": {
+    "search_inside": {
+      "type": "boolean",
+      "title": "Search inside files",
+      "description": "Keeps an index of the text in your PDF, Word, text and Markdown files on this PC, so Jarvis can find which file mentions something. Updated in the background every half hour.",
+      "default": true
+    },
     "extra_folders": {
       "type": "string",
       "title": "More folders to search",

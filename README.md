@@ -173,7 +173,14 @@ say about the notice period?", "open the newest screenshot". Jarvis searches fil
 Documents, Downloads and Desktop (add more folders in ⚙), reads text, PDF and Word files so
 Claude can answer from them (the first 8,000 characters are sent to Claude), and opens
 documents and media for you. It never changes or deletes a file and never opens programs or
-scripts. It searches names, not the text inside files.
+scripts.
+
+It also searches inside files: "which document mentions the notice period?". For that it
+keeps an index of the text of your PDF, Word, text and Markdown files (up to 30 MB each) in
+`data/plugins/files.db` on this PC. The first build starts a minute after Jarvis starts and
+takes several minutes (about 7 for 2,800 documents, about 100 MB on disk); after that it
+checks for new and changed files every half hour. Only the passages that match a question
+are sent to Claude. Turn it off in ⚙ under the files plugin ("Search inside files").
 
 **Background tasks.** "In the background, compare the three best robot vacuums under 400
 euros and put the result in my notes." Jarvis says it's on it and stays free for other
