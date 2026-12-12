@@ -30,6 +30,7 @@ from core.plugin import (
     ToolResult,
 )
 from core.secrets import Secrets
+from core.usage import log_usage, spend_since
 
 MAX_FAILURES = 3
 TOOL_NAME = re.compile(r"^[a-zA-Z0-9_]+$")
@@ -276,6 +277,8 @@ class PluginManager:
                             if "history" in manifest["permissions"] else None),
             user_messages=(partial(user_messages, self.db)
                            if "history" in manifest["permissions"] else None),
+            spend=partial(spend_since, self.db) if "history" in manifest["permissions"] else None,
+            log_usage=partial(log_usage, self.db, info.name),
         )
         return plugin_class(context)
 

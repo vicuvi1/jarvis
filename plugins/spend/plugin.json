@@ -1,0 +1,9 @@
+{
+  "name": "spend",
+  "version": "1.0.0",
+  "description": "\"How much did I spend today?\" (or this week, this month): what Claude cost, estimated from the tokens Jarvis logged, split by voice, background tasks and dictation. Answers instantly, without Claude.",
+  "class": "SpendPlugin",
+  "enabled": true,
+  "permissions": ["history"],
+  "settings": {}
+}

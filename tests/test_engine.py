@@ -27,7 +27,7 @@ from voice.push_to_talk import PushToTalkGate
 @pytest.fixture
 def engine():
     events = []
-    manager = SimpleNamespace(bus=EventBus())
+    manager = SimpleNamespace(bus=EventBus(), db=None)
     voice = VoiceEngine(events.append, manager, mcp=None)
     voice.events = events
     yield voice
@@ -313,11 +313,15 @@ async def test_clean_up_falls_back_to_the_heard_text(monkeypatch):
             if "broken" in request["messages"][0]["content"]:
                 raise dictation.anthropic.APIConnectionError(request=None)
             return SimpleNamespace(stop_reason="end_turn",
+                                   usage=SimpleNamespace(input_tokens=90, output_tokens=12),
                                    content=[SimpleNamespace(type="text", text=FakeClaude.says)])
 
     monkeypatch.setattr(dictation.anthropic, "AsyncAnthropic", FakeClaude)
     FakeClaude.says = "Hi Ana, what time is it?"
-    assert await clean_up("hi anna what chime is it", "key", ["Ana"]) == "Hi Ana, what time is it?"
+    used = []
+    assert await clean_up("hi anna what chime is it", "key", ["Ana"],
+                          on_usage=lambda *counts: used.append(counts)) == "Hi Ana, what time is it?"
+    assert used == [("claude-haiku-5-5", 90, 12)]
     assert "Ana" in replies[0]["system"] and "<dictation>" in replies[0]["messages"][0]["content"]
     FakeClaude.says = "It is three o'clock. " * 20
     assert await clean_up("what time is it", "key", []) == "what time is it"
@@ -327,7 +331,7 @@ async def test_clean_up_falls_back_to_the_heard_text(monkeypatch):
 def test_dictation_goes_through_the_clean_up_when_it_is_on(engine, monkeypatch):
     import voice.engine as engine_module
 
-    async def tidy(text, api_key, names):
+    async def tidy(text, api_key, names, on_usage):
         return f"{text.capitalize()}. [{api_key}, {names}]"
 
     monkeypatch.setattr(engine_module, "clean_up", tidy)

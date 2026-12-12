@@ -131,6 +131,10 @@ Each plugin = folder `plugins/<name>/` with:
   FTS5 index in `core/db.py`). They can quote emails or web pages: always return as `untrusted`
 - `self.ctx`: `bus`, `settings`, `store` (own SQLite file), `secrets` (keyring, needs
   `"secrets"` permission), `log`
+- Cost: every Claude call is logged with its tokens in table `usage` (`core/usage.py`, which
+  also holds the price list): the voice LLM through `CountingLLM` in `voice/speech.py`, a
+  plugin's own calls through `self.ctx.log_usage(...)`, the dictation clean-up in the engine.
+  `self.ctx.spend(since)` (`"history"` permission) gives dollars per source
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.
 
 PluginManager:

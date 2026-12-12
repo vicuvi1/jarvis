@@ -173,6 +173,12 @@ background task by itself at that time and tells you ("Scheduled: Work mode: don
 is scheduled?" lists them, "remove the work mode schedule" deletes one (asks first).
 Schedules only run while Jarvis is open; one that was due while it was closed is skipped.
 
+**Cost.** "How much did I spend today?" (or "this week", "this month") answers instantly:
+"About 42 cents this month: 40 cents for background tasks, 2 cents for questions." Jarvis
+logs the tokens of every Claude call (questions, background tasks, dictation clean-up) and
+multiplies them by the price list in `core/usage.py`. It is an estimate; the real bill is
+in the Claude Console.
+
 **Watchers.** Jarvis speaks up on its own, without Claude: "In 10 minutes: Standup" before
 a calendar event, "New email from Ana: Lunch tomorrow?" for new email Gmail marked important,
 and "Heads up: rain is likely around 16:00" when it is dry now and rain is coming within

@@ -177,6 +177,9 @@ class TasksPlugin(BasePlugin):
             self.ctx.log.info(f"Background task step {step + 1}: {response.stop_reason}, "
                               f"{response.usage.input_tokens} in, "
                               f"{response.usage.output_tokens} out")
+            usage = response.usage
+            self.ctx.log_usage(response.model, usage.input_tokens, usage.output_tokens,
+                               usage.cache_read_input_tokens, usage.cache_creation_input_tokens)
             if response.stop_reason == "refusal":
                 return "Claude declined to work on this job."
             answer = "\n".join(b.text for b in response.content if b.type == "text").strip()

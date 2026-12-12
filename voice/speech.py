@@ -4,6 +4,9 @@ first chunk.
 Kokoro sounds more natural; we only offer its English voices, so for any other language
 Jarvis speaks with Piper (like Moonshine for speech recognition).
 """
+from collections.abc import Callable
+
+from pipecat.metrics.metrics import LLMTokenUsage
 from pipecat.services.anthropic.llm import AnthropicLLMService
 from pipecat.services.piper.tts import PiperTTSService
 from pipecat.services.tts_service import TTSService
@@ -182,8 +185,20 @@ THINKING = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "d
 BETA_HEADER = "interleaved-thinking-2025-05-14,thinking-binding-controls-2026-08-01"
 
 
-def make_llm(api_key: str, language: str = "en") -> AnthropicLLMService:
-    return AnthropicLLMService(
+class CountingLLM(AnthropicLLMService):
+    """The Claude service, telling on_usage the token counts of every reply (for the cost
+    log). Pipecat calls start_llm_usage_metrics once per reply."""
+
+    on_usage: Callable[[LLMTokenUsage], None] | None = None
+
+    async def start_llm_usage_metrics(self, tokens: LLMTokenUsage):
+        if self.on_usage:
+            self.on_usage(tokens)
+        await super().start_llm_usage_metrics(tokens)
+
+
+def make_llm(api_key: str, language: str = "en") -> CountingLLM:
+    return CountingLLM(
         api_key=api_key,
         settings=AnthropicLLMService.Settings(
             model=LLM_MODEL,

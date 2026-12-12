@@ -11,6 +11,7 @@ import asyncio
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 
 import aiohttp
 from loguru import logger
@@ -36,6 +37,7 @@ from pipecat.workers.runner import WorkerRunner
 from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from core.plugin_manager import PluginManager
+from core.usage import log_usage
 from voice.audio import existing_input_device, input_devices
 from voice.custom_words import CustomWords, parse_words
 from voice.dictation import DictationSwitch, clean_up, spoken_commands
@@ -321,7 +323,8 @@ class VoiceEngine:
 
     async def _type_cleaned(self, text: str):
         settings, api_key = self.started_with
-        self._type(await clean_up(text, api_key, parse_words(settings["custom_words"])))
+        self._type(await clean_up(text, api_key, parse_words(settings["custom_words"]),
+                                  on_usage=partial(log_usage, self.manager.db, "dictation")))
 
     def _type(self, text: str):
         self.on_event({"type": "dictation", "text": text})

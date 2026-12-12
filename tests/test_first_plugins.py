@@ -76,7 +76,7 @@ async def confirm(jarvis) -> str:
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "clipboard", "clock", "files", "google", "media", "memory", "notes",
-             "phone", "routines", "screen", "selection", "system",
+             "phone", "routines", "screen", "selection", "spend", "system",
              "tasks", "timers", "watchers", "weather",
              "web"]
     assert statuses == {name: "loaded" for name in names}
@@ -593,8 +593,10 @@ async def test_files_open_documents_but_never_programs(my_files):
 
 
 def claude_says(*blocks, stop_reason="end_turn"):
+    usage = SimpleNamespace(input_tokens=1000, output_tokens=500,
+                            cache_read_input_tokens=2000, cache_creation_input_tokens=None)
     return SimpleNamespace(content=list(blocks), stop_reason=stop_reason,
-                           usage=SimpleNamespace(input_tokens=1, output_tokens=1))
+                           model="claude-opus-5-5", usage=usage)
 
 
 def text(words):
@@ -921,3 +923,31 @@ async def test_a_scheduled_routine_and_task_run_once_at_their_time(jarvis):
     assert (await run("routines__unschedule", {"id": 2})).content == "Removed."
     await run("routines__delete", {"name": "work mode"})
     assert "Schedules" not in (await run("routines__list", {})).content
+
+
+async def test_claude_calls_are_logged_and_the_spend_is_said_per_source(jarvis):
+    from core.usage import cost, log_usage, spend_since
+    from plugins.spend.plugin import money, period_start
+
+    assert cost("claude-haiku-5-5", 1_000_000, 0, 0, 0) == pytest.approx(0.10)
+    assert cost("claude-opus-5-5", 1000, 500, 2000, 0) == pytest.approx(0.0144)
+    assert cost("some-new-model", 0, 1_000_000, 0, 0) == pytest.approx(20)
+    assert [money(d) for d in (0.004, 0.012, 0.034, 1.239)] == [
+        "less than a cent", "1 cent", "3 cents", "$1.24"]
+    wednesday = datetime(2026, 12, 16, 15, 30)
+    assert period_start("today", wednesday) == datetime(2026, 12, 16)
+    assert period_start("this week", wednesday) == datetime(2026, 12, 14)
+    assert period_start("this month", wednesday) == datetime(2026, 12, 1)
+
+    db = jarvis.manager.db
+    assert await say(jarvis, "How much did I spend today?") == (
+        "Nothing today: Claude hasn't been used.")
+    log_usage(db, "voice", "claude-haiku-5-5", 4, 18, 10_000, 100)
+    assert await say(jarvis, "What's my bill today?") == "Less than a cent today."
+    log_usage(db, "voice", "claude-haiku-5-5", 100_000, 20_000, 400_000, 0)
+    assert await say(jarvis, "How much did I spend today?") == "About 2 cents today."
+    jarvis.manager.plugins["tasks"].plugin.ctx.log_usage("claude-opus-5-5", 50_000, 10_000, 0, 0)
+    db.execute("INSERT INTO usage VALUES (NULL, 1000, 'voice', 'claude-opus-5-5', 9000000, 0, 0, 0)")
+    assert spend_since(db, 0)["voice"] > 36
+    assert await say(jarvis, "What did Claude cost this month?") == (
+        "About 42 cents this month: 40 cents for background tasks, 2 cents for questions.")

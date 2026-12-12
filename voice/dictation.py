@@ -38,7 +38,7 @@ def spoken_commands(text: str) -> str:
     return NEW_LINE.sub("\n", text).strip(" ")
 
 
-async def clean_up(text: str, api_key: str, names: list[str]) -> str:
+async def clean_up(text: str, api_key: str, names: list[str], on_usage=None) -> str:
     """The dictated text with punctuation and misheard words fixed by Claude. Gives back the
     text as heard when Claude fails, is too slow, or returns something that is clearly not
     the same text (far longer)."""
@@ -55,6 +55,8 @@ async def clean_up(text: str, api_key: str, names: list[str]) -> str:
             )
     except anthropic.APIError:
         return text
+    if on_usage:
+        on_usage(CLEANUP_MODEL, response.usage.input_tokens, response.usage.output_tokens)
     cleaned = "".join(block.text for block in response.content if block.type == "text").strip()
     if response.stop_reason != "end_turn" or not cleaned or len(cleaned) > 2 * len(text) + 20:
         return text

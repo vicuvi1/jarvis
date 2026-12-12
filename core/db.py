@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS tool_calls (
 CREATE TABLE IF NOT EXISTS latency (
     id INTEGER PRIMARY KEY, ts REAL, stt TEXT, stt_ms INTEGER, llm_ms INTEGER, audio_ms INTEGER
 );
+CREATE TABLE IF NOT EXISTS usage (
+    id INTEGER PRIMARY KEY, ts REAL, source TEXT, model TEXT, tokens_in INTEGER,
+    tokens_out INTEGER, cache_read INTEGER, cache_write INTEGER
+);
 """
 # A full-text index (SQLite FTS5) over history.text. "porter" also matches word endings
 # ("restaurants" finds "restaurant"). The trigger indexes every new message.

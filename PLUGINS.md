@@ -159,6 +159,8 @@ Confirmation is enforced by Jarvis' code, not by Claude, so a plugin never needs
 | `self.ctx.run_tool(full_name, args)` | Call another plugin's `"safe"` tool. `None` without the `plugins` permission. |
 | `self.ctx.safe_tools()` | The tools `run_tool` may call, as a dict of full name → `Tool`. `None` without the `plugins` permission. |
 | `self.ctx.user_messages(since)` | What the user said or typed since that time, oldest first, as `(time, text)`. `None` without the `history` permission. |
+| `self.ctx.log_usage(model, tokens_in, tokens_out, cache_read, cache_write)` | Record a Claude call the plugin made itself, so it counts in the cost (the tasks plugin does this after every step). |
+| `self.ctx.spend(since)` | Dollars Claude cost since that time, per source (`voice`, `dictation`, a plugin's name). `None` without the `history` permission. |
 | `self.ctx.search_history(query)` | Old chat messages that match any word: a list of `{ts, role, text}`. They can quote emails or web pages, so return them to Claude as `untrusted`. `None` without the `history` permission. |
 
 Permissions are shown to you on the settings page and decide what `ctx` contains.

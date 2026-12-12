@@ -32,7 +32,8 @@ from brain.confirm import ConfirmGate, PendingAction, is_no, is_stop, is_yes
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
 from core.plugin_manager import PluginManager
-from voice.speech import make_llm, voice_prompt
+from core.usage import log_usage
+from voice.speech import LLM_MODEL, make_llm, voice_prompt
 
 DECLINED_REPLY = "Okay, I won't."
 DECLINED_NOTE = "[The user said no. The action did not run.]"
@@ -189,6 +190,9 @@ def build_brain(
     tools = tools_schema(manager, mcp)
     context = LLMContext(tools=tools) if tools else LLMContext()
     llm = make_llm(api_key, language)
+    llm.on_usage = lambda tokens: log_usage(
+        manager.db, "voice", LLM_MODEL, tokens.prompt_tokens, tokens.completion_tokens,
+        tokens.cache_read_input_tokens or 0, tokens.cache_creation_input_tokens or 0)
     register_tools(llm, manager, confirm, on_say, mcp)
     aggregators = LLMContextAggregatorPair(
         context,

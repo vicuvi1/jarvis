@@ -102,7 +102,9 @@ class PluginContext:
     "weather__forecast") and safe_tools (every tool it may call that way, by full name) are
     None unless it asks for the "plugins" permission; search_history (find
     old chat messages by words) and user_messages (what the user said since a time) are None
-    unless it asks for the "history" permission."""
+    unless it asks for the "history" permission, and so is spend (dollars Claude cost since
+    a time, per source). log_usage(model, tokens_in, tokens_out, cache_read, cache_write)
+    records a Claude call the plugin made itself, so it shows up in that cost."""
 
     name: str
     bus: EventBus
@@ -114,6 +116,8 @@ class PluginContext:
     safe_tools: Callable[[], dict[str, "Tool"]] | None = None
     search_history: Callable[[str], list[dict]] | None = None
     user_messages: Callable[[float], list[tuple[float, str]]] | None = None
+    spend: Callable[[float], dict[str, float]] | None = None
+    log_usage: Callable[..., None] | None = None
 
 
 class BasePlugin:
