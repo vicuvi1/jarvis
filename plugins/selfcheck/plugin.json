@@ -1,0 +1,9 @@
+{
+  "name": "selfcheck",
+  "version": "1.0.0",
+  "description": "\"Run a check\": Jarvis tests what it depends on (internet, Claude key, plugins, Google, weather city, microphone, speech models) and says what is fine and what is broken.",
+  "class": "SelfCheckPlugin",
+  "enabled": true,
+  "permissions": ["plugins", "network"],
+  "settings": {}
+}
