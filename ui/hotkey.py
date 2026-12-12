@@ -1,4 +1,5 @@
-"""Global hold-to-talk hotkeys (Ctrl+1 to ask, Ctrl+2 to dictate) and typing, using pynput."""
+"""Global hotkeys (hold Ctrl+1 to ask, hold Ctrl+2 to dictate, press Ctrl+3 to have the
+screen or the selected text explained) and typing, using pynput."""
 import time
 from collections.abc import Callable
 
@@ -15,7 +16,8 @@ KEY_UP_MESSAGES = {0x0101, 0x0105}
 
 class HoldHotkey:
     """Calls on_press when Ctrl+1 goes down and on_release when either key comes up.
-    key_vk picks another number key (Ctrl+2 for dictation).
+    key_vk picks another number key (Ctrl+2 for dictation, Ctrl+3 for "explain this", which
+    only uses on_press).
 
     Works in any app. Key repeat while holding is ignored. The "1" presses that belong to
     the hotkey are swallowed, so the app you're in doesn't also see Ctrl+1 (which would

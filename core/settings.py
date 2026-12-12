@@ -19,6 +19,7 @@ DEFAULTS = {
     "custom_words": "",
     "dictation_key": "2",
     "dictation_cleanup": False,
+    "explain_key": "3",
 }
 
 
