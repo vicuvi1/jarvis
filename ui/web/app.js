@@ -73,6 +73,7 @@ const jarvis = {
     else if (event.type === "error") showBanner(event.message);
     else if (event.type === "muted") setMuted(event.value);
     else if (event.type === "confirm") showConfirm(event.prompt);
+    else if (event.type === "work") showWork(event.work);
   },
 };
 
@@ -142,7 +143,115 @@ function showConfirm(prompt) {
   showFace();
   if (!prompt) return;
   $("confirm-text").textContent = prompt;
-  confirmTimer = setTimeout(() => showConfirm(null), CONFIRM_SHOWN_SECS * 1000);
+  confirmTimer = setTimeout(() => {
+    showConfirm(null);
+    if (works.now?.status === "asking") showWork({ ...works.now, status: "stopped", result: "You didn't answer, so I left it." });
+  }, CONFIRM_SHOWN_SECS * 1000);
+}
+
+/* Work mode: the chat stays, the cards make room, and a panel on the right shows each step.
+   works holds the newest snapshot of each kind: what Jarvis does now, and the background job. */
+
+const WORK_STATE = {
+  running: "Working on it", asking: "I need your yes", done: "Done", failed: "That didn't work", stopped: "Stopped",
+};
+const STEP_STATE = { asking: "Waiting for your yes", stopped: "Not done", error: "Failed" };
+const works = {};
+
+const isOpen = (work) => work.status === "running" || work.status === "asking";
+
+function showWork(work) {
+  const isNew = works[work.kind]?.id !== work.id;
+  works[work.kind] = work;
+  renderWork();
+  if (isNew || (work.status === "asking" && $("work").hidden)) setWorkMode(true);
+}
+
+/* startViewTransition lets the browser glide from one layout to the other. */
+function setWorkMode(on) {
+  if ($("work").hidden === !on) return;
+  const change = () => {
+    $("work").hidden = !on;
+    document.body.classList.toggle("working", on);
+    (on ? $("work") : document.body).append($("confirm"));
+    renderWork();
+    drawWires();
+  };
+  if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    document.startViewTransition(change);
+  } else change();
+}
+
+/* The next message after everything is finished goes back to the plain chat. */
+function leaveFinishedWork() {
+  if (!Object.values(works).some(isOpen)) setWorkMode(false);
+  else if (works.now && !isOpen(works.now)) {
+    delete works.now;
+    renderWork();
+  }
+}
+
+function renderWork() {
+  const list = Object.values(works).sort((a, b) => b.started - a.started);
+  if (!list.length) return;
+  const shown = list.find((work) => work.status === "asking") || list.find(isOpen) || list[0];
+  $("work-state").textContent = WORK_STATE[shown.status];
+  $("work").dataset.status = shown.status;
+  $("work-button").hidden = !$("work").hidden;
+  $("work-button").classList.toggle("live", isOpen(shown));
+  $("bar-work").textContent = WORK_STATE[shown.status].toLowerCase();
+  $("work-list").replaceChildren(...[shown, ...list.filter((work) => work !== shown)].map(workCard));
+  $("work-list").querySelector(".step.asking, .step.running")?.scrollIntoView({ block: "nearest" });
+}
+
+function workCard(work) {
+  const card = element("section", `work-card ${work.status}`);
+  card.append(element("p", "work-kind", work.kind === "background" ? "In the background" : "You asked"),
+    element("p", "work-goal", work.goal));
+  const steps = element("ol", "steps");
+  steps.append(...work.steps.map(stepRow));
+  if (work.status === "running" && !work.steps.some((step) => step.status === "running")) {
+    steps.append(stepRow({ title: work.steps.length ? "Working out what's next" : "Planning the job", detail: "", status: "running" }));
+  }
+  card.append(steps);
+  if (work.result && work.status !== "running") {
+    const result = element("div", "work-result bubble");
+    renderReply(result, work.result);
+    card.append(result);
+  }
+  if (work.status === "running") card.append(workButton("Stop", () => stopWork(work)));
+  else if (!isOpen(work)) card.append(element("p", "note", finishedNote(work)));
+  return card;
+}
+
+function stepRow(step) {
+  const row = element("li", `step ${step.status}`);
+  const head = element("div", "step-head");
+  head.append(element("b", "", step.title));
+  if (step.secs != null) head.append(element("span", "step-time", `${step.secs.toFixed(1)} s`));
+  row.append(head);
+  const detail = [STEP_STATE[step.status], step.detail].filter(Boolean).join(" · ");
+  if (detail) row.append(element("span", "step-detail", detail));
+  return row;
+}
+
+function finishedNote(work) {
+  const done = work.steps.filter((step) => step.status === "ok").length;
+  const secs = Math.round(work.secs);
+  const time = secs < 60 ? `${secs} s` : `${Math.floor(secs / 60)} min ${secs % 60} s`;
+  return `${done} of ${work.steps.length} steps done in ${time}`;
+}
+
+function workButton(text, action) {
+  const button = element("button", "secondary", text);
+  button.type = "button";
+  button.addEventListener("click", action);
+  return button;
+}
+
+function stopWork(work) {
+  if (work.kind === "background") window.pywebview.api.cancel_task();
+  else window.pywebview.api.send_text("stop");
 }
 
 function answerConfirm(answer) {
@@ -217,6 +326,7 @@ function addUserMessage(text) {
   currentReply = null;
   askedJustNow = true;
   addMessage("user", text);
+  leaveFinishedWork();
   startCaption();
   $("caption-user").textContent = text;
 }
@@ -1192,6 +1302,8 @@ $("quiet-switch").addEventListener("change", async (event) => {
 setInterval(refreshAutomation, 5000);
 $("transcript-button").addEventListener("click", openTranscript);
 $("transcript-close").addEventListener("click", closePanels);
+$("work-close").addEventListener("click", () => setWorkMode(false));
+$("work-button").addEventListener("click", () => setWorkMode(true));
 $("confirm-yes").addEventListener("click", () => answerConfirm("yes"));
 $("confirm-no").addEventListener("click", () => answerConfirm("no"));
 $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mute());

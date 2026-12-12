@@ -194,6 +194,7 @@ class JarvisApp:
         self.manager.discover()
         self.manager.bus.subscribe("announce", self.notify)
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
+        self.manager.bus.subscribe("work", self.show_work)
         self.mcp = McpManager(self.settings, self.db)
         self.reply = ""
         self.api_key = env_var("ANTHROPIC_API_KEY")
@@ -246,6 +247,10 @@ class JarvisApp:
     async def notify(self, text: str):
         """Also show plugin announcements (timers, reminders) as a Windows notification."""
         self.tray.notify(text)
+
+    async def show_work(self, work: dict):
+        """The steps of a background task, for the window's work panel."""
+        self.send({"type": "work", "work": work})
 
     def toggle_window(self):
         if self.visible:

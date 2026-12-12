@@ -113,6 +113,16 @@
         <span id="notes-body" class="tile-body"></span>
       </button>
     </div>
+
+    <aside id="work" class="work" aria-label="What Jarvis is working on" hidden>
+      <div class="work-top">
+        <span id="work-state" class="work-state"></span>
+        <button id="work-close" type="button" class="icon-button" title="Back to the chat" aria-label="Hide the work panel">
+          <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+        </button>
+      </div>
+      <div id="work-list" class="work-list"></div>
+    </aside>
   </div>
 
   <div class="bottom">
@@ -130,6 +140,9 @@
     </button>
     <button id="spending-button" type="button" class="bar-item" title="What the AI costs">
       <svg viewBox="0 0 24 24"><path d="M3 6h16v2h2v12H3zm2 4v8h14v-8zm10 3h3v2h-3z"/></svg><span class="bar-label">Spent today</span><span id="bar-spent" class="bar-value"></span>
+    </button>
+    <button id="work-button" type="button" class="bar-item" title="Show what Jarvis is working on" hidden>
+      <span class="work-dot"></span><span class="bar-label">Work</span><span id="bar-work" class="bar-value"></span>
     </button>
     <button id="setup-button" type="button" class="bar-item" title="What still needs setting up" hidden>
       <svg viewBox="0 0 24 24"><path d="M12 2 1 21h22zm-1 7h2v6h-2zm0 8h2v2h-2z"/></svg><span id="bar-setup" class="bar-value"></span>

@@ -1,0 +1,106 @@
+"""Work mode: one request followed step by step, for the panel on the right of the window.
+
+The voice engine keeps a Work for what it is doing now, the tasks plugin one for its background
+job. Whoever changes it sends snapshot() to the window, which draws the whole panel from it.
+"""
+import itertools
+import time
+
+STEP_NAMES = {
+    "briefing__today": "Gather your day",
+    "files__find": "Find files",
+    "files__open": "Open a file",
+    "files__read": "Read a file",
+    "files__search_text": "Search inside your files",
+    "google__calendar_add_event": "Add to your calendar",
+    "google__calendar_events": "Check your calendar",
+    "google__calendar_today": "Check today's calendar",
+    "google__gmail_read": "Read an email",
+    "google__gmail_search": "Search your email",
+    "google__gmail_send": "Send an email",
+    "memory__remember": "Remember this",
+    "memory__search_conversations": "Look through old conversations",
+    "memory__search_memories": "Check what I know about you",
+    "notes__add_note": "Write a note",
+    "notes__list_notes": "Read your notes",
+    "system__close_app": "Close an app",
+    "system__open_app": "Open an app",
+    "system__open_website": "Open a website",
+    "system__set_volume": "Set the volume",
+    "timers__set_alarm": "Set an alarm",
+    "timers__set_reminder": "Set a reminder",
+    "timers__set_timer": "Set a timer",
+    "weather__forecast": "Check the weather",
+    "web__search": "Search the web",
+    "windows__arrange": "Arrange your windows",
+}
+DETAIL_CHARS = 140
+numbers = itertools.count(1)
+
+
+def step_title(tool: str) -> str:
+    """What a tool does in plain words; tools without an entry show their own name."""
+    return STEP_NAMES.get(tool) or tool.split("__")[-1].replace("_", " ").capitalize()
+
+
+def step_detail(args: dict) -> str:
+    text = ", ".join(str(value) for value in args.values() if isinstance(value, str | int | float))
+    return text if len(text) <= DETAIL_CHARS else text[:DETAIL_CHARS].rstrip() + "…"
+
+
+class Work:
+    """One request and its steps.
+    status: running, asking (waits for the user's yes), done, failed or stopped.
+    A step's status: running, asking, ok, error or stopped."""
+
+    def __init__(self, kind: str, goal: str):
+        """kind: "now" (the conversation) or "background" (the tasks plugin)."""
+        self.id = next(numbers)
+        self.kind = kind
+        self.goal = goal
+        self.status = "running"
+        self.steps: list[dict] = []
+        self.result = ""
+        self.started = time.time()
+        self.secs = 0.0
+
+    def add_step(self, call_id: str, tool: str, args: dict):
+        self.steps.append({"id": call_id, "title": step_title(tool), "detail": step_detail(args),
+                           "status": "running", "started": time.time(), "secs": None})
+
+    def end_step(self, call_id: str, status: str, problem: str = ""):
+        for step in self.steps:
+            if step["id"] == call_id and step["status"] == "running":
+                step |= {"status": status, "secs": time.time() - step["started"]}
+                step["detail"] = problem or step["detail"]
+                if status == "asking":
+                    self.status = "asking"
+
+    def answered(self, yes: bool):
+        """The user answered the question a step was waiting for."""
+        for step in self.steps:
+            if step["status"] == "asking":
+                step |= {"status": "running" if yes else "stopped", "started": time.time()}
+        self.status = "running"
+
+    def end_running_step(self, status: str, problem: str = ""):
+        for step in self.steps:
+            if step["status"] == "running":
+                self.end_step(step["id"], status, problem)
+
+    def finish(self, status: str, result: str = ""):
+        for step in self.steps:
+            if step["status"] in ("running", "asking"):
+                step["status"] = "stopped"
+        self.status = status
+        self.result = result
+        self.secs = time.time() - self.started
+
+    @property
+    def open(self) -> bool:
+        return self.status in ("running", "asking")
+
+    def snapshot(self) -> dict:
+        return {"id": self.id, "kind": self.kind, "goal": self.goal, "status": self.status,
+                "steps": [dict(step) for step in self.steps], "result": self.result,
+                "started": self.started, "secs": self.secs}

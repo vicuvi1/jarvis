@@ -682,6 +682,28 @@ async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, m
     assert "The cheapest flight" in (await jarvis.manager.prompt_context())["tasks"]
 
 
+async def test_background_task_shows_each_step_in_the_window(jarvis, monkeypatch):
+    plugin, _ = tasks_with(jarvis, monkeypatch, [
+        claude_says(tool_call("notes__add_note", {"text": "Flight: 120 euros"}),
+                    tool_call("system__lock_pc", {}, "call_2"), stop_reason="tool_use"),
+        claude_says(text("Found one.\n---\nDetails: Wizz, 7:40")),
+    ])
+    shown = []
+
+    async def show(work):
+        shown.append(work)
+
+    jarvis.manager.bus.subscribe("work", show)
+    await jarvis.manager.run_tool("tasks__start", {"goal": "Find a cheap flight"})
+    assert (shown[0]["kind"], shown[0]["goal"], shown[0]["steps"]) == (
+        "background", "Find a cheap flight", [])
+    await plugin.running
+    assert [(s["title"], s["status"]) for s in shown[1]["steps"]] == [("Write a note", "running")]
+    last = shown[-1]
+    assert last["status"] == "done" and [s["status"] for s in last["steps"]] == ["ok", "error"]
+    assert "Details: Wizz, 7:40" in last["result"] and "---" not in last["result"]
+
+
 async def test_background_task_stops_at_the_step_limit_and_can_be_cancelled(jarvis, monkeypatch):
     again = [claude_says(text("Still looking."), tool_call("clock__now", {}), stop_reason="tool_use")
              for _ in range(3)]

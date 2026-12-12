@@ -158,6 +158,10 @@ Each plugin = folder `plugins/<name>/` with:
   reply, timings) and the last 50 recordings (setting `keep_recordings`), filled in by
   `voice/engine.py`. Dictation is never logged, and a tool's result only when it failed.
   `find_problems` marks what went wrong with plain rules
+- Work mode: `core/work.py` follows one request step by step. The engine keeps a `Work` for the
+  conversation and sends it to the window from the second tool call on; the tasks plugin publishes
+  its own on the bus topic `"work"`. The page (`showWork` in `app.js`) slides a panel in on the right
+  and moves the yes/no question into it. Haiku hands long or hard jobs to the tasks plugin itself
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.
 
 PluginManager:

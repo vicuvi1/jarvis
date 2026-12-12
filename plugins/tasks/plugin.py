@@ -12,6 +12,7 @@ import anthropic
 
 from core.plugin import BasePlugin, Tool, ToolResult, result_text
 from core.settings import env_var
+from core.work import Work
 
 MAX_TOKENS = 16000
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -54,6 +55,7 @@ class TasksPlugin(BasePlugin):
         )
         self.client = anthropic.AsyncAnthropic(api_key=env_var("ANTHROPIC_API_KEY"))
         self.running: asyncio.Task | None = None
+        self.progress: Work | None = None
 
     async def teardown(self):
         if self.running:
@@ -66,8 +68,12 @@ class TasksPlugin(BasePlugin):
                  description="Hand a job to the background worker: a more capable model that "
                              "works alone for up to a few minutes with your tools (web search, "
                              "files, notes, calendar...) while you keep talking to the user. "
-                             "Use it only when the user asks for something in the background, "
-                             "or for research or a job with many steps. Put everything the "
+                             "Use it when the user asks for something in the background, and "
+                             "on your own for anything long or hard: research, comparing "
+                             "things, planning, a report, or a job that needs several searches "
+                             "or files. The user watches its steps on screen. Don't use it for "
+                             "quick questions, or for opening, closing or changing things on "
+                             "the PC: do those yourself. Put everything the "
                              "worker needs to know in goal: it doesn't see this conversation. "
                              "Then tell the user in one short sentence that you're on it. "
                              "Jarvis announces the result when it is done.",
@@ -116,6 +122,8 @@ class TasksPlugin(BasePlugin):
         task_id = self.ctx.store.execute(
             "INSERT INTO tasks (goal, status, result, started) VALUES (?, 'running', '', ?)",
             (goal, time.time())).lastrowid
+        self.progress = Work("background", goal)
+        await self.show()
         self.running = asyncio.create_task(self.work(task_id, goal))
         return ToolResult("Started. The result will be announced when it is done.")
 
@@ -133,25 +141,32 @@ class TasksPlugin(BasePlugin):
         self.running.cancel()
         return ToolResult("Cancelled.")
 
-    def finish(self, task_id: int, status: str, result: str):
+    async def show(self):
+        """Send the steps so far to the window's work panel."""
+        await self.ctx.bus.publish("work", self.progress.snapshot())
+
+    async def finish(self, task_id: int, status: str, result: str):
         self.ctx.store.execute(
             "UPDATE tasks SET status = ?, result = ?, finished = ? WHERE id = ?",
             (status, result, time.time(), task_id))
+        self.progress.finish("stopped" if status == "cancelled" else status,
+                             result.replace(SPOKEN_END, "\n"))
+        await self.show()
 
     async def work(self, task_id: int, goal: str):
         """Run the job to the end, save the result and announce it."""
         try:
             result = await self.solve(goal)
         except asyncio.CancelledError:
-            self.finish(task_id, "cancelled", "")
+            await self.finish(task_id, "cancelled", "")
             raise
         except anthropic.APIError as error:
             self.ctx.log.error(f"Background task failed: {error!r}")
-            self.finish(task_id, "failed", f"Claude couldn't be reached: {error}")
+            await self.finish(task_id, "failed", f"Claude couldn't be reached: {error}")
             await self.ctx.bus.publish(
                 "announce", "The background task failed: I couldn't reach Claude.")
             return
-        self.finish(task_id, "done", result)
+        await self.finish(task_id, "done", result)
         await self.ctx.bus.publish("announce", f"Background task done. {spoken_part(result)}")
 
     def worker_tools(self) -> list[dict]:
@@ -195,6 +210,12 @@ class TasksPlugin(BasePlugin):
 
     async def run_call(self, call) -> dict:
         """Run one tool Claude asked for and wrap the outcome as a tool_result block."""
-        result = await self.ctx.run_tool(call.name, dict(call.input))
+        args = dict(call.input)
+        self.progress.add_step(call.id, call.name, args)
+        await self.show()
+        result = await self.ctx.run_tool(call.name, args)
+        problem = result.content[:300] if result.is_error else ""
+        self.progress.end_step(call.id, "error" if result.is_error else "ok", problem)
+        await self.show()
         return {"type": "tool_result", "tool_use_id": call.id, "content": result_text(result),
                 "is_error": result.is_error}

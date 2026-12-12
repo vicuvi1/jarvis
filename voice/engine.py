@@ -39,14 +39,15 @@ from pipecat.transports.local.audio import LocalAudioTransportParams
 from pipecat.utils.errors import ErrorCategory
 from pipecat.workers.runner import WorkerRunner
 
-from brain.confirm import is_stop
+from brain.confirm import is_no, is_stop, is_yes
 from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
-from brain.tool_bridge import was_parked
+from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
 from core import providers
 from core.plugin_manager import PluginManager
 from core.turns import TurnLog
 from core.usage import log_usage
+from core.work import Work
 from voice.audio import existing_input_device, input_devices
 from voice.custom_words import CustomWords, parse_words
 from voice.dictation import DictationSwitch, clean_up, spoken_commands
@@ -76,6 +77,8 @@ OTHER_UNREACHABLE = "{name} isn't answering properly. Details are on screen."
 CLAUDE_UNREACHABLE = "I can't reach Claude right now. Please try again in a moment."
 OFFLINE = "I'm offline. Timers, volume, routines and other instant commands still work."
 SPOKEN_ERROR_EVERY_SECS = 20
+WORK_MODE_STEPS = 2
+OWN_WORK = "tasks__"
 
 
 class NoMicrophone(Exception):
@@ -115,6 +118,7 @@ class VoiceEngine:
         self.mcp = mcp
         self.manager.bus.subscribe("announce", self._announce)
         self.manager.bus.subscribe("ask", partial(self._send_text, how="jarvis"))
+        self.work: Work | None = None
         self.turns = TurnLog(manager.db, lambda: manager.app_settings.get("keep_recordings"))
         self.turn_opened_by = "key"
         self.provider: dict | None = None
@@ -328,6 +332,7 @@ class VoiceEngine:
             self.reply_given = False
             self.turn_opened_by = "key"
             self.dictation.on = dictate
+            self._stop_work()
             self.on_event({"type": "status", "value": "listening"})
             await self.gate.press()
 
@@ -376,6 +381,8 @@ class VoiceEngine:
         self.turn = {}
         self.turns.begin(how)
         self.turns.set(text=text)
+        self._stop_work()
+        self._begin_work(text)
         self.on_event({"type": "user", "text": text})
         self.on_event({"type": "status", "value": "thinking"})
         self._listen_while_thinking()
@@ -402,6 +409,7 @@ class VoiceEngine:
         self.reply_given = False
         self.turn_opened_by = "voice"
         self.dictation.on = False
+        self._stop_work()
         self.on_event({"type": "status", "value": "listening"})
 
     async def _watch_for_transcript(self, turn: dict):
@@ -431,6 +439,9 @@ class VoiceEngine:
         message = message if from_claude else str(frame.error)
         logger.error(f"Pipeline error: {frame.error}")
         self.turns.set(error=message)
+        if from_claude and self.work and self.work.open:
+            self.work.finish("failed", message)
+            self._show_work()
         self.on_event({"type": "error", "message": message})
         if not from_claude:
             return
@@ -462,24 +473,66 @@ class VoiceEngine:
             self.turns.set(heard=frame.text.strip())
 
     def _on_handled(self, kind: str, detail: str):
-        """The router dealt with it without Claude."""
+        """The router dealt with it without Claude. "ran" follows "confirmed", with the result."""
+        if kind == "ran":
+            failed = detail.startswith("Error: ")
+            status, problem = ("error", detail[7:307]) if failed else ("ok", "")
+            self.turns.action_result("confirmed", status, problem)
+            if self.work:
+                self.work.end_running_step(status, problem)
+                self._show_work()
+            return
         self.turns.answered_by(f"instant: {detail}" if kind == "instant" else kind)
         if kind == "confirmed":
-            self.turns.action("confirmed", detail, {}, "ok")
+            self.turns.action("confirmed", detail, {})
+        if self.work and self.work.status == "asking" and kind in ("confirmed", "declined"):
+            self.work.answered(kind == "confirmed")
+            if kind == "declined":
+                self.work.finish("done", "Left as it was.")
+            self._show_work()
+
+    def _begin_work(self, text: str):
+        """A new request, unless it is the yes or no the current work is waiting for."""
+        if self.work and self.work.status == "asking":
+            if is_yes(text) or is_no(text):
+                return
+            self.work.finish("stopped")
+            self._show_work()
+        self.work = Work("now", text)
+
+    def _stop_work(self):
+        """The user speaks or types again, which interrupts what Claude was doing."""
+        if self.work and self.work.status == "running":
+            self.work.finish("stopped")
+            self._show_work()
+
+    def _show_work(self):
+        """The window goes into work mode at the second step: one tool call is just an answer."""
+        if self.work and len(self.work.steps) >= WORK_MODE_STEPS:
+            self.on_event({"type": "work", "work": self.work.snapshot()})
 
     def _on_tool(self, frame):
         """The tools Claude uses, and how each one went, for the talk log."""
         if isinstance(frame, FunctionCallsStartedFrame):
             for call in frame.function_calls:
-                self.turns.action(call.tool_call_id, call.function_name, dict(call.arguments or {}))
+                args = dict(call.arguments or {})
+                self.turns.action(call.tool_call_id, call.function_name, args)
+                if self.work and not call.function_name.startswith(OWN_WORK):
+                    self.work.add_step(call.tool_call_id, call.function_name, args)
+            self._show_work()
             return
         result = str(frame.result)
+        status, problem = "ok", ""
         if was_parked(result):
-            self.turns.action_result(frame.tool_call_id, "asked for a yes")
+            status = "asked for a yes"
+        elif result == ANOTHER_ACTION_WAITING:
+            status, problem = "error", "Not done: one question at a time."
         elif result.startswith("Error: "):
-            self.turns.action_result(frame.tool_call_id, "error", result[7:307])
-        else:
-            self.turns.action_result(frame.tool_call_id, "ok")
+            status, problem = "error", result[7:307]
+        self.turns.action_result(frame.tool_call_id, status, problem)
+        if self.work:
+            self.work.end_step(frame.tool_call_id, "asking" if was_parked(result) else status, problem)
+            self._show_work()
 
     def _on_transcript(self, frame: TranscriptionFrame):
         frame.text = without_name(frame.text.strip())
@@ -488,6 +541,7 @@ class VoiceEngine:
             self.turn["stt"] = self._ms_since_release()
             self.turns.set(stt_ms=self.turn["stt"])
         self.turns.set(text=frame.text)
+        self._begin_work(frame.text)
         self.on_event({"type": "user", "text": frame.text})
         if is_stop(frame.text):
             self._after_stop()
@@ -543,6 +597,9 @@ class VoiceEngine:
         else:
             self.turns.save()
             self.claude_busy = self.tools_running
+            if self.work and self.work.status == "running" and not self.claude_busy:
+                self.work.finish("done")
+                self._show_work()
             self.on_event({"type": "assistant_end"})
 
     def _listen_while_thinking(self):

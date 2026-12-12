@@ -87,7 +87,7 @@ class RouterProcessor(FrameProcessor):
         """on_heard(text) runs first for everything the user says or types (a ringing
         alarm stops on it). on_handled(kind, detail) is told what was handled here without
         Claude, for the talk log: "stop", "instant" (detail: the plugin), "confirmed" or
-        "declined" (detail: the question that was asked)."""
+        "declined" (detail: the question that was asked), then "ran" (detail: the result)."""
         super().__init__()
         self.on_heard = on_heard
         self.on_handled = on_handled
@@ -145,6 +145,7 @@ class RouterProcessor(FrameProcessor):
             await self.say(note, DECLINED_REPLY)
             return
         result = await action.run()
+        self.on_handled("ran", result)
         if action.from_tool:
             message = with_time_note(f"{text}\n[The user confirmed. The action ran. Result: {result}]")
             await self.refresh_system_prompt()
