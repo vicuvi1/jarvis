@@ -58,6 +58,7 @@ async def jarvis(tmp_path, monkeypatch):
     yield SimpleNamespace(manager=manager, router=Router(manager, gate), gate=gate,
                           announced=announced)
     await manager.teardown_all()
+    db.close()
 
 
 async def say(jarvis, text: str) -> str:
@@ -237,6 +238,7 @@ async def test_plugins_can_only_call_safe_tools_of_other_plugins(tmp_path):
     briefing = await manager.run_tool("briefing__today", {})
     assert "Timers and reminders" in briefing.content and briefing.untrusted
     await manager.teardown_all()
+    db.close()
 
 
 def test_google_events_read_as_short_lines():

@@ -21,12 +21,15 @@ def frame(samples: np.ndarray) -> InputAudioRawFrame:
 
 
 def test_settings_defaults_and_saving(tmp_path):
-    settings = Settings(connect(tmp_path / "test.db"))
+    db, reopened = connect(tmp_path / "test.db"), connect(tmp_path / "test.db")
+    settings = Settings(db)
     assert settings.all() == DEFAULTS
     settings.set("stt", "moonshine-base")
     settings.set("input_device", 4)
-    assert Settings(connect(tmp_path / "test.db")).get("stt") == "moonshine-base"
+    assert Settings(reopened).get("stt") == "moonshine-base"
     assert settings.get("input_device") == 4
+    db.close()
+    reopened.close()
 
 
 def test_gain_options():

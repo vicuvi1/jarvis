@@ -60,7 +60,9 @@ class FakeClient:
 
 @pytest.fixture
 def db(tmp_path):
-    return connect(tmp_path / "jarvis.db")
+    db = connect(tmp_path / "jarvis.db")
+    yield db
+    db.close()
 
 
 def mcp_manager(db, client=None, server=SERVER):

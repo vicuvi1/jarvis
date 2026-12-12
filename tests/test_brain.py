@@ -64,7 +64,9 @@ async def manager(tmp_path):
     manager = PluginManager(Settings(db), db, plugins_dir=tmp_path / "plugins",
                             data_dir=tmp_path / "data")
     await manager.load_all()
-    return manager
+    yield manager
+    await manager.teardown_all()
+    db.close()
 
 
 class FakeParams:
@@ -277,6 +279,7 @@ async def test_misheard_commands_still_get_instant_answers(tmp_path):
     assert (await router.answer("Stove a timer.")).needs_confirmation
     assert await router.answer("Is it still raining?") is None
     await manager.teardown_all()
+    db.close()
 
 
 async def test_claude_starts_fresh_after_a_long_break():
