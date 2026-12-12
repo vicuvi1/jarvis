@@ -121,7 +121,7 @@ What you can ask (instant answers, no Claude needed):
 | timers | "Set a timer for 5 minutes", "Remind me at 6 pm to call mom", "How much time is left?" |
 | notes | "Note: buy milk", "What are my notes?", "Delete the last note" |
 | weather | "What's the weather?", "Will it rain tomorrow?" (set your city in ⚙ first) |
-| system | "Open Spotify", "Volume up", "Set the volume to 30", "Take a screenshot", "Lock the computer" |
+| system | "Open Spotify", "Open YouTube", "Close Notepad" (asks first), "Volume up", "Set the volume to 30", "Take a screenshot", "Lock the computer" |
 | memory | "Remember that my sister is Ana", "What do you remember about me?", "Forget everything about me" |
 
 Anything else goes to Claude, which can use the same plugins ("what's the weather in Paris

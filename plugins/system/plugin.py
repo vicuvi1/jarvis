@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import webbrowser
+from ctypes import wintypes
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -28,6 +29,9 @@ SITES = {
     "Twitter": "https://x.com", "X": "https://x.com", "Amazon": "https://www.amazon.com",
     "WhatsApp": "https://web.whatsapp.com", "Claude": "https://claude.ai",
 }
+WM_CLOSE = 0x0010
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+CLOSE_WAIT_SECS = 2.0
 SCREENSHOT_DIR = Path.home() / "Pictures" / "Screenshots"
 
 
@@ -62,6 +66,54 @@ def take_screenshot() -> Path:
 def lock_pc():
     if not ctypes.windll.user32.LockWorkStation():
         raise OSError("Windows refused to lock the PC")
+
+
+def open_windows() -> list[tuple[int, str, str]]:
+    """Every visible window with a title, as (handle, title, program name like "notepad").
+    Jarvis's own windows are left out."""
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    found = []
+
+    def look(handle, _):
+        length = user32.GetWindowTextLengthW(handle)
+        if not user32.IsWindowVisible(handle) or not length:
+            return True
+        title = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(handle, title, length + 1)
+        process_id = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(handle, ctypes.byref(process_id))
+        if process_id.value != os.getpid():
+            found.append((handle, title.value, program_name(kernel32, process_id.value)))
+        return True
+
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(look)
+    user32.EnumWindows(callback, 0)
+    return found
+
+
+def program_name(kernel32, process_id: int) -> str:
+    """ "notepad" for C:\\Windows\\notepad.exe; "" when Windows won't say."""
+    process = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, process_id)
+    if not process:
+        return ""
+    path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+    found = kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
+    kernel32.CloseHandle(process)
+    return Path(path.value).stem.lower() if found else ""
+
+
+def ask_to_close(handle: int):
+    """The same as clicking the window's X: the app may still ask to save first."""
+    ctypes.windll.user32.PostMessageW(handle, WM_CLOSE, 0, 0)
+
+
+def windows_of(app: str, windows: list[tuple[int, str, str]]) -> list[int]:
+    """Handles of the windows that belong to the app the user named: the program is called
+    that ("notepad"), or the name is a whole word in the window's title."""
+    wanted = app.strip().lower().removesuffix(" app").removeprefix("the ")
+    word = re.compile(rf"\b{re.escape(wanted)}\b")
+    return [handle for handle, title, program in windows
+            if wanted and (program == wanted.replace(" ", "") or word.search(title.lower()))]
 
 
 def start_menu_apps() -> dict[str, tuple[str, str]]:
@@ -141,6 +193,13 @@ class SystemPlugin(BasePlugin):
                 examples=["Lock the computer", "Lock my PC"],
             ),
             Intent(
+                patterns=[r"(?:close|quit|exit) (?P<app>(?!this|that|it\b|the window).+)"],
+                handler=self.close_intent,
+                risk="confirm",
+                confirm_prompt="Close {app}?",
+                examples=["Close Notepad"],
+            ),
+            Intent(
                 patterns=[r"(?:open|launch) (?P<app>.+)"],
                 handler=self.open_intent,
                 examples=["Open Spotify", "Launch Notepad"],
@@ -185,6 +244,21 @@ class SystemPlugin(BasePlugin):
                     "required": ["name"],
                 },
                 handler=self.open_app_tool,
+            ),
+            Tool(
+                name="close_app",
+                description="Close an open app by name (all its windows), like clicking X. "
+                            "The result says whether it is really closed; an app with "
+                            "unsaved work stays open. Tell the user exactly that result. "
+                            "Use this, not a keyboard shortcut, to close apps.",
+                input_schema={
+                    "type": "object",
+                    "properties": {"name": {"type": "string"}},
+                    "required": ["name"],
+                },
+                handler=self.close_app_tool,
+                risk="confirm",
+                confirm_prompt="Close {name}?",
             ),
             Tool(
                 name="open_website",
@@ -244,6 +318,30 @@ class SystemPlugin(BasePlugin):
     async def lock(self, match: IntentMatch) -> str:
         lock_pc()
         return "Locked."
+
+    async def close_app(self, name: str) -> tuple[bool, str]:
+        """Ask the app's windows to close, then look again: the reply only says "closed" when
+        they are really gone (an app with unsaved work stays open and asks to save)."""
+        handles = windows_of(name, open_windows())
+        if not handles:
+            return False, f"I don't see {name} open."
+        for handle in handles:
+            ask_to_close(handle)
+        waited = 0.0
+        while waited < CLOSE_WAIT_SECS and windows_of(name, open_windows()):
+            await asyncio.sleep(0.2)
+            waited += 0.2
+        if windows_of(name, open_windows()):
+            return False, (f"I asked {name} to close, but it's still open. "
+                           "It may be asking to save your work.")
+        return True, f"Closed {name}."
+
+    async def close_intent(self, match: IntentMatch) -> str:
+        return (await self.close_app(match.groups["app"]))[1]
+
+    async def close_app_tool(self, args: dict) -> ToolResult:
+        closed, said = await self.close_app(args["name"])
+        return ToolResult(said, is_error=not closed)
 
     async def open_app(self, name: str) -> str | None:
         """Open the app; reread the Start menu once if it's not found (maybe newly installed)."""
