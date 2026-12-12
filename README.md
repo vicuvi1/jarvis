@@ -217,7 +217,7 @@ more for long research.
 **Screen.** Ask about what you are looking at: "what's this error?", "summarize this page",
 "what does this setting do?". Jarvis takes a picture of the window you are working in (all
 screens when you typed the question in the Jarvis window, or ask about "my whole screen") and
-sends it to Claude with the question. The picture is not saved to disk. Turn the `screen`
+sends it to Claude with the question. The picture is not saved to disk. Only the newest picture stays in the conversation: when you ask again, the older one is removed, so many screen questions don't make every later answer cost more. Turn the `screen`
 plugin off in ⚙ if you never want this.
 
 **Memory.** Jarvis remembers facts you tell it between days ("remember I like 21 degrees"),

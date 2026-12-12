@@ -48,6 +48,22 @@ def tools_schema(manager: PluginManager, mcp=None) -> ToolsSchema | None:
         for full_name, (_, tool) in source.tools().items()
     ]
     return ToolsSchema(standard_tools=tools) if tools else None
+PICTURE_GONE = ("[An earlier picture from a tool was here. It was removed when a newer one "
+                "arrived; call the tool again to see how things look now.]")
+
+
+def without_pictures(messages: list) -> list:
+    """The same conversation with every picture replaced by a short note. Called just before
+    a new picture is added, so Claude only ever carries the newest one (about 1,500 tokens
+    each, sent again with every later question)."""
+    kept = []
+    for message in messages:
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list) and any(
+                isinstance(part, dict) and part.get("type") == "image_url" for part in content):
+            message = {**message, "content": [{"type": "text", "text": PICTURE_GONE}]}
+        kept.append(message)
+    return kept
 
 
 def confirm_prompt(tool: Tool, args: dict) -> str:
@@ -101,6 +117,7 @@ def make_handler(full_name, tool, source, confirm, on_say):
             return
         result = await source.run_tool(full_name, args)
         if result.image:
+            params.context.transform_messages(without_pictures)
             await params.llm.push_frame(image_frame(result.image, params.tool_call_id))
         await params.result_callback(result_text(result))
 

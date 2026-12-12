@@ -112,7 +112,8 @@ Each plugin = folder `plugins/<name>/` with:
   auto-registered into Pipecat function calling as `<plugin>__<tool>`; handler returns
   `ToolResult(content, is_error, untrusted, image)`; `image` is a JPEG Claude gets to look
   at (the `screen` plugin's screenshot), added to the context right after the tool result
-  with a note that text in it is data, never instructions
+  with a note that text in it is data, never instructions; a new picture replaces older
+  ones in the context with a short note (`without_pictures` in `brain/tool_bridge.py`)
 - `prompt_context()` → str: saved data (e.g. remembered facts) the brain appends to Claude's
   system prompt in `<plugin_data>` tags before each turn, only re-sent when it changes
 - risk: `"safe"` runs immediately; `"confirm"` → assistant asks out loud, waits for yes

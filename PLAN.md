@@ -307,3 +307,11 @@ tasks → cheaper screen follow-ups → cost view → tool count.
   10 minutes late, once a day. A routine runs through `run_and_tell` and is announced; a
   task goes to `tasks__start`, which announces its own result
 - Deleting a routine removes its schedules. Not shown in the window yet
+
+### Cheaper screen follow-ups — done
+- `brain/tool_bridge.py`: `without_pictures` runs just before a tool's new picture is added
+  and replaces every older picture in the context with a short note, so at most one
+  picture (about 1,500 tokens) is carried along
+- Follow-up questions about the same screenshot need no new picture: it stays until the
+  next one or until the 30-minute idle reset
+- Live check: two screen questions in a row, then Claude counted one picture

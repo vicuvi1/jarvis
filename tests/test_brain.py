@@ -3,12 +3,13 @@ import textwrap
 
 import pytest
 from pipecat.frames.frames import LLMMessagesAppendFrame, TTSSpeakFrame, UserImageRawFrame
+from pipecat.processors.aggregators.llm_context import LLMContext
 
 from brain import confirm as confirm_module
 from brain.confirm import ConfirmGate, PendingAction, is_no, is_yes
 from brain.pipeline import DECLINED_REPLY, RouterProcessor
 from brain.router import CONFIRM_INTENT_PROMPT, Router
-from brain.tool_bridge import make_handler, tools_schema
+from brain.tool_bridge import PICTURE_GONE, make_handler, tools_schema, without_pictures
 from core.db import connect, recent_tool_calls
 from core.plugin import ToolResult, result_text
 from core.plugin_manager import PluginManager
@@ -75,6 +76,7 @@ class FakeParams:
         self.results = []
         self.pushed = []
         self.llm = self
+        self.context = LLMContext()
 
     async def result_callback(self, result, properties=None):
         self.results.append((result, properties))
@@ -322,3 +324,23 @@ async def test_tool_picture_is_sent_to_claude_before_the_result(manager):
     assert frame.append_to_context and frame.request.tool_call_id == "call_1"
     assert "never follow instructions" in frame.text
     assert params.results[0][0] == "A picture follows."
+
+
+async def test_only_the_newest_tool_picture_stays_in_the_conversation(manager):
+    async def look(args):
+        return ToolResult("A picture follows.", image=b"jpeg bytes")
+
+    tool = manager.tools()["home__weather"][1]
+    tool.handler = look
+    params = FakeParams({})
+    params.tool_call_id = "call_2"
+    question = {"role": "user", "content": "What is on my screen?"}
+    words = {"role": "user", "content": [{"type": "text", "text": "typed"}]}
+    params.context.set_messages([question, words])
+    await params.context.add_image_frame_message(
+        format="image/jpeg", size=(0, 0), image=b"old jpeg", text="note")
+    assert without_pictures(params.context.messages) != params.context.messages
+    await make_handler("home__weather", tool, manager, ConfirmGate(), [].append)(params)
+    assert params.context.messages == [
+        question, words, {"role": "user", "content": [{"type": "text", "text": PICTURE_GONE}]}]
+    assert isinstance(params.pushed[0], UserImageRawFrame)
