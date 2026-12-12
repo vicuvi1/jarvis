@@ -1,7 +1,11 @@
 # PyInstaller recipe for Jarvis.exe. Build with:  .\build.ps1
 # Packages that load files or code at run time are collected whole (collect_all).
-# Plugins are plain files loaded at run time, so all Jarvis modules they may import are included.
+# Plugins are plain files loaded at run time, so all Jarvis modules they may import are included,
+# and every module a plugin.py imports is added by name (PyInstaller can't see those imports).
 # Package metadata is copied too: Pipecat and others read their own version at startup.
+import ast
+from pathlib import Path
+
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
 datas = [("ui/web", "ui/web"), ("ui/jarvis.ico", "ui"), ("plugins", "plugins")]
@@ -37,6 +41,12 @@ for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "pipe
     hiddenimports += package_imports
 for jarvis_package in ["core", "brain", "voice", "ui"]:
     hiddenimports += collect_submodules(jarvis_package)
+for plugin_file in Path("plugins").glob("*/plugin.py"):
+    for node in ast.walk(ast.parse(plugin_file.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            hiddenimports += [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            hiddenimports.append(node.module)
 datas += collect_data_files("pipecat")
 for distribution in ["pipecat-ai", "jarvis", "openwakeword", "piper-tts", "pywebview", "pycaw",
                      "onnx-asr", "kokoro-onnx", "google-api-python-client", "google-auth"]:
