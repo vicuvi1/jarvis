@@ -76,7 +76,8 @@ async def confirm(jarvis) -> str:
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "clipboard", "clock", "files", "google", "media", "memory", "notes",
-             "phone", "routines", "screen", "system", "tasks", "timers", "watchers", "weather",
+             "phone", "routines", "screen", "selection", "system",
+             "tasks", "timers", "watchers", "weather",
              "web"]
     assert statuses == {name: "loaded" for name in names}
 
@@ -669,3 +670,73 @@ async def test_background_task_stops_at_the_step_limit_and_can_be_cancelled(jarv
     assert (await jarvis.manager.run_tool("tasks__cancel", {})).content == "Cancelled."
     await asyncio.gather(plugin.running, return_exceptions=True)
     assert "Status: cancelled" in (await jarvis.manager.run_tool("tasks__result", {})).content
+
+
+def selection_with(jarvis, monkeypatch, selected: str, clipboard="my own copy"):
+    """The selection plugin with a fake app in front: Ctrl+C copies `selected`, Ctrl+V
+    records what was pasted. Returns the fake app's state."""
+    import sys
+
+    module = sys.modules[type(jarvis.manager.plugins["selection"].plugin).__module__]
+    app = {"clipboard": clipboard, "changes": 0, "pasted": [], "window": 42}
+
+    def press(letter):
+        if letter == "c" and selected:
+            app["clipboard"], app["changes"] = selected, app["changes"] + 1
+        if letter == "v":
+            app["pasted"].append(app["clipboard"])
+
+    def set_text(text):
+        app["clipboard"], app["changes"] = text, app["changes"] + 1
+        return True
+
+    monkeypatch.setattr(module, "press_ctrl", press)
+    monkeypatch.setattr(module, "keys_released", lambda: True)
+    monkeypatch.setattr(module, "front_window", lambda: app["window"])
+    monkeypatch.setattr(module, "clipboard_text", lambda: app["clipboard"])
+    monkeypatch.setattr(module, "clipboard_changes", lambda: app["changes"])
+    monkeypatch.setattr(module, "set_clipboard_text", set_text)
+    monkeypatch.setattr(module, "COPY_WAIT_SECS", 0.05)
+    monkeypatch.setattr(module, "PASTE_WAIT_SECS", 0)
+    return app
+
+
+async def test_selected_text_is_read_and_replaced_once_and_the_clipboard_is_put_back(
+        jarvis, monkeypatch):
+    app = selection_with(jarvis, monkeypatch, "give me the report now")
+    run = jarvis.manager.run_tool
+    tools = jarvis.manager.tools()
+    assert tools["selection__read"][1].risk == tools["selection__replace"][1].risk == "safe"
+
+    first = await run("selection__replace", {"text": "x"})
+    assert first.is_error and app["pasted"] == []
+    read = await run("selection__read", {})
+    assert read.untrusted and read.content == "give me the report now"
+    assert app["clipboard"] == "my own copy"
+    done = await run("selection__replace", {"text": "Could you send me the report?"})
+    assert not done.is_error and app["pasted"] == ["Could you send me the report?"]
+    assert app["clipboard"] == "my own copy"
+    again = await run("selection__replace", {"text": "second time"})
+    assert again.is_error and len(app["pasted"]) == 1
+
+
+async def test_selection_refuses_without_a_selection_or_in_another_window(jarvis, monkeypatch):
+    app = selection_with(jarvis, monkeypatch, "")
+    run = jarvis.manager.run_tool
+    nothing = await run("selection__read", {})
+    assert nothing.is_error and "No text is selected" in nothing.content
+
+    app = selection_with(jarvis, monkeypatch, "hello there")
+    await run("selection__read", {})
+    app["window"] = 77
+    moved = await run("selection__replace", {"text": "hi"})
+    assert moved.is_error and "another window" in moved.content and app["pasted"] == []
+
+    app["window"] = None
+    own = await run("selection__read", {})
+    assert own.is_error and "No other app" in own.content
+
+    app = selection_with(jarvis, monkeypatch, "x" * 9000)
+    too_long = await run("selection__read", {})
+    assert too_long.content.endswith("too long to replace]")
+    assert (await run("selection__replace", {"text": "short"})).is_error

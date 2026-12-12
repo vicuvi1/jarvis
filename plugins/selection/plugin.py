@@ -1,0 +1,146 @@
+"""The text the user selected in the app in front: read it, and paste a rewrite over it.
+
+Reading presses Ctrl+C in that app and takes the text from the clipboard; replacing puts the
+new text on the clipboard and presses Ctrl+V. Both put the user's own copied text back after.
+
+Replacing is "safe" (no spoken yes) because it only pastes into the window the user is
+working in, they see it at once and Ctrl+Z undoes it. Two rules keep it to what they asked
+for: it works once per read, and only in the same window shortly after that read.
+"""
+import asyncio
+import ctypes
+import os
+import sys
+import time
+from ctypes import wintypes
+
+from pynput import keyboard
+
+from core.clipboard import clipboard_changes, clipboard_text, set_clipboard_text
+from core.plugin import BasePlugin, Tool, ToolResult
+
+MAX_CHARS = 8000
+REPLACE_WITHIN_SECS = 120
+KEYS_UP_WAIT_SECS = 2
+COPY_WAIT_SECS = 1
+PASTE_WAIT_SECS = 0.3
+HELD_KEYS = (0x10, 0x11, 0x12, 0x5B, 0x5C)
+NOT_IN_AN_APP = ("No other app is in front. The user must select text in an app, stay in "
+                 "it and ask by voice.")
+
+
+def front_window() -> int | None:
+    """The window the user is working in, or None when it is Jarvis's own (or there is none)."""
+    if sys.platform != "win32":
+        return None
+    user32 = ctypes.windll.user32
+    window = user32.GetForegroundWindow()
+    owner = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+    return window if window and owner.value != os.getpid() else None
+
+
+def keys_released() -> bool:
+    """Wait until Ctrl, Shift, Alt and Win are up (the talk key is Ctrl+1). False if one
+    is still held: our Ctrl+C would then become another shortcut."""
+    held = ctypes.windll.user32.GetAsyncKeyState
+    deadline = time.monotonic() + KEYS_UP_WAIT_SECS
+    while any(held(key) & 0x8000 for key in HELD_KEYS):
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.02)
+    return True
+
+
+def press_ctrl(letter: str):
+    keys = keyboard.Controller()
+    with keys.pressed(keyboard.Key.ctrl):
+        keys.tap(letter)
+
+
+def copy_selection() -> str | None:
+    """Ctrl+C in the app in front. The selected text, "" when nothing is selected, or None
+    when the keys couldn't be pressed. The user's own clipboard text is put back."""
+    if not keys_released():
+        return None
+    before = clipboard_text()
+    changes = clipboard_changes()
+    press_ctrl("c")
+    deadline = time.monotonic() + COPY_WAIT_SECS
+    while clipboard_changes() == changes:
+        if time.monotonic() > deadline:
+            return ""
+        time.sleep(0.02)
+    selected = clipboard_text()
+    if before:
+        set_clipboard_text(before)
+    return selected
+
+
+def paste(text: str) -> bool:
+    """Ctrl+V with the new text in the app in front, then the user's clipboard text is put
+    back."""
+    if not keys_released():
+        return False
+    before = clipboard_text()
+    if not set_clipboard_text(text):
+        return False
+    press_ctrl("v")
+    time.sleep(PASTE_WAIT_SECS)
+    if before:
+        set_clipboard_text(before)
+    return True
+
+
+class SelectionPlugin(BasePlugin):
+    """Two tools: read the selected text, and replace it once with new text."""
+
+    async def setup(self):
+        self.read_in: int | None = None
+        self.read_at = 0.0
+
+    def tools(self) -> list[Tool]:
+        return [
+            Tool(name="read",
+                 description="The text the user has selected (highlighted) in the app they "
+                             "are working in. Use it when they ask to rewrite, shorten, "
+                             "translate, fix or explain \"this\" or \"the selected text\".",
+                 input_schema={"type": "object", "properties": {}},
+                 handler=self.read),
+            Tool(name="replace",
+                 description="Put new text in place of the user's selected text. Only right "
+                             "after selection__read, and only when the user asked you to "
+                             "change the text (rewrite, translate, fix), not to explain it. "
+                             "Pass the complete new text and nothing else: no quotes, no "
+                             "comments. Then say in a few words that it's done.",
+                 input_schema={"type": "object", "properties": {"text": {"type": "string"}},
+                               "required": ["text"]},
+                 handler=self.replace),
+        ]
+
+    async def read(self, args: dict) -> ToolResult:
+        self.read_in = None
+        window = front_window()
+        if not window:
+            return ToolResult(NOT_IN_AN_APP, is_error=True)
+        selected = await asyncio.to_thread(copy_selection)
+        if selected is None:
+            return ToolResult("A key is still held down, so I couldn't copy.", is_error=True)
+        if not selected.strip():
+            return ToolResult("No text is selected in the app in front.", is_error=True)
+        if len(selected) > MAX_CHARS:
+            return ToolResult(selected[:MAX_CHARS] + "\n[... cut off; too long to replace]",
+                              untrusted=True)
+        self.read_in, self.read_at = window, time.monotonic()
+        return ToolResult(selected, untrusted=True)
+
+    async def replace(self, args: dict) -> ToolResult:
+        if not self.read_in or time.monotonic() - self.read_at > REPLACE_WITHIN_SECS:
+            return ToolResult("Read the selection first with selection__read.", is_error=True)
+        if front_window() != self.read_in:
+            return ToolResult("The user switched to another window, so nothing was changed.",
+                              is_error=True)
+        self.read_in = None
+        if not await asyncio.to_thread(paste, args["text"]):
+            return ToolResult("I couldn't paste the new text.", is_error=True)
+        return ToolResult("Replaced. The user can undo it with Ctrl+Z.")

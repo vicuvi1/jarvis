@@ -15,7 +15,7 @@ from core.settings import env_var
 
 MAX_TOKENS = 16000
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-NOT_FOR_WORKER = ("tasks__", "screen__")
+NOT_FOR_WORKER = ("tasks__", "screen__", "selection__")
 SPOKEN_END = "\n---"
 SHOWN_FOR_SECS = 24 * 3600
 SHOWN_CHARS = 600

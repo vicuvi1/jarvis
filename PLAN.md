@@ -236,3 +236,14 @@ tasks → cheaper screen follow-ups → cost view → tool count.
 - Setting `custom_words` (comma-separated) with a field in ⚙ → Voice
 - On the user's 42 recordings with a 9-word list: one change, "Open Sportify." → "Open
   Spotify.", and nothing changed wrongly
+
+### Rewrite selected text — done
+- `core/clipboard.py`: clipboard text read / set / change counter (moved out of the clipboard
+  plugin, which now imports it)
+- `plugins/selection`: `read` presses Ctrl+C in the app in front and returns the selection as
+  untrusted text; `replace(text)` pastes the rewrite over it with Ctrl+V. Both put the user's
+  copied text back. Replace is "safe" but guarded: once per read, same window, within 120 s,
+  never for selections over 8,000 characters
+- Kept away from the background worker (`NOT_FOR_WORKER`)
+- Not verified on the real PC: the clipboard held a non-text item during the check, so the
+  real set-and-paste path was not run; the logic is covered by tests with a fake app

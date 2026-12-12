@@ -1,0 +1,9 @@
+{
+  "name": "selection",
+  "version": "1.0.0",
+  "description": "Rewrite selected text by voice: select text in any app, hold the talk key and say \"make this more polite\", \"translate this to German\" or \"fix the spelling\". Jarvis copies the selection, Claude rewrites it and Jarvis pastes the new text over it (undo with Ctrl+Z).",
+  "class": "SelectionPlugin",
+  "enabled": true,
+  "permissions": ["system"],
+  "settings": {}
+}

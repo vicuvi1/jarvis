@@ -136,6 +136,9 @@ PluginManager:
 
 ## Security rules
 - Any tool that sends, deletes, spends money, or changes system settings MUST be `"confirm"`.
+  `selection__replace` (pastes Claude's rewrite over the selected text) is `"safe"`: it only
+  pastes into the window in front and Ctrl+Z undoes it. Our code allows it once per
+  `selection__read`, in the same window, within two minutes.
   Exception (the user's decision, 2026-12-11): speaker volume and mute are `"safe"`, because
   they are instantly reversible and asking every time made the most common command slow.
 - Confirmation is enforced by our code (the bridge), never left to the LLM.

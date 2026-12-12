@@ -134,6 +134,13 @@ them ("Sportify", "vs code", "Bukarest") it uses your spelling, for questions an
 alike. Words under five letters are only fixed when the letters match exactly, so "Ana" never
 replaces "and".
 
+**Rewrite selected text.** Select text in any app, stay in that app, hold Ctrl+1 and say
+"make this more polite", "translate this to German", "shorten this" or "fix the spelling".
+Jarvis copies the selection, Claude rewrites it and Jarvis pastes the new text over it; Ctrl+Z
+in the app undoes it. "What does this mean?" only reads the selection and answers. It needs
+the other app in front, so ask by voice, not by typing in the Jarvis window. Text you had
+copied before is put back afterwards (a copied picture is not).
+
 **Dictation.** Hold **Ctrl+2** in any app, speak, and let go: what you said is typed where
 your cursor is, with punctuation, followed by a space. It is transcribed on this PC and never
 sent to Claude or saved in the chat history. Let go of Ctrl too: Jarvis waits for that before
