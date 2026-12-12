@@ -150,6 +150,7 @@ class VoiceEngine:
             await self._stop()
             self.started_with = (settings, api_key)
             self.on_event({"type": "status", "value": "loading"})
+            began = time.perf_counter()
             try:
                 await self._start(settings, api_key)
             except Exception as error:  # noqa: BLE001
@@ -159,6 +160,7 @@ class VoiceEngine:
                 self.on_event({"type": "error", "message": message})
                 self.watch_task = asyncio.create_task(self._heal(RETRY_AFTER_FAILURE_SECS))
                 return
+            logger.info(f"Startup: voice engine ready in {time.perf_counter() - began:.1f} s")
             self.on_event({"type": "status", "value": "idle"})
             unspoken, self.unspoken = self.unspoken, []
             for text in unspoken:

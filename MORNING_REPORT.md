@@ -35,9 +35,23 @@ Everything overnight was tested on Linux with fakes for Windows, audio and Claud
 
 ## Skipped / failed
 - Nothing failed.
-- Startup speed: not changed. ~1.8 s of imports before the window on the cloud CPU; models load
-  after the window shows. Lazy imports could save ~0.5 s but make the code harder to follow.
-- Tests leave SQLite connections open (ResourceWarnings in test fixtures only, not in the app). Not fixed. `web` search stays: it uses Anthropic's web search on your existing key (about $0.01 per search), no new service.
+- Startup speed: measured, not changed (yet). On the cloud CPU (4 cores, models cached):
+
+  | Step | Time |
+  |---|---:|
+  | Imports before the window can open | 1.7 s |
+  | App setup | 0.01 s |
+  | Load plugins | 0.13 s |
+  | Parakeet speech-to-text model | 1.8 s |
+  | Piper voice + warm-up | 0.3 s |
+  | **Ready to talk** | **~4.1 s** |
+
+  The window itself needs only ~0.1 s of imports. ~1.5 s is the Anthropic and MCP libraries
+  and Pipecat, which only the voice engine needs. Lazy imports would open the window ~1.5 s
+  sooner but would not make Jarvis ready to talk any sooner; the biggest piece there is the
+  Parakeet model. The app now logs both times (`Startup: window ready … s after launch`,
+  `Startup: voice engine ready in … s` in `logs\jarvis.log`; for the built exe, `%LOCALAPPDATA%\Jarvis\logs\jarvis.log`), so measure on your PC first.
+- `web` search stays: it uses Anthropic's web search on your existing key (about $0.01 per search), no new service.
 
 ## Needs Victor
 - **Hotkey:** the backlog says Ctrl+Space, but you switched to **Ctrl+1** earlier (commit 282073e). I kept Ctrl+1.
@@ -86,4 +100,5 @@ In PowerShell, in your `jarvis` folder:
 ## What I'd do next
 1. Your accuracy test results → confirm Parakeet vs Moonshine and the gain default.
 2. Try the robustness fixes live (unplug mic; wrong key with `setx ANTHROPIC_API_KEY "bad"` then restart).
-3. If startup feels slow on your PC, measure it before trying lazy imports.
+3. Start Jarvis on your PC and read the two `Startup:` lines in `logs\jarvis.log`. If the window
+   is slow to appear, lazy imports are worth it; if talking is slow to start, the speech model is the cost.

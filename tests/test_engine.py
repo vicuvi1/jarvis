@@ -200,3 +200,17 @@ def test_announcements_while_restarting_are_spoken_once_ready(engine, monkeypatc
     engine.run(engine._restart({}, "key"))
     assert pushed == ["Your timer is done."]
     assert engine.unspoken == []
+
+
+def test_startup_time_is_logged(engine, monkeypatch):
+    from loguru import logger
+
+    async def start(settings, api_key):
+        engine.brain = SimpleNamespace()
+
+    monkeypatch.setattr(engine, "_start", start)
+    logged = []
+    sink = logger.add(logged.append, format="{message}")
+    engine.run(engine._restart({}, "key"))
+    logger.remove(sink)
+    assert any(line.startswith("Startup: voice engine ready in") for line in logged)

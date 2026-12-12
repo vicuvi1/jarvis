@@ -19,7 +19,7 @@ from core.paths import PROJECT_DIR
 from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
 from core.settings import Settings, env_var
-from ui import autostart, single_instance
+from ui import STARTED_AT, autostart, single_instance
 from ui.hotkey import HoldHotkey
 from ui.tray import Tray
 from voice.audio import input_devices
@@ -53,6 +53,7 @@ class Api:
         self._app = app
 
     def ready(self) -> dict:
+        logger.info(f"Startup: window ready {time.perf_counter() - STARTED_AT:.1f} s after launch")
         state = self._app.initial_state()
         self._app.start_engine()
         return state
