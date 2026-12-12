@@ -2,7 +2,8 @@
 
 Habits: the plugin also looks through what the user said in the last weeks. Commands said
 together (within a few minutes) on several different days are offered once as a routine;
-if the user agrees, Claude saves it with the normal save tool, which asks for a yes.
+if the user agrees, Claude saves it with the normal save tool, which asks for a yes. One
+request made at about the same time on several days is offered as a schedule.
 
 Schedules: a routine, or a job for the background worker (the tasks plugin), can run by
 itself at a time of day on chosen weekdays. A schedule that was due while Jarvis was not
@@ -44,7 +45,11 @@ OFFER_OPEN_SECS = 10 * 60
 QUESTION_START = re.compile(
     r"(?:what|who|when|where|why|how|which|is|are|am|was|do|does|did|can|could|will|would|"
     r"should|tell me|explain)\b")
-NOT_COMMANDS = {"yes", "no", "okay", "ok", "thanks", "thank you", "stop", "cancel", "never mind"}
+NOT_COMMANDS = {"yes", "no", "okay", "ok", "thanks", "thank you", "stop", "cancel", "never mind",
+                "let's talk", "that's all", "good morning", "good night", "hello", "hi", "hey",
+                "bye", "undo", "undo that", "next", "pause", "play", "repeat that"}
+SAME_TIME_MINUTES = 45
+REQUEST_MAX_WORDS = 12
 SCHEDULE_CHECK_SECS = 30
 SCHEDULE_LATE_MINUTES = 10
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -97,6 +102,37 @@ def repeated_groups(messages: list[tuple[float, str]],
     often = [group for group in days if len(days[group]) >= min_days]
     often.sort(key=lambda group: (len(group), len(days[group])), reverse=True)
     return [(group, seen[group]) for group in often]
+
+
+def minute_of_day(ts: float) -> int:
+    when = datetime.fromtimestamp(ts)
+    return when.hour * 60 + when.minute
+
+
+def repeated_requests(messages: list[tuple[float, str]],
+                      min_days: int = HABIT_MIN_DAYS) -> list[tuple[str, float]]:
+    """Single requests and questions said at about the same time of day on at least min_days
+    different days, as (the request, when it was last said), the most frequent first."""
+    said: dict[str, list[float]] = {}
+    for ts, text in messages:
+        words = re.sub(r"[^\w\s']", "", text.lower().replace("’", "'")).split()
+        sentence = " ".join(words)
+        if 2 <= len(words) <= REQUEST_MAX_WORDS and sentence not in NOT_COMMANDS:
+            said.setdefault(sentence, []).append(ts)
+    often = []
+    for sentence, times in said.items():
+        last = max(times)
+        days = {date.fromtimestamp(ts) for ts in times
+                if abs(minute_of_day(ts) - minute_of_day(last)) <= SAME_TIME_MINUTES}
+        if len(days) >= min_days:
+            often.append((len(days), sentence, last))
+    return [(sentence, last) for _, sentence, last in sorted(often, reverse=True)]
+
+
+def clock_text(ts: float) -> str:
+    """The time of day, rounded to five minutes: "08:05"."""
+    minutes = round(minute_of_day(ts) / 5) * 5 % (24 * 60)
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
 def spoken_list(commands: tuple[str, ...]) -> str:
@@ -167,7 +203,9 @@ class RoutinesPlugin(BasePlugin):
                 continue
             self.ctx.store.execute("UPDATE schedules SET last_run = ? WHERE id = ?",
                                    (now.date().isoformat(), schedule_id))
-            if kind == "routine":
+            if kind == "ask":
+                await self.ctx.bus.publish("ask", what)
+            elif kind == "routine":
                 said = await self.run_and_tell(what)
                 await self.ctx.bus.publish("announce", f"Scheduled: {said}")
             else:
@@ -181,7 +219,8 @@ class RoutinesPlugin(BasePlugin):
             "SELECT id, kind, what, minutes, days FROM schedules ORDER BY minutes").fetchall()
         return [f"[{schedule_id}] {divmod(minutes, 60)[0]:02d}:{minutes % 60:02d} "
                 f"{days_text(json.loads(days))}: "
-                + (f"routine {what}" if kind == "routine" else f"background task: {what}")
+                + {"routine": f"routine {what}", "ask": f"Jarvis answers: {what}"}.get(
+                    kind, f"background task: {what}")
                 for schedule_id, kind, what, minutes, days in rows]
 
     async def watch_habits(self):
@@ -212,6 +251,15 @@ class RoutinesPlugin(BasePlugin):
             await self.ctx.bus.publish(
                 "announce", f"You often say {spoken_list(group)} together. Want one command "
                             "for all of it? Just say: make that a routine.")
+            return
+        for request, last_said in repeated_requests(messages):
+            if now - last_said > JUST_NOW_SECS or any(request in offered for offered, _ in offers):
+                continue
+            self.ctx.store.execute("INSERT INTO offered VALUES (?, ?)",
+                                   (json.dumps([request]), now))
+            await self.ctx.bus.publish(
+                "announce", f'You often say "{request}" around {clock_text(last_said)}. Want me '
+                            "to do it by myself every day? Just say: yes, every day.")
             return
 
     def names(self) -> list[str]:
@@ -268,12 +316,14 @@ class RoutinesPlugin(BasePlugin):
                              "\"every Friday at 17:00, summarize my week's email in the "
                              "background\"). kind \"routine\": what is the routine's name. "
                              "kind \"task\": what is the complete job description for the "
-                             "worker, which sees nothing else. time is 24-hour HH:MM. days: "
+                             "worker, which sees nothing else. kind \"ask\": what is a "
+                             "question or command, answered out loud then as if the user "
+                             "said it (\"every morning at 8, tell me the weather\"). time is 24-hour HH:MM. days: "
                              "leave it out for every day.",
                  input_schema={
                      "type": "object",
                      "properties": {
-                         "kind": {"type": "string", "enum": ["routine", "task"]},
+                         "kind": {"type": "string", "enum": ["routine", "task", "ask"]},
                          "what": {"type": "string"},
                          "time": {"type": "string", "description": "HH:MM, 24-hour"},
                          "days": {"type": "array", "items": {"type": "string", "enum": DAYS}},
@@ -311,7 +361,14 @@ class RoutinesPlugin(BasePlugin):
                 "steps at once, without you; the app then answers \"<Name>: done.\" in your "
                 "place, so that reply means the steps really ran.")
         offers = self.offers()
-        if offers and time.time() - offers[0][1] < OFFER_OPEN_SECS:
+        open_offer = offers and time.time() - offers[0][1] < OFFER_OPEN_SECS
+        if open_offer and len(offers[0][0]) == 1:
+            parts.append(
+                f'You just offered to do "{offers[0][0][0]}" by yourself every day at '
+                f"{clock_text(offers[0][1])}, because the user says it around then. If they "
+                "accept, call routines__schedule with kind \"ask\", their sentence as what, and "
+                "that time, or the time and days they say.")
+        elif open_offer:
             parts.append(
                 f"You just offered the user a routine for commands they often say together: "
                 f"{spoken_list(offers[0][0])}. If they accept (\"make that a routine\", "
@@ -424,7 +481,7 @@ class RoutinesPlugin(BasePlugin):
             if self.steps(what) is None:
                 return ToolResult(f"No routine is called {what!r}. Saved: "
                                   f"{', '.join(self.names()) or 'none'}.", is_error=True)
-        elif "tasks__start" not in self.ctx.safe_tools():
+        elif kind == "task" and "tasks__start" not in self.ctx.safe_tools():
             return ToolResult("The tasks plugin is off, so background tasks can't be scheduled.",
                               is_error=True)
         minutes = int(clock[1]) * 60 + int(clock[2])

@@ -111,7 +111,8 @@ class PluginContext:
     old chat messages by words) and user_messages (what the user said since a time) are None
     unless it asks for the "history" permission, and so is spend (dollars Claude cost since
     a time, per source) and mistakes (what went wrong since the last review, as (kind, how
-    often)) and add_idea(said, idea), which saves something to improve. log_usage(model, tokens_in, tokens_out, cache_read, cache_write)
+    often)) and add_idea(said, idea), which saves something to improve, and
+    repeated_mistakes(since), the sentences Jarvis got wrong twice. log_usage(model, tokens_in, tokens_out, cache_read, cache_write)
     records a Claude call the plugin made itself, so it shows up in that cost."""
 
     name: str
@@ -129,6 +130,7 @@ class PluginContext:
     log_usage: Callable[..., None] | None = None
     mistakes: Callable[[], list[tuple[str, int]]] | None = None
     add_idea: Callable[[str, str], None] | None = None
+    repeated_mistakes: Callable[[float], list[str]] | None = None
 
 
 class BasePlugin:

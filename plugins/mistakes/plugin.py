@@ -5,14 +5,23 @@ writes it after a correction, our code asks the user before it is saved, and fro
 Claude sees all lessons with every question. What went wrong is counted from the talk log by
 core/mistakes.py. Ideas (what the user wished for, or asked for and Jarvis can't do) go into
 the same database, for whoever improves Jarvis: Claude never reads them back.
+
+When Jarvis gets the same sentence wrong a second time, it asks once what it should have done.
 """
+import asyncio
 import time
 
+from core.idle import seconds_since_input
 from core.mistakes import IDEA, IMPROVEMENTS
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 MAX_LESSONS = 40
 MAX_LENGTH = 300
+CHECK_EVERY_SECS = 300
+ACTIVE_WITHIN_SECS = 60
+LOOK_BACK_SECS = 30 * 86400
+ASK_EVERY_SECS = 24 * 3600
+ASKED_OPEN_SECS = 10 * 60
 
 
 class MistakesPlugin(BasePlugin):
@@ -21,15 +30,51 @@ class MistakesPlugin(BasePlugin):
     async def setup(self):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS lessons (id INTEGER PRIMARY KEY, ts REAL, text TEXT)")
+        self.ctx.store.execute("CREATE TABLE IF NOT EXISTS asked (said TEXT PRIMARY KEY, ts REAL)")
+        self.task = asyncio.create_task(self.watch())
+
+    async def teardown(self):
+        self.task.cancel()
+
+    async def watch(self):
+        while True:
+            await asyncio.sleep(CHECK_EVERY_SECS)
+            if self.ctx.settings.get("ask") and seconds_since_input() < ACTIVE_WITHIN_SECS:
+                await self.ask_about_repeated(time.time())
+
+    def last_asked(self) -> tuple[str, float]:
+        return self.ctx.store.execute(
+            "SELECT said, ts FROM asked ORDER BY ts DESC LIMIT 1").fetchone() or ("", 0.0)
+
+    async def ask_about_repeated(self, now: float):
+        """Ask about one sentence that went wrong twice: at most once a day, never again for
+        the same sentence."""
+        if now - self.last_asked()[1] < ASK_EVERY_SECS:
+            return
+        asked = {said for (said,) in self.ctx.store.execute("SELECT said FROM asked")}
+        for said in self.ctx.repeated_mistakes(now - LOOK_BACK_SECS):
+            if said in asked:
+                continue
+            self.ctx.store.execute("INSERT INTO asked VALUES (?, ?)", (said, now))
+            await self.ctx.bus.publish(
+                "announce", f'I got "{said[:80]}" wrong twice now. What should I do when you '
+                            "say that? Tell me, and I'll remember it.")
+            return
 
     def lessons(self) -> list[tuple[int, str]]:
         return self.ctx.store.execute("SELECT id, text FROM lessons ORDER BY id").fetchall()
 
     def prompt_context(self) -> str:
-        lessons = self.lessons()
+        lessons, (said, asked_at) = self.lessons(), self.last_asked()
+        question = []
+        if time.time() - asked_at < ASKED_OPEN_SECS:
+            question = [(f'You just asked the user what you should do when they say "{said}", '
+                        "because you got it wrong twice. If they explain it, call "
+                        "mistakes__learn with that lesson.")]
         if not lessons:
-            return ""
+            return "\n".join(question)
         return "\n".join([
+            *question,
             ("Lessons from your past mistakes, as [id] lesson. The user taught and confirmed "
              "each one, so use them to understand what they want:"),
             *(f"[{lesson_id}] {text}" for lesson_id, text in lessons)])

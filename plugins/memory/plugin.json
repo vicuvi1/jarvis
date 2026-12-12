@@ -1,6 +1,6 @@
 {
   "name": "memory",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Remembers facts about you between days (\"remember that my sister is Ana\") and finds things in your past conversations. Claude sees the facts and what it finds. Stored only on this PC. Once a day it can also suggest facts it noticed in what you said; nothing is saved until you say so.",
   "class": "MemoryPlugin",
   "enabled": true,
@@ -18,6 +18,12 @@
       "type": "boolean",
       "title": "Suggest things to remember",
       "description": "Once a day, when you are at the PC, Claude Haiku reads what you said since the last time (a fraction of a cent) and Jarvis proposes lasting facts about you. Say \"review memories\" to hear them; each is saved only when you say so.",
+      "default": true
+    },
+    "tidy": {
+      "type": "boolean",
+      "title": "Tidy up by itself",
+      "description": "Once a day, if there are new facts, Claude Haiku merges the ones that say the same or contradict each other (the newest wins). The window shows what changed, and you can put it back.",
       "default": true
     }
   }

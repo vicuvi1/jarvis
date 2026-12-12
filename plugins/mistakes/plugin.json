@@ -5,5 +5,12 @@
   "class": "MistakesPlugin",
   "enabled": true,
   "permissions": ["history"],
-  "settings": {}
+  "settings": {
+    "ask": {
+      "type": "boolean",
+      "title": "Ask about repeated mistakes",
+      "description": "When Jarvis gets the same sentence wrong a second time, it asks once what it should have done, at most once a day.",
+      "default": true
+    }
+  }
 }
