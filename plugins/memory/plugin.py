@@ -67,6 +67,9 @@ TIDY_SYSTEM = (
     "still true, and add nothing. Facts that are only about the same topic do not belong "
     "together. A fact may be in one group only. If there is nothing to tidy, answer only NONE."
 )
+# "call me boss", "my name is Victor": how the window greets the user.
+CALL_ME = re.compile(r"\bcall me (?!when|if|at|on|back|later)([\w'-]+)", re.IGNORECASE)
+NAME_IS = re.compile(r"\bname is ([\w'-]+)", re.IGNORECASE)
 GROUP_LINE = re.compile(r"\s*\[?(\d+\]?(?:\s*,\s*\[?\d+\]?)+)\s*:\s*(.+)")
 
 
@@ -269,6 +272,23 @@ class MemoryPlugin(BasePlugin):
     def facts(self) -> list[tuple[int, float, str]]:
         """All facts, oldest first, as (id, timestamp, text)."""
         return self.ctx.store.execute("SELECT id, ts, text FROM facts ORDER BY id").fetchall()
+
+    def call_name(self) -> str:
+        """What to call the user: the newest "call me ..." fact, or else their name."""
+        facts = [text for _, _, text in reversed(self.facts())]
+        for pattern in (CALL_ME, NAME_IS):
+            found = next((match for match in map(pattern.search, facts) if match), None)
+            if found:
+                return found[1]
+        return ""
+
+    def set_call_name(self, name: str):
+        """Typed on the About you page. It is an ordinary fact, so Claude knows it too."""
+        for fact_id, _, text in self.facts():
+            if re.fullmatch(r"call me .+", text, re.IGNORECASE):
+                self.forget(fact_id)
+        if name:
+            self.remember(f"call me {name}")
 
     def forget(self, fact_id: int) -> bool:
         return self.ctx.store.execute("DELETE FROM facts WHERE id = ?", (fact_id,)).rowcount > 0

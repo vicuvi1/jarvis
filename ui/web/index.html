@@ -73,7 +73,10 @@
       </div>
     </section>
 
-    <section id="offers" class="offers" aria-label="What Jarvis can do for you now"></section>
+    <section class="start" aria-label="What Jarvis can do for you now">
+      <div id="offers" class="offers"></div>
+      <div id="ideas" class="ideas"></div>
+    </section>
 
     <main id="chat" class="chat" aria-label="Conversation">
       <div id="thinking" class="dots" aria-label="Jarvis is thinking" hidden><i></i><i></i><i></i></div>
@@ -233,6 +236,12 @@
       <section id="noticed-card" class="card" hidden>
         <h3>I noticed this. Is it right?</h3>
         <ul id="noticed" class="memories"></ul>
+      </section>
+      <section class="card">
+        <form id="name-form" class="inline-form" autocomplete="off">
+          <label class="grow">What should I call you? <input id="call-name" type="text" maxlength="30" placeholder="boss"></label>
+          <button type="submit" class="secondary">Save</button>
+        </form>
       </section>
       <section class="card">
         <h3>Facts</h3>

@@ -61,6 +61,7 @@ GOOGLE_EVERY_SECS = 300
 UNREAD_EMAIL = "in:inbox is:unread newer_than:2d"
 ROUTINE_TIMEOUT_SECS = 120
 SPEED_DAYS = 7
+MAX_NAME_LENGTH = 30
 LIMIT_WARNINGS = (100, 80)
 GOODBYE_SECS = 2.5
 DICTATION_NOT_TYPED = "Nothing was typed: let go of Ctrl after dictating."
@@ -593,6 +594,7 @@ class JarvisApp:
             "weather": self.weather(),
             "google": self.google(),
             "todos": self.todos(),
+            "name": memory.call_name() if memory else "",
             "noticed": len(memory.suggestions()) if memory else 0,
             "routines": routines.names() if routines else [],
             "task": tasks.newest() if tasks else None,
@@ -663,6 +665,7 @@ class JarvisApp:
         """Everything Jarvis keeps about the user, for them to check and correct."""
         memory, mistakes_plugin = self.plugin("memory"), self.plugin("mistakes")
         return {
+            "name": memory.call_name() if memory else "",
             "facts": self.memories(),
             "suggestions": [{"id": number, "text": text}
                             for number, text in (memory.suggestions() if memory else [])],
@@ -677,6 +680,8 @@ class JarvisApp:
         text = text.strip()[:MAX_FACT_LENGTH]
         if memory and action == "add" and text:
             memory.remember(text)
+        elif memory and action == "name":
+            memory.set_call_name(text[:MAX_NAME_LENGTH])
         elif memory and action == "edit" and text:
             memory.update(item, text)
         elif memory and action == "forget":

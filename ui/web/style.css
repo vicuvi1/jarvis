@@ -304,29 +304,49 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 
 /* Start page: things Jarvis can do for you right now */
 
-.offers { display: none; width: var(--column); grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0 auto; padding-bottom: 12px; }
-.at-home .offers { display: grid; }
+.start { display: none; width: var(--column); flex-direction: column; gap: 14px; margin: 16px 0 auto; padding-bottom: 12px; }
+.at-home .start { display: flex; }
+.offers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .offer {
   --c: var(--job);
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   min-width: 0;
-  padding: 15px 18px 16px;
-  border: 1px solid color-mix(in srgb, var(--c) 28%, transparent);
-  border-radius: 20px;
-  background: radial-gradient(320px 150px at 0 0, color-mix(in srgb, var(--c) 18%, transparent), transparent), var(--surface);
-  box-shadow: 0 0 60px -24px var(--c), 0 18px 34px -18px #000;
+  padding: 13px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
   text-align: left;
   cursor: pointer;
   animation: rise 0.5s var(--ease) both;
   transition: border-color 0.2s, transform 0.2s var(--ease);
 }
+.offer:only-child, .offer:last-child:nth-child(2) { grid-column: 1 / -1; }
+.offer-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* The one thing that matters most now: the only card with a light */
+.main-offer {
+  grid-column: 1 / -1;
+  padding: 22px 24px;
+  border-color: color-mix(in srgb, var(--c) 40%, transparent);
+  border-radius: 24px;
+  background: radial-gradient(520px 220px at 0 0, color-mix(in srgb, var(--c) 20%, transparent), transparent), var(--surface);
+  box-shadow: 0 0 90px -26px var(--c), 0 24px 44px -22px #000;
+}
+.offer.main-offer b { font-size: 22px; letter-spacing: -0.4px; }
+.offer.main-offer small { font-size: 15px; }
+.offer.main-offer span { flex: none; padding: 10px 18px; border-radius: 12px; background: var(--c); color: var(--ink); font-size: 14.5px; }
+.ideas { display: flex; flex-wrap: wrap; gap: 8px; }
+.idea { padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: #d5d8de; font-size: 13.5px; cursor: pointer; transition: background 0.15s; }
+.idea:hover:not(:disabled) { background: var(--card-hover); color: var(--text); }
+.idea:disabled { opacity: 0.5; cursor: default; }
 .offer:hover:not(:disabled) { border-color: color-mix(in srgb, var(--c) 70%, transparent); transform: translateY(-2px); }
 .offer:disabled { opacity: 0.55; cursor: default; }
 .offer b { font: 600 16px/1.35 var(--display); }
 .offer small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
-.offer span { margin-top: 6px; color: var(--c); font-size: 13.5px; font-weight: 600; }
+.offer span { flex: none; color: var(--c); font-size: 13.5px; font-weight: 600; }
+.grow { flex: 1; }
 
 /* The conversation: what you said, the steps Jarvis took, and its answers */
 
@@ -1078,7 +1098,7 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 .provider-name { font-size: 14px; }
 
 /* Corrections, setup reminder, daily limit */
-.inline-form { display: flex; gap: 8px; }
+.inline-form { display: flex; align-items: flex-end; gap: 8px; }
 .inline-form input { flex: 1; min-width: 0; margin: 0; }
 .inline-form button { flex: none; }
 .teach { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
@@ -1099,13 +1119,12 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 @media (max-width: 900px) {
   .rail { width: 210px; }
   .offers { grid-template-columns: 1fr; }
-  .offer:nth-child(n + 4) { display: none; }
   .pick select { max-width: 130px; }
 }
 @media (max-height: 700px) {
   .at-home { --size: 120px; }
   .offer small { -webkit-line-clamp: 1; }
-  .offer span { display: none; }
+  .offer:not(.main-offer) span { display: none; }
 }
 @media (min-width: 1800px) {
   body { font-size: 16px; }

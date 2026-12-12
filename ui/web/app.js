@@ -45,7 +45,9 @@ const HOME_AFTER_MINUTES = 10;
 const REST_AFTER_SECS = 8;
 const BLINK_EVERY_SECS = 9;
 const PLAYER_EVERY_SECS = 3;
-const OFFERS_SHOWN = 4;
+const OFFERS_SHOWN = 3;
+const IDEAS_SHOWN = 5;
+const GO_ON_DAYS = 2;
 const STATUS_NAMES = { loaded: "On", disabled: "Off", failed: "Failed", invalid: "Broken" };
 
 const $ = (id) => document.getElementById(id);
@@ -102,7 +104,7 @@ function setStatus(value) {
   if ($("hint").dataset.shown !== hint) $("hint").innerHTML = $("hint").dataset.shown = hint;
   $("talk").disabled = $("talk-freely").disabled = muted || cannotAsk();
   $("ask-input").disabled = $("ask-send").disabled = cannotAsk();
-  document.querySelectorAll(".offer, .confirm-card button").forEach((button) => (button.disabled = cannotAsk()));
+  document.querySelectorAll(".offer, .idea, .confirm-card button").forEach((button) => (button.disabled = cannotAsk()));
   showFace();
   showHeadline();
   if (value === "listening") hideBanner();
@@ -434,9 +436,12 @@ function setMuted(value) {
   setStatus(lastStatus);
 }
 
+let userName = "";
+
 function greeting() {
   const hour = new Date().getHours();
-  return hour < 5 ? "Up late?" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const hello = hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  return hello + (userName ? `, ${userName}` : "") + (hour < 5 ? "?" : "");
 }
 
 function showBanner(message) {
@@ -791,6 +796,8 @@ async function refreshDashboard() {
   timers = data.timers;
   renderTimers();
   renderWeather(data.weather);
+  userName = data.name;
+  showHeadline();
   renderOffers(data);
   renderNumbers(data.today);
   renderSetup(data.setup);
@@ -816,63 +823,89 @@ const ask = (text) => () => {
   window.pywebview.api.send_text(text);
 };
 const some = (count, one, many) => `${count} ${count === 1 ? one : many}`;
-const SETUP_NOTES = {
-  weather: ["Tell me your city", "Then I can answer “What's the weather?”", "Set it", "files"],
-  google: ["Connect Google", "So I can read your calendar and email, and answer “What's on today?”", "Show me how", "mail"],
-  todo: ["Connect your to-do list", "Then “Add call the bank tomorrow” goes straight into Todoist", "Connect", "today"],
-};
 
+/* Minutes until a time of today like "14:30"; negative when it is over. */
+function minutesUntil(time) {
+  const [hours, minutes] = time.split(":").map(Number);
+  return Math.round((new Date().setHours(hours, minutes, 0, 0) - Date.now()) / 60000);
+}
+
+function inWords(minutes) {
+  return minutes < 1 ? "now" : minutes < 60 ? `in ${some(minutes, "minute", "minutes")}`
+    : `in ${some(Math.round(minutes / 60), "hour", "hours")}`;
+}
+
+/* What matters now, the most important first. The first one gets the big card. */
 function offersFrom(data) {
   const offers = [];
   const offer = (colour, title, note, action, run) => offers.push({ colour, title, note, action, run });
   const { emails = [], events = [] } = data.google || {};
   const todos = data.todos || [];
-  if (data.noticed) {
-    offer("memory", `I noticed ${some(data.noticed, "thing", "things")} about you`,
-      "Tell me if it's right, then I'll remember it", "Look", openAbout);
-  }
+  const coming = events.filter((event) => minutesUntil(event.time) >= 0);
   if (data.task?.status === "done") {
     offer("job", "Your background job is done", data.task.goal, "Tell me", ask("What did the background task find?"));
   }
-  if (events.length) {
-    offer("today", `${events[0].time} ${events[0].title}`,
-      events.length > 1 ? `And ${events.length - 1} more today` : "The only thing in your calendar today", "Tell me more", ask("What's on my calendar today?"));
+  if (coming.length) {
+    offer("today", `${coming[0].title} ${inWords(minutesUntil(coming[0].time))}`,
+      [`At ${coming[0].time}`, coming.length > 1 ? `then ${coming.length - 1} more today` : "the last thing in your calendar today"].join(", "),
+      "Tell me more", ask("What's on my calendar today?"));
   }
   if (todos.length) {
     offer("today", `${some(todos.length, "task", "tasks")} for today`, todos.slice(0, 3).join(", "), "Go through them", ask("What do I have to do today?"));
   }
   if (emails.length) {
-    offer("mail", `${some(emails.length, "new email", "new emails")}`, emails.map((email) => email.sender).join(", "), "Read them to me", ask("Read me my new emails"));
+    offer("mail", some(emails.length, "new email", "new emails"), `From ${emails.map((email) => email.sender).join(", ")}`, "Read them to me", ask("Read me my new emails"));
   }
-  for (const item of data.setup.slice(0, 2)) {
-    const [title, note, action, colour] = SETUP_NOTES[item.plugin];
-    offer(colour, item.text.startsWith("Sign in") ? item.text : title, note, action, () => openConnect(item.plugin));
+  if (data.noticed) {
+    offer("memory", `I noticed ${some(data.noticed, "thing", "things")} about you`,
+      "Tell me if it's right, then I'll remember it", "Look", openAbout);
   }
-  for (const name of data.routines.slice(0, 2)) {
-    offer("notes", `Run “${name}”`, "One of your routines", "Start", ask(name));
+  const last = conversations[0];
+  if (last && last.asked > 1 && Date.now() / 1000 - last.ts < GO_ON_DAYS * 86400) {
+    offer("job", "Go on where we stopped", last.title, "Open it", () => openConversation(last.id));
   }
-  if (!playing) offer("job", "Play some music", "I open it and check that it plays", "Play", ask("Play some music"));
-  offer("memory", "What's on my screen?", "I take a look and explain it", "Look", ask("Explain what is on my screen."));
-  offer("notes", "Research something", "I work on it in the background and tell you when it's done", "Give me a topic", () => startTyping("In the background, research "));
-  offer("files", "How was my day?", "What you asked, did and planned", "Tell me", ask("Give me a briefing"));
-  return offers.slice(0, OFFERS_SHOWN);
+  if (!offers.length) {
+    offer("notes", "Give me something to research", "I work on it in the background and tell you when it's done", "Give me a topic", () => startTyping("In the background, research "));
+  }
+  return offers;
+}
+
+/* Always there, as small buttons */
+function ideasFrom(data) {
+  return [
+    ...data.routines.slice(0, 3).map((name) => [`Run “${name}”`, ask(name)]),
+    ...(playing ? [] : [["Play some music", ask("Play some music")]]),
+    ["What's on my screen?", ask("Explain what is on my screen.")],
+    ["Research something", () => startTyping("In the background, research ")],
+    ["How was my day?", ask("What did I do today?")],
+  ].slice(0, IDEAS_SHOWN);
 }
 
 let offersShown = "";
 
 function renderOffers(data) {
-  const offers = offersFrom(data);
-  const key = JSON.stringify(offers);
+  const offers = offersFrom(data).slice(0, OFFERS_SHOWN);
+  const ideas = ideasFrom(data);
+  const key = JSON.stringify([offers, ideas]);
   if (key === offersShown) return;
   offersShown = key;
   $("offers").replaceChildren(...offers.map((offer, index) => {
-    const button = element("button", "offer");
+    const button = element("button", index ? "offer" : "offer main-offer");
     button.type = "button";
     button.style.setProperty("--c", `var(--${offer.colour})`);
     button.style.animationDelay = `${index * 0.06}s`;
     button.disabled = cannotAsk();
-    button.append(element("b", "", offer.title), element("small", "", offer.note), element("span", "", offer.action));
+    const text = element("div", "offer-text");
+    text.append(element("b", "", offer.title), element("small", "", offer.note));
+    button.append(text, element("span", "", offer.action));
     button.addEventListener("click", offer.run);
+    return button;
+  }));
+  $("ideas").replaceChildren(...ideas.map(([title, run]) => {
+    const button = element("button", "idea", title);
+    button.type = "button";
+    button.disabled = cannotAsk();
+    button.addEventListener("click", run);
     return button;
   }));
 }
@@ -895,6 +928,7 @@ async function changeAbout(action, id, text = "") {
 }
 
 function renderAbout(about) {
+  if (document.activeElement !== $("call-name")) $("call-name").value = about.name;
   $("noticed-card").hidden = !about.suggestions.length;
   fillList($("noticed"), about.suggestions, "", (item) => [
     element("span", "memory-text", item.text),
@@ -1723,6 +1757,11 @@ $("fact-form").addEventListener("submit", (event) => {
   changeAbout("add", null, $("fact-new").value);
   $("fact-new").value = "";
 });
+$("name-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  changeAbout("name", null, $("call-name").value);
+  $("call-name").blur();
+});
 $("home-button").addEventListener("click", goHome);
 $("talk-freely").addEventListener("click", () => window.pywebview.api.set_conversation(!talkingFreely));
 $("bar-mode").addEventListener("change", (event) => quickSetting("listen_mode", event.target.value));
@@ -1789,7 +1828,7 @@ window.addEventListener("pywebviewready", async () => {
   state = await window.pywebview.api.ready();
   openId = state.conversation;
   for (const item of state.history) addHistoryMessage(item);
-  refreshConversations();
+  await refreshConversations();
   fillSettings();
   renderProviders(await window.pywebview.api.providers());
   refreshDashboard();
