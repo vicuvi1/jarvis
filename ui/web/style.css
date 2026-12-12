@@ -297,12 +297,28 @@ body:not([data-state="listening"]) .caption-user:empty { display: none; }
   color: var(--muted);
   font-size: clamp(16px, 2.4vh, 19px);
   line-height: 1.55;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
 }
 .caption-reply::-webkit-scrollbar { width: 6px; }
 .caption-reply::-webkit-scrollbar-thumb { border-radius: 6px; background: var(--line-strong); }
+
+/* Formatted replies, in the caption and in the conversation */
+
+:is(.caption-reply, .bubble) p { margin: 0; white-space: pre-wrap; }
+:is(.caption-reply, .bubble) p:empty { height: 0.6em; }
+:is(.caption-reply, .bubble) p.heading { color: var(--text); font-weight: 600; }
+:is(.caption-reply, .bubble) :is(ul, ol) { margin: 4px 0; padding-left: 24px; text-align: left; }
+.caption-reply :is(ul, ol) { width: fit-content; margin-inline: auto; }
+:is(.caption-reply, .bubble) li { margin: 2px 0; }
+:is(.caption-reply, .bubble) li::marker { color: var(--faint); }
+:is(.caption-reply, .bubble) strong { color: var(--text); font-weight: 600; }
+:is(.caption-reply, .bubble) code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--card-hover);
+  font: 0.88em Consolas, "Cascadia Mono", monospace;
+}
 
 .dots { display: none; gap: 6px; padding: 6px 0; }
 .caption.waiting .dots { display: flex; }
@@ -376,6 +392,17 @@ body:not([data-state="listening"]) .caption-user:empty { display: none; }
 .glance-chip.weather .glance-text { text-transform: capitalize; }
 .glance-time { flex: none; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .glance-more { flex: none; color: var(--faint); font-size: 12px; }
+.glance-chip.timer { position: relative; overflow: hidden; }
+.glance-chip.timer::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: calc(var(--left, 1) * 100%);
+  height: 2px;
+  background: var(--cyan);
+}
+.glance-chip.timer.soon::after { background: var(--warning); }
 .glance-chip.soon { border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
 .glance-chip.soon .glance-time { color: var(--warning); }
 .glance-chip button {
@@ -564,6 +591,7 @@ body[data-state="speaking"] .orb-mic { display: none; }
   overflow-wrap: anywhere;
   user-select: text;
 }
+.message.jarvis .bubble { white-space: normal; }
 .message.user .bubble { background: #2a2f45; border-bottom-right-radius: 6px; }
 .message.jarvis .bubble { border: 1px solid var(--line); background: var(--card); border-bottom-left-radius: 6px; }
 .meta { margin-top: 5px; padding: 0 6px; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
