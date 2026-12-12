@@ -1,6 +1,7 @@
 """Windows speaker volume (pycaw), opening Start menu apps, screenshots and locking the PC."""
 import asyncio
 import ctypes
+import difflib
 import json
 import os
 import re
@@ -35,7 +36,12 @@ DWMWA_CLOAKED = 14
 GWL_EXSTYLE = -20
 WS_EX_TOOLWINDOW = 0x80
 CLOSE_WAIT_SECS = 2.0
-EVERYTHING = ("everything", "all", "all apps", "all windows", "all of them")
+EVERYTHING = re.compile(r"everything|all(?: of)?(?: the| my| them| these| those)?(?: open)?"
+                        r"(?: apps| windows| programs)?")
+LIST_INTRO = re.compile(r"^(?:the |these |those )?(?:following )?(?:apps|programs|windows)\b[:,]?\s*")
+PROGRAM_NAMES = {"vscode": "code", "vs code": "code", "visual studio code": "code",
+                 "word": "winword", "powerpoint": "powerpnt", "edge": "msedge",
+                 "terminal": "windowsterminal", "calculator": "calculatorapp"}
 NEVER_CLOSED = ("explorer", "textinputhost", "shellexperiencehost", "searchhost",
                 "startmenuexperiencehost")
 SCREENSHOT_DIR = Path.home() / "Pictures" / "Screenshots"
@@ -119,14 +125,21 @@ def ask_to_close(handle: int):
 
 def windows_of(app: str, windows: list[tuple[int, str, str]]) -> list[int]:
     """Handles of the windows that belong to the app the user named: the program is called
-    that ("notepad"), or the name is a whole word in the window's title. "everything" means
+    that ("notepad", or "code" for "VS Code"), or the name is a whole word in the window's
+    title. A slightly misheard name ("VSCod") still finds its program. "everything" means
     every app window, but never the desktop and taskbar (explorer)."""
-    wanted = app.strip().lower().removesuffix(" app").removeprefix("the ")
-    if wanted in EVERYTHING:
+    wanted = app.strip().lower().rstrip(".").removesuffix(" app").removeprefix("the ")
+    if not wanted:
+        return []
+    if EVERYTHING.fullmatch(wanted):
         return [handle for handle, _, program in windows if program not in NEVER_CLOSED]
+    programs = {program for _, _, program in windows}
+    known = {**{program: program for program in programs}, **PROGRAM_NAMES}
+    near = difflib.get_close_matches(wanted.replace(" ", ""), known, n=1, cutoff=0.8)
+    program_wanted = known.get(wanted) or (known[near[0]] if near else None)
     word = re.compile(rf"\b{re.escape(wanted)}\b")
     return [handle for handle, title, program in windows
-            if wanted and (program == wanted.replace(" ", "") or word.search(title.lower()))]
+            if program == program_wanted or word.search(title.lower())]
 
 
 def start_menu_apps() -> dict[str, tuple[str, str]]:
@@ -338,7 +351,9 @@ class SystemPlugin(BasePlugin):
         """Ask the windows of each named app ("Obsidian, Notion", or "everything") to close,
         then look again: an app is only called closed when its windows are really gone (one
         with unsaved work stays open and asks to save)."""
-        apps = [name.strip() for name in re.split(r",| and ", names) if name.strip()]
+        names = LIST_INTRO.sub("", names.strip().lower())
+        apps = [name.strip(" .") for name in re.split(r",| and ", names) if name.strip(" .")]
+        apps = ["everything" if EVERYTHING.fullmatch(app) else app.title() for app in apps]
         asked = [app for app in apps if windows_of(app, open_windows())]
         for app in asked:
             for handle in windows_of(app, open_windows()):
