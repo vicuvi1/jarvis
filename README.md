@@ -179,7 +179,24 @@ Schedules only run while Jarvis is open; one that was due while it was closed is
 "About 42 cents this month: 40 cents for background tasks, 2 cents for questions." Jarvis
 logs the tokens of every Claude call (questions, background tasks, dictation clean-up) and
 multiplies them by the price list in `core/usage.py`. It is an estimate; the real bill is
-in the Claude Console.
+in the Claude Console. The Spending panel (the wallet icon) shows the same numbers per day, per
+use and per AI, and the latest calls.
+
+**Be quiet, or close.** "Stop", "shut up" or "okay, just stop talking and listen" silence Jarvis
+at once. "Close yourself" or "quit Jarvis" asks for a yes, says goodbye and quits the app.
+
+**Talk log.** The sound-wave icon lists everything you said: the recording (Play), the words
+Jarvis heard, what they were corrected to, what it did, what it said and how long it took. Simple
+rules (`find_problems` in `core/turns.py`, no AI) mark what may have gone wrong: cut off, action
+failed, kept talking, you corrected it, slow. The last 50 recordings stay on this PC in
+`data/recordings`; the switch at the bottom turns that off and deletes them. Dictation is never
+logged.
+
+**Other AI providers.** ⚙ → "AI that answers" → Add a provider: any service that speaks the
+OpenAI chat protocol (OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, xAI, or Ollama on this
+PC). Paste its key and the model's name, press Test, then choose it. It then gets everything you
+say and what the tools find. Background tasks, second opinions and dictation clean-up stay on
+Claude. Fill in the two prices to see its cost under Spending.
 
 **Watchers.** Jarvis speaks up on its own, without Claude: "In 10 minutes: Standup" before
 a calendar event, "New email from Ana: Lunch tomorrow?" for new email Gmail marked important,

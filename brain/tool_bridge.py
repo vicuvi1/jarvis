@@ -66,6 +66,11 @@ def without_pictures(messages: list) -> list:
     return kept
 
 
+def was_parked(result: str) -> bool:
+    """True for the stand-in result of a tool that now waits for the user's yes."""
+    return result.startswith(WAITING_FOR_CONFIRMATION.split("{")[0])
+
+
 def confirm_prompt(tool: Tool, args: dict) -> str:
     """The spoken question. Arguments Claude left out use their schema default."""
     defaults = {key: spec.get("default")

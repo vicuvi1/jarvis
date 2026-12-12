@@ -32,6 +32,7 @@ class RouterReply:
 
     text: str
     needs_confirmation: bool = False
+    plugin: str = ""
 
 
 class Router:
@@ -58,6 +59,6 @@ class Router:
                 run=lambda: self.manager.run_intent(info, intent, match),
                 from_tool=False,
             ))
-            return RouterReply(prompt, needs_confirmation=True)
+            return RouterReply(prompt, needs_confirmation=True, plugin=info.name)
         reply = await self.manager.run_intent(info, intent, match)
-        return None if reply is None else RouterReply(reply)
+        return None if reply is None else RouterReply(reply, plugin=info.name)

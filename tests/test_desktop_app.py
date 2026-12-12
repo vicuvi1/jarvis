@@ -152,6 +152,17 @@ def make_app(tmp_path, monkeypatch):
     return ui.app.JarvisApp()
 
 
+async def test_the_quit_command_closes_the_window_for_real(tmp_path, monkeypatch):
+    import ui.app
+
+    monkeypatch.setattr(ui.app, "GOODBYE_SECS", 0)
+    app = make_app(tmp_path, monkeypatch)
+    destroyed = threading.Event()
+    app.window = SimpleNamespace(destroy=destroyed.set)
+    await app.manager.bus.publish("quit")
+    assert destroyed.wait(2) and app.on_closing() is True
+
+
 def test_plugin_list_builds_the_settings_form(tmp_path, monkeypatch):
     app = make_app(tmp_path, monkeypatch)
     clock = next(p for p in app.plugin_list() if p["name"] == "clock")

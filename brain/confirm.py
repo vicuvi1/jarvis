@@ -12,10 +12,15 @@ YES = re.compile(
 NO = re.compile(
     r"^(no|nope|nah|don't|do not|cancel|stop|never ?mind|not now)\b", re.IGNORECASE
 )
-STOP = re.compile(
-    r"^(stop(ped|s| talking)?|be quiet|quiet|shut up|never ?mind|cancel|enough|that's enough)$",
-    re.IGNORECASE,
+# Words around a stop command that don't change it: "Okay, just stop talking and listen."
+FILLER = re.compile(
+    r"\b(oh|uh|um|ah|okay|ok|yeah|no|hey|jarvis|just|please|now|already|can you|could you|"
+    r"would you|will you|i said|i mean|yourself|my god|the fuck|fucking|and listen( to me)?|"
+    r"for a (second|minute|moment|bit))\b"
 )
+STOP_PHRASE = (r"(stop(ped|s| it| that)?( talking| speaking)?|((be|go|keep|stay) )?quiet|silence|shush|"
+               r"shut( up)?|never ?mind|cancel|(that's )?enough)")
+STOP = re.compile(rf"{STOP_PHRASE}( {STOP_PHRASE})*")
 EXPIRES_AFTER_SECS = 60
 
 
@@ -69,5 +74,6 @@ def is_no(text: str) -> bool:
 
 
 def is_stop(text: str) -> bool:
-    """A whole sentence that only asks Jarvis to be quiet."""
-    return bool(STOP.match(text.strip().rstrip(".!,")))
+    """A whole sentence that only asks Jarvis to be quiet: "stop the timer" is not."""
+    words = re.sub(r"[^\w']+", " ", text.lower().replace("’", "'"))
+    return bool(STOP.fullmatch(" ".join(FILLER.sub(" ", words).split())))

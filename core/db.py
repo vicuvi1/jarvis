@@ -1,4 +1,5 @@
-"""The app's SQLite database: settings, conversation history, tool-call log, latency."""
+"""The app's SQLite database: settings, conversation history, tool-call log, latency, usage and
+the talk log."""
 import json
 import re
 import sqlite3
@@ -22,6 +23,11 @@ CREATE TABLE IF NOT EXISTS usage (
     id INTEGER PRIMARY KEY, ts REAL, source TEXT, model TEXT, tokens_in INTEGER,
     tokens_out INTEGER, cache_read INTEGER, cache_write INTEGER
 );
+CREATE TABLE IF NOT EXISTS turns (
+    id INTEGER PRIMARY KEY, ts REAL, how TEXT, secs REAL, heard TEXT, text TEXT,
+    answered_by TEXT, actions TEXT, reply TEXT, error TEXT,
+    stt_ms INTEGER, llm_ms INTEGER, audio_ms INTEGER
+);
 """
 # A full-text index (SQLite FTS5) over history.text. "porter" also matches word endings
 # ("restaurants" finds "restaurant"). The trigger indexes every new message.
@@ -43,9 +49,19 @@ def connect(path: Path = DATA_DIR / "jarvis.db") -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
     db.executescript(SCHEMA)
+    add_missing_usage_columns(db)
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'history_index'").fetchone():
         db.executescript(f"BEGIN; {HISTORY_INDEX} COMMIT;")
     return db
+
+
+def add_missing_usage_columns(db: sqlite3.Connection):
+    """Databases from before other AI providers: those rows are all Claude, priced by model."""
+    have = {row[1] for row in db.execute("PRAGMA table_info(usage)")}
+    if "provider" not in have:
+        db.execute("ALTER TABLE usage ADD COLUMN provider TEXT DEFAULT 'Claude'")
+    if "dollars" not in have:
+        db.execute("ALTER TABLE usage ADD COLUMN dollars REAL")
 
 
 def add_history(db: sqlite3.Connection, role: str, text: str):

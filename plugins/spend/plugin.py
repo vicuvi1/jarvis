@@ -3,9 +3,6 @@ from datetime import datetime, timedelta
 
 from core.plugin import BasePlugin, Intent, IntentMatch
 
-SOURCE_NAMES = {"voice": "questions", "tasks": "background tasks", "dictation": "dictation",
-                "second_opinion": "second opinions", "memory": "memory suggestions",
-                "journal": "the journal", "meetings": "meeting notes"}
 PERIOD = r"(?P<period>today|this week|this month)"
 
 
@@ -29,13 +26,13 @@ def money(dollars: float) -> str:
 def spend_sentence(period: str, spent: dict[str, float]) -> str:
     total = sum(spent.values())
     if not total:
-        return f"Nothing {period}: Claude hasn't been used."
+        return f"Nothing {period}: nothing that costs money was used."
     if total < 0.005:
         return f"Less than a cent {period}."
     answer = f"About {money(total)} {period}"
     if len(spent) < 2:
         return answer + "."
-    parts = [f"{money(dollars)} for {SOURCE_NAMES.get(source, source)}"
+    parts = [f"{money(dollars)} for {source}"
              for source, dollars in sorted(spent.items(), key=lambda item: -item[1])]
     return f"{answer}: {', '.join(parts)}."
 

@@ -975,3 +975,53 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 .routine-text { flex: 1; min-width: 0; }
 .routine-name { font-size: 14px; text-transform: capitalize; }
 .routine-steps { color: var(--faint); font-size: 12px; line-height: 1.5; }
+
+/* Talk log */
+.filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.filter {
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.filter:hover { background: var(--card-hover); }
+.filter[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--ink); font-weight: 600; }
+.turns { display: flex; flex-direction: column; gap: 8px; }
+.turn { border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.turn summary { display: flex; flex-direction: column; gap: 2px; padding: 11px 14px; cursor: pointer; list-style: none; }
+.turn summary::-webkit-details-marker { display: none; }
+.turn summary:hover { background: var(--card-hover); border-radius: 14px; }
+.turn-time { color: var(--faint); font-size: 12px; }
+.turn-said { font-weight: 600; overflow-wrap: anywhere; }
+.turn-reply { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn[open] .turn-reply { display: none; }
+.turn-kinds { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.turn-body { display: flex; flex-direction: column; gap: 8px; padding: 2px 14px 14px; font-size: 13px; user-select: text; }
+.turn-detail { display: grid; grid-template-columns: 92px 1fr; gap: 10px; }
+.turn-detail span { overflow-wrap: anywhere; }
+.turn-label { color: var(--faint); }
+.bad-text { color: var(--error); }
+.turn-audio { display: flex; align-items: center; gap: 12px; }
+.turn-audio:empty { display: none; }
+.wave { flex: 1; display: flex; align-items: center; gap: 2px; height: 40px; }
+.wave i { flex: 1; border-radius: 2px; background: var(--line-strong); }
+.wave i.played { background: var(--accent); }
+
+/* Spending */
+.bars { display: flex; flex-direction: column; gap: 14px; }
+.bar-row { display: flex; flex-direction: column; gap: 5px; }
+.bar-top { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.bar-name { overflow-wrap: anywhere; }
+.bar-name::first-letter { text-transform: uppercase; }
+.bar-track { height: 6px; border-radius: 3px; background: var(--bg-3); }
+.bar-track i { display: block; height: 100%; min-width: 2px; border-radius: 3px; background: var(--accent); }
+
+/* AI providers */
+.provider-form { display: flex; flex-direction: column; gap: 12px; }
+.provider-form[hidden] { display: none; }
+.price-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.provider-name { font-size: 14px; }

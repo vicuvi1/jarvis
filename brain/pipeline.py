@@ -15,6 +15,7 @@ from pipecat.frames.frames import (
     TranscriptionFrame,
     TTSSpeakFrame,
 )
+from pipecat.metrics.metrics import LLMTokenUsage
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
@@ -31,9 +32,10 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from brain.confirm import ConfirmGate, PendingAction, is_no, is_stop, is_yes
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
+from core import providers
 from core.plugin_manager import PluginManager
 from core.usage import log_usage
-from voice.speech import LLM_MODEL, make_llm, voice_prompt
+from voice.speech import LLM_MODEL, make_llm, make_other_llm, voice_prompt
 
 DECLINED_REPLY = "Okay, I won't."
 DECLINED_NOTE = "[The user said no. The action did not run.]"
@@ -80,11 +82,15 @@ class RouterProcessor(FrameProcessor):
         on_say: Callable[[str], None],
         base_prompt: str = "",
         on_heard: Callable[[str], Awaitable[None]] | None = None,
+        on_handled: Callable[[str, str], None] = lambda kind, detail: None,
     ):
         """on_heard(text) runs first for everything the user says or types (a ringing
-        alarm stops on it)."""
+        alarm stops on it). on_handled(kind, detail) is told what was handled here without
+        Claude, for the talk log: "stop", "instant" (detail: the plugin), "confirmed" or
+        "declined" (detail: the question that was asked)."""
         super().__init__()
         self.on_heard = on_heard
+        self.on_handled = on_handled
         self.router = router
         self.confirm = confirm
         self.on_say = on_say
@@ -114,11 +120,13 @@ class RouterProcessor(FrameProcessor):
         if action and action.from_tool:
             await self.add_to_context(CANCELLED_NOTE)
         if is_stop(text):
+            self.on_handled("stop", "")
             return True
         reply = await self.router.answer(text)
         if reply is None:
             await self.refresh_system_prompt()
             return False
+        self.on_handled("instant", reply.plugin)
         await self.say(text, reply.text)
         return True
 
@@ -131,6 +139,7 @@ class RouterProcessor(FrameProcessor):
         self.last_turn = now
 
     async def answer_confirmation(self, text: str, action: PendingAction):
+        self.on_handled("confirmed" if is_yes(text) else "declined", action.prompt)
         if not is_yes(text):
             note = f"{text}\n{DECLINED_NOTE}" if action.from_tool else text
             await self.say(note, DECLINED_REPLY)
@@ -175,6 +184,20 @@ class Brain:
     assistant_aggregator: FrameProcessor
 
 
+def usage_logger(db, provider: dict | None) -> Callable[[LLMTokenUsage], None]:
+    """Logs the tokens of each spoken or typed question. OpenAI-style APIs count cached tokens
+    inside the prompt tokens; Claude counts them apart."""
+    def log(tokens: LLMTokenUsage):
+        cached, written = tokens.cache_read_input_tokens or 0, tokens.cache_creation_input_tokens or 0
+        prompt, reply = tokens.prompt_tokens or 0, tokens.completion_tokens or 0
+        if provider:
+            log_usage(db, "voice", provider["model"], prompt - cached, reply, cached,
+                      provider=provider["name"], dollars=providers.dollars(provider, prompt, reply))
+        else:
+            log_usage(db, "voice", LLM_MODEL, prompt, reply, cached, written)
+    return log
+
+
 def build_brain(
     manager: PluginManager,
     api_key: str,
@@ -182,20 +205,22 @@ def build_brain(
     language: str = "en",
     mcp=None,
     on_confirm: Callable[[str | None], None] | None = None,
+    provider: dict | None = None,
+    on_handled: Callable[[str, str], None] = lambda kind, detail: None,
 ) -> Brain:
     """Whoever opens a user turn (the mic gate, a typed question) interrupts Jarvis itself:
     Pipecat's turn strategy only does so when it thinks the last turn is over, which takes
     up to 5 s after an instant reply.
     on_say(text) is called for everything Jarvis says without Claude writing it.
     mcp: the McpManager, whose running servers' tools Claude can use too.
-    on_confirm(prompt or None): an action starts or stops waiting for a yes."""
+    on_confirm(prompt or None): an action starts or stops waiting for a yes.
+    provider: the AI that answers instead of Claude (core/providers.py).
+    on_handled: see RouterProcessor."""
     confirm = ConfirmGate(on_confirm)
     tools = tools_schema(manager, mcp)
     context = LLMContext(tools=tools) if tools else LLMContext()
-    llm = make_llm(api_key, language)
-    llm.on_usage = lambda tokens: log_usage(
-        manager.db, "voice", LLM_MODEL, tokens.prompt_tokens, tokens.completion_tokens,
-        tokens.cache_read_input_tokens or 0, tokens.cache_creation_input_tokens or 0)
+    llm = make_other_llm(provider, language) if provider else make_llm(api_key, language)
+    llm.on_usage = usage_logger(manager.db, provider)
     register_tools(llm, manager, confirm, on_say, mcp)
     aggregators = LLMContextAggregatorPair(
         context,
@@ -209,7 +234,8 @@ def build_brain(
     )
     return Brain(
         router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language),
-                               on_heard=lambda text: manager.bus.publish("heard", text)),
+                               on_heard=lambda text: manager.bus.publish("heard", text),
+                               on_handled=on_handled),
         user_aggregator=aggregators.user(),
         llm=llm,
         assistant_aggregator=aggregators.assistant(),

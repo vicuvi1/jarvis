@@ -36,6 +36,8 @@ DWMWA_CLOAKED = 14
 GWL_EXSTYLE = -20
 WS_EX_TOOLWINDOW = 0x80
 CLOSE_WAIT_SECS = 2.0
+# "Oh my god. Okay, close yourself.": an earlier sentence and small words may come first.
+BEFORE_QUIT = r"(?:.*[.,!?] +)?(?:(?:okay|ok|just|now|please|can you|could you|uh|um) )*"
 EVERYTHING = re.compile(r"everything|all(?: of)?(?: the| my| them| these| those)?(?: open)?"
                         r"(?: apps| windows| programs)?")
 LIST_INTRO = re.compile(r"^(?:the |these |those )?(?:following )?(?:apps|programs|windows)\b[:,]?\s*")
@@ -219,6 +221,15 @@ class SystemPlugin(BasePlugin):
                 examples=["Lock the computer", "Lock my PC"],
             ),
             Intent(
+                patterns=[BEFORE_QUIT + r"(?:(?:close|quit|exit|kill) (?:yourself|jarvis)"
+                          r"|(?:shut|turn) (?:yourself|jarvis) (?:down|off)"
+                          r"|(?:shut down|turn off) (?:yourself|jarvis))(?: please| now)?"],
+                handler=self.quit_jarvis,
+                risk="confirm",
+                confirm_prompt="Quit Jarvis? I won't hear you until you open me again.",
+                examples=["Close yourself", "Quit Jarvis"],
+            ),
+            Intent(
                 patterns=[r"(?:close|quit|exit) (?P<app>(?!this|that|it\b|the window).+)"],
                 handler=self.close_intent,
                 risk="confirm",
@@ -392,6 +403,10 @@ class SystemPlugin(BasePlugin):
         if missing:
             parts.append(f"I don't see {' or '.join(missing)} open.")
         return bool(closed) and not stuck, " ".join(parts)
+
+    async def quit_jarvis(self, match: IntentMatch) -> str:
+        await self.ctx.bus.publish("quit")
+        return "Goodbye."
 
     async def close_intent(self, match: IntentMatch) -> str:
         return (await self.close_apps(match.groups["app"]))[1]

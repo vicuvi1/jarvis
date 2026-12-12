@@ -22,6 +22,9 @@ DEFAULTS = {
     "follow_up": True,
     "barge_in": True,
     "explain_key": "3",
+    "brain": "claude",
+    "providers": [],
+    "keep_recordings": True,
 }
 
 

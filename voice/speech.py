@@ -8,10 +8,13 @@ from collections.abc import Callable
 
 from pipecat.metrics.metrics import LLMTokenUsage
 from pipecat.services.anthropic.llm import AnthropicLLMService
+from pipecat.services.openai.llm import OpenAILLMService
 from pipecat.services.piper.tts import PiperTTSService
 from pipecat.services.tts_service import TTSService
 from pipecat.utils.text.base_text_aggregator import Aggregation, TextType
 from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
+
+from core.providers import api_key
 
 LANGUAGES = {
     "en": ("English", "en_US-lessac-medium"),
@@ -203,9 +206,9 @@ THINKING = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "d
 BETA_HEADER = "interleaved-thinking-2025-05-14,thinking-binding-controls-2026-08-01"
 
 
-class CountingLLM(AnthropicLLMService):
-    """The Claude service, telling on_usage the token counts of every reply (for the cost
-    log). Pipecat calls start_llm_usage_metrics once per reply."""
+class CountsUsage:
+    """Tells on_usage the token counts of every reply (for the cost log). Pipecat calls
+    start_llm_usage_metrics once per reply."""
 
     on_usage: Callable[[LLMTokenUsage], None] | None = None
 
@@ -213,6 +216,26 @@ class CountingLLM(AnthropicLLMService):
         if self.on_usage:
             self.on_usage(tokens)
         await super().start_llm_usage_metrics(tokens)
+
+
+class CountingLLM(CountsUsage, AnthropicLLMService):
+    """The Claude service with usage counting."""
+
+
+class OtherLLM(CountsUsage, OpenAILLMService):
+    """Any provider with an OpenAI-compatible API (core/providers.py), with usage counting."""
+
+    supports_developer_role = False
+
+
+def make_other_llm(provider: dict, language: str = "en") -> OtherLLM:
+    """The provider the user chose to answer instead of Claude."""
+    return OtherLLM(
+        api_key=api_key(provider),
+        base_url=provider["base_url"],
+        settings=OpenAILLMService.Settings(
+            model=provider["model"], system_instruction=voice_prompt(language)),
+    )
 
 
 def make_llm(api_key: str, language: str = "en") -> CountingLLM:

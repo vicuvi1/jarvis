@@ -38,6 +38,10 @@ Haiku, easy to add many plugins over time.
   edit it, which otherwise makes the next request fail with a 400 and stops the voice engine.
   Each transcript sent to Claude ends with a `[Now: <local date, time>]` note, so date/time
   answers need no clock-tool round trip.
+- Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
+  OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
+  confirm gate). https only, except localhost; keys in the keyring. Background tasks, second
+  opinions and dictation clean-up stay on Claude.
 - STT (all via Pipecat, chosen in settings):
   - **Default: Parakeet** (NVIDIA Parakeet TDT 0.6B v2 via onnx-asr, CPU int8, English only;
     `voice/parakeet.py`). The user's decision after the accuracy test on their webcam/Buds
@@ -147,6 +151,10 @@ Each plugin = folder `plugins/<name>/` with:
   also holds the price list): the voice LLM through `CountingLLM` in `voice/speech.py`, a
   plugin's own calls through `self.ctx.log_usage(...)`, the dictation clean-up in the engine.
   `self.ctx.spend(since)` (`"history"` permission) gives dollars per source
+- Talk log: `core/turns.py` keeps one row per turn in table `turns` (heard, corrected text, actions,
+  reply, timings) and the last 50 recordings (setting `keep_recordings`), filled in by
+  `voice/engine.py`. Dictation is never logged, and a tool's result only when it failed.
+  `find_problems` marks what went wrong with plain rules
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.
 
 PluginManager:

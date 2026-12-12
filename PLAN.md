@@ -316,14 +316,20 @@ tasks → cheaper screen follow-ups → cost view → tool count.
   next one or until the 30-minute idle reset
 - Live check: two screen questions in a row, then Claude counted one picture
 
-### Cost view — counting and the spoken answer done, window part open
+### Cost view — done
 - `core/usage.py`: table `usage`, `log_usage`, price list `PRICES` (per model family, dollars
   per million tokens), `cost`, `spend_since`
 - Logged: voice and typed questions (`CountingLLM.start_llm_usage_metrics`), background task
   steps (`ctx.log_usage`, priced by the model that answered), dictation clean-up
 - `plugins/spend`: instant "how much did I spend today / this week / this month?"
-- Not built: the line in the Activity panel (the window is being redesigned). Haiku's
-  higher price above 100K prompt tokens is not modelled
+- Spending panel: `spend_report` per use, per AI, per day, latest calls
+- Haiku's higher price above 100K prompt tokens is not modelled
+
+### Talk log and other AI providers — done 2026-12-12
+- `core/turns.py`: table `turns`, recordings of the last 50 turns, `find_problems` (rules, no AI)
+- `core/providers.py`: OpenAI-compatible providers, keys in the keyring; `OtherLLM` in
+  `voice/speech.py` answers instead of Haiku when the setting `brain` names one
+- Tested against a local stand-in server only, not yet with a real provider
 
 ## Agents round — built by seven agents in parallel, merged 2026-12-12
 Tested with stand-ins only; see the README section "More things Jarvis can do".

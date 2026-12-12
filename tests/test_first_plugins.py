@@ -340,6 +340,25 @@ async def test_lock_asks_first(jarvis, monkeypatch):
     assert jarvis.manager.tools()["system__lock_pc"][1].risk == "confirm"
 
 
+@pytest.mark.parametrize("text", [
+    "Oh my fucking god. Okay, close yourself.", "Close yourself", "Quit Jarvis.",
+    "Okay shut yourself down please", "Turn off Jarvis",
+])
+async def test_jarvis_quits_itself_after_a_yes(jarvis, text):
+    quits = []
+
+    async def on_quit(_):
+        quits.append(1)
+
+    jarvis.manager.bus.subscribe("quit", on_quit)
+    assert (await say(jarvis, text)).startswith("Quit Jarvis?") and quits == []
+    assert await confirm(jarvis) == "Goodbye." and quits == [1]
+
+
+async def test_closing_another_app_is_not_quitting(jarvis):
+    assert await say(jarvis, "Close Notepad") == "Close Notepad? Say yes or no."
+
+
 async def test_phone_gets_announcements_only_when_away_and_set_up(jarvis, monkeypatch):
     info = jarvis.manager.plugins["phone"]
     phone = sys.modules[type(info.plugin).__module__]
@@ -951,13 +970,14 @@ async def test_claude_calls_are_logged_and_the_spend_is_said_per_source(jarvis):
 
     db = jarvis.manager.db
     assert await say(jarvis, "How much did I spend today?") == (
-        "Nothing today: Claude hasn't been used.")
+        "Nothing today: nothing that costs money was used.")
     log_usage(db, "voice", "claude-haiku-5-5", 4, 18, 10_000, 100)
     assert await say(jarvis, "What's my bill today?") == "Less than a cent today."
     log_usage(db, "voice", "claude-haiku-5-5", 100_000, 20_000, 400_000, 0)
     assert await say(jarvis, "How much did I spend today?") == "About 2 cents today."
     jarvis.manager.plugins["tasks"].plugin.ctx.log_usage("claude-opus-5-5", 50_000, 10_000, 0, 0)
-    db.execute("INSERT INTO usage VALUES (NULL, 1000, 'voice', 'claude-opus-5-5', 9000000, 0, 0, 0)")
-    assert spend_since(db, 0)["voice"] > 36
+    db.execute("INSERT INTO usage VALUES "
+               "(NULL, 1000, 'voice', 'claude-opus-5-5', 9000000, 0, 0, 0, 'Claude', NULL)")
+    assert spend_since(db, 0)["questions"] > 36
     assert await say(jarvis, "What did Claude cost this month?") == (
         "About 42 cents this month: 40 cents for background tasks, 2 cents for questions.")

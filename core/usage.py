@@ -1,8 +1,9 @@
-"""What Claude costs: every Claude call is logged with its token counts, and the cost is
-worked out from a price table. An estimate, not the bill: the real one is in the Claude
-Console."""
+"""What the AI costs: every call is logged with its token counts. Claude's cost is worked out
+from a price table; another provider's from the prices the user filled in (core/providers.py).
+An estimate, not the bill: the real one is in the provider's own console."""
 import sqlite3
 import time
+from datetime import datetime
 
 # Dollars per million tokens: input, output, cache read, cache write.
 PRICES = {
@@ -10,6 +11,11 @@ PRICES = {
     "claude-sonnet": (2.00, 10.00, 0.10, 2.50),
     "claude-opus": (4.00, 20.00, 0.20, 5.00),
 }
+CLAUDE = "Claude"
+SOURCE_NAMES = {"voice": "questions", "tasks": "background tasks", "dictation": "dictation",
+                "second_opinion": "second opinions", "memory": "memory suggestions",
+                "journal": "the journal", "meetings": "meeting notes",
+                "provider_test": "connection tests"}
 UNKNOWN_MODEL_PRICE = PRICES["claude-opus"]
 
 
@@ -22,20 +28,63 @@ def cost(model: str, tokens_in: int, tokens_out: int, cache_read: int, cache_wri
 
 
 def log_usage(db: sqlite3.Connection, source: str, model: str, tokens_in: int, tokens_out: int,
-              cache_read: int = 0, cache_write: int = 0):
-    """source says what the call was for: "voice", "dictation" or a plugin's name."""
+              cache_read: int = 0, cache_write: int = 0, provider: str = CLAUDE,
+              dollars: float | None = None):
+    """source says what the call was for: "voice", "dictation" or a plugin's name.
+    dollars: only for other providers than Claude, None when the price isn't known."""
     db.execute(
-        "INSERT INTO usage (ts, source, model, tokens_in, tokens_out, cache_read, cache_write) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (time.time(), source, model, tokens_in, tokens_out, cache_read or 0, cache_write or 0))
+        "INSERT INTO usage (ts, source, model, tokens_in, tokens_out, cache_read, cache_write, "
+        "provider, dollars) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (time.time(), source, model, tokens_in, tokens_out, cache_read or 0, cache_write or 0,
+         provider, dollars))
+
+
+def calls_since(db: sqlite3.Connection, since: float) -> list[dict]:
+    """Every call since that time, newest first. dollars is None when the price isn't known."""
+    calls = []
+    rows = db.execute(
+        "SELECT ts, source, provider, model, dollars, tokens_in, tokens_out, cache_read, "
+        "cache_write FROM usage WHERE ts > ? ORDER BY ts DESC", (since,))
+    for ts, source, provider, model, dollars, *counts in rows:
+        if provider == CLAUDE:
+            dollars = cost(model, *counts)
+        tokens_in, tokens_out, cache_read, cache_write = counts
+        calls.append({"ts": ts, "source": SOURCE_NAMES.get(source, source), "provider": provider,
+                      "model": model, "dollars": dollars, "tokens_out": tokens_out,
+                      "tokens_in": tokens_in + cache_read + cache_write})
+    return calls
+
+
+def add_up(calls: list[dict], label) -> list[dict]:
+    """The calls grouped by label(call), most expensive group first."""
+    groups: dict[str, dict] = {}
+    for call in calls:
+        group = groups.setdefault(label(call), {
+            "name": label(call), "dollars": 0.0, "calls": 0, "tokens_in": 0, "tokens_out": 0,
+            "unpriced": 0})
+        group["dollars"] += call["dollars"] or 0.0
+        group["calls"] += 1
+        group["tokens_in"] += call["tokens_in"]
+        group["tokens_out"] += call["tokens_out"]
+        group["unpriced"] += call["dollars"] is None
+    return sorted(groups.values(), key=lambda group: (-group["dollars"], -group["calls"]))
+
+
+def spend_report(db: sqlite3.Connection, since: float) -> dict:
+    """Everything the Spending panel shows: the total, what it went to, which AI got it, each
+    day, and the newest calls."""
+    calls = calls_since(db, since)
+    days = add_up(calls, lambda call: datetime.fromtimestamp(call["ts"]).strftime("%Y-%m-%d"))
+    return {
+        "total": (add_up(calls, lambda call: "total") or [None])[0],
+        "by_source": add_up(calls, lambda call: call["source"]),
+        "by_model": add_up(calls, lambda call: f"{call['provider']} · {call['model']}"),
+        "by_day": sorted(days, key=lambda day: day["name"]),
+        "recent": calls[:30],
+    }
 
 
 def spend_since(db: sqlite3.Connection, since: float) -> dict[str, float]:
-    """Dollars spent since that time, per source."""
-    spent: dict[str, float] = {}
-    rows = db.execute(
-        "SELECT source, model, tokens_in, tokens_out, cache_read, cache_write FROM usage "
-        "WHERE ts > ?", (since,))
-    for source, model, *counts in rows:
-        spent[source] = spent.get(source, 0.0) + cost(model, *counts)
-    return spent
+    """Dollars spent since that time, per source (as it is called in SOURCE_NAMES)."""
+    return {group["name"]: group["dollars"]
+            for group in add_up(calls_since(db, since), lambda call: call["source"])}

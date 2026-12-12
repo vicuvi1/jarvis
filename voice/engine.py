@@ -20,7 +20,9 @@ from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
     ErrorFrame,
+    FunctionCallResultFrame,
     FunctionCallsStartedFrame,
+    InputAudioRawFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
@@ -40,7 +42,10 @@ from pipecat.workers.runner import WorkerRunner
 from brain.confirm import is_stop
 from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
+from brain.tool_bridge import was_parked
+from core import providers
 from core.plugin_manager import PluginManager
+from core.turns import TurnLog
 from core.usage import log_usage
 from voice.audio import existing_input_device, input_devices
 from voice.custom_words import CustomWords, parse_words
@@ -64,6 +69,10 @@ KEEPS_STOPPING = "The voice engine keeps stopping. Trying again every 30 seconds
 KEY_REJECTED = ("Claude rejected the API key. Check ANTHROPIC_API_KEY "
                 "(setx ANTHROPIC_API_KEY \"sk-ant-...\") and restart Jarvis.")
 NO_CREDIT = "Your Anthropic account is out of credit. Add credit at console.anthropic.com."
+OTHER_KEY_REJECTED = ("{name} rejected its API key. Remove it and add it again in the settings, "
+                      "under AI that answers.")
+OTHER_NO_CREDIT = "Your {name} account is out of credit."
+OTHER_UNREACHABLE = "{name} isn't answering properly. Details are on screen."
 CLAUDE_UNREACHABLE = "I can't reach Claude right now. Please try again in a moment."
 OFFLINE = "I'm offline. Timers, volume, routines and other instant commands still work."
 SPOKEN_ERROR_EVERY_SECS = 20
@@ -105,7 +114,10 @@ class VoiceEngine:
         self.manager = manager
         self.mcp = mcp
         self.manager.bus.subscribe("announce", self._announce)
-        self.manager.bus.subscribe("ask", self._send_text)
+        self.manager.bus.subscribe("ask", partial(self._send_text, how="jarvis"))
+        self.turns = TurnLog(manager.db, lambda: manager.settings.get("keep_recordings"))
+        self.turn_opened_by = "key"
+        self.provider: dict | None = None
         self.plugins_loaded = False
         self.muted = False
         self.brain = None
@@ -222,8 +234,10 @@ class VoiceEngine:
             make_tts, language, settings["tts"], settings["kokoro_voice"]
         )
         await warm_up(tts)
+        self.provider = providers.chosen(settings)
         brain = self.brain = build_brain(
-            self.manager, api_key, self._on_reply, language, self.mcp, self._on_confirm
+            self.manager, api_key, self._on_reply, language, self.mcp, self._on_confirm,
+            self.provider, self._on_handled,
         )
         self.dictation = DictationSwitch(self._on_dictated)
         self.clean_dictation = settings["dictation_cleanup"]
@@ -232,7 +246,9 @@ class VoiceEngine:
             transport.input(),
             self.gate,
             EventTap((ErrorFrame,), self._on_error),
+            EventTap((InputAudioRawFrame,), self._on_recording),
             stt,
+            EventTap((TranscriptionFrame,), self._on_heard),
             CustomWords(parse_words(settings["custom_words"])),
             self.dictation,
             self.transcript_tap,
@@ -241,6 +257,7 @@ class VoiceEngine:
             brain.llm,
             EventTap((LLMFullResponseStartFrame, FunctionCallsStartedFrame, LLMTextFrame,
                       LLMFullResponseEndFrame), self._on_llm),
+            EventTap((FunctionCallsStartedFrame, FunctionCallResultFrame), self._on_tool),
             tts,
             EventTap(
                 (TTSAudioRawFrame, BotStartedSpeakingFrame, BotStoppedSpeakingFrame),
@@ -308,6 +325,7 @@ class VoiceEngine:
     async def _press(self, dictate: bool = False):
         if self.gate:
             self.reply_given = False
+            self.turn_opened_by = "key"
             self.dictation.on = dictate
             self.on_event({"type": "status", "value": "listening"})
             await self.gate.press()
@@ -336,7 +354,7 @@ class VoiceEngine:
 
     def _on_dictated(self, text: str):
         text = spoken_commands(text)
-        if self.clean_dictation:
+        if self.clean_dictation and self.started_with[1]:
             asyncio.run_coroutine_threadsafe(self._type_cleaned(text), self.loop)
         else:
             self._type(text)
@@ -350,11 +368,13 @@ class VoiceEngine:
         self.on_event({"type": "dictation", "text": text})
         self.on_event({"type": "status", "value": "idle"})
 
-    async def _send_text(self, text: str):
+    async def _send_text(self, text: str, how: str = "typed"):
         if not self.transcript_tap:
             self.on_event({"type": "error", "message": "Jarvis is still starting. Try again."})
             return
         self.turn = {}
+        self.turns.begin(how)
+        self.turns.set(text=text)
         self.on_event({"type": "user", "text": text})
         self.on_event({"type": "status", "value": "thinking"})
         self._listen_while_thinking()
@@ -379,6 +399,7 @@ class VoiceEngine:
 
     def _on_wake(self):
         self.reply_given = False
+        self.turn_opened_by = "voice"
         self.dictation.on = False
         self.on_event({"type": "status", "value": "listening"})
 
@@ -398,13 +419,18 @@ class VoiceEngine:
         offline = (frame.category is ErrorCategory.CONNECTIVITY
                    or isinstance(frame.exception, anthropic.APIConnectionError))
         message, spoken = str(frame.error), CLAUDE_UNREACHABLE
-        if offline:
+        if from_claude and self.provider:
+            message, spoken = self._other_error(frame)
+        elif offline:
             message = spoken = OFFLINE
         elif frame.category in (ErrorCategory.AUTHENTICATION, ErrorCategory.AUTHORIZATION):
             message, spoken = KEY_REJECTED, "Claude rejected my API key. Details are on screen."
         elif frame.category is ErrorCategory.QUOTA:
             message, spoken = NO_CREDIT, "Your Anthropic account is out of credit."
-        self.on_event({"type": "error", "message": message if from_claude else str(frame.error)})
+        message = message if from_claude else str(frame.error)
+        logger.error(f"Pipeline error: {frame.error}")
+        self.turns.set(error=message)
+        self.on_event({"type": "error", "message": message})
         if not from_claude:
             return
         self.on_event({"type": "status", "value": "idle"})
@@ -413,11 +439,54 @@ class VoiceEngine:
             self.error_spoken_at = now
             asyncio.create_task(self._announce(spoken))
 
+    def _other_error(self, frame: ErrorFrame) -> tuple[str, str]:
+        """What to show and say when the user's own provider fails (not Claude)."""
+        name = self.provider["name"]
+        if frame.category in (ErrorCategory.AUTHENTICATION, ErrorCategory.AUTHORIZATION):
+            return OTHER_KEY_REJECTED.format(name=name), f"{name} rejected its API key."
+        if frame.category is ErrorCategory.QUOTA:
+            message = OTHER_NO_CREDIT.format(name=name)
+            return message, message
+        return f"{name}: {frame.error}", OTHER_UNREACHABLE.format(name=name)
+
+    def _on_recording(self, frame: InputAudioRawFrame):
+        """What the gate lets through is one whole recording: a new turn in the talk log.
+        Dictation is typed, not answered, so it isn't logged."""
+        if not self.dictation.on:
+            self.turns.begin(self.turn_opened_by, frame.audio, frame.sample_rate)
+
+    def _on_heard(self, frame: TranscriptionFrame):
+        """The words exactly as speech recognition heard them, before anything fixes them."""
+        if not self.dictation.on:
+            self.turns.set(heard=frame.text.strip())
+
+    def _on_handled(self, kind: str, detail: str):
+        """The router dealt with it without Claude."""
+        self.turns.answered_by(f"instant: {detail}" if kind == "instant" else kind)
+        if kind == "confirmed":
+            self.turns.action("confirmed", detail, {}, "ok")
+
+    def _on_tool(self, frame):
+        """The tools Claude uses, and how each one went, for the talk log."""
+        if isinstance(frame, FunctionCallsStartedFrame):
+            for call in frame.function_calls:
+                self.turns.action(call.tool_call_id, call.function_name, dict(call.arguments or {}))
+            return
+        result = str(frame.result)
+        if was_parked(result):
+            self.turns.action_result(frame.tool_call_id, "asked for a yes")
+        elif result.startswith("Error: "):
+            self.turns.action_result(frame.tool_call_id, "error", result[7:307])
+        else:
+            self.turns.action_result(frame.tool_call_id, "ok")
+
     def _on_transcript(self, frame: TranscriptionFrame):
         frame.text = without_name(frame.text.strip())
         self.restarts_in_a_row = 0
         if self.turn and "stt" not in self.turn:
             self.turn["stt"] = self._ms_since_release()
+            self.turns.set(stt_ms=self.turn["stt"])
+        self.turns.set(text=frame.text)
         self.on_event({"type": "user", "text": frame.text})
         if is_stop(frame.text):
             self._after_stop()
@@ -449,6 +518,9 @@ class VoiceEngine:
         """An instant reply from a plugin, or the question before a risky action."""
         self.reply_given = True
         self.claude_busy = False
+        self.turns.next_part()
+        self.turns.add_reply(text)
+        self.turns.save()
         self._on_say(text)
 
     def _on_llm(self, frame):
@@ -457,14 +529,18 @@ class VoiceEngine:
         if isinstance(frame, LLMFullResponseStartFrame):
             self.claude_busy = True
             self.tools_running = False
+            self.turns.answered_by(self.provider["name"] if self.provider else "Claude")
+            self.turns.next_part()
         elif isinstance(frame, FunctionCallsStartedFrame):
             self.tools_running = True
         elif isinstance(frame, LLMTextFrame):
             self.reply_given = True
             if self.turn and "llm" not in self.turn:
                 self.turn["llm"] = self._ms_since_release()
+            self.turns.add_reply(frame.text)
             self.on_event({"type": "assistant", "text": frame.text})
         else:
+            self.turns.save()
             self.claude_busy = self.tools_running
             self.on_event({"type": "assistant_end"})
 
@@ -484,6 +560,7 @@ class VoiceEngine:
         if isinstance(frame, TTSAudioRawFrame):
             if self.turn and "audio" not in self.turn and "stt" in self.turn:
                 self.turn["audio"] = self._ms_since_release()
+                self.turns.set(llm_ms=self.turn.get("llm"), audio_ms=self.turn["audio"])
                 self.on_event({"type": "latency", **{k: v for k, v in self.turn.items()
                                                       if k != "released"}})
         elif isinstance(frame, BotStartedSpeakingFrame):
