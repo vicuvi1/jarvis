@@ -148,6 +148,13 @@ weather plugin. Until then the watchers stay silent. They are also silent from 2
 (change it in ⚙) and after "do not disturb" or "do not disturb for two hours", until "do not
 disturb off". Timers and reminders still ring. Each watcher has its own switch in ⚙.
 
+**Files.** "Find the PDF about taxes I downloaded last week", "what does my rental contract
+say about the notice period?", "open the newest screenshot". Jarvis searches file names in
+Documents, Downloads and Desktop (add more folders in ⚙), reads text, PDF and Word files so
+Claude can answer from them (the first 8,000 characters are sent to Claude), and opens
+documents and media for you. It never changes or deletes a file and never opens programs or
+scripts. It searches names, not the text inside files.
+
 **Screen.** Ask about what you are looking at: "what's this error?", "summarize this page",
 "what does this setting do?". Jarvis takes a picture of the window you are working in (all
 screens when you typed the question in the Jarvis window, or ask about "my whole screen") and

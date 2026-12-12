@@ -198,3 +198,14 @@ background tasks → smart home.
   the next 12 hours (also useful for "will it rain this afternoon?")
 - On this PC Google and the city are not set up, so a real round only confirmed that the
   watchers stay silent without errors; the announcements themselves are covered by tests
+
+### File search — done
+- `plugins/files`: tools `find` (words in the file name, extension, changed in the last N
+  days; best 10, newest first), `read` (text files, PDF via pypdf, .docx via zipfile; first
+  8,000 characters, untrusted) and `open` (documents and media only, never programs)
+- Stays inside Documents, Downloads, Desktop (also OneDrive's) plus the folders in the
+  `extra_folders` setting; `read` and `open` refuse any path outside them
+- No index: each search walks the folders (skipping hidden and dependency folders) for at
+  most 10 s. On this PC: 46,000 files, ~4 s the first time, ~0.7 s after that
+- New dependency `pypdf` (pure Python), also added to `jarvis.spec`
+- Not built: searching the text inside files

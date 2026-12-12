@@ -75,8 +75,8 @@ async def confirm(jarvis) -> str:
 
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
-    names = ["briefing", "clipboard", "clock", "google", "media", "memory", "notes", "phone",
-             "routines", "screen", "system", "timers", "watchers", "weather", "web"]
+    names = ["briefing", "clipboard", "clock", "files", "google", "media", "memory", "notes",
+             "phone", "routines", "screen", "system", "timers", "watchers", "weather", "web"]
     assert statuses == {name: "loaded" for name in names}
 
 
@@ -525,3 +525,66 @@ async def test_weather_tool_lists_rain_by_hour():
               "precipitation_probability": [10, 80]}
     assert rain_by_hour(hourly) == "14:00 10%, 15:00 80%"
     assert rain_by_hour({}) == ""
+
+
+@pytest.fixture
+def my_files(jarvis, monkeypatch, tmp_path):
+    """The files plugin searching a temporary Documents folder with a few files in it."""
+    import os
+    import zipfile
+
+    module = sys.modules["jarvis_plugin_files"]
+    documents = tmp_path / "Documents"
+    (documents / "taxes" / "node_modules").mkdir(parents=True)
+    (documents / "taxes" / "Tax return 2025.txt").write_text("Refund: 420 euros. " + "x" * 9000)
+    (documents / "taxes" / "node_modules" / "tax helper.txt").write_text("skip me")
+    (documents / "old tax notes.txt").write_text("from long ago")
+    os.utime(documents / "old tax notes.txt", (1_000_000_000, 1_000_000_000))
+    (documents / "holiday.jpg").write_bytes(b"jpg")
+    (documents / "setup.exe").write_bytes(b"MZ")
+    with zipfile.ZipFile(documents / "Contract.docx", "w") as archive:
+        archive.writestr("word/document.xml",
+                         "<w:p><w:t>Notice period:</w:t></w:p><w:p><w:t>30 days</w:t></w:p>")
+    (tmp_path / "secret.txt").write_text("outside the folders")
+    monkeypatch.setattr(module, "default_folders", lambda: [documents])
+    opened = []
+    monkeypatch.setattr(module.os, "startfile", opened.append, raising=False)
+    return SimpleNamespace(run=jarvis.manager.run_tool, folder=documents, opened=opened,
+                           outside=tmp_path / "secret.txt")
+
+
+async def test_files_are_found_by_name_type_and_date(my_files):
+    result = await my_files.run("files__find", {"query": "tax return"})
+    lines = result.content.splitlines()
+    assert result.untrusted and len(lines) == 2
+    assert lines[0].startswith(str(my_files.folder / "taxes" / "Tax return 2025.txt"))
+    assert "old tax notes.txt" in lines[1] and "changed 2001-09-09" in lines[1]
+    assert "node_modules" not in result.content
+
+    recent = await my_files.run("files__find", {"query": "tax", "days": 7})
+    assert "Tax return 2025" in recent.content and "old tax notes" not in recent.content
+    pictures = await my_files.run("files__find", {"extension": ".JPG"})
+    assert pictures.content.startswith(str(my_files.folder / "holiday.jpg"))
+    nothing = await my_files.run("files__find", {"query": "passport"})
+    assert nothing.content.startswith("No file matches")
+
+
+async def test_files_are_read_only_inside_the_folders(my_files):
+    text = await my_files.run("files__read", {"path": str(my_files.folder / "taxes" / "Tax return 2025.txt")})
+    assert text.untrusted and text.content.startswith("Refund: 420 euros.")
+    assert text.content.endswith("[... cut off]") and len(text.content) < 8100
+    word = await my_files.run("files__read", {"path": str(my_files.folder / "Contract.docx")})
+    assert word.content == "Notice period:\n30 days\n"
+    picture = await my_files.run("files__read", {"path": str(my_files.folder / "holiday.jpg")})
+    assert picture.is_error and "can't be read as text" in picture.content
+    for path in (my_files.outside, my_files.folder / ".." / "secret.txt", my_files.folder / "nope.txt"):
+        outside = await my_files.run("files__read", {"path": str(path)})
+        assert outside.is_error and "outside" not in outside.content
+
+
+async def test_files_open_documents_but_never_programs(my_files):
+    opened = await my_files.run("files__open", {"path": str(my_files.folder / "holiday.jpg")})
+    assert opened.content == "Opened holiday.jpg." and len(my_files.opened) == 1
+    program = await my_files.run("files__open", {"path": str(my_files.folder / "setup.exe")})
+    outside = await my_files.run("files__open", {"path": str(my_files.outside)})
+    assert program.is_error and outside.is_error and len(my_files.opened) == 1
