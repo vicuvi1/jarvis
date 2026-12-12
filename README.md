@@ -128,6 +128,12 @@ Anything else goes to Claude, which can use the same plugins ("what's the weathe
 this weekend?"). Locking the PC, cancelling timers and deleting notes ask for a spoken yes
 first. Volume and mute don't: they're instantly reversible.
 
+**Dictation.** Hold **Ctrl+2** in any app, speak, and let go: what you said is typed where
+your cursor is, with punctuation, followed by a space. It is transcribed on this PC and never
+sent to Claude or saved in the chat history. Let go of Ctrl too: Jarvis waits for that before
+typing, because Ctrl plus a letter would be a shortcut. Ctrl+2 no longer reaches other apps
+(in a browser it used to switch to the second tab).
+
 **Screen.** Ask about what you are looking at: "what's this error?", "summarize this page",
 "what does this setting do?". Jarvis takes a picture of the window you are working in (all
 screens when you typed the question in the Jarvis window, or ask about "my whole screen") and

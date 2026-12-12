@@ -161,3 +161,14 @@ background tasks → smart home.
 - Captures all screens and crops to the window: Pillow's `grab(window=...)` returned a black
   picture for GPU-drawn apps (tested on the Claude desktop app)
 - Pictures stay in the conversation (about 1,500 tokens each, cached) until Jarvis restarts
+
+### Dictation — done
+- Hold Ctrl+2, speak, release: the transcript is typed into the app in front (`type_text` in
+  `ui/hotkey.py`, pynput), with a trailing space so sentences chain
+- `voice/dictation.py` `DictationSwitch` sits right after the STT: while on, it hands the
+  transcript to the engine (event `dictation`) and drops the turn frames, so the router,
+  Claude and the history never see it. The engine turns it on per key press
+- Typing waits until Ctrl is released (up to 3 s), otherwise the letters would be shortcuts
+- Checked with a real recording through gate → Parakeet → switch (typed "What chime is it?"
+  for "What time is it?": dictation types what the STT hears, sound-alike fixes don't apply)
+- Not built: rewriting the selected text by voice ("make this more polite")

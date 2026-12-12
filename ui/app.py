@@ -20,7 +20,7 @@ from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
 from core.settings import Settings, env_var
 from ui import STARTED_AT, autostart, single_instance
-from ui.hotkey import HoldHotkey
+from ui.hotkey import DICTATE_KEY_VK, HoldHotkey, type_text
 from ui.tray import Tray
 from voice.audio import input_devices
 from voice.speech import ENGLISH_ONLY_TTS, KOKORO_VOICES, LANGUAGES, TTS_OPTIONS
@@ -37,6 +37,7 @@ MISSING_KEY_MESSAGE = (
 LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)",
                 "wake_word": "Wake word: say \"Hey Jarvis\""}
 WEATHER_EVERY_SECS = 600
+DICTATION_NOT_TYPED = "Nothing was typed: let go of Ctrl after dictating."
 STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+1 works; Quit is in this menu."
 
 
@@ -133,6 +134,7 @@ class JarvisApp:
         self.told_about_tray = False
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
         self.hotkey = HoldHotkey(self.press, self.release)
+        self.dictate_hotkey = HoldHotkey(self.press_dictate, self.release, DICTATE_KEY_VK)
         self.tray = Tray(ICON, self.toggle_window, self.toggle_mute, lambda: self.muted, self.quit)
 
     def run(self):
@@ -149,6 +151,7 @@ class JarvisApp:
                 self.engine.stop()
         finally:
             self.hotkey.stop()
+            self.dictate_hotkey.stop()
             self.tray.stop()
 
     def on_closing(self):
@@ -192,6 +195,7 @@ class JarvisApp:
         self.engine = VoiceEngine(self.send, self.manager, self.mcp)
         self.engine.start(self.settings.all(), self.api_key)
         self.hotkey.start()
+        self.dictate_hotkey.start()
 
     def initial_state(self) -> dict:
         return {
@@ -213,8 +217,16 @@ class JarvisApp:
 
     def send(self, event: dict):
         """Called on the voice engine's loop: hands the event over without waiting for the page."""
+        if event["type"] == "dictation":
+            threading.Thread(target=self.type_dictation, args=(event["text"],), daemon=True).start()
+            return
         self.remember(event)
         self.to_page.put(event)
+
+    def type_dictation(self, text: str):
+        """Own thread: waits until Ctrl is let go, then types what was dictated."""
+        if not type_text(text, lambda: self.dictate_hotkey.ctrl_down):
+            self.send({"type": "error", "message": DICTATION_NOT_TYPED})
 
     def send_to_page(self):
         """Own thread: evaluate_js waits for the window, which must not slow down the audio."""
@@ -240,6 +252,10 @@ class JarvisApp:
     def press(self):
         if self.engine and not self.muted:
             self.engine.press()
+
+    def press_dictate(self):
+        if self.engine and not self.muted:
+            self.engine.press(dictate=True)
 
     def release(self):
         if self.engine:

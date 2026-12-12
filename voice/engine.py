@@ -1,10 +1,11 @@
 """Voice engine: the Pipecat pipeline, run in a background thread, reporting events to the UI.
 
 Pipeline:
-    mic -> PushToTalkGate -> STT -> RouterProcessor -> user aggregator -> Haiku (plugin tools)
-        -> Piper or Kokoro -> speakers -> assistant aggregator
+    mic -> PushToTalkGate -> STT -> DictationSwitch -> RouterProcessor -> user aggregator
+        -> Haiku (plugin tools) -> Piper or Kokoro -> speakers -> assistant aggregator
 
-The router answers plugin intents itself (no Haiku); see brain/pipeline.py.
+The router answers plugin intents itself (no Haiku); see brain/pipeline.py. A recording made
+with the dictation key stops at the DictationSwitch and is typed instead (voice/dictation.py).
 """
 import asyncio
 import threading
@@ -36,6 +37,7 @@ from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from core.plugin_manager import PluginManager
 from voice.audio import existing_input_device, input_devices
+from voice.dictation import DictationSwitch
 from voice.push_to_talk import PushToTalkGate
 from voice.speech import make_tts, warm_up
 from voice.stt import make_stt
@@ -80,7 +82,8 @@ class VoiceEngine:
 
     Events sent to on_event (dicts): status (loading / idle / listening / thinking /
     speaking), user (transcript), assistant (streamed text), assistant_end, latency, error,
-    level (mic volume in dBFS while listening), confirm (prompt waiting for a yes, or None).
+    level (mic volume in dBFS while listening), confirm (prompt waiting for a yes, or None),
+    dictation (text to type into the app in front).
     Plugins and MCP servers are loaded on the engine's own event loop the first time it starts.
     """
 
@@ -101,6 +104,7 @@ class VoiceEngine:
         self.run_task: asyncio.Task | None = None
         self.session: aiohttp.ClientSession | None = None
         self.gate: PushToTalkGate | None = None
+        self.dictation: DictationSwitch | None = None
         self.transcript_tap: EventTap | None = None
         self.turn: dict = {}
         self.started_with: tuple[dict, str] | None = None
@@ -120,8 +124,9 @@ class VoiceEngine:
         """Run a coroutine on the engine's loop (where the plugins live) and return its result."""
         return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout=timeout)
 
-    def press(self):
-        asyncio.run_coroutine_threadsafe(self._press(), self.loop)
+    def press(self, dictate: bool = False):
+        """The talk key went down, or the dictation key (the words are typed, not answered)."""
+        asyncio.run_coroutine_threadsafe(self._press(dictate), self.loop)
 
     def set_muted(self, muted: bool):
         """Mute: the microphone audio is dropped completely, wake word included."""
@@ -198,12 +203,14 @@ class VoiceEngine:
         brain = self.brain = build_brain(
             self.manager, api_key, self._on_say, language, self.mcp, self._on_confirm
         )
+        self.dictation = DictationSwitch(self._on_dictated)
         self.transcript_tap = EventTap((TranscriptionFrame,), self._on_transcript)
         pipeline = Pipeline([
             transport.input(),
             self.gate,
             EventTap((ErrorFrame,), self._on_error),
             stt,
+            self.dictation,
             self.transcript_tap,
             brain.router,
             brain.user_aggregator,
@@ -270,17 +277,40 @@ class VoiceEngine:
         if self.session:
             await self.session.close()
         self.runner = self.run_task = self.session = self.gate = self.brain = None
+        self.dictation = None
         self.transcript_tap = None
 
-    async def _press(self):
+    async def _press(self, dictate: bool = False):
         if self.gate:
+            self.dictation.on = dictate
             self.on_event({"type": "status", "value": "listening"})
             await self.gate.press()
 
     async def _release(self):
         if not self.gate or not self.gate.held:
             return
-        self._after_turn(await self.gate.release())
+        had_speech = await self.gate.release()
+        if self.dictation.on:
+            await self._after_dictation(had_speech)
+        else:
+            self._after_turn(had_speech)
+
+    async def _after_dictation(self, had_speech: bool):
+        """Wait for the words to be typed; if the STT heard none, go back to idle quietly."""
+        if had_speech:
+            self.on_event({"type": "status", "value": "thinking"})
+            switch = self.dictation
+            for _ in range(NO_TRANSCRIPT_TIMEOUT_SECS * 10):
+                if not switch.on:
+                    return
+                await asyncio.sleep(0.1)
+        if self.dictation:
+            self.dictation.on = False
+        self.on_event({"type": "status", "value": "idle"})
+
+    def _on_dictated(self, text: str):
+        self.on_event({"type": "dictation", "text": text})
+        self.on_event({"type": "status", "value": "idle"})
 
     async def _send_text(self, text: str):
         if not self.transcript_tap:
@@ -307,6 +337,7 @@ class VoiceEngine:
         self.on_event({"type": "level", "value": dbfs})
 
     def _on_wake(self):
+        self.dictation.on = False
         self.on_event({"type": "status", "value": "listening"})
 
     async def _watch_for_transcript(self, turn: dict):

@@ -60,7 +60,11 @@ Haiku, easy to add many plugins over time.
   to load (Kokoro: 1.8 s). Voice system prompt asks for a < 8-word first sentence.
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
-- UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey via pynput
+- UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey (Ctrl+1) and
+  dictation hotkey (Ctrl+2) via pynput. Dictation: the recording goes through the same gate
+  and STT, then `DictationSwitch` (`voice/dictation.py`, right after the STT) takes the
+  transcript out of the pipeline and the UI types it into the app in front. It never reaches
+  the router, Claude or the history
 - Storage: SQLite for settings, history, plugin data, tool-call log
 - Secrets: OS keyring (`keyring`), never plain-text files
 
