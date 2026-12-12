@@ -86,7 +86,8 @@ const jarvis = {
     else if (event.type === "conversation") setTalkingFreely(event.value);
     else if (event.type === "overheard") markOverheard();
     else if (event.type === "new_conversation") clearChat(event.id);
-    else if (event.type === "files") renderFiles(event.files);
+    else if (event.type === "files") carry({ files: event.files });
+    else if (event.type === "project") carry({ project: event.name });
     else if (event.type === "conversations") refreshConversations();
   },
 };
@@ -500,7 +501,8 @@ function addMessage(kind, text, date = new Date(), open = true) {
   const meta = element("div", "meta");
   meta.append(element("span", "", timeLabel(date)));
   if (kind === "jarvis") {
-    meta.append(copyButton(() => message.raw), pinButton(message), metaButton("That was wrong", () => startTyping("No, I meant ")));
+    meta.append(copyButton(() => message.raw), keepButton(message, "Pin", "Pinned", "pin", "add"),
+      keepButton(message, "Keep in the project", "Kept", "project_item", "keep"), metaButton("That was wrong", () => startTyping("No, I meant ")));
   } else {
     meta.append(metaButton("Not what I said? Fix it", () => fixMessage(message)));
   }
@@ -524,15 +526,16 @@ function copyButton(text) {
   return button;
 }
 
-/* Keeps an answer on the start page, under what you asked */
-function pinButton(message) {
-  const button = metaButton("Pin", async () => {
+/* Keeps an answer on the start page or in the open project, under what you asked */
+function keepButton(message, text, done, kind, action) {
+  const button = metaButton(text, async () => {
     let asked = message.previousElementSibling;
     while (asked && !asked.matches(".message.user")) asked = asked.previousElementSibling;
     button.disabled = true;
-    await window.pywebview.api.change_thing("pin", "add", asked?.raw || "", message.raw);
-    button.textContent = "Pinned";
+    await window.pywebview.api.change_thing(kind, action, asked?.raw || "", message.raw);
+    button.textContent = done;
   });
+  if (kind === "project_item") button.classList.add("keep");
   return button;
 }
 
@@ -746,26 +749,42 @@ function addHistoryMessage(item) {
   addMessage(item.role === "user" ? "user" : "jarvis", item.text, new Date(item.ts * 1000), false);
 }
 
-/* Files you dropped on the window, or chose with +. The next questions are about them. */
-function renderFiles(files) {
-  $("files").hidden = !files.length;
+/* Above the typing box: the open project, and the files you dropped on the window or chose
+   with +. The next questions are about them. */
+const carried = { project: null, files: [] };
+
+function carry(change) {
+  const before = carried.files.length;
+  Object.assign(carried, change);
+  const { project, files } = carried;
+  $("carried").hidden = !files.length && !project;
+  document.body.classList.toggle("in-project", Boolean(project));
   const chips = files.map((file) => {
     const chip = element("span", "file", file.name);
     chip.title = file.path;
     chip.append(crossButton(`Take ${file.name} away`, () => window.pywebview.api.take_back_file(file.path)));
     return chip;
   });
+  if (project) {
+    const chip = element("span", "file open-project");
+    const name = element("button", "", project);
+    name.type = "button";
+    name.title = "See what is in this project";
+    name.addEventListener("click", () => openProject(project));
+    chip.append(name, crossButton(`Close ${project}`, () => changeThing("project", "close")));
+    chips.unshift(chip);
+  }
   const newest = files[files.length - 1];
   const questions = !newest ? [] : newest.picture ? ["What is on this picture?", "Read the text on it"]
     : ["Summarize this file", "What do I have to do here?"];
   if (files.filter((file) => !file.picture).length > 1) questions.push("Compare these files");
-  $("files").replaceChildren(...chips, ...questions.map((question) => {
+  $("carried").replaceChildren(...chips, ...questions.map((question) => {
     const button = element("button", "idea", question);
     button.type = "button";
     button.addEventListener("click", ask(question));
     return button;
   }));
-  if (files.length) $("ask-input").focus();
+  if (files.length > before) $("ask-input").focus();
 }
 
 /* Python gets the drop itself (ui/app.py): only there the full path of the file is known. */
@@ -1079,16 +1098,18 @@ function editableText(text, maxLength, save) {
 /* My things: notes, to-dos, timers and routines on one page */
 
 /* The first click asks, the second one deletes */
-function deleteButton(label, action) {
+function deleteButton(label, action, text = "×") {
   const button = crossButton(label, () => {
     if (button.classList.contains("sure")) return action();
     button.classList.add("sure");
     button.textContent = "Delete?";
     setTimeout(() => {
       button.classList.remove("sure");
-      button.textContent = "×";
+      button.textContent = text;
     }, SURE_SECS * 1000);
   });
+  button.textContent = text;
+  button.classList.toggle("worded", text !== "×");
   return button;
 }
 
@@ -1117,6 +1138,12 @@ function renderThings(things) {
     deleteButton("Delete this note", () => changeThing("note", "delete", note.id))]);
   $("todos-card").hidden = !things.has_todos;
   $("pins-card").hidden = !things.pins.length;
+  fillList($("projects"), things.projects, "None yet. Keep notes, files and answers of one thing together.", (project) => {
+    const open = element("button", "memory-edit", project.name);
+    open.type = "button";
+    open.addEventListener("click", () => openProject(project.name));
+    return [open, element("small", "thing-when", project.open ? "open" : some(project.items.length, "thing", "things"))];
+  });
   fillList($("pin-list"), things.pins, "", (pin) => {
     const open = element("button", "memory-edit", pin.title);
     open.type = "button";
@@ -1135,6 +1162,60 @@ function renderThings(things) {
       changeThing("routine", "run", routine.name);
     });
     return [text, run, deleteButton(`Delete routine ${routine.name}`, () => changeThing("routine", "delete", routine.name))];
+  });
+}
+
+/* One project: its tasks, notes, answers and files */
+let shownProject = null;
+
+async function openProject(name) {
+  const things = await window.pywebview.api.things();
+  const project = things.projects.find((item) => item.name === name);
+  if (!project) return;
+  openPanel("project");
+  renderProject(project);
+}
+
+async function changeProject(action, item, text = "") {
+  const things = await window.pywebview.api.change_thing("project_item", action, item, text);
+  const project = things.projects.find((each) => each.id === shownProject.id);
+  if (project) renderProject(project);
+  renderThings(things);
+}
+
+function renderProject(project) {
+  shownProject = project;
+  $("project-title").textContent = project.name;
+  const work = smallButton("Work on it", async () => {
+    closePanels();
+    await changeThing("project", "open", null, project.name);
+    showHome(false);
+    $("ask-input").focus();
+  });
+  $("project-buttons").replaceChildren(...(project.open ? [] : [work]),
+    deleteButton(`Delete ${project.name} and everything in it`, () => {
+      closePanels();
+      changeThing("project", "delete", project.id);
+    }, "Delete project"));
+  const kind = (wanted) => project.items.filter((item) => item.kind === wanted).reverse();
+  const remove = (item) => deleteButton("Take it out", () => changeProject("delete", item.id));
+  const tasks = kind("task").sort((one, other) => one.done - other.done);
+  fillList($("project-tasks"), tasks, "Nothing to do.", (task) => [
+    smallButton(task.done ? "Not done" : "Done", () => changeProject(task.done ? "not_done" : "done", task.id)),
+    element("span", `memory-text${task.done ? " done" : ""}`, task.text), remove(task)]);
+  fillList($("project-notes"), kind("note"), "No notes yet.", (note) => [
+    element("span", "memory-text", note.text), remove(note)]);
+  fillList($("project-answers"), kind("answer"), "Under an answer, click “Keep in the project”.", (answer) => {
+    const more = element("details", "memory-text");
+    const text = element("div", "bubble pin-text");
+    renderReply(text, answer.text);
+    more.append(element("summary", "", answer.title || "An answer"), text);
+    return [more, remove(answer)];
+  });
+  fillList($("project-files"), kind("file"), "Drop a file on the window while the project is open.", (file) => {
+    const name = element("span", "memory-text", file.title);
+    name.title = file.text;
+    return [name, remove(file)];
   });
 }
 
@@ -1939,6 +2020,21 @@ $("name-form").addEventListener("submit", (event) => {
 $("things-button").addEventListener("click", openThings);
 addFromForm("note-form", "new-note", "note");
 addFromForm("todo-form", "new-todo", "todo");
+$("project-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = $("new-project").value.trim();
+  $("new-project").value = "";
+  if (name) await changeThing("project", "open", null, name);
+});
+for (const kind of ["task", "note"]) {
+  $(`project-${kind}-form`).addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = $(`project-${kind}`).value.trim();
+    $(`project-${kind}`).value = "";
+    if (text) changeProject(kind, shownProject.id, text);
+  });
+}
+$("project-close").addEventListener("click", closePanels);
 $("new-reminder").addEventListener("click", () => startTyping("Remind me "));
 $("new-routine").addEventListener("click", () => startTyping("Make a routine called "));
 $("pick-file").addEventListener("click", () => window.pywebview.api.pick_file());

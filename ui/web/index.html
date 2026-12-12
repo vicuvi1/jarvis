@@ -100,6 +100,14 @@
           </form>
           <ul id="todo-list" class="memories"></ul>
         </div>
+        <div class="thing-card" style="--c: var(--mail)">
+          <h3>Projects</h3>
+          <form id="project-form" class="inline-form" autocomplete="off">
+            <input id="new-project" type="text" maxlength="60" placeholder="Rome trip" aria-label="Name of a new project">
+            <button type="submit" class="secondary small">Start</button>
+          </form>
+          <ul id="projects" class="memories"></ul>
+        </div>
         <div id="pins-card" class="thing-card" style="--c: var(--job)">
           <h3>Pinned answers</h3>
           <ul id="pin-list" class="memories"></ul>
@@ -143,7 +151,7 @@
       <input id="player-volume" type="range" min="0" max="100" aria-label="Volume" title="Volume">
     </section>
     <div id="timers" class="glance"></div>
-    <div id="files" class="files" hidden></div>
+    <div id="carried" class="files" hidden></div>
     <form id="ask" class="ask" autocomplete="off">
       <div class="ask-line">
         <button id="pick-file" type="button" class="icon-button" title="Give Jarvis a file. You can also drop one on the window." aria-label="Give Jarvis a file">
@@ -266,6 +274,43 @@
       <div id="plugins"></div>
       <h3 class="section-title">Tool servers (MCP)</h3>
       <div id="mcp-servers"></div>
+    </div>
+  </aside>
+
+  <aside id="project" class="panel" aria-labelledby="project-title" hidden>
+    <div class="panel-header">
+      <h2 id="project-title"></h2>
+      <button id="project-close" class="icon-button" aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+      </button>
+    </div>
+    <div class="panel-body">
+      <div id="project-buttons" class="filters"></div>
+      <section class="card">
+        <h3>To do</h3>
+        <ul id="project-tasks" class="memories"></ul>
+        <form id="project-task-form" class="inline-form" autocomplete="off">
+          <input id="project-task" type="text" maxlength="300" placeholder="Book the hotel" aria-label="New task">
+          <button type="submit" class="secondary small">Add</button>
+        </form>
+      </section>
+      <section class="card">
+        <h3>Notes</h3>
+        <ul id="project-notes" class="memories"></ul>
+        <form id="project-note-form" class="inline-form" autocomplete="off">
+          <input id="project-note" type="text" maxlength="2000" placeholder="Write a note" aria-label="New note">
+          <button type="submit" class="secondary small">Add</button>
+        </form>
+      </section>
+      <section class="card">
+        <h3>Answers</h3>
+        <ul id="project-answers" class="memories"></ul>
+      </section>
+      <section class="card">
+        <h3>Files</h3>
+        <ul id="project-files" class="memories"></ul>
+        <p class="note">Files stay where they are. Taking one out doesn't delete it.</p>
+      </section>
     </div>
   </aside>
 

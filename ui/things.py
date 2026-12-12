@@ -16,12 +16,14 @@ class Things:
         self.app = app
 
     def all(self) -> dict:
-        notes, routines, todo = (self.app.plugin(name) for name in ("notes", "routines", "todo"))
+        notes, routines, todo, projects = (
+            self.app.plugin(name) for name in ("notes", "routines", "todo", "projects"))
         return {
             "notes": notes.everything() if notes else [],
             "timers": self.app.timers(),
             "routines": routines.overview() if routines else [],
             "pins": self.pins(),
+            "projects": projects.overview() if projects else [],
             "has_todos": bool(todo and not todo.not_ready()),
         }
 
@@ -29,7 +31,8 @@ class Things:
         """One click on the page. Returns everything again, with what went wrong or how it went."""
         changes = {
             "note": self.change_note, "timer": self.change_timer, "routine": self.change_routine,
-            "todo": self.change_todo, "pin": self.change_pin,
+            "todo": self.change_todo, "pin": self.change_pin, "project": self.change_project,
+            "project_item": self.change_project_item,
         }
         try:
             message = changes[kind](action, item, text.strip()[:MAX_TEXT])
@@ -50,6 +53,29 @@ class Things:
                                 (time.time(), item or "An answer", text))
         elif action == "delete":
             self.app.db.execute("DELETE FROM pins WHERE id = ?", (item,))
+
+    def change_project(self, action: str, project: int | None, text: str):
+        """text is the project's name when opening one (a new one is made)."""
+        projects = self.app.plugin("projects")
+        if action == "open" and text:
+            self.app.engine.run(projects.open(text))
+        elif action == "close":
+            self.app.engine.run(projects.close())
+        elif action == "delete":
+            self.app.engine.run(projects.delete(project))
+
+    def change_project_item(self, action: str, item, text: str):
+        """Adding: item is the project's id. Keeping an answer in the open project: item is what
+        the user had asked. Otherwise it is the id of the thing itself."""
+        projects = self.app.plugin("projects")
+        if action in ("note", "task") and text:
+            projects.add(item, action, "", text)
+        elif action == "keep" and text and projects.current:
+            projects.add(projects.current, "answer", item or "", text)
+        elif action in ("done", "not_done"):
+            projects.set_done(item, action == "done")
+        elif action == "delete":
+            projects.delete_item(item)
 
     def change_note(self, action: str, note_id: int | None, text: str):
         notes = self.app.plugin("notes")

@@ -290,6 +290,7 @@ class JarvisApp:
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
         self.manager.bus.subscribe("work", self.show_work)
         self.manager.bus.subscribe("can_undo", self.show_undo)
+        self.manager.bus.subscribe("project", self.on_project)
         self.mcp = McpManager(self.settings, self.db)
         self.reply = ""
         self.api_key = env_var("ANTHROPIC_API_KEY")
@@ -306,6 +307,7 @@ class JarvisApp:
         self.google_cache: tuple[float, dict | None] = (0.0, None)
         self.todo_cache: tuple[float, list[str] | None] = (0.0, None)
         self.things = Things(self)
+        self.project_files: list[str] = []
         self.question_cache: tuple[float, list[dict]] = (0.0, [])
         self.limit_warned = ("", 0)
         self.hotkey = HoldHotkey(self.press, self.release)
@@ -368,7 +370,37 @@ class JarvisApp:
         problems = [problem for problem in map(plugin.give, paths) if problem]
         if problems:
             self.send({"type": "error", "message": problems[0]})
+        self.keep_in_project(plugin)
         self.show_files()
+
+    def keep_in_project(self, files):
+        """What was dropped belongs to the open project, if there is one."""
+        projects = self.plugin("projects")
+        if projects and projects.current:
+            for file in files.given_files():
+                if file["path"] not in self.project_files:
+                    projects.add(projects.current, "file", file["name"], file["path"])
+                    self.project_files.append(file["path"])
+
+    async def on_project(self, project: dict | None):
+        """A project was opened or closed. Its files may be read while it is open. Files dropped
+        just before ("this is for the trip") go into it."""
+        files = self.plugin("files")
+        if files:
+            for path in self.project_files:
+                files.take_back(path)
+            self.project_files = list(project["files"]) if project else []
+            just_dropped = [file["path"] for file in files.given_files()]
+            for path in [*self.project_files, *just_dropped]:
+                files.give(path)
+            self.keep_in_project(files)
+            self.show_files()
+        self.send({"type": "project", "name": project["name"] if project else None})
+
+    def close_project(self):
+        projects = self.plugin("projects")
+        if projects and projects.current and self.engine:
+            self.engine.run(projects.close())
 
     def take_back_files(self, path: str | None = None):
         plugin = self.plugin("files")
@@ -543,6 +575,7 @@ class JarvisApp:
         """Go on with an old conversation. Claude gets the end of it with the next question,
         unless it is the one Claude still has in its context."""
         if conversation != self.conversations.current:
+            self.close_project()
             self.take_back_files()
         forgotten = time.time() - self.conversations.last > IDLE_RESET_SECS
         messages = self.conversations.open(conversation)
@@ -554,6 +587,7 @@ class JarvisApp:
     def leave_conversation(self):
         """Back on the start page: what comes next has nothing to do with it, or its files."""
         self.conversations.leave()
+        self.close_project()
         self.take_back_files()
 
     def title_conversations(self):

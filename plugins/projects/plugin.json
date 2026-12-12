@@ -1,0 +1,9 @@
+{
+  "name": "projects",
+  "version": "1.0.0",
+  "description": "Keeps what belongs together in one place: notes, files, answers and tasks (\"this is for the Rome project\"). While a project is open, Jarvis knows what is in it and adds what you give it. Stored only on this PC; files stay where they are.",
+  "class": "ProjectsPlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {}
+}
