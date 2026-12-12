@@ -14,7 +14,7 @@ const mini = {
     }
     else if (event.type === "assistant") {
       answer += event.text;
-      if (!asking) say(answer);
+      if (!asking) say(splitReply(answer).spoken.trim() || "It's in the window.");
     }
     else if (event.type === "assistant_end") answer += " ";
     else if (event.type === "overheard") say("Not for me, I think.");

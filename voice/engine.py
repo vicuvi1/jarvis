@@ -25,6 +25,7 @@ from pipecat.frames.frames import (
     InputAudioRawFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
+    LLMMessagesAppendFrame,
     LLMRunFrame,
     LLMTextFrame,
     ProposedUserStartedSpeakingFrame,
@@ -47,6 +48,7 @@ from brain.pipeline import build_brain
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
 from core import providers
 from core.plugin_manager import PluginManager
+from core.replies import spoken_part
 from core.turns import TurnLog
 from core.usage import log_usage
 from core.work import Work
@@ -62,6 +64,7 @@ from voice.silence import SilentReply
 from voice.speech import make_tts, warm_up
 from voice.stt import make_stt
 from voice.wake_word import WakeWordGate, load_turn_model
+from voice.written import WrittenPart
 
 NO_TRANSCRIPT_TIMEOUT_SECS = 10
 MIC_SILENT_RESTART_SECS = 8
@@ -71,6 +74,8 @@ RETRY_AFTER_FAILURE_SECS = 30
 QUICK_RESTARTS_BEFORE_SLOWING_DOWN = 3
 NO_MICROPHONE = "No microphone found. Plug one in: Jarvis tries again every 30 seconds."
 KEEPS_STOPPING = "The voice engine keeps stopping. Trying again every 30 seconds; see logs\\jarvis.log."
+WRITE_AGAIN_NOTE = ("[A noise cut off your answer before the written part was complete. Give only "
+                    "the written part again, from its start: a line with --- and then the text.]")
 KEY_REJECTED = ("Claude rejected the API key. Check ANTHROPIC_API_KEY "
                 "(setx ANTHROPIC_API_KEY \"sk-ant-...\") and restart Jarvis.")
 NO_CREDIT = "Your Anthropic account is out of credit. Add credit at console.anthropic.com."
@@ -161,6 +166,9 @@ class VoiceEngine:
         self.reply_text = ""
         self.words_spoken = 0
         self.claude_silent = False
+        self.speaking = False
+        self.writing = False
+        self.write_again = False
         self.cut_off = ""
         self.ask_again = False
         self.false_cuts = 0
@@ -322,6 +330,7 @@ class VoiceEngine:
             EventTap((LLMFullResponseStartFrame, FunctionCallsStartedFrame, LLMTextFrame,
                       LLMFullResponseEndFrame), self._on_llm),
             EventTap((FunctionCallsStartedFrame, FunctionCallResultFrame), self._on_tool),
+            WrittenPart(self._on_written),
             tts,
             EventTap(
                 (TTSAudioRawFrame, BotStartedSpeakingFrame, BotStoppedSpeakingFrame),
@@ -484,7 +493,7 @@ class VoiceEngine:
     def _new_reply(self):
         """The user really said something: whatever was cut off no longer matters."""
         self.reply_text, self.words_spoken = "", 0
-        self.cut_off, self.ask_again, self.false_cuts = "", False, 0
+        self.cut_off, self.ask_again, self.write_again, self.false_cuts = "", False, False, 0
 
     def _on_spoken(self, frame: TTSTextFrame):
         """A sentence (or the first few words) was played to the end."""
@@ -493,11 +502,16 @@ class VoiceEngine:
     def _remember_cut_off(self):
         """A sound is about to interrupt Jarvis: keep what is needed to go on if it was only
         noise. Either the part of a finished reply that wasn't spoken yet, or that Claude
-        hadn't begun to answer. Not while a tool runs: it could do something twice."""
-        unspoken = " ".join(self.reply_text.split()[self.words_spoken:])
+        hadn't begun to answer, or was still writing. Not while a tool runs: it could do
+        something twice."""
+        unspoken = self._unspoken()
+        self.write_again = self.writing
         self.cut_off = "" if self.claude_busy else unspoken
         self.ask_again = (self.claude_busy and self.claude_silent and not self.tools_running
                           and not unspoken)
+
+    def _unspoken(self) -> str:
+        return " ".join(spoken_part(self.reply_text).split()[self.words_spoken:])
 
     def _on_nothing_heard(self):
         """The sound had no words in it (a cough, a door, music)."""
@@ -506,15 +520,19 @@ class VoiceEngine:
         self.turn = {}
         if self.turn_opened_by == "key":
             self.on_event({"type": "error", "message": "Didn't catch that. Try again."})
-        cut_off, ask_again = self.cut_off, self.ask_again
-        self.cut_off, self.ask_again = "", False
-        if not cut_off and not ask_again:
+        cut_off, ask_again, write_again = self.cut_off, self.ask_again, self.write_again
+        self.cut_off, self.ask_again, self.write_again = "", False, False
+        if not cut_off and not ask_again and not write_again:
             self.on_event({"type": "status", "value": "idle"})
             return
         self.false_cuts += 1
         self.reply_given = True
         frame = LLMRunFrame()
-        if cut_off:
+        if write_again:
+            self.brain.router.written = ""
+            frame = LLMMessagesAppendFrame(
+                messages=[{"role": "user", "content": WRITE_AGAIN_NOTE}], run_llm=True)
+        elif cut_off:
             self.reply_text, self.words_spoken = cut_off, 0
             frame = TTSSpeakFrame(cut_off, append_to_context=True)
         asyncio.create_task(self.brain.router.push_frame(frame))
@@ -696,6 +714,7 @@ class VoiceEngine:
         after a tool call the reply isn't over, the real answer is still to come."""
         if isinstance(frame, LLMFullResponseStartFrame):
             self.claude_busy = self.claude_silent = True
+            self.writing = False
             self.tools_running = False
             self.reply_text += " "
             self.turns.answered_by(self.provider["name"] if self.provider else "Claude")
@@ -717,6 +736,15 @@ class VoiceEngine:
                 self.work.finish("done")
                 self._show_work()
             self.on_event({"type": "assistant_end"})
+            if self.writing:
+                self.writing = False
+                if not self.speaking and not self._unspoken():
+                    self._after_speaking()
+
+    def _on_written(self, text: str):
+        """A piece of the part that is only shown. The window has it already (_on_llm)."""
+        self.writing = True
+        self.brain.router.written += text
 
     def _on_silent(self):
         """Claude heard that the sentence wasn't meant for Jarvis."""
@@ -744,19 +772,26 @@ class VoiceEngine:
                 self.on_event({"type": "latency", **{k: v for k, v in self.turn.items()
                                                       if k != "released"}})
         elif isinstance(frame, BotStartedSpeakingFrame):
+            self.speaking = True
             self.on_event({"type": "status", "value": "speaking"})
             if self.barge_in and self.false_cuts < FALSE_CUTS_ALLOWED:
                 self.gate.open_while_speaking()
             elif isinstance(self.gate, WakeWordGate):
                 self.gate.always_open = False
                 self.gate.close_follow_up()
-        elif not (self.gate and self.gate.held):
-            self.on_event({"type": "status", "value": "idle"})
-            if isinstance(self.gate, WakeWordGate):
-                self.gate.close_follow_up()
-                if self.claude_busy:
-                    self._listen_while_thinking()
-                self._listen_for_follow_up()
-                if self.conversation:
-                    self.gate.always_open = True
-                    self.gate.open_follow_up()
+        else:
+            self.speaking = False
+            if not (self.gate and self.gate.held):
+                self._after_speaking()
+
+    def _after_speaking(self):
+        """Jarvis is quiet. Claude may still use a tool, or write the part that is only shown."""
+        self.on_event({"type": "status", "value": "thinking" if self.writing else "idle"})
+        if isinstance(self.gate, WakeWordGate):
+            self.gate.close_follow_up()
+            if self.claude_busy:
+                self._listen_while_thinking()
+            self._listen_for_follow_up()
+            if self.conversation:
+                self.gate.always_open = True
+                self.gate.open_follow_up()

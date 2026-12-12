@@ -395,3 +395,10 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
   `pins`), `ui/things.py` (My things), `plugins/projects`
 - `core/questions.py`: at most three questions about mistakes instead of a number to check
 - Tested with sample data and a real file dropped by the browser engine; not yet tried by hand
+
+### Organized answers — done 2026-12-12
+- A spoken and a written part for each answer (`core/replies.py`, `voice/written.py`,
+  `ui/web/answer.js`), diagrams drawn by our own code
+- Rules for Claude about being right: look it up first, never make up entries of lists or mail
+- Compared on 10 questions with real Claude, old against new, and on 9 talks with tools; the voice
+  checked with the real Piper and Kokoro. Not yet tried by voice in the app

@@ -453,31 +453,68 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 .confirm-buttons .note { font-size: 13px; }
 .confirm-card button:disabled { opacity: 0.5; cursor: default; }
 
-/* Formatted replies */
+/* Answers: the spoken sentence, and under it the written part */
 
-.bubble p { margin: 0; white-space: pre-wrap; }
-.bubble p:empty { height: 0.6em; }
-.bubble p.heading { color: var(--text); font-weight: 600; }
-.bubble :is(ul, ol) { margin: 4px 0; padding-left: 24px; text-align: left; }
-.bubble li { margin: 2px 0; }
+.bubble :is(p, h4, ul, ol, blockquote, hr) { margin: 0; }
+.bubble p { white-space: pre-wrap; }
+.bubble.has-written .spoken { font-size: 17.5px; line-height: 1.55; color: var(--text); }
+.bubble.has-written { width: 100%; margin-bottom: 8px; }
+.written { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.written:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.bubble :is(.spoken, .written) > * + * { margin-top: 14px; }
+.bubble h4 { color: var(--text); font-size: 18px; font-weight: 650; line-height: 1.35; letter-spacing: -0.01em; }
+.bubble .written > * + h4 { margin-top: 28px; }
+.bubble .written > h4 + * { margin-top: 10px; }
+.bubble :is(ul, ol) { padding-left: 26px; text-align: left; }
+.bubble li + li { margin-top: 7px; }
+.bubble li { padding-left: 4px; }
+.bubble li > * { margin-top: 7px; }
+.bubble li > :is(strong, em, code, a) { margin-top: 0; }
 .bubble li::marker { color: var(--faint); }
+.bubble ol > li::marker { color: var(--job); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bubble li.box { list-style: "☐  "; }
+.bubble li.done { list-style: "☑  "; color: var(--muted); }
 .bubble strong { color: var(--text); font-weight: 600; }
+.bubble blockquote { padding: 2px 0 2px 16px; border-left: 3px solid var(--line-strong); color: var(--muted); }
+.bubble hr { border: 0; border-top: 1px solid var(--line); }
 .bubble code {
-  padding: 1px 5px;
-  border-radius: 5px;
+  padding: 1px 6px;
+  border-radius: 6px;
   background: var(--card-hover);
   font: 0.88em Consolas, "Cascadia Mono", monospace;
 }
 
 .bubble a { color: var(--job); text-underline-offset: 3px; }
 .bubble a:hover { color: var(--text); }
-.bubble .table { max-width: 100%; margin: 8px 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
-.bubble table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
-.bubble :is(th, td) { padding: 8px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; white-space: normal; }
-.bubble th { color: var(--muted); font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: 0; }
-.code-block { position: relative; margin: 8px 0; border: 1px solid var(--line); border-radius: 12px; background: rgba(0, 0, 0, 0.3); }
-.code-block pre { margin: 0; padding: 12px 64px 12px 15px; overflow-x: auto; font: 13.5px/1.55 Consolas, "Cascadia Mono", monospace; }
-.code-block .wrong { position: absolute; right: 8px; top: 9px; }
+.bubble .table { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
+.bubble table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.5; }
+.bubble :is(th, td) { min-width: 96px; padding: 10px 15px; text-align: left; vertical-align: top; white-space: normal; overflow-wrap: break-word; }
+.bubble tr + tr > * { border-top: 1px solid var(--line); }
+.bubble th { background: var(--card); color: var(--muted); font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+.bubble td:first-child { color: var(--text); font-weight: 550; }
+.code-block { border: 1px solid var(--line); border-radius: 14px; background: rgba(0, 0, 0, 0.3); overflow: hidden; }
+.code-head { display: flex; align-items: center; justify-content: space-between; min-height: 36px; padding: 2px 8px 2px 15px; border-bottom: 1px solid var(--line); color: var(--faint); font-size: 12.5px; }
+.code-block pre { margin: 0; padding: 13px 15px; overflow-x: auto; white-space: pre; font: 13.5px/1.6 Consolas, "Cascadia Mono", monospace; }
+.diagram { padding: 22px 18px; overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: rgba(0, 0, 0, 0.18); }
+.diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.diagram .arrow { fill: none; stroke: var(--faint); stroke-width: 1.5; }
+.diagram .arrow-head { fill: var(--faint); }
+.diagram text { fill: var(--muted); stroke: #121419; stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; font-size: 12px; text-anchor: middle; }
+.diagram-box {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: #20242c;
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.25;
+  text-align: center;
+  overflow: hidden;
+}
 
 .secondary {
   min-height: 40px;

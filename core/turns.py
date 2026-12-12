@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from core.paths import DATA_DIR
+from core.replies import spoken_part
 
 RECORDINGS_DIR = DATA_DIR / "recordings"
 KEEP_RECORDINGS = 50
@@ -173,7 +174,7 @@ def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
     def add(kind: str, text: str):
         problems.append({"kind": kind, "text": text})
 
-    text, reply = turn["text"] or "", (turn["reply"] or "").replace("’", "'")
+    text, reply = turn["text"] or "", spoken_part(turn["reply"] or "").replace("’", "'")
     said_next = (newer["text"] or "") if newer and newer["ts"] - turn["ts"] < REACTION_SECS else ""
     over = newer is not None or now - turn["ts"] > STILL_RUNNING_SECS
 
@@ -185,7 +186,7 @@ def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
     if not text and over:
         add("Nothing understood",
             f"Speech recognition got no words out of {turn['secs'] or 0:.1f} s of sound.")
-    elif not reply and not turn["error"] and turn["answered_by"] not in ("stop", "quiet") and over:
+    elif not turn["reply"] and not turn["error"] and turn["answered_by"] not in ("stop", "quiet") and over:
         if SHORT_ANSWER.fullmatch(text):
             pass
         elif said_next:

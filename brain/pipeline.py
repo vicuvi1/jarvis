@@ -34,6 +34,7 @@ from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
 from core import providers
 from core.plugin_manager import PluginManager
+from core.replies import spoken_part
 from core.usage import log_usage
 from voice.speech import LLM_MODEL, make_llm, make_other_llm, voice_prompt
 
@@ -78,6 +79,8 @@ class RouterProcessor(FrameProcessor):
     - otherwise the transcript goes on to Claude, with the current date and time added
 
     recalled: an old conversation the user opened; Claude gets it before the next transcript.
+    written: what Claude only showed in the window. The voice never had it, so Claude gets it
+    back the same way, also when it was interrupted.
 
     Before Claude answers, the system prompt is refreshed when plugin data (memories) changed.
     """
@@ -111,6 +114,7 @@ class RouterProcessor(FrameProcessor):
         self.sent_prompt = base_prompt
         self.last_turn = time.monotonic()
         self.recalled = ""
+        self.written = ""
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
@@ -127,6 +131,10 @@ class RouterProcessor(FrameProcessor):
     async def handle(self, text: str) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
         await self.start_fresh_after_a_break()
+        if self.written:
+            await self.push_frame(LLMMessagesAppendFrame(run_llm=False, messages=[
+                {"role": "assistant", "content": f"---\n{self.written}"}]))
+            self.written = ""
         if self.recalled:
             await self.add_to_context(self.recalled)
             self.recalled = ""
@@ -159,6 +167,7 @@ class RouterProcessor(FrameProcessor):
         now = time.monotonic()
         if now - self.last_turn > IDLE_RESET_SECS:
             await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
+            self.written = ""
         self.last_turn = now
 
     async def answer_confirmation(self, text: str, action: PendingAction):
@@ -206,8 +215,8 @@ def ends_with_question(messages: list) -> bool:
     for message in reversed(messages):
         if isinstance(message, dict) and message.get("role") == "assistant":
             text = message.get("content")
-            if isinstance(text, str) and text.strip():
-                return text.strip().endswith("?")
+            if isinstance(text, str) and spoken_part(text).strip():
+                return spoken_part(text).strip().endswith("?")
     return False
 
 

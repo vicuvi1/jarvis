@@ -94,6 +94,12 @@ Haiku, easy to add many plugins over time.
   Kokoro, which needs ~0.3 s + ~0.09 s per word), then full sentences. The TTS speaks one word
   into nothing at engine start (`warm_up`), so the first answer doesn't wait for the model
   to load (Kokoro: 1.8 s). Voice system prompt asks for a < 8-word first sentence.
+- A reply has a spoken and a written part (`core/replies.py`): Claude writes a short sentence, a line
+  with only `---`, then Markdown for the window (tables, steps, code, diagrams as "A -> B: label").
+  `WrittenPart` (`voice/written.py`, right before the TTS) keeps the second part from the voice and
+  ends the reply for it at the marker, so the last sentence is spoken at once. The router gives the
+  written part back to Claude before the next question (`written` in `brain/pipeline.py`).
+  `ui/web/answer.js` draws it, with the same split rule as `core/replies.py`: change both together.
 - Background tasks (`plugins/tasks`) are the one place a second model runs: `claude-opus-5-5`
   (the user can pick `claude-sonnet-5-5` in settings) in a plain Messages API tool loop inside
   the plugin, not through Pipecat. It gets only "safe" plugin tools, one task at a time, a

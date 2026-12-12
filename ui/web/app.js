@@ -479,6 +479,16 @@ function scrollDown() {
   $("chat").scrollTop = $("chat").scrollHeight;
 }
 
+/* Goes down with a growing answer until the question is at the top, so a long one can be read
+   from its beginning. */
+function followReply() {
+  const chat = $("chat");
+  const question = [...chat.querySelectorAll(".message.user")].at(-1);
+  const above = question ? question.getBoundingClientRect().top - chat.getBoundingClientRect().top : Infinity;
+  const down = Math.min(chat.scrollHeight - chat.clientHeight - chat.scrollTop, above - 10);
+  if (down > 0) chat.scrollTop += down;
+}
+
 function timeLabel(date) {
   const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   if (date.toDateString() === new Date().toDateString()) return time;
@@ -658,94 +668,7 @@ function addReplyText(text) {
   currentReply.raw += text;
   renderReply(currentReply.querySelector(".bubble"), currentReply.raw);
   $("thinking").hidden = true;
-  scrollDown();
-}
-
-const TABLE_LINE = /^\s*\|.*\|\s*$/;
-const TABLE_RULE = /^\s*\|[\s:|-]+\|\s*$/;
-
-/* Claude writes Markdown: headings, lists, tables, code, links, bold. */
-function renderReply(box, text) {
-  box.replaceChildren();
-  let list = null;
-  const lines = text.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.trim().startsWith("```")) {
-      const code = [];
-      while (++i < lines.length && !lines[i].trim().startsWith("```")) code.push(lines[i]);
-      box.append(codeBlock(code.join("\n")));
-      list = null;
-      continue;
-    }
-    if (TABLE_LINE.test(line) && TABLE_RULE.test(lines[i + 1] || "")) {
-      const rows = [line];
-      for (i += 2; i < lines.length && TABLE_LINE.test(lines[i]); i++) rows.push(lines[i]);
-      i--;
-      box.append(table(rows));
-      list = null;
-      continue;
-    }
-    const item = line.match(/^\s*(?:[-*•]|(\d+)\.)\s+(.*)$/);
-    if (item) {
-      const tag = item[1] ? "ol" : "ul";
-      if (list?.localName !== tag) {
-        list = element(tag);
-        if (item[1]) list.start = Number(item[1]);
-        box.append(list);
-      }
-      list.append(addInline(element("li"), item[2]));
-      continue;
-    }
-    list = null;
-    const heading = line.match(/^#{1,6}\s+(.*)$/);
-    box.append(addInline(element("p", heading ? "heading" : ""), heading ? heading[1] : line));
-  }
-}
-
-function codeBlock(code) {
-  const block = element("div", "code-block");
-  block.append(element("pre", "", code), copyButton(() => code));
-  return block;
-}
-
-function table(rows) {
-  const node = element("table");
-  rows.forEach((row, index) => {
-    const tr = element("tr");
-    const cells = row.trim().slice(1, -1).split("|");
-    tr.append(...cells.map((cell) => addInline(element(index ? "td" : "th"), cell.trim())));
-    node.append(tr);
-  });
-  const scroller = element("div", "table");
-  scroller.append(node);
-  return scroller;
-}
-
-/* Opens in the browser. The real address is in the tooltip. */
-function link(text, url) {
-  const node = element("a", "", text);
-  node.href = url;
-  node.title = url;
-  node.addEventListener("click", (event) => {
-    event.preventDefault();
-    window.pywebview.api.open_link(url);
-  });
-  return node;
-}
-
-const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]])/;
-
-function addInline(node, text) {
-  for (const part of text.split(INLINE)) {
-    const named = part.match(/^\[([^\]]+)\]\((https?:[^)]+)\)$/);
-    if (named) node.append(link(named[1], named[2]));
-    else if (/^https?:\/\//.test(part)) node.append(link(part, part));
-    else if (/^\*\*[^*]+\*\*$/.test(part)) node.append(addInline(element("strong"), part.slice(2, -2)));
-    else if (/^`[^`]+`$/.test(part)) node.append(element("code", "", part.slice(1, -1)));
-    else if (part) node.append(part);
-  }
-  return node;
+  followReply();
 }
 
 function addHistoryMessage(item) {

@@ -102,6 +102,8 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
   search box finds everything you ever asked.
 - The start page greets you by name (set it in "About you") and shows what matters most now: your
   next event, a finished job, today's tasks. The small buttons below are always there.
+- Answers have two parts: Jarvis **says** the short answer, and the window **shows** the full one
+  when there is more to see: tables, numbered steps, code, links and diagrams.
 - The typing box grows with your text (Shift+Enter for a new line, ↑ for what you typed last). Its
   round button talks while you hold it, sends what you typed, and stops Jarvis while it is busy.
 - **Drop a file** on the window, or click +: a PDF, Word or text file, or a picture. Then ask about
