@@ -18,6 +18,7 @@ from pipecat.processors.frame_processor import FrameDirection
 
 import voice.engine as engine_module
 from core.bus import EventBus
+from voice.custom_words import fix_words, parse_words
 from voice.dictation import DictationSwitch
 from voice.engine import CLAUDE_UNREACHABLE, VoiceEngine
 from voice.push_to_talk import PushToTalkGate
@@ -261,3 +262,22 @@ def test_dictation_key_types_instead_of_asking(engine):
     engine.run(engine._press())
     assert engine.dictation.on is False
     engine.gate = engine.dictation = None
+
+
+def test_custom_words_fix_near_misses_but_leave_other_words_alone():
+    custom = parse_words("Ana, VS Code, Spotify,\nwork mode, Bucharest, Ana-Maria, Jarvis, ")
+    assert custom[:3] == ["Ana", "VS Code", "Spotify"] and len(custom) == 7
+    fixes = {
+        "open vs code please": "open VS Code please",
+        "Call anna maria and ana.": "Call Ana-Maria and Ana.",
+        "Start workmode": "Start work mode",
+        "What's the weather in Bukarest tomorrow?": "What's the weather in Bucharest tomorrow?",
+        "Open spot if I.": "Open Spotify I.",
+        "hey jarvis open Spotifi!": "hey Jarvis open Spotify!",
+    }
+    for heard, fixed in fixes.items():
+        assert fix_words(heard, custom) == fixed
+    for untouched in ("I need to specify the workload and analyze it", "and a banana",
+                      "Set a timer for five minutes", "go to work mode now", ""):
+        assert fix_words(untouched, custom) == untouched
+    assert fix_words("Open spot if I", []) == "Open spot if I"

@@ -223,3 +223,16 @@ background tasks → smart home.
   output the same way; `ctx.safe_tools()` now returns the tools, not just their names
 - Real run on this PC: "compare tomorrow's weather in Bergen and Lisbon" took 6 s, two
   steps, both forecasts fetched in one step
+
+## Improvements round (one per phase)
+Order: custom words → rewrite selected text → dictation polish → search inside files →
+panels in the window → morning catch-up → learn routines from use → scheduled routines and
+tasks → cheaper screen follow-ups → cost view → tool count.
+
+### Custom words — done
+- `voice/custom_words.py`: `fix_words` replaces stretches of the transcript that are (nearly)
+  a word from the user's list; `CustomWords` applies it right after the STT, so the router,
+  Claude, dictation and the chat window all see the fixed text
+- Setting `custom_words` (comma-separated) with a field in ⚙ → Voice
+- On the user's 42 recordings with a 9-word list: one change, "Open Sportify." → "Open
+  Spotify.", and nothing changed wrongly

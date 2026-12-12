@@ -393,6 +393,7 @@ function fillSettings() {
   fillTtsOptions(state.settings.language, state.settings.tts);
   fillSelect($("kokoro-voice"), Object.entries(state.kokoro_voices), state.settings.kokoro_voice);
   fillSelect($("gain"), Object.entries(state.gain_options), state.settings.gain);
+  $("custom-words").value = state.settings.custom_words;
   fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
   $("start-with-windows").checked = state.start_with_windows;
 }
@@ -406,6 +407,7 @@ async function saveSettings() {
     tts: $("tts").value,
     kokoro_voice: $("kokoro-voice").value,
     gain: $("gain").value,
+    custom_words: $("custom-words").value,
     listen_mode: $("listen-mode").value,
   });
   setStatus(lastStatus);

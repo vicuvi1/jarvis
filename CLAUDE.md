@@ -49,6 +49,9 @@ Haiku, easy to add many plugins over time.
     must use Whisper or Deepgram: when the language setting isn't English, the settings must
     not offer Moonshine. Moonshine's few non-English models are not used; some of them
     are under a non-commercial license.
+- Custom words (`voice/custom_words.py`, right after the STT): the user's list of names and
+  terms (setting `custom_words`) replaces near-misses in every transcript (difflib similarity
+  ≥ 0.8, words of 5+ letters; shorter ones only on an exact letter match).
 - VAD: Silero (Pipecat `SileroVADAnalyzer`). VAD stop time = longest pause allowed inside a
   sentence: 0.2 s splits questions at 250 ms pauses, so default is 0.3 s. With push-to-talk,
   key release ends the turn (no VAD wait).

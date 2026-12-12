@@ -1,7 +1,7 @@
 """Voice engine: the Pipecat pipeline, run in a background thread, reporting events to the UI.
 
 Pipeline:
-    mic -> PushToTalkGate -> STT -> DictationSwitch -> RouterProcessor -> user aggregator
+    mic -> PushToTalkGate -> STT -> CustomWords -> DictationSwitch -> RouterProcessor -> user aggregator
         -> Haiku (plugin tools) -> Piper or Kokoro -> speakers -> assistant aggregator
 
 The router answers plugin intents itself (no Haiku); see brain/pipeline.py. A recording made
@@ -37,6 +37,7 @@ from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from core.plugin_manager import PluginManager
 from voice.audio import existing_input_device, input_devices
+from voice.custom_words import CustomWords, parse_words
 from voice.dictation import DictationSwitch
 from voice.push_to_talk import PushToTalkGate
 from voice.speech import make_tts, warm_up
@@ -210,6 +211,7 @@ class VoiceEngine:
             self.gate,
             EventTap((ErrorFrame,), self._on_error),
             stt,
+            CustomWords(parse_words(settings["custom_words"])),
             self.dictation,
             self.transcript_tap,
             brain.router,

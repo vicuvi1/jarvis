@@ -16,6 +16,7 @@ DEFAULTS = {
     "listen_mode": "push_to_talk",
     "tts": "piper",
     "kokoro_voice": "af_heart",
+    "custom_words": "",
 }
 
 

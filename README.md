@@ -128,6 +128,12 @@ Anything else goes to Claude, which can use the same plugins ("what's the weathe
 this weekend?"). Locking the PC, cancelling timers and deleting notes ask for a spoken yes
 first. Volume and mute don't: they're instantly reversible.
 
+**Names and words to get right.** In ⚙ → Voice, list the names and terms Jarvis keeps
+mishearing ("Ana, Spotify, VS Code, Bucharest"). When it hears something close to one of
+them ("Sportify", "vs code", "Bukarest") it uses your spelling, for questions and dictation
+alike. Words under five letters are only fixed when the letters match exactly, so "Ana" never
+replaces "and".
+
 **Dictation.** Hold **Ctrl+2** in any app, speak, and let go: what you said is typed where
 your cursor is, with punctuation, followed by a space. It is transcribed on this PC and never
 sent to Claude or saved in the chat history. Let go of Ctrl too: Jarvis waits for that before
