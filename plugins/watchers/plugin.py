@@ -1,0 +1,222 @@
+"""Watchers: Jarvis speaks up on its own about meetings, new important email and rain.
+
+Once a minute the plugin looks at what other plugins' tools return (calendar, Gmail search,
+weather forecast) and announces only what is new. No Claude involved. Nothing is said during
+the quiet hours or while "do not disturb" is on; things noticed then are not said later.
+"""
+import asyncio
+import re
+import time
+from datetime import datetime, timedelta
+
+from core.numbers import spoken_number
+from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+
+CHECK_EVERY_SECS = 60
+FETCH_EVERY_CHECKS = 5
+WEATHER_EVERY_CHECKS = 30
+RAIN_WITHIN_HOURS = 3
+RAIN_WARNING_EVERY_SECS = 6 * 3600
+EVENT_LINE = re.compile(r"^\s*(\d\d:\d\d): (.+?)(?: \[id [^\]]+\])?$", re.MULTILINE)
+EMAIL_BLOCK = re.compile(r"\[id ([^\]]+)\]\nFrom: (.*)\nSubject: (.*)")
+RAIN_HOUR = re.compile(r"(\d\d):00 (\d+)%")
+RAIN_LINE = "Chance of rain in the next hours:"
+UNITS = {"minute": 60, "hour": 3600}
+
+
+def is_quiet(hour: int, quiet_from: int, quiet_until: int) -> bool:
+    """True inside the quiet hours, which may pass midnight (22 to 7)."""
+    if quiet_from <= quiet_until:
+        return quiet_from <= hour < quiet_until
+    return hour >= quiet_from or hour < quiet_until
+
+
+def meetings_today(calendar_text: str, today: datetime) -> list[tuple[datetime, str]]:
+    """(start, title) for every timed event in the google plugin's "HH:MM: Title" lines."""
+    found = []
+    for start, title in EVENT_LINE.findall(calendar_text):
+        hour, minute = map(int, start.split(":"))
+        found.append((today.replace(hour=hour, minute=minute, second=0, microsecond=0), title))
+    return found
+
+
+def sentence(text: str) -> str:
+    """Add a full stop unless the text (an email subject) already ends a sentence."""
+    return text if text.endswith((".", "!", "?")) else f"{text}."
+
+
+def sender_name(sender: str) -> str:
+    """ "Ana Pop <ana@example.com>" -> "Ana Pop"."""
+    return sender.split("<")[0].strip().strip('"') or sender.strip("<> ")
+
+
+def emails(search_text: str) -> list[tuple[str, str, str]]:
+    """(id, sender name, subject) for every email in the google plugin's search result."""
+    return [(email_id, sender_name(sender), subject.strip())
+            for email_id, sender, subject in EMAIL_BLOCK.findall(search_text)]
+
+
+def email_announcement(new: list[tuple[str, str, str]]) -> str:
+    if len(new) == 1:
+        return sentence(f"New email from {new[0][1]}: {new[0][2]}")
+    senders = list(dict.fromkeys(sender for _, sender, _ in new))
+    names = ", ".join(senders[:-1]) + f" and {senders[-1]}" if len(senders) > 1 else senders[0]
+    return f"{len(new)} new emails, from {names}."
+
+
+def rain_ahead(forecast_text: str, percent: int) -> str | None:
+    """The first hour ("16:00") in the next RAIN_WITHIN_HOURS where rain is likely, if it is
+    dry now. The weather plugin's rain line starts with the current hour."""
+    line = next((row for row in forecast_text.splitlines() if row.startswith(RAIN_LINE)), "")
+    hours = [(hour, int(chance)) for hour, chance in RAIN_HOUR.findall(line)]
+    if not hours or hours[0][1] >= percent:
+        return None
+    for hour, chance in hours[1:RAIN_WITHIN_HOURS + 1]:
+        if chance >= percent:
+            return f"{hour}:00"
+    return None
+
+
+class WatchersPlugin(BasePlugin):
+    """Checks once a minute and announces what is new, unless told not to disturb."""
+
+    async def setup(self):
+        self.ctx.store.execute("CREATE TABLE IF NOT EXISTS quiet (until REAL)")
+        self.checks = 0
+        self.meetings: list[tuple[datetime, str]] = []
+        self.announced: set[tuple[datetime, str]] = set()
+        self.seen_emails: set[str] | None = None
+        self.rain_warned_at = 0.0
+        self.task = asyncio.create_task(self.watch())
+
+    async def teardown(self):
+        self.task.cancel()
+
+    async def watch(self):
+        while True:
+            await asyncio.sleep(CHECK_EVERY_SECS)
+            try:
+                await self.check(datetime.now())
+            except Exception:
+                self.ctx.log.exception("A watcher check failed")
+
+    async def check(self, now: datetime):
+        """One round: fetch what is due for a refresh, then announce what is new."""
+        setting = self.ctx.settings.get
+        fetch = self.checks % FETCH_EVERY_CHECKS == 0
+        weather = self.checks % WEATHER_EVERY_CHECKS == 0
+        self.checks += 1
+        if setting("meetings"):
+            if fetch:
+                await self.fetch_meetings(now)
+            for meeting in self.meetings_starting(now, setting("meeting_minutes")):
+                minutes = max(1, round((meeting[0] - now).total_seconds() / 60))
+                unit = "minute" if minutes == 1 else "minutes"
+                await self.say(now, sentence(f"In {minutes} {unit}: {meeting[1]}"))
+        if setting("email") and fetch:
+            new = await self.new_emails(setting("email_query"))
+            if new:
+                await self.say(now, email_announcement(new))
+        if setting("rain") and weather and time.time() - self.rain_warned_at > RAIN_WARNING_EVERY_SECS:
+            result = await self.ctx.run_tool("weather__forecast", {})
+            hour = None if result.is_error else rain_ahead(result.content, setting("rain_percent"))
+            if hour:
+                self.rain_warned_at = time.time()
+                await self.say(now, f"Heads up: rain is likely around {hour}.")
+
+    async def fetch_meetings(self, now: datetime):
+        result = await self.ctx.run_tool("google__calendar_today", {"background": True})
+        if not result.is_error:
+            self.meetings = meetings_today(result.content, now)
+
+    def meetings_starting(self, now: datetime, minutes: int) -> list[tuple[datetime, str]]:
+        """Meetings that start within the next minutes and weren't announced yet."""
+        soon = [meeting for meeting in self.meetings
+                if now <= meeting[0] <= now + timedelta(minutes=minutes)
+                and meeting not in self.announced]
+        self.announced.update(soon)
+        return soon
+
+    async def new_emails(self, query: str) -> list[tuple[str, str, str]]:
+        """Emails not seen before. The first look after Jarvis starts only remembers what is
+        already there, so old email isn't read out at startup."""
+        result = await self.ctx.run_tool(
+            "google__gmail_search", {"query": query, "count": 5, "background": True})
+        if result.is_error:
+            return []
+        found = emails(result.content)
+        first_look = self.seen_emails is None
+        seen = self.seen_emails or set()
+        new = [email for email in found if email[0] not in seen]
+        self.seen_emails = seen | {email[0] for email in found}
+        return [] if first_look else new
+
+    def disturb_until(self) -> float:
+        row = self.ctx.store.execute("SELECT max(until) FROM quiet").fetchone()
+        return row[0] or 0.0
+
+    def set_do_not_disturb(self, seconds: float | None):
+        """None turns it off; float("inf") leaves it on until it is turned off."""
+        self.ctx.store.execute("DELETE FROM quiet")
+        if seconds is not None:
+            self.ctx.store.execute("INSERT INTO quiet VALUES (?)", (time.time() + seconds,))
+
+    async def say(self, now: datetime, text: str):
+        setting = self.ctx.settings.get
+        if time.time() < self.disturb_until():
+            return
+        if is_quiet(now.hour, setting("quiet_from"), setting("quiet_until")):
+            return
+        await self.ctx.bus.publish("announce", text)
+
+    def intents(self) -> list[Intent]:
+        return [
+            Intent(
+                patterns=[(r"(?:do not|don't) disturb(?: me)?"
+                           r"(?: for (?P<count>.+?) (?P<unit>minute|hour)s?)?")],
+                handler=self.quiet_intent,
+                examples=["Do not disturb", "Do not disturb for 2 hours"],
+            ),
+            Intent(
+                patterns=[r"(?:turn off do not disturb|do not disturb off|stop do not disturb)",
+                          r"you can (?:talk|speak|disturb me) again"],
+                handler=self.loud_intent,
+                examples=["Do not disturb off", "You can talk again"],
+            ),
+        ]
+
+    def tools(self) -> list[Tool]:
+        return [
+            Tool(name="do_not_disturb",
+                 description="Stop or allow Jarvis's own announcements about meetings, new "
+                             "email and rain (timers and reminders still ring). minutes: how "
+                             "long to stay quiet; leave it out for until the user says otherwise.",
+                 input_schema={"type": "object",
+                               "properties": {"on": {"type": "boolean"},
+                                              "minutes": {"type": "integer", "minimum": 1}},
+                               "required": ["on"]},
+                 handler=self.quiet_tool),
+        ]
+
+    async def quiet_intent(self, match: IntentMatch) -> str | None:
+        count, unit = match.groups.get("count"), match.groups.get("unit")
+        if not count:
+            self.set_do_not_disturb(float("inf"))
+            return "Okay, I won't speak up on my own until you say do not disturb off."
+        number = spoken_number(count)
+        if not number:
+            return None
+        self.set_do_not_disturb(number * UNITS[unit])
+        return f"Okay, quiet for {number} {unit}{'s' if number != 1 else ''}."
+
+    async def loud_intent(self, match: IntentMatch) -> str:
+        self.set_do_not_disturb(None)
+        return "Okay, I'll speak up again."
+
+    async def quiet_tool(self, args: dict) -> ToolResult:
+        if not args["on"]:
+            self.set_do_not_disturb(None)
+            return ToolResult("Announcements are on again.")
+        minutes = args.get("minutes")
+        self.set_do_not_disturb(minutes * 60 if minutes else float("inf"))
+        return ToolResult(f"Quiet for {minutes} minutes." if minutes else "Quiet until turned off.")

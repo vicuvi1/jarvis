@@ -184,3 +184,17 @@ background tasks → smart home.
 - Tried in the text chat with the real model: save (yes) → "test check" answered instantly →
   delete (yes). Claude at first doubted the instant "done" reply had run anything; the
   plugin's prompt context now explains it
+
+### Watchers (proactive) — done
+- `plugins/watchers`: once a minute, no Claude. Meetings from `google__calendar_today`
+  (refreshed every 5 minutes, announced once inside the lead time), new email from
+  `google__gmail_search` (every 5 minutes; the first look after start only remembers what is
+  there), rain from `weather__forecast` (every 30 minutes, at most one warning per 6 hours)
+- Restraint: quiet hours (22–7 by default), "do not disturb" intents and a tool for Claude
+  (kept in the plugin's SQLite file), a switch per watcher. What happens while silent is not
+  said later
+- google plugin: tool args `"background": true` (not in the schema, for plugins) never open
+  the browser sign-in; weather plugin: the forecast now lists the chance of rain per hour for
+  the next 12 hours (also useful for "will it rain this afternoon?")
+- On this PC Google and the city are not set up, so a real round only confirmed that the
+  watchers stay silent without errors; the announcements themselves are covered by tests

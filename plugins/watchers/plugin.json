@@ -1,0 +1,63 @@
+{
+  "name": "watchers",
+  "version": "1.0.0",
+  "description": "Jarvis speaks up on its own: a meeting is about to start, a new important email arrived, rain is coming. Say \"do not disturb\" to silence it (\"do not disturb off\" to undo). Meetings and email need the google plugin set up, rain needs your city in the weather plugin.",
+  "class": "WatchersPlugin",
+  "enabled": true,
+  "permissions": ["plugins"],
+  "settings": {
+    "meetings": {
+      "type": "boolean",
+      "title": "Announce meetings",
+      "description": "Says the title shortly before a calendar event starts.",
+      "default": true
+    },
+    "meeting_minutes": {
+      "type": "integer",
+      "title": "Minutes before a meeting",
+      "default": 10,
+      "min": 1,
+      "max": 60
+    },
+    "email": {
+      "type": "boolean",
+      "title": "Announce new email",
+      "description": "Says the sender and subject of new emails that match the search below.",
+      "default": true
+    },
+    "email_query": {
+      "type": "string",
+      "title": "Which emails",
+      "description": "Gmail search. The default is unread emails Gmail marked as important.",
+      "default": "is:unread is:important in:inbox"
+    },
+    "rain": {
+      "type": "boolean",
+      "title": "Warn about rain",
+      "description": "Says when rain is likely in the next three hours and it is dry now.",
+      "default": true
+    },
+    "rain_percent": {
+      "type": "integer",
+      "title": "Rain chance that counts (%)",
+      "default": 60,
+      "min": 30,
+      "max": 100
+    },
+    "quiet_from": {
+      "type": "integer",
+      "title": "Quiet from (hour)",
+      "description": "Nothing is announced between this hour and the next one below.",
+      "default": 22,
+      "min": 0,
+      "max": 23
+    },
+    "quiet_until": {
+      "type": "integer",
+      "title": "Quiet until (hour)",
+      "default": 7,
+      "min": 0,
+      "max": 23
+    }
+  }
+}

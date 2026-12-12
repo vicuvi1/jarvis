@@ -76,7 +76,7 @@ async def confirm(jarvis) -> str:
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "clipboard", "clock", "google", "media", "memory", "notes", "phone",
-             "routines", "screen", "system", "timers", "weather", "web"]
+             "routines", "screen", "system", "timers", "watchers", "weather", "web"]
     assert statuses == {name: "loaded" for name in names}
 
 
@@ -442,3 +442,86 @@ async def test_routine_steps_must_be_safe_tools_and_failures_are_said(jarvis):
         "Movie night: 1 of 2 steps worked. Failed: open app.")
     result = await jarvis.manager.run_tool("routines__run", {"name": "cinema"})
     assert result.is_error and "movie night" in result.content
+
+
+CALENDAR = "2026-12-14:\n  all day: Ana's birthday\n  09:30: Standup at Room 2 [id abc]\n  15:00: Dentist"
+INBOX = ("[id m1]\nFrom: Ana Pop <ana@example.com>\nSubject: Lunch tomorrow?\nDate: x\nPreview: hi"
+         "\n\n[id m2]\nFrom: bank@example.com\nSubject: Your statement\nDate: x\nPreview: -")
+FORECAST = "Berlin now: 8, cloudy\nChance of rain in the next hours: 14:00 10%, 15:00 20%, 16:00 80%"
+
+
+def watchers_with(jarvis, replies: dict):
+    """The watchers plugin with other plugins' tools replaced by canned text."""
+    plugin = jarvis.manager.plugins["watchers"].plugin
+    calls = []
+
+    async def run_tool(name, args):
+        calls.append((name, args))
+        return ToolResult(replies[name]) if name in replies else ToolResult("off", is_error=True)
+
+    plugin.ctx.run_tool = run_tool
+    return plugin, calls
+
+
+async def test_watchers_announce_a_meeting_once_shortly_before_it(jarvis):
+    plugin, calls = watchers_with(jarvis, {"google__calendar_today": CALENDAR})
+    await plugin.check(datetime(2026, 12, 14, 9, 0))
+    assert jarvis.announced == []
+    assert calls[0] == ("google__calendar_today", {"background": True})
+    await plugin.check(datetime(2026, 12, 14, 9, 21))
+    await plugin.check(datetime(2026, 12, 14, 9, 22))
+    assert jarvis.announced == ["In 9 minutes: Standup at Room 2."]
+
+
+async def test_watchers_announce_only_email_that_arrived_after_start(jarvis):
+    replies = {"google__gmail_search": INBOX.split("\n\n")[1]}
+    plugin, _ = watchers_with(jarvis, replies)
+    monday = datetime(2026, 12, 14, 12, 0)
+    await plugin.check(monday)
+    assert jarvis.announced == []
+    replies["google__gmail_search"] = INBOX
+    plugin.checks = 0
+    await plugin.check(monday)
+    plugin.checks = 0
+    await plugin.check(monday)
+    assert jarvis.announced == ["New email from Ana Pop: Lunch tomorrow?"]
+
+
+async def test_watchers_warn_about_rain_once_when_it_is_dry_now(jarvis):
+    from plugins.watchers.plugin import rain_ahead
+
+    assert rain_ahead(FORECAST, 60) == "16:00"
+    assert rain_ahead(FORECAST, 90) is None
+    assert rain_ahead(FORECAST.replace("14:00 10%", "14:00 70%"), 60) is None
+    plugin, _ = watchers_with(jarvis, {"weather__forecast": FORECAST})
+    await plugin.check(datetime(2026, 12, 14, 14, 5))
+    plugin.checks = 0
+    await plugin.check(datetime(2026, 12, 14, 14, 35))
+    assert jarvis.announced == ["Heads up: rain is likely around 16:00."]
+
+
+async def test_watchers_stay_silent_at_night_and_on_do_not_disturb(jarvis):
+    from plugins.watchers.plugin import is_quiet
+
+    assert is_quiet(23, 22, 7) and is_quiet(3, 22, 7) and not is_quiet(12, 22, 7)
+    assert is_quiet(13, 12, 14) and not is_quiet(15, 12, 14)
+    plugin, _ = watchers_with(jarvis, {"google__calendar_today": CALENDAR})
+    assert "won't speak up" in await say(jarvis, "Do not disturb")
+    await plugin.check(datetime(2026, 12, 14, 9, 25))
+    assert jarvis.announced == []
+    assert await say(jarvis, "You can talk again") == "Okay, I'll speak up again."
+    assert await say(jarvis, "Don't disturb me for two hours") == "Okay, quiet for 2 hours."
+    await plugin.say(datetime(2026, 12, 14, 12, 0), "hello")
+    await jarvis.manager.run_tool("watchers__do_not_disturb", {"on": False})
+    await plugin.say(datetime(2026, 12, 14, 23, 0), "at night")
+    await plugin.say(datetime(2026, 12, 14, 12, 0), "at noon")
+    assert jarvis.announced == ["at noon"]
+
+
+async def test_weather_tool_lists_rain_by_hour():
+    from plugins.weather.plugin import rain_by_hour
+
+    hourly = {"time": ["2026-12-14T14:00", "2026-12-14T15:00"],
+              "precipitation_probability": [10, 80]}
+    assert rain_by_hour(hourly) == "14:00 10%, 15:00 80%"
+    assert rain_by_hour({}) == ""

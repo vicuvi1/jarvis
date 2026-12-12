@@ -140,6 +140,14 @@ mode") runs all of it at once, without Claude. Steps can be anything Jarvis does
 asking first (so not locking the PC or sending email). "What routines do I have?" lists them,
 "delete the routine work mode" removes one (asks first).
 
+**Watchers.** Jarvis speaks up on its own, without Claude: "In 10 minutes: Standup" before
+a calendar event, "New email from Ana: Lunch tomorrow?" for new email Gmail marked important,
+and "Heads up: rain is likely around 16:00" when it is dry now and rain is coming within
+three hours. Meetings and email need the google plugin set up; rain needs your city in the
+weather plugin. Until then the watchers stay silent. They are also silent from 22:00 to 7:00
+(change it in ⚙) and after "do not disturb" or "do not disturb for two hours", until "do not
+disturb off". Timers and reminders still ring. Each watcher has its own switch in ⚙.
+
 **Screen.** Ask about what you are looking at: "what's this error?", "summarize this page",
 "what does this setting do?". Jarvis takes a picture of the window you are working in (all
 screens when you typed the question in the Jarvis window, or ask about "my whole screen") and

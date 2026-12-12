@@ -25,6 +25,7 @@ SCOPES = [
 NO_CLIENT = ("Google isn't set up yet. Add the OAuth client ID and secret in Jarvis settings, "
              "under the google plugin.")
 SIGN_IN_STARTED = "I opened Google sign-in in your browser. Finish it there, then ask me again."
+NOT_SIGNED_IN = "Not signed in to Google."
 MAX_EMAILS = 10
 MAX_EMAIL_CHARS = 4000
 
@@ -101,23 +102,27 @@ class GooglePlugin(BasePlugin):
         finally:
             self.signing_in = False
 
-    async def service(self, name: str, version: str):
-        """The API client, or None after starting the browser sign-in."""
+    async def service(self, name: str, version: str, sign_in: bool = True):
+        """The API client, or None when not signed in (after starting the browser sign-in,
+        unless sign_in is False)."""
         if not (self.ctx.settings.get("client_id") and self.ctx.settings.get("client_secret")):
             raise PermissionError(NO_CLIENT)
         creds = await asyncio.to_thread(self.credentials)
         if creds:
             return build(name, version, credentials=creds, cache_discovery=False)
-        if not self.signing_in:
+        if sign_in and not self.signing_in:
             self.signing_in = True
             asyncio.get_running_loop().run_in_executor(None, self.sign_in)
         return None
 
-    async def call(self, work, name: str, version: str) -> ToolResult:
+    async def call(self, work, name: str, version: str, sign_in: bool = True) -> ToolResult:
+        """Run work(api). sign_in False is for plugins checking in the background (their
+        tool args have "background": true): no browser window opens on its own."""
         try:
-            api = await self.service(name, version)
+            api = await self.service(name, version, sign_in)
             if api is None:
-                return ToolResult(SIGN_IN_STARTED)
+                return ToolResult(SIGN_IN_STARTED if sign_in else NOT_SIGNED_IN,
+                                  is_error=not sign_in)
             return await asyncio.to_thread(work, api)
         except PermissionError as error:
             return ToolResult(str(error), is_error=True)
@@ -199,7 +204,7 @@ class GooglePlugin(BasePlugin):
     async def calendar_today(self, args: dict) -> ToolResult:
         today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         return await self.call(lambda api: self.list_events(api, today, today + timedelta(days=1)),
-                               "calendar", "v3")
+                               "calendar", "v3", sign_in=not args.get("background"))
 
     async def calendar_events(self, args: dict) -> ToolResult:
         today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -252,7 +257,7 @@ class GooglePlugin(BasePlugin):
                              f"Subject: {header(message, 'Subject')}\n"
                              f"Date: {header(message, 'Date')}\nPreview: {message.get('snippet', '')}")
             return ToolResult("\n\n".join(lines), untrusted=True)
-        return await self.call(search, "gmail", "v1")
+        return await self.call(search, "gmail", "v1", sign_in=not args.get("background"))
 
     async def gmail_read(self, args: dict) -> ToolResult:
         def read(api):
