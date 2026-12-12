@@ -493,6 +493,7 @@ def test_window_shows_and_controls_routines_task_and_do_not_disturb(monkeypatch)
         setattr(app, name, getattr(app_module.JarvisApp, name).__get__(app))
     app.timers = list
     things = Things(app)
+    things.pins = list
 
     state = app.automation()
     assert things.all()["routines"][0]["steps"] == ["open app", "set volume"]

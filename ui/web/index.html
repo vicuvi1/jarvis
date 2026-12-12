@@ -77,6 +77,7 @@
     <section class="start" aria-label="What Jarvis can do for you now">
       <div id="offers" class="offers"></div>
       <div id="ideas" class="ideas"></div>
+      <div id="pins" class="pins" aria-label="Pinned answers"></div>
     </section>
 
     <section id="things" class="things" aria-labelledby="things-title">
@@ -98,6 +99,10 @@
             <button type="submit" class="secondary small">Add</button>
           </form>
           <ul id="todo-list" class="memories"></ul>
+        </div>
+        <div id="pins-card" class="thing-card" style="--c: var(--job)">
+          <h3>Pinned answers</h3>
+          <ul id="pin-list" class="memories"></ul>
         </div>
         <div class="thing-card" style="--c: var(--files)">
           <h3>Timers and reminders</h3>
@@ -261,6 +266,19 @@
       <div id="plugins"></div>
       <h3 class="section-title">Tool servers (MCP)</h3>
       <div id="mcp-servers"></div>
+    </div>
+  </aside>
+
+  <aside id="pin" class="panel" aria-labelledby="pin-title" hidden>
+    <div class="panel-header">
+      <h2 id="pin-title"></h2>
+      <button id="pin-close" class="icon-button" aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+      </button>
+    </div>
+    <div class="panel-body">
+      <div id="pin-text" class="bubble pin-text"></div>
+      <div id="pin-buttons" class="filters"></div>
     </div>
   </aside>
 

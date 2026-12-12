@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from core.db import connect
 from tests.test_first_plugins import jarvis  # noqa: F401
 from ui.things import Things
 
@@ -38,10 +39,11 @@ def wait_for(coroutine, timeout=30):
 
 
 @pytest.fixture
-def things(jarvis):  # noqa: F811
+def things(jarvis, tmp_path):  # noqa: F811
     plugins = {name: jarvis.manager.plugins[name].plugin for name in ("notes", "timers")}
     plugins["todo"] = Todo()
-    app = SimpleNamespace(plugin=plugins.get, plugins=plugins, engine=SimpleNamespace(run=wait_for))
+    app = SimpleNamespace(plugin=plugins.get, plugins=plugins, db=connect(tmp_path / "app.db"),
+                          engine=SimpleNamespace(run=wait_for))
     timers = plugins["timers"]
     app.timers = lambda: [{"id": row[0], "label": row[3]} for row in timers.alarms()]
     app.cancel_timer = timers.cancel
@@ -77,3 +79,12 @@ async def test_a_missing_plugin_gives_a_message_and_no_crash(things):
     things.app.plugins.clear()
     result = things.change("note", "add", None, "x")
     assert result["message"] and result["notes"] == [] and not result["has_todos"]
+
+
+async def test_an_answer_is_pinned_once_and_taken_off(things):
+    for _ in range(2):
+        pins = things.change("pin", "add", "Plan a weekend in Rome", "Saturday: Colosseum")["pins"]
+    assert [(pin["title"], pin["text"]) for pin in pins] == [
+        ("Plan a weekend in Rome", "Saturday: Colosseum")]
+    assert things.change("pin", "add", "", "42")["pins"][0]["title"] == "An answer"
+    assert len(things.change("pin", "delete", pins[0]["id"])["pins"]) == 1

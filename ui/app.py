@@ -659,6 +659,7 @@ class JarvisApp:
             "noticed": len(memory.suggestions()) if memory else 0,
             "routines": routines.names() if routines else [],
             "task": tasks.newest() if tasks else None,
+            "pins": self.things.pins(),
             "today": today,
             "setup": self.missing_setup(),
         }

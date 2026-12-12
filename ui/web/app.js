@@ -49,6 +49,7 @@ const OFFERS_SHOWN = 3;
 const IDEAS_SHOWN = 5;
 const GO_ON_DAYS = 2;
 const SURE_SECS = 3;
+const PINS_SHOWN = 3;
 const STATUS_NAMES = { loaded: "On", disabled: "Off", failed: "Failed", invalid: "Broken" };
 
 const $ = (id) => document.getElementById(id);
@@ -499,7 +500,7 @@ function addMessage(kind, text, date = new Date(), open = true) {
   const meta = element("div", "meta");
   meta.append(element("span", "", timeLabel(date)));
   if (kind === "jarvis") {
-    meta.append(copyButton(() => message.raw), metaButton("That was wrong", () => startTyping("No, I meant ")));
+    meta.append(copyButton(() => message.raw), pinButton(message), metaButton("That was wrong", () => startTyping("No, I meant ")));
   } else {
     meta.append(metaButton("Not what I said? Fix it", () => fixMessage(message)));
   }
@@ -521,6 +522,41 @@ function copyButton(text) {
     setTimeout(() => (button.textContent = "Copy"), 1500);
   });
   return button;
+}
+
+/* Keeps an answer on the start page, under what you asked */
+function pinButton(message) {
+  const button = metaButton("Pin", async () => {
+    let asked = message.previousElementSibling;
+    while (asked && !asked.matches(".message.user")) asked = asked.previousElementSibling;
+    button.disabled = true;
+    await window.pywebview.api.change_thing("pin", "add", asked?.raw || "", message.raw);
+    button.textContent = "Pinned";
+  });
+  return button;
+}
+
+function openPin(pin) {
+  openPanel("pin");
+  $("pin-title").textContent = pin.title;
+  renderReply($("pin-text"), pin.text);
+  $("pin-buttons").replaceChildren(
+    smallButton("Copy", () => window.pywebview.api.copy_text(pin.text)),
+    smallButton("Unpin", () => {
+      closePanels();
+      changeThing("pin", "delete", pin.id);
+    }));
+}
+
+function renderPins(pins) {
+  $("pins").replaceChildren(...pins.slice(0, PINS_SHOWN).map((pin) => {
+    const card = element("button", "pin-card");
+    card.type = "button";
+    const plain = pin.text.replace(/[*#`]+|^\s*- /gm, "").replace(/\s+/g, " ");
+    card.append(element("b", "", pin.title), element("small", "", plain));
+    card.addEventListener("click", () => openPin(pin));
+    return card;
+  }));
 }
 
 function addUserMessage(text, spoken) {
@@ -835,6 +871,7 @@ async function refreshDashboard() {
   userName = data.name;
   showHeadline();
   renderOffers(data);
+  renderPins(data.pins);
   renderNumbers(data.today);
   renderSetup(data.setup);
 }
@@ -1079,6 +1116,13 @@ function renderThings(things) {
     element("small", "thing-when", shortTimeLabel(new Date(note.ts * 1000))),
     deleteButton("Delete this note", () => changeThing("note", "delete", note.id))]);
   $("todos-card").hidden = !things.has_todos;
+  $("pins-card").hidden = !things.pins.length;
+  fillList($("pin-list"), things.pins, "", (pin) => {
+    const open = element("button", "memory-edit", pin.title);
+    open.type = "button";
+    open.addEventListener("click", () => openPin(pin));
+    return [open, deleteButton(`Unpin ${pin.title}`, () => changeThing("pin", "delete", pin.id))];
+  });
   fillList($("alarm-list"), things.timers, "Nothing is running.", (timer) => [
     element("span", "memory-text", timer.label),
     element("small", "thing-when", shortTimeLabel(new Date(timer.due * 1000))),
@@ -1881,6 +1925,7 @@ document.querySelectorAll("[data-page]").forEach((button) => {
 });
 $("about-button").addEventListener("click", openAbout);
 $("about-close").addEventListener("click", closePanels);
+$("pin-close").addEventListener("click", closePanels);
 $("fact-form").addEventListener("submit", (event) => {
   event.preventDefault();
   changeAbout("add", null, $("fact-new").value);

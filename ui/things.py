@@ -2,9 +2,11 @@
 
 A click in the window is the yes that voice would ask for (deleting takes two clicks).
 """
+import time
+
 from loguru import logger
 
-MAX_TEXT = 2000
+MAX_TEXT = 20_000
 RUN_TIMEOUT_SECS = 120
 TODO_TIMEOUT_SECS = 15
 
@@ -19,6 +21,7 @@ class Things:
             "notes": notes.everything() if notes else [],
             "timers": self.app.timers(),
             "routines": routines.overview() if routines else [],
+            "pins": self.pins(),
             "has_todos": bool(todo and not todo.not_ready()),
         }
 
@@ -26,7 +29,7 @@ class Things:
         """One click on the page. Returns everything again, with what went wrong or how it went."""
         changes = {
             "note": self.change_note, "timer": self.change_timer, "routine": self.change_routine,
-            "todo": self.change_todo,
+            "todo": self.change_todo, "pin": self.change_pin,
         }
         try:
             message = changes[kind](action, item, text.strip()[:MAX_TEXT])
@@ -34,6 +37,19 @@ class Things:
             logger.warning(f"My things: {action} {kind} failed: {type(error).__name__}")
             message = str(error) or "That didn't work. Try again."
         return self.all() | {"message": message or ""}
+
+    def pins(self) -> list[dict]:
+        """Answers the user pinned to the start page, newest first."""
+        rows = self.app.db.execute("SELECT id, title, text FROM pins ORDER BY id DESC").fetchall()
+        return [{"id": pin_id, "title": title, "text": text} for pin_id, title, text in rows]
+
+    def change_pin(self, action: str, item: int | str | None, text: str):
+        """item is what the user asked for when adding a pin, and the pin's id when removing it."""
+        if action == "add" and text:
+            self.app.db.execute("INSERT OR IGNORE INTO pins (ts, title, text) VALUES (?, ?, ?)",
+                                (time.time(), item or "An answer", text))
+        elif action == "delete":
+            self.app.db.execute("DELETE FROM pins WHERE id = ?", (item,))
 
     def change_note(self, action: str, note_id: int | None, text: str):
         notes = self.app.plugin("notes")
