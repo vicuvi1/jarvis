@@ -442,7 +442,7 @@ class JarvisApp:
         return {"count": len(facts), "newest": facts[0]["text"] if facts else None}
 
     def dashboard(self) -> dict:
-        """Everything the first page shows: the six cards, the timers and the weather."""
+        """Everything the first page shows: the six cards, timers, weather and the bottom bar."""
         tasks, notes = self.plugin("tasks"), self.plugin("notes")
         return {
             "timers": self.timers(),
@@ -454,6 +454,16 @@ class JarvisApp:
             "memory": self.memory_card(),
             "task": tasks.newest() if tasks else None,
             "speed": average_latency(self.db),
+            "today": self.today(),
+        }
+
+    def today(self) -> dict:
+        """For the bar under the typing box: turns that went wrong and what the AI cost today."""
+        midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        return {
+            "problems": sum(1 for turn in recent_turns(self.db)
+                            if turn["ts"] >= midnight and turn["problems"]),
+            "spent": spend_report(self.db, midnight)["total"],
         }
 
     def memories(self) -> list[dict]:

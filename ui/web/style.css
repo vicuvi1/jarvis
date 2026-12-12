@@ -437,7 +437,7 @@ body:not([data-state="listening"]) .caption-user:empty { display: none; }
 
 /* Bottom: the typing box, and running timers on its right */
 
-.bottom { display: flex; align-items: center; gap: 12px; padding: 0 24px 20px; }
+.bottom { display: flex; align-items: center; gap: 12px; padding: 0 24px 8px; }
 
 .glance { display: flex; gap: 8px; }
 .glance-chip {
@@ -678,6 +678,47 @@ body[data-face="speak"] .mouth { animation: talk 1.5s ease-in-out infinite; }
   66% { transform: scale(0.85, 1.05); }
   82% { transform: scale(0.95, 0.4); }
 }
+
+/* The bar under the typing box: talk log, spending, AI */
+
+.bar { display: flex; align-items: center; gap: 4px; padding: 0 24px 12px; }
+.bar-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: 13px var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.bar-item:hover { background: var(--card-hover); color: var(--text); }
+.bar-item:focus-visible { outline: 2px solid var(--accent); }
+.bar-item svg { width: 15px; height: 15px; fill: currentColor; }
+.bar-value { color: var(--text); font-weight: 600; }
+.bar-value.bad { color: var(--error); }
+label.bar-brain { flex-direction: row; align-items: center; min-width: 0; margin: 0 0 0 auto; padding-right: 0; }
+.bar-brain select {
+  field-sizing: content;
+  margin: 0;
+  width: auto;
+  max-width: 260px;
+  min-height: 30px;
+  padding: 0 28px 0 0;
+  border: 0;
+  background-color: transparent;
+  background-position: right 4px center;
+  color: var(--text);
+  font: 600 13px var(--font);
+  text-overflow: ellipsis;
+}
+.bar-brain select:focus { box-shadow: none; }
+.bar-brain select:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
 
 /* Small windows: only the eclipse and the words */
 

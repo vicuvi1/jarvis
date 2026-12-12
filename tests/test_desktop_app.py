@@ -163,6 +163,21 @@ async def test_the_quit_command_closes_the_window_for_real(tmp_path, monkeypatch
     assert destroyed.wait(2) and app.on_closing() is True
 
 
+def test_the_bar_counts_only_today(tmp_path, monkeypatch):
+    from core.usage import log_usage
+
+    app = make_app(tmp_path, monkeypatch)
+    for ts in (1000.0, time.time()):
+        app.db.execute("INSERT INTO turns (ts, how, text, error) VALUES (?, 'key', 'Hi', 'Broken')",
+                       (ts,))
+    log_usage(app.db, "voice", "claude-haiku-5-5", 1_000_000, 0)
+    log_usage(app.db, "voice", "claude-haiku-5-5", 1_000_000, 0)
+    app.db.execute("UPDATE usage SET ts = 1000 WHERE id = 1")
+    today = app.today()
+    assert today["problems"] == 1
+    assert today["spent"]["calls"] == 1 and today["spent"]["dollars"] == pytest.approx(0.10)
+
+
 def test_plugin_list_builds_the_settings_form(tmp_path, monkeypatch):
     app = make_app(tmp_path, monkeypatch)
     clock = next(p for p in app.plugin_list() if p["name"] == "clock")
@@ -260,6 +275,7 @@ async def test_dashboard_without_engine(tmp_path, monkeypatch):
     assert data["weather"] is None and data["timers"] == []
     assert data["note_count"] == 1 and data["google"] is None and data["task"] is None
     assert data["memory"] == {"count": 0, "newest": None}
+    assert data["today"] == {"problems": 0, "spent": None}
     app.plugin("memory").remember("the user likes short answers")
     assert app.dashboard()["memory"]["count"] == 1
     store = app.plugin("files").ctx.store

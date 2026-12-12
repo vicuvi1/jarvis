@@ -426,6 +426,14 @@ async function refreshDashboard() {
   renderTimers();
   renderWeather(data.weather);
   renderTiles(data);
+  renderBar(data.today);
+}
+
+function renderBar(today) {
+  const problems = today.problems;
+  $("bar-problems").textContent = problems ? `${problems} ${problems === 1 ? "problem" : "problems"} today` : "";
+  $("bar-problems").classList.toggle("bad", problems > 0);
+  $("bar-spent").textContent = today.spent ? groupCost(today.spent) : "$0";
 }
 
 function press() {
@@ -958,12 +966,14 @@ async function openSpending() {
   ]));
 }
 
+const ADD_PROVIDER = "add";
 let presets = {};
 
 function renderProviders(data) {
   presets = data.presets;
-  fillSelect($("brain"), [["claude", "Claude Haiku (recommended)"],
-    ...data.providers.map((provider) => [provider.id, `${provider.name} · ${provider.model}`])], data.brain);
+  const others = data.providers.map((provider) => [provider.id, `${provider.name} · ${provider.model}`]);
+  fillSelect($("brain"), [["claude", "Claude Haiku (recommended)"], ...others], data.brain);
+  fillSelect($("bar-brain"), [["claude", "Claude Haiku"], ...others, [ADD_PROVIDER, "Add another AI…"]], data.brain);
   $("providers").replaceChildren(...data.providers.map((provider) => {
     const item = element("li", "memory");
     const text = element("div", "routine-text");
@@ -1046,9 +1056,17 @@ $("keep-recordings").addEventListener("change", async (event) => {
 });
 $("spending-button").addEventListener("click", openSpending);
 $("spending-close").addEventListener("click", closePanels);
-$("brain").addEventListener("change", async (event) => {
+async function chooseBrain(brain) {
   hideBanner();
-  renderProviders(await window.pywebview.api.choose_brain(event.target.value));
+  renderProviders(await window.pywebview.api.choose_brain(brain));
+}
+
+$("brain").addEventListener("change", (event) => chooseBrain(event.target.value));
+$("bar-brain").addEventListener("change", async (event) => {
+  if (event.target.value !== ADD_PROVIDER) return chooseBrain(event.target.value);
+  await openSettings();
+  openProviderForm();
+  $("provider-form").scrollIntoView({ block: "center" });
 });
 $("provider-new").addEventListener("click", openProviderForm);
 $("provider-preset").addEventListener("change", usePreset);
@@ -1091,6 +1109,7 @@ window.addEventListener("pywebviewready", async () => {
   state = await window.pywebview.api.ready();
   showHistory(state.history);
   fillSettings();
+  renderProviders(await window.pywebview.api.providers());
   refreshDashboard();
   setInterval(refreshDashboard, 30000);
   setMuted(state.muted);
