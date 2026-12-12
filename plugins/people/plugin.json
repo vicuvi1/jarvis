@@ -1,0 +1,16 @@
+{
+  "name": "people",
+  "version": "1.0.0",
+  "description": "A small contact book, so \"email Ana\" or \"when did I last hear from Mihai?\" knows who you mean. You add people by saying \"Ana is my sister, her email is ...\". Once a day it also adds the people you have emailed back and forth with in Gmail (read only). Stored only on this PC.",
+  "class": "PeoplePlugin",
+  "enabled": true,
+  "permissions": ["plugins"],
+  "settings": {
+    "learn_from_gmail": {
+      "type": "boolean",
+      "title": "Add people from Gmail",
+      "description": "Once a day, the senders of your newest inbox emails that you have also written to are added. Nothing is sent and nobody you never wrote to is added.",
+      "default": true
+    }
+  }
+}
