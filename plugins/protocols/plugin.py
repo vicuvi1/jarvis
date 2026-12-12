@@ -199,6 +199,7 @@ class Guard:
         self.on = on
         self.mouse = hands.mouse_position() if on else (0, 0)
         self.said_stop = False
+        self.waited_for: dict | None = None
 
     async def wait_until_still(self):
         """The hand that just clicked Run or Yes may still be moving."""
@@ -411,13 +412,14 @@ class ProtocolsPlugin(BasePlugin):
         await self.ctx.bus.publish("announce", text)
 
     async def find_spot(self, spot: dict, guard: Guard) -> tuple[int, int]:
-        """The app or the page may still be loading, so look for a few seconds."""
-        until = time.monotonic() + FIND_WITHIN_SECS
+        """The app or the page may still be loading, so look for a few seconds, once per spot."""
+        until = time.monotonic() + (0 if guard.waited_for is spot else FIND_WITHIN_SECS)
         while time.monotonic() < until:
             try:
                 return await asyncio.to_thread(hands.go_to, spot, False)
             except NotYet:
                 await guard.sleep(LOOK_AGAIN_SECS)
+        guard.waited_for = spot
         return await asyncio.to_thread(hands.go_to, spot)
 
     async def needs_yes(self, step: dict, guard: Guard) -> bool:

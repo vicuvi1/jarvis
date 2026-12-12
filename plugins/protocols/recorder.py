@@ -68,6 +68,7 @@ class Recorder:
         self.programs = {program_of(title, program) for _, title, program in open_windows()}
         self.window = 0
         self.arrival: dict | None = None  # the step that brings the window back before typing
+        self.newest: dict | None = None  # the step for the window in front, while nothing followed
         self.text, self.field = "", TEXT
         self.acted = self.click_time = 0.0
         self.pressed_at = self.clicked_at = (0, 0)
@@ -232,19 +233,28 @@ class Recorder:
         if not program or program in WINDOWS_OWN:
             return ""
         if front[0] == self.window:
+            self.follow_title(front[1])
             return program
         self.end_text()
         self.window = front[0]
         name = app_name(front[1])
         came_by_itself = time.monotonic() - self.acted < CAUSED_SECS
-        step = {"do": "wait_window" if came_by_itself else "switch", "name": name}
-        if program_of(front[1], program) in self.programs:
+        is_new = program_of(front[1], program) not in self.programs
+        step = {"do": "wait_window" if came_by_itself else "open_app" if is_new else "switch",
+                "name": name}
+        if not is_new:
             self.arrival = step
         else:
             self.programs.add(program_of(front[1], program))
-            self.steps.append(step if came_by_itself else {"do": "open_app", "name": name})
+            self.steps.append(step)
             self.arrival = None
+        self.newest = step
         return program
+
+    def follow_title(self, title: str):
+        """A window that is still loading often has another title at first."""
+        if self.newest and (self.newest is self.arrival or self.newest is self.steps[-1]):
+            self.newest["name"] = app_name(title)
 
 
 def program_of(title: str, program: str) -> str:

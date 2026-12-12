@@ -414,3 +414,33 @@ def test_the_page_records_and_comes_back(pc, monkeypatch):
     assert ProtocolPage(app).record() == {
         "steps": [], "notes": ["ctrl+1", "ctrl+2", "ctrl+off"], "error": "Nothing was recorded."}
     assert done == ["away", "back"]
+
+
+def test_the_title_after_loading_counts(desk):
+    desk.recorder.press(5, 5, "left", desk.clock)
+    desk.windows.append((6, "127.0.0.1_/", "msedge"))
+    desk.front = (6, "127.0.0.1_/")
+    desk.recorder.look_in_front()
+    desk.front = (6, "My page")
+    desk.recorder.look_in_front()
+    type_in(desk, "x")
+    desk.recorder.end_text()
+    desk.front = (6, "Another page")
+    desk.recorder.look_in_front()
+    assert desk.recorder.steps[1] == {"do": "wait_window", "name": "My page"}
+
+
+async def test_a_button_that_is_gone_is_looked_for_once(pc, monkeypatch):
+    tries = []
+
+    def go_to(spot, last_try=True):
+        tries.append(last_try)
+        if not last_try:
+            raise NotYet("not there")
+        return 1, 2
+
+    monkeypatch.setattr(hands, "go_to", go_to)
+    monkeypatch.setattr(pc.module, "FIND_WITHIN_SECS", 0.1)
+    await run(pc, click("Old one"))
+    assert pc.did == ["click left"]
+    assert tries[-2:] == [True, True]
