@@ -41,9 +41,11 @@ def say_duration(seconds: int) -> str:
     return " ".join(parts) or "0 seconds"
 
 
-def clock_time(text: str, day: str | None, now: datetime) -> datetime | None:
+def clock_time(text: str, day: str | None, now: datetime,
+               repeats: bool = False) -> datetime | None:
     """ "6 pm", "18:30", "6.30" -> the next such moment (tomorrow if "tomorrow" was said).
-    Without am/pm, an hour up to 12 means whichever of am/pm comes next."""
+    Without am/pm, an hour up to 12 means whichever of am/pm comes next. Not when it repeats:
+    "6:30 every weekday" is the morning, even when said at noon."""
     found = re.fullmatch(r"(\d{1,2})(?:[:.](\d{2}))?(?: ?([ap])\.? ?m\.?)?", text.strip().lower())
     if not found:
         return None
@@ -57,7 +59,7 @@ def clock_time(text: str, day: str | None, now: datetime) -> datetime | None:
         start += timedelta(days=1)
         return start.replace(hour=hour, minute=minute)
     candidates = [start.replace(hour=hour, minute=minute)]
-    if not half and hour <= 12:
+    if not half and hour <= 12 and not repeats:
         candidates.append(start.replace(hour=(hour + 12) % 24, minute=minute))
     future = [moment for moment in candidates if moment > now]
     if future:
@@ -346,10 +348,12 @@ class TimersPlugin(BasePlugin):
         return f"Alarm set for {when_text(due)}."
 
     async def alarm_intent(self, match: IntentMatch) -> str:
-        due = clock_time(match.groups["time"], match.groups.get("day"), datetime.now())
+        repeat = repeat_key(match.groups.get("repeat"))
+        due = clock_time(match.groups["time"], match.groups.get("day"), datetime.now(),
+                         repeats=bool(repeat))
         if not due:
             return "Sorry, I didn't get the time."
-        return self.start_alarm(due, repeat_key(match.groups.get("repeat")))
+        return self.start_alarm(due, repeat)
 
     async def snooze_intent(self, match: IntentMatch) -> str:
         self.stop_ringing()

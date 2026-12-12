@@ -340,4 +340,3 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - `files__read` with a `question`, the travel watcher, `plugins/second_opinion`
 - Not built: WhatsApp (no official way to send), audio from the phone, system audio in
   meeting notes, departure times from emails, Romanian instant commands
-- Open: `test_alarm_rings_until_heard_and_snoozes` fails during the day ("6:30" → 18:30)

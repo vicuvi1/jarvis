@@ -100,6 +100,15 @@ def test_clock_time_picks_the_next_moment():
     assert timers.clock_time("25", None, now) is None
 
 
+@pytest.mark.parametrize("hour", [3, 12, 22])
+def test_a_repeating_alarm_is_the_time_as_said_whenever_it_is_set(hour):
+    timers = __import__("jarvis_plugin_timers")
+    now = datetime(2026, 12, 11, hour, 0)
+    due = timers.clock_time("6:30", None, now, repeats=True)
+    assert (due.hour, due.minute) == (6, 30) and due > now
+    assert timers.clock_time("6:30 pm", None, now, repeats=True).hour == 18
+
+
 async def test_timer_is_set_listed_and_announced(jarvis):
     assert await say(jarvis, "Set a timer for five minutes.") == "Timer set for 5 minutes."
     assert await say(jarvis, "How much time is left?") == (
