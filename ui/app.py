@@ -39,7 +39,7 @@ MISSING_KEY_MESSAGE = (
     'setx ANTHROPIC_API_KEY "sk-ant-..." and then restart Jarvis.'
 )
 LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)",
-                "wake_word": "Wake word: say \"Hey Jarvis\""}
+                "wake_word": "Wake word: start with \"Jarvis\""}
 WEATHER_EVERY_SECS = 600
 GOOGLE_EVERY_SECS = 300
 UNREAD_EMAIL = "in:inbox is:unread newer_than:2d"

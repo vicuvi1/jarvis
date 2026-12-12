@@ -6,6 +6,7 @@ per clip). The model (~650 MB) downloads from Hugging Face on first use and is c
 """
 import asyncio
 from collections.abc import AsyncGenerator
+from functools import lru_cache
 
 import numpy as np
 from pipecat.frames.frames import Frame, TranscriptionFrame
@@ -18,14 +19,26 @@ MODEL = "nemo-parakeet-tdt-0.6b-v2"
 SAMPLE_RATE = 16000
 
 
+@lru_cache(maxsize=1)
+def load_parakeet():
+    """The model, loaded once: the STT and the wake name share it."""
+    import onnx_asr
+
+    return onnx_asr.load_model(MODEL, quantization="int8")
+
+
+def transcribe(samples: np.ndarray) -> str:
+    """The words in 16 kHz int16 audio."""
+    waveform = samples.astype(np.float32) / 32768
+    return load_parakeet().recognize(waveform, sample_rate=SAMPLE_RATE).strip()
+
+
 class ParakeetSTTService(SegmentedSTTService):
     """Transcribes each finished speech segment in one go with Parakeet."""
 
     def __init__(self, **kwargs):
         super().__init__(settings=STTSettings(model=MODEL, language=Language.EN), **kwargs)
-        import onnx_asr
-
-        self.model = onnx_asr.load_model(MODEL, quantization="int8")
+        load_parakeet()
 
     @property
     def wants_wav_segments(self) -> bool:
@@ -40,8 +53,7 @@ class ParakeetSTTService(SegmentedSTTService):
 
     async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame | None, None]:
         await self.start_processing_metrics()
-        waveform = np.frombuffer(audio, dtype=np.int16).astype(np.float32) / 32768
-        text = await asyncio.to_thread(self.model.recognize, waveform, sample_rate=SAMPLE_RATE)
+        text = await asyncio.to_thread(transcribe, np.frombuffer(audio, dtype=np.int16))
         await self.stop_processing_metrics()
-        if text.strip():
-            yield TranscriptionFrame(text.strip(), self._user_id, time_now_iso8601(), Language.EN)
+        if text:
+            yield TranscriptionFrame(text, self._user_id, time_now_iso8601(), Language.EN)

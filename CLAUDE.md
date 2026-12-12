@@ -6,8 +6,10 @@ Haiku, easy to add many plugins over time.
 
 ## Hard constraints
 - No GPU. Everything local runs on CPU.
-- Bad webcam mic → push-to-talk is the default; "Hey Jarvis" wake word is an option
-  (openWakeWord; its ready-made model is non-commercial, fine for personal use).
+- Bad webcam mic → push-to-talk is the default; starting a sentence with "Jarvis" is an
+  option (`voice/wake_word.py` + `voice/name.py`: VAD, then Parakeet transcribes the first words
+  of whatever is said near the mic and drops them unless the name comes first; the turn keeps
+  the whole sentence. Replaced openWakeWord, which heard a plain "Jarvis" 5 times out of 24).
 - Latency targets: simple commands < 500 ms; LLM answers < 1 s to first spoken word.
 - The user must be able to understand and explain all the code: simple, readable,
   no clever abstractions, no unnecessary frameworks (Pipecat is the one deliberate exception).

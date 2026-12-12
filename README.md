@@ -80,11 +80,13 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 ```
 
 - Hold the orb, or hold **Ctrl+1** anywhere in Windows, and speak. Release to send.
-- Or switch ⚙ → "How to talk to Jarvis" to **Wake word**: say "Hey Jarvis", then your
-  question; Jarvis answers when you stop talking (Ctrl+1 keeps working too). After a 0.2 s
+- Or switch ⚙ → "How to talk to Jarvis" to **Wake word**: start with the name
+  and keep going: "Jarvis, what time is it?". It answers when you stop talking (Ctrl+1 keeps
+  working too). To hear its name, Jarvis transcribes the first words of anything said near
+  the mic, on this PC only, and throws them away when the name isn't first. After a 0.2 s
   pause, Pipecat's Smart Turn model (local, CPU, ships with Pipecat) decides whether you have
   finished or are only pausing mid-sentence; 1.5 s of silence always ends the turn. Both
-  use the mic gain setting (with "auto", set from how loud you said "Hey Jarvis").
+  use the mic gain setting (with "auto", set from how loud you said the name).
 - Or type a question in the box at the bottom and press Enter: it's answered (and spoken)
   exactly like a spoken one.
 - The window is a dashboard: the conversation on the left; on the right the time, weather
@@ -243,12 +245,12 @@ None of these has been tried with a real microphone, real windows, real email or
 yet: they were tested with stand-ins.
 
 **Follow-up without the key.** After Jarvis answers, the microphone stays open for about ten
-seconds, so "and tomorrow?" needs no key and no "Hey Jarvis". It only opens after an answer
+seconds, so "and tomorrow?" needs no key and no name. It only opens after an answer
 (not after a timer or an error). ⚙ → Voice →
 "Listen for a follow-up" turns it off.
 
 **Interrupt.** Just start talking while Jarvis thinks or speaks: it goes quiet and listens (the
-talk key and "Hey Jarvis" do the same). "Stop" only silences it. An echo canceller removes
+talk key does the same). "Stop" only silences it. An echo canceller removes
 Jarvis's own voice from the microphone, so this works on speakers; with very loud speakers it
 can miss your first words, and headphones always work best. ⚙ → Voice → "Stop when I talk"
 turns it off.

@@ -15,7 +15,7 @@ from pipecat.frames.frames import (
 from core.settings import DEFAULTS
 from tests.test_engine import engine  # noqa: F401
 from tests.test_wake_word import FakeTurnModel, FakeVad, frame
-from voice.wake_word import SAMPLE_RATE, WakeWordGate
+from voice.wake_word import FIRST_GAIN_DB, SAMPLE_RATE, WakeWordGate
 
 
 def make_gate(events, turn_model=None, gain="off"):
@@ -126,7 +126,7 @@ async def test_a_short_click_on_the_key_leaves_the_gain_alone():
     await gate.press()
     await gate.process_frame(frame(100), None)
     await gate.release()
-    assert gate.turn_gain_db == 0.0
+    assert gate.turn_gain_db == FIRST_GAIN_DB
 
 
 def test_the_mic_opens_after_claude_has_answered(engine):  # noqa: F811

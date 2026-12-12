@@ -46,10 +46,12 @@ from voice.audio import existing_input_device, input_devices
 from voice.custom_words import CustomWords, parse_words
 from voice.dictation import DictationSwitch, clean_up, spoken_commands
 from voice.echo import EchoCancellingTransport
+from voice.name import without_name
+from voice.parakeet import load_parakeet, transcribe
 from voice.push_to_talk import PushToTalkGate
 from voice.speech import make_tts, warm_up
 from voice.stt import make_stt
-from voice.wake_word import WakeWordGate, load_turn_model, load_wake_model
+from voice.wake_word import WakeWordGate, load_turn_model
 
 NO_TRANSCRIPT_TIMEOUT_SECS = 10
 MIC_SILENT_RESTART_SECS = 8
@@ -205,9 +207,10 @@ class VoiceEngine:
         self.follow_up = settings["follow_up"]
         self.barge_in = settings["barge_in"]
         if wake_word or self.follow_up or self.barge_in:
-            model = await asyncio.to_thread(load_wake_model) if wake_word else None
+            if wake_word:
+                await asyncio.to_thread(load_parakeet)
             turn_model = await asyncio.to_thread(load_turn_model)
-            self.gate = WakeWordGate(settings["gain"], model, turn_model,
+            self.gate = WakeWordGate(settings["gain"], transcribe if wake_word else None, turn_model,
                                      self._on_wake, self._after_turn, on_level=self._on_level,
                                      echo_lost_db=transport.echo.lost_db)
         else:
@@ -411,10 +414,11 @@ class VoiceEngine:
             asyncio.create_task(self._announce(spoken))
 
     def _on_transcript(self, frame: TranscriptionFrame):
+        frame.text = without_name(frame.text.strip())
         self.restarts_in_a_row = 0
         if self.turn and "stt" not in self.turn:
             self.turn["stt"] = self._ms_since_release()
-        self.on_event({"type": "user", "text": frame.text.strip()})
+        self.on_event({"type": "user", "text": frame.text})
         if is_stop(frame.text):
             self._after_stop()
 

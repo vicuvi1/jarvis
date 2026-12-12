@@ -13,7 +13,7 @@ NO = re.compile(
     r"^(no|nope|nah|don't|do not|cancel|stop|never ?mind|not now)\b", re.IGNORECASE
 )
 STOP = re.compile(
-    r"^(stop( talking)?|be quiet|quiet|shut up|never ?mind|cancel|enough|that's enough)$",
+    r"^(stop(ped|s| talking)?|be quiet|quiet|shut up|never ?mind|cancel|enough|that's enough)$",
     re.IGNORECASE,
 )
 EXPIRES_AFTER_SECS = 60

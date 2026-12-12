@@ -31,7 +31,7 @@ hiddenimports = [
     "aiohttp",
 ]
 for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "piper", "piper_tts",
-                "openwakeword", "moonshine_voice", "onnx_asr", "tokenizers", "clr_loader", "pythonnet",
+                "moonshine_voice", "onnx_asr", "tokenizers", "clr_loader", "pythonnet",
                 "comtypes", "pycaw", "pipecat_resampler", "kokoro_onnx", "espeakng_loader",
                 "phonemizer", "winrt", "googleapiclient", "google_auth_oauthlib", "google.auth",
                 "google.oauth2", "httplib2", "oauthlib", "requests_oauthlib", "pypdf", "livekit"]:
@@ -48,7 +48,7 @@ for plugin_file in Path("plugins").glob("*/plugin.py"):
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             hiddenimports.append(node.module)
 datas += collect_data_files("pipecat")
-for distribution in ["pipecat-ai", "jarvis", "openwakeword", "piper-tts", "pywebview", "pycaw",
+for distribution in ["pipecat-ai", "jarvis", "piper-tts", "pywebview", "pycaw",
                      "onnx-asr", "kokoro-onnx", "google-api-python-client", "google-auth"]:
     datas += copy_metadata(distribution, recursive=True)
 

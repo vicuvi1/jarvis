@@ -1,12 +1,17 @@
-"""Wake word mode: say "Hey Jarvis", then your question; Jarvis answers when you stop talking.
+"""Wake word mode: say "Jarvis, what time is it?" in one go; it answers when you stop talking.
 
-openWakeWord listens for "Hey Jarvis" on the CPU (about 2 ms per 80 ms of audio). After it
-hears it, Silero VAD notices short pauses and Pipecat's Smart Turn model (local, CPU, ONNX)
-listens to the whole question to decide whether you have finished or are only pausing
-mid-sentence. If Smart Turn keeps saying "not finished", a longer silence ends the turn anyway.
-Both hear the audio with the mic gain applied: with "auto", the gain that brings the
-"Hey Jarvis" you just said to -3 dBFS, so a quiet mic still ends the turn.
-After Jarvis finishes speaking an answer, a follow-up needs no "Hey Jarvis" for FOLLOW_UP_SECS:
+While the mic is idle, Silero VAD notices when someone starts talking. The first moment of
+what they say is transcribed (Parakeet, on this PC, ~0.1 s) and thrown away unless it starts
+with the name (voice/name.py). If it does, a turn opens that includes everything from the
+first word, so nobody has to wait after the name. Just "Jarvis" opens an empty turn and waits
+for the question.
+
+In a turn, VAD notices short pauses and Pipecat's Smart Turn model (local, CPU, ONNX) listens
+to the whole question to decide whether you have finished or are only pausing mid-sentence.
+If Smart Turn keeps saying "not finished", a longer silence ends the turn anyway. Both hear
+the audio with the mic gain applied: with "auto", the gain that suits how you said the name.
+
+After Jarvis finishes speaking an answer, a follow-up needs no name for FOLLOW_UP_SECS:
 if VAD hears you start talking, a new turn opens (with the last moment of audio, so the first
 word isn't cut off). The talk key still works.
 
@@ -15,11 +20,8 @@ speaks, and the new turn silences it. voice/echo.py has already removed Jarvis's
 from the mic audio. What is left of it is far quieter than what the mic heard, and the user's
 voice is not, so sound that lost more than MAX_LOST_DB is not trusted.
 
-Push-to-talk mode uses the same gate without the wake word model: the key opens a turn as
+Push-to-talk mode uses the same gate without listening for the name: the key opens a turn as
 always, and only a follow-up or talking over Jarvis is heard without it.
-
-Note: openWakeWord's ready-made "hey_jarvis" model is licensed for non-commercial use only
-(CC BY-NC-SA 4.0). Fine for a personal assistant; train your own model before selling Jarvis.
 """
 import asyncio
 import time
@@ -33,32 +35,23 @@ from pipecat.audio.vad.vad_analyzer import VADParams, VADState
 from pipecat.frames.frames import InputAudioRawFrame, ProposedUserStoppedSpeakingFrame
 
 from voice.audio import apply_gain, gain_db_for
+from voice.name import after_name
 from voice.push_to_talk import PushToTalkGate
 
-WAKE_MODEL = "hey_jarvis"
-WAKE_THRESHOLD = 0.5
-CHUNK_SAMPLES = 1280
 SAMPLE_RATE = 16000
 SHORT_PAUSE_SECS = 0.2
 FALLBACK_PAUSE_SECS = 1.5
 NO_SPEECH_TIMEOUT_SECS = 5
 MAX_TURN_SECS = 20
-RECENT_SECS = 2
+RECENT_SECS = 4
+CHECK_NAME_AFTER_SECS = (0.8, 1.6)
+FIRST_GAIN_DB = 20.0
 FOLLOW_UP_SECS = 10
 FOLLOW_UP_LEAD_SECS = 0.6
 THINKING_SECS = 20
 MAX_LOST_DB = 14
 NORMAL_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS)
 BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.5, start_secs=0.16)
-
-
-def load_wake_model():
-    """Download (once, ~3 MB) and load the "Hey Jarvis" model."""
-    from openwakeword.model import Model
-    from openwakeword.utils import download_models
-
-    download_models([WAKE_MODEL])
-    return Model(wakeword_models=[WAKE_MODEL], inference_framework="onnx")
 
 
 def load_turn_model():
@@ -70,21 +63,21 @@ def load_turn_model():
 
 
 class WakeWordGate(PushToTalkGate):
-    """A push-to-talk gate that also opens by itself: when it hears "Hey Jarvis" (model None:
-    never), for a follow-up right after an answer, and when the user talks over Jarvis.
+    """A push-to-talk gate that also opens by itself: when a sentence starts with "Jarvis"
+    (transcribe None: never), for a follow-up right after an answer, and when the user talks over Jarvis.
 
     After a short pause (SHORT_PAUSE_SECS) the turn model is asked whether the user has
     finished; if not, the gate keeps listening until FALLBACK_PAUSE_SECS of silence.
-    on_wake() is called when the wake word is heard, on_end(had_speech) when the turn
-    ends without the talk key: had_speech False means nothing was said after the wake word.
+    on_wake() is called when a turn opens without the key, on_end(had_speech) when the turn
+    ends without the talk key: had_speech False means nothing was said after the name.
     """
 
-    def __init__(self, gain, model, turn_model, on_wake: Callable,
+    def __init__(self, gain, transcribe: Callable[[np.ndarray], str] | None, turn_model, on_wake: Callable,
                  on_end: Callable[[bool], None], on_level=None,
                  echo_lost_db: Callable[[], float] = lambda: 0.0):
         """echo_lost_db(): how much quieter echo cancelling just made the mic audio."""
         super().__init__(gain=gain, on_level=on_level)
-        self.model = model
+        self.transcribe = transcribe
         self.turn_model = turn_model
         self.on_wake = on_wake
         self.on_end = on_end
@@ -93,9 +86,10 @@ class WakeWordGate(PushToTalkGate):
         self.vad.set_sample_rate(SAMPLE_RATE)
         self.turn_model.set_sample_rate(SAMPLE_RATE)
         self.turn_model.update_vad_start_secs(self.vad.params.start_secs)
-        self.pending = np.zeros(0, dtype=np.int16)
         self.recent = np.zeros(0, dtype=np.int16)
-        self.turn_gain_db = 0.0
+        self.talking_secs: float | None = None
+        self.checks_left: list[float] = []
+        self.turn_gain_db = FIRST_GAIN_DB if gain == "auto" else gain_db_for(self.recent, gain)
         self.by_wake = False
         self.heard_speech = False
         self.speaking = False
@@ -133,45 +127,61 @@ class WakeWordGate(PushToTalkGate):
             self.turn_gain_db = gain_db_for(samples, self.gain)
         return await super().release()
 
-    def wake_word_heard(self, frame: InputAudioRawFrame) -> bool:
-        """Feed the audio to openWakeWord in 80 ms chunks; True if one chunk scored high.
-        The last RECENT_SECS of audio are kept either way."""
+    def remember(self, frame: InputAudioRawFrame):
+        """Keep the last RECENT_SECS of audio."""
         samples = np.frombuffer(frame.audio, dtype=np.int16)
         self.recent = np.concatenate([self.recent, samples])[-RECENT_SECS * SAMPLE_RATE:]
-        if not self.model:
-            return False
-        self.pending = np.concatenate([self.pending, samples])
-        heard = False
-        while len(self.pending) >= CHUNK_SAMPLES:
-            chunk, self.pending = self.pending[:CHUNK_SAMPLES], self.pending[CHUNK_SAMPLES:]
-            if self.model.predict(chunk)[WAKE_MODEL] >= WAKE_THRESHOLD:
-                heard = True
-        return heard
 
-    async def follow_up_started(self, frame: InputAudioRawFrame) -> bool:
-        """True when the mic is open without the key and VAD hears the user start talking."""
-        if time.monotonic() > self.follow_up_until:
-            return False
+    async def listen_for_name(self, frame: InputAudioRawFrame):
+        """Someone starts talking: look at their first words, after each time in
+        CHECK_NAME_AFTER_SECS or when they pause, whichever comes first."""
+        audio = apply_gain(np.frombuffer(frame.audio, dtype=np.int16), self.turn_gain_db)
+        state = await self.vad.analyze_audio(audio.tobytes())
+        if state == VADState.SPEAKING and self.talking_secs is None:
+            self.talking_secs = 0.0
+            self.checks_left = list(CHECK_NAME_AFTER_SECS)
+        if self.talking_secs is None:
+            return
+        self.talking_secs += len(audio) / SAMPLE_RATE
+        paused = state == VADState.QUIET
+        if self.checks_left and (paused or self.talking_secs >= self.checks_left[0]):
+            self.checks_left.pop(0)
+            await self.check_name(paused)
+        if paused:
+            self.talking_secs = None
+
+    async def check_name(self, paused: bool):
+        """Open a turn if the words so far start with the name."""
+        said = self.recent[-int((self.talking_secs + FOLLOW_UP_LEAD_SECS) * SAMPLE_RATE):]
+        gain_db = gain_db_for(said, self.gain)
+        rest = after_name(await asyncio.to_thread(self.transcribe, apply_gain(said, gain_db)))
+        if rest is None or (not rest and not paused):
+            return
+        self.talking_secs = None
+        self.turn_gain_db = gain_db
+        if rest:
+            await self.start_turn_with(said)
+        else:
+            await self.start_wake_turn()
+
+    async def user_started_talking(self, frame: InputAudioRawFrame) -> bool:
+        """The mic is open without the key: True when VAD hears the user, not leftover echo."""
         audio = apply_gain(np.frombuffer(frame.audio, dtype=np.int16), self.turn_gain_db)
         state = await self.vad.analyze_audio(audio.tobytes())
         return state == VADState.SPEAKING and self.echo_lost_db() <= MAX_LOST_DB
 
-    async def start_follow_up_turn(self):
-        lead = self.recent[-int(FOLLOW_UP_LEAD_SECS * SAMPLE_RATE):]
-        await self.start_wake_turn(keep_gain=True)
-        self.chunks.append(InputAudioRawFrame(audio=lead.tobytes(), sample_rate=SAMPLE_RATE,
+    async def start_turn_with(self, said: np.ndarray):
+        """A turn that begins with audio from just before it opened."""
+        await self.start_wake_turn()
+        self.chunks.append(InputAudioRawFrame(audio=said.tobytes(), sample_rate=SAMPLE_RATE,
                                               num_channels=1))
         self.heard_speech = True
         self.speaking = True
+        self.turn_model.append_audio(apply_gain(said, self.turn_gain_db).tobytes(), True)
 
-    async def start_wake_turn(self, keep_gain: bool = False):
-        if self.model:
-            self.model.reset()
+    async def start_wake_turn(self):
         self.follow_up_until = 0.0
-        if not keep_gain:
-            self.turn_gain_db = gain_db_for(self.recent, self.gain)
         self.recent = np.zeros(0, dtype=np.int16)
-        self.pending = np.zeros(0, dtype=np.int16)
         self.by_wake = True
         self.heard_speech = False
         self.speaking = False
@@ -194,7 +204,7 @@ class WakeWordGate(PushToTalkGate):
         self.on_end(had_speech)
 
     async def limit_turn(self):
-        """Give up if nothing is said after the wake word, and cap very long turns."""
+        """Give up if nothing is said after the name, and cap very long turns."""
         await asyncio.sleep(NO_SPEECH_TIMEOUT_SECS)
         if self.by_wake and not self.heard_speech:
             await self.end_wake_turn()
@@ -232,10 +242,13 @@ class WakeWordGate(PushToTalkGate):
             if await self.turn_finished(frame.audio):
                 await self.end_wake_turn()
             return
-        if not self.held and self.wake_word_heard(frame):
-            await self.start_wake_turn()
+        if self.held:
+            await super().process_frame(frame, direction)
             return
-        if not self.held and await self.follow_up_started(frame):
-            await self.start_follow_up_turn()
-            return
-        await super().process_frame(frame, direction)
+        self.remember(frame)
+        if time.monotonic() <= self.follow_up_until:
+            self.talking_secs = None
+            if await self.user_started_talking(frame):
+                await self.start_turn_with(self.recent[-int(FOLLOW_UP_LEAD_SECS * SAMPLE_RATE):])
+        elif self.transcribe:
+            await self.listen_for_name(frame)

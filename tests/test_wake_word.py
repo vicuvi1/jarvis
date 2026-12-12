@@ -4,17 +4,22 @@ from pipecat.audio.turn.base_turn_analyzer import EndOfTurnState
 from pipecat.audio.vad.vad_analyzer import VADState
 from pipecat.frames.frames import InputAudioRawFrame
 
-from voice.wake_word import CHUNK_SAMPLES, WakeWordGate
+from voice.name import after_name, without_name
+from voice.wake_word import WakeWordGate
+
+CHUNK_SAMPLES = 1280
 
 
-class FakeModel:
-    """Scores 1.0 on chunks whose first sample is 1000 (our stand-in for "Hey Jarvis")."""
+def hears(text):
+    """Stands in for speech recognition: whatever is said, it heard this."""
+    return lambda samples: text
 
-    def predict(self, chunk):
-        return {"hey_jarvis": 1.0 if chunk[0] == 1000 else 0.0}
 
-    def reset(self):
-        pass
+async def say_jarvis(gate):
+    """Someone says just "Jarvis" and pauses: the gate opens an empty turn."""
+    gate.vad = FakeVad([VADState.SPEAKING, VADState.QUIET])
+    await gate.process_frame(frame(1000), None)
+    await gate.process_frame(frame(1000), None)
 
 
 class FakeVad:
@@ -65,8 +70,8 @@ def frame(value=0, samples=CHUNK_SAMPLES):
     return InputAudioRawFrame(audio=audio, sample_rate=16000, num_channels=1)
 
 
-def make_gate(events, turn_model=None, gain="off"):
-    gate = WakeWordGate(gain, FakeModel(), turn_model or FakeTurnModel(), lambda: events.append("wake"),
+def make_gate(events, turn_model=None, gain="off", heard="Jarvis"):
+    gate = WakeWordGate(gain, hears(heard), turn_model or FakeTurnModel(), lambda: events.append("wake"),
                         lambda had_speech: events.append(f"end:{had_speech}"))
     gate.pushed = []
 
@@ -80,9 +85,8 @@ def make_gate(events, turn_model=None, gain="off"):
 async def test_wake_word_opens_the_turn_and_a_finished_sentence_ends_it():
     events = []
     gate = make_gate(events, FakeTurnModel([EndOfTurnState.COMPLETE]))
-    await gate.process_frame(frame(), None)
     assert events == [] and gate.pushed == []
-    await gate.process_frame(frame(1000), None)
+    await say_jarvis(gate)
     assert events == ["wake"] and gate.held
     gate.vad = FakeVad([VADState.SPEAKING] * 5 + [VADState.QUIET])
     for _ in range(6):
@@ -96,7 +100,7 @@ async def test_wake_word_opens_the_turn_and_a_finished_sentence_ends_it():
 async def test_a_mid_sentence_pause_keeps_listening():
     events = []
     gate = make_gate(events, FakeTurnModel([EndOfTurnState.INCOMPLETE, EndOfTurnState.COMPLETE]))
-    await gate.process_frame(frame(1000), None)
+    await say_jarvis(gate)
     gate.vad = FakeVad([VADState.SPEAKING] * 3 + [VADState.QUIET] * 3
                        + [VADState.SPEAKING] * 3 + [VADState.QUIET])
     for _ in range(9):
@@ -110,7 +114,7 @@ async def test_a_mid_sentence_pause_keeps_listening():
 async def test_a_long_silence_ends_the_turn_even_if_the_model_says_not_done():
     events = []
     gate = make_gate(events, FakeTurnModel([EndOfTurnState.INCOMPLETE], fallback_frames=4))
-    await gate.process_frame(frame(1000), None)
+    await say_jarvis(gate)
     gate.vad = FakeVad([VADState.SPEAKING] * 3 + [VADState.QUIET] * 4)
     for _ in range(6):
         await gate.process_frame(frame(5), None)
@@ -122,7 +126,7 @@ async def test_a_long_silence_ends_the_turn_even_if_the_model_says_not_done():
 async def test_nothing_said_after_the_wake_word_sends_no_audio():
     events = []
     gate = make_gate(events)
-    await gate.process_frame(frame(1000), None)
+    await say_jarvis(gate)
     await gate.end_wake_turn()
     assert events == ["wake", "end:False"]
     assert "VADUserStartedSpeakingFrame" not in gate.pushed
@@ -138,7 +142,7 @@ def test_autostart_command_uses_the_venv_pythonw():
 async def test_the_vad_hears_the_mic_with_the_gain_of_the_wake_word():
     events = []
     gate = make_gate(events, FakeTurnModel([EndOfTurnState.COMPLETE]), gain="auto")
-    await gate.process_frame(frame(1000), None)
+    await say_jarvis(gate)
     gate.vad = FakeVad([VADState.SPEAKING, VADState.QUIET])
     await gate.process_frame(frame(100), None)
     assert 2300 <= gate.vad.heard[0] <= 2330
@@ -191,3 +195,58 @@ def test_only_one_jarvis_at_a_time(monkeypatch):
     first = single_instance._mutex
     assert not single_instance.claim()
     single_instance._mutex = first
+
+
+async def test_the_name_and_the_question_in_one_go():
+    """The user says it without a pause: the turn holds the words already said."""
+    events = []
+    gate = make_gate(events, FakeTurnModel([EndOfTurnState.COMPLETE]), heard="Jarvis, what")
+    gate.vad = FakeVad([VADState.SPEAKING] * 14 + [VADState.QUIET])
+    for _ in range(10):
+        await gate.process_frame(frame(5), None)
+    assert events == []
+    await gate.process_frame(frame(5), None)
+    assert events == ["wake"] and len(gate.chunks[0].audio) == 11 * CHUNK_SAMPLES * 2
+    for _ in range(4):
+        await gate.process_frame(frame(5), None)
+    assert events == ["wake", "end:True"]
+
+
+async def test_a_short_request_is_answered_without_a_long_silence():
+    events = []
+    gate = make_gate(events, FakeTurnModel([EndOfTurnState.COMPLETE]), heard="Jarvis, stop.")
+    gate.vad = FakeVad([VADState.SPEAKING] * 4 + [VADState.QUIET] * 2)
+    for _ in range(6):
+        await gate.process_frame(frame(5), None)
+    assert events == ["wake", "end:True"]
+
+
+async def test_talk_without_the_name_is_ignored_and_looked_at_twice_at_most():
+    events, looks = [], []
+    gate = make_gate(events)
+    gate.transcribe = lambda samples: looks.append(1) or "I told Jarvis about it"
+    gate.vad = FakeVad([VADState.SPEAKING] * 60 + [VADState.QUIET])
+    for _ in range(61):
+        await gate.process_frame(frame(5), None)
+    assert events == [] and gate.pushed == [] and len(looks) == 2
+
+
+@pytest.mark.parametrize("text, rest", [
+    ("Jarvis, what time is it?", "what time is it?"),
+    ("Hey Jarvis open Spotify", "open Spotify"),
+    ("Yarvis, stop.", "stop."),
+    ("Jarvis.", ""),
+    ("Travis is late again", None),
+    ("The service is bad", None),
+    ("I told Jarvis about it", None),
+    ("", None),
+])
+def test_the_name_must_come_first(text, rest):
+    assert after_name(text) == rest
+
+
+def test_the_name_is_not_part_of_the_request():
+    assert without_name("Jarvis, what time is it?") == "What time is it?"
+    assert without_name("What time is it, Jarvis?") == "What time is it?"
+    assert without_name("Jarvis.") == "Jarvis."
+    assert without_name("Who is Jarvis?") == "Who is Jarvis?"

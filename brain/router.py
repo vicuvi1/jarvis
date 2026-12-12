@@ -15,6 +15,8 @@ SOUND_ALIKES = {
     "send": "set",
     "stove": "stop",
     "still": "stop",
+    "opens": "open",
+    "opened": "open",
 }
 SOUND_ALIKE_WORDS = re.compile(r"\b(" + "|".join(SOUND_ALIKES) + r")\b", re.IGNORECASE)
 

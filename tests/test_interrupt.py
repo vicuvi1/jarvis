@@ -23,7 +23,7 @@ from pipecat.workers.runner import WorkerRunner
 
 from brain.pipeline import build_brain
 from tests.test_brain import manager  # noqa: F401
-from tests.test_wake_word import FakeModel, FakeTurnModel, frame
+from tests.test_wake_word import FakeTurnModel, hears, say_jarvis
 from voice.engine import EventTap
 from voice.push_to_talk import PushToTalkGate
 from voice.wake_word import WakeWordGate
@@ -157,12 +157,12 @@ async def test_the_next_question_after_an_interruption_is_answered(manager):  # 
 
 
 async def test_the_wake_word_stops_claude_mid_answer_too(manager):  # noqa: F811
-    gate = WakeWordGate("off", FakeModel(), FakeTurnModel(), lambda: None, lambda had: None)
+    gate = WakeWordGate("off", hears("Jarvis"), FakeTurnModel(), lambda: None, lambda had: None)
     async with Talk(manager, gate, [STORY]) as talk:
         await talk.ask("Tell me a story.")
         await talk.until(lambda: talk.claude.words_sent >= 3)
 
-        await gate.process_frame(frame(1000), None)
+        await say_jarvis(gate)
         await talk.until(lambda: "InterruptionFrame" in talk.seen.names[1:])
         words_when_stopped = talk.claude.words_sent
         await asyncio.sleep(0.3)
