@@ -319,6 +319,8 @@ class TimersPlugin(BasePlugin):
                 handler=self.cancel_tool,
                 risk="confirm",
                 confirm_prompt="Cancel that timer or reminder?",
+                preview=lambda args: next(
+                    (label for alarm_id, _, _, label in self.alarms() if alarm_id == args["id"]), ""),
             ),
         ]
 

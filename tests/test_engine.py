@@ -68,7 +68,7 @@ def test_latency_is_measured_from_key_release(engine):
     latency = engine.events[-1]
     assert latency["type"] == "latency"
     assert 500 <= latency["stt"] <= latency["llm"] <= latency["audio"] < 2000
-    assert {"type": "user", "text": "hi"} in engine.events
+    assert {"type": "user", "text": "hi", "spoken": True} in engine.events
     assert {"type": "assistant", "text": "Hello"} in engine.events
 
 

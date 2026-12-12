@@ -96,6 +96,16 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
   yes card when it needs one, and the answer. On the left are your requests, newest first;
   click one to go back to it. Click "Jarvis" for the start page (it also returns after ten
   quiet minutes). "That was wrong" under an answer helps you correct it.
+- **Jarvis heard you wrong?** Click "Not what I said? Fix it" under your sentence, correct it and
+  press "Ask again": Jarvis does it with the right words and remembers them for next time.
+- "Find a request" on the left searches everything you ever asked.
+- While music or a video plays, its title, buttons and the volume are above the typing box.
+- Answers show tables, links and code properly, with Copy under each. After something that can be
+  reversed there is an Undo button for five minutes. Before an email is sent or an event is
+  added, the yes card shows all of it.
+- **Mini Jarvis:** while you work in another app, a small Jarvis in the corner of the screen shows
+  what it heard, its answer and its yes/no questions. It never takes the keyboard, and stays away
+  from full-screen games and videos. Turn it off in ⚙ → General.
 - While you talk, the light around the eclipse follows your voice, so you can see it hears you.
 - ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
   (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram

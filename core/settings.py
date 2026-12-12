@@ -23,6 +23,7 @@ DEFAULTS = {
     "barge_in": True,
     "quiet_music": True,
     "explain_key": "3",
+    "mini_window": True,
     "brain": "claude",
     "providers": [],
     "keep_recordings": True,

@@ -141,16 +141,21 @@ class MediaPlugin(BasePlugin):
         await getattr(session, method)()
         return reply
 
-    async def now_playing(self) -> str:
+    async def playing(self) -> dict | None:
+        """What the window's player shows: {title, artist, paused}, or None."""
         session = await self.session()
-        if session is None:
+        info = await session.try_get_media_properties_async() if session else None
+        if not info or not info.title:
+            return None
+        return {"title": info.title, "artist": info.artist or "",
+                "paused": session.get_playback_info().playback_status != Status.PLAYING}
+
+    async def now_playing(self) -> str:
+        now = await self.playing()
+        if not now:
             return NOTHING_PLAYING
-        info = await session.try_get_media_properties_async()
-        if not info.title:
-            return NOTHING_PLAYING
-        paused = session.get_playback_info().playback_status != Status.PLAYING
-        by = f" by {info.artist}" if info.artist else ""
-        return f"{'Paused' if paused else 'Playing'}: {info.title}{by}."
+        by = f" by {now['artist']}" if now["artist"] else ""
+        return f"{'Paused' if now['paused'] else 'Playing'}: {now['title']}{by}."
 
     def intents(self) -> list[Intent]:
         def run(action):

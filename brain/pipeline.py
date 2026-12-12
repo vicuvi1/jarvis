@@ -233,7 +233,7 @@ def build_brain(
     on_say: Callable[[str], None],
     language: str = "en",
     mcp=None,
-    on_confirm: Callable[[str | None], None] | None = None,
+    on_confirm: Callable[[str | None, str], None] | None = None,
     provider: dict | None = None,
     on_handled: Callable[[str, str], None] = lambda kind, detail: None,
     open_microphone: Callable[[], bool] = lambda: False,
@@ -243,7 +243,7 @@ def build_brain(
     up to 5 s after an instant reply.
     on_say(text) is called for everything Jarvis says without Claude writing it.
     mcp: the McpManager, whose running servers' tools Claude can use too.
-    on_confirm(prompt or None): an action starts or stops waiting for a yes.
+    on_confirm(prompt or None, preview): an action starts or stops waiting for a yes.
     provider: the AI that answers instead of Claude (core/providers.py).
     on_handled, open_microphone: see RouterProcessor."""
     confirm = ConfirmGate(on_confirm)

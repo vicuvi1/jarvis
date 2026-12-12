@@ -648,7 +648,7 @@ class VoiceEngine:
             self.turns.set(stt_ms=self.turn["stt"])
         self.turns.set(text=frame.text)
         self._begin_work(frame.text)
-        self.on_event({"type": "user", "text": frame.text})
+        self.on_event({"type": "user", "text": frame.text, "spoken": True})
         if is_stop(frame.text):
             self._after_stop()
 
@@ -668,9 +668,9 @@ class VoiceEngine:
         else:
             self.unspoken.append(text)
 
-    def _on_confirm(self, prompt: str | None):
+    def _on_confirm(self, prompt: str | None, preview: str = ""):
         self.asked = prompt or self.asked
-        self.on_event({"type": "confirm", "prompt": prompt})
+        self.on_event({"type": "confirm", "prompt": prompt, "preview": preview})
 
     def _on_say(self, text: str):
         self.reply_text += f" {text}"

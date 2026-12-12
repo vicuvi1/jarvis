@@ -69,7 +69,9 @@ def result_text(result: ToolResult) -> str:
 @dataclass
 class Tool:
     """A function Claude can call. input_schema is a JSON schema for the arguments.
-    Anything that sends, deletes, spends money or changes system settings must be "confirm"."""
+    Anything that sends, deletes, spends money or changes system settings must be "confirm".
+    preview(args): for a "confirm" tool, what exactly will happen (the whole email), shown on
+    the yes card but not spoken."""
 
     name: str
     description: str
@@ -77,6 +79,7 @@ class Tool:
     handler: Callable[[dict], Awaitable[ToolResult]]
     risk: Risk = "safe"
     confirm_prompt: str | None = None
+    preview: Callable[[dict], str] | None = None
 
 
 class PluginSettings:

@@ -191,6 +191,13 @@ Each plugin = folder `plugins/<name>/` with:
   conversation and sends it to the window from the first tool call on; the tasks plugin publishes
   its own on the bus topic `"work"`. The page (`showWork` in `app.js`) shows the steps under the
   request, and the yes/no card at the end of the conversation. Haiku hands long or hard jobs to the tasks plugin itself
+- `Tool(preview=...)`: what exactly will happen (the whole email), shown on the yes card, not spoken
+- Mini Jarvis (`ui/mini.py`, `mini.html`, setting `mini_window`): a second pywebview window, made with
+  `focus=False` and shown with Windows' ShowWindow(SW_SHOWNOACTIVATE); pywebview's `show()` would take
+  the keyboard. Never set `on_top` from a thread (it can freeze the app) and never make it
+  transparent (pywebview 6.2.1 has bugs there)
+- The page rests: 8 s after the last event its endless animations stop (`stayAwake` in `app.js`).
+  Don't add an endless animation that also runs while idle
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.
 
 PluginManager:

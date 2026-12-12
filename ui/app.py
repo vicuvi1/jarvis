@@ -17,7 +17,14 @@ from loguru import logger
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from core import mistakes, providers
 from core.clipboard import set_clipboard_text
-from core.db import add_history, connect, recent_history, recent_tool_calls
+from core.db import (
+    add_history,
+    connect,
+    conversation_from,
+    find_requests,
+    recent_history,
+    recent_tool_calls,
+)
 from core.latency import average_latency, recent_latency, record_latency
 from core.log import setup_logging
 from core.paths import PROJECT_DIR
@@ -32,6 +39,7 @@ from plugins.watchers.plugin import emails, meetings_today
 from ui import STARTED_AT, autostart, single_instance
 from ui.explain import explain_request
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
+from ui.mini import MiniJarvis
 from ui.tray import Tray
 from voice.audio import input_devices
 from voice.corrections import add_correction, learn
@@ -125,6 +133,34 @@ class Api:
 
     def toggle_mute(self):
         self._app.toggle_mute()
+
+    def open_link(self, url: str):
+        if url.startswith(("https://", "http://")):
+            webbrowser.open(url)
+
+    def copy_text(self, text: str) -> bool:
+        return set_clipboard_text(text)
+
+    def find_requests(self, query: str) -> list[dict]:
+        return find_requests(self._app.db, query)
+
+    def conversation_from(self, message_id: int) -> list[dict]:
+        return conversation_from(self._app.db, message_id)
+
+    def fix_heard(self, heard: str, meant: str) -> dict:
+        return self._app.fix_heard(heard, meant)
+
+    def player(self) -> dict | None:
+        return self._app.player()
+
+    def control_player(self, action: str) -> dict | None:
+        return self._app.control_player(action)
+
+    def set_volume(self, level: int):
+        self._app.set_volume(level)
+
+    def set_mini_window(self, on: bool):
+        self._app.set_mini_window(on)
 
     def set_start_with_windows(self, enabled: bool) -> bool:
         autostart.set_enabled(enabled)
@@ -226,10 +262,12 @@ class JarvisApp:
         self.manager.bus.subscribe("announce", self.notify)
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
         self.manager.bus.subscribe("work", self.show_work)
+        self.manager.bus.subscribe("can_undo", self.show_undo)
         self.mcp = McpManager(self.settings, self.db)
         self.reply = ""
         self.api_key = env_var("ANTHROPIC_API_KEY")
         self.window = None
+        self.mini: MiniJarvis | None = None
         self.to_page = queue.Queue()
         threading.Thread(target=self.send_to_page, daemon=True).start()
         self.engine = None
@@ -253,6 +291,8 @@ class JarvisApp:
             screen=main_screen(), background_color="#0c0d10",
         )
         self.window.events.closing += self.on_closing
+        self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.send_text, self.show_window)
+        self.mini.set_enabled(self.settings.get("mini_window"))
         self.tray.start()
         webview.start(icon=str(ICON))
         try:
@@ -284,16 +324,33 @@ class JarvisApp:
         """The steps of a background task, for the window's work panel."""
         self.send({"type": "work", "work": work})
 
+    async def show_undo(self, undo: dict):
+        """An action can be undone for a few minutes, or (what: None) no longer."""
+        self.send({"type": "undo", **undo})
+
     def toggle_window(self):
         if self.visible:
             self.window.hide()
+            self.visible = False
         else:
-            self.window.show()
-            self.window.restore()
-        self.visible = not self.visible
+            self.show_window()
+
+    def show_window(self):
+        self.window.show()
+        self.window.restore()
+        self.visible = True
+        if self.mini:
+            self.mini.hide()
+
+    def set_mini_window(self, on: bool):
+        self.settings.set("mini_window", bool(on))
+        if self.mini:
+            self.mini.set_enabled(bool(on))
 
     def quit(self):
         self.quitting = True
+        if self.mini:
+            self.mini.close()
         self.window.destroy()
 
     async def quit_after_goodbye(self, _):
@@ -378,6 +435,8 @@ class JarvisApp:
             return
         self.remember(event)
         self.to_page.put(event)
+        if self.mini:
+            self.mini.on_event(event)
 
     def type_dictation(self, text: str):
         """Own thread: waits until Ctrl is let go, then types what was dictated."""
@@ -643,6 +702,37 @@ class JarvisApp:
         self.settings.set("corrections",
                           add_correction(self.settings.get("corrections"), learned))
         return {"learned": learned, "error": None}
+
+    def fix_heard(self, heard: str, meant: str) -> dict:
+        """The user corrected their sentence in the conversation: learn it and do it again."""
+        answer = self.teach(heard, meant)
+        self.send_text(meant)
+        return answer
+
+    def player(self) -> dict | None:
+        """The song or video that plays now and the speaker volume, or None."""
+        media, system = self.plugin("media"), self.plugin("system")
+        if not media or not self.engine:
+            return None
+        try:
+            now = self.engine.run(media.playing(), timeout=5)
+            if now and system:
+                now["volume"] = self.engine.run(system.volume(), timeout=5)
+            return now
+        except Exception:  # noqa: BLE001
+            logger.exception("Couldn't read what is playing")
+            return None
+
+    def control_player(self, action: str) -> dict | None:
+        media = self.plugin("media")
+        if media and self.engine and action in ("play", "pause", "next", "previous"):
+            self.engine.run(media.control(action), timeout=5)
+        return self.player()
+
+    def set_volume(self, level: int):
+        system = self.plugin("system")
+        if system and self.engine:
+            self.engine.run(system.volume(int(level)), timeout=5)
 
     def forget_correction(self, heard: str) -> list[dict]:
         kept = [c for c in self.settings.get("corrections") if c["heard"] != heard]

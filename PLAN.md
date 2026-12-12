@@ -379,3 +379,10 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
   start page, "About you" and "Connect". The six cards, the bottom bar and the work panel are gone
 - From the mistakes report: "yeah" and "okay" no longer count as mistakes, a sentence that stops
   in the middle ("search for music and") waits for the rest, a double click asks once
+
+### Window upgrades after the research — done 2026-12-12
+- Fix a misheard sentence in the conversation and ask again, player, tables/links/code/Copy, whole
+  email on the yes card, Undo button, search in all requests, a window that rests when idle
+- Mini Jarvis: tested next to another app, which kept the keyboard every time; not yet tried on two
+  screens with different scaling
+- Left out on purpose: spoken tips, pop-up suggestions, live words while speaking, more questions

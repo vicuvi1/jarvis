@@ -42,6 +42,9 @@ const FACES = {
 const FACE_STAYS_SECS = 8;
 const HAPPY_SECS = 2.5;
 const HOME_AFTER_MINUTES = 10;
+const REST_AFTER_SECS = 8;
+const BLINK_EVERY_SECS = 9;
+const PLAYER_EVERY_SECS = 3;
 const OFFERS_SHOWN = 4;
 const STATUS_NAMES = { loaded: "On", disabled: "Off", failed: "Failed", invalid: "Broken" };
 
@@ -61,16 +64,19 @@ const jarvis = {
       if (lastStatus === "loading" && event.value === "idle") refreshDashboard();
       setStatus(event.value);
     }
-    else if (event.type === "user") addUserMessage(event.text);
+    else if (event.type === "user") addUserMessage(event.text, event.spoken);
     else if (event.type === "assistant") addReplyText(event.text);
     else if (event.type === "assistant_end") {
+      $("announcer").textContent = lastMessage("jarvis")?.raw || "";
       currentReply = null;
+      placeUndo();
       refreshDashboard();
     }
     else if (event.type === "level") setLevel(event.value);
     else if (event.type === "error") showBanner(event.message);
     else if (event.type === "muted") setMuted(event.value);
-    else if (event.type === "confirm") showConfirm(event.prompt);
+    else if (event.type === "confirm") showConfirm(event.prompt, event.preview);
+    else if (event.type === "undo") setUndo(event);
     else if (event.type === "work") showWork(event.work);
     else if (event.type === "conversation") setTalkingFreely(event.value);
     else if (event.type === "overheard") markOverheard();
@@ -85,6 +91,7 @@ function setStatus(value) {
   lastStatus = value;
   const shown = muted && value === "idle" ? "muted" : value;
   document.body.dataset.state = shown;
+  stayAwake();
   const wakeWord = state?.settings.listen_mode === "wake_word";
   const hint = shown === "idle" && talkingFreely ? FREE_TALK_HINT
     : shown === "idle" && wakeWord ? WAKE_WORD_HINT
@@ -143,16 +150,36 @@ function wakeFace() {
   }, FACE_STAYS_SECS * 1000);
 }
 
+/* The light moves while something happens. When nothing does, it stands still: an endless
+   animation keeps the graphics chip and a part of the CPU busy. Only a blink is left. */
+let restTimer = null;
+
+function stayAwake() {
+  document.body.classList.remove("resting");
+  clearTimeout(restTimer);
+  restTimer = setTimeout(() => {
+    if (["idle", "muted"].includes(document.body.dataset.state)) document.body.classList.add("resting");
+  }, REST_AFTER_SECS * 1000);
+}
+
+function blink() {
+  if (document.hidden || !document.body.classList.contains("resting")) return;
+  document.body.classList.add("blink");
+  setTimeout(() => document.body.classList.remove("blink"), 160);
+}
+
 let confirmTimer = null;
 
 /* A risky action waits for a yes: the card stands at the end of the conversation. */
-function showConfirm(prompt) {
+function showConfirm(prompt, preview = "") {
   clearTimeout(confirmTimer);
   $("confirm").hidden = !prompt;
   showFace();
   showHeadline();
   if (!prompt) return;
   $("confirm").dataset.prompt = prompt.trim();
+  $("confirm-preview").textContent = preview;
+  $("confirm-preview").hidden = !preview;
   $("confirm-text").textContent = prompt.replace(/ Say yes or no\.$/, "");
   const last = lastMessage("jarvis");
   if (last?.raw.trim() === prompt.trim()) last.remove();
@@ -259,6 +286,7 @@ const NO_REQUEST = /^(?:yes|yeah|yep|no|nope|ok|okay|sure|stop|thanks|thank you|
 const RUNS_SHOWN = 30;
 
 function renderRuns() {
+  if ($("find").value.trim()) return;
   const rows = [];
   if (works.background) {
     rows.push(element("p", "runs-label", "In the background"),
@@ -276,6 +304,67 @@ function renderRuns() {
   }
   if (!rows.length) rows.push(element("p", "runs-label", "What you ask me shows up here."));
   $("runs").replaceChildren(...rows);
+}
+
+/* The search box looks through everything you ever asked. */
+async function findRequests() {
+  const query = $("find").value.trim();
+  if (!query) return renderRuns();
+  const found = await window.pywebview.api.find_requests(query);
+  if (query !== $("find").value.trim()) return;
+  $("runs").replaceChildren(...found.map((item) => {
+    const row = element("button", "run");
+    row.type = "button";
+    row.title = item.text;
+    row.append(element("i"), element("span", "", item.text),
+      element("small", "", shortTimeLabel(new Date(item.ts * 1000))));
+    row.addEventListener("click", () => openPast(item));
+    return row;
+  }));
+  if (!found.length) $("runs").append(element("p", "runs-label", "Nothing found."));
+}
+
+/* An old request and what followed, without mixing it into today's conversation */
+async function openPast(item) {
+  const messages = await window.pywebview.api.conversation_from(item.id);
+  $("past-date").textContent = timeLabel(new Date(item.ts * 1000));
+  $("past-messages").replaceChildren(...messages.map((old) => {
+    const message = element("div", `message ${old.role === "user" ? "user" : "jarvis"}`);
+    const bubble = element("div", "bubble");
+    if (old.role === "user") bubble.textContent = old.text;
+    else renderReply(bubble, old.text);
+    message.append(bubble);
+    return message;
+  }));
+  $("past-again").onclick = () => {
+    closePanels();
+    ask(item.text)();
+  };
+  openPanel("past");
+}
+
+/* Now playing: what Windows plays, with its buttons and the speaker volume */
+let playing = null;
+
+async function refreshPlayer() {
+  if (document.hidden || cannotAsk() || !window.pywebview?.api) return;
+  renderPlayer(await window.pywebview.api.player());
+}
+
+function renderPlayer(now) {
+  playing = now;
+  $("player").hidden = !now;
+  if (!now) return;
+  $("player-title").textContent = $("player-title").title = now.title;
+  $("player-artist").textContent = now.artist;
+  const action = now.paused ? "Play" : "Pause";
+  $("player").classList.toggle("paused", now.paused);
+  $("player-toggle").dataset.play = action.toLowerCase();
+  $("player-toggle").title = action;
+  $("player-toggle").setAttribute("aria-label", action);
+  if (document.activeElement !== $("player-volume") && now.volume != null) {
+    $("player-volume").value = now.volume;
+  }
 }
 
 function runRow(text, status, target) {
@@ -388,22 +477,106 @@ function addMessage(kind, text, date = new Date(), open = true) {
   const meta = element("div", "meta");
   meta.append(element("span", "", timeLabel(date)));
   if (kind === "jarvis") {
-    const wrong = element("button", "wrong", "That was wrong");
-    wrong.type = "button";
-    wrong.addEventListener("click", () => startTyping("No, I meant "));
-    meta.append(wrong);
+    meta.append(copyButton(() => message.raw), metaButton("That was wrong", () => startTyping("No, I meant ")));
+  } else {
+    meta.append(metaButton("Not what I said? Fix it", () => fixMessage(message)));
   }
   message.append(bubble, meta);
   addToChat(message, open);
   return message;
 }
 
-function addUserMessage(text) {
+function metaButton(text, action) {
+  const button = element("button", "wrong", text);
+  button.type = "button";
+  button.addEventListener("click", action);
+  return button;
+}
+
+function copyButton(text) {
+  const button = metaButton("Copy", async () => {
+    button.textContent = await window.pywebview.api.copy_text(text()) ? "Copied" : "Couldn't copy";
+    setTimeout(() => (button.textContent = "Copy"), 1500);
+  });
+  return button;
+}
+
+function addUserMessage(text, spoken) {
   if (!text) return;
   currentReply = null;
   delete works.now;
-  addMessage("user", text);
+  lastMessage("user")?.classList.remove("newest");
+  const message = addMessage("user", text);
+  message.spoken = spoken;
+  message.classList.toggle("newest", Boolean(spoken));
   renderRuns();
+}
+
+/* Correct a sentence: Jarvis does it again with the right words, and if it had heard them
+   wrong, it remembers them for next time. */
+function fixMessage(message) {
+  if (message.querySelector("form")) return;
+  const bubble = message.querySelector(".bubble");
+  const form = element("form", "fix");
+  const input = element("input");
+  input.type = "text";
+  input.value = message.raw;
+  input.setAttribute("aria-label", "What you really said");
+  const again = element("button", "primary small", "Ask again");
+  again.type = "submit";
+  const close = () => {
+    form.replaceWith(bubble);
+    message.classList.remove("fixing");
+  };
+  form.append(input, again, smallButton("Cancel", close));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const meant = input.value.trim();
+    if (!meant || cannotAsk()) return;
+    close();
+    askAgain(message, meant);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") close();
+  });
+  message.classList.add("fixing");
+  bubble.replaceWith(form);
+  input.focus();
+  input.select();
+}
+
+async function askAgain(message, meant) {
+  hideBanner();
+  if (!message.spoken || meant === message.raw) return window.pywebview.api.send_text(meant);
+  message.classList.add("overheard");
+  const { learned } = await window.pywebview.api.fix_heard(message.raw, meant);
+  if (!learned) return;
+  const note = element("span", "", `From now on “${learned.heard}” means “${learned.meant}”`);
+  const forget = metaButton("Forget that", async () => {
+    await window.pywebview.api.forget_correction(learned.heard);
+    note.remove();
+    forget.remove();
+  });
+  message.querySelector(".meta").append(note, forget);
+}
+
+/* Undo: a button under the answer of the action, for as long as it can be undone */
+let undo = null;
+
+function setUndo(event) {
+  document.querySelector(".undo")?.remove();
+  clearTimeout(undo?.timer);
+  undo = event.what ? { what: event.what, timer: setTimeout(() => setUndo({}), event.secs * 1000) } : null;
+}
+
+function placeUndo() {
+  const answer = lastMessage("jarvis");
+  if (!undo || undo.placed || !answer) return;
+  undo.placed = true;
+  const button = metaButton("Undo", () => ask("Undo that")());
+  button.classList.add("undo");
+  button.title = `Then ${undo.what}`;
+  answer.querySelector(".meta span").after(button);
 }
 
 /* In an open conversation: the last sentence was for somebody else. */
@@ -424,10 +597,31 @@ function addReplyText(text) {
   scrollDown();
 }
 
+const TABLE_LINE = /^\s*\|.*\|\s*$/;
+const TABLE_RULE = /^\s*\|[\s:|-]+\|\s*$/;
+
+/* Claude writes Markdown: headings, lists, tables, code, links, bold. */
 function renderReply(box, text) {
   box.replaceChildren();
   let list = null;
-  for (const line of text.split("\n")) {
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim().startsWith("```")) {
+      const code = [];
+      while (++i < lines.length && !lines[i].trim().startsWith("```")) code.push(lines[i]);
+      box.append(codeBlock(code.join("\n")));
+      list = null;
+      continue;
+    }
+    if (TABLE_LINE.test(line) && TABLE_RULE.test(lines[i + 1] || "")) {
+      const rows = [line];
+      for (i += 2; i < lines.length && TABLE_LINE.test(lines[i]); i++) rows.push(lines[i]);
+      i--;
+      box.append(table(rows));
+      list = null;
+      continue;
+    }
     const item = line.match(/^\s*(?:[-*•]|(\d+)\.)\s+(.*)$/);
     if (item) {
       const tag = item[1] ? "ol" : "ul";
@@ -445,9 +639,45 @@ function renderReply(box, text) {
   }
 }
 
+function codeBlock(code) {
+  const block = element("div", "code-block");
+  block.append(element("pre", "", code), copyButton(() => code));
+  return block;
+}
+
+function table(rows) {
+  const node = element("table");
+  rows.forEach((row, index) => {
+    const tr = element("tr");
+    const cells = row.trim().slice(1, -1).split("|");
+    tr.append(...cells.map((cell) => addInline(element(index ? "td" : "th"), cell.trim())));
+    node.append(tr);
+  });
+  const scroller = element("div", "table");
+  scroller.append(node);
+  return scroller;
+}
+
+/* Opens in the browser. The real address is in the tooltip. */
+function link(text, url) {
+  const node = element("a", "", text);
+  node.href = url;
+  node.title = url;
+  node.addEventListener("click", (event) => {
+    event.preventDefault();
+    window.pywebview.api.open_link(url);
+  });
+  return node;
+}
+
+const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]])/;
+
 function addInline(node, text) {
-  for (const part of text.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
-    if (/^\*\*[^*]+\*\*$/.test(part)) node.append(element("strong", "", part.slice(2, -2)));
+  for (const part of text.split(INLINE)) {
+    const named = part.match(/^\[([^\]]+)\]\((https?:[^)]+)\)$/);
+    if (named) node.append(link(named[1], named[2]));
+    else if (/^https?:\/\//.test(part)) node.append(link(part, part));
+    else if (/^\*\*[^*]+\*\*$/.test(part)) node.append(addInline(element("strong"), part.slice(2, -2)));
     else if (/^`[^`]+`$/.test(part)) node.append(element("code", "", part.slice(1, -1)));
     else if (part) node.append(part);
   }
@@ -605,7 +835,7 @@ function offersFrom(data) {
   for (const name of data.routines.slice(0, 2)) {
     offer("notes", `Run “${name}”`, "One of your routines", "Start", ask(name));
   }
-  offer("job", "Play some music", "I open it and check that it plays", "Play", ask("Play some music"));
+  if (!playing) offer("job", "Play some music", "I open it and check that it plays", "Play", ask("Play some music"));
   offer("memory", "What's on my screen?", "I take a look and explain it", "Look", ask("Explain what is on my screen."));
   offer("notes", "Research something", "I work on it in the background and tell you when it's done", "Give me a topic", () => startTyping("In the background, research "));
   offer("files", "How was my day?", "What you asked, did and planned", "Tell me", ask("Give me a briefing"));
@@ -851,6 +1081,7 @@ function fillSettings() {
   fillSelect($("explain-key"), Object.entries(state.dictation_keys), state.settings.explain_key);
   $("follow-up").checked = state.settings.follow_up;
   $("barge-in").checked = state.settings.barge_in;
+  $("mini-window").checked = state.settings.mini_window;
   $("quiet-music").checked = state.settings.quiet_music;
   fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
   $("start-with-windows").checked = state.start_with_windows;
@@ -1502,6 +1733,22 @@ $("quiet-switch").addEventListener("change", async (event) => {
 });
 setInterval(refreshAutomation, 5000);
 setInterval(leaveOldConversation, 30000);
+setInterval(refreshPlayer, PLAYER_EVERY_SECS * 1000);
+setInterval(blink, BLINK_EVERY_SECS * 1000);
+let findTimer = null;
+$("find").addEventListener("input", () => {
+  clearTimeout(findTimer);
+  findTimer = setTimeout(findRequests, 150);
+});
+$("past-close").addEventListener("click", closePanels);
+document.querySelectorAll("[data-play]").forEach((button) => {
+  button.addEventListener("click", async () => renderPlayer(await window.pywebview.api.control_player(button.dataset.play)));
+});
+$("player-volume").addEventListener("input", (event) => {
+  window.pywebview.api.set_volume(Number(event.target.value));
+});
+$("player-volume").addEventListener("change", (event) => event.target.blur());
+$("mini-window").addEventListener("change", (event) => window.pywebview.api.set_mini_window(event.target.checked));
 $("confirm-yes").addEventListener("click", () => answerConfirm("yes"));
 $("confirm-no").addEventListener("click", () => answerConfirm("no"));
 $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mute());
