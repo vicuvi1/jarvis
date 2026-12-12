@@ -23,6 +23,7 @@ hiddenimports = [
     "keyring.backends.Windows",
     "pycaw.pycaw",
     "PIL.ImageGrab",
+    "winsound",
     "aiohttp",
 ]
 for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "piper",
