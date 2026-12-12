@@ -872,3 +872,52 @@ async def test_a_habit_is_offered_once_as_a_routine(jarvis):
     assert len(jarvis.announced) == 1
     plugin.ctx.store.execute("UPDATE offered SET ts = 0")
     assert "routines__save" not in plugin.prompt_context()
+
+
+async def test_a_scheduled_routine_and_task_run_once_at_their_time(jarvis):
+    from plugins.routines.plugin import days_text, schedule_due
+
+    monday_9 = datetime(2026, 12, 14, 9, 0)
+    assert schedule_due(monday_9, 540, [0], None)
+    assert schedule_due(monday_9.replace(minute=10), 540, [0], None)
+    assert not schedule_due(monday_9.replace(minute=11), 540, [0], None)
+    assert not schedule_due(monday_9.replace(hour=8, minute=59), 540, [0], None)
+    assert not schedule_due(monday_9, 540, [1], None)
+    assert not schedule_due(monday_9, 540, [0], "2026-12-14")
+    assert days_text([0, 1, 2, 3, 4]) == "on weekdays" and days_text([4]) == "on Friday"
+
+    run = jarvis.manager.run_tool
+    steps = [{"tool": "system__set_volume", "args": {"level": 30}}]
+    await run("routines__save", {"name": "work mode", "steps": steps})
+    missing = await run("routines__schedule", {"kind": "routine", "what": "cinema", "time": "9:00"})
+    bad_time = await run("routines__schedule", {"kind": "task", "what": "x", "time": "25:00"})
+    assert missing.is_error and bad_time.is_error
+    saved = await run("routines__schedule", {"kind": "routine", "what": "Work mode",
+                                             "time": "09:00", "days": ["mon", "tue"]})
+    assert saved.content.startswith("Scheduled for 09:00 on Monday, Tuesday.")
+    await run("routines__schedule", {"kind": "task", "what": "Summarize my week", "time": "9:05"})
+    listed = (await run("routines__list", {})).content
+    assert "[1] 09:00 on Monday, Tuesday: routine work mode" in listed
+    assert "[2] 09:05 every day: background task: Summarize my week" in listed
+
+    plugin = jarvis.manager.plugins["routines"].plugin
+    started = []
+
+    async def run_tool(name, args):
+        started.append((name, args))
+        return ToolResult("ok")
+
+    real_run_tool, plugin.ctx.run_tool = plugin.ctx.run_tool, run_tool
+    await plugin.run_due(datetime(2026, 12, 13, 9, 1))
+    assert started == [] and jarvis.announced == []
+    await plugin.run_due(monday_9.replace(minute=1))
+    await plugin.run_due(monday_9.replace(minute=2))
+    assert jarvis.announced == ["Scheduled: Work mode: done."]
+    await plugin.run_due(monday_9.replace(minute=6))
+    assert started == [("system__set_volume", {"level": 30}),
+                       ("tasks__start", {"goal": "Summarize my week"})]
+
+    plugin.ctx.run_tool = real_run_tool
+    assert (await run("routines__unschedule", {"id": 2})).content == "Removed."
+    await run("routines__delete", {"name": "work mode"})
+    assert "Schedules" not in (await run("routines__list", {})).content

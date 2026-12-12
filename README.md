@@ -167,6 +167,12 @@ name and answer yes. It offers right after you said them again, at most once a d
 never the same group twice. It only looks at your own sentences from the last 30 days, on
 this PC. Turn it off in ⚙ under the routines plugin.
 
+**Schedules.** "Every weekday at 9, run work mode" or "every Friday at 17:00, summarize my
+week's email in the background". Jarvis asks for a yes, then runs the routine or starts the
+background task by itself at that time and tells you ("Scheduled: Work mode: done."). "What
+is scheduled?" lists them, "remove the work mode schedule" deletes one (asks first).
+Schedules only run while Jarvis is open; one that was due while it was closed is skipped.
+
 **Watchers.** Jarvis speaks up on its own, without Claude: "In 10 minutes: Standup" before
 a calendar event, "New email from Ana: Lunch tomorrow?" for new email Gmail marked important,
 and "Heads up: rain is likely around 16:00" when it is dry now and rain is coming within

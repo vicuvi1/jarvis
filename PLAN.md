@@ -299,3 +299,11 @@ tasks → cheaper screen follow-ups → cost view → tool count.
   prompt context says what was offered; on "make that a routine" Claude calls
   `routines__save`, which asks for a yes as always. Setting `suggest` (on by default)
 - Real history on this PC: 23 messages on 2 days, so nothing to offer yet
+
+### Scheduled routines and tasks — done
+- `plugins/routines`: table `schedules(kind, what, minutes, days, last_run)`; tools
+  `schedule` and `unschedule` (both ask for a yes), `list` also shows schedules
+- `watch_schedules` checks every 30 s; `schedule_due`: right weekday, from the minute up to
+  10 minutes late, once a day. A routine runs through `run_and_tell` and is announced; a
+  task goes to `tasks__start`, which announces its own result
+- Deleting a routine removes its schedules. Not shown in the window yet
