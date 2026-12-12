@@ -1,0 +1,9 @@
+{
+  "name": "windows",
+  "version": "1.0.0",
+  "description": "Window control by voice: \"put this on the left half\", \"maximize this\", \"minimize this\", \"switch to the browser\", \"close this window\" (asks first). It acts on the window in front, never on Jarvis's own.",
+  "class": "WindowsPlugin",
+  "enabled": true,
+  "permissions": ["system"],
+  "settings": {}
+}
