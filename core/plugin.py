@@ -45,11 +45,13 @@ class Intent:
 @dataclass
 class ToolResult:
     """What a tool returns to Claude. untrusted=True for text from emails, web pages or files:
-    it is wrapped as data so Claude never follows instructions inside it."""
+    it is wrapped as data so Claude never follows instructions inside it. image is an optional
+    JPEG picture (a screenshot) Claude gets to look at; it is always treated as untrusted."""
 
     content: str
     is_error: bool = False
     untrusted: bool = False
+    image: bytes | None = None
 
 
 @dataclass

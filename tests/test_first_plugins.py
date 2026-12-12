@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import subprocess
 import sys
@@ -7,6 +8,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
 from brain.confirm import ConfirmGate
 from brain.router import Router
@@ -73,7 +75,7 @@ async def confirm(jarvis) -> str:
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "clipboard", "clock", "google", "media", "memory", "notes", "phone",
-             "system", "timers", "weather", "web"]
+             "screen", "system", "timers", "weather", "web"]
     assert statuses == {name: "loaded" for name in names}
 
 
@@ -377,3 +379,22 @@ async def test_web_search_uses_tavily_when_a_key_is_set(jarvis, monkeypatch):
     assert "- F1 result: Norris wins in Abu Dhabi" in result.content
     assert sent["auth"] == "Bearer tvly-test"
     assert sent["body"]["search_depth"] == "fast" and sent["body"]["include_answer"] == "basic"
+
+
+async def test_look_sends_the_active_window_or_all_screens(jarvis, monkeypatch):
+    module = sys.modules["jarvis_plugin_screen"]
+    screens = Image.new("RGB", (4000, 2000), "white")
+    monkeypatch.setattr(module.ImageGrab, "grab", lambda all_screens: screens)
+    monkeypatch.setattr(module, "active_window_box", lambda: (100, 100, 900, 500))
+    result = await jarvis.manager.run_tool("screen__look", {})
+    assert "window the user is working in" in result.content
+    assert Image.open(io.BytesIO(result.image)).size == (800, 400)
+
+    result = await jarvis.manager.run_tool("screen__look", {"area": "screen"})
+    assert "all screens" in result.content
+    picture = Image.open(io.BytesIO(result.image))
+    assert picture.format == "JPEG" and picture.size == (1568, 784)
+
+    monkeypatch.setattr(module, "active_window_box", lambda: None)
+    result = await jarvis.manager.run_tool("screen__look", {"area": "window"})
+    assert "all screens" in result.content

@@ -148,3 +148,16 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Tests run on Linux too (stand-ins for Windows-only modules in `tests/conftest.py`), plus
   voice engine tests (start errors, latency, spoken Claude errors)
 - See `MORNING_REPORT.md` for what is untested on Windows and what needs a decision
+
+## Power features (one per phase)
+Order: screen awareness → dictation → voice routines → watchers (proactive) → file search →
+background tasks → smart home.
+
+### Screen awareness — done
+- `plugins/screen`: tool `look` gives Claude a picture of the window in front (all screens
+  when that window is Jarvis itself, or with area "screen"); nothing is saved to disk
+- `ToolResult.image` (JPEG bytes): the bridge sends it as a Pipecat `UserImageRawFrame` tied
+  to the tool call, so it lands in the context right after the tool result
+- Captures all screens and crops to the window: Pillow's `grab(window=...)` returned a black
+  picture for GPU-drawn apps (tested on the Claude desktop app)
+- Pictures stay in the conversation (about 1,500 tokens each, cached) until Jarvis restarts

@@ -128,6 +128,12 @@ Anything else goes to Claude, which can use the same plugins ("what's the weathe
 this weekend?"). Locking the PC, cancelling timers and deleting notes ask for a spoken yes
 first. Volume and mute don't: they're instantly reversible.
 
+**Screen.** Ask about what you are looking at: "what's this error?", "summarize this page",
+"what does this setting do?". Jarvis takes a picture of the window you are working in (all
+screens when you typed the question in the Jarvis window, or ask about "my whole screen") and
+sends it to Claude with the question. The picture is not saved to disk. Turn the `screen`
+plugin off in ⚙ if you never want this.
+
 **Memory.** Jarvis remembers facts you tell it between days ("remember I like 21 degrees"),
 stored only in `data/plugins/memory.db`. Claude sees the saved facts with every question, so
 "set the heating the way I like it" or "what's my sister's name?" just work; Claude can also
