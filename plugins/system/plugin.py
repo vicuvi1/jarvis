@@ -5,8 +5,10 @@ import json
 import os
 import re
 import subprocess
+import webbrowser
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from PIL import ImageGrab
 from pycaw.pycaw import AudioUtilities
@@ -15,6 +17,17 @@ from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 LIST_APPS = ["powershell.exe", "-NoProfile", "-Command", "Get-StartApps | ConvertTo-Json -Compress"]
 SKIP_WORDS = ("uninstall", "readme", "documentation", "website")
+SITES = {
+    "YouTube": "https://www.youtube.com", "Gmail": "https://mail.google.com",
+    "Google": "https://www.google.com", "Google Maps": "https://maps.google.com",
+    "Maps": "https://maps.google.com", "Google Calendar": "https://calendar.google.com",
+    "Google Drive": "https://drive.google.com", "GitHub": "https://github.com",
+    "Netflix": "https://www.netflix.com", "Wikipedia": "https://www.wikipedia.org",
+    "Reddit": "https://www.reddit.com", "Facebook": "https://www.facebook.com",
+    "Instagram": "https://www.instagram.com", "LinkedIn": "https://www.linkedin.com",
+    "Twitter": "https://x.com", "X": "https://x.com", "Amazon": "https://www.amazon.com",
+    "WhatsApp": "https://web.whatsapp.com", "Claude": "https://claude.ai",
+}
 SCREENSHOT_DIR = Path.home() / "Pictures" / "Screenshots"
 
 
@@ -164,13 +177,27 @@ class SystemPlugin(BasePlugin):
             ),
             Tool(
                 name="open_app",
-                description="Open an installed app by name, using its Start menu shortcut.",
+                description="Open an installed app by name, using its Start menu shortcut. "
+                            "Well-known websites work by name too (YouTube, Gmail...).",
                 input_schema={
                     "type": "object",
                     "properties": {"name": {"type": "string"}},
                     "required": ["name"],
                 },
                 handler=self.open_app_tool,
+            ),
+            Tool(
+                name="open_website",
+                description="Open a web page in the user's browser: any site that "
+                            "system__open_app doesn't know, or a specific page such as a "
+                            "search (https://www.youtube.com/results?search_query=lofi). "
+                            "https only. Never put the user's private data in the address.",
+                input_schema={
+                    "type": "object",
+                    "properties": {"url": {"type": "string"}},
+                    "required": ["url"],
+                },
+                handler=self.open_website_tool,
             ),
             Tool(
                 name="screenshot",
@@ -225,10 +252,19 @@ class SystemPlugin(BasePlugin):
             self.apps = await asyncio.to_thread(start_menu_apps)
             app = find_app(name, self.apps)
         if not app:
-            return None
+            return self.open_site(name)
         app_name, app_id = app
         os.startfile(f"shell:AppsFolder\\{app_id}")
         return app_name
+
+    def open_site(self, name: str) -> str | None:
+        """A well-known website by its name ("YouTube"), opened in the default browser."""
+        wanted = name.strip().lower().removesuffix(".com").removesuffix(" website")
+        for site, url in SITES.items():
+            if site.lower() == wanted:
+                webbrowser.open(url)
+                return site
+        return None
 
     async def open_intent(self, match: IntentMatch) -> str | None:
         """No such app ("open my calendar"): None lets Claude answer instead."""
@@ -249,7 +285,19 @@ class SystemPlugin(BasePlugin):
         opened = await self.open_app(args["name"])
         if opened:
             return ToolResult(f"Opened {opened}.")
-        return ToolResult(f"No Start menu app matches {args['name']!r}.", is_error=True)
+        return ToolResult(f"No Start menu app or known website matches {args['name']!r}. "
+                          "For a website, use system__open_website with its address.",
+                          is_error=True)
+
+    async def open_website_tool(self, args: dict) -> ToolResult:
+        url = args["url"].strip()
+        if "://" not in url:
+            url = f"https://{url}"
+        parts = urlsplit(url)
+        if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+            return ToolResult("Only https addresses of websites can be opened.", is_error=True)
+        webbrowser.open(url)
+        return ToolResult(f"Opened {parts.hostname} in the browser.")
 
     async def screenshot_tool(self, args: dict) -> ToolResult:
         return ToolResult(f"Saved {await asyncio.to_thread(take_screenshot)}")
