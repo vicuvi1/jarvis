@@ -179,9 +179,13 @@ class GooglePlugin(BasePlugin):
                  input_schema={"type": "object", "properties": {"email_id": {"type": "string"}},
                                "required": ["email_id"]},
                  handler=self.gmail_read),
-            Tool(name="gmail_send", description="Send an email from the user's Gmail.",
+            Tool(name="gmail_send",
+                 description="Send an email from the user's Gmail. For a reply, set reply_to_id "
+                             "to the [id ...] of the email being answered: the reply then lands "
+                             "in the same conversation.",
                  input_schema={"type": "object", "properties": {
-                     "to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}},
+                     "to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"},
+                     "reply_to_id": {"type": "string", "default": ""}},
                      "required": ["to", "subject", "body"]},
                  handler=self.gmail_send, risk="confirm",
                  confirm_prompt="Send the email to {to} with the subject {subject}?"),
@@ -273,7 +277,16 @@ class GooglePlugin(BasePlugin):
             email = EmailMessage()
             email["To"], email["Subject"] = args["to"], args["subject"]
             email.set_content(args["body"])
-            raw = base64.urlsafe_b64encode(email.as_bytes()).decode()
-            api.users().messages().send(userId="me", body={"raw": raw}).execute()
+            message = {}
+            if args.get("reply_to_id"):
+                original = api.users().messages().get(
+                    userId="me", id=args["reply_to_id"], format="metadata",
+                    metadataHeaders=["Message-ID", "References"]).execute()
+                email["In-Reply-To"] = header(original, "Message-ID")
+                email["References"] = (f"{header(original, 'References')} "
+                                       f"{header(original, 'Message-ID')}").strip()
+                message["threadId"] = original["threadId"]
+            message["raw"] = base64.urlsafe_b64encode(email.as_bytes()).decode()
+            api.users().messages().send(userId="me", body=message).execute()
             return ToolResult(f"Sent to {args['to']}.")
         return await self.call(send, "gmail", "v1")

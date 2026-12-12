@@ -1,0 +1,25 @@
+{
+  "name": "meetings",
+  "version": "1.0.0",
+  "description": "Meeting notes: say \"start meeting notes\" and Jarvis records the microphone until you say \"stop meeting notes\". The recording is turned into text on this PC and then deleted. Only the text goes to Claude, which writes a summary with decisions and action items into your notes. The full text stays on this PC. It records the microphone only: people on a call are heard only if they come out of your speakers.",
+  "class": "MeetingsPlugin",
+  "enabled": true,
+  "permissions": ["plugins", "network"],
+  "settings": {
+    "max_minutes": {
+      "type": "integer",
+      "title": "Longest recording (minutes)",
+      "description": "A recording stops by itself after this long.",
+      "default": 90,
+      "min": 5,
+      "max": 240
+    },
+    "model": {
+      "type": "string",
+      "title": "Model for the summary",
+      "description": "Sonnet copes better with misheard words; Haiku is cheaper. One call per meeting.",
+      "default": "claude-sonnet-5-5",
+      "enum": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
+    }
+  }
+}

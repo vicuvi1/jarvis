@@ -1,0 +1,9 @@
+{
+  "name": "updates",
+  "version": "1.0.0",
+  "description": "Update check: once a day Jarvis asks GitHub whether a newer Jarvis is out and tells you once, with where to get it. It never downloads or installs anything, and sends nothing about you. Turn this plugin off to stop the check.",
+  "class": "UpdatesPlugin",
+  "enabled": true,
+  "permissions": ["network"],
+  "settings": {}
+}

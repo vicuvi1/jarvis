@@ -1,0 +1,24 @@
+{
+  "name": "inbox",
+  "version": "1.0.0",
+  "description": "Email triage: say \"go through my inbox\" and Jarvis reads your unread important emails one by one, says what each wants and proposes a short reply where one is needed. Nothing is sent unless you say yes to that email. Needs the google plugin set up.",
+  "class": "InboxPlugin",
+  "enabled": true,
+  "permissions": ["plugins"],
+  "settings": {
+    "query": {
+      "type": "string",
+      "title": "Which emails",
+      "description": "Gmail search. The default is unread emails Gmail marked as important.",
+      "default": "is:unread is:important in:inbox"
+    },
+    "count": {
+      "type": "integer",
+      "title": "Emails per round",
+      "description": "How many emails Jarvis takes at a time, newest first.",
+      "default": 5,
+      "min": 1,
+      "max": 10
+    }
+  }
+}
