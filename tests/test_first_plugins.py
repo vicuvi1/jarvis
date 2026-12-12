@@ -76,9 +76,10 @@ async def confirm(jarvis) -> str:
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "capture", "clipboard", "clock", "files", "focus", "google",
-             "inbox", "media", "meetings", "memory", "notes", "phone", "remote",
-             "routines", "screen", "second_opinion", "selection", "spend", "system",
-             "tasks", "telegram", "timers", "updates", "watchers", "weather", "web"]
+             "inbox", "journal", "media", "meetings", "memory", "notes", "people",
+             "phone", "remote", "routines", "screen", "second_opinion", "selection",
+             "spend", "system", "tasks", "telegram", "timers", "updates", "watchers",
+             "weather", "web"]
     assert statuses == {name: "loaded" for name in names}
 
 
