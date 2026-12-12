@@ -120,6 +120,14 @@
           <input id="custom-words" type="text" placeholder="Ana, Spotify, VS Code, Bucharest">
         </label>
         <p class="note">Separate with commas. When Jarvis hears something close to one of these, it uses your spelling.</p>
+        <label>Dictation key (hold it and speak to type) <select id="dictation-key"></select></label>
+        <div class="row">
+          <div>
+            <div class="row-title">Clean up dictation</div>
+            <div class="note">Claude fixes punctuation and misheard words before typing. About a second slower, and what you dictate goes to Anthropic.</div>
+          </div>
+          <span class="switch"><input id="dictation-cleanup" type="checkbox"><span class="track"></span></span>
+        </div>
         <button id="settings-save" class="primary">Save voice settings</button>
         <p class="note">Saving restarts the voice engine (a few seconds).</p>
       </section>

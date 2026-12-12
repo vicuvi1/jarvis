@@ -17,6 +17,8 @@ DEFAULTS = {
     "tts": "piper",
     "kokoro_voice": "af_heart",
     "custom_words": "",
+    "dictation_key": "2",
+    "dictation_cleanup": False,
 }
 
 

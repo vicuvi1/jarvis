@@ -147,6 +147,13 @@ sent to Claude or saved in the chat history. Let go of Ctrl too: Jarvis waits fo
 typing, because Ctrl plus a letter would be a shortcut. Ctrl+2 no longer reaches other apps
 (in a browser it used to switch to the second tab).
 
+- Say "new line" or "new paragraph" for a line break. It is typed as Shift+Enter, because
+  plain Enter would send the message in a chat app.
+- ⚙ → Voice → Dictation key: pick another number key (Ctrl+3 … Ctrl+9) or Off.
+- ⚙ → Voice → Clean up dictation (off by default): Claude Haiku fixes punctuation, capitals
+  and misheard words before typing. It adds about a second, and what you dictate is then
+  sent to Anthropic. If Claude can't be reached within 4 s, the text is typed as heard.
+
 **Routines.** One phrase runs several actions. Say "when I say work mode, open VS Code, set
 the volume to 30 and play music" and answer yes; from then on "work mode" (or "start work
 mode") runs all of it at once, without Claude. Steps can be anything Jarvis does without

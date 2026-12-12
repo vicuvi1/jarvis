@@ -71,7 +71,10 @@ Haiku, easy to add many plugins over time.
   dictation hotkey (Ctrl+2) via pynput. Dictation: the recording goes through the same gate
   and STT, then `DictationSwitch` (`voice/dictation.py`, right after the STT) takes the
   transcript out of the pipeline and the UI types it into the app in front. It never reaches
-  the router, Claude or the history
+  the router or the history. "New line" / "new paragraph" become line breaks, typed as
+  Shift+Enter (Enter would send in chat apps). Setting `dictation_key` ("off" or a digit 2–9)
+  and `dictation_cleanup` (off by default: one Haiku call, thinking off, fixes punctuation and
+  misheard words; falls back to the heard text on error, timeout or a far longer reply)
 - Storage: SQLite for settings, history, plugin data, tool-call log
 - Secrets: OS keyring (`keyring`), never plain-text files
 

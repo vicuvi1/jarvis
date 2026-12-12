@@ -38,7 +38,7 @@ from brain.pipeline import build_brain
 from core.plugin_manager import PluginManager
 from voice.audio import existing_input_device, input_devices
 from voice.custom_words import CustomWords, parse_words
-from voice.dictation import DictationSwitch
+from voice.dictation import DictationSwitch, clean_up, spoken_commands
 from voice.push_to_talk import PushToTalkGate
 from voice.speech import make_tts, warm_up
 from voice.stt import make_stt
@@ -106,6 +106,7 @@ class VoiceEngine:
         self.session: aiohttp.ClientSession | None = None
         self.gate: PushToTalkGate | None = None
         self.dictation: DictationSwitch | None = None
+        self.clean_dictation = False
         self.transcript_tap: EventTap | None = None
         self.turn: dict = {}
         self.started_with: tuple[dict, str] | None = None
@@ -205,6 +206,7 @@ class VoiceEngine:
             self.manager, api_key, self._on_say, language, self.mcp, self._on_confirm
         )
         self.dictation = DictationSwitch(self._on_dictated)
+        self.clean_dictation = settings["dictation_cleanup"]
         self.transcript_tap = EventTap((TranscriptionFrame,), self._on_transcript)
         pipeline = Pipeline([
             transport.input(),
@@ -311,6 +313,17 @@ class VoiceEngine:
         self.on_event({"type": "status", "value": "idle"})
 
     def _on_dictated(self, text: str):
+        text = spoken_commands(text)
+        if self.clean_dictation:
+            asyncio.run_coroutine_threadsafe(self._type_cleaned(text), self.loop)
+        else:
+            self._type(text)
+
+    async def _type_cleaned(self, text: str):
+        settings, api_key = self.started_with
+        self._type(await clean_up(text, api_key, parse_words(settings["custom_words"])))
+
+    def _type(self, text: str):
         self.on_event({"type": "dictation", "text": text})
         self.on_event({"type": "status", "value": "idle"})
 

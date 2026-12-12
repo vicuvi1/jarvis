@@ -394,6 +394,8 @@ function fillSettings() {
   fillSelect($("kokoro-voice"), Object.entries(state.kokoro_voices), state.settings.kokoro_voice);
   fillSelect($("gain"), Object.entries(state.gain_options), state.settings.gain);
   $("custom-words").value = state.settings.custom_words;
+  fillSelect($("dictation-key"), Object.entries(state.dictation_keys), state.settings.dictation_key);
+  $("dictation-cleanup").checked = state.settings.dictation_cleanup;
   fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
   $("start-with-windows").checked = state.start_with_windows;
 }
@@ -408,6 +410,8 @@ async function saveSettings() {
     kokoro_voice: $("kokoro-voice").value,
     gain: $("gain").value,
     custom_words: $("custom-words").value,
+    dictation_key: $("dictation-key").value,
+    dictation_cleanup: $("dictation-cleanup").checked,
     listen_mode: $("listen-mode").value,
   });
   setStatus(lastStatus);

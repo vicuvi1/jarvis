@@ -20,7 +20,7 @@ from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
 from core.settings import Settings, env_var
 from ui import STARTED_AT, autostart, single_instance
-from ui.hotkey import DICTATE_KEY_VK, HoldHotkey, type_text
+from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
 from ui.tray import Tray
 from voice.audio import input_devices
 from voice.speech import ENGLISH_ONLY_TTS, KOKORO_VOICES, LANGUAGES, TTS_OPTIONS
@@ -134,7 +134,7 @@ class JarvisApp:
         self.told_about_tray = False
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
         self.hotkey = HoldHotkey(self.press, self.release)
-        self.dictate_hotkey = HoldHotkey(self.press_dictate, self.release, DICTATE_KEY_VK)
+        self.dictate_hotkey: HoldHotkey | None = None
         self.tray = Tray(ICON, self.toggle_window, self.toggle_mute, lambda: self.muted, self.quit)
 
     def run(self):
@@ -151,7 +151,8 @@ class JarvisApp:
                 self.engine.stop()
         finally:
             self.hotkey.stop()
-            self.dictate_hotkey.stop()
+            if self.dictate_hotkey:
+                self.dictate_hotkey.stop()
             self.tray.stop()
 
     def on_closing(self):
@@ -195,7 +196,17 @@ class JarvisApp:
         self.engine = VoiceEngine(self.send, self.manager, self.mcp)
         self.engine.start(self.settings.all(), self.api_key)
         self.hotkey.start()
-        self.dictate_hotkey.start()
+        self.set_dictate_hotkey()
+
+    def set_dictate_hotkey(self):
+        """(Re)make the dictation hotkey from the setting; "off" means there is none."""
+        if self.dictate_hotkey:
+            self.dictate_hotkey.stop()
+        key = self.settings.get("dictation_key")
+        self.dictate_hotkey = None
+        if key != "off":
+            self.dictate_hotkey = HoldHotkey(self.press_dictate, self.release, number_key_vk(key))
+            self.dictate_hotkey.start()
 
     def initial_state(self) -> dict:
         return {
@@ -209,6 +220,7 @@ class JarvisApp:
             "kokoro_voices": KOKORO_VOICES,
             "gain_options": GAIN_OPTIONS,
             "listen_modes": LISTEN_MODES,
+            "dictation_keys": DICTATION_KEYS,
             "start_with_windows": autostart.is_enabled(),
             "muted": self.muted,
             "history": recent_history(self.db),
@@ -225,7 +237,7 @@ class JarvisApp:
 
     def type_dictation(self, text: str):
         """Own thread: waits until Ctrl is let go, then types what was dictated."""
-        if not type_text(text, lambda: self.dictate_hotkey.ctrl_down):
+        if not type_text(text, lambda: self.hotkey.ctrl_down):
             self.send({"type": "error", "message": DICTATION_NOT_TYPED})
 
     def send_to_page(self):
@@ -328,10 +340,11 @@ class JarvisApp:
 
     def save_settings(self, values: dict) -> dict:
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",
-                    "kokoro_voice", "custom_words"):
+                    "kokoro_voice", "custom_words", "dictation_key", "dictation_cleanup"):
             self.settings.set(key, values[key])
         if self.engine:
             self.engine.start(self.settings.all(), self.api_key)
+            self.set_dictate_hotkey()
         return self.settings.all()
 
     def plugin_list(self) -> list[dict]:

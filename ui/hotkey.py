@@ -7,6 +7,7 @@ from pynput import keyboard
 CTRL_KEYS = {keyboard.Key.ctrl, keyboard.Key.ctrl_l, keyboard.Key.ctrl_r}
 TALK_KEY_VK = 0x31
 DICTATE_KEY_VK = 0x32
+DICTATION_KEYS = {"off": "Off"} | {str(digit): f"Ctrl+{digit}" for digit in range(2, 10)}
 WAIT_FOR_CTRL_SECS = 3
 KEY_DOWN_MESSAGES = {0x0100, 0x0104}
 KEY_UP_MESSAGES = {0x0101, 0x0105}
@@ -75,13 +76,27 @@ class HoldHotkey:
             self.on_release()
 
 
+def number_key_vk(digit: str) -> int:
+    """The Windows key code of a number key: "2" -> 0x32."""
+    return 0x30 + int(digit)
+
+
 def type_text(text: str, ctrl_held: Callable[[], bool]) -> bool:
     """Type the text into the app in front, as if on the keyboard. Waits for Ctrl to be let
-    go first (Ctrl plus a letter would be a shortcut); False if it is still held after 3 s."""
+    go first (Ctrl plus a letter would be a shortcut); False if it is still held after 3 s.
+    A line break is typed as Shift+Enter: plain Enter would send the message in a chat app."""
     deadline = time.monotonic() + WAIT_FOR_CTRL_SECS
     while ctrl_held():
         if time.monotonic() > deadline:
             return False
         time.sleep(0.02)
-    keyboard.Controller().type(text + " ")
+    keys = keyboard.Controller()
+    if not text.endswith("\n"):
+        text += " "
+    for number, line in enumerate(text.split("\n")):
+        if number:
+            with keys.pressed(keyboard.Key.shift):
+                keys.tap(keyboard.Key.enter)
+        if line:
+            keys.type(line)
     return True

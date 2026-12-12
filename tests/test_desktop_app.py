@@ -1,3 +1,4 @@
+import contextlib
 import threading
 import time
 from types import SimpleNamespace
@@ -311,11 +312,19 @@ def test_dictated_text_is_typed_only_after_ctrl_is_let_go(monkeypatch):
     import ui.hotkey as hotkey_module
 
     typed = []
-    monkeypatch.setattr(hotkey_module.keyboard, "Controller",
-                        lambda: SimpleNamespace(type=typed.append))
+    keys = SimpleNamespace(type=typed.append, tap=lambda key: typed.append(key),
+                           pressed=lambda key: contextlib.nullcontext())
+    monkeypatch.setattr(hotkey_module.keyboard, "Controller", lambda: keys)
     held = iter([True, True, False])
     assert hotkey_module.type_text("Hello.", lambda: next(held)) is True
     assert typed == ["Hello. "]
     monkeypatch.setattr(hotkey_module, "WAIT_FOR_CTRL_SECS", 0.05)
     assert hotkey_module.type_text("Again.", lambda: True) is False
     assert typed == ["Hello. "]
+    typed.clear()
+    monkeypatch.setattr(hotkey_module, "WAIT_FOR_CTRL_SECS", 3)
+    hotkey_module.type_text("Dear Ana,\n\nthanks\n", lambda: False)
+    enter = keyboard.Key.enter
+    assert typed == ["Dear Ana,", enter, enter, "thanks", enter]
+    assert hotkey_module.number_key_vk("2") == DICTATE_KEY_VK
+    assert set(hotkey_module.DICTATION_KEYS) == {"off", *"23456789"}

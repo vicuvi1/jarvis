@@ -19,7 +19,7 @@ from pipecat.processors.frame_processor import FrameDirection
 import voice.engine as engine_module
 from core.bus import EventBus
 from voice.custom_words import fix_words, parse_words
-from voice.dictation import DictationSwitch
+from voice.dictation import DictationSwitch, clean_up, spoken_commands
 from voice.engine import CLAUDE_UNREACHABLE, VoiceEngine
 from voice.push_to_talk import PushToTalkGate
 
@@ -281,3 +281,61 @@ def test_custom_words_fix_near_misses_but_leave_other_words_alone():
                       "Set a timer for five minutes", "go to work mode now", ""):
         assert fix_words(untouched, custom) == untouched
     assert fix_words("Open spot if I", []) == "Open spot if I"
+
+
+def test_spoken_new_line_and_new_paragraph_become_line_breaks():
+    assert spoken_commands("Dear Ana, new line, thanks for the report.") == \
+        "Dear Ana,\nthanks for the report."
+    assert spoken_commands("First point. New paragraph. Second point.") == \
+        "First point.\n\nSecond point."
+    assert spoken_commands("Done. Newline") == "Done.\n"
+    assert spoken_commands("A renewal in eleven days.") == "A renewal in eleven days."
+
+
+async def test_clean_up_falls_back_to_the_heard_text(monkeypatch):
+    from voice import dictation
+
+    replies = []
+
+    class FakeClaude:
+        def __init__(self, **options):
+            self.messages = SimpleNamespace(create=self.create)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *error):
+            pass
+
+        async def create(self, **request):
+            self.request = request
+            replies.append(request)
+            if "broken" in request["messages"][0]["content"]:
+                raise dictation.anthropic.APIConnectionError(request=None)
+            return SimpleNamespace(stop_reason="end_turn",
+                                   content=[SimpleNamespace(type="text", text=FakeClaude.says)])
+
+    monkeypatch.setattr(dictation.anthropic, "AsyncAnthropic", FakeClaude)
+    FakeClaude.says = "Hi Ana, what time is it?"
+    assert await clean_up("hi anna what chime is it", "key", ["Ana"]) == "Hi Ana, what time is it?"
+    assert "Ana" in replies[0]["system"] and "<dictation>" in replies[0]["messages"][0]["content"]
+    FakeClaude.says = "It is three o'clock. " * 20
+    assert await clean_up("what time is it", "key", []) == "what time is it"
+    assert await clean_up("broken line", "key", []) == "broken line"
+
+
+def test_dictation_goes_through_the_clean_up_when_it_is_on(engine, monkeypatch):
+    import voice.engine as engine_module
+
+    async def tidy(text, api_key, names):
+        return f"{text.capitalize()}. [{api_key}, {names}]"
+
+    monkeypatch.setattr(engine_module, "clean_up", tidy)
+    engine.clean_dictation = True
+    engine.started_with = ({"custom_words": "Ana"}, "key")
+    engine._on_dictated("hello new line there")
+    for _ in range(100):
+        if engine.events:
+            break
+        time.sleep(0.01)
+    assert engine.events[0] == {"type": "dictation", "text": "Hello\nthere. [key, ['Ana']]"}
