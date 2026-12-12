@@ -61,7 +61,7 @@ def whole_engine(tmp_path, monkeypatch):
         pass
 
     monkeypatch.setattr(engine_module, "EchoCancellingTransport", lambda params: SimpleNamespace(
-        input=lambda: microphone, output=PassOn))
+        input=lambda: microphone, output=PassOn, echo=SimpleNamespace(lost_db=lambda: 0.0)))
     monkeypatch.setattr(engine_module, "existing_input_device", lambda index: None)
     monkeypatch.setattr(engine_module, "input_devices", lambda: [{"index": 0, "name": "Fake"}])
     monkeypatch.setattr(engine_module, "make_stt", lambda *args: HearsTheWrongWords())

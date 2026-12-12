@@ -367,3 +367,15 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
   gives a reason
 - `core/mistakes.py` (tables `mistakes`, `mistakes_seen`), `scripts/mistakes.py`, buttons in the
   talk log, `plugins/mistakes` (lessons Claude sees with every question, saved after a yes)
+
+### Free talk, to-do list, self-learning, agent window — done 2026-12-12
+- Open conversation: `plugins/conversation`, `WakeWordGate.always_open`, `voice/silence.py`. Live
+  Claude judged 9 of 9 test sentences right (4 not for Jarvis, 5 for it); not yet tried by voice
+- `plugins/todo` (Todoist API v1), tested against a local stand-in, not yet with a real account
+- Google: the Connect page and `GooglePlugin.connect` take the client from the downloaded file
+- `plugins/memory` tidies itself, `plugins/routines` offers daily requests, `plugins/mistakes` asks
+  about repeated mistakes
+- Window: requests on the left, one conversation with steps, yes card and answers, offers on the
+  start page, "About you" and "Connect". The six cards, the bottom bar and the work panel are gone
+- From the mistakes report: "yeah" and "okay" no longer count as mistakes, a sentence that stops
+  in the middle ("search for music and") waits for the rest, a double click asks once

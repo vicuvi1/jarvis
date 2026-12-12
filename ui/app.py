@@ -4,11 +4,12 @@ Run with:  .venv\\Scripts\\pythonw -m ui.app   (or the "Jarvis" shortcut)
 """
 import asyncio
 import json
-import os
 import queue
 import threading
 import time
+import webbrowser
 from datetime import datetime
+from pathlib import Path
 
 import webview
 from loguru import logger
@@ -26,6 +27,7 @@ from core.secrets import Secrets
 from core.settings import Settings, env_var
 from core.turns import delete_recordings, load_recording, recent_turns, speed_per_ai
 from core.usage import log_usage, spend_report
+from plugins.memory.plugin import MAX_FACT_LENGTH
 from plugins.watchers.plugin import emails, meetings_today
 from ui import STARTED_AT, autostart, single_instance
 from ui.explain import explain_request
@@ -54,6 +56,15 @@ SPEED_DAYS = 7
 LIMIT_WARNINGS = (100, 80)
 GOODBYE_SECS = 2.5
 DICTATION_NOT_TYPED = "Nothing was typed: let go of Ctrl after dictating."
+# The only pages the Connect buttons may open.
+SETUP_PAGES = {
+    "google_project": "https://console.cloud.google.com/projectcreate",
+    "google_calendar": "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
+    "google_gmail": "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
+    "google_consent": "https://console.cloud.google.com/auth/overview",
+    "google_client": "https://console.cloud.google.com/auth/clients/create",
+    "todoist": "https://app.todoist.com/app/settings/integrations/developer",
+}
 STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+1 works; Quit is in this menu."
 
 
@@ -93,11 +104,24 @@ class Api:
     def save_settings(self, values: dict) -> dict:
         return self._app.save_settings(values)
 
-    def memories(self) -> list[dict]:
-        return self._app.memories()
+    def set_conversation(self, on: bool):
+        self._app.set_conversation(on)
 
-    def forget_memory(self, fact_id: int) -> list[dict]:
-        return self._app.forget_memory(fact_id)
+    def about_you(self) -> dict:
+        return self._app.about_you()
+
+    def change_about_you(self, action: str, item: int | None, text: str = "") -> dict:
+        return self._app.change_about_you(action, item, text)
+
+    def open_setup_page(self, name: str):
+        if name in SETUP_PAGES:
+            webbrowser.open(SETUP_PAGES[name])
+
+    def connect_google(self) -> dict:
+        return self._app.connect_google()
+
+    def connect_todoist(self, token: str) -> dict:
+        return self._app.connect_todoist(token)
 
     def toggle_mute(self):
         self._app.toggle_mute()
@@ -215,6 +239,7 @@ class JarvisApp:
         self.told_about_tray = False
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
         self.google_cache: tuple[float, dict | None] = (0.0, None)
+        self.todo_cache: tuple[float, list[str] | None] = (0.0, None)
         self.limit_warned = ("", 0)
         self.hotkey = HoldHotkey(self.press, self.release)
         self.dictate_hotkey: HoldHotkey | None = None
@@ -414,12 +439,6 @@ class JarvisApp:
             plugin.cancel(alarm_id)
         return self.timers()
 
-    def notes(self) -> list[dict]:
-        plugin = self.plugin("notes")
-        if not plugin:
-            return []
-        return [{"id": note_id, "ts": ts, "text": text} for note_id, ts, text in plugin.newest(5)]
-
     def weather(self) -> dict | None:
         """The weather card's data, fetched at most every 10 minutes."""
         fetched_at, cached = self.weather_cache
@@ -462,38 +481,26 @@ class JarvisApp:
         self.google_cache = (time.time(), found)
         return found
 
-    def new_files(self) -> list[dict]:
-        plugin = self.plugin("files")
-        if not plugin:
-            return []
-        return [{"name": os.path.basename(path), "changed": changed}
-                for path, changed in plugin.newest(3)]
-
-    def memory_card(self) -> dict:
-        facts = self.memories()
-        return {"count": len(facts), "newest": facts[0]["text"] if facts else None}
-
     def dashboard(self) -> dict:
-        """Everything the first page shows: the six cards, timers, weather and the bottom bar."""
-        tasks, notes = self.plugin("tasks"), self.plugin("notes")
+        """Everything the start page shows: what Jarvis can offer to do, timers, weather, and
+        the numbers on the left."""
+        tasks, memory, routines = (self.plugin(name) for name in ("tasks", "memory", "routines"))
         today = self.today()
         self.warn_about_spending(today["spent"])
         return {
             "timers": self.timers(),
-            "notes": self.notes(),
-            "note_count": notes.count() if notes else 0,
             "weather": self.weather(),
             "google": self.google(),
-            "files": self.new_files(),
-            "memory": self.memory_card(),
+            "todos": self.todos(),
+            "noticed": len(memory.suggestions()) if memory else 0,
+            "routines": routines.names() if routines else [],
             "task": tasks.newest() if tasks else None,
-            "speed": average_latency(self.db),
             "today": today,
             "setup": self.missing_setup(),
         }
 
     def today(self) -> dict:
-        """For the bar under the typing box: turns that went wrong and what the AI cost today."""
+        """For the list on the left: turns that went wrong and what the AI cost today."""
         midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         return {
             "problems": sum(1 for turn in recent_turns(self.db)
@@ -531,6 +538,82 @@ class JarvisApp:
         self.limit_warned = ("", 0)
         return {"limit": limit, "error": None}
 
+    def todos(self) -> list[str] | None:
+        """What is due today in Todoist, fetched at most every five minutes. None when it isn't
+        connected or can't be reached."""
+        fetched_at, cached = self.todo_cache
+        plugin = self.plugin("todo")
+        if not plugin or not self.engine or plugin.not_ready():
+            return None
+        if time.time() - fetched_at < GOOGLE_EVERY_SECS:
+            return cached
+        try:
+            found = [task["content"] for task in self.engine.run(plugin.tasks(True), timeout=15)]
+        except Exception:  # noqa: BLE001
+            found = None
+        self.todo_cache = (time.time(), found)
+        return found
+
+    def set_conversation(self, on: bool):
+        if self.engine:
+            self.engine.set_conversation(on)
+
+    def about_you(self) -> dict:
+        """Everything Jarvis keeps about the user, for them to check and correct."""
+        memory, mistakes_plugin = self.plugin("memory"), self.plugin("mistakes")
+        return {
+            "facts": self.memories(),
+            "suggestions": [{"id": number, "text": text}
+                            for number, text in (memory.suggestions() if memory else [])],
+            "tidied": memory.tidied() if memory else [],
+            "lessons": [{"id": lesson_id, "text": text} for lesson_id, text in
+                        (mistakes_plugin.lessons() if mistakes_plugin else [])],
+        }
+
+    def change_about_you(self, action: str, item: int | None, text: str = "") -> dict:
+        """One click on the About you page. The click is the yes that voice would ask for."""
+        memory, mistakes_plugin = self.plugin("memory"), self.plugin("mistakes")
+        text = text.strip()[:MAX_FACT_LENGTH]
+        if memory and action == "add" and text:
+            memory.remember(text)
+        elif memory and action == "edit" and text:
+            memory.update(item, text)
+        elif memory and action == "forget":
+            memory.forget(item)
+        elif memory and action == "put_back":
+            memory.put_back(item)
+        elif memory and action in ("save", "skip") and item in dict(memory.suggestions()):
+            fact = memory.take_suggestion(item)
+            if action == "save":
+                memory.remember(fact)
+        elif mistakes_plugin and action == "forget_lesson":
+            mistakes_plugin.forget(item)
+        return self.about_you()
+
+    def connect_google(self) -> dict:
+        """Opens Google's sign-in, with the client from the file the user downloaded."""
+        plugin = self.plugin("google")
+        problem = plugin.connect(Path.home() / "Downloads") if plugin else "The google plugin is off."
+        self.google_cache = (0.0, None)
+        return {"error": problem}
+
+    def connect_todoist(self, token: str) -> dict:
+        """Save the token only if Todoist accepts it."""
+        plugin = self.plugin("todo")
+        if not plugin or not self.engine:
+            return {"error": "Jarvis is still starting, or the todo plugin is off."}
+        secrets = Secrets("todo")
+        before = secrets.get("token")
+        secrets.set("token", token.strip())
+        try:
+            self.engine.run(plugin.tasks(True), timeout=15)
+        except Exception as error:  # noqa: BLE001
+            secrets.set("token", before) if before else secrets.delete("token")
+            logger.warning(f"Todoist not connected: {type(error).__name__}")
+            return {"error": str(error) or "Todoist didn't answer. Try again."}
+        self.todo_cache = (0.0, None)
+        return {"error": None}
+
     def missing_setup(self) -> list[dict]:
         """What the plugins that are on still need from the user, as {plugin, text}."""
         missing = []
@@ -542,8 +625,9 @@ class JarvisApp:
                 missing.append({"plugin": "google",
                                 "text": "Connect Google for your calendar and email"})
             elif not Secrets("google").get("token"):
-                missing.append({"plugin": "google", "text": "Sign in to Google: ask "
-                                                            "“What's on my calendar today?”"})
+                missing.append({"plugin": "google", "text": "Sign in to Google"})
+        if self.plugin("todo") and self.plugin("todo").not_ready():
+            missing.append({"plugin": "todo", "text": "Connect Todoist for your to-do list"})
         return missing
 
     def plugin_settings(self, name: str) -> PluginSettings:
@@ -566,7 +650,7 @@ class JarvisApp:
         return kept
 
     def quick_setting(self, key: str, value) -> dict:
-        """The microphone or the listening mode, changed in the bar under the typing box."""
+        """The microphone or the listening mode, changed under the typing box."""
         allowed = {"input_device": [None, *(device["index"] for device in input_devices())],
                    "listen_mode": list(LISTEN_MODES)}
         if value in allowed.get(key, []):
@@ -575,18 +659,12 @@ class JarvisApp:
         return self.settings.all()
 
     def memories(self) -> list[dict]:
-        """Saved facts for the Memory section of the settings page, newest first."""
+        """Saved facts, newest first."""
         plugin = self.plugin("memory")
         if not plugin:
             return []
         return [{"id": fact_id, "ts": ts, "text": text}
                 for fact_id, ts, text in reversed(plugin.facts())]
-
-    def forget_memory(self, fact_id: int) -> list[dict]:
-        plugin = self.plugin("memory")
-        if plugin:
-            plugin.forget(fact_id)
-        return self.memories()
 
     def save_settings(self, values: dict) -> dict:
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",

@@ -6,8 +6,10 @@ token is kept in Windows Credential Manager and renewed automatically after that
 import asyncio
 import base64
 import json
+import threading
 from datetime import datetime, timedelta
 from email.message import EmailMessage
+from pathlib import Path
 
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
@@ -24,6 +26,8 @@ SCOPES = [
 ]
 NO_CLIENT = ("Google isn't set up yet. Add the OAuth client ID and secret in Jarvis settings, "
              "under the google plugin.")
+CLIENT_FILES = "client_secret*.json"
+NO_CLIENT_FILE = "I can't find the file in your Downloads folder. Its name starts with client_secret."
 SIGN_IN_STARTED = "I opened Google sign-in in your browser. Finish it there, then ask me again."
 NOT_SIGNED_IN = "Not signed in to Google."
 MAX_EMAILS = 10
@@ -67,6 +71,18 @@ def header(message: dict, name: str) -> str:
     return ""
 
 
+def client_in(folder: Path) -> dict | None:
+    """The OAuth client from the newest client_secret file Google let the user download."""
+    files = sorted(folder.glob(CLIENT_FILES), key=lambda path: path.stat().st_mtime, reverse=True)
+    for path in files:
+        try:
+            client = json.loads(path.read_text(encoding="utf-8"))["installed"]
+            return {"client_id": client["client_id"], "client_secret": client["client_secret"]}
+        except (ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
 class GooglePlugin(BasePlugin):
     """Reads the calendar and inbox; adds events and sends email only after a spoken yes."""
 
@@ -91,6 +107,20 @@ class GooglePlugin(BasePlugin):
                 return None
             self.ctx.secrets.set("token", creds.to_json())
         return creds if creds.valid else None
+
+    def connect(self, downloads: Path) -> str | None:
+        """The Connect button: take the client from the downloaded file (unless there is one
+        already) and open Google's sign-in. Returns what is wrong, or None."""
+        if not (self.ctx.settings.get("client_id") and self.ctx.settings.get("client_secret")):
+            client = client_in(downloads)
+            if not client:
+                return NO_CLIENT_FILE
+            for key, value in client.items():
+                self.ctx.secrets.set(key, value)
+        if not self.signing_in:
+            self.signing_in = True
+            threading.Thread(target=self.sign_in, daemon=True).start()
+        return None
 
     def sign_in(self):
         client = {"installed": {

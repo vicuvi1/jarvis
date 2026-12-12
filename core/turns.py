@@ -38,6 +38,11 @@ CORRECTION = re.compile(r"^(?:no\b|nope\b|not (?:that|what)|i mean|i meant|i sai
                         re.IGNORECASE)
 WANTS_SILENCE = re.compile(r"\b(?:shut up|stop talking|be quiet|shush)\b", re.IGNORECASE)
 
+# Answers, and words that only show the user heard it: nothing went wrong when no reply came.
+SHORT_ANSWER = re.compile(
+    r"(?:\W*\b(?:yes|yeah|yep|sure|okay|ok|go ahead|do it|please|no|nope|very|good|great|nice|"
+    r"fine|thanks|thank you)\b\W*)+", re.IGNORECASE)
+
 
 class TurnLog:
     """Writes the current turn to the table `turns`, and saves it again whenever more is known.
@@ -181,7 +186,9 @@ def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
         add("Nothing understood",
             f"Speech recognition got no words out of {turn['secs'] or 0:.1f} s of sound.")
     elif not reply and not turn["error"] and turn["answered_by"] not in ("stop", "quiet") and over:
-        if said_next:
+        if SHORT_ANSWER.fullmatch(text):
+            pass
+        elif said_next:
             add("Cut off", "You spoke again before Jarvis answered.")
         else:
             add("No answer", "Jarvis heard you but never answered.")

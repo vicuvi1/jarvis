@@ -1,0 +1,17 @@
+{
+  "name": "todo",
+  "version": "1.0.0",
+  "description": "Your to-do list in Todoist: \"What's on my to-do list?\", \"Add call the bank tomorrow to my to-do list\", \"I finished the report\". Deleting a task always asks for a yes. Needs your Todoist API token.",
+  "class": "TodoPlugin",
+  "enabled": true,
+  "permissions": ["network", "secrets"],
+  "settings": {
+    "token": {
+      "type": "string",
+      "title": "Todoist API token",
+      "description": "In Todoist: Settings, Integrations, Developer, Copy API token. Kept in Windows Credential Manager.",
+      "default": "",
+      "secret": true
+    }
+  }
+}

@@ -7,14 +7,15 @@ const STATUS_TEXT = {
   error: "Needs attention",
   muted: "Microphone muted",
 };
-const PUSH_TO_TALK_HINT = "Hold to talk · <kbd>Ctrl</kbd> + <kbd>1</kbd>";
-const WAKE_WORD_HINT = "Say “Jarvis, …” · or hold <kbd>Ctrl</kbd> + <kbd>1</kbd>";
+const PUSH_TO_TALK_HINT = "Hold <kbd>Ctrl</kbd> + <kbd>1</kbd> and talk, or type below";
+const WAKE_WORD_HINT = "Say “Jarvis, …”, hold <kbd>Ctrl</kbd> + <kbd>1</kbd>, or type below";
+const FREE_TALK_HINT = "The microphone is open. Say “that's all” when you're done";
 const HINTS = {
   loading: "Loading voice models…",
   idle: PUSH_TO_TALK_HINT,
-  listening: "Release to send",
-  thinking: "",
-  speaking: "Press to interrupt",
+  listening: "Let go to send",
+  thinking: "Say “stop” to stop me",
+  speaking: "Just start talking to interrupt me",
   error: "Fix the problem above, then quit and start Jarvis again",
   muted: "Click Muted at the top to turn it back on",
 };
@@ -40,16 +41,13 @@ const FACES = {
 };
 const FACE_STAYS_SECS = 8;
 const HAPPY_SECS = 2.5;
-const SPARK_AT_MAIL = "214deg";
-const SPARK_AT_REST = "-45deg";
-const WIRE_ANGLES = { mail: 214, files: 180, memory: 146, today: -34, job: 0, notes: 34 };
-const RIM_RADIUS = 0.375;
+const HOME_AFTER_MINUTES = 10;
+const OFFERS_SHOWN = 4;
 const STATUS_NAMES = { loaded: "On", disabled: "Off", failed: "Failed", invalid: "Broken" };
 
 const $ = (id) => document.getElementById(id);
 let currentReply = null;
-let captionText = "";
-let askedJustNow = false;
+let talkingFreely = false;
 let held = false;
 let state = null;
 let lastStatus = "loading";
@@ -74,6 +72,8 @@ const jarvis = {
     else if (event.type === "muted") setMuted(event.value);
     else if (event.type === "confirm") showConfirm(event.prompt);
     else if (event.type === "work") showWork(event.work);
+    else if (event.type === "conversation") setTalkingFreely(event.value);
+    else if (event.type === "overheard") markOverheard();
   },
 };
 
@@ -85,22 +85,43 @@ function setStatus(value) {
   lastStatus = value;
   const shown = muted && value === "idle" ? "muted" : value;
   document.body.dataset.state = shown;
-  $("status-text").textContent = STATUS_TEXT[shown] || shown;
   const wakeWord = state?.settings.listen_mode === "wake_word";
-  $("hint").innerHTML = shown === "idle" && wakeWord ? WAKE_WORD_HINT : HINTS[shown] || "";
-  $("talk").disabled = muted || value === "loading" || value === "error";
-  const cannotAsk = value === "loading" || value === "error";
-  $("ask-input").disabled = $("ask-send").disabled = cannotAsk;
-  document.querySelectorAll(".suggestion, .tile, .confirm button").forEach((button) => (button.disabled = cannotAsk));
+  const hint = shown === "idle" && talkingFreely ? FREE_TALK_HINT
+    : shown === "idle" && wakeWord ? WAKE_WORD_HINT
+      : shown === "listening" && !held ? "" : HINTS[shown] || "";
+  if ($("hint").dataset.shown !== hint) $("hint").innerHTML = $("hint").dataset.shown = hint;
+  $("talk").disabled = $("talk-freely").disabled = muted || cannotAsk();
+  $("ask-input").disabled = $("ask-send").disabled = cannotAsk();
+  document.querySelectorAll(".offer, .confirm-card button").forEach((button) => (button.disabled = cannotAsk()));
   showFace();
-  if (value === "listening") {
-    hideBanner();
-    startCaption();
-  } else {
-    setLevel(null);
-  }
-  if (value === "idle" && !$("caption-user").textContent) showWelcome();
-  $("caption").classList.toggle("waiting", value === "thinking" && !$("caption-reply").textContent);
+  showHeadline();
+  if (value === "listening") hideBanner();
+  else setLevel(null);
+  const waiting = value === "thinking" && works.now?.status !== "running";
+  if (waiting) addToChat($("thinking"), false);
+  $("thinking").hidden = !waiting;
+  if (value !== "idle") usedAt = Date.now();
+}
+
+const cannotAsk = () => lastStatus === "loading" || lastStatus === "error";
+
+/* The big words next to the eclipse: what Jarvis is doing, or a greeting on the start page. */
+function showHeadline() {
+  const shown = document.body.dataset.state;
+  const running = works.now?.status === "running" && shown !== "listening";
+  $("headline").textContent = !$("confirm").hidden ? "I need your yes"
+    : running ? "Working on it"
+      : shown !== "idle" ? STATUS_TEXT[shown] || shown
+        : talkingFreely ? "I'm here, just talk"
+          : atHome() ? greeting() : "What's next?";
+}
+
+function setTalkingFreely(on) {
+  talkingFreely = on;
+  $("talk-freely").setAttribute("aria-pressed", on);
+  $("talk-freely-title").textContent = on ? "We're talking" : "Let's talk";
+  $("talk-freely-note").textContent = on ? "Click, or say “that's all”, to stop" : "No key, no “Jarvis”. Just speak";
+  setStatus(lastStatus);
 }
 
 function showFace() {
@@ -116,98 +137,72 @@ function wakeFace() {
   document.body.classList.add("awake");
   clearTimeout(faceTimer);
   faceTimer = setTimeout(() => {
-    if (document.body.dataset.face === "idle" && !$("talk").matches(":hover")) {
+    if (document.body.dataset.face === "idle" && !atHome() && !$("talk").matches(":hover")) {
       document.body.classList.remove("awake");
     }
   }, FACE_STAYS_SECS * 1000);
 }
 
-function startCaption() {
-  $("caption-user").textContent = "";
-  $("caption-reply").textContent = "";
-  captionText = "";
-  $("welcome").hidden = true;
-  $("caption").hidden = false;
-}
-
-function showWelcome() {
-  $("caption").hidden = true;
-  $("welcome").hidden = false;
-}
-
 let confirmTimer = null;
 
+/* A risky action waits for a yes: the card stands at the end of the conversation. */
 function showConfirm(prompt) {
   clearTimeout(confirmTimer);
   $("confirm").hidden = !prompt;
   showFace();
+  showHeadline();
   if (!prompt) return;
-  $("confirm-text").textContent = prompt;
+  $("confirm").dataset.prompt = prompt.trim();
+  $("confirm-text").textContent = prompt.replace(/ Say yes or no\.$/, "");
+  const last = lastMessage("jarvis");
+  if (last?.raw.trim() === prompt.trim()) last.remove();
+  currentReply = null;
+  closePanels();
+  addToChat($("confirm"));
   confirmTimer = setTimeout(() => {
     showConfirm(null);
     if (works.now?.status === "asking") showWork({ ...works.now, status: "stopped", result: "You didn't answer, so I left it." });
   }, CONFIRM_SHOWN_SECS * 1000);
 }
 
-/* Work mode: the chat stays, the cards make room, and a panel on the right shows each step.
-   works holds the newest snapshot of each kind: what Jarvis does now, and the background job. */
+/* Work: the steps of what Jarvis does now stand under the request, a background job gets a
+   card. works holds the newest snapshot of each kind, workCards the card of every work. */
 
-const WORK_STATE = {
-  running: "Working on it", asking: "I need your yes", done: "Done", failed: "That didn't work", stopped: "Stopped",
-};
 const STEP_STATE = { asking: "Waiting for your yes", stopped: "Not done", error: "Failed" };
 const works = {};
+const workCards = {};
+const workAsked = {};
 
-const isOpen = (work) => work.status === "running" || work.status === "asking";
+const isOpen = (work) => work?.status === "running" || work?.status === "asking";
 
 function showWork(work) {
-  const isNew = works[work.kind]?.id !== work.id;
   works[work.kind] = work;
-  renderWork();
-  if (isNew || (work.status === "asking" && $("work").hidden)) setWorkMode(true);
-}
-
-/* startViewTransition lets the browser glide from one layout to the other. */
-function setWorkMode(on) {
-  if ($("work").hidden === !on) return;
-  const change = () => {
-    $("work").hidden = !on;
-    document.body.classList.toggle("working", on);
-    (on ? $("work") : document.body).append($("confirm"));
-    renderWork();
-    drawWires();
-  };
-  if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    document.startViewTransition(change);
-  } else change();
-}
-
-/* The next message after everything is finished goes back to the plain chat. */
-function leaveFinishedWork() {
-  if (!Object.values(works).some(isOpen)) setWorkMode(false);
-  else if (works.now && !isOpen(works.now)) {
-    delete works.now;
-    renderWork();
+  const card = workCard(work);
+  if (workCards[work.id]) {
+    card.style.animation = "none";
+    workCards[work.id].replaceWith(card);
+    if (nearBottom()) scrollDown();
+  } else if (work.kind === "now") {
+    addToChat(card);
+    currentReply = null;
+  } else {
+    addToChat(card, false);
   }
-}
-
-function renderWork() {
-  const list = Object.values(works).sort((a, b) => b.started - a.started);
-  if (!list.length) return;
-  const shown = list.find((work) => work.status === "asking") || list.find(isOpen) || list[0];
-  $("work-state").textContent = WORK_STATE[shown.status];
-  $("work").dataset.status = shown.status;
-  $("work-button").hidden = !$("work").hidden;
-  $("work-button").classList.toggle("live", isOpen(shown));
-  $("bar-work").textContent = WORK_STATE[shown.status].toLowerCase();
-  $("work-list").replaceChildren(...[shown, ...list.filter((work) => work !== shown)].map(workCard));
-  $("work-list").querySelector(".step.asking, .step.running")?.scrollIntoView({ block: "nearest" });
+  workCards[work.id] = card;
+  if (work.kind === "now") {
+    workAsked[work.id] ??= lastMessage("user");
+    if (workAsked[work.id]) workAsked[work.id].work = work;
+  }
+  $("thinking").hidden = true;
+  renderRuns();
+  showHeadline();
 }
 
 function workCard(work) {
-  const card = element("section", `work-card ${work.status}`);
-  card.append(element("p", "work-kind", work.kind === "background" ? "In the background" : "You asked"),
-    element("p", "work-goal", work.goal));
+  const card = element("section", `work-card ${work.kind} ${work.status}`);
+  if (work.kind === "background") {
+    card.append(element("p", "work-kind", "In the background"), element("p", "work-goal", work.goal));
+  }
   const steps = element("ol", "steps");
   steps.append(...work.steps.map(stepRow));
   if (work.status === "running" && !work.steps.some((step) => step.status === "running")) {
@@ -219,8 +214,14 @@ function workCard(work) {
     renderReply(result, work.result);
     card.append(result);
   }
-  if (work.status === "running") card.append(workButton("Stop", () => stopWork(work)));
-  else if (!isOpen(work)) card.append(element("p", "note", finishedNote(work)));
+  if (work.status === "running" && (work.kind === "background" || work.steps.length > 1)) {
+    const stop = element("button", "secondary small", "Stop");
+    stop.type = "button";
+    stop.addEventListener("click", () => stopWork(work));
+    card.append(stop);
+  } else if (!isOpen(work) && work.steps.length > 1) {
+    card.append(element("p", "note", finishedNote(work)));
+  }
   return card;
 }
 
@@ -242,13 +243,6 @@ function finishedNote(work) {
   return `${done} of ${work.steps.length} steps done in ${time}`;
 }
 
-function workButton(text, action) {
-  const button = element("button", "secondary", text);
-  button.type = "button";
-  button.addEventListener("click", action);
-  return button;
-}
-
 function stopWork(work) {
   if (work.kind === "background") window.pywebview.api.cancel_task();
   else window.pywebview.api.send_text("stop");
@@ -257,6 +251,73 @@ function stopWork(work) {
 function answerConfirm(answer) {
   showConfirm(null);
   window.pywebview.api.send_text(answer);
+}
+
+/* The list on the left: background work, then what you asked for, newest first. */
+
+const NO_REQUEST = /^(?:yes|yeah|yep|no|nope|ok|okay|sure|stop|thanks|thank you|go ahead)\b[^a-z]*$/i;
+const RUNS_SHOWN = 30;
+
+function renderRuns() {
+  const rows = [];
+  if (works.background) {
+    rows.push(element("p", "runs-label", "In the background"),
+      runRow(works.background.goal, works.background.status, () => workCards[works.background.id]));
+  }
+  const asked = [...$("chat").querySelectorAll(".message.user:not(.overheard)")]
+    .filter((message) => message.raw && !NO_REQUEST.test(message.raw)).slice(-RUNS_SHOWN).reverse();
+  let day = null;
+  for (const message of asked) {
+    if (dayLabel(message.date) !== day) {
+      day = dayLabel(message.date);
+      rows.push(element("p", "runs-label", day));
+    }
+    rows.push(runRow(message.raw, message.work?.status || "", () => message));
+  }
+  if (!rows.length) rows.push(element("p", "runs-label", "What you ask me shows up here."));
+  $("runs").replaceChildren(...rows);
+}
+
+function runRow(text, status, target) {
+  const row = element("button", `run ${status}`);
+  row.type = "button";
+  row.title = text;
+  row.append(element("i"), element("span", "", text));
+  row.addEventListener("click", () => {
+    showHome(false);
+    const node = target();
+    node.scrollIntoView({ block: "start" });
+    node.classList.remove("found");
+    requestAnimationFrame(() => node.classList.add("found"));
+  });
+  return row;
+}
+
+function dayLabel(date) {
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return date.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+}
+
+/* Start page or conversation */
+
+let usedAt = Date.now();
+
+function showHome(on) {
+  usedAt = Date.now();
+  if (atHome() === on) return;
+  document.body.classList.toggle("at-home", on);
+  showHeadline();
+  if (on) refreshDashboard();
+}
+
+const atHome = () => document.body.classList.contains("at-home");
+
+/* Nobody used the conversation for a while and nothing is going on: back to the start page. */
+function leaveOldConversation() {
+  const quiet = lastStatus === "idle" && !talkingFreely && !isOpen(works.now) && $("confirm").hidden;
+  if (!atHome() && quiet && !document.hidden && Date.now() - usedAt > HOME_AFTER_MINUTES * 60000) showHome(true);
 }
 
 function setLevel(dbfs) {
@@ -271,10 +332,9 @@ function setMuted(value) {
   setStatus(lastStatus);
 }
 
-function greet() {
+function greeting() {
   const hour = new Date().getHours();
-  $("greeting").textContent = hour < 5 ? "Up late?" : hour < 12 ? "Good morning"
-    : hour < 18 ? "Good afternoon" : "Good evening";
+  return hour < 5 ? "Up late?" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
 function showBanner(message) {
@@ -284,6 +344,19 @@ function showBanner(message) {
 
 function hideBanner() {
   $("banner").hidden = true;
+}
+
+const nearBottom = () => $("chat").scrollHeight - $("chat").scrollTop - $("chat").clientHeight < 160;
+
+/* Put something at the end of the conversation and show it. */
+function addToChat(node, open = true) {
+  if (open) showHome(false);
+  $("chat").append(node);
+  scrollDown();
+}
+
+function lastMessage(kind) {
+  return [...$("chat").querySelectorAll(`.message.${kind}`)].pop();
 }
 
 function scrollDown() {
@@ -305,44 +378,49 @@ function shortTimeLabel(date) {
   return date.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
-function addMessage(kind, text, date = new Date()) {
-  $("chat-empty")?.remove();
+function addMessage(kind, text, date = new Date(), open = true) {
   const message = element("div", `message ${kind}`);
   const bubble = element("div", "bubble");
   message.raw = text;
+  message.date = date;
   if (kind === "jarvis") renderReply(bubble, text);
   else bubble.textContent = text;
-  message.append(bubble);
   const meta = element("div", "meta");
   meta.append(element("span", "", timeLabel(date)));
-  message.append(meta);
-  $("chat").appendChild(message);
-  scrollDown();
+  if (kind === "jarvis") {
+    const wrong = element("button", "wrong", "That was wrong");
+    wrong.type = "button";
+    wrong.addEventListener("click", () => startTyping("No, I meant "));
+    meta.append(wrong);
+  }
+  message.append(bubble, meta);
+  addToChat(message, open);
   return message;
 }
 
 function addUserMessage(text) {
   if (!text) return;
   currentReply = null;
-  askedJustNow = true;
+  delete works.now;
   addMessage("user", text);
-  leaveFinishedWork();
-  startCaption();
-  $("caption-user").textContent = text;
+  renderRuns();
+}
+
+/* In an open conversation: the last sentence was for somebody else. */
+function markOverheard() {
+  const message = lastMessage("user");
+  if (!message) return;
+  message.classList.add("overheard");
+  message.querySelector(".meta").append(element("span", "", "Not for me, I think. I stayed quiet."));
+  renderRuns();
 }
 
 function addReplyText(text) {
-  if (!currentReply) {
-    currentReply = addMessage("jarvis", "");
-    if (!askedJustNow) startCaption();
-    askedJustNow = false;
-  }
+  if (!currentReply && !$("confirm").hidden && text.trim() === $("confirm").dataset.prompt) return;
+  if (!currentReply) currentReply = addMessage("jarvis", "");
   currentReply.raw += text;
   renderReply(currentReply.querySelector(".bubble"), currentReply.raw);
-  captionText += text;
-  renderReply($("caption-reply"), captionText);
-  $("caption").classList.remove("waiting");
-  $("caption-reply").scrollTop = $("caption-reply").scrollHeight;
+  $("thinking").hidden = true;
   scrollDown();
 }
 
@@ -377,14 +455,11 @@ function addInline(node, text) {
 }
 
 function showHistory(history) {
-  if (!history.length) return;
   for (const item of history) {
-    const message = addMessage(item.role === "user" ? "user" : "jarvis", item.text, new Date(item.ts * 1000));
-    message.classList.add("earlier");
+    addMessage(item.role === "user" ? "user" : "jarvis", item.text, new Date(item.ts * 1000), false);
   }
-  $("chat").insertBefore(element("div", "divider", "Earlier"), $("chat").firstChild);
-  $("chat").append(element("div", "divider", "Now"));
-  scrollDown();
+  if (history.length) addToChat(element("div", "divider", "Since you opened Jarvis"), false);
+  renderRuns();
 }
 
 function sendTyped(event) {
@@ -457,71 +532,6 @@ function renderWeather(weather) {
   box.append(element("b", "", `${weather.temp}°`), element("span", "", weather.now));
 }
 
-function line(strong, soft, time) {
-  const row = element("span", "line");
-  if (time) row.append(element("span", "time", time));
-  row.append(element("b", "", strong));
-  if (soft) row.append(element("span", "", soft));
-  return row;
-}
-
-function fillTile(name, count, rows, empty) {
-  $(`${name}-count`).textContent = count || "";
-  $(`${name}-body`).replaceChildren(...(rows.length ? rows : [element("span", "tile-note", empty)]));
-}
-
-function renderTiles(data) {
-  const emails = data.google?.emails || [];
-  fillTile("mail", emails.length ? `${emails.length} new` : "",
-    emails.slice(0, 3).map((email) => line(email.sender, email.subject)),
-    data.google ? "No new email." : "Not connected. Set up Google in the settings.");
-  document.body.style.setProperty("--spark", emails.length ? SPARK_AT_MAIL : SPARK_AT_REST);
-
-  const events = data.google?.events || [];
-  fillTile("today", new Date().toLocaleDateString([], { weekday: "short", day: "numeric" }),
-    events.slice(0, 3).map((event) => line(event.title, "", event.time)),
-    data.google ? "Nothing planned today." : "Not connected. Set up Google in the settings.");
-
-  fillTile("files", "",
-    data.files.map((file) => line(file.name, shortTimeLabel(new Date(file.changed * 1000)))),
-    "No files read yet. Turn on “search inside files” in the settings.");
-
-  const known = element("span", "tile-big");
-  known.append(element("b", "", data.memory.count),
-    element("span", "", data.memory.count === 1 ? "thing I know about you" : "things I know about you"));
-  fillTile("memory", "",
-    data.memory.count ? [known, element("span", "tile-note", data.memory.newest)] : [],
-    "Nothing yet. Say “remember that…”");
-
-  fillTile("job", data.task ? TASK_STATUS[data.task.status] || data.task.status : "",
-    data.task ? [element("span", "tile-note", data.task.goal)] : [],
-    "No job running. Say “in the background, research…”");
-
-  fillTile("notes", data.note_count || "",
-    [...data.notes].reverse().slice(0, 3).map((note) => line(note.text, shortTimeLabel(new Date(note.ts * 1000)))),
-    "No notes. Say “note: buy milk”.");
-}
-
-function drawWires() {
-  const home = $("home").getBoundingClientRect();
-  const moon = $("talk").getBoundingClientRect();
-  const centreX = moon.left - home.left + moon.width / 2;
-  const centreY = moon.top - home.top + moon.height / 2;
-  let lines = "";
-  for (const [name, angle] of Object.entries(WIRE_ANGLES)) {
-    const tile = $(`${name}-card`).getBoundingClientRect();
-    if (!tile.width) continue;
-    const fromX = (tile.left < moon.left ? tile.right : tile.left) - home.left;
-    const fromY = tile.top - home.top + tile.height / 2;
-    const toX = centreX + moon.width * RIM_RADIUS * Math.cos((angle * Math.PI) / 180);
-    const toY = centreY + moon.width * RIM_RADIUS * Math.sin((angle * Math.PI) / 180);
-    const middle = (fromX + toX) / 2;
-    lines += `<path class="c-${name}" d="M${fromX} ${fromY}C${middle} ${fromY} ${middle} ${toY} ${toX} ${toY}"/>`
-      + `<circle class="c-${name}" cx="${toX}" cy="${toY}" r="3.5"/>`;
-  }
-  $("wires").innerHTML = lines;
-}
-
 function tickClock() {
   const now = new Date();
   $("clock").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -535,35 +545,235 @@ async function refreshDashboard() {
   timers = data.timers;
   renderTimers();
   renderWeather(data.weather);
-  renderTiles(data);
-  renderBar(data.today, data.setup);
+  renderOffers(data);
+  renderNumbers(data.today);
+  renderSetup(data.setup);
 }
 
 let dailyLimit = 0;
 
-function renderBar(today, setup) {
+function renderNumbers(today) {
   dailyLimit = today.limit;
   const problems = today.problems;
-  $("bar-problems").textContent = problems ? `${problems} ${problems === 1 ? "problem" : "problems"} today` : "";
+  $("bar-problems").textContent = problems ? `${problems} to check` : "";
   $("bar-problems").classList.toggle("bad", problems > 0);
   const used = today.limit && today.spent ? today.spent.dollars / today.limit : 0;
   $("bar-spent").textContent = (today.spent ? groupCost(today.spent) : "$0") + (today.limit ? ` of ${money(today.limit)}` : "");
   $("bar-spent").classList.toggle("warn", used >= 0.8 && used < 1);
   $("bar-spent").classList.toggle("bad", used >= 1);
-  renderSetup(setup);
+}
+
+/* Start page: what Jarvis can do for you right now. Each offer is one click. */
+
+const ask = (text) => () => {
+  hideBanner();
+  window.pywebview.api.send_text(text);
+};
+const some = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+const SETUP_NOTES = {
+  weather: ["Tell me your city", "Then I can answer “What's the weather?”", "Set it", "files"],
+  google: ["Connect Google", "So I can read your calendar and email, and answer “What's on today?”", "Show me how", "mail"],
+  todo: ["Connect your to-do list", "Then “Add call the bank tomorrow” goes straight into Todoist", "Connect", "today"],
+};
+
+function offersFrom(data) {
+  const offers = [];
+  const offer = (colour, title, note, action, run) => offers.push({ colour, title, note, action, run });
+  const { emails = [], events = [] } = data.google || {};
+  const todos = data.todos || [];
+  if (data.noticed) {
+    offer("memory", `I noticed ${some(data.noticed, "thing", "things")} about you`,
+      "Tell me if it's right, then I'll remember it", "Look", openAbout);
+  }
+  if (data.task?.status === "done") {
+    offer("job", "Your background job is done", data.task.goal, "Tell me", ask("What did the background task find?"));
+  }
+  if (events.length) {
+    offer("today", `${events[0].time} ${events[0].title}`,
+      events.length > 1 ? `And ${events.length - 1} more today` : "The only thing in your calendar today", "Tell me more", ask("What's on my calendar today?"));
+  }
+  if (todos.length) {
+    offer("today", `${some(todos.length, "task", "tasks")} for today`, todos.slice(0, 3).join(", "), "Go through them", ask("What do I have to do today?"));
+  }
+  if (emails.length) {
+    offer("mail", `${some(emails.length, "new email", "new emails")}`, emails.map((email) => email.sender).join(", "), "Read them to me", ask("Read me my new emails"));
+  }
+  for (const item of data.setup.slice(0, 2)) {
+    const [title, note, action, colour] = SETUP_NOTES[item.plugin];
+    offer(colour, item.text.startsWith("Sign in") ? item.text : title, note, action, () => openConnect(item.plugin));
+  }
+  for (const name of data.routines.slice(0, 2)) {
+    offer("notes", `Run “${name}”`, "One of your routines", "Start", ask(name));
+  }
+  offer("job", "Play some music", "I open it and check that it plays", "Play", ask("Play some music"));
+  offer("memory", "What's on my screen?", "I take a look and explain it", "Look", ask("Explain what is on my screen."));
+  offer("notes", "Research something", "I work on it in the background and tell you when it's done", "Give me a topic", () => startTyping("In the background, research "));
+  offer("files", "How was my day?", "What you asked, did and planned", "Tell me", ask("Give me a briefing"));
+  return offers.slice(0, OFFERS_SHOWN);
+}
+
+let offersShown = "";
+
+function renderOffers(data) {
+  const offers = offersFrom(data);
+  const key = JSON.stringify(offers);
+  if (key === offersShown) return;
+  offersShown = key;
+  $("offers").replaceChildren(...offers.map((offer, index) => {
+    const button = element("button", "offer");
+    button.type = "button";
+    button.style.setProperty("--c", `var(--${offer.colour})`);
+    button.style.animationDelay = `${index * 0.06}s`;
+    button.disabled = cannotAsk();
+    button.append(element("b", "", offer.title), element("small", "", offer.note), element("span", "", offer.action));
+    button.addEventListener("click", offer.run);
+    return button;
+  }));
+}
+
+function startTyping(text) {
+  $("ask-input").value = text;
+  $("ask-input").focus();
+}
+
+/* About you: everything Jarvis keeps, to check and correct */
+
+async function openAbout() {
+  openPanel("about");
+  renderAbout(await window.pywebview.api.about_you());
+}
+
+async function changeAbout(action, id, text = "") {
+  renderAbout(await window.pywebview.api.change_about_you(action, id, text));
+  refreshDashboard();
+}
+
+function renderAbout(about) {
+  $("noticed-card").hidden = !about.suggestions.length;
+  fillList($("noticed"), about.suggestions, "", (item) => [
+    element("span", "memory-text", item.text),
+    smallButton("Yes", () => changeAbout("save", item.id)), smallButton("No", () => changeAbout("skip", item.id))]);
+  fillList($("facts"), about.facts, "Nothing yet. Say “remember that…”, or type it below.", (fact) => [
+    editableFact(fact), crossButton(`Forget ${fact.text}`, () => changeAbout("forget", fact.id))]);
+  $("tidied-card").hidden = !about.tidied.length;
+  fillList($("tidied"), about.tidied, "", (change) => {
+    const text = element("span", "memory-text", change.text);
+    for (const old of change.was) text.append(element("span", "was", old));
+    return [text, smallButton("Put back", () => changeAbout("put_back", change.id))];
+  });
+  fillList($("lessons"), about.lessons, "No lessons yet.", (lesson) => [
+    element("span", "memory-text", lesson.text),
+    crossButton("Forget this lesson", () => changeAbout("forget_lesson", lesson.id))]);
+}
+
+function fillList(list, items, empty, parts) {
+  list.replaceChildren(...items.map((item) => {
+    const row = element("li", "memory");
+    row.append(...parts(item));
+    return row;
+  }));
+  if (!items.length && empty) list.append(element("li", "note", empty));
+}
+
+function smallButton(text, action) {
+  const button = element("button", "secondary small", text);
+  button.type = "button";
+  button.addEventListener("click", action);
+  return button;
+}
+
+function crossButton(label, action) {
+  const button = element("button", "memory-forget", "×");
+  button.type = "button";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", action);
+  return button;
+}
+
+/* Click a fact and it becomes a text box: Enter saves it, Escape leaves it as it was. */
+function editableFact(fact) {
+  const button = element("button", "memory-edit", fact.text);
+  button.type = "button";
+  button.title = "Correct this";
+  button.addEventListener("click", () => {
+    const input = element("input");
+    input.type = "text";
+    input.maxLength = 300;
+    input.value = fact.text;
+    input.setAttribute("aria-label", "Correct this fact");
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const text = input.value.trim();
+      if (save && text && text !== fact.text) changeAbout("edit", fact.id, text);
+      else input.replaceWith(button);
+    };
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") event.stopPropagation();
+      if (event.key === "Enter" || event.key === "Escape") finish(event.key === "Enter");
+    });
+    input.addEventListener("blur", () => finish(true));
+    button.replaceWith(input);
+    input.focus();
+  });
+  return button;
+}
+
+/* Connect: city, Todoist and Google, each with only the steps that are needed */
+
+let setupWaiting = [];
+
+function openConnect(plugin) {
+  openPanel("connect");
+  if (plugin) $(`connect-${plugin}`).scrollIntoView({ block: "start" });
 }
 
 function renderSetup(setup) {
-  $("setup-button").hidden = $("setup-card").hidden = !setup.length;
-  $("bar-setup").textContent = `${setup.length} to set up`;
-  $("setup-items").replaceChildren(...setup.map((item) => {
-    const button = element("button", "secondary small", item.text);
-    button.addEventListener("click", () => {
-      $(`plugin-${item.plugin}`)?.scrollIntoView({ block: "center" });
-      $(`plugin-${item.plugin}`)?.querySelector("input[type=text], input[type=password]")?.focus();
-    });
-    return button;
-  }));
+  setupWaiting = setup.map((item) => item.plugin);
+  $("setup-button").hidden = !setup.length;
+  $("bar-setup").textContent = setup.length || "";
+  for (const plugin of ["weather", "todo", "google"]) {
+    $(`connect-${plugin}`).hidden = !setupWaiting.includes(plugin);
+  }
+  $("connect-done").hidden = setup.length > 0;
+}
+
+function tell(id, text, good) {
+  $(id).textContent = text;
+  $(id).className = `note ${good ? "good" : "bad"}`;
+}
+
+async function saveCity(event) {
+  event.preventDefault();
+  const city = $("city").value.trim();
+  if (!city) return;
+  const result = await window.pywebview.api.set_plugin_setting("weather", "city", city);
+  if (result.error) return tell("city-note", result.error, false);
+  refreshDashboard();
+}
+
+async function connectTodoist(event) {
+  event.preventDefault();
+  const token = $("todoist-token").value.trim();
+  if (!token) return;
+  tell("todoist-note", "Checking with Todoist…", true);
+  const result = await window.pywebview.api.connect_todoist(token);
+  $("todoist-token").value = "";
+  if (result.error) return tell("todoist-note", result.error, false);
+  refreshDashboard();
+}
+
+/* Google's sign-in happens in the browser: look every few seconds whether it is finished. */
+async function connectGoogle() {
+  const result = await window.pywebview.api.connect_google();
+  if (result.error) return tell("google-note", result.error, false);
+  tell("google-note", "Finish signing in, in your browser. I'm waiting for it.", true);
+  for (let tries = 0; tries < 100 && setupWaiting.includes("google"); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await refreshDashboard();
+  }
 }
 
 const SHORT_MODES = { push_to_talk: "Hold Ctrl+1", wake_word: "Say “Jarvis”" };
@@ -680,11 +890,6 @@ function closePanels() {
   $("scrim").hidden = true;
 }
 
-function openTranscript() {
-  openPanel("transcript");
-  scrollDown();
-}
-
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -696,7 +901,6 @@ async function openSettings() {
   openPanel("settings");
   renderCorrections(await window.pywebview.api.corrections());
   renderProviders(await window.pywebview.api.providers());
-  renderMemories(await window.pywebview.api.memories());
   renderPlugins(await window.pywebview.api.plugins());
   renderMcpServers(await window.pywebview.api.mcp_servers());
 }
@@ -724,26 +928,6 @@ function mcpCard(server) {
     card.append(element("p", "plugin-description", `Tools: ${server.tools.join(", ")}`));
   }
   return card;
-}
-
-function renderMemories(memories) {
-  $("memories").innerHTML = "";
-  if (!memories.length) {
-    $("memories").append(element("li", "note", "Nothing saved yet."));
-    return;
-  }
-  for (const memory of memories) {
-    const item = element("li", "memory");
-    item.append(element("span", "memory-text", memory.text));
-    const forget = element("button", "memory-forget", "×");
-    forget.title = "Forget";
-    forget.setAttribute("aria-label", `Forget ${memory.text}`);
-    forget.addEventListener("click", async () => {
-      renderMemories(await window.pywebview.api.forget_memory(memory.id));
-    });
-    item.append(forget);
-    $("memories").append(item);
-  }
 }
 
 function renderPlugins(plugins) {
@@ -1253,13 +1437,6 @@ $("talk").addEventListener("pointerdown", (event) => {
 $("talk").addEventListener("pointerup", release);
 $("talk").addEventListener("pointercancel", release);
 $("talk").addEventListener("pointerenter", wakeFace);
-new ResizeObserver(drawWires).observe($("home"));
-document.querySelectorAll(".tile").forEach((tile) => {
-  tile.addEventListener("click", () => {
-    hideBanner();
-    window.pywebview.api.send_text(tile.dataset.ask);
-  });
-});
 $("settings-button").addEventListener("click", openSettings);
 $("activity-button").addEventListener("click", openActivity);
 $("activity-close").addEventListener("click", closePanels);
@@ -1284,10 +1461,23 @@ $("limit-form").addEventListener("submit", async (event) => {
   showLimit(result.limit, result.error);
   refreshDashboard();
 });
-$("setup-button").addEventListener("click", async () => {
-  await openSettings();
-  $("setup-card").scrollIntoView({ block: "center" });
+$("setup-button").addEventListener("click", () => openConnect());
+$("connect-close").addEventListener("click", closePanels);
+$("city-form").addEventListener("submit", saveCity);
+$("todoist-form").addEventListener("submit", connectTodoist);
+$("google-connect").addEventListener("click", connectGoogle);
+document.querySelectorAll("[data-page]").forEach((button) => {
+  button.addEventListener("click", () => window.pywebview.api.open_setup_page(button.dataset.page));
 });
+$("about-button").addEventListener("click", openAbout);
+$("about-close").addEventListener("click", closePanels);
+$("fact-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  changeAbout("add", null, $("fact-new").value);
+  $("fact-new").value = "";
+});
+$("home-button").addEventListener("click", () => showHome(true));
+$("talk-freely").addEventListener("click", () => window.pywebview.api.set_conversation(!talkingFreely));
 $("bar-mode").addEventListener("change", (event) => quickSetting("listen_mode", event.target.value));
 $("bar-mic").addEventListener("change", (event) => {
   quickSetting("input_device", event.target.value === "" ? null : Number(event.target.value));
@@ -1311,21 +1501,12 @@ $("quiet-switch").addEventListener("change", async (event) => {
   renderAutomation(await window.pywebview.api.set_do_not_disturb(event.target.checked));
 });
 setInterval(refreshAutomation, 5000);
-$("transcript-button").addEventListener("click", openTranscript);
-$("transcript-close").addEventListener("click", closePanels);
-$("work-close").addEventListener("click", () => setWorkMode(false));
-$("work-button").addEventListener("click", () => setWorkMode(true));
+setInterval(leaveOldConversation, 30000);
 $("confirm-yes").addEventListener("click", () => answerConfirm("yes"));
 $("confirm-no").addEventListener("click", () => answerConfirm("no"));
 $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mute());
 $("settings-close").addEventListener("click", closePanels);
 $("scrim").addEventListener("click", closePanels);
-document.querySelectorAll(".suggestion").forEach((button) => {
-  button.addEventListener("click", () => {
-    hideBanner();
-    window.pywebview.api.send_text(button.textContent);
-  });
-});
 $("settings-save").addEventListener("click", saveSettings);
 $("ask").addEventListener("submit", sendTyped);
 $("start-with-windows").addEventListener("change", async (event) => {
@@ -1339,13 +1520,13 @@ $("tts").addEventListener("change", showKokoroVoice);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closePanels();
 });
-greet();
 tickClock();
 setInterval(tickClock, 1000);
 
 window.addEventListener("pywebviewready", async () => {
   state = await window.pywebview.api.ready();
   showHistory(state.history);
+  scrollDown();
   fillSettings();
   renderProviders(await window.pywebview.api.providers());
   refreshDashboard();

@@ -11,14 +11,17 @@ the next report only holds new mistakes.
 import json
 import sqlite3
 import time
+from difflib import SequenceMatcher
 
-from core.turns import recent_turns
+from core.turns import SHORT_ANSWER, recent_turns
 
 IDEA, COULD_BE_INSTANT = "Idea", "Could be instant"
 IMPROVEMENTS = (IDEA, COULD_BE_INSTANT)
 INSTANT_PLUGINS = ("media", "system", "timers", "notes", "clock", "weather", "windows")
 SHORT_COMMAND_WORDS = 8
 SETTLED_SECS = 120
+SAME_SENTENCE = 0.85
+CORRECTED, REPEATED = "You corrected it", "You repeated it"
 EXAMPLES = 8
 MAX_REPLY_LENGTH = 200
 
@@ -32,6 +35,8 @@ def could_be_instant(turn: dict) -> str | None:
     """A short command that Claude answered with one simple action: a rule could do it at once."""
     actions = turn["actions"]
     by_rule = (turn["answered_by"] or "").startswith("instant")
+    if SHORT_ANSWER.fullmatch(turn["text"] or ""):
+        return None
     if by_rule or len(actions) != 1 or len((turn["text"] or "").split()) > SHORT_COMMAND_WORDS:
         return None
     name = actions[0]["name"]
@@ -65,6 +70,26 @@ def collect(db: sqlite3.Connection, now: float | None = None) -> None:
     if settled:
         db.execute("DELETE FROM mistakes_seen")
         db.execute("INSERT INTO mistakes_seen VALUES (?)", (settled[0]["id"],))
+
+
+def repeated(db: sqlite3.Connection, since: float) -> list[str]:
+    """Sentences Jarvis got wrong at least twice since then, newest first: the user corrected
+    it, or had to say it again to Claude."""
+    collect(db)
+    rows = db.execute(
+        "SELECT said FROM mistakes WHERE ts >= ? AND said IS NOT NULL AND (kind = ? OR "
+        "(kind = ? AND answered_by NOT LIKE 'instant%')) ORDER BY id DESC",
+        (since, CORRECTED, REPEATED)).fetchall()
+    found = []
+    for index, (said,) in enumerate(rows):
+        alike = [other for (other,) in rows[index + 1:] if same_sentence(said, other)]
+        if alike and not any(same_sentence(said, other) for other in found):
+            found.append(said)
+    return found
+
+
+def same_sentence(one: str, other: str) -> bool:
+    return SequenceMatcher(None, one.lower(), other.lower()).ratio() >= SAME_SENTENCE
 
 
 def counts(db: sqlite3.Connection) -> list[tuple[str, int]]:
