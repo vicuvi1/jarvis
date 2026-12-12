@@ -22,13 +22,24 @@ const ICONS = {
   timer: '<svg viewBox="0 0 24 24"><path d="M9 1h6v2H9zm10 6.4 1.4-1.4L19 4.6l-1.4 1.4A8.5 8.5 0 1 0 19 7.4ZM12 20a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13Zm1-11h-2v5h2Z"/></svg>',
   reminder: '<svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.8V3a1.5 1.5 0 0 0-3 0v1.2A7 7 0 0 0 5 11v5l-2 2v1h18v-1Z"/></svg>',
   note: '<svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5Zm9 1.5V8h3.5ZM8 11v2h8v-2Zm0 4v2h6v-2Z"/></svg>',
-  weather: '<svg viewBox="0 0 24 24"><path d="M6.5 19a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.6 1.5A3.8 3.8 0 0 1 17 19Z"/></svg>',
+  cloud: '<svg viewBox="0 0 24 24"><path d="M6.5 19a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.6 1.5A3.8 3.8 0 0 1 17 19Z"/></svg>',
+  sun: '<svg viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v4h-2zm0 18h2v4h-2zM1 11h4v2H1zm18 0h4v2h-4zM3.5 4.9 4.9 3.5l2.8 2.8-1.4 1.4zm12.8 12.8 1.4-1.4 2.8 2.8-1.4 1.4zM3.5 19.1l2.8-2.8 1.4 1.4-2.8 2.8zM16.3 6.3l2.8-2.8 1.4 1.4-2.8 2.8z"/></svg>',
+  partly: '<svg viewBox="0 0 24 24"><path d="M16 2h2v3h-2zm5.2 2.4 1.4 1.4-2 2-1.4-1.4zM21 11h3v2h-3zM12 7.2a5 5 0 0 1 7.6 6.2A7.5 7.5 0 0 0 12 7.2ZM5.5 21a4 4 0 0 1-.5-8 5.4 5.4 0 0 1 10.4 1.4A3.4 3.4 0 0 1 15 21Z"/></svg>',
+  rain: '<svg viewBox="0 0 24 24"><path d="M6.5 15a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.6 1.5A3.8 3.8 0 0 1 17 15ZM7 17h2l-1 5H6zm5 0h2l-1 5h-2zm5 0h2l-1 5h-2z"/></svg>',
+  snow: '<svg viewBox="0 0 24 24"><path d="M6.5 15a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.6 1.5A3.8 3.8 0 0 1 17 15ZM7 17h2v2H7zm4 3h2v2h-2zm4-3h2v2h-2z"/></svg>',
+  storm: '<svg viewBox="0 0 24 24"><path d="M6.5 15a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.6 1.5A3.8 3.8 0 0 1 17 15ZM12 16h4l-2 3h2l-5 5 1.5-4H10z"/></svg>',
+  fog: '<svg viewBox="0 0 24 24"><path d="M6.5 14a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.6 1.5A3.8 3.8 0 0 1 17 14ZM4 16h16v2H4zm3 4h10v2H7z"/></svg>',
 };
+const WEATHER_ICONS = [
+  [/thunder/, "storm"], [/snow/, "snow"], [/rain|drizzle/, "rain"], [/fog/, "fog"],
+  [/partly/, "partly"], [/cloud/, "cloud"], [/clear/, "sun"],
+];
 const CONFIRM_SHOWN_SECS = 60;
 const STATUS_NAMES = { loaded: "On", disabled: "Off", failed: "Failed", invalid: "Broken" };
 
 const $ = (id) => document.getElementById(id);
 let currentReply = null;
+let captionText = "";
 let askedJustNow = false;
 let held = false;
 let state = null;
@@ -78,6 +89,7 @@ function setStatus(value) {
 function startCaption() {
   $("caption-user").textContent = "";
   $("caption-reply").textContent = "";
+  captionText = "";
   $("welcome").hidden = true;
   $("caption").hidden = false;
 }
@@ -151,7 +163,11 @@ function shortTimeLabel(date) {
 function addMessage(kind, text, date = new Date()) {
   $("chat-empty")?.remove();
   const message = element("div", `message ${kind}`);
-  message.append(element("div", "bubble", text));
+  const bubble = element("div", "bubble");
+  message.raw = text;
+  if (kind === "jarvis") renderReply(bubble, text);
+  else bubble.textContent = text;
+  message.append(bubble);
   const meta = element("div", "meta");
   meta.append(element("span", "", timeLabel(date)));
   message.append(meta);
@@ -175,11 +191,43 @@ function addReplyText(text) {
     if (!askedJustNow) startCaption();
     askedJustNow = false;
   }
-  currentReply.querySelector(".bubble").textContent += text;
-  $("caption-reply").textContent += text;
+  currentReply.raw += text;
+  renderReply(currentReply.querySelector(".bubble"), currentReply.raw);
+  captionText += text;
+  renderReply($("caption-reply"), captionText);
   $("caption").classList.remove("waiting");
   $("caption-reply").scrollTop = $("caption-reply").scrollHeight;
   scrollDown();
+}
+
+function renderReply(box, text) {
+  box.replaceChildren();
+  let list = null;
+  for (const line of text.split("\n")) {
+    const item = line.match(/^\s*(?:[-*•]|(\d+)\.)\s+(.*)$/);
+    if (item) {
+      const tag = item[1] ? "ol" : "ul";
+      if (list?.localName !== tag) {
+        list = element(tag);
+        if (item[1]) list.start = Number(item[1]);
+        box.append(list);
+      }
+      list.append(addInline(element("li"), item[2]));
+      continue;
+    }
+    list = null;
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    box.append(addInline(element("p", heading ? "heading" : ""), heading ? heading[1] : line));
+  }
+}
+
+function addInline(node, text) {
+  for (const part of text.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
+    if (/^\*\*[^*]+\*\*$/.test(part)) node.append(element("strong", "", part.slice(2, -2)));
+    else if (/^`[^`]+`$/.test(part)) node.append(element("code", "", part.slice(1, -1)));
+    else if (part) node.append(part);
+  }
+  return node;
 }
 
 function showHistory(history) {
@@ -203,6 +251,7 @@ function sendTyped(event) {
 }
 
 let timers = [];
+let timerLengths = {};
 
 function formatLeft(seconds) {
   const s = Math.max(0, Math.round(seconds));
@@ -225,11 +274,16 @@ function renderTimers() {
   const now = Date.now() / 1000;
   timers = timers.filter((timer) => timer.due > now - 2);
   $("timers").innerHTML = "";
+  const lengths = {};
   for (const timer of timers) {
     const left = timer.due - now;
     const row = glanceChip(timer.kind === "timer" ? "timer" : "reminder", timer.label);
     row.classList.add(timer.kind);
     row.classList.toggle("soon", timer.kind === "timer" && left < 60);
+    const key = `${timer.id}@${timer.due}`;
+    if (key in timerLengths) row.style.animation = "none";
+    lengths[key] = timerLengths[key] ?? Math.max(left, 1);
+    row.style.setProperty("--left", Math.max(0, left / lengths[key]).toFixed(3));
     const when = timer.kind === "timer" || left < 3600
       ? formatLeft(left) : shortTimeLabel(new Date(timer.due * 1000));
     row.append(element("span", "glance-time", when));
@@ -243,6 +297,7 @@ function renderTimers() {
     row.append(cancel);
     $("timers").append(row);
   }
+  timerLengths = lengths;
 }
 
 function renderNotes(notes) {
@@ -261,7 +316,8 @@ function renderWeather(weather) {
   if (!weather || weather.error) return;
   const rain = weather.rain == null ? "" : ` · ${weather.rain}% rain`;
   const details = `${weather.city}\nToday ${weather.high}° / ${weather.low}°${rain}\nTomorrow: ${weather.tomorrow}`;
-  const chip = glanceChip("weather", weather.now, details);
+  const icon = WEATHER_ICONS.find(([words]) => words.test(weather.now || ""))?.[1] || "cloud";
+  const chip = glanceChip(icon, weather.now, details);
   chip.querySelector(".glance-text").before(element("span", "glance-time", `${weather.temp}°`));
   chip.classList.add("weather");
   box.append(chip);
