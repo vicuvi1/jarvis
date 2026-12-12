@@ -46,6 +46,12 @@ PROGRAM_NAMES = {"vscode": "code", "vs code": "code", "visual studio code": "cod
                  "terminal": "windowsterminal", "calculator": "calculatorapp"}
 NEVER_CLOSED = ("explorer", "textinputhost", "shellexperiencehost", "searchhost",
                 "startmenuexperiencehost")
+# What people call an app -> the words in its Start menu name.
+SHORT_NAMES = {"vs code": "visual studio code", "vscode": "visual studio code",
+               "explorer": "file explorer", "ppt": "powerpoint"}
+WINDOW_WITHIN_SECS = 6.0
+IN_FRONT, BEHIND, NOT_SEEN = "front", "behind", "not seen"
+WEB_ADDRESS = re.compile(r"(?:https://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?")
 SCREENSHOT_DIR = Path.home() / "Pictures" / "Screenshots"
 
 
@@ -157,11 +163,22 @@ def start_menu_apps() -> dict[str, tuple[str, str]]:
             if not any(word in app["Name"].lower() for word in SKIP_WORDS)}
 
 
+def spoken_name(name: str) -> str:
+    """ "The Financial Helper." and "my financial helper" are the same name."""
+    name = re.sub(r"^(?:the|my) ", "", name.strip().rstrip(".!?").lower())
+    return name.removesuffix(" app")
+
+
+def is_site(name: str) -> bool:
+    return any(site.lower() == name.strip().lower() for site in SITES)
+
+
 def find_app(name: str, apps: dict) -> tuple[str, str] | None:
     """Exact name first, then names containing it as a whole word, then anywhere in the
     name. The shortest name wins, so "chrome" finds "Google Chrome" before
     "Chrome Remote Desktop"."""
     wanted = name.strip().lower().removesuffix(" app")
+    wanted = SHORT_NAMES.get(wanted, wanted)
     whole_word = re.compile(rf"\b{re.escape(wanted)}\b")
     for test in (lambda app: app == wanted, whole_word.search, lambda app: wanted in app):
         matches = sorted((app for app in apps if test(app)), key=len)
@@ -175,32 +192,48 @@ class SystemPlugin(BasePlugin):
 
     async def setup(self):
         self.apps = await asyncio.to_thread(start_menu_apps)
+        self.showing: set[asyncio.Task] = set()
+        self.ctx.store.execute(
+            "CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, target TEXT)")
+
+    async def teardown(self):
+        for task in self.showing:
+            task.cancel()
 
     def intents(self) -> list[Intent]:
         return [
             Intent(
-                patterns=[r"(?:turn (?:the )?volume|volume) up|turn it up|louder"],
+                patterns=[r"(?:turn (?:the )?(?:volume|music|sound)|volume) up|turn (?:it|that) up",
+                          r"(?:make it )?louder",
+                          r"(?:turn up|raise|increase) (?:the )?(?:volume|music|sound)"],
                 handler=self.volume_up,
+                quick=True,
                 examples=["Volume up"],
             ),
             Intent(
-                patterns=[r"(?:turn (?:the )?volume|volume) down|turn it down|quieter"],
+                patterns=[r"(?:turn (?:the )?(?:volume|music|sound)|volume) down|turn (?:it|that) down",
+                          r"(?:make it )?quieter",
+                          r"(?:turn down|lower|reduce|decrease) (?:the )?(?:volume|music|sound)"],
                 handler=self.volume_down,
+                quick=True,
                 examples=["Volume down"],
             ),
             Intent(
                 patterns=[r"(?:set (?:the )?)?volume (?:to )?(?P<level>\d{1,3})(?: ?%| percent)?"],
                 handler=self.volume_to,
+                quick=True,
                 examples=["Set the volume to 40"],
             ),
             Intent(
                 patterns=[r"mute(?: the)?(?: sound| volume| audio| speakers)?"],
                 handler=self.mute,
+                quick=True,
                 examples=["Mute the sound"],
             ),
             Intent(
                 patterns=[r"unmute(?: the)?(?: sound| volume| audio| speakers)?"],
                 handler=self.unmute,
+                quick=True,
                 examples=["Unmute"],
             ),
             Intent(
@@ -241,6 +274,11 @@ class SystemPlugin(BasePlugin):
                 handler=self.open_intent,
                 examples=["Open Spotify", "Launch Notepad"],
             ),
+            Intent(
+                patterns=[r"when i say (?P<name>.+?),? (?:i mean|open) (?P<target>.+)"],
+                handler=self.teach_intent,
+                examples=["When I say my money app, I mean Excel"],
+            ),
         ]
 
     def tools(self) -> list[Tool]:
@@ -274,13 +312,31 @@ class SystemPlugin(BasePlugin):
             Tool(
                 name="open_app",
                 description="Open an installed app by name, using its Start menu shortcut. "
-                            "Well-known websites work by name too (YouTube, Gmail...).",
+                            "Well-known websites (YouTube, Gmail...) and names the user "
+                            "taught Jarvis work too. The result says whether its window is "
+                            "really in front; tell the user exactly that, no more.",
                 input_schema={
                     "type": "object",
                     "properties": {"name": {"type": "string"}},
                     "required": ["name"],
                 },
                 handler=self.open_app_tool,
+            ),
+            Tool(
+                name="remember_name",
+                description="Remember the user's own name for an app or website (\"the "
+                            "financial helper\" is Excel, or https://example.com), so it opens "
+                            "by that name from now on. Use it when the user explains what they "
+                            "meant by a name system__open_app didn't know. target: an installed "
+                            "app's name or an https address the user gave.",
+                input_schema={
+                    "type": "object",
+                    "properties": {"name": {"type": "string"}, "target": {"type": "string"}},
+                    "required": ["name", "target"],
+                },
+                handler=self.remember_name_tool,
+                risk="confirm",
+                confirm_prompt="Remember that {name} means {target}?",
             ),
             Tool(
                 name="close_app",
@@ -381,7 +437,8 @@ class SystemPlugin(BasePlugin):
         then look again: an app is only called closed when its windows are really gone (one
         with unsaved work stays open and asks to save)."""
         names = LIST_INTRO.sub("", names.strip().lower())
-        apps = [name.strip(" .") for name in re.split(r",| and ", names) if name.strip(" .")]
+        apps = [self.taught(name.strip(" .")).lower()
+                for name in re.split(r",| and ", names) if name.strip(" .")]
         apps = ["everything" if EVERYTHING.fullmatch(app) else app.title() for app in apps]
         asked = [app for app in apps if windows_of(app, open_windows())]
         for app in asked:
@@ -415,8 +472,65 @@ class SystemPlugin(BasePlugin):
         closed, said = await self.close_apps(args["name"])
         return ToolResult(said, is_error=not closed)
 
+    def taught(self, name: str) -> str:
+        """The app or address the user taught for this name, or the name itself."""
+        row = self.ctx.store.execute("SELECT target FROM names WHERE name = ?",
+                                     (spoken_name(name),)).fetchone()
+        return row[0] if row else name
+
+    def teach(self, name: str, target: str) -> str | None:
+        """Save the user's name for an app or website. None when the target is neither."""
+        target = target.strip().rstrip(".!")
+        app = find_app(target, self.apps)
+        if app:
+            target = app[0]
+        elif WEB_ADDRESS.fullmatch(target):
+            target = target if target.startswith("https://") else f"https://{target}"
+        elif not is_site(target):
+            return None
+        self.ctx.store.execute("INSERT OR REPLACE INTO names VALUES (?, ?)",
+                               (spoken_name(name), target))
+        return target
+
+    async def teach_intent(self, match: IntentMatch) -> str | None:
+        target = self.teach(match.groups["name"], match.groups["target"])
+        return f"Got it, {match.groups['name']} is {target}." if target else None
+
+    async def remember_name_tool(self, args: dict) -> ToolResult:
+        target = self.teach(args["name"], args["target"])
+        if not target:
+            return ToolResult(f"{args['target']!r} is no installed app or web address.",
+                              is_error=True)
+        return ToolResult(f"Saved: {args['name']} opens {target}.")
+
+    async def show(self, name: str, before: set[int]) -> str:
+        """Wait for the app's window (a new one first) and bring it to the front."""
+        from plugins.windows.plugin import bring_to_front
+
+        waited, seen = 0.0, False
+        while waited < WINDOW_WITHIN_SECS:
+            handles = windows_of(name, open_windows())
+            new = [handle for handle in handles if handle not in before]
+            if new or (handles and waited >= 1):
+                seen = True
+                if bring_to_front((new or handles)[0]):
+                    return IN_FRONT
+            await asyncio.sleep(0.25)
+            waited += 0.25
+        return BEHIND if seen else NOT_SEEN
+
+    def show_soon(self, name: str, before: set[int]):
+        """The same in the background: an instant reply doesn't wait for the window."""
+        task = asyncio.create_task(self.show(name, before))
+        self.showing.add(task)
+        task.add_done_callback(self.showing.discard)
+
     async def open_app(self, name: str) -> str | None:
         """Open the app; reread the Start menu once if it's not found (maybe newly installed)."""
+        name = self.taught(name)
+        if name.startswith("https://"):
+            webbrowser.open(name)
+            return urlsplit(name).hostname
         app = find_app(name, self.apps)
         if not app:
             self.apps = await asyncio.to_thread(start_menu_apps)
@@ -437,9 +551,25 @@ class SystemPlugin(BasePlugin):
         return None
 
     async def open_intent(self, match: IntentMatch) -> str | None:
-        """No such app ("open my calendar"): None lets Claude answer instead."""
-        opened = await self.open_app(match.groups["app"])
-        return f"Opening {opened}." if opened else None
+        """One app, or several ("Notepad, Obsidian and Edge") when all are known. No such app
+        ("open my calendar"): None lets Claude answer instead."""
+        names = [match.groups["app"]]
+        if not self.known(names[0]):
+            names = [name for name in re.split(r",? and |, ", names[0]) if name.strip()]
+            if len(names) > 1 and not all(self.known(name) for name in names):
+                return None
+        before = {handle for handle, _, _ in open_windows()}
+        opened = [await self.open_app(name) for name in names]
+        if not all(opened):
+            return None
+        for name in opened:
+            if name.lower() in self.apps:
+                self.show_soon(name, before)
+        return f"Opening {' and '.join(opened)}."
+
+    def known(self, name: str) -> bool:
+        name = self.taught(name)
+        return bool(name.startswith("https://") or find_app(name, self.apps) or is_site(name))
 
     async def get_volume_tool(self, args: dict) -> ToolResult:
         return ToolResult(f"{get_volume()}")
@@ -452,12 +582,25 @@ class SystemPlugin(BasePlugin):
         return ToolResult("Muted." if args["muted"] else "Unmuted.")
 
     async def open_app_tool(self, args: dict) -> ToolResult:
+        before = {handle for handle, _, _ in open_windows()}
         opened = await self.open_app(args["name"])
-        if opened:
-            return ToolResult(f"Opened {opened}.")
-        return ToolResult(f"No Start menu app or known website matches {args['name']!r}. "
-                          "For a website, use system__open_website with its address.",
-                          is_error=True)
+        if not opened:
+            near = difflib.get_close_matches(args["name"].lower(), self.apps, n=3, cutoff=0.5)
+            similar = f" Similar apps: {', '.join(near)}." if near else ""
+            return ToolResult(f"No Start menu app or known website matches {args['name']!r}."
+                              f"{similar} For a website, use system__open_website with its "
+                              "address. If it is the user's own name for something, ask once "
+                              "which app or website they mean, then save it with "
+                              "system__remember_name and open it.", is_error=True)
+        if opened.lower() not in self.apps:
+            return ToolResult(f"Opened {opened} in the browser.")
+        return ToolResult({
+            IN_FRONT: f"{opened} is open and in front.",
+            BEHIND: f"{opened} is open, but Windows kept it behind another window: its button "
+                    "in the taskbar flashes.",
+            NOT_SEEN: f"{opened} was started, but no window showed up yet. Say it is starting, "
+                      "not that it is open.",
+        }[await self.show(opened, before)])
 
     async def open_website_tool(self, args: dict) -> ToolResult:
         url = args["url"].strip()

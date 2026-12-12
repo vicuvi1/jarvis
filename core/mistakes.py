@@ -1,0 +1,107 @@
+"""The mistakes database: what went wrong and what could be better, kept until somebody has
+looked at it.
+
+The talk log finds problems in the turns (find_problems, plain rules, no AI). collect() copies
+each one into the table `mistakes`, once, and adds commands that went to Claude but could have
+been instant. add_idea() saves what the user wished for, or asked for and Jarvis has no way to
+do. report() turns the open ones into a text, grouped by
+kind and the most frequent first, to hand to whoever improves Jarvis. review() closes them, so
+the next report only holds new mistakes.
+"""
+import json
+import sqlite3
+import time
+
+from core.turns import recent_turns
+
+IDEA, COULD_BE_INSTANT = "Idea", "Could be instant"
+IMPROVEMENTS = (IDEA, COULD_BE_INSTANT)
+INSTANT_PLUGINS = ("media", "system", "timers", "notes", "clock", "weather", "windows")
+SHORT_COMMAND_WORDS = 8
+SETTLED_SECS = 120
+EXAMPLES = 8
+MAX_REPLY_LENGTH = 200
+
+
+def add_idea(db: sqlite3.Connection, said: str, idea: str):
+    db.execute("INSERT INTO mistakes (ts, kind, detail, said, actions) VALUES (?, ?, ?, ?, '[]')",
+               (time.time(), IDEA, idea, said))
+
+
+def could_be_instant(turn: dict) -> str | None:
+    """A short command that Claude answered with one simple action: a rule could do it at once."""
+    actions = turn["actions"]
+    by_rule = (turn["answered_by"] or "").startswith("instant")
+    if by_rule or len(actions) != 1 or len((turn["text"] or "").split()) > SHORT_COMMAND_WORDS:
+        return None
+    name = actions[0]["name"]
+    if actions[0]["status"] == "error" or name.split("__")[0] not in INSTANT_PLUGINS:
+        return None
+    secs = f" It took {turn['audio_ms'] / 1000:.1f} s." if turn["audio_ms"] else ""
+    return f"Claude only had to call {name}.{secs}"
+
+
+def collect(db: sqlite3.Connection, now: float | None = None) -> None:
+    """Save the problems of every finished turn that was not looked at yet. Turns of the last
+    two minutes wait: what the user says next can still show that an answer was wrong."""
+    now = now or time.time()
+    last = db.execute("SELECT MAX(turn_id) FROM mistakes_seen").fetchone()[0] or 0
+    waiting = db.execute("SELECT COUNT(*) FROM turns WHERE id > ?", (last,)).fetchone()[0]
+    settled = [turn for turn in recent_turns(db, waiting, now=now)
+               if turn["id"] > last and turn["ts"] < now - SETTLED_SECS]
+    for turn in reversed(settled):
+        actions = [{"name": action["name"], "args": action["args"], "status": action["status"]}
+                   for action in turn["actions"]]
+        found = list(turn["problems"])
+        slow_command = could_be_instant(turn)
+        if slow_command:
+            found.append({"kind": COULD_BE_INSTANT, "text": slow_command})
+        for problem in found:
+            db.execute(
+                "INSERT OR IGNORE INTO mistakes (ts, turn_id, kind, detail, said, answered_by, "
+                "actions, reply) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (turn["ts"], turn["id"], problem["kind"], problem["text"], turn["text"],
+                 turn["answered_by"], json.dumps(actions), turn["reply"]))
+    if settled:
+        db.execute("DELETE FROM mistakes_seen")
+        db.execute("INSERT INTO mistakes_seen VALUES (?)", (settled[0]["id"],))
+
+
+def counts(db: sqlite3.Connection) -> list[tuple[str, int]]:
+    """How many open entries there are of each kind, the most frequent first."""
+    collect(db)
+    return db.execute("SELECT kind, COUNT(*) FROM mistakes WHERE reviewed IS NULL "
+                      "GROUP BY kind ORDER BY 2 DESC, kind").fetchall()
+
+
+def report(db: sqlite3.Connection, lessons: list[str] = ()) -> str:
+    """The open entries as text, mistakes first, with the newest examples of each kind."""
+    found = sorted(counts(db), key=lambda entry: entry[0] in IMPROVEMENTS)
+    lines = ["# Jarvis: what went wrong and what could be better", ""]
+    if not found:
+        lines.append("Nothing new.")
+    for kind, count in found:
+        group = "To improve" if kind in IMPROVEMENTS else "Went wrong"
+        lines += [f"## {group}: {kind}: {count}", ""]
+        rows = db.execute(
+            "SELECT ts, said, detail, answered_by, actions, reply FROM mistakes "
+            "WHERE kind = ? AND reviewed IS NULL ORDER BY id DESC LIMIT ?", (kind, EXAMPLES))
+        for ts, said, detail, answered_by, actions, reply in rows:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
+            lines.append(f"- {when}, you said: {said or '(nothing understood)'}")
+            lines.append(f"  - {'To improve' if kind in IMPROVEMENTS else 'Problem'}: {detail}")
+            for action in json.loads(actions):
+                lines.append(f"  - Action: {action['name']} {json.dumps(action['args'])} "
+                             f"({action['status']})")
+            if reply:
+                lines.append(f"  - {answered_by or 'Jarvis'} answered: {reply[:MAX_REPLY_LENGTH]}")
+        lines.append("")
+    if lessons:
+        lines += ["## Lessons the user already taught", "", *(f"- {text}" for text in lessons)]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def review(db: sqlite3.Connection) -> int:
+    """Close every open entry: the next report starts empty. Nothing is deleted."""
+    done = db.execute("UPDATE mistakes SET reviewed = ? WHERE reviewed IS NULL", (time.time(),))
+    return done.rowcount

@@ -32,8 +32,9 @@ SLOW_MS = 2500
 COULD_NOT = re.compile(
     r"\b(?:couldn't|can't|cannot|isn't (?:set up|connected|available)|wouldn't|"
     r"didn't (?:catch|recogni[sz]e|get)|don't have|not sure what|which \w+ do you mean|"
-    r"do you mean|did you mean|set your city)\b", re.IGNORECASE)
-CORRECTION = re.compile(r"^(?:no\b|nope\b|not that|i mean|i meant|i said|that's not|that's wrong|wrong)",
+    r"do you mean|did you mean|set your city|isn't playing yet)\b", re.IGNORECASE)
+CORRECTION = re.compile(r"^(?:no\b|nope\b|not (?:that|what)|i mean|i meant|i said|that's not|that'?s wrong|that was "
+                        r"(?:wrong|not)|that is wrong|wrong|you (?:got|did) (?:it|that) wrong)",
                         re.IGNORECASE)
 WANTS_SILENCE = re.compile(r"\b(?:shut up|stop talking|be quiet|shush)\b", re.IGNORECASE)
 

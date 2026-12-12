@@ -1099,6 +1099,7 @@ function renderSpeeds(speeds) {
 }
 
 async function openTalkLog() {
+  $("mistakes-note").textContent = "";
   openPanel("talk-log");
   showTalkLog(await window.pywebview.api.talk_log());
 }
@@ -1264,6 +1265,14 @@ $("activity-button").addEventListener("click", openActivity);
 $("activity-close").addEventListener("click", closePanels);
 $("talk-log-button").addEventListener("click", openTalkLog);
 $("talk-log-close").addEventListener("click", closePanels);
+$("copy-mistakes").addEventListener("click", async () => {
+  const copied = await window.pywebview.api.copy_mistakes();
+  $("mistakes-note").textContent = copied ? "Copied. Paste it to Claude." : "Windows didn't let Jarvis use the clipboard. Try again.";
+});
+$("review-mistakes").addEventListener("click", async () => {
+  const closed = await window.pywebview.api.review_mistakes();
+  $("mistakes-note").textContent = closed ? `${closed} marked as reviewed.` : "There was nothing new.";
+});
 $("keep-recordings").addEventListener("change", async (event) => {
   showTalkLog(await window.pywebview.api.set_keep_recordings(event.target.checked));
 });

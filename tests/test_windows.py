@@ -48,6 +48,9 @@ class FakeUser32:
     def AttachThreadInput(self, own, other, attach):
         self.calls.append(("attach", other, attach))
 
+    def keybd_event(self, key, scan, flags, extra):
+        self.calls.append(("key", key, flags))
+
     def SetForegroundWindow(self, window):
         if not self.locked:
             self.front = window

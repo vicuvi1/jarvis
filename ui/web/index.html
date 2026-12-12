@@ -302,6 +302,12 @@
         <h3>What went wrong</h3>
         <p id="problem-summary" class="plugin-description"></p>
         <div id="problem-kinds" class="filters"></div>
+        <p class="note">Every mistake, and everything Jarvis could do better, is kept in a database. Copy the report and paste it to Claude to get them fixed, then mark them as reviewed so the next report only has new ones.</p>
+        <div class="filters">
+          <button id="copy-mistakes" type="button" class="secondary">Copy report</button>
+          <button id="review-mistakes" type="button" class="secondary">Mark as reviewed</button>
+        </div>
+        <p id="mistakes-note" class="note" role="status"></p>
       </section>
       <section id="speed-card" class="card">
         <h3>Time to the first word, last 7 days</h3>

@@ -354,5 +354,16 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
   cut off by noise (6 of 41 recordings had no words), an answer to every "okay", music over the words
 - `brain/confirm.py`, `voice/ducking.py` (setting `quiet_music`), `_on_nothing_heard` in
   `voice/engine.py`; tests in `tests/test_natural_talk.py`
-- Next, not started: actions that finish (play the actual song, app in front, check before
-  saying "done", common commands instant), then remembering more about the user
+- Next, not started: remembering more about the user
+
+### Actions that finish, and learning from mistakes — done 2026-12-12
+- `media__play_song`: Claude's web search limited to youtube.com finds the video (YouTube's
+  robots.txt forbids reading its result page), the media session shows whether it plays.
+  Live: about 2 s to find a new song, 7 s until YouTube plays
+- `system__open_app` brings the window to the front and says what really happened; own names
+  for apps and websites (`system__remember_name`, "When I say X, I mean Y")
+- Instant: small words around a command, several quick commands in one sentence (`Intent.quick`)
+- Weather asks for the city and saves it; background checks skip plugins whose `not_ready()`
+  gives a reason
+- `core/mistakes.py` (tables `mistakes`, `mistakes_seen`), `scripts/mistakes.py`, buttons in the
+  talk log, `plugins/mistakes` (lessons Claude sees with every question, saved after a yes)

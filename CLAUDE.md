@@ -169,6 +169,17 @@ Each plugin = folder `plugins/<name>/` with:
   reply, timings) and the last 50 recordings (setting `keep_recordings`), filled in by
   `voice/engine.py`. Dictation is never logged, and a tool's result only when it failed.
   `find_problems` marks what went wrong with plain rules
+- Mistakes: `core/mistakes.py` copies each problem from the talk log into table `mistakes` once (the
+  turn must be 2 minutes old), until somebody reviews them, next to what could be better (kinds in `IMPROVEMENTS`:
+  ideas from the user or Claude, and commands that could be instant). Before improving Jarvis, read
+  `scripts/mistakes.py` (its report of the open ones), and run it with `--reviewed` once they are
+  fixed. `plugins/mistakes` keeps lessons the user taught by correcting Jarvis
+- `not_ready()` on a plugin says why it can't work yet (Google not connected, no city). Calls with
+  `"background": true` then stop before they run or get logged
+- `Intent(quick=True)` may be one of several commands in a sentence ("next one and volume down",
+  `answer_several` in `brain/router.py`); only "safe" ones are ever joined
+- Say what really happened: `system__open_app` checks that the window is in front, and
+  `media__play_song` that the song plays, before the reply claims it
 - Work mode: `core/work.py` follows one request step by step. The engine keeps a `Work` for the
   conversation and sends it to the window from the second tool call on; the tasks plugin publishes
   its own on the bus topic `"work"`. The page (`showWork` in `app.js`) slides a panel in on the right

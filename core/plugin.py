@@ -32,13 +32,15 @@ class IntentMatch:
 class Intent:
     """Regex patterns (matched against the whole sentence, case-insensitive) and the handler
     that returns the spoken reply, or None to pass the sentence on to Claude. risk "confirm" makes Jarvis ask before running it, with
-    confirm_prompt (it may use the pattern's named groups, like "Set the volume to {level}?")."""
+    confirm_prompt (it may use the pattern's named groups, like "Set the volume to {level}?").
+    quick: may be one of several in a sentence ("next song and volume down")."""
 
     patterns: list[str]
     handler: Callable[[IntentMatch], Awaitable[str | None]]
     risk: Risk = "safe"
     examples: list[str] = field(default_factory=list)
     confirm_prompt: str | None = None
+    quick: bool = False
     compiled: list[re.Pattern] = field(default_factory=list, init=False, repr=False)
 
 
@@ -91,6 +93,10 @@ class PluginSettings:
             return Secrets(self.plugin).get(key) or default
         return self.app_settings.get(f"plugin.{self.plugin}.{key}", default)
 
+    def set(self, key: str, value):
+        """Save something the user said out loud (their city). Not for secrets."""
+        self.app_settings.set(f"plugin.{self.plugin}.{key}", value)
+
     def all(self) -> dict:
         return {key: self.get(key) for key in self.schema}
 
@@ -104,7 +110,8 @@ class PluginContext:
     None unless it asks for the "plugins" permission; search_history (find
     old chat messages by words) and user_messages (what the user said since a time) are None
     unless it asks for the "history" permission, and so is spend (dollars Claude cost since
-    a time, per source). log_usage(model, tokens_in, tokens_out, cache_read, cache_write)
+    a time, per source) and mistakes (what went wrong since the last review, as (kind, how
+    often)) and add_idea(said, idea), which saves something to improve. log_usage(model, tokens_in, tokens_out, cache_read, cache_write)
     records a Claude call the plugin made itself, so it shows up in that cost."""
 
     name: str
@@ -120,6 +127,8 @@ class PluginContext:
     user_messages: Callable[[float], list[tuple[float, str]]] | None = None
     spend: Callable[[float], dict[str, float]] | None = None
     log_usage: Callable[..., None] | None = None
+    mistakes: Callable[[], list[tuple[str, int]]] | None = None
+    add_idea: Callable[[str, str], None] | None = None
 
 
 class BasePlugin:
@@ -133,6 +142,11 @@ class BasePlugin:
 
     async def teardown(self):
         pass
+
+    def not_ready(self) -> str | None:
+        """Why this plugin can't work yet (not signed in, no city set). While it returns a
+        reason, checks in the background (args with "background": true) skip it."""
+        return None
 
     async def on_settings_changed(self, key: str, value):
         pass

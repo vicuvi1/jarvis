@@ -1,0 +1,9 @@
+{
+  "name": "mistakes",
+  "version": "1.0.0",
+  "description": "Jarvis learns from its mistakes. Say \"that was wrong\" and how it should have been, and it keeps a lesson for next time (asks first). \"What mistakes did you make?\" and \"What did you learn?\" tell you what it has.",
+  "class": "MistakesPlugin",
+  "enabled": true,
+  "permissions": ["history"],
+  "settings": {}
+}

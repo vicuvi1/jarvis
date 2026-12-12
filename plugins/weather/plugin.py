@@ -8,7 +8,8 @@ from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 TIMEOUT = aiohttp.ClientTimeout(total=8)
-NO_CITY = "Set your city in Jarvis settings, under the weather plugin."
+NO_CITY = "Which city are you in?"
+NO_CITY_CARD = "No city yet. Say: my city is, and its name."
 OFFLINE = "I can't reach the weather service right now."
 WEATHER_WORDS = {
     0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "cloudy", 45: "foggy", 48: "foggy",
@@ -52,6 +53,31 @@ class WeatherPlugin(BasePlugin):
     async def setup(self):
         self.places: dict[str, tuple] = {}
 
+    def not_ready(self) -> str | None:
+        return None if self.ctx.settings.get("city") else NO_CITY
+
+    async def set_city(self, city: str) -> str | None:
+        """Save the user's city if the weather service knows it; returns the official name."""
+        try:
+            name, _, _ = await self.place(city)
+        except PlaceNotFound:
+            return None
+        self.ctx.settings.set("city", name)
+        return name
+
+    async def city_intent(self, match: IntentMatch) -> str | None:
+        """Not a known place: None lets Claude work out which city was meant."""
+        if not await self.set_city(match.groups["city"]):
+            return None
+        return f"Got it. {await self.weather_intent(IntentMatch(match.text, {}))}"
+
+    async def set_city_tool(self, args: dict) -> ToolResult:
+        name = await self.set_city(args["city"])
+        if not name:
+            return ToolResult(f"No place called {args['city']} was found.", is_error=True)
+        forecast = await self.forecast_tool({})
+        return ToolResult(f"Saved {name} as the user's city.\n{forecast.content}")
+
     async def get_json(self, url: str, params: dict) -> dict:
         async with (
             aiohttp.ClientSession(timeout=TIMEOUT) as session,
@@ -90,7 +116,7 @@ class WeatherPlugin(BasePlugin):
         """Current weather for the user's city, for the dashboard card."""
         city = self.ctx.settings.get("city")
         if not city:
-            return {"error": NO_CITY}
+            return {"error": NO_CITY_CARD}
         try:
             name, data = await self.forecast(city)
         except PlaceNotFound:
@@ -120,7 +146,12 @@ class WeatherPlugin(BasePlugin):
                 ],
                 handler=self.weather_intent,
                 examples=["What's the weather?", "Will it rain tomorrow?"],
-            )
+            ),
+            Intent(
+                patterns=[r"(?:my city is|set my city to|change my city to) (?P<city>.+)"],
+                handler=self.city_intent,
+                examples=["My city is Chisinau"],
+            ),
         ]
 
     def tools(self) -> list[Tool]:
@@ -134,7 +165,17 @@ class WeatherPlugin(BasePlugin):
                     "properties": {"city": {"type": "string"}},
                 },
                 handler=self.forecast_tool,
-            )
+            ),
+            Tool(
+                name="set_city",
+                description="Save the user's own city, when they say where they are or live "
+                            "(for example after Jarvis asked \"Which city are you in?\"). Use "
+                            "the real city name, not a misheard one (Kishino is Chisinau). "
+                            "Returns the weather there.",
+                input_schema={"type": "object", "properties": {"city": {"type": "string"}},
+                              "required": ["city"]},
+                handler=self.set_city_tool,
+            ),
         ]
 
     async def weather_intent(self, match: IntentMatch) -> str:
@@ -158,7 +199,8 @@ class WeatherPlugin(BasePlugin):
     async def forecast_tool(self, args: dict) -> ToolResult:
         city = args.get("city") or self.ctx.settings.get("city")
         if not city:
-            return ToolResult("The user hasn't set their city. " + NO_CITY, is_error=True)
+            return ToolResult("Jarvis doesn't know the user's city. Ask which city they are in, "
+                              "then save it with weather__set_city.", is_error=True)
         try:
             name, data = await self.forecast(city)
         except PlaceNotFound:

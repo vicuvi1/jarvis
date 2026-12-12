@@ -28,6 +28,12 @@ CREATE TABLE IF NOT EXISTS turns (
     answered_by TEXT, actions TEXT, reply TEXT, error TEXT,
     stt_ms INTEGER, llm_ms INTEGER, audio_ms INTEGER
 );
+CREATE TABLE IF NOT EXISTS mistakes (
+    id INTEGER PRIMARY KEY, ts REAL, turn_id INTEGER, kind TEXT, detail TEXT, said TEXT,
+    answered_by TEXT, actions TEXT, reply TEXT, reviewed REAL,
+    UNIQUE (turn_id, kind, detail)
+);
+CREATE TABLE IF NOT EXISTS mistakes_seen (turn_id INTEGER);
 """
 # A full-text index (SQLite FTS5) over history.text. "porter" also matches word endings
 # ("restaurants" finds "restaurant"). The trigger indexes every new message.

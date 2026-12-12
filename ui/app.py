@@ -14,7 +14,8 @@ import webview
 from loguru import logger
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
-from core import providers
+from core import mistakes, providers
+from core.clipboard import set_clipboard_text
 from core.db import add_history, connect, recent_history, recent_tool_calls
 from core.latency import average_latency, recent_latency, record_latency
 from core.log import setup_logging
@@ -149,6 +150,12 @@ class Api:
 
     def set_keep_recordings(self, keep: bool) -> dict:
         return self._app.set_keep_recordings(keep)
+
+    def copy_mistakes(self) -> bool:
+        return self._app.copy_mistakes()
+
+    def review_mistakes(self) -> int:
+        return self._app.review_mistakes()
 
     def teach(self, heard: str, meant: str) -> dict:
         return self._app.teach(heard, meant)
@@ -694,6 +701,18 @@ class JarvisApp:
         return {"turns": recent_turns(self.db),
                 "speeds": speed_per_ai(self.db, time.time() - SPEED_DAYS * 86400),
                 "keep_recordings": self.settings.get("keep_recordings")}
+
+    def mistakes_report(self) -> str:
+        """What went wrong since the last review, with the lessons already taught."""
+        plugin = self.plugin("mistakes")
+        return mistakes.report(self.db, [text for _, text in plugin.lessons()] if plugin else [])
+
+    def copy_mistakes(self) -> bool:
+        return set_clipboard_text(self.mistakes_report())
+
+    def review_mistakes(self) -> int:
+        """Close what the last report showed, so the next one only holds new entries."""
+        return mistakes.review(self.db)
 
     def set_keep_recordings(self, keep: bool) -> dict:
         """Turning it off also deletes the recordings that were kept."""

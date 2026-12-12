@@ -51,6 +51,7 @@ async def jarvis(tmp_path, monkeypatch):
     db = connect(tmp_path / "jarvis.db")
     manager = PluginManager(Settings(db), db, plugins_dir=PLUGINS_DIR, data_dir=tmp_path / "d")
     await manager.load_all()
+    monkeypatch.setattr(sys.modules["jarvis_plugin_system"], "open_windows", list)
     announced = []
 
     async def on_announce(text):
@@ -76,7 +77,7 @@ async def confirm(jarvis) -> str:
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "capture", "clipboard", "clock", "files", "focus", "google",
-             "inbox", "journal", "media", "meetings", "memory", "notes", "people",
+             "inbox", "journal", "media", "meetings", "memory", "mistakes", "notes", "people",
              "phone", "remote", "routines", "screen", "second_opinion", "selection",
              "selfcheck", "spend", "system", "tasks", "telegram", "timers", "undo",
              "updates", "watchers", "weather", "web", "windows"]
@@ -179,7 +180,7 @@ async def test_notes(jarvis):
 
 
 async def test_weather_without_city_and_with_city(jarvis, monkeypatch):
-    assert "Set your city" in await say(jarvis, "What's the weather?")
+    assert await say(jarvis, "What's the weather?") == "Which city are you in?"
     await jarvis.manager.update_setting("weather", "city", "Testville")
     plugin = jarvis.manager.plugins["weather"].plugin
 
