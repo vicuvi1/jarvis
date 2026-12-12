@@ -363,7 +363,23 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
   scroll-behavior: smooth;
   mask-image: linear-gradient(transparent, #000 18px);
 }
-.at-home .chat { display: none; }
+.at-home .chat, .at-things .chat, .at-things .hero, .at-things .glance { display: none; }
+
+/* My things */
+.things { display: none; flex: 1; min-height: 0; width: 100%; flex-direction: column; align-items: center; padding: 6px 0 18px; overflow-y: auto; }
+.at-things .things { display: flex; }
+.things > * { width: var(--column); flex: none; }
+.things h2 { margin: 0 0 14px; font: 600 clamp(26px, 4vh, 34px)/1.15 var(--display); letter-spacing: -1px; }
+.things-message { margin: 0 0 12px; color: var(--muted); }
+.things-message:empty { display: none; }
+.things-cards { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 14px; }
+.thing-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); }
+.thing-card[hidden] { display: none; }
+.thing-card h3 { margin: 0; color: var(--c); font: 600 15px/1.2 var(--display); }
+.thing-card .idea { align-self: flex-start; }
+.thing-card .inline-form { align-items: center; }
+.thing-when { flex: none; color: var(--faint); font-size: 12px; }
+.memory-forget.sure { width: auto; padding: 0 10px; border-radius: 13px; background: rgba(255, 90, 122, 0.14); color: var(--error); font-size: 12.5px; font-weight: 600; }
 .chat > * { width: var(--column); flex: none; }
 .message { display: flex; flex-direction: column; animation: rise 0.3s var(--ease); }
 .message.user { align-items: flex-end; }
@@ -1129,7 +1145,7 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 /* Small windows: the list on the left goes first, then the size of things */
 @media (max-width: 900px) {
   .rail { width: 210px; }
-  .offers { grid-template-columns: 1fr; }
+  .offers, .things-cards { grid-template-columns: 1fr; }
   .pick select { max-width: 130px; }
 }
 @media (max-height: 700px) {

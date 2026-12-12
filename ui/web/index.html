@@ -20,8 +20,9 @@
     <div id="runs" class="runs"></div>
     <div class="places">
       <button id="setup-button" type="button" class="place" hidden><span class="place-dot"></span>Connect<b id="bar-setup"></b></button>
+      <button id="things-button" type="button" class="place">My things</button>
       <button id="about-button" type="button" class="place">About you<b id="about-count"></b></button>
-      <button id="activity-button" type="button" class="place">Activity and routines</button>
+      <button id="activity-button" type="button" class="place">Activity</button>
       <button id="talk-log-button" type="button" class="place">Talk log<b id="bar-questions"></b></button>
       <button id="spending-button" type="button" class="place">Spent today<b id="bar-spent"></b></button>
       <button id="settings-button" type="button" class="place">Settings</button>
@@ -76,6 +77,39 @@
     <section class="start" aria-label="What Jarvis can do for you now">
       <div id="offers" class="offers"></div>
       <div id="ideas" class="ideas"></div>
+    </section>
+
+    <section id="things" class="things" aria-labelledby="things-title">
+      <h2 id="things-title">My things</h2>
+      <p id="things-message" class="things-message" role="status"></p>
+      <div class="things-cards">
+        <div id="notes-card" class="thing-card" style="--c: var(--notes)">
+          <h3>Notes</h3>
+          <form id="note-form" class="inline-form" autocomplete="off">
+            <input id="new-note" type="text" maxlength="2000" placeholder="Write a note" aria-label="Write a note">
+            <button type="submit" class="secondary small">Add</button>
+          </form>
+          <ul id="notes" class="memories"></ul>
+        </div>
+        <div id="todos-card" class="thing-card" style="--c: var(--today)">
+          <h3>To-dos</h3>
+          <form id="todo-form" class="inline-form" autocomplete="off">
+            <input id="new-todo" type="text" maxlength="300" placeholder="Call the bank tomorrow at 9" aria-label="New to-do">
+            <button type="submit" class="secondary small">Add</button>
+          </form>
+          <ul id="todo-list" class="memories"></ul>
+        </div>
+        <div class="thing-card" style="--c: var(--files)">
+          <h3>Timers and reminders</h3>
+          <ul id="alarm-list" class="memories"></ul>
+          <button id="new-reminder" type="button" class="idea">Remind me…</button>
+        </div>
+        <div class="thing-card" style="--c: var(--memory)">
+          <h3>Routines</h3>
+          <ul id="routines" class="memories"></ul>
+          <button id="new-routine" type="button" class="idea">New routine…</button>
+        </div>
+      </div>
     </section>
 
     <main id="chat" class="chat" aria-label="Conversation">
@@ -413,11 +447,6 @@
           </div>
           <span class="switch"><input id="quiet-switch" type="checkbox"><span class="track"></span></span>
         </div>
-      </section>
-      <section class="card">
-        <h3>Routines</h3>
-        <ul id="routines" class="memories"></ul>
-        <p id="routine-message" class="note"></p>
       </section>
       <h3 class="section-title">Speed</h3>
       <section class="stats">

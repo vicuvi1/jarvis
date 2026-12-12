@@ -48,6 +48,7 @@ const PLAYER_EVERY_SECS = 3;
 const OFFERS_SHOWN = 3;
 const IDEAS_SHOWN = 5;
 const GO_ON_DAYS = 2;
+const SURE_SECS = 3;
 const STATUS_NAMES = { loaded: "On", disabled: "Off", failed: "Failed", invalid: "Broken" };
 
 const $ = (id) => document.getElementById(id);
@@ -410,7 +411,8 @@ let usedAt = Date.now();
 
 function showHome(on) {
   usedAt = Date.now();
-  if (atHome() === on) return;
+  if (atHome() === on && !atThings()) return;
+  document.body.classList.remove("at-things");
   document.body.classList.toggle("at-home", on);
   showHeadline();
   renderRuns();
@@ -418,6 +420,7 @@ function showHome(on) {
 }
 
 const atHome = () => document.body.classList.contains("at-home");
+const atThings = () => document.body.classList.contains("at-things");
 
 /* Nobody used the conversation for a while and nothing is going on: back to the start page. */
 function leaveOldConversation() {
@@ -969,7 +972,7 @@ function renderAbout(about) {
     element("span", "memory-text", item.text),
     smallButton("Yes", () => changeAbout("save", item.id)), smallButton("No", () => changeAbout("skip", item.id))]);
   fillList($("facts"), about.facts, "Nothing yet. Say “remember that…”, or type it below.", (fact) => [
-    editableFact(fact), crossButton(`Forget ${fact.text}`, () => changeAbout("forget", fact.id))]);
+    editableText(fact.text, 300, (text) => changeAbout("edit", fact.id, text)), crossButton(`Forget ${fact.text}`, () => changeAbout("forget", fact.id))]);
   $("tidied-card").hidden = !about.tidied.length;
   fillList($("tidied"), about.tidied, "", (change) => {
     const text = element("span", "memory-text", change.text);
@@ -1006,23 +1009,23 @@ function crossButton(label, action) {
   return button;
 }
 
-/* Click a fact and it becomes a text box: Enter saves it, Escape leaves it as it was. */
-function editableFact(fact) {
-  const button = element("button", "memory-edit", fact.text);
+/* Click a text and it becomes a text box: Enter saves it, Escape leaves it as it was. */
+function editableText(text, maxLength, save) {
+  const button = element("button", "memory-edit", text);
   button.type = "button";
-  button.title = "Correct this";
+  button.title = "Change this";
   button.addEventListener("click", () => {
     const input = element("input");
     input.type = "text";
-    input.maxLength = 300;
-    input.value = fact.text;
-    input.setAttribute("aria-label", "Correct this fact");
+    input.maxLength = maxLength;
+    input.value = text;
+    input.setAttribute("aria-label", "Change this");
     let done = false;
-    const finish = (save) => {
+    const finish = (keep) => {
       if (done) return;
       done = true;
-      const text = input.value.trim();
-      if (save && text && text !== fact.text) changeAbout("edit", fact.id, text);
+      const changed = input.value.trim();
+      if (keep && changed && changed !== text) save(changed);
       else input.replaceWith(button);
     };
     input.addEventListener("keydown", (event) => {
@@ -1034,6 +1037,86 @@ function editableFact(fact) {
     input.focus();
   });
   return button;
+}
+
+/* My things: notes, to-dos, timers and routines on one page */
+
+/* The first click asks, the second one deletes */
+function deleteButton(label, action) {
+  const button = crossButton(label, () => {
+    if (button.classList.contains("sure")) return action();
+    button.classList.add("sure");
+    button.textContent = "Delete?";
+    setTimeout(() => {
+      button.classList.remove("sure");
+      button.textContent = "×";
+    }, SURE_SECS * 1000);
+  });
+  return button;
+}
+
+async function openThings() {
+  closePanels();
+  usedAt = Date.now();
+  document.body.classList.remove("at-home");
+  document.body.classList.add("at-things");
+  renderRuns();
+  $("things-message").textContent = "";
+  renderThings(await window.pywebview.api.things());
+  loadTodos();
+}
+
+async function changeThing(kind, action, id = null, text = "") {
+  renderThings(await window.pywebview.api.change_thing(kind, action, id, text));
+  if (kind === "todo") loadTodos();
+  refreshDashboard();
+}
+
+function renderThings(things) {
+  $("things-message").textContent = things.message || "";
+  fillList($("notes"), things.notes, "None yet. Say “take a note…”, or write it above.", (note) => [
+    editableText(note.text, 2000, (text) => changeThing("note", "edit", note.id, text)),
+    element("small", "thing-when", shortTimeLabel(new Date(note.ts * 1000))),
+    deleteButton("Delete this note", () => changeThing("note", "delete", note.id))]);
+  $("todos-card").hidden = !things.has_todos;
+  fillList($("alarm-list"), things.timers, "Nothing is running.", (timer) => [
+    element("span", "memory-text", timer.label),
+    element("small", "thing-when", shortTimeLabel(new Date(timer.due * 1000))),
+    deleteButton(`Cancel ${timer.label}`, () => changeThing("timer", "delete", timer.id))]);
+  fillList($("routines"), things.routines, "None yet. A routine does several things with one sentence.", (routine) => {
+    const text = element("div", "routine-text");
+    text.append(element("div", "routine-name", routine.name), element("div", "routine-steps", routine.steps.join(" → ")));
+    const run = smallButton("Run", () => {
+      run.disabled = true;
+      changeThing("routine", "run", routine.name);
+    });
+    return [text, run, deleteButton(`Delete routine ${routine.name}`, () => changeThing("routine", "delete", routine.name))];
+  });
+}
+
+async function loadTodos() {
+  if ($("todos-card").hidden) return;
+  if (!$("todo-list").children.length) $("todo-list").append(element("li", "note", "Asking Todoist…"));
+  const { tasks, error } = await window.pywebview.api.todo_list();
+  fillList($("todo-list"), tasks, error || "All done.", (task) => [
+    smallButton("Done", () => changeThing("todo", "finish", task.id, task.text)),
+    element("span", "memory-text", task.text),
+    element("small", "thing-when", task.due ? dayOfTask(task.due) : "")]);
+}
+
+/* Todoist gives "2026-12-14" or "2026-12-14T09:00:00" */
+function dayOfTask(due) {
+  const date = new Date(due.includes("T") ? due : `${due}T00:00`);
+  return date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+}
+
+function addFromForm(form, input, kind) {
+  $(form).addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = $(input).value.trim();
+    $(input).value = "";
+    if (text) changeThing(kind, "add", null, text);
+  });
 }
 
 /* Connect: city, Todoist and Google, each with only the steps that are needed */
@@ -1374,32 +1457,6 @@ function renderAutomation(data) {
     : data.quiet.until
       ? `Quiet until ${clock(data.quiet.until)}. Timers still ring.`
       : "Quiet until you turn it off. Timers still ring.";
-
-  $("routines").innerHTML = "";
-  $("routine-message").textContent = data.message || "";
-  if (!data.routines.length) {
-    $("routines").append(element("li", "note",
-      "None yet. Say \"when I say work mode, open VS Code and play music\"."));
-  }
-  for (const routine of data.routines) {
-    const item = element("li", "memory");
-    const text = element("div", "routine-text");
-    text.append(element("div", "routine-name", routine.name),
-      element("div", "routine-steps", routine.steps.join(" → ")));
-    const run = element("button", "secondary small", "Run");
-    run.addEventListener("click", async () => {
-      run.disabled = true;
-      renderAutomation(await window.pywebview.api.run_routine(routine.name));
-    });
-    const remove = element("button", "memory-forget", "×");
-    remove.title = "Delete";
-    remove.setAttribute("aria-label", `Delete routine ${routine.name}`);
-    remove.addEventListener("click", async () => {
-      renderAutomation(await window.pywebview.api.delete_routine(routine.name));
-    });
-    item.append(text, run, remove);
-    $("routines").append(item);
-  }
 }
 
 async function refreshAutomation() {
@@ -1834,6 +1891,11 @@ $("name-form").addEventListener("submit", (event) => {
   changeAbout("name", null, $("call-name").value);
   $("call-name").blur();
 });
+$("things-button").addEventListener("click", openThings);
+addFromForm("note-form", "new-note", "note");
+addFromForm("todo-form", "new-todo", "todo");
+$("new-reminder").addEventListener("click", () => startTyping("Remind me "));
+$("new-routine").addEventListener("click", () => startTyping("Make a routine called "));
 $("pick-file").addEventListener("click", () => window.pywebview.api.pick_file());
 $("home-button").addEventListener("click", goHome);
 $("talk-freely").addEventListener("click", () => window.pywebview.api.set_conversation(!talkingFreely));

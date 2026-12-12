@@ -31,6 +31,17 @@ class NotesPlugin(BasePlugin):
         ).fetchall()
         return rows[::-1]
 
+    def everything(self) -> list[dict]:
+        """For the window, newest first."""
+        rows = self.ctx.store.execute("SELECT id, ts, text FROM notes ORDER BY id DESC").fetchall()
+        return [{"id": note_id, "ts": ts, "text": text} for note_id, ts, text in rows]
+
+    def update(self, note_id: int, text: str):
+        self.ctx.store.execute("UPDATE notes SET text = ? WHERE id = ?", (text, note_id))
+
+    def delete(self, note_id: int) -> bool:
+        return self.ctx.store.execute("DELETE FROM notes WHERE id = ?", (note_id,)).rowcount > 0
+
     def count(self) -> int:
         return self.ctx.store.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
 
@@ -142,5 +153,5 @@ class NotesPlugin(BasePlugin):
         return ToolResult("\n".join(lines) or "No notes.", untrusted=True)
 
     async def delete_tool(self, args: dict) -> ToolResult:
-        count = self.ctx.store.execute("DELETE FROM notes WHERE id = ?", (args["id"],)).rowcount
-        return ToolResult("Deleted." if count else "No note has that id.", is_error=not count)
+        deleted = self.delete(args["id"])
+        return ToolResult("Deleted." if deleted else "No note has that id.", is_error=not deleted)

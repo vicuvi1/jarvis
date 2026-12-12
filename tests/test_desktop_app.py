@@ -13,6 +13,7 @@ from pynput import keyboard
 from core.db import connect
 from core.settings import DEFAULTS, Settings
 from ui.hotkey import DICTATE_KEY_VK, HoldHotkey
+from ui.things import Things
 from voice.audio import apply_gain, gain_db_for, peak_dbfs
 from voice.push_to_talk import PushToTalkGate
 
@@ -488,24 +489,25 @@ def test_window_shows_and_controls_routines_task_and_do_not_disturb(monkeypatch)
     plugins = {"routines": Routines(), "tasks": Tasks(), "watchers": Watchers()}
     app = SimpleNamespace(plugin=plugins.get, engine=SimpleNamespace(
         run=lambda coroutine, timeout=30: asyncio.run(coroutine)))
-    for name in ("automation", "run_routine", "delete_routine", "cancel_task",
-                 "set_do_not_disturb"):
+    for name in ("automation", "cancel_task", "set_do_not_disturb"):
         setattr(app, name, getattr(app_module.JarvisApp, name).__get__(app))
+    app.timers = list
+    things = Things(app)
 
     state = app.automation()
-    assert state["routines"][0]["steps"] == ["open app", "set volume"]
+    assert things.all()["routines"][0]["steps"] == ["open app", "set volume"]
     assert state["task"]["status"] == "running"
     assert state["quiet"] == {"available": True, "on": False, "until": 0.0}
-    assert app.run_routine("work mode")["message"] == "Work mode: done."
+    assert things.change("routine", "run", "work mode")["message"] == "Work mode: done."
     assert app.cancel_task()["task"]["status"] == "cancelled"
     assert app.set_do_not_disturb(True)["quiet"] == {"available": True, "on": True, "until": None}
     assert json.dumps(app.automation())
     assert app.set_do_not_disturb(False)["quiet"]["on"] is False
-    assert app.delete_routine("work mode")["routines"] == []
-    assert app.run_routine("work mode")["message"] == "That routine is gone."
+    assert things.change("routine", "delete", "work mode")["routines"] == []
+    assert things.change("routine", "run", "work mode")["message"] == "That routine is gone."
 
     plugins.clear()
-    assert app.automation() == {"routines": [], "task": None,
+    assert app.automation() == {"task": None,
                                 "quiet": {"available": False, "on": False, "until": 0.0}}
 
 

@@ -1,0 +1,77 @@
+"""The "My things" page: everything the user keeps in Jarvis, in one place to change or delete.
+
+A click in the window is the yes that voice would ask for (deleting takes two clicks).
+"""
+from loguru import logger
+
+MAX_TEXT = 2000
+RUN_TIMEOUT_SECS = 120
+TODO_TIMEOUT_SECS = 15
+
+
+class Things:
+    def __init__(self, app):
+        self.app = app
+
+    def all(self) -> dict:
+        notes, routines, todo = (self.app.plugin(name) for name in ("notes", "routines", "todo"))
+        return {
+            "notes": notes.everything() if notes else [],
+            "timers": self.app.timers(),
+            "routines": routines.overview() if routines else [],
+            "has_todos": bool(todo and not todo.not_ready()),
+        }
+
+    def change(self, kind: str, action: str, item, text: str = "") -> dict:
+        """One click on the page. Returns everything again, with what went wrong or how it went."""
+        changes = {
+            "note": self.change_note, "timer": self.change_timer, "routine": self.change_routine,
+            "todo": self.change_todo,
+        }
+        try:
+            message = changes[kind](action, item, text.strip()[:MAX_TEXT])
+        except Exception as error:  # noqa: BLE001
+            logger.warning(f"My things: {action} {kind} failed: {type(error).__name__}")
+            message = str(error) or "That didn't work. Try again."
+        return self.all() | {"message": message or ""}
+
+    def change_note(self, action: str, note_id: int | None, text: str):
+        notes = self.app.plugin("notes")
+        if action == "add" and text:
+            notes.add(text)
+        elif action == "edit" and text:
+            notes.update(note_id, text)
+        elif action == "delete":
+            notes.delete(note_id)
+
+    def change_timer(self, action: str, timer_id: int, text: str):
+        if action == "delete":
+            self.app.cancel_timer(timer_id)
+
+    def change_routine(self, action: str, name: str, text: str) -> str | None:
+        routines = self.app.plugin("routines")
+        if action == "run":
+            return self.app.engine.run(routines.run_and_tell(name), timeout=RUN_TIMEOUT_SECS) \
+                or "That routine is gone."
+        if action == "delete":
+            self.app.engine.run(routines.delete_tool({"name": name}))
+        return None
+
+    def todos(self) -> dict:
+        """Asked for on its own, because Todoist can take a while."""
+        try:
+            tasks = self.app.engine.run(self.app.plugin("todo").tasks(), timeout=TODO_TIMEOUT_SECS)
+        except Exception as error:  # noqa: BLE001
+            logger.warning(f"To-dos not loaded: {type(error).__name__}")
+            return {"tasks": [], "error": str(error) or "Todoist didn't answer."}
+        return {"error": None, "tasks": [
+            {"id": task["id"], "text": task["content"], "due": (task.get("due") or {}).get("date")}
+            for task in tasks]}
+
+    def change_todo(self, action: str, task_id: str | None, text: str):
+        todo = self.app.plugin("todo")
+        if action == "add" and text:
+            self.app.engine.run(todo.add(text), timeout=TODO_TIMEOUT_SECS)
+        elif action == "finish":
+            self.app.engine.run(todo.finish(task_id, text), timeout=TODO_TIMEOUT_SECS)
+        self.app.todo_cache = (0.0, None)

@@ -42,6 +42,7 @@ from ui import STARTED_AT, autostart, single_instance
 from ui.explain import explain_request
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
 from ui.mini import MiniJarvis
+from ui.things import Things
 from ui.tray import Tray
 from voice.audio import input_devices
 from voice.corrections import add_correction, learn
@@ -61,7 +62,6 @@ LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)",
 WEATHER_EVERY_SECS = 600
 GOOGLE_EVERY_SECS = 300
 UNREAD_EMAIL = "in:inbox is:unread newer_than:2d"
-ROUTINE_TIMEOUT_SECS = 120
 SPEED_DAYS = 7
 QUESTIONS_EVERY_SECS = 300
 MAX_NAME_LENGTH = 30
@@ -203,11 +203,14 @@ class Api:
     def automation(self) -> dict:
         return self._app.automation()
 
-    def run_routine(self, name: str) -> dict:
-        return self._app.run_routine(name)
+    def things(self) -> dict:
+        return self._app.things.all()
 
-    def delete_routine(self, name: str) -> dict:
-        return self._app.delete_routine(name)
+    def todo_list(self) -> dict:
+        return self._app.things.todos()
+
+    def change_thing(self, kind: str, action: str, item=None, text: str = "") -> dict:
+        return self._app.things.change(kind, action, item, text)
 
     def cancel_task(self) -> dict:
         return self._app.cancel_task()
@@ -302,6 +305,7 @@ class JarvisApp:
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
         self.google_cache: tuple[float, dict | None] = (0.0, None)
         self.todo_cache: tuple[float, list[str] | None] = (0.0, None)
+        self.things = Things(self)
         self.question_cache: tuple[float, list[dict]] = (0.0, [])
         self.limit_warned = ("", 0)
         self.hotkey = HoldHotkey(self.press, self.release)
@@ -932,28 +936,14 @@ class JarvisApp:
         return {"servers": self.mcp_list()}
 
     def automation(self) -> dict:
-        """Routines, the newest background task and do-not-disturb, for the Activity panel."""
-        routines, tasks, watchers = (self.plugin(name) for name in ("routines", "tasks", "watchers"))
+        """The newest background task and do-not-disturb, for the Activity panel."""
+        tasks, watchers = self.plugin("tasks"), self.plugin("watchers")
         until = watchers.disturb_until() if watchers else 0.0
         return {
-            "routines": routines.overview() if routines else [],
             "task": tasks.newest() if tasks else None,
             "quiet": {"available": bool(watchers), "on": until > time.time(),
                       "until": None if until == float("inf") else until},
         }
-
-    def run_routine(self, name: str) -> dict:
-        """Run a routine from the window; the result line is shown under the list."""
-        plugin = self.plugin("routines")
-        message = self.engine.run(plugin.run_and_tell(name), timeout=ROUTINE_TIMEOUT_SECS) \
-            if plugin and self.engine else None
-        return self.automation() | {"message": message or "That routine is gone."}
-
-    def delete_routine(self, name: str) -> dict:
-        plugin = self.plugin("routines")
-        if plugin and self.engine:
-            self.engine.run(plugin.delete_tool({"name": name}))
-        return self.automation()
 
     def cancel_task(self) -> dict:
         plugin = self.plugin("tasks")
