@@ -18,6 +18,7 @@ hiddenimports = [
     "pipecat.services.piper.tts",
     "pipecat.services.kokoro.tts",
     "pipecat.services.anthropic.llm",
+    "pipecat.services.openai.llm",
     "pipecat.transports.local.audio",
     "pipecat.audio.vad.silero",
     "pipecat.audio.turn.smart_turn.local_smart_turn_v3",

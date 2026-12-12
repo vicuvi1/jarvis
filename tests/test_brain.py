@@ -220,6 +220,26 @@ def test_stop_phrases():
     assert not is_stop("stop the timer")
 
 
+@pytest.mark.parametrize("text", [
+    "Uh shut up, uh I mean yourself.", "Okay just stop talking and listen.", "Shut",
+    "Oh my god, shut the fuck up!", "Stop, stop, stop.", "No, stop it.", "Can you be quiet, please?",
+])
+def test_stop_works_with_extra_words_around_it(text):
+    from brain.confirm import is_stop
+
+    assert is_stop(text)
+
+
+@pytest.mark.parametrize("text", [
+    "No.", "Okay.", "", "Okay, just listen.", "Stop the music.", "Cancel my alarm, please.",
+    "Is it quiet outside?", "Why did you stop talking?", "Shut down the computer.",
+])
+def test_other_sentences_are_not_a_stop(text):
+    from brain.confirm import is_stop
+
+    assert not is_stop(text)
+
+
 async def test_stop_says_nothing(manager):
     gate, said = ConfirmGate(), []
     processor = router_processor(manager, gate, said)

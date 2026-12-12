@@ -73,6 +73,11 @@ class GooglePlugin(BasePlugin):
     async def setup(self):
         self.signing_in = False
 
+    def not_ready(self) -> str | None:
+        if not (self.ctx.settings.get("client_id") and self.ctx.settings.get("client_secret")):
+            return NO_CLIENT
+        return None if self.ctx.secrets.get("token") else NOT_SIGNED_IN
+
     def credentials(self) -> Credentials | None:
         saved = self.ctx.secrets.get("token")
         if not saved:

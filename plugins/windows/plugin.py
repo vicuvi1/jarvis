@@ -21,6 +21,8 @@ SHOW = {"maximize": SW_MAXIMIZE, "minimize": SW_MINIMIZE, "restore": SW_RESTORE}
 DONE = {"left": "On the left.", "right": "On the right.", "maximize": "Maximized.",
         "minimize": "Minimized.", "restore": "Back to its normal size."}
 MONITOR_NEAREST = 2
+ALT = 0x12
+KEY_UP = 2
 DESKTOP_TITLE = "Program Manager"
 BROWSERS = ("chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc")
 CLOSE_WAIT_SECS = 2.0
@@ -79,7 +81,8 @@ def arrange(window: int, how: str):
 def bring_to_front(window: int) -> bool:
     """Make the window the one in front. Windows only lets the app that has the keyboard
     hand it over, so for the moment of the switch our thread joins that app's input
-    (AttachThreadInput). True when the window really is in front afterwards."""
+    (AttachThreadInput). If that isn't enough, a tap on Alt is: Windows allows the switch right
+    after a key press. True when the window really is in front afterwards."""
     api = user32()
     if api.IsIconic(window):
         api.ShowWindow(window, SW_RESTORE)
@@ -88,6 +91,10 @@ def bring_to_front(window: int) -> bool:
     api.AttachThreadInput(own_thread, front_thread, True)
     api.SetForegroundWindow(window)
     api.AttachThreadInput(own_thread, front_thread, False)
+    if api.GetForegroundWindow() != window:
+        api.keybd_event(ALT, 0, 0, 0)
+        api.keybd_event(ALT, 0, KEY_UP, 0)
+        api.SetForegroundWindow(window)
     return api.GetForegroundWindow() == window
 
 

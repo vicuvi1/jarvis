@@ -18,6 +18,7 @@ from loguru import logger
 from core.bus import EventBus
 from core.db import log_tool_call, search_history, user_messages
 from core.manifest import ManifestError, load_manifest, value_problems
+from core.mistakes import add_idea, counts
 from core.paths import DATA_DIR, PLUGINS_DIR
 from core.plugin import (
     RISKS,
@@ -197,6 +198,9 @@ class PluginManager:
         found = self.tools().get(full_name)
         if found and found[1].risk != "safe":
             return ToolResult(f"{full_name} needs the user's confirmation", is_error=True)
+        reason = found[0].plugin.not_ready() if found and args.get("background") else None
+        if reason:
+            return ToolResult(reason, is_error=True)
         return await self.run_tool(full_name, args)
 
     def safe_tools(self) -> dict[str, Tool]:
@@ -285,6 +289,8 @@ class PluginManager:
                            if "history" in manifest["permissions"] else None),
             spend=partial(spend_since, self.db) if "history" in manifest["permissions"] else None,
             log_usage=partial(log_usage, self.db, info.name),
+            mistakes=partial(counts, self.db) if "history" in manifest["permissions"] else None,
+            add_idea=partial(add_idea, self.db) if "history" in manifest["permissions"] else None,
         )
         return plugin_class(context)
 

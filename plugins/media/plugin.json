@@ -1,9 +1,18 @@
 {
   "name": "media",
   "version": "1.0.0",
-  "description": "Play, pause and skip whatever is playing (Spotify, YouTube in the browser, any player) and say what's playing. Uses Windows media controls; local and free.",
+  "description": "Play, pause and skip whatever is playing (Spotify, YouTube in the browser, any player), say what's playing, and play a song you name on YouTube. Finding a new song takes one small Claude web search.",
   "class": "MediaPlugin",
   "enabled": true,
-  "permissions": [],
-  "settings": {}
+  "permissions": [
+    "network"
+  ],
+  "settings": {
+    "usual_music": {
+      "type": "string",
+      "title": "Your usual music",
+      "default": "music mix",
+      "description": "What \"put some music\" plays on YouTube when nothing is open, e.g. lofi beats."
+    }
+  }
 }

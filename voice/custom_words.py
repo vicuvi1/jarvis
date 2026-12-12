@@ -7,10 +7,13 @@ of several heard words only counts when every word in it helps: "hey Jarvis" sta
 "Jarvis" alone matches better.
 """
 import re
+from collections.abc import Callable
 from difflib import SequenceMatcher
 
 from pipecat.frames.frames import TranscriptionFrame
 from pipecat.processors.frame_processor import FrameProcessor
+
+from voice.corrections import apply_corrections
 
 SIMILAR = 0.8
 MIN_LETTERS = 5
@@ -62,15 +65,17 @@ def fix_words(text: str, custom: list[str]) -> str:
 
 
 class CustomWords(FrameProcessor):
-    """Sits right after the STT and fixes the custom words in every transcript, so the
-    router, Claude, dictation and the chat window all get the corrected text."""
+    """Sits right after the STT and fixes the custom words in every transcript, then what the
+    user corrected in the talk log, so the router, Claude, dictation and the chat window all
+    get the corrected text. corrections() is asked each time: a new one works at once."""
 
-    def __init__(self, custom: list[str]):
+    def __init__(self, custom: list[str], corrections: Callable[[], list[dict]] = list):
         super().__init__()
         self.custom = custom
+        self.corrections = corrections
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
-        if isinstance(frame, TranscriptionFrame) and self.custom:
-            frame.text = fix_words(frame.text, self.custom)
+        if isinstance(frame, TranscriptionFrame):
+            frame.text = apply_corrections(fix_words(frame.text, self.custom), self.corrections())
         await self.push_frame(frame, direction)

@@ -113,6 +113,16 @@
         <span id="notes-body" class="tile-body"></span>
       </button>
     </div>
+
+    <aside id="work" class="work" aria-label="What Jarvis is working on" hidden>
+      <div class="work-top">
+        <span id="work-state" class="work-state"></span>
+        <button id="work-close" type="button" class="icon-button" title="Back to the chat" aria-label="Hide the work panel">
+          <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+        </button>
+      </div>
+      <div id="work-list" class="work-list"></div>
+    </aside>
   </div>
 
   <div class="bottom">
@@ -123,6 +133,30 @@
       </button>
     </form>
     <div id="timers" class="glance"></div>
+  </div>
+  <div class="bar">
+    <button id="talk-log-button" type="button" class="bar-item" title="What Jarvis heard and did">
+      <svg viewBox="0 0 24 24"><path d="M3 10h2v4H3zm4-4h2v12H7zm4-3h2v18h-2zm4 5h2v8h-2zm4 2h2v4h-2z"/></svg><span class="bar-label">Talk log</span><span id="bar-problems" class="bar-value"></span>
+    </button>
+    <button id="spending-button" type="button" class="bar-item" title="What the AI costs">
+      <svg viewBox="0 0 24 24"><path d="M3 6h16v2h2v12H3zm2 4v8h14v-8zm10 3h3v2h-3z"/></svg><span class="bar-label">Spent today</span><span id="bar-spent" class="bar-value"></span>
+    </button>
+    <button id="work-button" type="button" class="bar-item" title="Show what Jarvis is working on" hidden>
+      <span class="work-dot"></span><span class="bar-label">Work</span><span id="bar-work" class="bar-value"></span>
+    </button>
+    <button id="setup-button" type="button" class="bar-item" title="What still needs setting up" hidden>
+      <svg viewBox="0 0 24 24"><path d="M12 2 1 21h22zm-1 7h2v6h-2zm0 8h2v2h-2z"/></svg><span id="bar-setup" class="bar-value"></span>
+    </button>
+    <span class="bar-space"></span>
+    <label class="bar-item bar-pick" title="Microphone. The bar moves while Jarvis listens to you.">
+      <span class="meter"><i></i></span><select id="bar-mic" aria-label="Microphone"></select>
+    </label>
+    <label class="bar-item bar-pick" title="How Jarvis listens">
+      <select id="bar-mode" aria-label="How Jarvis listens"></select>
+    </label>
+    <label class="bar-item bar-pick" title="The AI that answers your questions">
+      <select id="bar-brain" aria-label="AI that answers"></select>
+    </label>
   </div>
 
   <section id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden>
@@ -147,6 +181,11 @@
       </button>
     </div>
     <div class="panel-body">
+      <section id="setup-card" class="card" hidden>
+        <h3>Still to set up</h3>
+        <div id="setup-items" class="setup-items"></div>
+        <p class="note">Don't need one of these? Turn its plugin off and the reminder goes away.</p>
+      </section>
       <section class="card">
         <h3>General</h3>
         <div class="row">
@@ -193,8 +232,41 @@
           </div>
           <span class="switch"><input id="barge-in" type="checkbox"><span class="track"></span></span>
         </div>
+        <div class="row">
+          <div>
+            <div class="row-title">Quiet music while we talk</div>
+            <div class="note">Other apps get quieter while you and Jarvis talk, so it hears you better, then go back to how they were.</div>
+          </div>
+          <span class="switch"><input id="quiet-music" type="checkbox"><span class="track"></span></span>
+        </div>
         <button id="settings-save" class="primary">Save voice settings</button>
         <p class="note">Saving restarts the voice engine (a few seconds).</p>
+      </section>
+      <section class="card">
+        <h3>Corrections you taught</h3>
+        <p class="note">Open a turn in the talk log and type what you really said to add one.</p>
+        <ul id="corrections" class="memories"></ul>
+      </section>
+      <section class="card">
+        <h3>AI that answers</h3>
+        <label>Who answers your questions <select id="brain"></select></label>
+        <p class="note">Background tasks, second opinions and dictation clean-up always use Claude.</p>
+        <ul id="providers" class="memories"></ul>
+        <button id="provider-new" type="button" class="secondary">Add a provider</button>
+        <form id="provider-form" class="provider-form" autocomplete="off" hidden>
+          <label>Service <select id="provider-preset"></select></label>
+          <label>Name <input id="provider-name" type="text"></label>
+          <label>Address <input id="provider-url" type="text" placeholder="https://…/v1"></label>
+          <label>Model <input id="provider-model" type="text" placeholder="The model's exact name, from the provider's site"></label>
+          <label>API key <input id="provider-key" type="password" placeholder="Leave empty for a model on this PC"></label>
+          <div class="price-fields">
+            <label>Input price <input id="provider-price-in" type="text" inputmode="decimal" placeholder="$ per 1M tokens"></label>
+            <label>Output price <input id="provider-price-out" type="text" inputmode="decimal" placeholder="$ per 1M tokens"></label>
+          </div>
+          <p class="note">The prices are only used to show your spending. The key is stored in the Windows Credential Manager. What you say to Jarvis, and what its tools find (emails, files), goes to the provider you choose.</p>
+          <p id="provider-error" class="field-error"></p>
+          <button type="submit" class="primary">Save provider</button>
+        </form>
       </section>
       <section class="card">
         <h3>Memory</h3>
@@ -216,6 +288,78 @@
       </button>
     </div>
     <main id="chat" class="panel-body chat"><p id="chat-empty" class="note">Nothing said yet.</p></main>
+  </aside>
+
+  <aside id="talk-log" class="panel" hidden>
+    <div class="panel-header">
+      <h2>Talk log</h2>
+      <button id="talk-log-close" class="icon-button" aria-label="Close talk log">
+        <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+      </button>
+    </div>
+    <div class="panel-body">
+      <section class="card">
+        <h3>What went wrong</h3>
+        <p id="problem-summary" class="plugin-description"></p>
+        <div id="problem-kinds" class="filters"></div>
+        <p class="note">Every mistake, and everything Jarvis could do better, is kept in a database. Copy the report and paste it to Claude to get them fixed, then mark them as reviewed so the next report only has new ones.</p>
+        <div class="filters">
+          <button id="copy-mistakes" type="button" class="secondary">Copy report</button>
+          <button id="review-mistakes" type="button" class="secondary">Mark as reviewed</button>
+        </div>
+        <p id="mistakes-note" class="note" role="status"></p>
+      </section>
+      <section id="speed-card" class="card">
+        <h3>Time to the first word, last 7 days</h3>
+        <div id="speeds" class="bars"></div>
+      </section>
+      <div id="turns" class="turns"></div>
+      <section class="card">
+        <div class="row">
+          <div>
+            <div class="row-title">Keep my recordings</div>
+            <div class="note">The last 50, on this PC only, so you can play what Jarvis heard. Turning this off deletes them.</div>
+          </div>
+          <span class="switch"><input id="keep-recordings" type="checkbox"><span class="track"></span></span>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <aside id="spending" class="panel" hidden>
+    <div class="panel-header">
+      <h2>Spending</h2>
+      <button id="spending-close" class="icon-button" aria-label="Close spending">
+        <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+      </button>
+    </div>
+    <div class="panel-body">
+      <div id="spend-periods" class="filters"></div>
+      <section class="stats">
+        <div class="stat"><span class="stat-label">Spent</span><span id="spend-total" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">AI calls</span><span id="spend-calls" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">Tokens</span><span id="spend-tokens" class="stat-value">–</span></div>
+      </section>
+      <p id="spend-note" class="note"></p>
+      <section class="card">
+        <h3>Daily limit</h3>
+        <form id="limit-form" class="inline-form" autocomplete="off">
+          <input id="limit" type="text" inputmode="decimal" placeholder="No limit" aria-label="Daily limit in dollars">
+          <button type="submit" class="secondary">Save</button>
+        </form>
+        <p id="limit-note" class="note"></p>
+      </section>
+      <section class="card"><h3>What it went to</h3><div id="spend-sources" class="bars"></div></section>
+      <section class="card"><h3>Which AI</h3><div id="spend-models" class="bars"></div></section>
+      <section class="card"><h3>Day by day</h3><div id="spend-days" class="bars"></div></section>
+      <section class="card">
+        <h3>Latest calls</h3>
+        <table>
+          <thead><tr><th>Time</th><th>For</th><th>In</th><th>Out</th><th>Cost</th></tr></thead>
+          <tbody id="spend-rows"></tbody>
+        </table>
+      </section>
+    </div>
   </aside>
 
   <aside id="activity" class="panel" hidden>

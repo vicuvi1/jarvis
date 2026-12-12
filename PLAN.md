@@ -316,14 +316,22 @@ tasks → cheaper screen follow-ups → cost view → tool count.
   next one or until the 30-minute idle reset
 - Live check: two screen questions in a row, then Claude counted one picture
 
-### Cost view — counting and the spoken answer done, window part open
+### Cost view — done
 - `core/usage.py`: table `usage`, `log_usage`, price list `PRICES` (per model family, dollars
   per million tokens), `cost`, `spend_since`
 - Logged: voice and typed questions (`CountingLLM.start_llm_usage_metrics`), background task
   steps (`ctx.log_usage`, priced by the model that answered), dictation clean-up
 - `plugins/spend`: instant "how much did I spend today / this week / this month?"
-- Not built: the line in the Activity panel (the window is being redesigned). Haiku's
-  higher price above 100K prompt tokens is not modelled
+- Spending panel: `spend_report` per use, per AI, per day, latest calls
+- Haiku's higher price above 100K prompt tokens is not modelled
+
+### Talk log and other AI providers — done 2026-12-12
+- `core/turns.py`: table `turns`, recordings of the last 50 turns, `find_problems` (rules, no AI)
+- `core/providers.py`: OpenAI-compatible providers, keys in the keyring; `OtherLLM` in
+  `voice/speech.py` answers instead of Haiku when the setting `brain` names one
+- Tested against a local stand-in server only, not yet with a real provider
+- Bar under the typing box: problems and spend today, setup reminder, microphone with level,
+  listening mode, AI. Daily limit (warns only), speed per AI, corrections taught in the talk log
 
 ## Agents round — built by seven agents in parallel, merged 2026-12-12
 Tested with stand-ins only; see the README section "More things Jarvis can do".
@@ -340,3 +348,22 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - `files__read` with a `question`, the travel watcher, `plugins/second_opinion`
 - Not built: WhatsApp (no official way to send), audio from the phone, system audio in
   meeting notes, departure times from emails, Romanian instant commands
+
+### Natural conversation — done 2026-12-12
+- From the user's talk log: "stop" heard as "Still", "Yes, save it" not taken as a yes, replies
+  cut off by noise (6 of 41 recordings had no words), an answer to every "okay", music over the words
+- `brain/confirm.py`, `voice/ducking.py` (setting `quiet_music`), `_on_nothing_heard` in
+  `voice/engine.py`; tests in `tests/test_natural_talk.py`
+- Next, not started: remembering more about the user
+
+### Actions that finish, and learning from mistakes — done 2026-12-12
+- `media__play_song`: Claude's web search limited to youtube.com finds the video (YouTube's
+  robots.txt forbids reading its result page), the media session shows whether it plays.
+  Live: about 2 s to find a new song, 7 s until YouTube plays
+- `system__open_app` brings the window to the front and says what really happened; own names
+  for apps and websites (`system__remember_name`, "When I say X, I mean Y")
+- Instant: small words around a command, several quick commands in one sentence (`Intent.quick`)
+- Weather asks for the city and saves it; background checks skip plugins whose `not_ready()`
+  gives a reason
+- `core/mistakes.py` (tables `mistakes`, `mistakes_seen`), `scripts/mistakes.py`, buttons in the
+  talk log, `plugins/mistakes` (lessons Claude sees with every question, saved after a yes)

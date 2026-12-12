@@ -140,7 +140,7 @@ async def test_weather_tool_uses_the_users_city_and_fahrenheit(jarvis, monkeypat
 
 async def test_weather_tool_without_any_city_is_an_error(jarvis):
     result = await jarvis.manager.run_tool("weather__forecast", {})
-    assert result.is_error and "hasn't set their city" in result.content
+    assert result.is_error and "weather__set_city" in result.content
 
 
 async def test_weather_tool_unknown_place_and_offline(jarvis, monkeypatch):
@@ -173,7 +173,7 @@ async def test_weather_command_with_wrong_city_or_offline(jarvis, monkeypatch):
 
 async def test_weather_dashboard_card(jarvis, monkeypatch):
     plugin = jarvis.manager.plugins["weather"].plugin
-    assert "Set your city" in (await plugin.summary())["error"]
+    assert "No city yet" in (await plugin.summary())["error"]
 
     await jarvis.manager.update_setting("weather", "city", "testville")
     use_fake_weather(jarvis, monkeypatch)

@@ -38,6 +38,10 @@ Haiku, easy to add many plugins over time.
   edit it, which otherwise makes the next request fail with a 400 and stops the voice engine.
   Each transcript sent to Claude ends with a `[Now: <local date, time>]` note, so date/time
   answers need no clock-tool round trip.
+- Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
+  OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
+  confirm gate). https only, except localhost; keys in the keyring. Background tasks, second
+  opinions and dictation clean-up stay on Claude.
 - STT (all via Pipecat, chosen in settings):
   - **Default: Parakeet** (NVIDIA Parakeet TDT 0.6B v2 via onnx-asr, CPU int8, English only;
     `voice/parakeet.py`). The user's decision after the accuracy test on their webcam/Buds
@@ -54,6 +58,9 @@ Haiku, easy to add many plugins over time.
 - Custom words (`voice/custom_words.py`, right after the STT): the user's list of names and
   terms (setting `custom_words`) replaces near-misses in every transcript (difflib similarity
   ≥ 0.8, words of 5+ letters; shorter ones only on an exact letter match).
+- Corrections (`voice/corrections.py`, setting `corrections`): taught by the user in the talk log,
+  applied right after the custom words, read for every transcript (no restart). Learned with the
+  neighbouring words, or for the whole sentence only, so common words are never replaced alone.
 - VAD: Silero (Pipecat `SileroVADAnalyzer`). VAD stop time = longest pause allowed inside a
   sentence: 0.2 s splits questions at 250 ms pauses, so default is 0.3 s. With push-to-talk,
   key release ends the turn (no VAD wait).
@@ -62,6 +69,17 @@ Haiku, easy to add many plugins over time.
   `WakeWordGate` listens while Jarvis thinks and speaks; speech opens a turn, which interrupts.
   Sound that lost more than 14 dB to the canceller is Jarvis's own leftover echo and is ignored
   (simulated with the user's recordings: 0 self-interruptions in 51 trials).
+- Noise (a turn without words): checking for words before interrupting doesn't work (the first
+  second of a noise also transcribes to words), so Jarvis is cut off and then goes on:
+  `_on_nothing_heard` in `voice/engine.py` speaks the part not spoken yet, or asks Claude again
+  if it hadn't begun (never while a tool runs). After two false cuts in one reply it stops
+  listening until that reply is over.
+- Other apps get quieter during a conversation (setting `quiet_music`, on by default):
+  `voice/ducking.py` follows the engine's status and sets their Windows volume to 20 %; the
+  originals are in `data/turned_down.json` until they are back, so a crash can't lose them.
+- Staying quiet (`brain/confirm.py`): `is_stop` (also "still", "wait", "no no no") and
+  `needs_no_answer` ("okay, thanks" unless Jarvis's last words were a question; a lone
+  "okay, so"). "Yes, save it" is a yes only when the verb means what the question asked.
 - Whoever opens a user turn (`PushToTalkGate.press`, `_send_text`) calls `broadcast_interruption()`
   itself, before anything else. Pipecat's turn strategy must not do it: it skips it while the
   last turn still counts as open (up to 5 s after an instant reply), and it comes late enough
@@ -147,6 +165,25 @@ Each plugin = folder `plugins/<name>/` with:
   also holds the price list): the voice LLM through `CountingLLM` in `voice/speech.py`, a
   plugin's own calls through `self.ctx.log_usage(...)`, the dictation clean-up in the engine.
   `self.ctx.spend(since)` (`"history"` permission) gives dollars per source
+- Talk log: `core/turns.py` keeps one row per turn in table `turns` (heard, corrected text, actions,
+  reply, timings) and the last 50 recordings (setting `keep_recordings`), filled in by
+  `voice/engine.py`. Dictation is never logged, and a tool's result only when it failed.
+  `find_problems` marks what went wrong with plain rules
+- Mistakes: `core/mistakes.py` copies each problem from the talk log into table `mistakes` once (the
+  turn must be 2 minutes old), until somebody reviews them, next to what could be better (kinds in `IMPROVEMENTS`:
+  ideas from the user or Claude, and commands that could be instant). Before improving Jarvis, read
+  `scripts/mistakes.py` (its report of the open ones), and run it with `--reviewed` once they are
+  fixed. `plugins/mistakes` keeps lessons the user taught by correcting Jarvis
+- `not_ready()` on a plugin says why it can't work yet (Google not connected, no city). Calls with
+  `"background": true` then stop before they run or get logged
+- `Intent(quick=True)` may be one of several commands in a sentence ("next one and volume down",
+  `answer_several` in `brain/router.py`); only "safe" ones are ever joined
+- Say what really happened: `system__open_app` checks that the window is in front, and
+  `media__play_song` that the song plays, before the reply claims it
+- Work mode: `core/work.py` follows one request step by step. The engine keeps a `Work` for the
+  conversation and sends it to the window from the second tool call on; the tasks plugin publishes
+  its own on the bus topic `"work"`. The page (`showWork` in `app.js`) slides a panel in on the right
+  and moves the yes/no question into it. Haiku hands long or hard jobs to the tasks plugin itself
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.
 
 PluginManager:

@@ -26,12 +26,25 @@ def fix_sound_alikes(text: str) -> str:
     return SOUND_ALIKE_WORDS.sub(lambda word: SOUND_ALIKES[word[0].lower()], text)
 
 
+# Small words around a command: "Uh, can you open Notepad please".
+SMALL_WORDS_FIRST = re.compile(
+    r"^(?:(?:uh|um|yeah|yes|okay|ok|so|now|and|hey|jarvis|please|just|i mean|can you|could you|"
+    r"would you|i want you to)\b[,.]? *)+", re.IGNORECASE)
+SMALL_WORDS_LAST = re.compile(r"(?:,? (?:please|for me|now|jarvis))+[.!?]*$", re.IGNORECASE)
+SEVERAL = re.compile(r",? and then |,? and |,? then |, ", re.IGNORECASE)
+
+
+def without_small_words(text: str) -> str:
+    return SMALL_WORDS_LAST.sub("", SMALL_WORDS_FIRST.sub("", text.strip()))
+
+
 @dataclass
 class RouterReply:
     """What to say. needs_confirmation: the action waits in the confirm gate for a yes."""
 
     text: str
     needs_confirmation: bool = False
+    plugin: str = ""
 
 
 class Router:
@@ -41,12 +54,33 @@ class Router:
         self.manager = manager
         self.confirm = confirm
 
+    def safe_match(self, text: str):
+        """Only actions that need no yes: with words left out, "Okay, close it" could mean
+        something other than the window in front, so Claude decides."""
+        found = self.manager.match(text)
+        return found if found and found[1].risk == "safe" else None
+
+    async def answer_several(self, text: str) -> RouterReply | None:
+        """ "Next one and volume down": runs both, if every part is a quick command."""
+        parts = [without_small_words(part) for part in SEVERAL.split(text)]
+        found = [self.safe_match(part) for part in parts]
+        if len(parts) < 2 or not all(match and match[1].quick for match in found):
+            return None
+        replies = []
+        for match in found:
+            reply = await self.manager.run_intent(*match)
+            if reply is None and not replies:
+                return None
+            replies.append(reply or "")
+        return RouterReply(" ".join(filter(None, replies)), plugin=found[0][0].name)
+
     async def answer(self, text: str) -> RouterReply | None:
         """The reply for a matching intent, or None when Claude should answer (no intent
         matched, or the intent's handler returned None: "that's not for me after all")."""
-        found = self.manager.match(text) or self.manager.match(fix_sound_alikes(text))
+        found = (self.manager.match(text) or self.safe_match(without_small_words(text))
+                 or self.manager.match(fix_sound_alikes(text)))
         if not found:
-            return None
+            return await self.answer_several(without_small_words(text))
         info, intent, match = found
         if intent.risk == "confirm":
             prompt = CONFIRM_INTENT_PROMPT
@@ -58,6 +92,6 @@ class Router:
                 run=lambda: self.manager.run_intent(info, intent, match),
                 from_tool=False,
             ))
-            return RouterReply(prompt, needs_confirmation=True)
+            return RouterReply(prompt, needs_confirmation=True, plugin=info.name)
         reply = await self.manager.run_intent(info, intent, match)
-        return None if reply is None else RouterReply(reply)
+        return None if reply is None else RouterReply(reply, plugin=info.name)

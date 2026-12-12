@@ -72,9 +72,10 @@ class BriefingPlugin(BasePlugin):
         ]
 
     async def today(self, args: dict) -> ToolResult:
+        """What isn't set up yet (no city, Google not connected) is left out."""
         parts = [f"Now: {datetime.now():%A %d %B %Y, %H:%M}"]
         for title, tool in SECTIONS:
-            result = await self.ctx.run_tool(tool, {})
+            result = await self.ctx.run_tool(tool, {"background": True})
             if not result.is_error:
                 parts.append(f"{title}:\n{result.content}")
         return ToolResult("\n\n".join(parts), untrusted=True)

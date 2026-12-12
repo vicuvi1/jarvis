@@ -51,6 +51,7 @@ async def jarvis(tmp_path, monkeypatch):
     db = connect(tmp_path / "jarvis.db")
     manager = PluginManager(Settings(db), db, plugins_dir=PLUGINS_DIR, data_dir=tmp_path / "d")
     await manager.load_all()
+    monkeypatch.setattr(sys.modules["jarvis_plugin_system"], "open_windows", list)
     announced = []
 
     async def on_announce(text):
@@ -76,7 +77,7 @@ async def confirm(jarvis) -> str:
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "capture", "clipboard", "clock", "files", "focus", "google",
-             "inbox", "journal", "media", "meetings", "memory", "notes", "people",
+             "inbox", "journal", "media", "meetings", "memory", "mistakes", "notes", "people",
              "phone", "remote", "routines", "screen", "second_opinion", "selection",
              "selfcheck", "spend", "system", "tasks", "telegram", "timers", "undo",
              "updates", "watchers", "weather", "web", "windows"]
@@ -179,7 +180,7 @@ async def test_notes(jarvis):
 
 
 async def test_weather_without_city_and_with_city(jarvis, monkeypatch):
-    assert "Set your city" in await say(jarvis, "What's the weather?")
+    assert await say(jarvis, "What's the weather?") == "Which city are you in?"
     await jarvis.manager.update_setting("weather", "city", "Testville")
     plugin = jarvis.manager.plugins["weather"].plugin
 
@@ -338,6 +339,25 @@ async def test_lock_asks_first(jarvis, monkeypatch):
     assert await confirm(jarvis) == "Locked."
     assert locked == [1]
     assert jarvis.manager.tools()["system__lock_pc"][1].risk == "confirm"
+
+
+@pytest.mark.parametrize("text", [
+    "Oh my fucking god. Okay, close yourself.", "Close yourself", "Quit Jarvis.",
+    "Okay shut yourself down please", "Turn off Jarvis",
+])
+async def test_jarvis_quits_itself_after_a_yes(jarvis, text):
+    quits = []
+
+    async def on_quit(_):
+        quits.append(1)
+
+    jarvis.manager.bus.subscribe("quit", on_quit)
+    assert (await say(jarvis, text)).startswith("Quit Jarvis?") and quits == []
+    assert await confirm(jarvis) == "Goodbye." and quits == [1]
+
+
+async def test_closing_another_app_is_not_quitting(jarvis):
+    assert await say(jarvis, "Close Notepad") == "Close Notepad? Say yes or no."
 
 
 async def test_phone_gets_announcements_only_when_away_and_set_up(jarvis, monkeypatch):
@@ -663,6 +683,28 @@ async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, m
     assert "The cheapest flight" in (await jarvis.manager.prompt_context())["tasks"]
 
 
+async def test_background_task_shows_each_step_in_the_window(jarvis, monkeypatch):
+    plugin, _ = tasks_with(jarvis, monkeypatch, [
+        claude_says(tool_call("notes__add_note", {"text": "Flight: 120 euros"}),
+                    tool_call("system__lock_pc", {}, "call_2"), stop_reason="tool_use"),
+        claude_says(text("Found one.\n---\nDetails: Wizz, 7:40")),
+    ])
+    shown = []
+
+    async def show(work):
+        shown.append(work)
+
+    jarvis.manager.bus.subscribe("work", show)
+    await jarvis.manager.run_tool("tasks__start", {"goal": "Find a cheap flight"})
+    assert (shown[0]["kind"], shown[0]["goal"], shown[0]["steps"]) == (
+        "background", "Find a cheap flight", [])
+    await plugin.running
+    assert [(s["title"], s["status"]) for s in shown[1]["steps"]] == [("Write a note", "running")]
+    last = shown[-1]
+    assert last["status"] == "done" and [s["status"] for s in last["steps"]] == ["ok", "error"]
+    assert "Details: Wizz, 7:40" in last["result"] and "---" not in last["result"]
+
+
 async def test_background_task_stops_at_the_step_limit_and_can_be_cancelled(jarvis, monkeypatch):
     again = [claude_says(text("Still looking."), tool_call("clock__now", {}), stop_reason="tool_use")
              for _ in range(3)]
@@ -951,13 +993,14 @@ async def test_claude_calls_are_logged_and_the_spend_is_said_per_source(jarvis):
 
     db = jarvis.manager.db
     assert await say(jarvis, "How much did I spend today?") == (
-        "Nothing today: Claude hasn't been used.")
+        "Nothing today: nothing that costs money was used.")
     log_usage(db, "voice", "claude-haiku-5-5", 4, 18, 10_000, 100)
     assert await say(jarvis, "What's my bill today?") == "Less than a cent today."
     log_usage(db, "voice", "claude-haiku-5-5", 100_000, 20_000, 400_000, 0)
     assert await say(jarvis, "How much did I spend today?") == "About 2 cents today."
     jarvis.manager.plugins["tasks"].plugin.ctx.log_usage("claude-opus-5-5", 50_000, 10_000, 0, 0)
-    db.execute("INSERT INTO usage VALUES (NULL, 1000, 'voice', 'claude-opus-5-5', 9000000, 0, 0, 0)")
-    assert spend_since(db, 0)["voice"] > 36
+    db.execute("INSERT INTO usage VALUES "
+               "(NULL, 1000, 'voice', 'claude-opus-5-5', 9000000, 0, 0, 0, 'Claude', NULL)")
+    assert spend_since(db, 0)["questions"] > 36
     assert await say(jarvis, "What did Claude cost this month?") == (
         "About 42 cents this month: 40 cents for background tasks, 2 cents for questions.")

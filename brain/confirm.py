@@ -4,18 +4,45 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-YES_WORD = r"(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|confirm|confirmed|please do|correct)"
+YES_WORD = (r"(yes|yeah|yep|yup|sure|ok|okay|of course|absolutely|definitely|do it|do that|go ahead|"
+            r"confirm|confirmed|please do|correct)")
 YES = re.compile(
     rf"{YES_WORD}(,? (please|thanks|thank you|do it|go ahead|that's right|{YES_WORD}))*",
     re.IGNORECASE,
 )
+# "Yes, save it": a yes that repeats the action. The verb must mean what the question asked,
+# so "okay, close it" never confirms sending an email.
+YES_AND_VERB = re.compile(
+    rf"{YES_WORD},?( please,?)? (?P<verb>\w+) (it|that|this|them|those|these|all|both|all of (it|them))"
+    r"( now)?(,? please)?", re.IGNORECASE)
+QUESTION_START = {"should", "shall", "do", "want", "you", "me", "i", "to", "okay", "really"}
+SAME_ACTION = [
+    {"save", "remember", "update", "note", "add"},
+    {"close", "quit"},
+    {"delete", "remove", "forget", "clear"},
+    {"open", "start", "run", "launch"},
+]
 NO = re.compile(
     r"^(no|nope|nah|don't|do not|cancel|stop|never ?mind|not now)\b", re.IGNORECASE
 )
-STOP = re.compile(
-    r"^(stop(ped|s| talking)?|be quiet|quiet|shut up|never ?mind|cancel|enough|that's enough)$",
-    re.IGNORECASE,
+# Words around a stop command that don't change it: "Okay, just stop talking and listen."
+FILLER = re.compile(
+    r"\b(oh|uh|um|ah|okay|ok|yeah|no|hey|jarvis|just|please|now|already|can you|could you|"
+    r"would you|will you|i said|i mean|yourself|my god|the fuck|fucking|and listen( to me)?|"
+    r"for a (second|minute|moment|bit))\b"
 )
+STOP_PHRASE = (r"(stop(ped|s| it| that)?( talking| speaking)?|still|stove|"
+               r"(wait|hold on|hang on)( a (second|sec|minute|moment))?|((be|go|keep|stay) )?quiet|silence|shush|"
+               r"shut( up)?|never ?mind|cancel|(that's )?enough)")
+STOP = re.compile(rf"{STOP_PHRASE}( {STOP_PHRASE})*")
+NO_NO_NO = re.compile(r"no( no){2,}")
+# Said to show you heard the answer: a person says nothing back.
+ACKNOWLEDGED = re.compile(
+    r"(okay|ok|alright|all right|very|good|great|nice|cool|perfect|fine|thanks|thank you|so much|"
+    r"got it|i see|sounds good|jarvis| )+")
+# The start of a sentence that never came: wait for the rest.
+UNFINISHED = re.compile(r"(okay|ok|and|but|so|well|um|uh|then|i mean|because|would you|can you|"
+                        r"could you| )+")
 EXPIRES_AFTER_SECS = 60
 
 
@@ -59,9 +86,24 @@ class ConfirmGate:
         return action
 
 
-def is_yes(text: str) -> bool:
-    """Only a plain yes ("yes", "okay, do it"): "okay, never mind, don't" is not a yes."""
-    return bool(YES.fullmatch(text.strip().rstrip(".!")))
+def is_yes(text: str, question: str = "") -> bool:
+    """Only a plain yes ("yes", "okay, do it"): "okay, never mind, don't" is not a yes.
+    question: what was asked; then "yes, save it" counts too when it asked about saving."""
+    text = text.strip().rstrip(".!")
+    if YES.fullmatch(text):
+        return True
+    match = YES_AND_VERB.fullmatch(text)
+    if not match:
+        return False
+    verb = match["verb"].lower()
+    same = next((group for group in SAME_ACTION if verb in group), {verb})
+    asked_verb = next((word for word in re.findall(r"\w+", question.lower())
+                       if word not in QUESTION_START), "")
+    return asked_verb in same
+
+
+def words_only(text: str) -> str:
+    return " ".join(re.sub(r"[^\w']+", " ", text.lower().replace("’", "'")).split())
 
 
 def is_no(text: str) -> bool:
@@ -69,5 +111,19 @@ def is_no(text: str) -> bool:
 
 
 def is_stop(text: str) -> bool:
-    """A whole sentence that only asks Jarvis to be quiet."""
-    return bool(STOP.match(text.strip().rstrip(".!,")))
+    """A whole sentence that only asks Jarvis to be quiet: "stop the timer" is not. "Still" and
+    "stove" alone count: that is how a short "stop" is often heard."""
+    words = words_only(text)
+    return bool(STOP.fullmatch(" ".join(FILLER.sub(" ", words).split()))
+                or NO_NO_NO.fullmatch(words))
+
+
+def needs_no_answer(text: str, jarvis_asked: bool) -> bool:
+    """ "Okay, very good, thank you" or a lone "Okay, so": better to stay quiet and listen.
+    jarvis_asked: Jarvis's last words were a question, so "okay" is an answer to it."""
+    words = words_only(text)
+    if not words or text.strip().endswith("?"):
+        return False
+    if ACKNOWLEDGED.fullmatch(words):
+        return not jarvis_asked
+    return bool(UNFINISHED.fullmatch(words))

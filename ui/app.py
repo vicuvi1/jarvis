@@ -14,19 +14,25 @@ import webview
 from loguru import logger
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
+from core import mistakes, providers
+from core.clipboard import set_clipboard_text
 from core.db import add_history, connect, recent_history, recent_tool_calls
 from core.latency import average_latency, recent_latency, record_latency
 from core.log import setup_logging
 from core.paths import PROJECT_DIR
 from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
+from core.secrets import Secrets
 from core.settings import Settings, env_var
+from core.turns import delete_recordings, load_recording, recent_turns, speed_per_ai
+from core.usage import log_usage, spend_report
 from plugins.watchers.plugin import emails, meetings_today
 from ui import STARTED_AT, autostart, single_instance
 from ui.explain import explain_request
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
 from ui.tray import Tray
 from voice.audio import input_devices
+from voice.corrections import add_correction, learn
 from voice.speech import ENGLISH_ONLY_TTS, KOKORO_VOICES, LANGUAGES, TTS_OPTIONS
 from voice.stt import ENGLISH_ONLY, available_stt_options
 
@@ -44,6 +50,9 @@ WEATHER_EVERY_SECS = 600
 GOOGLE_EVERY_SECS = 300
 UNREAD_EMAIL = "in:inbox is:unread newer_than:2d"
 ROUTINE_TIMEOUT_SECS = 120
+SPEED_DAYS = 7
+LIMIT_WARNINGS = (100, 80)
+GOODBYE_SECS = 2.5
 DICTATION_NOT_TYPED = "Nothing was typed: let go of Ctrl after dictating."
 STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+1 works; Quit is in this menu."
 
@@ -133,6 +142,54 @@ class Api:
     def dashboard(self) -> dict:
         return self._app.dashboard()
 
+    def talk_log(self) -> dict:
+        return self._app.talk_log()
+
+    def recording(self, turn_id: int) -> dict | None:
+        return load_recording(turn_id)
+
+    def set_keep_recordings(self, keep: bool) -> dict:
+        return self._app.set_keep_recordings(keep)
+
+    def copy_mistakes(self) -> bool:
+        return self._app.copy_mistakes()
+
+    def review_mistakes(self) -> int:
+        return self._app.review_mistakes()
+
+    def teach(self, heard: str, meant: str) -> dict:
+        return self._app.teach(heard, meant)
+
+    def corrections(self) -> list[dict]:
+        return self._app.settings.get("corrections")
+
+    def forget_correction(self, heard: str) -> list[dict]:
+        return self._app.forget_correction(heard)
+
+    def quick_setting(self, key: str, value) -> dict:
+        return self._app.quick_setting(key, value)
+
+    def set_daily_limit(self, dollars: str) -> dict:
+        return self._app.set_daily_limit(dollars)
+
+    def spending(self, since: float) -> dict:
+        return spend_report(self._app.db, since)
+
+    def providers(self) -> dict:
+        return self._app.provider_list()
+
+    def add_provider(self, values: dict) -> dict:
+        return self._app.add_provider(values)
+
+    def remove_provider(self, provider_id: str) -> dict:
+        return self._app.remove_provider(provider_id)
+
+    def choose_brain(self, brain: str) -> dict:
+        return self._app.choose_brain(brain)
+
+    def test_provider(self, provider_id: str) -> dict:
+        return self._app.test_provider(provider_id)
+
 
 class JarvisApp:
     """Connects the window, tray, hotkey, settings, plugins and the voice engine."""
@@ -143,6 +200,8 @@ class JarvisApp:
         self.manager = PluginManager(self.settings, self.db)
         self.manager.discover()
         self.manager.bus.subscribe("announce", self.notify)
+        self.manager.bus.subscribe("quit", self.quit_after_goodbye)
+        self.manager.bus.subscribe("work", self.show_work)
         self.mcp = McpManager(self.settings, self.db)
         self.reply = ""
         self.api_key = env_var("ANTHROPIC_API_KEY")
@@ -156,6 +215,7 @@ class JarvisApp:
         self.told_about_tray = False
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
         self.google_cache: tuple[float, dict | None] = (0.0, None)
+        self.limit_warned = ("", 0)
         self.hotkey = HoldHotkey(self.press, self.release)
         self.dictate_hotkey: HoldHotkey | None = None
         self.explain_hotkey: HoldHotkey | None = None
@@ -195,6 +255,10 @@ class JarvisApp:
         """Also show plugin announcements (timers, reminders) as a Windows notification."""
         self.tray.notify(text)
 
+    async def show_work(self, work: dict):
+        """The steps of a background task, for the window's work panel."""
+        self.send({"type": "work", "work": work})
+
     def toggle_window(self):
         if self.visible:
             self.window.hide()
@@ -207,6 +271,10 @@ class JarvisApp:
         self.quitting = True
         self.window.destroy()
 
+    async def quit_after_goodbye(self, _):
+        """The user told Jarvis to close itself: leave time to say goodbye."""
+        threading.Timer(GOODBYE_SECS, self.quit).start()
+
     def toggle_mute(self):
         self.muted = not self.muted
         if self.engine:
@@ -214,8 +282,12 @@ class JarvisApp:
         self.tray.refresh()
         self.send({"type": "muted", "value": self.muted})
 
+    def someone_can_answer(self) -> bool:
+        """Claude needs its key; a provider the user chose instead doesn't need Claude's."""
+        return bool(self.api_key or providers.chosen(self.settings.all()))
+
     def start_engine(self):
-        if self.engine or not self.api_key:
+        if self.engine or not self.someone_can_answer():
             return
         from voice.engine import VoiceEngine
 
@@ -271,7 +343,7 @@ class JarvisApp:
             "start_with_windows": autostart.is_enabled(),
             "muted": self.muted,
             "history": recent_history(self.db),
-            "error": None if self.api_key else MISSING_KEY_MESSAGE,
+            "error": None if self.someone_can_answer() else MISSING_KEY_MESSAGE,
         }
 
     def send(self, event: dict):
@@ -402,8 +474,10 @@ class JarvisApp:
         return {"count": len(facts), "newest": facts[0]["text"] if facts else None}
 
     def dashboard(self) -> dict:
-        """Everything the first page shows: the six cards, the timers and the weather."""
+        """Everything the first page shows: the six cards, timers, weather and the bottom bar."""
         tasks, notes = self.plugin("tasks"), self.plugin("notes")
+        today = self.today()
+        self.warn_about_spending(today["spent"])
         return {
             "timers": self.timers(),
             "notes": self.notes(),
@@ -414,7 +488,91 @@ class JarvisApp:
             "memory": self.memory_card(),
             "task": tasks.newest() if tasks else None,
             "speed": average_latency(self.db),
+            "today": today,
+            "setup": self.missing_setup(),
         }
+
+    def today(self) -> dict:
+        """For the bar under the typing box: turns that went wrong and what the AI cost today."""
+        midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        return {
+            "problems": sum(1 for turn in recent_turns(self.db)
+                            if turn["ts"] >= midnight and turn["problems"]),
+            "spent": spend_report(self.db, midnight)["total"],
+            "limit": self.settings.get("daily_limit"),
+        }
+
+    def warn_about_spending(self, spent: dict | None):
+        """Say it once a day at 80 % of the daily limit and once at 100 %. Nothing is blocked."""
+        limit = self.settings.get("daily_limit")
+        if not limit or not spent or not self.engine:
+            return
+        used = spent["dollars"] / limit * 100
+        reached = next((percent for percent in LIMIT_WARNINGS if used >= percent), 0)
+        date = datetime.now().date().isoformat()
+        warned_date, warned = self.limit_warned
+        if reached <= (warned if warned_date == date else 0):
+            return
+        self.limit_warned = (date, reached)
+        text = ("You have reached your AI spending limit for today." if reached == 100
+                else "You have used 80 percent of your AI spending limit for today.")
+        asyncio.run_coroutine_threadsafe(self.manager.bus.publish("announce", text),
+                                         self.engine.loop)
+
+    def set_daily_limit(self, dollars: str) -> dict:
+        """Empty or 0 turns the limit off."""
+        try:
+            limit = float(dollars or 0)
+        except ValueError:
+            limit = -1
+        if not 0 <= limit < 1_000_000:
+            return {"limit": self.settings.get("daily_limit"), "error": "Type an amount, like 0.50."}
+        self.settings.set("daily_limit", limit)
+        self.limit_warned = ("", 0)
+        return {"limit": limit, "error": None}
+
+    def missing_setup(self) -> list[dict]:
+        """What the plugins that are on still need from the user, as {plugin, text}."""
+        missing = []
+        if self.plugin("weather") and not self.plugin_settings("weather").get("city"):
+            missing.append({"plugin": "weather", "text": "Type your city for the weather"})
+        if self.plugin("google"):
+            google = self.plugin_settings("google")
+            if not (google.get("client_id") and google.get("client_secret")):
+                missing.append({"plugin": "google",
+                                "text": "Connect Google for your calendar and email"})
+            elif not Secrets("google").get("token"):
+                missing.append({"plugin": "google", "text": "Sign in to Google: ask "
+                                                            "“What's on my calendar today?”"})
+        return missing
+
+    def plugin_settings(self, name: str) -> PluginSettings:
+        schema = self.manager.plugins[name].manifest["settings"]
+        return PluginSettings(name, schema, self.settings)
+
+    def teach(self, heard: str, meant: str) -> dict:
+        """The user typed in the talk log what they really said."""
+        try:
+            learned = learn(heard, meant)
+        except ValueError as error:
+            return {"learned": None, "error": str(error)}
+        self.settings.set("corrections",
+                          add_correction(self.settings.get("corrections"), learned))
+        return {"learned": learned, "error": None}
+
+    def forget_correction(self, heard: str) -> list[dict]:
+        kept = [c for c in self.settings.get("corrections") if c["heard"] != heard]
+        self.settings.set("corrections", kept)
+        return kept
+
+    def quick_setting(self, key: str, value) -> dict:
+        """The microphone or the listening mode, changed in the bar under the typing box."""
+        allowed = {"input_device": [None, *(device["index"] for device in input_devices())],
+                   "listen_mode": list(LISTEN_MODES)}
+        if value in allowed.get(key, []):
+            self.settings.set(key, value)
+            self.restart_engine()
+        return self.settings.all()
 
     def memories(self) -> list[dict]:
         """Saved facts for the Memory section of the settings page, newest first."""
@@ -433,7 +591,7 @@ class JarvisApp:
     def save_settings(self, values: dict) -> dict:
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",
                     "kokoro_voice", "custom_words", "dictation_key", "dictation_cleanup",
-                    "follow_up", "barge_in", "explain_key"):
+                    "follow_up", "barge_in", "quiet_music", "explain_key"):
             self.settings.set(key, values[key])
         if self.engine:
             self.engine.start(self.settings.all(), self.api_key)
@@ -538,6 +696,72 @@ class JarvisApp:
         if plugin:
             plugin.set_do_not_disturb(float("inf") if on else None)
         return self.automation()
+
+    def talk_log(self) -> dict:
+        return {"turns": recent_turns(self.db),
+                "speeds": speed_per_ai(self.db, time.time() - SPEED_DAYS * 86400),
+                "keep_recordings": self.settings.get("keep_recordings")}
+
+    def mistakes_report(self) -> str:
+        """What went wrong since the last review, with the lessons already taught."""
+        plugin = self.plugin("mistakes")
+        return mistakes.report(self.db, [text for _, text in plugin.lessons()] if plugin else [])
+
+    def copy_mistakes(self) -> bool:
+        return set_clipboard_text(self.mistakes_report())
+
+    def review_mistakes(self) -> int:
+        """Close what the last report showed, so the next one only holds new entries."""
+        return mistakes.review(self.db)
+
+    def set_keep_recordings(self, keep: bool) -> dict:
+        """Turning it off also deletes the recordings that were kept."""
+        self.settings.set("keep_recordings", keep)
+        if not keep:
+            delete_recordings()
+        return self.talk_log()
+
+    def provider_list(self) -> dict:
+        """The user's AI providers (never their keys) and which one answers."""
+        return {"providers": self.settings.get("providers"), "presets": providers.PRESETS,
+                "brain": self.settings.get("brain")}
+
+    def add_provider(self, values: dict) -> dict:
+        try:
+            providers.add(self.settings, values)
+        except ValueError as error:
+            return self.provider_list() | {"error": str(error)}
+        return self.provider_list() | {"error": None}
+
+    def remove_provider(self, provider_id: str) -> dict:
+        was_answering = self.settings.get("brain") == provider_id
+        providers.remove(self.settings, provider_id)
+        if was_answering:
+            self.restart_engine()
+        return self.provider_list()
+
+    def choose_brain(self, brain: str) -> dict:
+        self.settings.set("brain", brain)
+        self.restart_engine()
+        return self.provider_list()
+
+    def restart_engine(self):
+        """Use the new settings. Starts the engine if it couldn't run before (no key)."""
+        if self.engine:
+            self.engine.start(self.settings.all(), self.api_key)
+        else:
+            self.start_engine()
+
+    def test_provider(self, provider_id: str) -> dict:
+        provider = next((p for p in self.settings.get("providers") if p["id"] == provider_id), None)
+        if not provider:
+            return {"ok": False, "message": "That provider is gone."}
+        result = providers.test(provider)
+        if result["ok"]:
+            counts = result["tokens_in"], result["tokens_out"]
+            log_usage(self.db, "provider_test", provider["model"], *counts,
+                      provider=provider["name"], dollars=providers.dollars(provider, *counts))
+        return result
 
     def activity(self) -> dict:
         return {

@@ -212,7 +212,7 @@ class WatchersPlugin(BasePlugin):
         if (setting("email") or setting("travel")) and fetch:
             await self.announce_emails(now, await self.new_emails(setting("email_query")))
         if setting("rain") and weather and time.time() - self.rain_warned_at > RAIN_WARNING_EVERY_SECS:
-            result = await self.ctx.run_tool("weather__forecast", {})
+            result = await self.ctx.run_tool("weather__forecast", {"background": True})
             hour = None if result.is_error else rain_ahead(result.content, setting("rain_percent"))
             if hour:
                 self.rain_warned_at = time.time()

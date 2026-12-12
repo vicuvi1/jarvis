@@ -152,6 +152,92 @@ def make_app(tmp_path, monkeypatch):
     return ui.app.JarvisApp()
 
 
+async def test_the_quit_command_closes_the_window_for_real(tmp_path, monkeypatch):
+    import ui.app
+
+    monkeypatch.setattr(ui.app, "GOODBYE_SECS", 0)
+    app = make_app(tmp_path, monkeypatch)
+    destroyed = threading.Event()
+    app.window = SimpleNamespace(destroy=destroyed.set)
+    await app.manager.bus.publish("quit")
+    assert destroyed.wait(2) and app.on_closing() is True
+
+
+async def test_the_setup_reminder_goes_away_step_by_step(tmp_path, monkeypatch):
+    import keyring
+
+    from core.secrets import Secrets
+    from tests.conftest import MemoryKeyring
+
+    before = keyring.get_keyring()
+    keyring.set_keyring(MemoryKeyring())
+    try:
+        app = make_app(tmp_path, monkeypatch)
+        app.manager.data_dir = tmp_path / "plugins"
+        await app.manager.load_all()
+        assert [item["plugin"] for item in app.missing_setup()] == ["weather", "google"]
+        app.settings.set("plugin.weather.city", "Chisinau")
+        for key in ("client_id", "client_secret"):
+            Secrets("google").set(key, "test")
+        assert [item["text"][:7] for item in app.missing_setup()] == ["Sign in"]
+        Secrets("google").set("token", "{}")
+        assert app.missing_setup() == []
+    finally:
+        keyring.set_keyring(before)
+
+
+def test_the_daily_limit_is_announced_once_per_step(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    app.manager.bus = SimpleNamespace(publish=lambda topic, text: said.append(text))
+    said = []
+    monkeypatch.setattr("ui.app.asyncio.run_coroutine_threadsafe", lambda coroutine, loop: None)
+    app.engine = SimpleNamespace(loop=None)
+    app.warn_about_spending({"dollars": 5.0})
+    assert said == []
+    assert app.set_daily_limit("cheap")["error"] and app.set_daily_limit("nan")["error"]
+    assert app.set_daily_limit("1") == {"limit": 1.0, "error": None}
+    for dollars in (0.5, 0.85, 0.9, 1.2, 1.3):
+        app.warn_about_spending({"dollars": dollars})
+    assert len(said) == 2 and "80 percent" in said[0] and "reached" in said[1]
+    assert app.set_daily_limit("")["limit"] == 0
+
+
+def test_the_bar_changes_the_microphone_and_listening_mode(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    started = []
+    monkeypatch.setattr("ui.app.input_devices", lambda: [{"index": 3, "name": "Buds"}])
+    app.engine = SimpleNamespace(start=lambda settings, key: started.append(settings))
+    assert app.quick_setting("input_device", 3)["input_device"] == 3
+    assert app.quick_setting("listen_mode", "wake_word")["listen_mode"] == "wake_word"
+    assert len(started) == 2
+    app.quick_setting("input_device", 99)
+    app.quick_setting("providers", [])
+    assert len(started) == 2 and app.settings.get("input_device") == 3
+
+
+def test_teaching_a_correction_and_forgetting_it(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    assert app.teach("Open the door.", "Open the door.")["error"]
+    learned = app.teach("Open the door.", "Open YouTube.")["learned"]
+    assert app.settings.get("corrections") == [learned]
+    assert app.forget_correction(learned["heard"]) == []
+
+
+def test_the_bar_counts_only_today(tmp_path, monkeypatch):
+    from core.usage import log_usage
+
+    app = make_app(tmp_path, monkeypatch)
+    for ts in (1000.0, time.time()):
+        app.db.execute("INSERT INTO turns (ts, how, text, error) VALUES (?, 'key', 'Hi', 'Broken')",
+                       (ts,))
+    log_usage(app.db, "voice", "claude-haiku-5-5", 1_000_000, 0)
+    log_usage(app.db, "voice", "claude-haiku-5-5", 1_000_000, 0)
+    app.db.execute("UPDATE usage SET ts = 1000 WHERE id = 1")
+    today = app.today()
+    assert today["problems"] == 1
+    assert today["spent"]["calls"] == 1 and today["spent"]["dollars"] == pytest.approx(0.10)
+
+
 def test_plugin_list_builds_the_settings_form(tmp_path, monkeypatch):
     app = make_app(tmp_path, monkeypatch)
     clock = next(p for p in app.plugin_list() if p["name"] == "clock")
@@ -249,6 +335,7 @@ async def test_dashboard_without_engine(tmp_path, monkeypatch):
     assert data["weather"] is None and data["timers"] == []
     assert data["note_count"] == 1 and data["google"] is None and data["task"] is None
     assert data["memory"] == {"count": 0, "newest": None}
+    assert data["today"] == {"problems": 0, "spent": None, "limit": 0}
     app.plugin("memory").remember("the user likes short answers")
     assert app.dashboard()["memory"]["count"] == 1
     store = app.plugin("files").ctx.store

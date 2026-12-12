@@ -1,0 +1,211 @@
+"""The talk log: one row per thing the user said, with what was heard, what Jarvis did about it,
+what it answered, how long it took, and (if the setting is on) the recording itself.
+
+TurnLog is filled in by the voice engine while a turn happens. find_problems looks at the
+finished rows and says in plain words what seems to have gone wrong, with simple rules and
+no AI: so it is free, instant and the same every time.
+"""
+import base64
+import json
+import re
+import sqlite3
+import time
+import wave
+from collections.abc import Callable
+from difflib import SequenceMatcher
+from pathlib import Path
+
+import numpy as np
+
+from core.paths import DATA_DIR
+
+RECORDINGS_DIR = DATA_DIR / "recordings"
+KEEP_RECORDINGS = 50
+WAVE_BARS = 60
+COLUMNS = ("id", "ts", "how", "secs", "heard", "text", "answered_by", "actions", "reply", "error",
+           "stt_ms", "llm_ms", "audio_ms")
+
+STILL_RUNNING_SECS = 30
+REACTION_SECS = 60
+SAME_WORDS = 0.75
+SLOW_MS = 2500
+COULD_NOT = re.compile(
+    r"\b(?:couldn't|can't|cannot|isn't (?:set up|connected|available)|wouldn't|"
+    r"didn't (?:catch|recogni[sz]e|get)|don't have|not sure what|which \w+ do you mean|"
+    r"do you mean|did you mean|set your city|isn't playing yet)\b", re.IGNORECASE)
+CORRECTION = re.compile(r"^(?:no\b|nope\b|not (?:that|what)|i mean|i meant|i said|that's not|that'?s wrong|that was "
+                        r"(?:wrong|not)|that is wrong|wrong|you (?:got|did) (?:it|that) wrong)",
+                        re.IGNORECASE)
+WANTS_SILENCE = re.compile(r"\b(?:shut up|stop talking|be quiet|shush)\b", re.IGNORECASE)
+
+
+class TurnLog:
+    """Writes the current turn to the table `turns`, and saves it again whenever more is known.
+    Every method does nothing while no turn is open."""
+
+    def __init__(self, db: sqlite3.Connection | None, keep_recordings: Callable[[], bool],
+                 folder: Path = RECORDINGS_DIR):
+        self.db = db
+        self.keep_recordings = keep_recordings
+        self.folder = folder
+        self.turn: dict | None = None
+
+    def begin(self, how: str, audio: bytes = b"", sample_rate: int = 16000):
+        """how: "key" (talk key), "voice" (the name, a follow-up or talking over Jarvis),
+        "typed", or "jarvis" (a plugin asked on its own). audio: 16-bit mono."""
+        if not self.db:
+            return
+        self.save()
+        secs = len(audio) / 2 / sample_rate if audio else None
+        row = self.db.execute("INSERT INTO turns (ts, how, secs) VALUES (?, ?, ?)",
+                              (time.time(), how, secs))
+        self.turn = {"id": row.lastrowid, "actions": []}
+        if audio and self.keep_recordings():
+            save_recording(self.folder, row.lastrowid, audio, sample_rate)
+
+    def set(self, **values):
+        if self.turn:
+            self.turn.update(values)
+            self.save()
+
+    def answered_by(self, who: str):
+        """Who handled it. The first one counts: Claude may add words after a confirmed action."""
+        if self.turn and "answered_by" not in self.turn:
+            self.set(answered_by=who)
+
+    def action(self, call_id: str, name: str, args: dict, status: str = "running"):
+        if self.turn:
+            self.turn["actions"].append({"id": call_id, "name": name, "args": args,
+                                         "status": status})
+            self.save()
+
+    def action_result(self, call_id: str, status: str, detail: str = ""):
+        """detail is kept for failures only: results can hold emails or file contents."""
+        for action in self.turn["actions"] if self.turn else []:
+            if action["id"] == call_id:
+                action |= {"status": status, "detail": detail}
+        self.save()
+
+    def add_reply(self, text: str):
+        """Not saved yet: replies arrive word by word. Call save() when one is complete."""
+        if self.turn:
+            self.turn["reply"] = self.turn.get("reply", "") + text
+
+    def next_part(self):
+        """A further part of the reply starts (after a tool, or after a question was asked)."""
+        if self.turn and self.turn.get("reply"):
+            self.turn["reply"] = self.turn["reply"].rstrip() + " "
+
+    def save(self):
+        if not self.turn:
+            return
+        values = {**self.turn, "actions": json.dumps(self.turn["actions"])}
+        turn_id = values.pop("id")
+        fields = ", ".join(f"{name} = ?" for name in values)
+        self.db.execute(f"UPDATE turns SET {fields} WHERE id = ?", (*values.values(), turn_id))
+
+
+def save_recording(folder: Path, turn_id: int, audio: bytes, sample_rate: int):
+    """Write <turn id>.wav and delete all but the newest KEEP_RECORDINGS."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(folder / f"{turn_id}.wav"), "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(sample_rate)
+        file.writeframes(audio)
+    for old in sorted(folder.glob("*.wav"), key=lambda path: int(path.stem))[:-KEEP_RECORDINGS]:
+        old.unlink()
+
+
+def delete_recordings(folder: Path = RECORDINGS_DIR):
+    for path in folder.glob("*.wav"):
+        path.unlink()
+
+
+def load_recording(turn_id: int, folder: Path = RECORDINGS_DIR) -> dict | None:
+    """The recording as a data URL the page can play, and its loudness over time (0 to 1)
+    for the drawing. None when it was not kept."""
+    path = folder / f"{int(turn_id)}.wav"
+    if not path.exists():
+        return None
+    with wave.open(str(path), "rb") as file:
+        samples = np.frombuffer(file.readframes(file.getnframes()), dtype=np.int16)
+    parts = np.array_split(np.abs(samples.astype(np.float32)), WAVE_BARS)
+    peaks = [float(part.max()) / 32768 if len(part) else 0.0 for part in parts]
+    encoded = base64.b64encode(path.read_bytes()).decode()
+    return {"src": f"data:audio/wav;base64,{encoded}", "peaks": [round(peak, 3) for peak in peaks]}
+
+
+def recent_turns(db: sqlite3.Connection, limit: int = 100, folder: Path = RECORDINGS_DIR,
+                 now: float | None = None) -> list[dict]:
+    """The newest turns first, each with its list of problems and whether it can be played."""
+    rows = db.execute(f"SELECT {', '.join(COLUMNS)} FROM turns ORDER BY id DESC LIMIT ?",
+                      (limit,)).fetchall()
+    turns = [dict(zip(COLUMNS, row, strict=True)) for row in rows]
+    newer = None
+    for turn in turns:
+        turn["actions"] = json.loads(turn["actions"] or "[]")
+        turn["recording"] = (folder / f"{turn['id']}.wav").exists()
+        turn["problems"] = find_problems(turn, newer, now or time.time())
+        newer = turn
+    return turns
+
+
+def speed_per_ai(db: sqlite3.Connection, since: float) -> list[dict]:
+    """Average time to the first spoken word for each AI, and for instant commands."""
+    rows = db.execute(
+        "SELECT CASE WHEN answered_by LIKE 'instant%' THEN 'Instant commands' ELSE answered_by END "
+        "AS who, AVG(audio_ms), COUNT(*) FROM turns WHERE ts >= ? AND audio_ms IS NOT NULL "
+        "AND answered_by IS NOT NULL GROUP BY who ORDER BY 2", (since,))
+    return [{"name": name, "ms": ms, "turns": count} for name, ms, count in rows]
+
+
+def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
+    """What seems to have gone wrong in a turn, as {kind, text}. newer is the turn after it:
+    what the user said next often shows that the answer was wrong."""
+    problems = []
+
+    def add(kind: str, text: str):
+        problems.append({"kind": kind, "text": text})
+
+    text, reply = turn["text"] or "", (turn["reply"] or "").replace("’", "'")
+    said_next = (newer["text"] or "") if newer and newer["ts"] - turn["ts"] < REACTION_SECS else ""
+    over = newer is not None or now - turn["ts"] > STILL_RUNNING_SECS
+
+    if turn["error"]:
+        add("Error", turn["error"])
+    for action in turn["actions"]:
+        if action["status"] == "error":
+            add("Action failed", f"{action['name']}: {action.get('detail') or 'no reason given'}")
+    if not text and over:
+        add("Nothing understood",
+            f"Speech recognition got no words out of {turn['secs'] or 0:.1f} s of sound.")
+    elif not reply and not turn["error"] and turn["answered_by"] not in ("stop", "quiet") and over:
+        if said_next:
+            add("Cut off", "You spoke again before Jarvis answered.")
+        else:
+            add("No answer", "Jarvis heard you but never answered.")
+    if WANTS_SILENCE.search(text) and reply:
+        add("Kept talking", "You asked for silence and Jarvis answered instead.")
+    if COULD_NOT.search(reply):
+        add("Couldn't do it", "Jarvis said it couldn't, or asked what you meant.")
+    if CORRECTION.search(said_next):
+        add("You corrected it", f"Next you said: “{said_next}”")
+    elif text and said_next and SequenceMatcher(
+            None, text.lower(), said_next.lower()).ratio() >= SAME_WORDS:
+        add("You repeated it", f"Next you said: “{said_next}”")
+    if (turn["audio_ms"] or 0) > SLOW_MS:
+        add("Slow", slow_reason(turn))
+    return problems
+
+
+def slow_reason(turn: dict) -> str:
+    """Which part took longest: hearing, thinking (with its tools) or making the voice."""
+    stt = turn["stt_ms"] or 0
+    thinking = (turn["llm_ms"] or turn["audio_ms"]) - stt
+    speaking = turn["audio_ms"] - stt - thinking
+    parts = {"understanding your words": stt, "working out the answer": thinking,
+             "making the voice": speaking}
+    longest = max(parts, key=parts.get)
+    return (f"{turn['audio_ms'] / 1000:.1f} s until the first word, "
+            f"{parts[longest] / 1000:.1f} s of it {longest}.")

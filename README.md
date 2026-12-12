@@ -122,8 +122,8 @@ What you can ask (instant answers, no Claude needed):
 | clock | "What time is it?", "What day is it?" |
 | timers | "Set a timer for 5 minutes", "Remind me at 6 pm to call mom", "How much time is left?" |
 | notes | "Note: buy milk", "What are my notes?", "Delete the last note" |
-| weather | "What's the weather?", "Will it rain tomorrow?" (set your city in ⚙ first) |
-| system | "Open Spotify", "Open YouTube", "Close Notepad" (asks first), "Volume up", "Set the volume to 30", "Take a screenshot", "Lock the computer" |
+| weather | "What's the weather?", "Will it rain tomorrow?" ("My city is Chisinau" once) |
+| system | "Open Spotify", "Open Notepad and YouTube", "When I say my money app, I mean Excel", "Close Notepad" (asks first), "Volume up", "Set the volume to 30", "Take a screenshot", "Lock the computer" |
 | memory | "Remember that my sister is Ana", "What do you remember about me?", "Forget everything about me" |
 
 Anything else goes to Claude, which can use the same plugins ("what's the weather in Paris
@@ -179,7 +179,41 @@ Schedules only run while Jarvis is open; one that was due while it was closed is
 "About 42 cents this month: 40 cents for background tasks, 2 cents for questions." Jarvis
 logs the tokens of every Claude call (questions, background tasks, dictation clean-up) and
 multiplies them by the price list in `core/usage.py`. It is an estimate; the real bill is
-in the Claude Console.
+in the Claude Console. The Spending panel ("Spent today" under the typing box) shows the same numbers per day, per
+use and per AI, and the latest calls.
+
+**Be quiet, or close.** "Stop", "shut up" or "okay, just stop talking and listen" silence Jarvis
+at once. "Close yourself" or "quit Jarvis" asks for a yes, says goodbye and quits the app.
+
+**Talk log.** "Talk log" under the typing box lists everything you said: the recording (Play), the words
+Jarvis heard, what they were corrected to, what it did, what it said and how long it took. Simple
+rules (`find_problems` in `core/turns.py`, no AI) mark what may have gone wrong: cut off, action
+failed, kept talking, you corrected it, slow. The last 50 recordings stay on this PC in
+`data/recordings`; the switch at the bottom turns that off and deletes them. Dictation is never
+logged.
+
+**Mistakes database.** Every problem the talk log finds is kept in a database, and so is what could
+be better: things you asked for that Jarvis can't do, your wishes ("I wish you could...",
+"Improvement: ..."), and commands that went to Claude but could be instant. "Copy report" in
+the talk log copies the open ones, the most frequent kind first, to paste to Claude; "Mark as
+reviewed" closes them, so the next report only has new ones. In a terminal:
+`.\.venv\Scripts\python scripts\mistakes.py`. When Jarvis does the wrong thing, say "That was
+wrong, next time do this instead": it asks, then keeps the lesson for good. "What did you learn?"
+and "What mistakes did you make?" tell you what it has.
+
+**Teach it what you said.** Open a turn in the talk log, change the words to what you really said
+and press Teach. "Open this code" corrected to "Open VS Code" works from the next sentence on,
+while "explain this code" stays as it is. ⚙ → "Corrections you taught" lists them and forgets them.
+
+**The bar under the typing box** also shows what still needs setting up, the microphone (with a
+level meter that moves while Jarvis listens) and how Jarvis listens. Spending has a daily limit:
+Jarvis tells you at 80 % and at 100 %, and keeps working.
+
+**Other AI providers.** Pick the AI at the bottom right of the window; "Add another AI…" adds one: any service that speaks the
+OpenAI chat protocol (OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, xAI, or Ollama on this
+PC). Paste its key and the model's name, press Test, then choose it. It then gets everything you
+say and what the tools find. Background tasks, second opinions and dictation clean-up stay on
+Claude. Fill in the two prices to see its cost under Spending.
 
 **Watchers.** Jarvis speaks up on its own, without Claude: "In 10 minutes: Standup" before
 a calendar event, "New email from Ana: Lunch tomorrow?" for new email Gmail marked important,
