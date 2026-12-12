@@ -4,9 +4,12 @@ Run with:  .venv\\Scripts\\pythonw -m ui.app   (or the "Jarvis" shortcut)
 """
 import asyncio
 import json
+import queue
+import threading
 import time
 
 import webview
+from loguru import logger
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from core.db import add_history, connect, recent_history, recent_tool_calls
@@ -16,7 +19,7 @@ from core.paths import PROJECT_DIR
 from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
 from core.settings import Settings, env_var
-from ui import autostart
+from ui import STARTED_AT, autostart, single_instance
 from ui.hotkey import HoldHotkey
 from ui.tray import Tray
 from voice.audio import input_devices
@@ -50,6 +53,7 @@ class Api:
         self._app = app
 
     def ready(self) -> dict:
+        logger.info(f"Startup: window ready {time.perf_counter() - STARTED_AT:.1f} s after launch")
         state = self._app.initial_state()
         self._app.start_engine()
         return state
@@ -120,6 +124,8 @@ class JarvisApp:
         self.reply = ""
         self.api_key = env_var("ANTHROPIC_API_KEY")
         self.window = None
+        self.to_page = queue.Queue()
+        threading.Thread(target=self.send_to_page, daemon=True).start()
         self.engine = None
         self.muted = False
         self.visible = True
@@ -138,10 +144,12 @@ class JarvisApp:
         self.window.events.closing += self.on_closing
         self.tray.start()
         webview.start(icon=str(ICON))
-        if self.engine:
-            self.engine.stop()
-        self.hotkey.stop()
-        self.tray.stop()
+        try:
+            if self.engine:
+                self.engine.stop()
+        finally:
+            self.hotkey.stop()
+            self.tray.stop()
 
     def on_closing(self):
         """Closing the window hides it to the tray; only Quit ends Jarvis."""
@@ -171,8 +179,8 @@ class JarvisApp:
 
     def toggle_mute(self):
         self.muted = not self.muted
-        if self.muted:
-            self.release()
+        if self.engine:
+            self.engine.set_muted(self.muted)
         self.tray.refresh()
         self.send({"type": "muted", "value": self.muted})
 
@@ -204,9 +212,19 @@ class JarvisApp:
         }
 
     def send(self, event: dict):
+        """Called on the voice engine's loop: hands the event over without waiting for the page."""
         self.remember(event)
-        if self.window:
-            self.window.evaluate_js(f"jarvis.onEvent({json.dumps(event)})")
+        self.to_page.put(event)
+
+    def send_to_page(self):
+        """Own thread: evaluate_js waits for the window, which must not slow down the audio."""
+        while True:
+            event = self.to_page.get()
+            try:
+                if self.window:
+                    self.window.evaluate_js(f"jarvis.onEvent({json.dumps(event)})")
+            except Exception:  # noqa: BLE001
+                logger.exception("Couldn't send an event to the window")
 
     def remember(self, event: dict):
         if event["type"] == "user" and event["text"]:
@@ -371,6 +389,9 @@ class JarvisApp:
 
 def main():
     setup_logging()
+    if not single_instance.claim():
+        single_instance.show_running_window()
+        return
     JarvisApp().run()
 
 

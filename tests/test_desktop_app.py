@@ -1,3 +1,7 @@
+import threading
+import time
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from pipecat.frames.frames import InputAudioRawFrame, TTSAudioRawFrame
@@ -17,20 +21,31 @@ def frame(samples: np.ndarray) -> InputAudioRawFrame:
 
 
 def test_settings_defaults_and_saving(tmp_path):
-    settings = Settings(connect(tmp_path / "test.db"))
+    db, reopened = connect(tmp_path / "test.db"), connect(tmp_path / "test.db")
+    settings = Settings(db)
     assert settings.all() == DEFAULTS
     settings.set("stt", "moonshine-base")
     settings.set("input_device", 4)
-    assert Settings(connect(tmp_path / "test.db")).get("stt") == "moonshine-base"
+    assert Settings(reopened).get("stt") == "moonshine-base"
     assert settings.get("input_device") == 4
+    db.close()
+    reopened.close()
 
 
 def test_gain_options():
-    quiet = np.full(1600, 328, dtype=np.int16)
+    quiet = np.full(16000, 3280, dtype=np.int16)
     assert gain_db_for(quiet, "off") == 0.0
     assert gain_db_for(quiet, "12") == 12.0
     boosted = apply_gain(quiet, gain_db_for(quiet, "auto"))
     assert abs(peak_dbfs(boosted) - -3.0) < 0.1
+
+
+def test_auto_gain_ignores_a_key_click_and_is_capped():
+    voice = np.full(16000, 3280, dtype=np.int16)
+    clicked = voice.copy()
+    clicked[:200] = 32000
+    assert abs(gain_db_for(clicked, "auto") - gain_db_for(voice, "auto")) < 0.1
+    assert gain_db_for(np.full(16000, 3, dtype=np.int16), "auto") == 30.0
 
 
 def test_gain_clips_instead_of_wrapping():
@@ -169,10 +184,11 @@ def test_mute_blocks_the_talk_key(tmp_path, monkeypatch):
     app = make_app(tmp_path, monkeypatch)
     calls = []
     app.engine = type("Engine", (), {"press": lambda s: calls.append("press"),
-                                      "release": lambda s: calls.append("release")})()
+                                      "release": lambda s: calls.append("release"),
+                                      "set_muted": lambda s, m: calls.append(f"muted:{m}")})()
     app.toggle_mute()
     app.press()
-    assert app.muted and "press" not in calls
+    assert app.muted and "press" not in calls and "muted:True" in calls
     app.toggle_mute()
     app.press()
     assert calls[-1] == "press"
@@ -257,3 +273,23 @@ async def test_kokoro_speaks_the_first_clause_first():
     assert isinstance(tts._text_aggregator, FirstClauseAggregator)
     frames = [frame async for frame in tts.run_tts("Hello there.", "test")]
     assert any(isinstance(frame, TTSAudioRawFrame) for frame in frames)
+
+
+def test_events_reach_the_page_without_waiting_for_it(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    page = threading.Event()
+    sent = []
+
+    def slow_evaluate_js(script):
+        page.wait(5)
+        sent.append(script)
+
+    app.window = SimpleNamespace(evaluate_js=slow_evaluate_js)
+    started = time.monotonic()
+    app.send({"type": "status", "value": "thinking"})
+    assert time.monotonic() - started < 0.5
+    page.set()
+    deadline = time.monotonic() + 5
+    while not sent and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert sent == ['jarvis.onEvent({"type": "status", "value": "thinking"})']

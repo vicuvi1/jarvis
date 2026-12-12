@@ -3,11 +3,14 @@
     transcript -> RouterProcessor -> user aggregator -> Claude Haiku (plugin tools) -> ...
                                                                    ... -> assistant aggregator
 """
-from collections.abc import Callable
+import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from pipecat.frames.frames import (
     LLMMessagesAppendFrame,
+    LLMMessagesUpdateFrame,
     LLMUpdateSettingsFrame,
     TranscriptionFrame,
     TTSSpeakFrame,
@@ -35,6 +38,15 @@ DECLINED_REPLY = "Okay, I won't."
 DECLINED_NOTE = "[The user said no. The action did not run.]"
 CANCELLED_NOTE = "[The user didn't answer the confirmation, so that action was cancelled and did not run.]"
 
+IDLE_RESET_SECS = 30 * 60
+
+
+def with_time_note(text: str, now: datetime | None = None) -> str:
+    """The transcript as Claude gets it: with the local date and time at the end, so Claude
+    answers time and date questions without a slow round trip to the clock tool."""
+    now = now or datetime.now()
+    return f"{text}\n[Now: {now:%A %d %B %Y, %H:%M}]"
+
 
 def system_prompt(base: str, contexts: dict[str, str]) -> str:
     """The voice system prompt, then each plugin's saved data (like remembered facts) wrapped
@@ -55,7 +67,7 @@ class RouterProcessor(FrameProcessor):
     - "stop", "never mind"...: nothing is said (pressing the talk key already silenced Jarvis)
     - a plugin intent matches: Jarvis speaks the plugin's reply and Claude is skipped
       (the exchange is still written to Claude's context, so follow-ups make sense)
-    - otherwise the transcript goes on to Claude
+    - otherwise the transcript goes on to Claude, with the current date and time added
 
     Before Claude answers, the system prompt is refreshed when plugin data (memories) changed.
     """
@@ -66,24 +78,34 @@ class RouterProcessor(FrameProcessor):
         confirm: ConfirmGate,
         on_say: Callable[[str], None],
         base_prompt: str = "",
+        on_heard: Callable[[str], Awaitable[None]] | None = None,
     ):
+        """on_heard(text) runs first for everything the user says or types (a ringing
+        alarm stops on it)."""
         super().__init__()
+        self.on_heard = on_heard
         self.router = router
         self.confirm = confirm
         self.on_say = on_say
         self.base_prompt = base_prompt
         self.sent_prompt = base_prompt
+        self.last_turn = time.monotonic()
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
         is_transcript = isinstance(frame, TranscriptionFrame) and frame.text.strip()
         downstream = direction == FrameDirection.DOWNSTREAM
-        if downstream and is_transcript and await self.handle(frame.text.strip()):
-            return
+        if downstream and is_transcript:
+            if await self.handle(frame.text.strip()):
+                return
+            frame.text = with_time_note(frame.text.strip())
         await self.push_frame(frame, direction)
 
     async def handle(self, text: str) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
+        await self.start_fresh_after_a_break()
+        if self.on_heard:
+            await self.on_heard(text)
         action = self.confirm.take()
         if action and (is_yes(text) or is_no(text)):
             await self.answer_confirmation(text, action)
@@ -99,6 +121,14 @@ class RouterProcessor(FrameProcessor):
         await self.say(text, reply.text)
         return True
 
+    async def start_fresh_after_a_break(self):
+        """After IDLE_RESET_SECS without talking, Claude starts with an empty conversation:
+        old turns would be re-sent (and re-cached) with every question for the rest of the day."""
+        now = time.monotonic()
+        if now - self.last_turn > IDLE_RESET_SECS:
+            await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
+        self.last_turn = now
+
     async def answer_confirmation(self, text: str, action: PendingAction):
         if not is_yes(text):
             note = f"{text}\n{DECLINED_NOTE}" if action.from_tool else text
@@ -106,7 +136,7 @@ class RouterProcessor(FrameProcessor):
             return
         result = await action.run()
         if action.from_tool:
-            message = f"{text}\n[The user confirmed. The action ran. Result: {result}]"
+            message = with_time_note(f"{text}\n[The user confirmed. The action ran. Result: {result}]")
             await self.refresh_system_prompt()
             await self.push_frame(
                 LLMMessagesAppendFrame(messages=[{"role": "user", "content": message}], run_llm=True)
@@ -150,10 +180,12 @@ def build_brain(
     on_say: Callable[[str], None],
     language: str = "en",
     mcp=None,
+    on_confirm: Callable[[str | None], None] | None = None,
 ) -> Brain:
     """on_say(text) is called for everything Jarvis says without Claude writing it.
-    mcp: the McpManager, whose running servers' tools Claude can use too."""
-    confirm = ConfirmGate()
+    mcp: the McpManager, whose running servers' tools Claude can use too.
+    on_confirm(prompt or None): an action starts or stops waiting for a yes."""
+    confirm = ConfirmGate(on_confirm)
     tools = tools_schema(manager, mcp)
     context = LLMContext(tools=tools) if tools else LLMContext()
     llm = make_llm(api_key, language)
@@ -169,7 +201,8 @@ def build_brain(
         ),
     )
     return Brain(
-        router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language)),
+        router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language),
+                               on_heard=lambda text: manager.bus.publish("heard", text)),
         user_aggregator=aggregators.user(),
         llm=llm,
         assistant_aggregator=aggregators.assistant(),

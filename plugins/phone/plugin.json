@@ -1,0 +1,28 @@
+{
+  "name": "phone",
+  "version": "1.0.0",
+  "description": "Sends timers, reminders and alarms to your phone through the free ntfy app when you're away from the PC, and \"send this to my phone\". Install ntfy on the phone, subscribe to a hard-to-guess topic name, and enter the same name here.",
+  "class": "PhonePlugin",
+  "enabled": true,
+  "permissions": ["network", "secrets"],
+  "settings": {
+    "topic": {
+      "type": "string",
+      "title": "ntfy topic",
+      "description": "The topic name you subscribed to in the ntfy app. Anyone who knows it can read your notifications, so make it long and random.",
+      "default": "",
+      "secret": true
+    },
+    "push_announcements": {
+      "type": "boolean",
+      "title": "Send timers, reminders and alarms",
+      "default": true
+    },
+    "only_when_away": {
+      "type": "boolean",
+      "title": "Only when I'm away from the PC",
+      "description": "Away means no key press or mouse move for 2 minutes.",
+      "default": true
+    }
+  }
+}

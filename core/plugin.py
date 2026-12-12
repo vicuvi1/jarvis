@@ -31,11 +31,11 @@ class IntentMatch:
 @dataclass
 class Intent:
     """Regex patterns (matched against the whole sentence, case-insensitive) and the handler
-    that returns the spoken reply. risk "confirm" makes Jarvis ask before running it, with
+    that returns the spoken reply, or None to pass the sentence on to Claude. risk "confirm" makes Jarvis ask before running it, with
     confirm_prompt (it may use the pattern's named groups, like "Set the volume to {level}?")."""
 
     patterns: list[str]
-    handler: Callable[[IntentMatch], Awaitable[str]]
+    handler: Callable[[IntentMatch], Awaitable[str | None]]
     risk: Risk = "safe"
     examples: list[str] = field(default_factory=list)
     confirm_prompt: str | None = None
@@ -86,7 +86,9 @@ class PluginSettings:
 @dataclass
 class PluginContext:
     """What a plugin gets from the app. secrets is None unless the manifest asks for the
-    "secrets" permission."""
+    "secrets" permission; run_tool (call another plugin's "safe" tool by its full name, e.g.
+    "weather__forecast") is None unless it asks for the "plugins" permission; search_history (find
+    old chat messages by words) is None unless it asks for the "history" permission."""
 
     name: str
     bus: EventBus
@@ -94,6 +96,8 @@ class PluginContext:
     store: sqlite3.Connection
     secrets: Secrets | None
     log: object
+    run_tool: Callable[[str, dict], Awaitable["ToolResult"]] | None = None
+    search_history: Callable[[str], list[dict]] | None = None
 
 
 class BasePlugin:

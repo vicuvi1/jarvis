@@ -2,7 +2,11 @@
 import json
 import os
 import sqlite3
-import winreg
+
+try:
+    import winreg
+except ImportError:
+    winreg = None
 
 DEFAULTS = {
     "input_device": None,
@@ -43,8 +47,8 @@ def env_var(name: str) -> str | None:
     started from an old Explorer or terminal would otherwise miss a freshly set key.
     """
     value = os.environ.get(name)
-    if value:
-        return value
+    if value or winreg is None:
+        return value or None
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
             return winreg.QueryValueEx(key, name)[0] or None

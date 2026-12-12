@@ -1,0 +1,26 @@
+{
+  "name": "briefing",
+  "version": "1.0.0",
+  "description": "\"Good morning\" or \"brief me\": the time, weather, timers and reminders, notes and today's calendar in one short summary. Can also greet you with it once each morning.",
+  "class": "BriefingPlugin",
+  "enabled": true,
+  "permissions": [
+    "plugins"
+  ],
+  "settings": {
+    "morning_greeting": {
+      "type": "boolean",
+      "title": "Greet me each morning",
+      "description": "The first time you use the PC each morning, Jarvis says your briefing on its own.",
+      "default": true
+    },
+    "greeting_hour": {
+      "type": "integer",
+      "title": "Not before (hour)",
+      "description": "No greeting before this hour, and none after noon.",
+      "default": 7,
+      "min": 4,
+      "max": 11
+    }
+  }
+}

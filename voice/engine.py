@@ -26,20 +26,38 @@ from pipecat.frames.frames import (
     TTSSpeakFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
-from pipecat.pipeline.worker import PipelineWorker
+from pipecat.pipeline.worker import PipelineWorker, ProcessorUnusablePolicy
 from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.transports.local.audio import LocalAudioTransport, LocalAudioTransportParams
+from pipecat.utils.errors import ErrorCategory
 from pipecat.workers.runner import WorkerRunner
 
 from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from core.plugin_manager import PluginManager
+from voice.audio import existing_input_device, input_devices
 from voice.push_to_talk import PushToTalkGate
-from voice.speech import make_tts
+from voice.speech import make_tts, warm_up
 from voice.stt import make_stt
 from voice.wake_word import WakeWordGate, load_turn_model, load_wake_model
 
 NO_TRANSCRIPT_TIMEOUT_SECS = 10
+MIC_SILENT_RESTART_SECS = 8
+WATCH_EVERY_SECS = 4
+RESTART_DELAY_SECS = 3
+RETRY_AFTER_FAILURE_SECS = 30
+QUICK_RESTARTS_BEFORE_SLOWING_DOWN = 3
+NO_MICROPHONE = "No microphone found. Plug one in: Jarvis tries again every 30 seconds."
+KEEPS_STOPPING = "The voice engine keeps stopping. Trying again every 30 seconds; see logs\\jarvis.log."
+KEY_REJECTED = ("Claude rejected the API key. Check ANTHROPIC_API_KEY "
+                "(setx ANTHROPIC_API_KEY \"sk-ant-...\") and restart Jarvis.")
+NO_CREDIT = "Your Anthropic account is out of credit. Add credit at console.anthropic.com."
+CLAUDE_UNREACHABLE = "I can't reach Claude right now. Please try again in a moment."
+SPOKEN_ERROR_EVERY_SECS = 20
+
+
+class NoMicrophone(Exception):
+    """Windows lists no input device."""
 
 
 class EventTap(FrameProcessor):
@@ -62,7 +80,7 @@ class VoiceEngine:
 
     Events sent to on_event (dicts): status (loading / idle / listening / thinking /
     speaking), user (transcript), assistant (streamed text), assistant_end, latency, error,
-    level (mic volume in dBFS while listening).
+    level (mic volume in dBFS while listening), confirm (prompt waiting for a yes, or None).
     Plugins and MCP servers are loaded on the engine's own event loop the first time it starts.
     """
 
@@ -73,7 +91,9 @@ class VoiceEngine:
         self.manager = manager
         self.mcp = mcp
         self.manager.bus.subscribe("announce", self._announce)
+        self.manager.bus.subscribe("ask", self._send_text)
         self.plugins_loaded = False
+        self.muted = False
         self.brain = None
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
@@ -83,6 +103,12 @@ class VoiceEngine:
         self.gate: PushToTalkGate | None = None
         self.transcript_tap: EventTap | None = None
         self.turn: dict = {}
+        self.started_with: tuple[dict, str] | None = None
+        self.watch_task: asyncio.Task | None = None
+        self.error_spoken_at = 0.0
+        self.restart_lock = asyncio.Lock()
+        self.restarts_in_a_row = 0
+        self.unspoken: list[str] = []
 
     def start(self, settings: dict, api_key: str):
         asyncio.run_coroutine_threadsafe(self._restart(settings, api_key), self.loop)
@@ -97,6 +123,20 @@ class VoiceEngine:
     def press(self):
         asyncio.run_coroutine_threadsafe(self._press(), self.loop)
 
+    def set_muted(self, muted: bool):
+        """Mute: the microphone audio is dropped completely, wake word included."""
+        self.muted = muted
+        asyncio.run_coroutine_threadsafe(self._apply_mute(), self.loop)
+
+    async def _apply_mute(self):
+        if not self.gate:
+            return
+        self.gate.muted = self.muted
+        if self.muted and isinstance(self.gate, WakeWordGate) and self.gate.by_wake:
+            await self.gate.end_wake_turn()
+        elif self.muted:
+            await self._release()
+
     def release(self):
         asyncio.run_coroutine_threadsafe(self._release(), self.loop)
 
@@ -105,27 +145,40 @@ class VoiceEngine:
         asyncio.run_coroutine_threadsafe(self._send_text(text), self.loop)
 
     async def _restart(self, settings: dict, api_key: str):
-        await self._stop()
-        self.on_event({"type": "status", "value": "loading"})
-        try:
-            await self._start(settings, api_key)
-        except Exception as error:  # noqa: BLE001
-            logger.exception("Voice engine failed to start")
-            self.on_event({"type": "error", "message": f"Voice engine failed to start: {error}"})
-            return
-        self.on_event({"type": "status", "value": "idle"})
+        """One restart at a time: two at once would leave two pipelines listening."""
+        async with self.restart_lock:
+            await self._stop()
+            self.started_with = (settings, api_key)
+            self.on_event({"type": "status", "value": "loading"})
+            began = time.perf_counter()
+            try:
+                await self._start(settings, api_key)
+            except Exception as error:  # noqa: BLE001
+                logger.exception("Voice engine failed to start")
+                message = str(error) if isinstance(error, NoMicrophone) else (
+                    f"Voice engine failed to start: {error}")
+                self.on_event({"type": "error", "message": message})
+                self.watch_task = asyncio.create_task(self._heal(RETRY_AFTER_FAILURE_SECS))
+                return
+            logger.info(f"Startup: voice engine ready in {time.perf_counter() - began:.1f} s")
+            self.on_event({"type": "status", "value": "idle"})
+            unspoken, self.unspoken = self.unspoken, []
+            for text in unspoken:
+                await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
 
     async def _start(self, settings: dict, api_key: str):
         if not self.plugins_loaded:
             await self.manager.load_all()
             await self.mcp.start_all()
             self.plugins_loaded = True
+        if not await asyncio.to_thread(input_devices):
+            raise NoMicrophone(NO_MICROPHONE)
         self.session = aiohttp.ClientSession()
         transport = LocalAudioTransport(
             LocalAudioTransportParams(
                 audio_in_enabled=True,
                 audio_out_enabled=True,
-                input_device_index=settings["input_device"],
+                input_device_index=existing_input_device(settings["input_device"]),
             )
         )
         if settings["listen_mode"] == "wake_word":
@@ -135,12 +188,16 @@ class VoiceEngine:
                                      self._on_wake, self._after_turn, on_level=self._on_level)
         else:
             self.gate = PushToTalkGate(gain=settings["gain"], on_level=self._on_level)
+        self.gate.muted = self.muted
         language = settings["language"]
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
         tts = await asyncio.to_thread(
             make_tts, language, settings["tts"], settings["kokoro_voice"]
         )
-        brain = self.brain = build_brain(self.manager, api_key, self._on_say, language, self.mcp)
+        await warm_up(tts)
+        brain = self.brain = build_brain(
+            self.manager, api_key, self._on_say, language, self.mcp, self._on_confirm
+        )
         self.transcript_tap = EventTap((TranscriptionFrame,), self._on_transcript)
         pipeline = Pipeline([
             transport.input(),
@@ -161,18 +218,55 @@ class VoiceEngine:
             brain.assistant_aggregator,
         ])
         self.runner = WorkerRunner(handle_sigint=False)
-        await self.runner.add_workers(PipelineWorker(pipeline, cancel_on_idle_timeout=False))
+        await self.runner.add_workers(PipelineWorker(
+            pipeline, cancel_on_idle_timeout=False,
+            processor_unusable_policy=ProcessorUnusablePolicy.CANCEL,
+        ))
         self.run_task = asyncio.create_task(self.runner.run())
+        self.run_task.add_done_callback(self._pipeline_ended)
+        self.watch_task = asyncio.create_task(self._watch_mic())
+
+    def _pipeline_ended(self, task: asyncio.Task):
+        """The pipeline stopped without us asking (a part broke): start it again."""
+        if task is self.run_task:
+            logger.warning("Voice pipeline ended unexpectedly; restarting")
+            asyncio.create_task(self._heal())
+
+    async def _watch_mic(self):
+        """No audio from the mic for a while (device unplugged, PC woke from sleep): restart."""
+        while True:
+            await asyncio.sleep(WATCH_EVERY_SECS)
+            if self.gate and time.monotonic() - self.gate.last_audio_at > MIC_SILENT_RESTART_SECS:
+                logger.warning("No audio from the microphone; restarting the voice engine")
+                await self._heal()
+                return
+
+    async def _heal(self, delay: float = RESTART_DELAY_SECS):
+        """Restart after a delay; slower after several quick restarts with nothing heard between."""
+        self.restarts_in_a_row += 1
+        if self.restarts_in_a_row > QUICK_RESTARTS_BEFORE_SLOWING_DOWN:
+            if delay < RETRY_AFTER_FAILURE_SECS:
+                self.on_event({"type": "error", "message": KEEPS_STOPPING})
+            delay = max(delay, RETRY_AFTER_FAILURE_SECS)
+        await asyncio.sleep(delay)
+        if self.started_with:
+            await self._restart(*self.started_with)
 
     async def shutdown(self):
-        await self._stop()
+        self.started_with = None
+        async with self.restart_lock:
+            await self._stop()
         await self.manager.teardown_all()
         await self.mcp.stop_all()
 
     async def _stop(self):
+        if self.watch_task and self.watch_task is not asyncio.current_task():
+            self.watch_task.cancel()
+        self.watch_task = None
         if self.runner:
+            run_task, self.run_task = self.run_task, None
             await self.runner.cancel()
-            await self.run_task
+            await run_task
         if self.session:
             await self.session.close()
         self.runner = self.run_task = self.session = self.gate = self.brain = None
@@ -225,18 +319,38 @@ class VoiceEngine:
         return round((time.perf_counter() - self.turn["released"]) * 1000)
 
     def _on_error(self, frame: ErrorFrame):
-        self.on_event({"type": "error", "message": str(frame.error)})
+        from_claude = self.brain is not None and frame.processor is self.brain.llm
+        message, spoken = str(frame.error), CLAUDE_UNREACHABLE
+        if frame.category in (ErrorCategory.AUTHENTICATION, ErrorCategory.AUTHORIZATION):
+            message, spoken = KEY_REJECTED, "Claude rejected my API key. Details are on screen."
+        elif frame.category is ErrorCategory.QUOTA:
+            message, spoken = NO_CREDIT, "Your Anthropic account is out of credit."
+        self.on_event({"type": "error", "message": message if from_claude else str(frame.error)})
+        if not from_claude:
+            return
+        self.on_event({"type": "status", "value": "idle"})
+        now = time.monotonic()
+        if now - self.error_spoken_at > SPOKEN_ERROR_EVERY_SECS:
+            self.error_spoken_at = now
+            asyncio.create_task(self._announce(spoken))
 
     def _on_transcript(self, frame: TranscriptionFrame):
+        self.restarts_in_a_row = 0
         if self.turn and "stt" not in self.turn:
             self.turn["stt"] = self._ms_since_release()
         self.on_event({"type": "user", "text": frame.text.strip()})
 
     async def _announce(self, text: str):
-        """A plugin wants Jarvis to speak on its own (a timer is done, a reminder is due)."""
+        """A plugin wants Jarvis to speak on its own (a timer is done, a reminder is due).
+        While the engine is (re)starting, it is spoken as soon as the engine is ready."""
         self._on_say(text)
         if self.brain:
             await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
+        else:
+            self.unspoken.append(text)
+
+    def _on_confirm(self, prompt: str | None):
+        self.on_event({"type": "confirm", "prompt": prompt})
 
     def _on_say(self, text: str):
         self.on_event({"type": "assistant", "text": text})
@@ -260,3 +374,5 @@ class VoiceEngine:
             self.on_event({"type": "status", "value": "speaking"})
         elif not (self.gate and self.gate.held):
             self.on_event({"type": "status", "value": "idle"})
+            if isinstance(self.gate, WakeWordGate):
+                self.gate.open_follow_up()

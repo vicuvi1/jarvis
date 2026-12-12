@@ -11,6 +11,10 @@ dependencies = [
     "pystray>=0.19",
     "pillow>=10",
     "pycaw>=20240210",
+    "winrt-Windows.Media.Control>=3.2",
+    "winrt-Windows.Foundation>=3.2",
+    "google-api-python-client>=2.150",
+    "google-auth-oauthlib>=1.2",
     "openwakeword>=0.6",
     "onnx-asr[hub]>=0.13",
 ]
@@ -34,6 +38,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+markers = ["windows_only: needs the Windows API; skipped on other systems"]
 
 [tool.ruff]
 line-length = 100

@@ -9,9 +9,14 @@ from pipecat.frames.frames import FunctionCallResultProperties, TTSSpeakFrame
 from pipecat.services.llm_service import FunctionCallParams, LLMService
 
 from brain.confirm import ConfirmGate, PendingAction
+from core.db import log_tool_call
 from core.plugin import Tool, ToolResult
 from core.plugin_manager import PluginManager
 
+ANOTHER_ACTION_WAITING = (
+    "Not done: another action is already waiting for the user's yes or no. "
+    "Only one at a time; offer this one again after that is answered."
+)
 WAITING_FOR_CONFIRMATION = (
     'Not run yet. The app asked the user out loud: "{prompt}" Their answer follows. '
     "Don't ask again."
@@ -79,6 +84,12 @@ def make_handler(full_name, tool, source, confirm, on_say):
             return result_text(await source.run_tool(full_name, args))
 
         if tool.risk == "confirm":
+            source_name, tool_name = full_name.split("__", 1)
+            if confirm.pending:
+                log_tool_call(source.db, source_name, tool_name, args, "refused: another waits")
+                await params.result_callback(ANOTHER_ACTION_WAITING)
+                return
+            log_tool_call(source.db, source_name, tool_name, args, "asked for a yes")
             prompt = confirm_prompt(tool, args)
             confirm.ask(PendingAction(prompt=prompt, run=run, from_tool=True))
             await params.result_callback(

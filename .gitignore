@@ -46,3 +46,4 @@ dist/
 Thumbs.db
 spike/models/
 spike/my_voice*/
+.coverage

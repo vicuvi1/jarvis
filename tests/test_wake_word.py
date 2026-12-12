@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from pipecat.audio.turn.base_turn_analyzer import EndOfTurnState
 from pipecat.audio.vad.vad_analyzer import VADState
 from pipecat.frames.frames import InputAudioRawFrame
@@ -138,3 +139,51 @@ async def test_the_vad_hears_the_mic_with_the_gain_of_the_wake_word():
     await gate.process_frame(frame(100), None)
     assert 2300 <= gate.vad.heard[0] <= 2330
 
+
+
+async def test_a_follow_up_right_after_an_answer_needs_no_wake_word():
+    events = []
+    gate = make_gate(events, FakeTurnModel([EndOfTurnState.COMPLETE]))
+    gate.open_follow_up()
+    gate.vad = FakeVad([VADState.QUIET, VADState.SPEAKING] + [VADState.SPEAKING] * 3 + [VADState.QUIET])
+    await gate.process_frame(frame(5), None)
+    assert events == []
+    await gate.process_frame(frame(5), None)
+    assert events == ["wake"] and gate.by_wake and len(gate.chunks) == 1
+    for _ in range(4):
+        await gate.process_frame(frame(5), None)
+    assert events == ["wake", "end:True"]
+
+
+async def test_no_follow_up_after_the_window_closes(monkeypatch):
+    from voice import wake_word
+
+    events = []
+    gate = make_gate(events)
+    gate.open_follow_up()
+    monkeypatch.setattr(wake_word.time, "monotonic", lambda: gate.follow_up_until + 1)
+    gate.vad = FakeVad([VADState.SPEAKING])
+    await gate.process_frame(frame(5), None)
+    assert events == [] and not gate.held
+
+
+async def test_muted_mic_hears_nothing_not_even_the_wake_word():
+    events = []
+    gate = make_gate(events)
+    gate.muted = True
+    await gate.process_frame(frame(1000), None)
+    assert events == [] and not gate.held
+    await gate.press()
+    await gate.process_frame(frame(5), None)
+    assert gate.chunks == []
+
+
+@pytest.mark.windows_only
+def test_only_one_jarvis_at_a_time(monkeypatch):
+    from ui import single_instance
+
+    monkeypatch.setattr(single_instance, "MUTEX_NAME", "Local\\JarvisTestMutex")
+    assert single_instance.claim()
+    first = single_instance._mutex
+    assert not single_instance.claim()
+    single_instance._mutex = first

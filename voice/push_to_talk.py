@@ -31,6 +31,8 @@ class PushToTalkGate(FrameProcessor):
         self.on_level = on_level
         self.level_sent_at = 0.0
         self.held = False
+        self.muted = False
+        self.last_audio_at = time.monotonic()
         self.chunks: list[InputAudioRawFrame] = []
         self.released_at: float | None = None
 
@@ -80,7 +82,8 @@ class PushToTalkGate(FrameProcessor):
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
         if isinstance(frame, InputAudioRawFrame):
-            if self.held:
+            self.last_audio_at = time.monotonic()
+            if self.held and not self.muted:
                 self.chunks.append(frame)
                 self.report_level(frame)
             return

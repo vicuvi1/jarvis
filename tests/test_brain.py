@@ -9,7 +9,7 @@ from brain.confirm import ConfirmGate, PendingAction, is_no, is_yes
 from brain.pipeline import DECLINED_REPLY, RouterProcessor
 from brain.router import CONFIRM_INTENT_PROMPT, Router
 from brain.tool_bridge import make_handler, result_text, tools_schema
-from core.db import connect
+from core.db import connect, recent_tool_calls
 from core.plugin import ToolResult
 from core.plugin_manager import PluginManager
 from core.settings import Settings
@@ -64,7 +64,9 @@ async def manager(tmp_path):
     manager = PluginManager(Settings(db), db, plugins_dir=tmp_path / "plugins",
                             data_dir=tmp_path / "data")
     await manager.load_all()
-    return manager
+    yield manager
+    await manager.teardown_all()
+    db.close()
 
 
 class FakeParams:
@@ -94,7 +96,11 @@ def router_processor(manager, gate, said):
 
 def test_yes_and_no():
     assert is_yes("Yes please") and is_yes("okay") and is_yes("go ahead")
+    assert is_yes("Yes.") and is_yes("Okay, do it!") and is_yes("Yeah, go ahead please")
     assert not is_yes("no") and not is_yes("yesterday was fun")
+    for not_a_yes in ("Okay, never mind, don't send it", "OK wait, cancel that",
+                      "Sure, but change the subject first", "Correct the subject first"):
+        assert not is_yes(not_a_yes)
     assert is_no("No thanks") and is_no("cancel") and not is_no("now what")
 
 
@@ -136,9 +142,27 @@ async def test_safe_tool_runs_and_confirm_tool_waits(manager):
     assert plugin_class.deleted is False
     assert params.results[0][1].run_llm is False
     assert said == ["Delete everything in Downloads? Say yes or no."]
+    statuses = [row["status"] for row in recent_tool_calls(manager.db)]
+    assert statuses[:2] == ["asked for a yes", "ok"]
     assert isinstance(params.pushed[0], TTSSpeakFrame)
     assert gate.pending.from_tool
 
+
+
+async def test_second_confirm_tool_in_one_reply_does_not_replace_the_first(manager):
+    gate, said = ConfirmGate(), []
+    tool = manager.tools()["home__delete_files"][1]
+    handler = make_handler("home__delete_files", tool, manager, gate, said.append)
+    await handler(FakeParams({"folder": "Downloads"}))
+    second = FakeParams({"folder": "Desktop"})
+    await handler(second)
+    assert gate.pending.prompt == "Delete everything in Downloads? Say yes or no."
+    assert second.results[0][0].startswith("Not done: another action is already waiting")
+    statuses = [row["status"] for row in recent_tool_calls(manager.db)]
+    assert statuses[:2] == ["refused: another waits", "asked for a yes"]
+    assert said == ["Delete everything in Downloads? Say yes or no."]
+    statuses = [row["status"] for row in recent_tool_calls(manager.db)]
+    assert statuses[:2] == ["refused: another waits", "asked for a yes"]
 
 async def test_router_processor_answers_intents_without_claude(manager):
     gate, said = ConfirmGate(), []
@@ -199,3 +223,85 @@ async def test_stop_says_nothing(manager):
     processor = router_processor(manager, gate, said)
     assert await processor.handle("Stop!") is True
     assert said == [] and processor.pushed == []
+
+
+def test_claude_gets_the_local_time_with_each_question():
+    from datetime import datetime
+
+    from brain.pipeline import with_time_note
+
+    note = with_time_note("how many days until christmas", datetime(2026, 12, 11, 9, 5))
+    assert note == "how many days until christmas\n[Now: Friday 11 December 2026, 09:05]"
+
+
+def test_kokoro_first_chunk_is_short():
+    from voice.speech import KOKORO_FIRST_CHUNK_MAX_WORDS, FirstClauseAggregator
+
+    aggregator = FirstClauseAggregator(max_first_words=KOKORO_FIRST_CHUNK_MAX_WORDS)
+    aggregator._text = "The capital is"
+    assert aggregator._first_chunk_ready()
+    aggregator._text = "The capital"
+    assert not aggregator._first_chunk_ready()
+
+
+def test_claude_drops_outdated_thinking_instead_of_failing():
+    from voice.speech import BETA_HEADER, make_llm
+
+    llm = make_llm("test-key")
+    extra = llm._settings.extra
+    assert extra["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block"
+    assert "thinking-binding-controls-2026-08-01" in BETA_HEADER
+    assert llm._settings.effort == "low"
+
+
+def test_sound_alikes_are_fixed_only_for_instant_commands():
+    from brain.router import fix_sound_alikes
+
+    assert fix_sound_alikes("What chime is it?") == "What time is it?"
+    assert fix_sound_alikes("Send a timer for ten minutes.") == "set a timer for ten minutes."
+    assert fix_sound_alikes("Stove a timer.") == "stop a timer."
+    assert fix_sound_alikes("Is it still raining") == "Is it stop raining"
+
+
+async def test_misheard_commands_still_get_instant_answers(tmp_path):
+    from brain.confirm import ConfirmGate
+    from brain.router import Router
+    from core.db import connect
+    from core.plugin_manager import PluginManager
+    from core.settings import Settings
+
+    db = connect(tmp_path / "t.db")
+    manager = PluginManager(Settings(db), db, data_dir=tmp_path / "data")
+    await manager.load_all()
+    router = Router(manager, ConfirmGate())
+    assert (await router.answer("What chime is it?")).text
+    assert "10 minutes" in (await router.answer("Send a timer for ten minutes.")).text
+    assert (await router.answer("Stove a timer.")).needs_confirmation
+    assert await router.answer("Is it still raining?") is None
+    await manager.teardown_all()
+    db.close()
+
+
+async def test_claude_starts_fresh_after_a_long_break():
+    import time
+
+    from pipecat.frames.frames import LLMMessagesUpdateFrame
+
+    from brain.pipeline import IDLE_RESET_SECS, RouterProcessor
+
+    class NoRouter:
+        async def answer(self, text):
+            return None
+
+    processor = RouterProcessor(NoRouter(), ConfirmGate(), lambda text: None)
+    pushed = []
+
+    async def push_frame(frame, direction=None):
+        pushed.append(frame)
+
+    processor.push_frame = push_frame
+    await processor.handle("hello")
+    assert not any(isinstance(f, LLMMessagesUpdateFrame) for f in pushed)
+    processor.last_turn = time.monotonic() - IDLE_RESET_SECS - 1
+    await processor.handle("hello again")
+    assert any(isinstance(f, LLMMessagesUpdateFrame) and f.messages == [] for f in pushed)

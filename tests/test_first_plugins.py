@@ -1,5 +1,7 @@
+import asyncio
 import json
 import subprocess
+import sys
 import time
 from datetime import datetime
 from types import SimpleNamespace
@@ -56,6 +58,7 @@ async def jarvis(tmp_path, monkeypatch):
     yield SimpleNamespace(manager=manager, router=Router(manager, gate), gate=gate,
                           announced=announced)
     await manager.teardown_all()
+    db.close()
 
 
 async def say(jarvis, text: str) -> str:
@@ -69,8 +72,9 @@ async def confirm(jarvis) -> str:
 
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
-    assert statuses == {"clock": "loaded", "memory": "loaded", "notes": "loaded",
-                        "system": "loaded", "timers": "loaded", "weather": "loaded"}
+    names = ["briefing", "clipboard", "clock", "google", "media", "memory", "notes", "phone",
+             "system", "timers", "weather", "web"]
+    assert statuses == {name: "loaded" for name in names}
 
 
 def test_spoken_numbers():
@@ -97,7 +101,48 @@ async def test_timer_is_set_listed_and_announced(jarvis):
     plugin = jarvis.manager.plugins["timers"].plugin
     await plugin.announce_due(time.time() + 301)
     assert jarvis.announced == ["Your timer for 5 minutes is done."]
-    assert await say(jarvis, "What timers do I have?") == "You have no timers or reminders."
+    assert await say(jarvis, "What timers do I have?") == "You have no timers, reminders or alarms."
+
+
+def test_alarm_repeats():
+    from datetime import datetime
+
+    from plugins.timers.plugin import first_allowed, next_after, repeat_key
+
+    assert repeat_key("every weekday") == "weekdays"
+    assert repeat_key("on weekends") == "weekends"
+    assert repeat_key("every day") == repeat_key("daily") == "daily"
+    assert repeat_key(None) == ""
+    friday = datetime(2026, 12, 11, 7, 0)
+    assert next_after(friday, "weekdays", friday) == datetime(2026, 12, 14, 7, 0)
+    assert next_after(friday, "daily", friday) == datetime(2026, 12, 12, 7, 0)
+    assert first_allowed(datetime(2026, 12, 12, 7, 0), "weekdays") == datetime(2026, 12, 14, 7, 0)
+    week_later = datetime(2026, 12, 18, 9, 0)
+    assert next_after(friday, "daily", week_later) == datetime(2026, 12, 19, 7, 0)
+
+
+async def test_alarm_rings_until_heard_and_snoozes(jarvis, monkeypatch):
+    import sys
+
+    plugin = jarvis.manager.plugins["timers"].plugin
+    timers = sys.modules[type(plugin).__module__]
+    played = []
+    monkeypatch.setattr(timers, "play_alarm", played.append)
+    monkeypatch.setattr(timers, "RING_AFTER_SECS", 0)
+    reply = await say(jarvis, "Wake me up at 6:30 every weekday")
+    assert reply.startswith("Alarm set for 06:30 every weekday, starting")
+    due = plugin.alarms()[0][1]
+    await plugin.announce_due(due + 1)
+    assert jarvis.announced[-1] == "It's 06:30. This is your alarm."
+    assert len(plugin.alarms()) == 1 and plugin.alarms()[0][1] > due
+    await asyncio.sleep(0.05)
+    assert played == [True]
+    await jarvis.manager.bus.publish("heard", "snooze")
+    await asyncio.sleep(0.05)
+    assert played == [True, False]
+    assert await say(jarvis, "Snooze for 5 minutes") == "Snoozed for 5 minutes."
+    assert len(plugin.alarms()) == 2
+    assert await say(jarvis, "Snooze") == "There's nothing to snooze."
 
 
 async def test_reminders_and_cancel_needs_a_yes(jarvis):
@@ -140,14 +185,10 @@ async def test_weather_without_city_and_with_city(jarvis, monkeypatch):
         "Tomorrow: light rain, high 8, low 2, 70 percent chance of rain.")
 
 
-async def test_volume_needs_a_yes(jarvis):
+async def test_volume_changes_right_away(jarvis):
     FakeSpeakers.level = 0.5
-    assert await say(jarvis, "Volume up") == "Turn the volume up? Say yes or no."
-    assert FakeSpeakers.level == 0.5
-    assert await confirm(jarvis) == "Volume 60."
-    assert await say(jarvis, "Set the volume to 25%") == (
-        "Set the volume to 25 percent? Say yes or no.")
-    assert await confirm(jarvis) == "Volume 25."
+    assert await say(jarvis, "Volume up") == "Volume 60."
+    assert await say(jarvis, "Set the volume to 25%") == "Volume 25."
     assert await say(jarvis, "what's the volume") == "The volume is 25 percent."
 
 
@@ -156,4 +197,183 @@ async def test_open_app(jarvis, monkeypatch):
     monkeypatch.setattr("os.startfile", opened.append)
     assert await say(jarvis, "Open Chrome") == "Opening Google Chrome."
     assert opened == ["shell:AppsFolder\\Chrome"]
-    assert await say(jarvis, "launch uninstall foo") == "I couldn't find an app called uninstall foo."
+    assert await say(jarvis, "launch uninstall foo") is None
+
+
+def test_media_commands_match_and_play_music_goes_to_claude():
+    import re
+
+    from plugins.media.plugin import MediaPlugin
+
+    plugin = MediaPlugin.__new__(MediaPlugin)
+    intents = plugin.intents()
+
+    def which(text):
+        for index, intent in enumerate(intents):
+            if any(re.fullmatch(p, text, re.IGNORECASE) for p in intent.patterns):
+                return index
+        return None
+
+    assert which("Pause the music") == 0
+    assert which("Resume") == 1
+    assert which("Next song") == 2
+    assert which("Previous song") == 3
+    assert which("What's playing") == 4
+    assert which("Play some relaxing music") is None
+    assert which("Stop the timer") is None
+    assert which("last week") is None
+
+
+async def test_plugins_can_only_call_safe_tools_of_other_plugins(tmp_path):
+    from core.db import connect
+    from core.plugin_manager import PluginManager
+    from core.settings import Settings
+
+    db = connect(tmp_path / "t.db")
+    manager = PluginManager(Settings(db), db, data_dir=tmp_path / "data")
+    await manager.load_all()
+    assert not (await manager.run_safe_tool("timers__list", {})).is_error
+    assert (await manager.run_safe_tool("google__gmail_send", {"to": "a", "subject": "b",
+                                                               "body": "c"})).is_error
+    briefing = await manager.run_tool("briefing__today", {})
+    assert "Timers and reminders" in briefing.content and briefing.untrusted
+    await manager.teardown_all()
+    db.close()
+
+
+def test_google_events_read_as_short_lines():
+    from plugins.google.plugin import event_line
+
+    assert event_line({"id": "a1", "summary": "Dentist", "location": "Main St",
+                       "start": {"dateTime": "2026-12-12T15:30:00+02:00"}}) == (
+        "15:30: Dentist at Main St [id a1]")
+    assert event_line({"id": "b2", "summary": "Holiday", "start": {"date": "2026-12-25"}}) == (
+        "all day: Holiday [id b2]")
+
+
+def test_google_all_day_events_and_email_text():
+    import base64
+
+    from plugins.google.plugin import next_day, plain_text, when_field
+
+    assert when_field("2026-12-25") == {"date": "2026-12-25"}
+    assert "dateTime" in when_field("2026-12-25T15:00")
+    assert next_day("2026-12-31") == "2027-01-01"
+    body = base64.urlsafe_b64encode(b"Hi Victor").decode()
+    email = {"mimeType": "multipart/alternative", "parts": [
+        {"mimeType": "text/html", "body": {"data": "PGI-"}},
+        {"mimeType": "text/plain", "body": {"data": body}}]}
+    assert plain_text(email) == "Hi Victor"
+
+
+async def test_google_without_client_says_how_to_set_it_up(jarvis):
+    result = await jarvis.manager.run_tool("google__calendar_today", {})
+    assert result.is_error and "settings" in result.content
+    tools = jarvis.manager.tools()
+    assert tools["google__gmail_send"][1].risk == "confirm"
+    assert tools["google__calendar_add_event"][1].risk == "confirm"
+    assert tools["google__calendar_update_event"][1].risk == "confirm"
+    assert tools["google__calendar_delete_event"][1].risk == "confirm"
+    assert tools["google__gmail_search"][1].risk == "safe"
+    assert tools["google__gmail_read"][1].risk == "safe"
+
+
+async def test_clipboard_text_is_untrusted_and_cut(jarvis, monkeypatch):
+    import sys
+
+    plugin = jarvis.manager.plugins["clipboard"].plugin
+    clipboard = sys.modules[type(plugin).__module__]
+    monkeypatch.setattr(clipboard, "clipboard_text", lambda: "x" * 9000)
+    result = await plugin.read({})
+    assert result.untrusted and result.content.endswith("[... cut off]")
+    monkeypatch.setattr(clipboard, "clipboard_text", lambda: "  ")
+    assert "no text" in (await plugin.read({})).content
+
+
+def test_morning_greeting_once_a_day_in_the_morning_when_the_user_is_there():
+    from datetime import datetime
+
+    from plugins.briefing.plugin import greeting_due
+
+    morning = datetime(2026, 12, 12, 8, 30)
+    assert greeting_due(morning, "2026-12-11", 7, idle_secs=5)
+    assert not greeting_due(morning, "2026-12-12", 7, idle_secs=5)
+    assert not greeting_due(morning, None, 9, idle_secs=5)
+    assert not greeting_due(datetime(2026, 12, 12, 13, 0), None, 7, idle_secs=5)
+    assert not greeting_due(morning, None, 7, idle_secs=600)
+
+
+async def test_screenshot_is_saved(jarvis, monkeypatch, tmp_path):
+    module = sys.modules["jarvis_plugin_system"]
+    saved = []
+    monkeypatch.setattr(module, "SCREENSHOT_DIR", tmp_path / "shots")
+    monkeypatch.setattr(module.ImageGrab, "grab",
+                        lambda all_screens: SimpleNamespace(save=saved.append))
+    assert await say(jarvis, "Take a screenshot") == "Screenshot saved in Pictures, Screenshots."
+    assert saved[0].parent == tmp_path / "shots" and saved[0].suffix == ".png"
+    result = await jarvis.manager.run_tool("system__screenshot", {})
+    assert not result.is_error and result.content.startswith("Saved ")
+
+
+async def test_lock_asks_first(jarvis, monkeypatch):
+    locked = []
+    monkeypatch.setattr(sys.modules["jarvis_plugin_system"], "lock_pc", lambda: locked.append(1))
+    assert await say(jarvis, "Lock the computer") == "Lock the computer? Say yes or no."
+    assert locked == []
+    assert await confirm(jarvis) == "Locked."
+    assert locked == [1]
+    assert jarvis.manager.tools()["system__lock_pc"][1].risk == "confirm"
+
+
+async def test_phone_gets_announcements_only_when_away_and_set_up(jarvis, monkeypatch):
+    info = jarvis.manager.plugins["phone"]
+    phone = sys.modules[type(info.plugin).__module__]
+    pushed = []
+    saved = {"topic": ""}
+    settings = info.plugin.ctx.settings
+    real_get = settings.get
+    monkeypatch.setattr(settings, "get", lambda key: saved[key] if key in saved else real_get(key))
+
+    async def fake_push(text):
+        pushed.append(text)
+
+    monkeypatch.setattr(info.plugin, "push", fake_push)
+    monkeypatch.setattr(phone, "seconds_since_input", lambda: 600)
+    await jarvis.manager.bus.publish("announce", "Reminder: call mom.")
+    assert pushed == []
+    assert (await jarvis.manager.run_tool("phone__send", {"text": "hi"})).is_error
+    saved["topic"] = "victor-jarvis-8f3k2"
+    await jarvis.manager.bus.publish("announce", "Reminder: call mom.")
+    assert pushed == ["Reminder: call mom."]
+    monkeypatch.setattr(phone, "seconds_since_input", lambda: 5)
+    await jarvis.manager.bus.publish("announce", "Your timer is done.")
+    assert pushed == ["Reminder: call mom."]
+    assert info.tools[0].risk == "confirm"
+    saved["topic"] = "bad topic/with spaces"
+    assert info.plugin.topic() == ""
+
+
+async def test_web_search_uses_tavily_when_a_key_is_set(jarvis, monkeypatch):
+    import httpx
+
+    info = jarvis.manager.plugins["web"]
+    settings = info.plugin.ctx.settings
+    real_get = settings.get
+    monkeypatch.setattr(settings, "get",
+                        lambda key: "tvly-test" if key == "tavily_key" else real_get(key))
+    sent = {}
+
+    def reply(request):
+        sent["auth"] = request.headers["Authorization"]
+        sent["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"answer": "Lando Norris won.", "results": [
+            {"title": "F1 result", "content": "Norris wins in Abu Dhabi"}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(reply), **kw))
+    result = await info.plugin.search({"query": "Who won the last F1 race?"})
+    assert result.untrusted and "Answer: Lando Norris won." in result.content
+    assert "- F1 result: Norris wins in Abu Dhabi" in result.content
+    assert sent["auth"] == "Bearer tvly-test"
+    assert sent["body"]["search_depth"] == "fast" and sent["body"]["include_answer"] == "basic"

@@ -1,15 +1,22 @@
 """Finds, loads and runs plugins. A broken plugin never crashes the app: it gets disabled."""
+import asyncio
 import importlib.util
 import re
 import sqlite3
 import sys
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
+import aiohttp
+import anthropic
+import google.auth.exceptions
+import httplib2
+import httpx
 from loguru import logger
 
 from core.bus import EventBus
-from core.db import log_tool_call
+from core.db import log_tool_call, search_history
 from core.manifest import ManifestError, load_manifest, value_problems
 from core.paths import DATA_DIR, PLUGINS_DIR
 from core.plugin import (
@@ -28,6 +35,13 @@ MAX_FAILURES = 3
 TOOL_NAME = re.compile(r"^[a-zA-Z0-9_]+$")
 MAX_QUALIFIED_NAME = 64
 FAILED_REPLY = "Sorry, that didn't work."
+OFFLINE_REPLY = "I can't reach that service right now. Try again in a moment."
+TOOL_TIMEOUT_SECS = 25
+# Network trouble or a service that is down: not the plugin's fault, so it doesn't count
+# towards disabling the plugin.
+TEMPORARY_ERRORS = (OSError, TimeoutError, aiohttp.ClientError, httpx.TransportError,
+                    httplib2.HttpLib2Error, google.auth.exceptions.TransportError, anthropic.APIConnectionError,
+                    anthropic.InternalServerError, anthropic.RateLimitError)
 
 
 @dataclass
@@ -136,9 +150,12 @@ class PluginManager:
                         return info, intent, IntentMatch(text=text, groups=groups)
         return None
 
-    async def run_intent(self, info: PluginInfo, intent: Intent, match: IntentMatch) -> str:
+    async def run_intent(self, info: PluginInfo, intent: Intent, match: IntentMatch) -> str | None:
         try:
-            reply = await intent.handler(match)
+            reply = await asyncio.wait_for(intent.handler(match), TOOL_TIMEOUT_SECS)
+        except TEMPORARY_ERRORS as error:
+            logger.warning(f"Plugin {info.name}: temporary error: {error!r}")
+            return OFFLINE_REPLY
         except Exception as error:  # noqa: BLE001
             await self._record_failure(info, error)
             return FAILED_REPLY
@@ -161,7 +178,11 @@ class PluginManager:
             return ToolResult(f"Unknown tool {full_name}", is_error=True)
         info, tool = found
         try:
-            result = await tool.handler(args)
+            result = await asyncio.wait_for(tool.handler(args), TOOL_TIMEOUT_SECS)
+        except TEMPORARY_ERRORS as error:
+            logger.warning(f"Tool {full_name}: temporary error: {error!r}")
+            result = ToolResult("The service didn't answer (network problem or it is down). "
+                                "Try again in a moment.", is_error=True)
         except Exception as error:  # noqa: BLE001
             await self._record_failure(info, error)
             result = ToolResult(f"The tool failed: {error}", is_error=True)
@@ -169,6 +190,13 @@ class PluginManager:
             info.failures = 0
         log_tool_call(self.db, info.name, tool.name, args, "error" if result.is_error else "ok")
         return result
+
+    async def run_safe_tool(self, full_name: str, args: dict) -> ToolResult:
+        """For plugins calling other plugins: only "safe" tools, since no one is asked to confirm."""
+        found = self.tools().get(full_name)
+        if found and found[1].risk != "safe":
+            return ToolResult(f"{full_name} needs the user's confirmation", is_error=True)
+        return await self.run_tool(full_name, args)
 
     async def prompt_context(self) -> dict[str, str]:
         """Each loaded plugin's prompt_context() text, by plugin name (empty ones left out)."""
@@ -238,6 +266,9 @@ class PluginManager:
             store=info.store,
             secrets=Secrets(info.name) if "secrets" in manifest["permissions"] else None,
             log=logger.bind(plugin=info.name),
+            run_tool=self.run_safe_tool if "plugins" in manifest["permissions"] else None,
+            search_history=(partial(search_history, self.db)
+                            if "history" in manifest["permissions"] else None),
         )
         return plugin_class(context)
 

@@ -74,15 +74,22 @@ def write_plugin(root, name, cls, code, **manifest):
 
 
 @pytest.fixture
-def setup(tmp_path):
+async def setup(tmp_path):
+    """The plugins folder, the database and a way to make managers; all closed afterwards."""
     plugins = tmp_path / "plugins"
     plugins.mkdir()
     db = connect(tmp_path / "jarvis.db")
+    managers = []
 
     def make_manager():
-        return PluginManager(Settings(db), db, plugins_dir=plugins, data_dir=tmp_path / "data")
+        manager = PluginManager(Settings(db), db, plugins_dir=plugins, data_dir=tmp_path / "data")
+        managers.append(manager)
+        return manager
 
-    return plugins, db, make_manager
+    yield plugins, db, make_manager
+    for manager in managers:
+        await manager.teardown_all()
+    db.close()
 
 
 def test_manifest_problems_are_all_reported(tmp_path):
@@ -210,6 +217,8 @@ async def test_clock_plugin(tmp_path):
     info, intent, match = manager.match("what time is it")
     assert (await manager.run_intent(info, intent, match)).endswith(("AM.", "PM."))
     assert "clock__now" in manager.tools()
+    await manager.teardown_all()
+    db.close()
 
 
 async def test_bus_skips_failing_handler():
@@ -256,3 +265,19 @@ def test_secret_settings_go_to_keyring_not_sqlite(tmp_path, monkeypatch):
     asyncio.run(manager.update_setting("mail", "password", "hunter2"))
     assert stored == {"mail.password": "hunter2"}
     assert "hunter2" not in str(db.execute("SELECT * FROM settings").fetchall())
+    db.close()
+
+
+async def test_every_intent_example_matches_its_own_intent(tmp_path):
+    db = connect(tmp_path / "jarvis.db")
+    manager = PluginManager(Settings(db), db, plugins_dir=PLUGINS_DIR, data_dir=tmp_path / "d")
+    await manager.load_all()
+    try:
+        for info in manager.plugins.values():
+            for intent in info.intents:
+                for example in intent.examples:
+                    found = manager.match(example)
+                    assert found and found[1] is intent, f"{info.name}: {example!r}"
+    finally:
+        await manager.teardown_all()
+        db.close()

@@ -1,6 +1,8 @@
-"""Timers and reminders, kept in the plugin's own SQLite file so they survive a restart."""
+"""Timers, reminders and alarms, kept in the plugin's own SQLite file so they survive a restart.
+An alarm also rings (Windows' alarm sound) until the user says or types anything."""
 import asyncio
 import re
+import sys
 import time
 from datetime import datetime, timedelta
 
@@ -12,8 +14,16 @@ NUMBER = r"(?P<amount>\d+|[a-z]+(?:[ -][a-z]+)?)"
 DURATION = rf"{NUMBER} (?P<unit>second|minute|hour)s?"
 CLOCK_TIME = r"(?P<time>\d{1,2}(?:[:.]\d{2})?(?: ?[ap]\.? ?m\.?)?)"
 DAY = r"(?:(?P<day>today|tomorrow) )?"
+REPEAT = (r"(?: (?P<repeat>every day|daily|every morning|every weekday|on weekdays|"
+          r"every weekend|on weekends))?")
+REPEATS = {"daily": "every day", "weekdays": "every weekday", "weekends": "every weekend"}
 MISSED_AFTER_SECS = 3600
 CHECK_EVERY_SECS = 1
+ALARM_SOUND = r"C:\Windows\Media\Alarm01.wav"
+RING_AFTER_SECS = 4
+RING_MAX_SECS = 90
+SNOOZE_MINUTES = 10
+SNOOZE_WITHIN_SECS = 30 * 60
 
 
 def duration_seconds(amount: str, unit: str) -> int | None:
@@ -55,18 +65,87 @@ def clock_time(text: str, day: str | None, now: datetime) -> datetime | None:
     return candidates[0] + timedelta(days=1)
 
 
+def repeat_key(spoken: str | None) -> str:
+    """ "every weekday" -> "weekdays"; nothing -> "" (rings once)."""
+    spoken = (spoken or "").lower()
+    if "weekend" in spoken:
+        return "weekends"
+    if "weekday" in spoken:
+        return "weekdays"
+    return "daily" if spoken else ""
+
+
+def day_allowed(moment: datetime, repeat: str) -> bool:
+    weekend = moment.weekday() >= 5
+    return {"weekdays": not weekend, "weekends": weekend}.get(repeat, True)
+
+
+def first_allowed(moment: datetime, repeat: str) -> datetime:
+    while not day_allowed(moment, repeat):
+        moment += timedelta(days=1)
+    return moment
+
+
+def next_after(moment: datetime, repeat: str, now: datetime) -> datetime:
+    """The next time a repeating alarm rings after `now`."""
+    moment += timedelta(days=1)
+    while moment <= now or not day_allowed(moment, repeat):
+        moment += timedelta(days=1)
+    return moment
+
+
+def when_text(moment: datetime) -> str:
+    return f"{moment:%H:%M}" if moment.date() == datetime.now().date() else f"{moment:%A %H:%M}"
+
+
+def play_alarm(on: bool):
+    if sys.platform != "win32":
+        return
+    import winsound
+
+    if on:
+        winsound.PlaySound(ALARM_SOUND, winsound.SND_FILENAME | winsound.SND_ASYNC
+                           | winsound.SND_LOOP | winsound.SND_NODEFAULT)
+    else:
+        winsound.PlaySound(None, 0)
+
+
 class TimersPlugin(BasePlugin):
     """Sets, lists and cancels timers and reminders, and announces them when due."""
 
     async def setup(self):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS alarms (id INTEGER PRIMARY KEY, due REAL, kind TEXT,"
-            " label TEXT, announce TEXT)"
+            " label TEXT, announce TEXT, repeat TEXT DEFAULT '')"
         )
+        columns = [row[1] for row in self.ctx.store.execute("PRAGMA table_info(alarms)")]
+        if "repeat" not in columns:
+            self.ctx.store.execute("ALTER TABLE alarms ADD COLUMN repeat TEXT DEFAULT ''")
+        self.ringing: asyncio.Task | None = None
+        self.last_fired: tuple | None = None
+        self.unsubscribe = self.ctx.bus.subscribe("heard", self.on_heard)
         self.task = asyncio.create_task(self.watch())
 
     async def teardown(self):
         self.task.cancel()
+        self.unsubscribe()
+        self.stop_ringing()
+
+    async def on_heard(self, text: str):
+        self.stop_ringing()
+
+    def stop_ringing(self):
+        if self.ringing:
+            self.ringing.cancel()
+            self.ringing = None
+
+    async def ring(self):
+        await asyncio.sleep(RING_AFTER_SECS)
+        play_alarm(True)
+        try:
+            await asyncio.sleep(RING_MAX_SECS)
+        finally:
+            play_alarm(False)
 
     async def watch(self):
         while True:
@@ -75,19 +154,28 @@ class TimersPlugin(BasePlugin):
 
     async def announce_due(self, now: float):
         due = self.ctx.store.execute(
-            "SELECT id, due, announce FROM alarms WHERE due <= ? ORDER BY due", (now,)
+            "SELECT id, due, kind, label, announce, repeat FROM alarms WHERE due <= ? ORDER BY due",
+            (now,),
         ).fetchall()
-        for alarm_id, due_at, announce in due:
+        for alarm_id, due_at, kind, label, announce, repeat in due:
             self.ctx.store.execute("DELETE FROM alarms WHERE id = ?", (alarm_id,))
-            if now - due_at < MISSED_AFTER_SECS:
-                await self.ctx.bus.publish("announce", announce)
-            else:
+            if repeat:
+                following = next_after(datetime.fromtimestamp(due_at), repeat,
+                                       datetime.fromtimestamp(now))
+                self.add(following.timestamp(), kind, label, announce, repeat)
+            if now - due_at >= MISSED_AFTER_SECS:
                 await self.ctx.bus.publish("announce", f"Missed while Jarvis was off: {announce}")
+                continue
+            self.last_fired = (now, kind, label, announce)
+            await self.ctx.bus.publish("announce", announce)
+            if kind == "alarm":
+                self.stop_ringing()
+                self.ringing = asyncio.create_task(self.ring())
 
-    def add(self, due: float, kind: str, label: str, announce: str) -> int:
+    def add(self, due: float, kind: str, label: str, announce: str, repeat: str = "") -> int:
         cursor = self.ctx.store.execute(
-            "INSERT INTO alarms (due, kind, label, announce) VALUES (?, ?, ?, ?)",
-            (due, kind, label, announce),
+            "INSERT INTO alarms (due, kind, label, announce, repeat) VALUES (?, ?, ?, ?, ?)",
+            (due, kind, label, announce, repeat),
         )
         return cursor.lastrowid
 
@@ -128,6 +216,25 @@ class TimersPlugin(BasePlugin):
             ),
             Intent(
                 patterns=[
+                    (rf"(?:please )?(?:set (?:an |the |my )?alarm|wake me(?: up)?)(?: for| at)?"
+                     rf"(?: (?P<day>today|tomorrow))?(?: at)? {CLOCK_TIME}{REPEAT}"),
+                ],
+                handler=self.alarm_intent,
+                examples=["Set an alarm for 7 am", "Wake me up at 6:30 every weekday",
+                          "Wake me up tomorrow at 7"],
+            ),
+            Intent(
+                patterns=[rf"snooze(?: (?:it|that|the alarm))?(?: for {DURATION})?"],
+                handler=self.snooze_intent,
+                examples=["Snooze", "Snooze for 5 minutes"],
+            ),
+            Intent(
+                patterns=[r"(?:stop|turn off|dismiss) (?:the |my |that )?alarm"],
+                handler=self.stop_alarm_intent,
+                examples=["Stop the alarm"],
+            ),
+            Intent(
+                patterns=[
                     r"how (?:much time is|long is) left(?: on (?:the|my) timers?)?",
                     r"(?:what|which) (?:timers|reminders) (?:do i have|are (?:running|set))",
                     r"(?:list|show|read) (?:me )?my (?:timers|reminders)",
@@ -138,7 +245,7 @@ class TimersPlugin(BasePlugin):
             ),
             Intent(
                 patterns=[
-                    r"(?:cancel|stop|delete) (?:the |all |all of )?(?:my )?(?:timers?|reminders?)",
+                    r"(?:cancel|stop|delete) (?:the |a |all |all of )?(?:my )?(?:timers?|reminders?)",
                 ],
                 handler=self.cancel_all_intent,
                 risk="confirm",
@@ -164,8 +271,8 @@ class TimersPlugin(BasePlugin):
             ),
             Tool(
                 name="set_reminder",
-                description="Remind the user at a local date and time. Call clock__now first "
-                            "if you need today's date.",
+                description="Remind the user at a local date and time (today's date is in "
+                            "the [Now: ...] note).",
                 input_schema={
                     "type": "object",
                     "properties": {
@@ -177,14 +284,31 @@ class TimersPlugin(BasePlugin):
                 handler=self.set_reminder_tool,
             ),
             Tool(
+                name="set_alarm",
+                description="Set an alarm that rings until the user answers. time is local "
+                            "HH:MM; date YYYY-MM-DD only if not the next such time; repeat for "
+                            "alarms that come back.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "time": {"type": "string", "description": "HH:MM, 24-hour"},
+                        "date": {"type": "string", "default": ""},
+                        "repeat": {"type": "string", "enum": ["", "daily", "weekdays", "weekends"],
+                                   "default": ""},
+                    },
+                    "required": ["time"],
+                },
+                handler=self.set_alarm_tool,
+            ),
+            Tool(
                 name="list",
-                description="List running timers and upcoming reminders with their ids.",
+                description="List running timers, upcoming reminders and alarms with their ids.",
                 input_schema={"type": "object", "properties": {}},
                 handler=self.list_tool,
             ),
             Tool(
                 name="cancel",
-                description="Cancel one timer or reminder by its id (from the list tool).",
+                description="Cancel one timer, reminder or alarm by its id (from the list tool).",
                 input_schema={
                     "type": "object",
                     "properties": {"id": {"type": "integer"}},
@@ -204,8 +328,37 @@ class TimersPlugin(BasePlugin):
 
     def start_reminder(self, due: datetime, what: str) -> str:
         self.add(due.timestamp(), "reminder", what, f"Reminder: {what}.")
-        when = f"{due:%H:%M}" if due.date() == datetime.now().date() else f"{due:%A %H:%M}"
-        return f"Okay, I'll remind you at {when} to {what}."
+        return f"Okay, I'll remind you at {when_text(due)} to {what}."
+
+    def start_alarm(self, due: datetime, repeat: str) -> str:
+        due = first_allowed(due, repeat)
+        self.add(due.timestamp(), "alarm", f"{due:%H:%M} alarm",
+                 f"It's {due:%H:%M}. This is your alarm.", repeat)
+        if repeat:
+            return f"Alarm set for {due:%H:%M} {REPEATS[repeat]}, starting {when_text(due)}."
+        return f"Alarm set for {when_text(due)}."
+
+    async def alarm_intent(self, match: IntentMatch) -> str:
+        due = clock_time(match.groups["time"], match.groups.get("day"), datetime.now())
+        if not due:
+            return "Sorry, I didn't get the time."
+        return self.start_alarm(due, repeat_key(match.groups.get("repeat")))
+
+    async def snooze_intent(self, match: IntentMatch) -> str:
+        self.stop_ringing()
+        if not self.last_fired or time.time() - self.last_fired[0] > SNOOZE_WITHIN_SECS:
+            return "There's nothing to snooze."
+        seconds = SNOOZE_MINUTES * 60
+        if match.groups.get("amount"):
+            seconds = duration_seconds(match.groups["amount"], match.groups["unit"]) or seconds
+        _, kind, label, announce = self.last_fired
+        self.add(time.time() + seconds, kind, label, announce)
+        self.last_fired = None
+        return f"Snoozed for {say_duration(seconds)}."
+
+    async def stop_alarm_intent(self, match: IntentMatch) -> str:
+        self.stop_ringing()
+        return "Alarm off."
 
     async def timer_intent(self, match: IntentMatch) -> str:
         seconds = duration_seconds(match.groups["amount"], match.groups["unit"])
@@ -233,6 +386,8 @@ class TimersPlugin(BasePlugin):
         for _, due, kind, label in self.alarms():
             if kind == "timer":
                 lines.append(f"the {label} has {say_duration(max(0, round(due - now)))} left")
+            elif kind == "alarm":
+                lines.append(f"an alarm {datetime.fromtimestamp(due):%A at %H:%M}")
             else:
                 lines.append(f"at {datetime.fromtimestamp(due):%A %H:%M}: {label}")
         return lines
@@ -240,7 +395,7 @@ class TimersPlugin(BasePlugin):
     async def list_intent(self, match: IntentMatch) -> str:
         lines = self.describe()
         if not lines:
-            return "You have no timers or reminders."
+            return "You have no timers, reminders or alarms."
         return "; ".join(lines).capitalize() + "."
 
     async def cancel_all_intent(self, match: IntentMatch) -> str:
@@ -259,10 +414,28 @@ class TimersPlugin(BasePlugin):
             return ToolResult("That time has already passed.", is_error=True)
         return ToolResult(self.start_reminder(due, args["text"]))
 
+    async def set_alarm_tool(self, args: dict) -> ToolResult:
+        try:
+            hour, minute = (int(part) for part in args["time"].split(":"))
+            day = datetime.fromisoformat(args["date"]) if args.get("date") else None
+        except ValueError:
+            return ToolResult("time must look like 07:30 and date like 2026-12-24", is_error=True)
+        now = datetime.now()
+        due = (day or now).replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if due <= now:
+            if day:
+                return ToolResult("That time has already passed.", is_error=True)
+            due += timedelta(days=1)
+        return ToolResult(self.start_alarm(due, args.get("repeat", "")))
+
     async def list_tool(self, args: dict) -> ToolResult:
-        rows = [f"id {alarm_id}: {kind} '{label}' due {datetime.fromtimestamp(due):%Y-%m-%d %H:%M:%S}"
-                for alarm_id, due, kind, label in self.alarms()]
-        return ToolResult("\n".join(rows) or "No timers or reminders.")
+        rows = []
+        for alarm_id, due, kind, label, repeat in self.ctx.store.execute(
+                "SELECT id, due, kind, label, repeat FROM alarms ORDER BY due"):
+            again = f", repeats {REPEATS[repeat]}" if repeat else ""
+            rows.append(f"id {alarm_id}: {kind} '{label}' due "
+                        f"{datetime.fromtimestamp(due):%Y-%m-%d %H:%M:%S}{again}")
+        return ToolResult("\n".join(rows) or "No timers, reminders or alarms.")
 
     async def cancel_tool(self, args: dict) -> ToolResult:
         cancelled = self.cancel(args["id"])

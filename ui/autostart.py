@@ -1,6 +1,10 @@
 """Start Jarvis when you sign in to Windows: a "Jarvis" value under the HKCU Run key."""
 import sys
-import winreg
+
+try:
+    import winreg
+except ImportError:
+    winreg = None
 
 from core.paths import PROJECT_DIR
 
@@ -16,6 +20,8 @@ def launch_command() -> str:
 
 
 def is_enabled() -> bool:
+    if winreg is None:
+        return False
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
             winreg.QueryValueEx(key, NAME)

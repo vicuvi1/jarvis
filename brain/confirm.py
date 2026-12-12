@@ -4,8 +4,9 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+YES_WORD = r"(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|confirm|confirmed|please do|correct)"
 YES = re.compile(
-    r"^(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|confirm|confirmed|please do|correct)\b",
+    rf"{YES_WORD}(,? (please|thanks|thank you|do it|go ahead|that's right|{YES_WORD}))*",
     re.IGNORECASE,
 )
 NO = re.compile(
@@ -30,13 +31,18 @@ class PendingAction:
 
 
 class ConfirmGate:
-    """Holds at most one action waiting for the user's yes or no."""
+    """Holds at most one action waiting for the user's yes or no.
+    on_change(prompt) is called with the question when one is asked, and with None when it
+    is answered or dropped (the window shows Yes / No buttons meanwhile)."""
 
-    def __init__(self):
+    def __init__(self, on_change: Callable[[str | None], None] | None = None):
         self._pending: PendingAction | None = None
+        self.on_change = on_change
 
     def ask(self, action: PendingAction):
         self._pending = action
+        if self.on_change:
+            self.on_change(action.prompt)
 
     @property
     def pending(self) -> PendingAction | None:
@@ -46,12 +52,16 @@ class ConfirmGate:
 
     def take(self) -> PendingAction | None:
         """Return the pending action and forget it."""
+        had_one = self._pending is not None
         action, self._pending = self.pending, None
+        if had_one and self.on_change:
+            self.on_change(None)
         return action
 
 
 def is_yes(text: str) -> bool:
-    return bool(YES.match(text.strip()))
+    """Only a plain yes ("yes", "okay, do it"): "okay, never mind, don't" is not a yes."""
+    return bool(YES.fullmatch(text.strip().rstrip(".!")))
 
 
 def is_no(text: str) -> bool:

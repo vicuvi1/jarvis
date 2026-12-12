@@ -121,18 +121,23 @@ What you can ask (instant answers, no Claude needed):
 | timers | "Set a timer for 5 minutes", "Remind me at 6 pm to call mom", "How much time is left?" |
 | notes | "Note: buy milk", "What are my notes?", "Delete the last note" |
 | weather | "What's the weather?", "Will it rain tomorrow?" (set your city in ⚙ first) |
-| system | "Open Spotify", "Volume up", "Set the volume to 30" |
+| system | "Open Spotify", "Volume up", "Set the volume to 30", "Take a screenshot", "Lock the computer" |
 | memory | "Remember that my sister is Ana", "What do you remember about me?", "Forget everything about me" |
 
 Anything else goes to Claude, which can use the same plugins ("what's the weather in Paris
-this weekend?"). Changing the volume, cancelling timers and deleting notes ask for a spoken
-yes first.
+this weekend?"). Locking the PC, cancelling timers and deleting notes ask for a spoken yes
+first. Volume and mute don't: they're instantly reversible.
 
 **Memory.** Jarvis remembers facts you tell it between days ("remember I like 21 degrees"),
 stored only in `data/plugins/memory.db`. Claude sees the saved facts with every question, so
 "set the heating the way I like it" or "what's my sister's name?" just work; Claude can also
 save a fact itself when you ask in other words, and forgetting one asks for a yes first. ⚙ →
-Memory lists every fact with a × to delete it.
+Memory lists every fact with a × to delete it. When something changes ("I work at Y now"), Claude
+offers to update the old fact instead of adding a second one.
+
+Claude can also search your past conversations ("what was that restaurant I mentioned last
+week?"). They are stored in `data/jarvis.db`; only the matching messages are sent to Claude.
+Forgetting a fact doesn't delete the conversation where you said it.
 
 ### Windows control (MCP tool servers)
 
@@ -149,6 +154,57 @@ Press the talk key while Jarvis is speaking to cut it off. Saying only "stop" or
 keeps it quiet. The language setting changes what Jarvis understands, the language it replies
 in, and its voice (the first use of a language downloads its voice, about 60 MB).
 
+### Web search, media, briefing
+
+- **Web search** ("Who won the match last night?"): Claude searches with Anthropic's web
+  search, about $0.01 per search on your API bill. Answers that need it take ~4–6 s.
+- **Media** ("Pause the music", "Next song", "What's playing?"): controls whatever app is
+  playing (Spotify, YouTube in the browser, ...) through Windows' media controls.
+- **Briefing** ("Good morning"): weather, today's calendar, timers and notes in a few sentences.
+
+### Google Calendar and Gmail (one-time setup, ~15 minutes)
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/), create a project (any name).
+2. *APIs & Services → Library*: enable **Google Calendar API** and **Gmail API**.
+3. *APIs & Services → OAuth consent screen*: choose **External**, fill in the app name and
+   your email, and add your own Google address under **Test users**. Then set the
+   publishing status to **In production**: otherwise Google signs you out every 7 days.
+   Google will warn that the app isn't verified; that's expected for your own app.
+4. *APIs & Services → Credentials → Create credentials → OAuth client ID*, type
+   **Desktop app**. Copy the client ID and client secret.
+5. In Jarvis: ⚙ → Plugins → google, paste both and Save. They're stored in Windows
+   Credential Manager, never in a file.
+6. Ask "What's on my calendar today?". Your browser opens Google's sign-in once; allow
+   access, then ask again. Sending an email or adding an event always asks for a spoken yes.
+
+### Faster web search (optional)
+
+Without setup, web questions use Anthropic's web search (4–6 s, about $0.01 each). For
+answers in about 1–2 s, create a free key at tavily.com (1,000 searches a month, no credit
+card) and paste it in ⚙ → Plugins → web → Tavily API key.
+
+### Alarms and reminders on your phone
+
+"Wake me up at 6:30 every weekday", "Set an alarm for 7 am". An alarm rings with Windows'
+alarm sound until you say or type anything; "Snooze" (or "Snooze for 5 minutes") brings it
+back.
+
+To also get timers, reminders and alarms on your phone when you're away from the PC:
+install the free **ntfy** app, subscribe to a long, random topic name (anyone who knows
+the name can read it), and enter the same name in ⚙ → Plugins → phone. "Send this to my
+phone" works too and asks for a yes first.
+
+### Fixing words Jarvis keeps mishearing
+
+```powershell
+.\.venv\Scripts\python scripts\mishearings.py
+```
+
+It reads what you said to Jarvis.exe and lists sentences that went to Claude although they
+sound almost like an instant command ("What chime is it?"), with the words that differ.
+Add a pair like `"chime": "time"` to `SOUND_ALIKES` in `brain/router.py` to fix one.
+`--db data\jarvis.db` checks the source version's history instead.
+
 ## Project layout
 
 ```
@@ -158,14 +214,15 @@ voice/     Pipecat pipeline assembly, STT choice, push-to-talk, latency probe
 ui/        pywebview window (ui/web/), Ctrl+1 hotkey, icon
 plugins/   one folder per plugin (plugin.json + plugin.py)
 spike/     Pipecat experiments and latency benchmark
+scripts/   small tools, e.g. finding words Jarvis mishears
 tests/     pytest tests
 ```
 
 ## Writing a plugin
 
 Each plugin is a folder in `plugins/` with a `plugin.json` manifest and a `plugin.py` containing
-one `BasePlugin` subclass. Copy `plugins/clock/` to start. The full contract is in
-[CLAUDE.md](CLAUDE.md#plugin-contract) and `core/plugin.py`.
+one `BasePlugin` subclass. Copy `plugins/clock/` to start. **[PLUGINS.md](PLUGINS.md) is the
+step-by-step guide**; the exact interface is in `core/plugin.py`.
 
 - **Intents** answer instantly without the LLM: regex patterns matched against the whole sentence
   (case-insensitive, trailing `.?!` ignored); named groups like `(?P<city>\w+)` reach the handler.
