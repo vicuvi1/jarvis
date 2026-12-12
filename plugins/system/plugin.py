@@ -306,21 +306,39 @@ class SystemPlugin(BasePlugin):
             ),
         ]
 
+    async def change_volume(self, level: int) -> int:
+        """Set the volume; "undo that" sets it back to what it was."""
+        before = get_volume()
+        level = set_volume(level)
+        await self.ctx.bus.publish("undoable", {
+            "what": f"the volume is back at {before}",
+            "tool": "system__set_volume", "args": {"level": before}})
+        return level
+
+    async def change_mute(self, muted: bool):
+        """Mute or unmute; "undo that" does the opposite."""
+        set_mute(muted)
+        await self.ctx.bus.publish("undoable", {
+            "what": "the sound is back on" if muted else "the sound is muted again",
+            "tool": "system__set_mute", "args": {"muted": not muted}})
+
     async def volume_up(self, match: IntentMatch) -> str:
-        return f"Volume {set_volume(get_volume() + self.ctx.settings.get('volume_step'))}."
+        step = self.ctx.settings.get("volume_step")
+        return f"Volume {await self.change_volume(get_volume() + step)}."
 
     async def volume_down(self, match: IntentMatch) -> str:
-        return f"Volume {set_volume(get_volume() - self.ctx.settings.get('volume_step'))}."
+        step = self.ctx.settings.get("volume_step")
+        return f"Volume {await self.change_volume(get_volume() - step)}."
 
     async def volume_to(self, match: IntentMatch) -> str:
-        return f"Volume {set_volume(int(match.groups['level']))}."
+        return f"Volume {await self.change_volume(int(match.groups['level']))}."
 
     async def mute(self, match: IntentMatch) -> str:
-        set_mute(True)
+        await self.change_mute(True)
         return "Muted."
 
     async def unmute(self, match: IntentMatch) -> str:
-        set_mute(False)
+        await self.change_mute(False)
         return "Sound is back on."
 
     async def say_volume(self, match: IntentMatch) -> str:
@@ -397,10 +415,10 @@ class SystemPlugin(BasePlugin):
         return ToolResult(f"{get_volume()}")
 
     async def set_volume_tool(self, args: dict) -> ToolResult:
-        return ToolResult(f"Volume is now {set_volume(int(args['level']))}.")
+        return ToolResult(f"Volume is now {await self.change_volume(int(args['level']))}.")
 
     async def set_mute_tool(self, args: dict) -> ToolResult:
-        set_mute(bool(args["muted"]))
+        await self.change_mute(bool(args["muted"]))
         return ToolResult("Muted." if args["muted"] else "Unmuted.")
 
     async def open_app_tool(self, args: dict) -> ToolResult:

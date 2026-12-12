@@ -1,0 +1,9 @@
+{
+  "name": "undo",
+  "version": "1.0.0",
+  "description": "\"Undo that\" reverses the last thing Jarvis did that can be reversed (volume, mute, do not disturb, a new note, timer or routine, replaced text), for five minutes. Undoing by deleting something asks for a yes first.",
+  "class": "UndoPlugin",
+  "enabled": true,
+  "permissions": ["plugins"],
+  "settings": {}
+}

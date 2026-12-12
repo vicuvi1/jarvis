@@ -92,12 +92,22 @@ def paste(text: str) -> bool:
     return True
 
 
+def undo_paste() -> bool:
+    """Ctrl+Z in the app in front."""
+    if not keys_released():
+        return False
+    press_ctrl("z")
+    return True
+
+
 class SelectionPlugin(BasePlugin):
-    """Two tools: read the selected text, and replace it once with new text."""
+    """Tools: read the selected text, replace it once with new text, and take that back."""
 
     async def setup(self):
         self.read_in: int | None = None
         self.read_at = 0.0
+        self.replaced_in: int | None = None
+        self.replaced_at = 0.0
 
     def tools(self) -> list[Tool]:
         return [
@@ -116,6 +126,13 @@ class SelectionPlugin(BasePlugin):
                  input_schema={"type": "object", "properties": {"text": {"type": "string"}},
                                "required": ["text"]},
                  handler=self.replace),
+            Tool(name="undo_replace",
+                 description="Take back the last selection__replace: the old text returns "
+                             "(Ctrl+Z in that app). Only once, in the same window, shortly "
+                             "after the replace. Use it when the user doesn't want the new "
+                             "text after all.",
+                 input_schema={"type": "object", "properties": {}},
+                 handler=self.undo_replace),
         ]
 
     async def read(self, args: dict) -> ToolResult:
@@ -140,7 +157,25 @@ class SelectionPlugin(BasePlugin):
         if front_window() != self.read_in:
             return ToolResult("The user switched to another window, so nothing was changed.",
                               is_error=True)
-        self.read_in = None
+        window, self.read_in = self.read_in, None
         if not await asyncio.to_thread(paste, args["text"]):
             return ToolResult("I couldn't paste the new text.", is_error=True)
-        return ToolResult("Replaced. The user can undo it with Ctrl+Z.")
+        self.replaced_in, self.replaced_at = window, time.monotonic()
+        await self.ctx.bus.publish("undoable", {
+            "what": "the old text is back",
+            "tool": "selection__undo_replace", "args": {}})
+        return ToolResult("Replaced. The user can undo it with Ctrl+Z or by saying undo that.")
+
+    async def undo_replace(self, args: dict) -> ToolResult:
+        """The same two rules as replace: once per replace, and only in the same window
+        shortly after it. Anything the user typed there since is what Ctrl+Z would undo
+        instead, which is why the time is short."""
+        if not self.replaced_in or time.monotonic() - self.replaced_at > REPLACE_WITHIN_SECS:
+            return ToolResult("There is no fresh replace to take back.", is_error=True)
+        if front_window() != self.replaced_in:
+            return ToolResult("The user switched to another window, so nothing was changed.",
+                              is_error=True)
+        self.replaced_in = None
+        if not await asyncio.to_thread(undo_paste):
+            return ToolResult("A key is still held down, so I couldn't undo.", is_error=True)
+        return ToolResult("Undone: the old text is back.")
