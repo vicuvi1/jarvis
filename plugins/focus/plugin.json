@@ -1,0 +1,24 @@
+{
+  "name": "focus",
+  "version": "1.0.0",
+  "description": "Focus sessions: \"focus for 45 minutes\" turns do not disturb on for that time (and can start your music). When it ends Jarvis says so and tells what it held back. \"Stop focusing\" ends it early, \"how long is left on my focus\" tells the time left.",
+  "class": "FocusPlugin",
+  "enabled": true,
+  "permissions": ["plugins"],
+  "settings": {
+    "minutes": {
+      "type": "integer",
+      "title": "Minutes when none are said",
+      "description": "For \"start focusing\" without a length.",
+      "default": 45,
+      "min": 5,
+      "max": 240
+    },
+    "music": {
+      "type": "boolean",
+      "title": "Start music",
+      "description": "Presses play in whatever app played media last (Spotify, YouTube, any player) when a session starts.",
+      "default": false
+    }
+  }
+}
