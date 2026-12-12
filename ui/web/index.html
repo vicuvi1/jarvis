@@ -5,14 +5,30 @@
   <title>Jarvis</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body data-state="loading" data-face="sleep">
+<body class="at-home" data-state="loading" data-face="sleep">
   <div class="glow" aria-hidden="true"></div>
-  <header>
-    <div class="brand">
-      <div class="mark" aria-hidden="true"></div>
-      <h1>Jarvis</h1>
+
+  <nav class="rail" aria-label="Jarvis">
+    <button id="home-button" type="button" class="brand" title="Start page">
+      <span class="mark" aria-hidden="true"></span><h1>Jarvis</h1>
+    </button>
+    <button id="talk-freely" type="button" class="talk-freely" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h2v4H3zm4-4h2v12H7zm4-3h2v18h-2zm4 5h2v8h-2zm4 2h2v4h-2z"/></svg>
+      <span><b id="talk-freely-title">Let's talk</b><small id="talk-freely-note">No key, no “Jarvis”. Just speak</small></span>
+    </button>
+    <div id="runs" class="runs"></div>
+    <div class="places">
+      <button id="setup-button" type="button" class="place" hidden><span class="place-dot"></span>Connect<b id="bar-setup"></b></button>
+      <button id="about-button" type="button" class="place">About you<b id="about-count"></b></button>
+      <button id="activity-button" type="button" class="place">Activity and routines</button>
+      <button id="talk-log-button" type="button" class="place">Talk log<b id="bar-problems"></b></button>
+      <button id="spending-button" type="button" class="place">Spent today<b id="bar-spent"></b></button>
+      <button id="settings-button" type="button" class="place">Settings</button>
     </div>
-    <div class="actions">
+  </nav>
+
+  <div class="main">
+    <header>
       <div id="weather" class="weather"></div>
       <div class="now"><span id="clock" class="clock">--:--</span><span id="today" class="date"></span></div>
       <button id="mute-button" class="icon-button mute" title="Mute microphone" aria-label="Mute microphone">
@@ -20,39 +36,11 @@
         <svg class="icon-mic-off" viewBox="0 0 24 24"><path d="M15 10.6V6a3 3 0 0 0-5.8-1.1L15 10.6ZM19 12h-2a5 5 0 0 1-.6 2.4l1.5 1.5A7 7 0 0 0 19 12ZM4.3 3 3 4.3l6 6V12a3 3 0 0 0 4.4 2.6l1.5 1.5A5 5 0 0 1 7 12H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 3.4-1.4l3.3 3.3 1.3-1.3L4.3 3Z"/></svg>
         <span class="mute-label">Muted</span>
       </button>
-      <button id="transcript-button" class="icon-button" title="Conversation" aria-label="Conversation">
-        <svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2Zm3 5v2h10V9H7Zm0 4v2h7v-2H7Z" transform="translate(-1 0)"/></svg>
-      </button>
-      <button id="activity-button" class="icon-button" title="Activity" aria-label="Activity">
-        <svg viewBox="0 0 24 24"><path d="M4 19h16v2H4zM6 10h3v7H6zm5-6h3v13h-3zm5 9h3v4h-3z"/></svg>
-      </button>
-      <button id="settings-button" class="icon-button" title="Settings" aria-label="Settings">
-        <svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.3 7.3 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.3 7.3 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.2 1.6 2 3.5 2.5-1a7.3 7.3 0 0 0 1.7 1L11 21h4l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" transform="translate(-1 0)"/></svg>
-      </button>
-    </div>
-  </header>
+    </header>
 
-  <div id="banner" class="banner" hidden></div>
+    <div id="banner" class="banner" role="alert" hidden></div>
 
-  <div id="home" class="home">
-    <svg id="wires" class="wires" aria-hidden="true"></svg>
-
-    <div class="tiles">
-      <button type="button" id="mail-card" class="tile c-mail" data-ask="Do I have new email?">
-        <span class="tile-head"><span class="tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3ZM3 7l9 7 9-7"/></svg></span><span class="tile-name">Mail</span><span id="mail-count" class="tile-count"></span></span>
-        <span id="mail-body" class="tile-body"></span>
-      </button>
-      <button type="button" id="files-card" class="tile c-files" data-ask="Which files did I change today?">
-        <span class="tile-head"><span class="tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3Z"/></svg></span><span class="tile-name">Files</span><span id="files-count" class="tile-count"></span></span>
-        <span id="files-body" class="tile-body"></span>
-      </button>
-      <button type="button" id="memory-card" class="tile c-memory" data-ask="What do you remember about me?">
-        <span class="tile-head"><span class="tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a4 4 0 0 0-4 4 4 4 0 0 0-2 7 4 4 0 0 0 6 4 4 4 0 0 0 6-4 4 4 0 0 0-2-7 4 4 0 0 0-4-4ZM12 4v15"/></svg></span><span class="tile-name">Memory</span><span id="memory-count" class="tile-count"></span></span>
-        <span id="memory-body" class="tile-body"></span>
-      </button>
-    </div>
-
-    <section class="stage">
+    <section class="hero">
       <button id="talk" class="eclipse" aria-label="Hold to talk">
         <span class="halo"></span>
         <span class="waves"><i></i><i></i><i></i></span>
@@ -78,98 +66,42 @@
           </g>
         </svg>
       </button>
-
-      <div class="state-line"><span class="dot"></span><span id="status-text">Starting…</span></div>
-      <p id="hint" class="hint">Loading voice models…</p>
-
-      <section id="welcome" class="welcome">
-        <h2 id="greeting">Hello</h2>
-        <div class="chips">
-          <button type="button" class="suggestion">What's the weather?</button>
-          <button type="button" class="suggestion">Set a timer for 10 minutes</button>
-          <button type="button" class="suggestion">What's on my calendar today?</button>
-          <button type="button" class="suggestion">Note: buy milk</button>
-        </div>
-      </section>
-
-      <section id="caption" class="caption" hidden>
-        <p id="caption-user" class="caption-user" data-placeholder="Listening…"></p>
-        <div class="dots" aria-label="Jarvis is thinking"><i></i><i></i><i></i></div>
-        <div id="caption-reply" class="caption-reply"></div>
-      </section>
+      <div class="hero-text" aria-live="polite">
+        <h2 id="headline">Starting up…</h2>
+        <p id="hint" class="hint">Loading voice models…</p>
+      </div>
     </section>
 
-    <div class="tiles">
-      <button type="button" id="today-card" class="tile c-today" data-ask="What's on my calendar today?">
-        <span class="tile-head"><span class="tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4"/></svg></span><span class="tile-name">Today</span><span id="today-count" class="tile-count"></span></span>
-        <span id="today-body" class="tile-body"></span>
-      </button>
-      <button type="button" id="job-card" class="tile c-job" data-ask="What did the background task find?">
-        <span class="tile-head"><span class="tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><span class="tile-name">Background job</span><span id="job-count" class="tile-count"></span></span>
-        <span id="job-body" class="tile-body"></span>
-      </button>
-      <button type="button" id="notes-card" class="tile c-notes" data-ask="Read my notes">
-        <span class="tile-head"><span class="tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6ZM9 10h7M9 14h7"/></svg></span><span class="tile-name">Notes</span><span id="notes-count" class="tile-count"></span></span>
-        <span id="notes-body" class="tile-body"></span>
-      </button>
-    </div>
+    <section id="offers" class="offers" aria-label="What Jarvis can do for you now"></section>
 
-    <aside id="work" class="work" aria-label="What Jarvis is working on" hidden>
-      <div class="work-top">
-        <span id="work-state" class="work-state"></span>
-        <button id="work-close" type="button" class="icon-button" title="Back to the chat" aria-label="Hide the work panel">
-          <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+    <main id="chat" class="chat" aria-label="Conversation">
+      <div id="thinking" class="dots" aria-label="Jarvis is thinking" hidden><i></i><i></i><i></i></div>
+      <section id="confirm" class="confirm-card" role="alertdialog" aria-labelledby="confirm-text" hidden>
+        <p class="confirm-label">I need your yes</p>
+        <p id="confirm-text" class="confirm-text"></p>
+        <div class="confirm-buttons">
+          <button id="confirm-yes" type="button" class="primary">Yes, do it</button>
+          <button id="confirm-no" type="button" class="secondary">No</button>
+          <span class="note">or say “yes”</span>
+        </div>
+      </section>
+    </main>
+
+    <div id="timers" class="glance"></div>
+    <form id="ask" class="ask" autocomplete="off">
+      <div class="ask-line">
+        <input id="ask-input" type="text" placeholder="What should I do for you?" aria-label="Type a request">
+        <button id="ask-send" type="submit" class="icon-button" title="Send" aria-label="Send">
+          <svg viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
         </button>
       </div>
-      <div id="work-list" class="work-list"></div>
-    </aside>
-  </div>
-
-  <div class="bottom">
-    <form id="ask" class="ask" autocomplete="off">
-      <input id="ask-input" type="text" placeholder="Ask, or hold Ctrl+1 and talk" aria-label="Type a question">
-      <button id="ask-send" type="submit" class="icon-button" title="Send" aria-label="Send">
-        <svg viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
-      </button>
-    </form>
-    <div id="timers" class="glance"></div>
-  </div>
-  <div class="bar">
-    <button id="talk-log-button" type="button" class="bar-item" title="What Jarvis heard and did">
-      <svg viewBox="0 0 24 24"><path d="M3 10h2v4H3zm4-4h2v12H7zm4-3h2v18h-2zm4 5h2v8h-2zm4 2h2v4h-2z"/></svg><span class="bar-label">Talk log</span><span id="bar-problems" class="bar-value"></span>
-    </button>
-    <button id="spending-button" type="button" class="bar-item" title="What the AI costs">
-      <svg viewBox="0 0 24 24"><path d="M3 6h16v2h2v12H3zm2 4v8h14v-8zm10 3h3v2h-3z"/></svg><span class="bar-label">Spent today</span><span id="bar-spent" class="bar-value"></span>
-    </button>
-    <button id="work-button" type="button" class="bar-item" title="Show what Jarvis is working on" hidden>
-      <span class="work-dot"></span><span class="bar-label">Work</span><span id="bar-work" class="bar-value"></span>
-    </button>
-    <button id="setup-button" type="button" class="bar-item" title="What still needs setting up" hidden>
-      <svg viewBox="0 0 24 24"><path d="M12 2 1 21h22zm-1 7h2v6h-2zm0 8h2v2h-2z"/></svg><span id="bar-setup" class="bar-value"></span>
-    </button>
-    <span class="bar-space"></span>
-    <label class="bar-item bar-pick" title="Microphone. The bar moves while Jarvis listens to you.">
-      <span class="meter"><i></i></span><select id="bar-mic" aria-label="Microphone"></select>
-    </label>
-    <label class="bar-item bar-pick" title="How Jarvis listens">
-      <select id="bar-mode" aria-label="How Jarvis listens"></select>
-    </label>
-    <label class="bar-item bar-pick" title="The AI that answers your questions">
-      <select id="bar-brain" aria-label="AI that answers"></select>
-    </label>
-  </div>
-
-  <section id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden>
-    <div class="confirm-card">
-      <p class="confirm-label"><span class="mark" aria-hidden="true"></span>Jarvis needs your yes</p>
-      <p id="confirm-text" class="confirm-text"></p>
-      <div class="confirm-buttons">
-        <button id="confirm-yes" type="button" class="primary">Yes, do it</button>
-        <button id="confirm-no" type="button" class="secondary">No</button>
-        <span class="note">or say “yes”</span>
+      <div class="picks">
+        <label class="pick" title="The AI that answers you"><select id="bar-brain" aria-label="AI that answers"></select></label>
+        <label class="pick" title="Microphone. The bar moves while Jarvis listens to you."><span class="meter"><i></i></span><select id="bar-mic" aria-label="Microphone"></select></label>
+        <label class="pick" title="How Jarvis listens"><select id="bar-mode" aria-label="How Jarvis listens"></select></label>
       </div>
-    </div>
-  </section>
+    </form>
+  </div>
 
   <div id="scrim" class="scrim" hidden></div>
 
@@ -181,11 +113,6 @@
       </button>
     </div>
     <div class="panel-body">
-      <section id="setup-card" class="card" hidden>
-        <h3>Still to set up</h3>
-        <div id="setup-items" class="setup-items"></div>
-        <p class="note">Don't need one of these? Turn its plugin off and the reminder goes away.</p>
-      </section>
       <section class="card">
         <h3>General</h3>
         <div class="row">
@@ -268,11 +195,6 @@
           <button type="submit" class="primary">Save provider</button>
         </form>
       </section>
-      <section class="card">
-        <h3>Memory</h3>
-        <p class="note">Facts Jarvis remembers about you (say "remember that…"). Claude sees them with every question.</p>
-        <ul id="memories" class="memories"></ul>
-      </section>
       <h3 class="section-title">Plugins</h3>
       <div id="plugins"></div>
       <h3 class="section-title">Tool servers (MCP)</h3>
@@ -280,14 +202,84 @@
     </div>
   </aside>
 
-  <aside id="transcript" class="panel" hidden>
+  <aside id="about" class="panel" hidden>
     <div class="panel-header">
-      <h2>Conversation</h2>
-      <button id="transcript-close" class="icon-button" aria-label="Close conversation">
+      <h2>What I know about you</h2>
+      <button id="about-close" class="icon-button" aria-label="Close">
         <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
       </button>
     </div>
-    <main id="chat" class="panel-body chat"><p id="chat-empty" class="note">Nothing said yet.</p></main>
+    <div class="panel-body">
+      <section id="noticed-card" class="card" hidden>
+        <h3>I noticed this. Is it right?</h3>
+        <ul id="noticed" class="memories"></ul>
+      </section>
+      <section class="card">
+        <h3>Facts</h3>
+        <p class="note">Claude sees these with every question. Click one to correct it.</p>
+        <ul id="facts" class="memories"></ul>
+        <form id="fact-form" class="inline-form" autocomplete="off">
+          <input id="fact-new" type="text" maxlength="300" placeholder="my sister is Ana" aria-label="Something to remember">
+          <button type="submit" class="secondary">Remember</button>
+        </form>
+      </section>
+      <section id="tidied-card" class="card" hidden>
+        <h3>Tidied up by itself</h3>
+        <p class="note">Facts that said the same, or where a newer one replaced an older one.</p>
+        <ul id="tidied" class="memories"></ul>
+      </section>
+      <section class="card">
+        <h3>Lessons from my mistakes</h3>
+        <p class="note">When I get something wrong, say “no, I meant…” and I'll offer to remember it.</p>
+        <ul id="lessons" class="memories"></ul>
+      </section>
+    </div>
+  </aside>
+
+  <aside id="connect" class="panel" hidden>
+    <div class="panel-header">
+      <h2>Connect</h2>
+      <button id="connect-close" class="icon-button" aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+      </button>
+    </div>
+    <div class="panel-body">
+      <section id="connect-weather" class="card">
+        <h3>Your city</h3>
+        <form id="city-form" class="inline-form" autocomplete="off">
+          <input id="city" type="text" placeholder="Chisinau" aria-label="Your city">
+          <button type="submit" class="primary">Save</button>
+        </form>
+        <p id="city-note" class="note" role="status">For “What's the weather?” and rain warnings.</p>
+      </section>
+      <section id="connect-todo" class="card">
+        <h3>Todoist, about 1 minute</h3>
+        <ol class="guide">
+          <li><span>Open your Todoist settings and copy the <b>API token</b>.</span><button type="button" class="secondary small" data-page="todoist">Open Todoist</button></li>
+          <li><span>Paste it here. It is kept in Windows Credential Manager.</span></li>
+        </ol>
+        <form id="todoist-form" class="inline-form" autocomplete="off">
+          <input id="todoist-token" type="password" placeholder="API token" aria-label="Todoist API token">
+          <button type="submit" class="primary">Connect</button>
+        </form>
+        <p id="todoist-note" class="note" role="status"></p>
+      </section>
+      <section id="connect-google" class="card">
+        <h3>Google Calendar and Gmail, about 10 minutes, once</h3>
+        <p class="note">Google only lets an app read your email if the app is yours, so you make one. Use the same Google account in every step.</p>
+        <ol class="guide">
+          <li><span>Make a project. Any name works.</span><button type="button" class="secondary small" data-page="google_project">Open</button></li>
+          <li><span>Press <b>Enable</b> on both pages.</span><span class="pair"><button type="button" class="secondary small" data-page="google_calendar">Calendar</button><button type="button" class="secondary small" data-page="google_gmail">Gmail</button></span></li>
+          <li><span>Press <b>Get started</b>: app name Jarvis, your email, audience <b>External</b>. Then under Audience press <b>Publish app</b>, or Google signs you out every 7 days.</span><button type="button" class="secondary small" data-page="google_consent">Open</button></li>
+          <li><span>Choose <b>Desktop app</b>, press Create, then <b>Download JSON</b>.</span><button type="button" class="secondary small" data-page="google_client">Open</button></li>
+          <li><span>I find that file in your Downloads folder, and Google asks you to sign in. It warns that the app isn't verified: that's your own app.</span></li>
+        </ol>
+        <button id="google-connect" type="button" class="primary">Sign in to Google</button>
+        <p id="google-note" class="note" role="status"></p>
+      </section>
+      <p id="connect-done" class="note" hidden>Everything is connected.</p>
+      <p class="note">Don't need one of these? Turn its plugin off in the settings and the reminder goes away.</p>
+    </div>
   </aside>
 
   <aside id="talk-log" class="panel" hidden>

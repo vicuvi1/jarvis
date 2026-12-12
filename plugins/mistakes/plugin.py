@@ -180,6 +180,10 @@ class MistakesPlugin(BasePlugin):
                                (time.time(), lesson))
         return ToolResult("Saved. You see it from the next question on.")
 
+    def forget(self, lesson_id: int) -> bool:
+        return self.ctx.store.execute(
+            "DELETE FROM lessons WHERE id = ?", (lesson_id,)).rowcount > 0
+
     async def forget_lesson(self, args: dict) -> ToolResult:
-        gone = self.ctx.store.execute("DELETE FROM lessons WHERE id = ?", (args["id"],)).rowcount
+        gone = self.forget(args["id"])
         return ToolResult("Forgotten." if gone else "There is no such lesson.", is_error=not gone)

@@ -81,7 +81,6 @@ OTHER_UNREACHABLE = "{name} isn't answering properly. Details are on screen."
 CLAUDE_UNREACHABLE = "I can't reach Claude right now. Please try again in a moment."
 OFFLINE = "I'm offline. Timers, volume, routines and other instant commands still work."
 SPOKEN_ERROR_EVERY_SECS = 20
-WORK_MODE_STEPS = 2
 OWN_WORK = "tasks__"
 FALSE_CUTS_ALLOWED = 2
 SAME_CLICK_SECS = 10
@@ -612,8 +611,8 @@ class VoiceEngine:
             self._show_work()
 
     def _show_work(self):
-        """The window goes into work mode at the second step: one tool call is just an answer."""
-        if self.work and len(self.work.steps) >= WORK_MODE_STEPS:
+        """The window shows the steps under the request, from the first one on."""
+        if self.work and self.work.steps:
             self.on_event({"type": "work", "work": self.work.snapshot()})
 
     def _on_tool(self, frame):
@@ -717,6 +716,7 @@ class VoiceEngine:
     def _on_silent(self):
         """Claude heard that the sentence wasn't meant for Jarvis."""
         self.turns.set(answered_by="quiet")
+        self.on_event({"type": "overheard"})
         self.on_event({"type": "status", "value": "idle"})
 
     def _listen_while_thinking(self):

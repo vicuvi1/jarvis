@@ -1,7 +1,7 @@
-"""Work mode: one request followed step by step, for the panel on the right of the window.
+"""One request followed step by step, for the window.
 
 The voice engine keeps a Work for what it is doing now, the tasks plugin one for its background
-job. Whoever changes it sends snapshot() to the window, which draws the whole panel from it.
+job. Whoever changes it sends snapshot() to the window, which draws the whole list from it.
 """
 import itertools
 import time
@@ -27,9 +27,20 @@ STEP_NAMES = {
     "system__open_app": "Open an app",
     "system__open_website": "Open a website",
     "system__set_volume": "Set the volume",
+    "media__play_song": "Play a song",
+    "memory__update": "Correct what I know about you",
+    "mistakes__learn": "Remember this for next time",
+    "routines__save": "Save a routine",
+    "routines__schedule": "Plan this",
+    "screen__look": "Look at your screen",
+    "tasks__start": "Start a job in the background",
     "timers__set_alarm": "Set an alarm",
     "timers__set_reminder": "Set a reminder",
     "timers__set_timer": "Set a timer",
+    "todo__add": "Add to your to-do list",
+    "todo__delete": "Delete a task",
+    "todo__finish": "Tick off a task",
+    "todo__list": "Check your to-do list",
     "weather__forecast": "Check the weather",
     "web__search": "Search the web",
     "windows__arrange": "Arrange your windows",

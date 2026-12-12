@@ -46,20 +46,26 @@ SET_TIMER = ("c2", "timers__set_timer", {"minutes": 25})
 CLOSE_TAB = ("c3", "system__close_app", {"name": "YouTube"})
 
 
-def test_one_tool_is_just_an_answer(engine):  # noqa: F811
+def test_an_answer_without_tools_shows_no_steps(engine):  # noqa: F811
+    hear(engine, "how are you")
+    claude_answers(engine, "Fine.")
+    assert works(engine) == []
+
+
+def test_one_tool_shows_one_step(engine):  # noqa: F811
     hear(engine, "open VS Code")
     claude_calls(engine, OPEN_CODE)
     tool_returns(engine, "c1")
     claude_answers(engine, "Opened.")
-    assert works(engine) == []
+    assert [step["status"] for step in works(engine)[-1]["steps"]] == ["ok"]
 
 
-def test_the_second_step_starts_work_mode_and_the_answer_ends_it(engine):  # noqa: F811
+def test_every_step_is_shown_and_the_answer_ends_the_work(engine):  # noqa: F811
     hear(engine, "get my desk ready")
     claude_calls(engine, OPEN_CODE)
     tool_returns(engine, "c1")
     claude_calls(engine, SET_TIMER)
-    started = works(engine)[0]
+    started = works(engine)[-1]
     assert (started["goal"], started["status"]) == ("get my desk ready", "running")
     assert [(s["title"], s["detail"], s["status"]) for s in started["steps"]] == [
         ("Open an app", "VS Code", "ok"), ("Set a timer", "25", "running")]
@@ -129,7 +135,7 @@ def test_a_second_question_at_once_is_shown_as_not_done(engine):  # noqa: F811
 def test_starting_a_background_job_is_not_a_step_of_its_own(engine):  # noqa: F811
     hear(engine, "research microphones")
     claude_calls(engine, ("c1", "tasks__start", {"goal": "x"}), OPEN_CODE)
-    assert works(engine) == []
+    assert [step["title"] for step in works(engine)[-1]["steps"]] == ["Open an app"]
 
 
 def test_step_words():

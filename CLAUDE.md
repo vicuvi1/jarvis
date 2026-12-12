@@ -69,6 +69,10 @@ Haiku, easy to add many plugins over time.
   `WakeWordGate` listens while Jarvis thinks and speaks; speech opens a turn, which interrupts.
   Sound that lost more than 14 dB to the canceller is Jarvis's own leftover echo and is ignored
   (simulated with the user's recordings: 0 self-interruptions in 51 trials).
+- Open conversation ("Let's talk", `plugins/conversation`, bus topic `"conversation"`): the gate's
+  `always_open` lets every sentence open a turn until "that's all" or 3 quiet minutes. Claude gets
+  `[Open microphone]` with each sentence and answers `(silent)` to what isn't meant for Jarvis;
+  `voice/silence.py` takes that out before the voice and the window.
 - Noise (a turn without words): checking for words before interrupting doesn't work (the first
   second of a noise also transcribes to words), so Jarvis is cut off and then goes on:
   `_on_nothing_heard` in `voice/engine.py` speaks the part not spoken yet, or asks Claude again
@@ -169,6 +173,9 @@ Each plugin = folder `plugins/<name>/` with:
   reply, timings) and the last 50 recordings (setting `keep_recordings`), filled in by
   `voice/engine.py`. Dictation is never logged, and a tool's result only when it failed.
   `find_problems` marks what went wrong with plain rules
+- Learning by itself: `plugins/memory` merges its facts once a day (`tidy`; the old ones stay in
+  `old_facts` for "Put back"), `plugins/routines` offers a schedule (kind `"ask"`) for what is asked
+  at the same time on three days, `plugins/mistakes` asks about a sentence that went wrong twice
 - Mistakes: `core/mistakes.py` copies each problem from the talk log into table `mistakes` once (the
   turn must be 2 minutes old), until somebody reviews them, next to what could be better (kinds in `IMPROVEMENTS`:
   ideas from the user or Claude, and commands that could be instant). Before improving Jarvis, read
@@ -181,9 +188,9 @@ Each plugin = folder `plugins/<name>/` with:
 - Say what really happened: `system__open_app` checks that the window is in front, and
   `media__play_song` that the song plays, before the reply claims it
 - Work mode: `core/work.py` follows one request step by step. The engine keeps a `Work` for the
-  conversation and sends it to the window from the second tool call on; the tasks plugin publishes
-  its own on the bus topic `"work"`. The page (`showWork` in `app.js`) slides a panel in on the right
-  and moves the yes/no question into it. Haiku hands long or hard jobs to the tasks plugin itself
+  conversation and sends it to the window from the first tool call on; the tasks plugin publishes
+  its own on the bus topic `"work"`. The page (`showWork` in `app.js`) shows the steps under the
+  request, and the yes/no card at the end of the conversation. Haiku hands long or hard jobs to the tasks plugin itself
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.
 
 PluginManager:

@@ -79,7 +79,8 @@ To point the same shortcuts at the built `dist\Jarvis\Jarvis.exe` instead (Optio
 powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 ```
 
-- Hold the orb, or hold **Ctrl+1** anywhere in Windows, and speak. Release to send.
+- Hold the eclipse, or hold **Ctrl+1** anywhere in Windows, and speak. Release to send.
+- Or say **"Let's talk"** (or click it, top left) and speak freely: see Open conversation below.
 - Or switch ⚙ → "How to talk to Jarvis" to **Wake word**: start with the name
   and keep going: "Jarvis, what time is it?". It answers when you stop talking (Ctrl+1 keeps
   working too). To hear its name, Jarvis transcribes the first words of anything said near
@@ -89,16 +90,13 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
   use the mic gain setting (with "auto", set from how loud you said the name).
 - Or type a question in the box at the bottom and press Enter: it's answered (and spoken)
   exactly like a spoken one.
-- The window is a dashboard: the conversation on the left; on the right the time, weather
-  (your city), running timers and reminders with a live countdown (× cancels), your latest
-  notes and how fast Jarvis answers (click it for details). Below 900 px wide only the
-  conversation shows.
-- While you talk, the orb grows and shrinks with your actual mic volume, so you can see it
-  hears you.
-- The window opens with your last 20 messages (under "Earlier"), so you can scroll back.
-- The status under the name shows Starting / Ready / Listening / Thinking / Speaking.
-- Under each answer: the time, ⚡ instant when no Claude was needed, and how fast it heard
-  and answered you.
+- The start page offers what Jarvis can do right now: today's meetings, tasks and new email,
+  a finished background job, your routines, things still to connect. One click does it.
+- A request opens the conversation: what you said, each step Jarvis takes with its time, the
+  yes card when it needs one, and the answer. On the left are your requests, newest first;
+  click one to go back to it. Click "Jarvis" for the start page (it also returns after ten
+  quiet minutes). "That was wrong" under an answer helps you correct it.
+- While you talk, the light around the eclipse follows your voice, so you can see it hears you.
 - ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
   (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram
   if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins.
@@ -112,8 +110,8 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 
 Closing the window hides Jarvis to the tray (bottom right of the taskbar); Ctrl+1 keeps
 working. Use the tray icon to show it again, mute the microphone, or quit. In the window:
-🎙 mutes the microphone, ≡ shows activity (speed of recent answers, tool calls) and ⚙ opens
-settings, including every plugin's settings and an on/off switch.
+🎙 mutes the microphone. On the left are "About you", "Activity and routines" (also the speed of
+recent answers and tool calls), the talk log, spending and the settings with every plugin.
 
 What you can ask (instant answers, no Claude needed):
 
@@ -185,7 +183,19 @@ use and per AI, and the latest calls.
 **Be quiet, or close.** "Stop", "shut up" or "okay, just stop talking and listen" silence Jarvis
 at once. "Close yourself" or "quit Jarvis" asks for a yes, says goodbye and quits the app.
 
-**Talk log.** "Talk log" under the typing box lists everything you said: the recording (Play), the words
+**Open conversation.** "Let's talk" keeps the microphone open: no key and no name, until you
+say "that's all", click the button again, or nobody speaks for three minutes. Everything said
+near the microphone is then turned into text on this PC and sent to the AI that answers, also
+what you say to somebody else. Jarvis is told to stay quiet when a sentence clearly isn't for
+it; the window marks it "Not for me". It can still guess wrong, so end the conversation before
+private calls. Your music stays quieter until it ends.
+
+**To-do list (Todoist).** "What's on my to-do list?", "What do I have to do today?", "Add call the
+bank tomorrow at 9 to my to-do list", "I finished the report". "Undo that" brings a finished
+task back; deleting asks first. Connect it once: "Connect" on the left, then paste your Todoist API
+token.
+
+**Talk log.** "Talk log" on the left lists everything you said: the recording (Play), the words
 Jarvis heard, what they were corrected to, what it did, what it said and how long it took. Simple
 rules (`find_problems` in `core/turns.py`, no AI) mark what may have gone wrong: cut off, action
 failed, kept talking, you corrected it, slow. The last 50 recordings stay on this PC in
@@ -199,17 +209,18 @@ the talk log copies the open ones, the most frequent kind first, to paste to Cla
 reviewed" closes them, so the next report only has new ones. In a terminal:
 `.\.venv\Scripts\python scripts\mistakes.py`. When Jarvis does the wrong thing, say "That was
 wrong, next time do this instead": it asks, then keeps the lesson for good. "What did you learn?"
-and "What mistakes did you make?" tell you what it has.
+and "What mistakes did you make?" tell you what it has. When it gets the same sentence wrong a
+second time, it asks once what it should have done.
 
 **Teach it what you said.** Open a turn in the talk log, change the words to what you really said
 and press Teach. "Open this code" corrected to "Open VS Code" works from the next sentence on,
 while "explain this code" stays as it is. ⚙ → "Corrections you taught" lists them and forgets them.
 
-**The bar under the typing box** also shows what still needs setting up, the microphone (with a
-level meter that moves while Jarvis listens) and how Jarvis listens. Spending has a daily limit:
-Jarvis tells you at 80 % and at 100 %, and keeps working.
+**Under the typing box** are the AI that answers, the microphone (with a level meter that moves
+while Jarvis listens) and how Jarvis listens. Spending has a daily limit: Jarvis tells you at
+80 % and at 100 %, and keeps working.
 
-**Other AI providers.** Pick the AI at the bottom right of the window; "Add another AI…" adds one: any service that speaks the
+**Other AI providers.** Pick the AI under the typing box; "Add another AI…" adds one: any service that speaks the
 OpenAI chat protocol (OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, xAI, or Ollama on this
 PC). Paste its key and the model's name, press Test, then choose it. It then gets everything you
 say and what the tools find. Background tasks, second opinions and dictation clean-up stay on
@@ -242,7 +253,7 @@ takes several minutes (about 7 for 2,800 documents, about 100 MB on disk); after
 checks for new and changed files every half hour. Only the passages that match a question
 are sent to Claude. Turn it off in ⚙ under the files plugin ("Search inside files").
 
-**In the window.** The Activity panel (the chart icon) shows the newest background task
+**In the window.** "Activity and routines" shows the newest background task
 with a Cancel button while it runs, a Do not disturb switch, and your routines with their
 steps, a Run button and × to delete one. To change a routine, say it again with the new
 steps; the new version replaces the old one.
@@ -265,8 +276,10 @@ plugin off in ⚙ if you never want this.
 **Memory.** Jarvis remembers facts you tell it between days ("remember I like 21 degrees"),
 stored only in `data/plugins/memory.db`. Claude sees the saved facts with every question, so
 "set the heating the way I like it" or "what's my sister's name?" just work; Claude can also
-save a fact itself when you ask in other words, and forgetting one asks for a yes first. ⚙ →
-Memory lists every fact with a × to delete it. When something changes ("I work at Y now"), Claude
+save a fact itself when you ask in other words, and forgetting one asks for a yes first. "About
+you" on the left lists every fact: click one to correct it, × forgets it. Once a day, if there are
+new facts, Claude Haiku merges the ones that say the same or contradict each other (the newest
+wins); the page shows what changed, with "Put back". When something changes ("I work at Y now"), Claude
 offers to update the old fact instead of adding a second one.
 
 Claude can also search your past conversations ("what was that restaurant I mentioned last
@@ -402,20 +415,23 @@ in, and its voice (the first use of a language downloads its voice, about 60 MB)
   playing (Spotify, YouTube in the browser, ...) through Windows' media controls.
 - **Briefing** ("Good morning"): weather, today's calendar, timers and notes in a few sentences.
 
-### Google Calendar and Gmail (one-time setup, ~15 minutes)
+### Google Calendar and Gmail (one-time setup, ~10 minutes)
 
-1. Open [Google Cloud Console](https://console.cloud.google.com/), create a project (any name).
-2. *APIs & Services → Library*: enable **Google Calendar API** and **Gmail API**.
-3. *APIs & Services → OAuth consent screen*: choose **External**, fill in the app name and
-   your email, and add your own Google address under **Test users**. Then set the
-   publishing status to **In production**: otherwise Google signs you out every 7 days.
-   Google will warn that the app isn't verified; that's expected for your own app.
-4. *APIs & Services → Credentials → Create credentials → OAuth client ID*, type
-   **Desktop app**. Copy the client ID and client secret.
-5. In Jarvis: ⚙ → Plugins → google, paste both and Save. They're stored in Windows
-   Credential Manager, never in a file.
-6. Ask "What's on my calendar today?". Your browser opens Google's sign-in once; allow
-   access, then ask again. Sending an email or adding an event always asks for a spoken yes.
+Click **Connect** on the left of the window. It lists the steps with a button that opens the right
+Google page for each:
+
+1. Create a project in Google Cloud (any name).
+2. Enable the **Google Calendar API** and the **Gmail API**.
+3. Set up the consent screen: app name, your email, audience **External**, then **Publish app**:
+   otherwise Google signs you out every 7 days. Google will warn that the app isn't verified;
+   that's expected for your own app.
+4. Create an OAuth client of type **Desktop app** and press **Download JSON**.
+5. Press **Sign in to Google**. Jarvis reads the newest `client_secret…json` in your Downloads
+   folder, keeps the client in Windows Credential Manager, and opens Google's sign-in. You can
+   delete the file afterwards.
+
+Or paste the client ID and secret yourself in ⚙ → Plugins → google. Sending an email or adding
+an event always asks for a spoken yes.
 
 ### Faster web search (optional)
 

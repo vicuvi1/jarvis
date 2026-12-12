@@ -175,8 +175,9 @@ async def test_the_setup_reminder_goes_away_step_by_step(tmp_path, monkeypatch):
         app = make_app(tmp_path, monkeypatch)
         app.manager.data_dir = tmp_path / "plugins"
         await app.manager.load_all()
-        assert [item["plugin"] for item in app.missing_setup()] == ["weather", "google"]
+        assert [item["plugin"] for item in app.missing_setup()] == ["weather", "google", "todo"]
         app.settings.set("plugin.weather.city", "Chisinau")
+        Secrets("todo").set("token", "test")
         for key in ("client_id", "client_secret"):
             Secrets("google").set(key, "test")
         assert [item["text"][:7] for item in app.missing_setup()] == ["Sign in"]
@@ -329,20 +330,45 @@ async def test_dashboard_without_engine(tmp_path, monkeypatch):
     app = make_app(tmp_path, monkeypatch)
     app.manager.data_dir = tmp_path / "plugins"
     await app.manager.load_all()
-    app.plugin("notes").add("buy milk")
     data = app.dashboard()
-    assert [note["text"] for note in data["notes"]] == ["buy milk"]
     assert data["weather"] is None and data["timers"] == []
-    assert data["note_count"] == 1 and data["google"] is None and data["task"] is None
-    assert data["memory"] == {"count": 0, "newest": None}
+    assert data["google"] is None and data["todos"] is None and data["task"] is None
+    assert data["noticed"] == 0 and data["routines"] == []
     assert data["today"] == {"problems": 0, "spent": None, "limit": 0}
-    app.plugin("memory").remember("the user likes short answers")
-    assert app.dashboard()["memory"]["count"] == 1
-    store = app.plugin("files").ctx.store
-    store.execute("INSERT INTO indexed (path, changed) VALUES (?, ?)", ("C:/docs/old.txt", 10.0))
-    store.execute("INSERT INTO indexed (path, changed) VALUES (?, ?)", ("C:/docs/lease.pdf", 20.0))
-    assert [file["name"] for file in app.new_files()] == ["lease.pdf", "old.txt"]
     await app.manager.teardown_all()
+
+
+async def test_the_user_corrects_what_jarvis_knows(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    app.manager.data_dir = tmp_path / "plugins"
+    await app.manager.load_all()
+    memory = app.plugin("memory")
+    memory.ctx.store.execute("INSERT INTO suggestions VALUES (1, 0, 'I have a dog')")
+    memory.ctx.store.execute("INSERT INTO suggestions VALUES (2, 0, 'I hate tea')")
+    app.change_about_you("save", 1)
+    about = app.change_about_you("skip", 2)
+    assert [fact["text"] for fact in about["facts"]] == ["I have a dog"] and not about["suggestions"]
+    fact = about["facts"][0]["id"]
+    assert app.change_about_you("edit", fact, " I have two dogs ")["facts"][0]["text"] == "I have two dogs"
+    app.change_about_you("edit", fact, "  ")
+    app.change_about_you("save", 9)
+    assert len(app.change_about_you("add", None, "I like coffee")["facts"]) == 2
+    assert len(app.change_about_you("forget", fact)["facts"]) == 1
+    lessons = app.plugin("mistakes")
+    await lessons.learn({"lesson": "When the user says X, do Y."})
+    assert app.change_about_you("forget_lesson", 1)["lessons"] == []
+    await app.manager.teardown_all()
+
+
+def test_only_known_pages_are_opened(monkeypatch):
+    from ui.app import Api
+
+    opened = []
+    monkeypatch.setattr("ui.app.webbrowser.open", opened.append)
+    api = Api(None)
+    api.open_setup_page("todoist")
+    api.open_setup_page("https://evil.example")
+    assert len(opened) == 1 and opened[0].startswith("https://app.todoist.com/")
 
 
 def test_kokoro_falls_back_to_piper_for_other_languages():
