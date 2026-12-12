@@ -77,6 +77,8 @@ class RouterProcessor(FrameProcessor):
       (the exchange is still written to Claude's context, so follow-ups make sense)
     - otherwise the transcript goes on to Claude, with the current date and time added
 
+    recalled: an old conversation the user opened; Claude gets it before the next transcript.
+
     Before Claude answers, the system prompt is refreshed when plugin data (memories) changed.
     """
 
@@ -108,6 +110,7 @@ class RouterProcessor(FrameProcessor):
         self.base_prompt = base_prompt
         self.sent_prompt = base_prompt
         self.last_turn = time.monotonic()
+        self.recalled = ""
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
@@ -124,6 +127,9 @@ class RouterProcessor(FrameProcessor):
     async def handle(self, text: str) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
         await self.start_fresh_after_a_break()
+        if self.recalled:
+            await self.add_to_context(self.recalled)
+            self.recalled = ""
         if self.on_heard:
             await self.on_heard(text)
         action = self.confirm.take()

@@ -16,7 +16,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h2v4H3zm4-4h2v12H7zm4-3h2v18h-2zm4 5h2v8h-2zm4 2h2v4h-2z"/></svg>
       <span><b id="talk-freely-title">Let's talk</b><small id="talk-freely-note">No key, no “Jarvis”. Just speak</small></span>
     </button>
-    <input id="find" class="find" type="search" placeholder="Find a request" aria-label="Find a request">
+    <input id="find" class="find" type="search" placeholder="Find something you asked" aria-label="Find something you asked">
     <div id="runs" class="runs"></div>
     <div class="places">
       <button id="setup-button" type="button" class="place" hidden><span class="place-dot"></span>Connect<b id="bar-setup"></b></button>
@@ -117,19 +117,6 @@
   </div>
 
   <div id="scrim" class="scrim" hidden></div>
-
-  <aside id="past" class="panel" hidden>
-    <div class="panel-header">
-      <h2 id="past-date"></h2>
-      <button id="past-close" class="icon-button" aria-label="Close">
-        <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.600 5.600-1.400 1.400-5.600-5.600L6.400 19 5 17.600l5.600-5.600L5 6.400z"/></svg>
-      </button>
-    </div>
-    <div class="panel-body">
-      <div id="past-messages" class="past-messages"></div>
-      <button id="past-again" type="button" class="primary">Ask this again</button>
-    </div>
-  </aside>
 
   <aside id="settings" class="panel" hidden>
     <div class="panel-header">

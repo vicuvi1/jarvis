@@ -363,11 +363,8 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 .fixing .meta { display: none; }
 .fix { display: flex; align-items: center; gap: 8px; }
 .fix input { flex: 1; min-width: 0; min-height: 42px; margin: 0; font-size: 16px; }
-.past-messages { display: flex; flex-direction: column; gap: 14px; }
 .only-read-aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .wrong:hover { background: var(--card-hover); color: var(--text); }
-.divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12.5px; }
-.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 
 :is(.chat, .runs)::-webkit-scrollbar { width: 8px; }
 :is(.chat, .runs)::-webkit-scrollbar-thumb { border-radius: 8px; background: var(--line-strong); }

@@ -71,6 +71,7 @@ const jarvis = {
       currentReply = null;
       placeUndo();
       refreshDashboard();
+      refreshConversations();
     }
     else if (event.type === "level") setLevel(event.value);
     else if (event.type === "error") showBanner(event.message);
@@ -80,6 +81,8 @@ const jarvis = {
     else if (event.type === "work") showWork(event.work);
     else if (event.type === "conversation") setTalkingFreely(event.value);
     else if (event.type === "overheard") markOverheard();
+    else if (event.type === "new_conversation") clearChat(event.id);
+    else if (event.type === "conversations") refreshConversations();
   },
 };
 
@@ -198,7 +201,6 @@ function showConfirm(prompt, preview = "") {
 const STEP_STATE = { asking: "Waiting for your yes", stopped: "Not done", error: "Failed" };
 const works = {};
 const workCards = {};
-const workAsked = {};
 
 const isOpen = (work) => work?.status === "running" || work?.status === "asking";
 
@@ -216,10 +218,6 @@ function showWork(work) {
     addToChat(card, false);
   }
   workCards[work.id] = card;
-  if (work.kind === "now") {
-    workAsked[work.id] ??= lastMessage("user");
-    if (workAsked[work.id]) workAsked[work.id].work = work;
-  }
   $("thinking").hidden = true;
   renderRuns();
   showHeadline();
@@ -280,29 +278,39 @@ function answerConfirm(answer) {
   window.pywebview.api.send_text(answer);
 }
 
-/* The list on the left: background work, then what you asked for, newest first. */
+/* The list on the left: background work, then your conversations, newest first. The one on
+   screen is the one you are in: opening an old one goes on with it. */
 
-const NO_REQUEST = /^(?:yes|yeah|yep|no|nope|ok|okay|sure|stop|thanks|thank you|go ahead)\b[^a-z]*$/i;
-const RUNS_SHOWN = 30;
+let conversations = [];
+let openId = null;
+
+async function refreshConversations() {
+  if (!window.pywebview?.api) return;
+  conversations = await window.pywebview.api.conversations();
+  renderRuns();
+}
 
 function renderRuns() {
   if ($("find").value.trim()) return;
   const rows = [];
   if (works.background) {
-    rows.push(element("p", "runs-label", "In the background"),
-      runRow(works.background.goal, works.background.status, () => workCards[works.background.id]));
+    const { goal, status, id } = works.background;
+    rows.push(element("p", "runs-label", "In the background"), runRow(goal, status, "", () => showBackgroundWork(id)));
   }
-  const asked = [...$("chat").querySelectorAll(".message.user:not(.overheard)")]
-    .filter((message) => message.raw && !NO_REQUEST.test(message.raw)).slice(-RUNS_SHOWN).reverse();
   let day = null;
-  for (const message of asked) {
-    if (dayLabel(message.date) !== day) {
-      day = dayLabel(message.date);
+  for (const item of conversations) {
+    const date = new Date(item.ts * 1000);
+    if (dayLabel(date) !== day) {
+      day = dayLabel(date);
       rows.push(element("p", "runs-label", day));
     }
-    rows.push(runRow(message.raw, message.work?.status || "", () => message));
+    const live = item.id === openId;
+    const row = runRow(item.title, live ? works.now?.status || "" : "",
+      "", () => openConversation(item.id));
+    row.classList.toggle("live", live && !atHome());
+    rows.push(row);
   }
-  if (!rows.length) rows.push(element("p", "runs-label", "What you ask me shows up here."));
+  if (!rows.length) rows.push(element("p", "runs-label", "Your conversations show up here."));
   $("runs").replaceChildren(...rows);
 }
 
@@ -312,35 +320,54 @@ async function findRequests() {
   if (!query) return renderRuns();
   const found = await window.pywebview.api.find_requests(query);
   if (query !== $("find").value.trim()) return;
-  $("runs").replaceChildren(...found.map((item) => {
-    const row = element("button", "run");
-    row.type = "button";
-    row.title = item.text;
-    row.append(element("i"), element("span", "", item.text),
-      element("small", "", shortTimeLabel(new Date(item.ts * 1000))));
-    row.addEventListener("click", () => openPast(item));
-    return row;
-  }));
+  $("runs").replaceChildren(...found.map((item) => runRow(item.text, "",
+    shortTimeLabel(new Date(item.ts * 1000)), () => openConversation(item.conversation, item.text))));
   if (!found.length) $("runs").append(element("p", "runs-label", "Nothing found."));
 }
 
-/* An old request and what followed, without mixing it into today's conversation */
-async function openPast(item) {
-  const messages = await window.pywebview.api.conversation_from(item.id);
-  $("past-date").textContent = timeLabel(new Date(item.ts * 1000));
-  $("past-messages").replaceChildren(...messages.map((old) => {
-    const message = element("div", `message ${old.role === "user" ? "user" : "jarvis"}`);
-    const bubble = element("div", "bubble");
-    if (old.role === "user") bubble.textContent = old.text;
-    else renderReply(bubble, old.text);
-    message.append(bubble);
-    return message;
-  }));
-  $("past-again").onclick = () => {
-    closePanels();
-    ask(item.text)();
-  };
-  openPanel("past");
+function runRow(text, status, note, open) {
+  const row = element("button", `run ${status}`);
+  row.type = "button";
+  row.title = text;
+  row.append(element("i"), element("span", "", text), element("small", "", note));
+  row.addEventListener("click", open);
+  return row;
+}
+
+async function openConversation(id, sentence) {
+  if (isOpen(works.now) && id !== openId) return showBanner("Jarvis is still working. Say “stop”, or wait until it's done.");
+  if (id !== openId) {
+    const messages = await window.pywebview.api.open_conversation(id);
+    if (!messages.length) return;
+    clearChat(id);
+    for (const item of messages) addHistoryMessage(item);
+  } else {
+    window.pywebview.api.open_conversation(id);
+  }
+  showHome(false);
+  scrollDown();
+  renderRuns();
+  if (sentence) markFound([...$("chat").querySelectorAll(".message.user")].find((message) => message.raw === sentence));
+}
+
+function markFound(node) {
+  if (!node) return;
+  node.scrollIntoView({ block: "start" });
+  node.classList.add("found");
+}
+
+function showBackgroundWork(id) {
+  if (!workCards[id].isConnected) addToChat(workCards[id]);
+  showHome(false);
+  workCards[id].scrollIntoView({ block: "start" });
+}
+
+/* Empty the page for another conversation. The dots and the yes card live in the chat too. */
+function clearChat(id) {
+  openId = id;
+  currentReply = null;
+  delete works.now;
+  for (const node of [...$("chat").children]) if (!node.id) node.remove();
 }
 
 /* Now playing: what Windows plays, with its buttons and the speaker volume */
@@ -367,21 +394,6 @@ function renderPlayer(now) {
   }
 }
 
-function runRow(text, status, target) {
-  const row = element("button", `run ${status}`);
-  row.type = "button";
-  row.title = text;
-  row.append(element("i"), element("span", "", text));
-  row.addEventListener("click", () => {
-    showHome(false);
-    const node = target();
-    node.scrollIntoView({ block: "start" });
-    node.classList.remove("found");
-    requestAnimationFrame(() => node.classList.add("found"));
-  });
-  return row;
-}
-
 function dayLabel(date) {
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86400000);
   if (days === 0) return "Today";
@@ -398,6 +410,7 @@ function showHome(on) {
   if (atHome() === on) return;
   document.body.classList.toggle("at-home", on);
   showHeadline();
+  renderRuns();
   if (on) refreshDashboard();
 }
 
@@ -406,7 +419,7 @@ const atHome = () => document.body.classList.contains("at-home");
 /* Nobody used the conversation for a while and nothing is going on: back to the start page. */
 function leaveOldConversation() {
   const quiet = lastStatus === "idle" && !talkingFreely && !isOpen(works.now) && $("confirm").hidden;
-  if (!atHome() && quiet && !document.hidden && Date.now() - usedAt > HOME_AFTER_MINUTES * 60000) showHome(true);
+  if (!atHome() && quiet && !document.hidden && Date.now() - usedAt > HOME_AFTER_MINUTES * 60000) goHome();
 }
 
 function setLevel(dbfs) {
@@ -509,7 +522,7 @@ function addUserMessage(text, spoken) {
   const message = addMessage("user", text);
   message.spoken = spoken;
   message.classList.toggle("newest", Boolean(spoken));
-  renderRuns();
+  refreshConversations();
 }
 
 /* Correct a sentence: Jarvis does it again with the right words, and if it had heard them
@@ -684,12 +697,15 @@ function addInline(node, text) {
   return node;
 }
 
-function showHistory(history) {
-  for (const item of history) {
-    addMessage(item.role === "user" ? "user" : "jarvis", item.text, new Date(item.ts * 1000), false);
-  }
-  if (history.length) addToChat(element("div", "divider", "Since you opened Jarvis"), false);
-  renderRuns();
+function addHistoryMessage(item) {
+  addMessage(item.role === "user" ? "user" : "jarvis", item.text, new Date(item.ts * 1000), false);
+}
+
+/* The start page. What you ask from there is a new conversation, unless something still runs. */
+function goHome() {
+  showHome(true);
+  if (lastStatus !== "idle" || isOpen(works.now) || !$("confirm").hidden) return;
+  window.pywebview.api.leave_conversation();
 }
 
 function sendTyped(event) {
@@ -1707,7 +1723,7 @@ $("fact-form").addEventListener("submit", (event) => {
   changeAbout("add", null, $("fact-new").value);
   $("fact-new").value = "";
 });
-$("home-button").addEventListener("click", () => showHome(true));
+$("home-button").addEventListener("click", goHome);
 $("talk-freely").addEventListener("click", () => window.pywebview.api.set_conversation(!talkingFreely));
 $("bar-mode").addEventListener("change", (event) => quickSetting("listen_mode", event.target.value));
 $("bar-mic").addEventListener("change", (event) => {
@@ -1740,7 +1756,6 @@ $("find").addEventListener("input", () => {
   clearTimeout(findTimer);
   findTimer = setTimeout(findRequests, 150);
 });
-$("past-close").addEventListener("click", closePanels);
 document.querySelectorAll("[data-play]").forEach((button) => {
   button.addEventListener("click", async () => renderPlayer(await window.pywebview.api.control_player(button.dataset.play)));
 });
@@ -1772,8 +1787,9 @@ setInterval(tickClock, 1000);
 
 window.addEventListener("pywebviewready", async () => {
   state = await window.pywebview.api.ready();
-  showHistory(state.history);
-  scrollDown();
+  openId = state.conversation;
+  for (const item of state.history) addHistoryMessage(item);
+  refreshConversations();
   fillSettings();
   renderProviders(await window.pywebview.api.providers());
   refreshDashboard();

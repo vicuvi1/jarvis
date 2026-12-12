@@ -12,7 +12,7 @@ PRICES = {
     "claude-opus": (4.00, 20.00, 0.20, 5.00),
 }
 CLAUDE = "Claude"
-SOURCE_NAMES = {"voice": "questions", "tasks": "background tasks", "dictation": "dictation",
+SOURCE_NAMES = {"voice": "questions", "titles": "conversation titles", "tasks": "background tasks", "dictation": "dictation",
                 "second_opinion": "second opinions", "memory": "memory suggestions",
                 "journal": "the journal", "meetings": "meeting notes",
                 "provider_test": "connection tests"}

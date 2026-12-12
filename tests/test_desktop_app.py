@@ -284,15 +284,14 @@ def test_mute_blocks_the_talk_key(tmp_path, monkeypatch):
     assert calls[-1] == "press"
 
 
-def test_window_starts_with_recent_history(tmp_path, monkeypatch):
-    from core.db import add_history
-
+def test_window_starts_with_the_conversation_that_goes_on(tmp_path, monkeypatch):
     app = make_app(tmp_path, monkeypatch)
-    for number in range(25):
-        add_history(app.db, "user", f"question {number}")
-    history = app.initial_state()["history"]
-    assert len(history) == 20
-    assert history[0]["text"] == "question 5" and history[-1]["text"] == "question 24"
+    app.remember({"type": "user", "text": "question"})
+    app.remember({"type": "assistant", "text": "answer"})
+    app.remember({"type": "assistant_end"})
+    assert [item["text"] for item in app.initial_state()["history"]] == ["question", "answer"]
+    app.conversations.leave()
+    assert app.initial_state()["history"] == []
 
 
 async def test_timers_strip_lists_and_cancels(tmp_path, monkeypatch):

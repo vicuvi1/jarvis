@@ -15,14 +15,14 @@ import webview
 from loguru import logger
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
+from brain.pipeline import IDLE_RESET_SECS
 from core import mistakes, providers
 from core.clipboard import set_clipboard_text
+from core.conversations import Conversations, write_titles
 from core.db import (
     add_history,
     connect,
-    conversation_from,
     find_requests,
-    recent_history,
     recent_tool_calls,
 )
 from core.latency import average_latency, recent_latency, record_latency
@@ -144,8 +144,14 @@ class Api:
     def find_requests(self, query: str) -> list[dict]:
         return find_requests(self._app.db, query)
 
-    def conversation_from(self, message_id: int) -> list[dict]:
-        return conversation_from(self._app.db, message_id)
+    def conversations(self) -> list[dict]:
+        return self._app.conversations.newest()
+
+    def open_conversation(self, conversation: int) -> list[dict]:
+        return self._app.open_conversation(conversation)
+
+    def leave_conversation(self):
+        self._app.conversations.leave()
 
     def fix_heard(self, heard: str, meant: str) -> dict:
         return self._app.fix_heard(heard, meant)
@@ -257,6 +263,8 @@ class JarvisApp:
     def __init__(self):
         self.db = connect()
         self.settings = Settings(self.db)
+        self.conversations = Conversations(self.db)
+        self.claude_knows = self.conversations.current
         self.manager = PluginManager(self.settings, self.db)
         self.manager.discover()
         self.manager.bus.subscribe("announce", self.notify)
@@ -378,6 +386,7 @@ class JarvisApp:
         self.hotkey.start()
         self.set_dictate_hotkey()
         self.set_explain_hotkey()
+        self.title_conversations()
 
     def set_dictate_hotkey(self):
         """(Re)make the dictation hotkey from the setting; "off" means there is none."""
@@ -424,7 +433,8 @@ class JarvisApp:
             "dictation_keys": DICTATION_KEYS,
             "start_with_windows": autostart.is_enabled(),
             "muted": self.muted,
-            "history": recent_history(self.db),
+            "history": self.conversations.messages(self.conversations.current),
+            "conversation": self.conversations.current,
             "error": None if self.someone_can_answer() else MISSING_KEY_MESSAGE,
         }
 
@@ -455,14 +465,46 @@ class JarvisApp:
 
     def remember(self, event: dict):
         if event["type"] == "user" and event["text"]:
-            add_history(self.db, "user", event["text"])
+            self.begin_conversation()
+            add_history(self.db, "user", event["text"], self.conversations.current)
         elif event["type"] == "assistant":
+            if not self.reply:
+                self.begin_conversation()
             self.reply += event["text"]
         elif event["type"] == "assistant_end" and self.reply:
-            add_history(self.db, "assistant", self.reply)
+            add_history(self.db, "assistant", self.reply, self.conversations.current)
             self.reply = ""
         elif event["type"] == "latency":
             record_latency(self.db, self.settings.get("stt"), event)
+
+    def begin_conversation(self):
+        """Before a message: the page starts empty when the last conversation is over."""
+        if self.conversations.begin_if_needed():
+            self.to_page.put({"type": "new_conversation", "id": self.conversations.current})
+            self.title_conversations()
+        self.claude_knows = self.conversations.current
+
+    def open_conversation(self, conversation: int) -> list[dict]:
+        """Go on with an old conversation. Claude gets the end of it with the next question,
+        unless it is the one Claude still has in its context."""
+        forgotten = time.time() - self.conversations.last > IDLE_RESET_SECS
+        messages = self.conversations.open(conversation)
+        if messages and self.engine:
+            known = conversation == self.claude_knows and not forgotten
+            self.engine.recall("" if known else self.conversations.recall_note(conversation))
+        return messages
+
+    def title_conversations(self):
+        """Only with Claude: another provider was chosen to keep conversations away from it."""
+        if self.api_key and self.engine and not providers.chosen(self.settings.all()):
+            threading.Thread(target=self.write_titles, daemon=True).start()
+
+    def write_titles(self):
+        try:
+            if write_titles(self.conversations, self.api_key):
+                self.to_page.put({"type": "conversations"})
+        except Exception:  # noqa: BLE001
+            logger.exception("Couldn't write titles for the conversations")
 
     def press(self):
         if self.engine and not self.muted:

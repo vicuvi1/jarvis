@@ -233,6 +233,11 @@ class VoiceEngine:
         """A typed question: handled exactly like a spoken one, from the transcript on."""
         asyncio.run_coroutine_threadsafe(self._send_text(text), self.loop)
 
+    def recall(self, note: str):
+        """The user opened an old conversation: Claude gets it with the next question."""
+        if self.brain:
+            self.brain.router.recalled = note
+
     async def _restart(self, settings: dict, api_key: str):
         """One restart at a time: two at once would leave two pipelines listening."""
         async with self.restart_lock:
