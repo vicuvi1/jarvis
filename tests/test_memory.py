@@ -149,6 +149,7 @@ def test_history_from_before_the_index_is_searchable(tmp_path):
     db = connect(path)
     add_old(db, "assistant", "Noted, flight BA117")
     assert len(search_history(db, "flight")) == 2
+    db.close()
 
 
 def test_search_returns_the_best_matches_only(tmp_path):
@@ -158,6 +159,7 @@ def test_search_returns_the_best_matches_only(tmp_path):
     add_old(db, "user", "weather in Lisbon")
     found = search_history(db, "weather Lisbon", limit=1)
     assert found[-1]["text"] == "weather in Lisbon" and len(found) == 2
+    db.close()
 
 
 async def test_history_needs_the_permission(jarvis):
