@@ -324,3 +324,20 @@ tasks → cheaper screen follow-ups → cost view → tool count.
 - `plugins/spend`: instant "how much did I spend today / this week / this month?"
 - Not built: the line in the Activity panel (the window is being redesigned). Haiku's
   higher price above 100K prompt tokens is not modelled
+
+## Agents round — built by seven agents in parallel, merged 2026-12-12
+Tested with stand-ins only; see the README section "More things Jarvis can do".
+- Voice loop: `scripts/tool_cost.py` (tools are cached: no speed gain from fewer), follow-up
+  window in push-to-talk mode (`voice/wake_word.py`, setting `follow_up`), interrupt tests,
+  the offline sentence (`voice/engine.py` `_on_error`)
+- PC: `plugins/selfcheck`, `plugins/undo` (bus topic `"undoable"`), `plugins/windows`,
+  the explain key (`ui/explain.py`, setting `explain_key`)
+- `plugins/meetings`, `plugins/inbox` (+ `reply_to_id` on `google__gmail_send`),
+  `packaging/` and `plugins/updates`
+- Memory suggestions (`plugins/memory`), `plugins/people`, `plugins/journal`
+- Clipboard history (`plugins/clipboard`), `plugins/focus`, `plugins/capture`
+- `plugins/telegram`, `plugins/remote`, the `BROWSER` server in `brain/mcp_servers.py`
+- `files__read` with a `question`, the travel watcher, `plugins/second_opinion`
+- Not built: WhatsApp (no official way to send), audio from the phone, system audio in
+  meeting notes, departure times from emails, Romanian instant commands
+- Open: `test_alarm_rings_until_heard_and_snoozes` fails during the day ("6:30" → 18:30)

@@ -3,7 +3,9 @@ from datetime import datetime, timedelta
 
 from core.plugin import BasePlugin, Intent, IntentMatch
 
-SOURCE_NAMES = {"voice": "questions", "tasks": "background tasks", "dictation": "dictation"}
+SOURCE_NAMES = {"voice": "questions", "tasks": "background tasks", "dictation": "dictation",
+                "second_opinion": "second opinions", "memory": "memory suggestions",
+                "journal": "the journal", "meetings": "meeting notes"}
 PERIOD = r"(?P<period>today|this week|this month)"
 
 

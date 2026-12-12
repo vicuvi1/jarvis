@@ -237,6 +237,109 @@ Claude can also search your past conversations ("what was that restaurant I ment
 week?"). They are stored in `data/jarvis.db`; only the matching messages are sent to Claude.
 Forgetting a fact doesn't delete the conversation where you said it.
 
+### More things Jarvis can do
+
+None of these has been tried with a real microphone, real windows, real email or a real phone
+yet: they were tested with stand-ins.
+
+**Follow-up without the key.** After Jarvis answers, the microphone stays open for about six
+seconds, so "and tomorrow?" needs no key and no "Hey Jarvis". It only opens after an answer
+(not after a timer or an error) and closes as soon as Jarvis speaks again. ⚙ → Voice →
+"Listen for a follow-up" turns it off.
+
+**Interrupt.** Press the talk key (or say "Hey Jarvis") while Jarvis is speaking and it stops
+at once and listens.
+
+**Offline.** Without internet, instant commands (timers, volume, routines…) keep working. A
+question that needs Claude is answered with "I'm offline. Timers, volume, routines and other
+instant commands still work."
+
+**Self-check.** "Run a check": Jarvis tests the internet, the Claude key, every plugin, Google
+sign-in, the weather city, the microphone and the speech model files, and says what is broken.
+It costs nothing.
+
+**Undo.** "Undo that" within five minutes. Volume, mute, do not disturb and text Jarvis just
+replaced go back at once. Undoing a note, timer or routine means deleting or re-saving
+something, so Jarvis asks for a yes first.
+
+**Window control.** "Put this on the left half", "maximize this", "minimize this", "switch to
+the browser". "Close this window" asks for a yes. Jarvis never moves or closes its own window.
+
+**Explain this (Ctrl+3).** Press Ctrl+3 in any app. With text selected, Jarvis explains that
+text; otherwise it looks at your screen. ⚙ → Voice → Explain key changes it or turns it off.
+It presses Ctrl+C to find the selection, so it is skipped in terminals.
+
+**Meeting notes.** "Start meeting notes" records your microphone until "stop meeting notes"
+(90 minutes at most). The recording becomes text on this PC and is deleted; only the text goes
+to Claude, which writes a summary with decisions and action items into your notes. People on a
+call are only heard if they come out of your speakers. Telling them is up to you.
+
+**Email triage.** "Go through my inbox": Jarvis reads your unread important emails (Google must
+be set up), says what each one wants and proposes a reply. Before any email goes out it asks
+"Send the email to …?" and waits for your yes, one email at a time.
+
+**Memory suggestions.** Once a day Claude Haiku looks at what you said and finds lasting facts
+about you. Nothing is saved on its own: Jarvis says "I noticed two things worth remembering",
+you say "review memories", then "save all", "save the first" or "skip all". Off switch in the
+memory plugin's settings.
+
+**People.** "Ana is my sister, her email is ana at example dot com", then "email Ana" works
+(sending still asks). Once a day it also adds people from Gmail, but only senders you have
+written to yourself. "When did I last hear from Mihai?" answers right away.
+
+**Daily journal.** "What did I do today?" gives a few lines from what you asked Jarvis, today's
+calendar and today's notes, and saves them in your notes. "What did I do on Tuesday?" reads a
+day back.
+
+**Clipboard history** (off by default, clipboard plugin settings). Jarvis keeps the last 30
+texts you copy for one day, only on this PC: "what did I copy before this?", "put back the link
+I copied an hour ago". Text that password managers mark as private is never kept.
+
+**Focus sessions.** "Focus for 45 minutes" turns do not disturb on for that time; at the end
+Jarvis tells you what it held back. "Stop focusing" ends it early.
+
+**Quick capture.** Select text and say "capture this as idea for the report": the text, the
+window's title and your comment become a note.
+
+**Ask your documents.** "What does the rental contract say about the notice period?" Jarvis
+reads the whole file, picks the passages that match your question and names the page. It
+matches words, not meaning.
+
+**Travel and deliveries** (off by default, watchers settings). "Your package from DHL is out
+for delivery", "Check-in is open for your flight to Bucharest". The sender must be a known
+carrier, airline or shop and the subject must state a clear status. It doesn't know departure
+times.
+
+**Second opinion.** "Think harder about that" sends the question to Claude's strongest model;
+Jarvis reads its answer a few seconds to a minute later and says the cost when it is a cent or
+more.
+
+**Telegram** (off until you enter a bot token from @BotFather). "Tell Ana I'm ten minutes late"
+reads back the recipient and text and sends only after your yes, only to contacts you listed
+in settings as name=chat id. "Any Telegram messages?" reads what people wrote to the bot.
+
+**Phone remote** (off by default). Jarvis shows a secret link once; open it on your phone on
+the same Wi-Fi to type to Jarvis, which answers on the PC. A "yes" is never accepted from the
+phone. The link is not encrypted, so use it only on a Wi-Fi you trust. "New phone remote link"
+replaces it.
+
+**Browser control** (⚙ → Tool servers → Browser control, needs Node.js). Jarvis gets its own
+Edge window, not signed in anywhere. Reading a page is immediate; opening, clicking, typing and
+pressing Enter each ask for a yes. It opens https pages only and never types passwords or card
+numbers. The tool names were taken from the server's documentation and never run here.
+
+**Installer and updates.** `packaging\build_installer.ps1` builds a setup program (needs Inno
+Setup; steps in `packaging/README.md`). Once a day Jarvis asks GitHub whether a newer release
+is out and tells you once. It downloads nothing. "Check for updates" asks at once.
+
+**Tool cost.** `python scripts\tool_cost.py` shows the tokens each plugin's tools cost; the
+tools are cached, so their number does not slow answers (448 ms to the first word with all 60,
+453 ms with none).
+
+**Romanian.** The language setting works (Whisper small, a Romanian voice), but every sentence
+takes 1.6–3.1 s to recognise, and instant commands, plugin replies and the spoken "yes" stay
+English.
+
 ### Windows control (MCP tool servers)
 
 ⚙ Settings → "Tool servers (MCP)" → **Windows control (Windows-MCP)** lets Claude see

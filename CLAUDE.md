@@ -68,7 +68,8 @@ Haiku, easy to add many plugins over time.
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
 - UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey (Ctrl+1) and
-  dictation hotkey (Ctrl+2) via pynput. Dictation: the recording goes through the same gate
+  dictation hotkey (Ctrl+2) via pynput, and an explain key (Ctrl+3, `ui/explain.py`, setting
+  `explain_key`): one press asks "Explain the selected text." or "Explain what is on my screen.". Dictation: the recording goes through the same gate
   and STT, then `DictationSwitch` (`voice/dictation.py`, right after the STT) takes the
   transcript out of the pipeline and the UI types it into the app in front. It never reaches
   the router or the history. "New line" / "new paragraph" become line breaks, typed as
@@ -149,6 +150,7 @@ PluginManager:
   `selection__replace` (pastes Claude's rewrite over the selected text) is `"safe"`: it only
   pastes into the window in front and Ctrl+Z undoes it. Our code allows it once per
   `selection__read`, in the same window, within two minutes.
+  `selection__undo_replace` (Ctrl+Z, same guards as replace) is `"safe"` too.
   Exception (the user's decision, 2026-12-11): speaker volume and mute are `"safe"`, because
   they are instantly reversible and asking every time made the most common command slow.
 - Confirmation is enforced by our code (the bridge), never left to the LLM.
