@@ -15,6 +15,7 @@ from brain.router import Router
 from core.db import connect
 from core.numbers import spoken_number
 from core.paths import PLUGINS_DIR
+from core.plugin import ToolResult
 from core.plugin_manager import PluginManager
 from core.settings import Settings
 
@@ -75,7 +76,7 @@ async def confirm(jarvis) -> str:
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "clipboard", "clock", "google", "media", "memory", "notes", "phone",
-             "screen", "system", "timers", "weather", "web"]
+             "routines", "screen", "system", "timers", "weather", "web"]
     assert statuses == {name: "loaded" for name in names}
 
 
@@ -398,3 +399,46 @@ async def test_look_sends_the_active_window_or_all_screens(jarvis, monkeypatch):
     monkeypatch.setattr(module, "active_window_box", lambda: None)
     result = await jarvis.manager.run_tool("screen__look", {"area": "window"})
     assert "all screens" in result.content
+
+
+WORK_MODE = {"name": "Work Mode", "steps": [
+    {"tool": "system__set_volume", "args": {"level": 30}},
+    {"tool": "system__open_app", "args": {"name": "notepad"}},
+]}
+
+
+async def test_routine_is_saved_and_runs_by_name_without_claude(jarvis, monkeypatch):
+    opened = []
+    monkeypatch.setattr(sys.modules["jarvis_plugin_system"].os, "startfile", opened.append,
+                        raising=False)
+    assert await say(jarvis, "Work mode") is None
+    tools = jarvis.manager.tools()
+    assert tools["routines__save"][1].risk == "confirm"
+    result = await jarvis.manager.run_tool("routines__save", WORK_MODE)
+    assert not result.is_error and "work mode" in result.content
+
+    assert await say(jarvis, "Work mode.") == "Work mode: done."
+    assert await say(jarvis, "Start the work mode routine") == "Work mode: done."
+    assert len(opened) == 2
+    assert await jarvis.manager.run_tool("system__get_volume", {}) == ToolResult("30")
+    assert "work mode" in (await jarvis.manager.prompt_context())["routines"]
+
+    result = await jarvis.manager.run_tool("routines__delete", {"name": "work mode"})
+    assert not result.is_error
+    assert await say(jarvis, "Work mode") is None
+
+
+async def test_routine_steps_must_be_safe_tools_and_failures_are_said(jarvis):
+    for bad in ("system__lock_pc", "nothing__here", "routines__run"):
+        result = await jarvis.manager.run_tool(
+            "routines__save", {"name": "bad", "steps": [{"tool": bad}]})
+        assert result.is_error
+    assert await say(jarvis, "bad") is None
+
+    steps = [{"tool": "system__set_volume", "args": {"level": 10}},
+             {"tool": "system__open_app", "args": {"name": "no such app"}}]
+    await jarvis.manager.run_tool("routines__save", {"name": "movie night", "steps": steps})
+    assert await say(jarvis, "Movie night") == (
+        "Movie night: 1 of 2 steps worked. Failed: open app.")
+    result = await jarvis.manager.run_tool("routines__run", {"name": "cinema"})
+    assert result.is_error and "movie night" in result.content

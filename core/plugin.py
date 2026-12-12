@@ -89,7 +89,8 @@ class PluginSettings:
 class PluginContext:
     """What a plugin gets from the app. secrets is None unless the manifest asks for the
     "secrets" permission; run_tool (call another plugin's "safe" tool by its full name, e.g.
-    "weather__forecast") is None unless it asks for the "plugins" permission; search_history (find
+    "weather__forecast") and safe_tools (the full names of all tools it may call that way) are
+    None unless it asks for the "plugins" permission; search_history (find
     old chat messages by words) is None unless it asks for the "history" permission."""
 
     name: str
@@ -99,6 +100,7 @@ class PluginContext:
     secrets: Secrets | None
     log: object
     run_tool: Callable[[str, dict], Awaitable["ToolResult"]] | None = None
+    safe_tools: Callable[[], set[str]] | None = None
     search_history: Callable[[str], list[dict]] | None = None
 
 

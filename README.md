@@ -134,6 +134,12 @@ sent to Claude or saved in the chat history. Let go of Ctrl too: Jarvis waits fo
 typing, because Ctrl plus a letter would be a shortcut. Ctrl+2 no longer reaches other apps
 (in a browser it used to switch to the second tab).
 
+**Routines.** One phrase runs several actions. Say "when I say work mode, open VS Code, set
+the volume to 30 and play music" and answer yes; from then on "work mode" (or "start work
+mode") runs all of it at once, without Claude. Steps can be anything Jarvis does without
+asking first (so not locking the PC or sending email). "What routines do I have?" lists them,
+"delete the routine work mode" removes one (asks first).
+
 **Screen.** Ask about what you are looking at: "what's this error?", "summarize this page",
 "what does this setting do?". Jarvis takes a picture of the window you are working in (all
 screens when you typed the question in the Jarvis window, or ask about "my whole screen") and

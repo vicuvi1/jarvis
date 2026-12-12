@@ -172,3 +172,15 @@ background tasks → smart home.
 - Checked with a real recording through gate → Parakeet → switch (typed "What chime is it?"
   for "What time is it?": dictation types what the STT hears, sound-alike fixes don't apply)
 - Not built: rewriting the selected text by voice ("make this more polite")
+
+### Voice routines — done
+- `plugins/routines`: a routine is a name plus a list of steps (`{"tool": "<plugin>__<tool>",
+  "args": {...}}`) in the plugin's SQLite file. Claude saves one with the `save` tool
+  (confirm), also `run`, `list`, `delete` (confirm)
+- Saying the name runs it through the zero-LLM router: the intent's pattern is built from the
+  saved names and rebuilt after every save or delete (`refresh_names`)
+- Steps run with `ctx.run_tool`, so only "safe" tools; `save` refuses others using the new
+  `ctx.safe_tools()`. A routine can't call routines
+- Tried in the text chat with the real model: save (yes) → "test check" answered instantly →
+  delete (yes). Claude at first doubted the instant "done" reply had run anything; the
+  plugin's prompt context now explains it
