@@ -1,9 +1,24 @@
 {
   "name": "clipboard",
-  "version": "1.0.0",
-  "description": "Lets Claude read the text you copied, so you can say \"summarize what I copied\", \"translate my clipboard\" or \"explain this\". Only reads, never changes it.",
+  "version": "1.1.0",
+  "description": "Lets Claude read the text you copied (\"summarize what I copied\", \"translate my clipboard\"). With clipboard history on, also \"what did I copy before this?\" and \"put back the link I copied an hour ago\"; \"clear my clipboard history\" deletes it.",
   "class": "ClipboardPlugin",
   "enabled": true,
   "permissions": ["system"],
-  "settings": {}
+  "settings": {
+    "history": {
+      "type": "boolean",
+      "title": "Clipboard history",
+      "description": "Keeps the texts you copy from now on in a file on this PC, for one day. Off by default: copied passwords would be kept too (texts password managers mark as private and very long texts are skipped). Nothing leaves the PC until you ask Jarvis about what you copied. Turning it off deletes the history.",
+      "default": false
+    },
+    "history_size": {
+      "type": "integer",
+      "title": "Copied texts to keep",
+      "description": "The oldest goes when a new one comes.",
+      "default": 30,
+      "min": 5,
+      "max": 200
+    }
+  }
 }
