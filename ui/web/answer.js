@@ -17,8 +17,8 @@ function splitReply(text) {
 function renderReply(box, text) {
   const { spoken, written } = splitReply(text);
   box.replaceChildren();
-  if (spoken.trim()) box.append(markdown(element("div", "spoken"), spoken));
-  if (written.trim()) box.append(markdown(element("div", "written"), written));
+  if (spoken.trim()) box.append(markdown(make("div", "spoken"), spoken));
+  if (written.trim()) box.append(markdown(make("div", "written"), written));
   box.classList.toggle("has-written", Boolean(written.trim()));
 }
 
@@ -50,7 +50,7 @@ function markdown(box, text) {
       continue;
     }
     if (/^\s/.test(line) && lists.length) {
-      lists.at(-1).node.lastElementChild.append(addInline(element("p"), line.trim()));
+      lists.at(-1).node.lastElementChild.append(addInline(make("p"), line.trim()));
       continue;
     }
     lists = [];
@@ -64,11 +64,11 @@ function markdown(box, text) {
     }
     const heading = line.match(/^(#{1,6})\s+(.*)$/);
     const quote = line.match(/^>\s?(.*)$/);
-    if (heading) box.append(addInline(element("h4"), heading[2].replace(/\*\*/g, "")));
-    else if (quote) box.append(addInline(element("blockquote"), quote[1]));
-    else if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) box.append(element("hr"));
+    if (heading) box.append(addInline(make("h4"), heading[2].replace(/\*\*/g, "")));
+    else if (quote) box.append(addInline(make("blockquote"), quote[1]));
+    else if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) box.append(make("hr"));
     else if (paragraph) addInline(paragraph, `\n${line}`);
-    else box.append(paragraph = addInline(element("p"), line));
+    else box.append(paragraph = addInline(make("p"), line));
     if (heading || quote) paragraph = null;
   }
   return box;
@@ -81,14 +81,14 @@ function addListItem(box, lists, [, space, number, text]) {
   const tag = number ? "ol" : "ul";
   const deeper = lists.length && indent >= lists.at(-1).indent + 2;
   if (!lists.length || deeper || lists.at(-1).node.localName !== tag) {
-    const node = element(tag);
+    const node = make(tag);
     if (number) node.start = Number(number);
     if (lists.length && !deeper) lists.pop();
     (lists.length ? lists.at(-1).node.lastElementChild : box).append(node);
     lists.push({ node, indent });
   }
   const done = text.match(/^\[([ xX])\]\s+(.*)$/);
-  const li = addInline(element("li", done ? `box${done[1] === " " ? "" : " done"}` : ""), done ? done[2] : text);
+  const li = addInline(make("li", done ? `box${done[1] === " " ? "" : " done"}` : ""), done ? done[2] : text);
   lists.at(-1).node.append(li);
 }
 
@@ -98,29 +98,29 @@ function block(language, code) {
 }
 
 function codeBlock(code, language = "") {
-  const node = element("div", "code-block");
-  const head = element("div", "code-head");
-  head.append(element("span", "", language || "text"), copyButton(() => code));
-  node.append(head, element("pre", "", code));
+  const node = make("div", "code-block");
+  const head = make("div", "code-head");
+  head.append(make("span", "", language || "text"), copyButton(() => code));
+  node.append(head, make("pre", "", code));
   return node;
 }
 
 function table(rows) {
-  const node = element("table");
+  const node = make("table");
   rows.forEach((row, index) => {
-    const tr = element("tr");
+    const tr = make("tr");
     const cells = row.trim().slice(1, -1).split(/(?<!\\)\|/);
-    tr.append(...cells.map((cell) => addInline(element(index ? "td" : "th"), cell.trim().replace(/\\\|/g, "|"))));
+    tr.append(...cells.map((cell) => addInline(make(index ? "td" : "th"), cell.trim().replace(/\\\|/g, "|"))));
     node.append(tr);
   });
-  const scroller = element("div", "table");
+  const scroller = make("div", "table");
   scroller.append(node);
   return scroller;
 }
 
 /* Opens in the browser. The real address is in the tooltip. */
 function link(text, url) {
-  const node = element("a", "", text);
+  const node = make("a", "", text);
   node.href = url;
   node.title = url;
   node.addEventListener("click", (event) => {
@@ -135,9 +135,9 @@ function addInline(node, text) {
     const named = part.match(/^\[([^\]]+)\]\((https?:[^)]+)\)$/);
     if (named) node.append(link(named[1], named[2]));
     else if (/^https?:\/\//.test(part)) node.append(link(part, part));
-    else if (/^\*\*[^*]+\*\*$/.test(part)) node.append(addInline(element("strong"), part.slice(2, -2)));
-    else if (/^`[^`]+`$/.test(part)) node.append(element("code", "", part.slice(1, -1)));
-    else if (/^\*[^*\s][^*]*\*$/.test(part)) node.append(element("em", "", part.slice(1, -1)));
+    else if (/^\*\*[^*]+\*\*$/.test(part)) node.append(addInline(make("strong"), part.slice(2, -2)));
+    else if (/^`[^`]+`$/.test(part)) node.append(make("code", "", part.slice(1, -1)));
+    else if (/^\*[^*\s][^*]*\*$/.test(part)) node.append(make("em", "", part.slice(1, -1)));
     else if (part) node.append(part);
   }
   return node;
@@ -237,12 +237,12 @@ function diagram(arrows) {
   }
   for (const [name, { x, y }] of at) {
     const holder = svgNode("foreignObject", { x, y, width: BOX.width, height: BOX.height });
-    const box = element("div", "diagram-box", name);
+    const box = make("div", "diagram-box", name);
     box.title = name;
     holder.append(box);
     svg.append(holder);
   }
-  const node = element("div", "diagram");
+  const node = make("div", "diagram");
   node.append(svg);
   return node;
 }

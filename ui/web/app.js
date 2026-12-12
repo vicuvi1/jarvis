@@ -233,40 +233,40 @@ function showWork(work) {
 }
 
 function workCard(work) {
-  const card = element("section", `work-card ${work.kind} ${work.status}`);
+  const card = make("section", `work-card ${work.kind} ${work.status}`);
   if (work.kind === "background") {
-    card.append(element("p", "work-kind", "In the background"), element("p", "work-goal", work.goal));
+    card.append(make("p", "work-kind", "In the background"), make("p", "work-goal", work.goal));
   }
-  const steps = element("ol", "steps");
+  const steps = make("ol", "steps");
   steps.append(...work.steps.map(stepRow));
   if (work.status === "running" && !work.steps.some((step) => step.status === "running")) {
     steps.append(stepRow({ title: work.steps.length ? "Working out what's next" : "Planning the job", detail: "", status: "running" }));
   }
   card.append(steps);
   if (work.result && work.status !== "running") {
-    const result = element("div", "work-result bubble");
+    const result = make("div", "work-result bubble");
     renderReply(result, work.result);
     card.append(result);
   }
   if (work.status === "running" && (work.kind === "background" || work.steps.length > 1)) {
-    const stop = element("button", "secondary small", "Stop");
+    const stop = make("button", "secondary small", "Stop");
     stop.type = "button";
     stop.addEventListener("click", () => stopWork(work));
     card.append(stop);
   } else if (!isOpen(work) && work.steps.length > 1) {
-    card.append(element("p", "note", finishedNote(work)));
+    card.append(make("p", "note", finishedNote(work)));
   }
   return card;
 }
 
 function stepRow(step) {
-  const row = element("li", `step ${step.status}`);
-  const head = element("div", "step-head");
-  head.append(element("b", "", step.title));
-  if (step.secs != null) head.append(element("span", "step-time", `${step.secs.toFixed(1)} s`));
+  const row = make("li", `step ${step.status}`);
+  const head = make("div", "step-head");
+  head.append(make("b", "", step.title));
+  if (step.secs != null) head.append(make("span", "step-time", `${step.secs.toFixed(1)} s`));
   row.append(head);
   const detail = [STEP_STATE[step.status], step.detail].filter(Boolean).join(" · ");
-  if (detail) row.append(element("span", "step-detail", detail));
+  if (detail) row.append(make("span", "step-detail", detail));
   return row;
 }
 
@@ -304,14 +304,14 @@ function renderRuns() {
   const rows = [];
   if (works.background) {
     const { goal, status, id } = works.background;
-    rows.push(element("p", "runs-label", "In the background"), runRow(goal, status, "", () => showBackgroundWork(id)));
+    rows.push(make("p", "runs-label", "In the background"), runRow(goal, status, "", () => showBackgroundWork(id)));
   }
   let day = null;
   for (const item of conversations) {
     const date = new Date(item.ts * 1000);
     if (dayLabel(date) !== day) {
       day = dayLabel(date);
-      rows.push(element("p", "runs-label", day));
+      rows.push(make("p", "runs-label", day));
     }
     const live = item.id === openId;
     const row = runRow(item.title, live ? works.now?.status || "" : "",
@@ -319,7 +319,7 @@ function renderRuns() {
     row.classList.toggle("live", live && !atHome());
     rows.push(row);
   }
-  if (!rows.length) rows.push(element("p", "runs-label", "Your conversations show up here."));
+  if (!rows.length) rows.push(make("p", "runs-label", "Your conversations show up here."));
   $("runs").replaceChildren(...rows);
 }
 
@@ -331,14 +331,14 @@ async function findRequests() {
   if (query !== $("find").value.trim()) return;
   $("runs").replaceChildren(...found.map((item) => runRow(item.text, "",
     shortTimeLabel(new Date(item.ts * 1000)), () => openConversation(item.conversation, item.text))));
-  if (!found.length) $("runs").append(element("p", "runs-label", "Nothing found."));
+  if (!found.length) $("runs").append(make("p", "runs-label", "Nothing found."));
 }
 
 function runRow(text, status, note, open) {
-  const row = element("button", `run ${status}`);
+  const row = make("button", `run ${status}`);
   row.type = "button";
   row.title = text;
-  row.append(element("i"), element("span", "", text), element("small", "", note));
+  row.append(make("i"), make("span", "", text), make("small", "", note));
   row.addEventListener("click", open);
   return row;
 }
@@ -506,14 +506,14 @@ function shortTimeLabel(date) {
 }
 
 function addMessage(kind, text, date = new Date(), open = true) {
-  const message = element("div", `message ${kind}`);
-  const bubble = element("div", "bubble");
+  const message = make("div", `message ${kind}`);
+  const bubble = make("div", "bubble");
   message.raw = text;
   message.date = date;
   if (kind === "jarvis") renderReply(bubble, text);
   else bubble.textContent = text;
-  const meta = element("div", "meta");
-  meta.append(element("span", "", timeLabel(date)));
+  const meta = make("div", "meta");
+  meta.append(make("span", "", timeLabel(date)));
   if (kind === "jarvis") {
     meta.append(copyButton(() => message.raw), keepButton(message, "Pin", "Pinned", "pin", "add"),
       keepButton(message, "Keep in the project", "Kept", "project_item", "keep"), metaButton("That was wrong", () => startTyping("No, I meant ")));
@@ -526,7 +526,7 @@ function addMessage(kind, text, date = new Date(), open = true) {
 }
 
 function metaButton(text, action) {
-  const button = element("button", "wrong", text);
+  const button = make("button", "wrong", text);
   button.type = "button";
   button.addEventListener("click", action);
   return button;
@@ -567,10 +567,10 @@ function openPin(pin) {
 
 function renderPins(pins) {
   $("pins").replaceChildren(...pins.slice(0, PINS_SHOWN).map((pin) => {
-    const card = element("button", "pin-card");
+    const card = make("button", "pin-card");
     card.type = "button";
     const plain = pin.text.replace(/[*#`]+|^\s*- /gm, "").replace(/\s+/g, " ");
-    card.append(element("b", "", pin.title), element("small", "", plain));
+    card.append(make("b", "", pin.title), make("small", "", plain));
     card.addEventListener("click", () => openPin(pin));
     return card;
   }));
@@ -592,12 +592,12 @@ function addUserMessage(text, spoken) {
 function fixMessage(message) {
   if (message.querySelector("form")) return;
   const bubble = message.querySelector(".bubble");
-  const form = element("form", "fix");
-  const input = element("input");
+  const form = make("form", "fix");
+  const input = make("input");
   input.type = "text";
   input.value = message.raw;
   input.setAttribute("aria-label", "What you really said");
-  const again = element("button", "primary small", "Ask again");
+  const again = make("button", "primary small", "Ask again");
   again.type = "submit";
   const close = () => {
     form.replaceWith(bubble);
@@ -626,7 +626,7 @@ async function askAgain(message, meant) {
   message.classList.add("overheard");
   const { learned } = await window.pywebview.api.fix_heard(message.raw, meant);
   if (!learned) return;
-  const note = element("span", "", `From now on “${learned.heard}” means “${learned.meant}”`);
+  const note = make("span", "", `From now on “${learned.heard}” means “${learned.meant}”`);
   const forget = metaButton("Forget that", async () => {
     await window.pywebview.api.forget_correction(learned.heard);
     note.remove();
@@ -659,7 +659,7 @@ function markOverheard() {
   const message = lastMessage("user");
   if (!message) return;
   message.classList.add("overheard");
-  message.querySelector(".meta").append(element("span", "", "Not for me, I think. I stayed quiet."));
+  message.querySelector(".meta").append(make("span", "", "Not for me, I think. I stayed quiet."));
   renderRuns();
 }
 
@@ -688,14 +688,14 @@ function carry(change) {
   showAskBox();
   document.body.classList.toggle("in-project", Boolean(project));
   const chips = files.map((file) => {
-    const chip = element("span", "file", file.name);
+    const chip = make("span", "file", file.name);
     chip.title = file.path;
     chip.append(crossButton(`Take ${file.name} away`, () => window.pywebview.api.take_back_file(file.path)));
     return chip;
   });
   if (project) {
-    const chip = element("span", "file open-project");
-    const name = element("button", "", project);
+    const chip = make("span", "file open-project");
+    const name = make("button", "", project);
     name.type = "button";
     name.title = "See what is in this project";
     name.addEventListener("click", () => openProject(project));
@@ -707,7 +707,7 @@ function carry(change) {
     : ["Summarize this file", "What do I have to do here?"];
   if (files.filter((file) => !file.picture).length > 1) questions.push("Compare these files");
   $("carried").replaceChildren(...chips, ...questions.map((question) => {
-    const button = element("button", "idea", question);
+    const button = make("button", "idea", question);
     button.type = "button";
     button.addEventListener("click", ask(question));
     return button;
@@ -834,10 +834,10 @@ function formatLeft(seconds) {
 }
 
 function glanceChip(icon, text) {
-  const chip = element("div", "glance-chip");
-  const mark = element("span", "glance-icon");
+  const chip = make("div", "glance-chip");
+  const mark = make("span", "glance-icon");
   mark.innerHTML = ICONS[icon];
-  chip.append(mark, element("span", "glance-text", text));
+  chip.append(mark, make("span", "glance-text", text));
   chip.title = text;
   return chip;
 }
@@ -858,8 +858,8 @@ function renderTimers() {
     row.style.setProperty("--left", Math.max(0, left / lengths[key]).toFixed(3));
     const when = timer.kind === "timer" || left < 3600
       ? formatLeft(left) : shortTimeLabel(new Date(timer.due * 1000));
-    row.append(element("span", "glance-time", when));
-    const cancel = element("button", "", "×");
+    row.append(make("span", "glance-time", when));
+    const cancel = make("button", "", "×");
     cancel.title = "Cancel";
     cancel.setAttribute("aria-label", `Cancel ${timer.label}`);
     cancel.addEventListener("click", async () => {
@@ -880,7 +880,7 @@ function renderWeather(weather) {
   box.title = `${weather.city}\nToday ${weather.high}° / ${weather.low}°${rain}\nTomorrow: ${weather.tomorrow}`;
   const icon = WEATHER_ICONS.find(([words]) => words.test(weather.now || ""))?.[1] || "cloud";
   box.innerHTML = ICONS[icon];
-  box.append(element("b", "", `${weather.temp}°`), element("span", "", weather.now));
+  box.append(make("b", "", `${weather.temp}°`), make("span", "", weather.now));
 }
 
 function tickClock() {
@@ -993,19 +993,19 @@ function renderOffers(data) {
   if (key === offersShown) return;
   offersShown = key;
   $("offers").replaceChildren(...offers.map((offer, index) => {
-    const button = element("button", index ? "offer" : "offer main-offer");
+    const button = make("button", index ? "offer" : "offer main-offer");
     button.type = "button";
     button.style.setProperty("--c", `var(--${offer.colour})`);
     button.style.animationDelay = `${index * 0.06}s`;
     button.disabled = cannotAsk();
-    const text = element("div", "offer-text");
-    text.append(element("b", "", offer.title), element("small", "", offer.note));
-    button.append(text, element("span", "", offer.action));
+    const text = make("div", "offer-text");
+    text.append(make("b", "", offer.title), make("small", "", offer.note));
+    button.append(text, make("span", "", offer.action));
     button.addEventListener("click", offer.run);
     return button;
   }));
   $("ideas").replaceChildren(...ideas.map(([title, run]) => {
-    const button = element("button", "idea", title);
+    const button = make("button", "idea", title);
     button.type = "button";
     button.disabled = cannotAsk();
     button.addEventListener("click", run);
@@ -1037,39 +1037,39 @@ function renderAbout(about) {
   if (document.activeElement !== $("call-name")) $("call-name").value = about.name;
   $("noticed-card").hidden = !about.suggestions.length;
   fillList($("noticed"), about.suggestions, "", (item) => [
-    element("span", "memory-text", item.text),
+    make("span", "memory-text", item.text),
     smallButton("Yes", () => changeAbout("save", item.id)), smallButton("No", () => changeAbout("skip", item.id))]);
   fillList($("facts"), about.facts, "Nothing yet. Say “remember that…”, or type it below.", (fact) => [
     editableText(fact.text, 300, (text) => changeAbout("edit", fact.id, text)), crossButton(`Forget ${fact.text}`, () => changeAbout("forget", fact.id))]);
   $("tidied-card").hidden = !about.tidied.length;
   fillList($("tidied"), about.tidied, "", (change) => {
-    const text = element("span", "memory-text", change.text);
-    for (const old of change.was) text.append(element("span", "was", old));
+    const text = make("span", "memory-text", change.text);
+    for (const old of change.was) text.append(make("span", "was", old));
     return [text, smallButton("Put back", () => changeAbout("put_back", change.id))];
   });
   fillList($("lessons"), about.lessons, "No lessons yet.", (lesson) => [
-    element("span", "memory-text", lesson.text),
+    make("span", "memory-text", lesson.text),
     crossButton("Forget this lesson", () => changeAbout("forget_lesson", lesson.id))]);
 }
 
 function fillList(list, items, empty, parts) {
   list.replaceChildren(...items.map((item) => {
-    const row = element("li", "memory");
+    const row = make("li", "memory");
     row.append(...parts(item));
     return row;
   }));
-  if (!items.length && empty) list.append(element("li", "note", empty));
+  if (!items.length && empty) list.append(make("li", "note", empty));
 }
 
 function smallButton(text, action) {
-  const button = element("button", "secondary small", text);
+  const button = make("button", "secondary small", text);
   button.type = "button";
   button.addEventListener("click", action);
   return button;
 }
 
 function crossButton(label, action) {
-  const button = element("button", "memory-forget", "×");
+  const button = make("button", "memory-forget", "×");
   button.type = "button";
   button.title = label;
   button.setAttribute("aria-label", label);
@@ -1079,11 +1079,11 @@ function crossButton(label, action) {
 
 /* Click a text and it becomes a text box: Enter saves it, Escape leaves it as it was. */
 function editableText(text, maxLength, save) {
-  const button = element("button", "memory-edit", text);
+  const button = make("button", "memory-edit", text);
   button.type = "button";
   button.title = "Change this";
   button.addEventListener("click", () => {
-    const input = element("input");
+    const input = make("input");
     input.type = "text";
     input.maxLength = maxLength;
     input.value = text;
@@ -1146,29 +1146,29 @@ function renderThings(things) {
   $("things-message").textContent = things.message || "";
   fillList($("notes"), things.notes, "None yet. Say “take a note…”, or write it above.", (note) => [
     editableText(note.text, 2000, (text) => changeThing("note", "edit", note.id, text)),
-    element("small", "thing-when", shortTimeLabel(new Date(note.ts * 1000))),
+    make("small", "thing-when", shortTimeLabel(new Date(note.ts * 1000))),
     deleteButton("Delete this note", () => changeThing("note", "delete", note.id))]);
   $("todos-card").hidden = !things.has_todos;
   $("pins-card").hidden = !things.pins.length;
   fillList($("projects"), things.projects, "None yet. Keep notes, files and answers of one thing together.", (project) => {
-    const open = element("button", "memory-edit", project.name);
+    const open = make("button", "memory-edit", project.name);
     open.type = "button";
     open.addEventListener("click", () => openProject(project.name));
-    return [open, element("small", "thing-when", project.open ? "open" : some(project.items.length, "thing", "things"))];
+    return [open, make("small", "thing-when", project.open ? "open" : some(project.items.length, "thing", "things"))];
   });
   fillList($("pin-list"), things.pins, "", (pin) => {
-    const open = element("button", "memory-edit", pin.title);
+    const open = make("button", "memory-edit", pin.title);
     open.type = "button";
     open.addEventListener("click", () => openPin(pin));
     return [open, deleteButton(`Unpin ${pin.title}`, () => changeThing("pin", "delete", pin.id))];
   });
   fillList($("alarm-list"), things.timers, "Nothing is running.", (timer) => [
-    element("span", "memory-text", timer.label),
-    element("small", "thing-when", shortTimeLabel(new Date(timer.due * 1000))),
+    make("span", "memory-text", timer.label),
+    make("small", "thing-when", shortTimeLabel(new Date(timer.due * 1000))),
     deleteButton(`Cancel ${timer.label}`, () => changeThing("timer", "delete", timer.id))]);
   fillList($("routines"), things.routines, "None yet. A routine does several things with one sentence.", (routine) => {
-    const text = element("div", "routine-text");
-    text.append(element("div", "routine-name", routine.name), element("div", "routine-steps", routine.steps.join(" → ")));
+    const text = make("div", "routine-text");
+    text.append(make("div", "routine-name", routine.name), make("div", "routine-steps", routine.steps.join(" → ")));
     const run = smallButton("Run", () => {
       run.disabled = true;
       changeThing("routine", "run", routine.name);
@@ -1214,18 +1214,18 @@ function renderProject(project) {
   const tasks = kind("task").sort((one, other) => one.done - other.done);
   fillList($("project-tasks"), tasks, "Nothing to do.", (task) => [
     smallButton(task.done ? "Not done" : "Done", () => changeProject(task.done ? "not_done" : "done", task.id)),
-    element("span", `memory-text${task.done ? " done" : ""}`, task.text), remove(task)]);
+    make("span", `memory-text${task.done ? " done" : ""}`, task.text), remove(task)]);
   fillList($("project-notes"), kind("note"), "No notes yet.", (note) => [
-    element("span", "memory-text", note.text), remove(note)]);
+    make("span", "memory-text", note.text), remove(note)]);
   fillList($("project-answers"), kind("answer"), "Under an answer, click “Keep in the project”.", (answer) => {
-    const more = element("details", "memory-text");
-    const text = element("div", "bubble pin-text");
+    const more = make("details", "memory-text");
+    const text = make("div", "bubble pin-text");
     renderReply(text, answer.text);
-    more.append(element("summary", "", answer.title || "An answer"), text);
+    more.append(make("summary", "", answer.title || "An answer"), text);
     return [more, remove(answer)];
   });
   fillList($("project-files"), kind("file"), "Drop a file on the window while the project is open.", (file) => {
-    const name = element("span", "memory-text", file.title);
+    const name = make("span", "memory-text", file.title);
     name.title = file.text;
     return [name, remove(file)];
   });
@@ -1233,12 +1233,12 @@ function renderProject(project) {
 
 async function loadTodos() {
   if ($("todos-card").hidden) return;
-  if (!$("todo-list").children.length) $("todo-list").append(element("li", "note", "Asking Todoist…"));
+  if (!$("todo-list").children.length) $("todo-list").append(make("li", "note", "Asking Todoist…"));
   const { tasks, error } = await window.pywebview.api.todo_list();
   fillList($("todo-list"), tasks, error || "All done.", (task) => [
     smallButton("Done", () => changeThing("todo", "finish", task.id, task.text)),
-    element("span", "memory-text", task.text),
-    element("small", "thing-when", task.due ? dayOfTask(task.due) : "")]);
+    make("span", "memory-text", task.text),
+    make("small", "thing-when", task.due ? dayOfTask(task.due) : "")]);
 }
 
 /* Todoist gives "2026-12-14" or "2026-12-14T09:00:00" */
@@ -1426,7 +1426,7 @@ function closePanels() {
   $("scrim").hidden = true;
 }
 
-function element(tag, className, text) {
+function make(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
@@ -1447,10 +1447,10 @@ function renderMcpServers(servers) {
 }
 
 function mcpCard(server) {
-  const card = element("div", "card plugin");
-  const top = element("div", "plugin-top");
-  const badge = element("span", `badge ${server.status}`, STATUS_NAMES[server.status] || server.status);
-  top.append(element("span", "plugin-name", server.title), badge);
+  const card = make("div", "card plugin");
+  const top = make("div", "plugin-top");
+  const badge = make("span", `badge ${server.status}`, STATUS_NAMES[server.status] || server.status);
+  top.append(make("span", "plugin-name", server.title), badge);
   const toggle = switchInput(server.enabled, async (checked) => {
     badge.textContent = checked ? "Starting…" : "Stopping…";
     const result = await window.pywebview.api.set_mcp_enabled(server.name, checked);
@@ -1458,10 +1458,10 @@ function mcpCard(server) {
   });
   toggle.title = "Turn on or off";
   top.append(toggle);
-  card.append(top, element("p", "plugin-description", server.description));
-  if (server.error) card.append(element("p", "plugin-problem", server.error));
+  card.append(top, make("p", "plugin-description", server.description));
+  if (server.error) card.append(make("p", "plugin-problem", server.error));
   if (server.tools.length) {
-    card.append(element("p", "plugin-description", `Tools: ${server.tools.join(", ")}`));
+    card.append(make("p", "plugin-description", `Tools: ${server.tools.join(", ")}`));
   }
   return card;
 }
@@ -1472,22 +1472,22 @@ function renderPlugins(plugins) {
 }
 
 function switchInput(checked, onChange) {
-  const wrapper = element("span", "switch");
-  const input = element("input");
+  const wrapper = make("span", "switch");
+  const input = make("input");
   input.type = "checkbox";
   input.checked = checked;
   input.addEventListener("change", () => onChange(input.checked));
-  wrapper.append(input, element("span", "track"));
+  wrapper.append(input, make("span", "track"));
   return wrapper;
 }
 
 function pluginCard(plugin) {
-  const card = element("div", "card plugin");
+  const card = make("div", "card plugin");
   card.id = `plugin-${plugin.name}`;
-  const top = element("div", "plugin-top");
-  top.append(element("span", "plugin-name", plugin.name));
-  if (plugin.version) top.append(element("span", "plugin-version", `v${plugin.version}`));
-  top.append(element("span", `badge ${plugin.status}`, STATUS_NAMES[plugin.status] || plugin.status));
+  const top = make("div", "plugin-top");
+  top.append(make("span", "plugin-name", plugin.name));
+  if (plugin.version) top.append(make("span", "plugin-version", `v${plugin.version}`));
+  top.append(make("span", `badge ${plugin.status}`, STATUS_NAMES[plugin.status] || plugin.status));
   if (plugin.enabled !== undefined) {
     const toggle = switchInput(plugin.enabled, async (checked) => {
       const result = await window.pywebview.api.set_plugin_enabled(plugin.name, checked);
@@ -1497,23 +1497,23 @@ function pluginCard(plugin) {
     top.append(toggle);
   }
   card.append(top);
-  if (plugin.description) card.append(element("p", "plugin-description", plugin.description));
-  if (plugin.error) card.append(element("p", "plugin-problem", plugin.error));
+  if (plugin.description) card.append(make("p", "plugin-description", plugin.description));
+  if (plugin.error) card.append(make("p", "plugin-problem", plugin.error));
   if (plugin.permissions?.length) {
-    card.append(element("p", "plugin-description", `Permissions: ${plugin.permissions.join(", ")}`));
+    card.append(make("p", "plugin-description", `Permissions: ${plugin.permissions.join(", ")}`));
   }
   for (const field of plugin.settings || []) card.append(settingField(plugin.name, field));
   return card;
 }
 
 function settingField(pluginName, field) {
-  const label = element("label", field.type === "boolean" ? "checkbox" : "", field.title);
+  const label = make("label", field.type === "boolean" ? "checkbox" : "", field.title);
   let input;
   if (field.enum) {
-    input = element("select");
+    input = make("select");
     fillSelect(input, field.enum.map((value) => [value, value]), field.value);
   } else {
-    input = element("input");
+    input = make("input");
     input.type = field.type === "boolean" ? "checkbox"
       : field.secret ? "password"
       : field.type === "string" ? "text" : "number";
@@ -1527,7 +1527,7 @@ function settingField(pluginName, field) {
   if (field.type === "boolean") label.prepend(input);
   else label.append(input);
   if (field.description) label.title = field.description;
-  const error = element("span", "field-error");
+  const error = make("span", "field-error");
   label.append(error);
   input.addEventListener("change", async () => {
     let value = input.value;
@@ -1550,14 +1550,14 @@ const clock = (ts) => new Date(ts * 1000).toLocaleTimeString();
 function fillTable(body, rows) {
   body.innerHTML = "";
   if (!rows.length) {
-    const cell = element("td", "empty-row", "Nothing yet");
+    const cell = make("td", "empty-row", "Nothing yet");
     cell.colSpan = 5;
-    body.append(element("tr"));
+    body.append(make("tr"));
     body.lastChild.append(cell);
   }
   for (const cells of rows) {
-    const row = element("tr");
-    for (const [text, className] of cells) row.append(element("td", className, text));
+    const row = make("tr");
+    for (const [text, className] of cells) row.append(make("td", className, text));
     body.append(row);
   }
 }
@@ -1571,20 +1571,20 @@ function renderAutomation(data) {
   const task = $("task");
   task.innerHTML = "";
   if (!data.task) {
-    task.append(element("p", "note", "None today. Say \"in the background, research…\" to start one."));
+    task.append(make("p", "note", "None today. Say \"in the background, research…\" to start one."));
   } else {
-    const head = element("div", "row");
-    head.append(element("span", `task-status ${data.task.status}`,
+    const head = make("div", "row");
+    head.append(make("span", `task-status ${data.task.status}`,
       `${TASK_STATUS[data.task.status] || data.task.status} · started ${clock(data.task.started)}`));
     if (data.task.status === "running") {
-      const cancel = element("button", "secondary small", "Cancel");
+      const cancel = make("button", "secondary small", "Cancel");
       cancel.addEventListener("click", async () => {
         renderAutomation(await window.pywebview.api.cancel_task());
       });
       head.append(cancel);
     }
-    task.append(head, element("p", "task-goal", data.task.goal));
-    if (data.task.result) task.append(element("p", "note task-result", data.task.result));
+    task.append(head, make("p", "task-goal", data.task.goal));
+    if (data.task.result) task.append(make("p", "note task-result", data.task.result));
   }
 
   $("quiet-card").hidden = !data.quiet.available;
@@ -1636,22 +1636,22 @@ function handledBy(turn) {
 }
 
 function detailRow(label, value, className) {
-  const row = element("div", "turn-detail");
-  row.append(element("span", "turn-label", label), element("span", className || "", value));
+  const row = make("div", "turn-detail");
+  row.append(make("span", "turn-label", label), make("span", className || "", value));
   return row;
 }
 
 function teachForm(turn) {
-  const form = element("form", "teach");
+  const form = make("form", "teach");
   form.autocomplete = "off";
-  const line = element("div", "inline-form");
-  const input = element("input");
+  const line = make("div", "inline-form");
+  const input = make("input");
   input.type = "text";
   input.value = turn.text;
   input.setAttribute("aria-label", "What you really said");
-  const button = element("button", "secondary small", "Teach");
+  const button = make("button", "secondary small", "Teach");
   button.type = "submit";
-  const note = element("p", "note", "Heard wrong? Change the words to what you really said.");
+  const note = make("p", "note", "Heard wrong? Change the words to what you really said.");
   line.append(input, button);
   form.append(line, note);
   form.addEventListener("submit", async (event) => {
@@ -1669,36 +1669,36 @@ function correctionText(correction) {
 
 function renderCorrections(corrections) {
   $("corrections").replaceChildren(...corrections.map((correction) => {
-    const item = element("li", "memory");
-    const forget = element("button", "memory-forget", "×");
+    const item = make("li", "memory");
+    const forget = make("button", "memory-forget", "×");
     forget.title = "Forget";
     forget.setAttribute("aria-label", `Forget ${correction.heard}`);
     forget.addEventListener("click", async () => {
       renderCorrections(await window.pywebview.api.forget_correction(correction.heard));
     });
-    item.append(element("span", "memory-text", correctionText(correction)), forget);
+    item.append(make("span", "memory-text", correctionText(correction)), forget);
     return item;
   }));
-  if (!corrections.length) $("corrections").append(element("li", "note", "Nothing yet."));
+  if (!corrections.length) $("corrections").append(make("li", "note", "Nothing yet."));
 }
 
 function turnCard(turn) {
-  const card = element("details", "turn");
+  const card = make("details", "turn");
   card.classList.toggle("bad", turn.problems.length > 0);
-  const head = element("summary");
-  head.append(element("span", "turn-time", `${timeLabel(new Date(turn.ts * 1000))} · ${HOW[turn.how] || turn.how}`),
-    element("span", "turn-said", turn.text || "(no words understood)"),
-    element("span", "turn-reply", turn.reply || "(no answer)"));
+  const head = make("summary");
+  head.append(make("span", "turn-time", `${timeLabel(new Date(turn.ts * 1000))} · ${HOW[turn.how] || turn.how}`),
+    make("span", "turn-said", turn.text || "(no words understood)"),
+    make("span", "turn-reply", turn.reply || "(no answer)"));
   if (turn.problems.length) {
-    const kinds = element("span", "turn-kinds");
-    for (const problem of turn.problems) kinds.append(element("span", "badge failed", problem.kind));
+    const kinds = make("span", "turn-kinds");
+    for (const problem of turn.problems) kinds.append(make("span", "badge failed", problem.kind));
     head.append(kinds);
   }
   card.append(head);
 
-  const body = element("div", "turn-body");
-  for (const problem of turn.problems) body.append(element("p", "plugin-problem", `${problem.kind}: ${problem.text}`));
-  const audio = element("div", "turn-audio");
+  const body = make("div", "turn-body");
+  for (const problem of turn.problems) body.append(make("p", "plugin-problem", `${problem.kind}: ${problem.text}`));
+  const audio = make("div", "turn-audio");
   body.append(audio);
   if (turn.how === "key" || turn.how === "voice") {
     body.append(detailRow("Heard", turn.heard || "nothing"));
@@ -1728,16 +1728,16 @@ async function showRecording(box, turnId) {
   const recording = await window.pywebview.api.recording(turnId);
   if (!recording || box.childNodes.length) return;
   const player = new Audio(recording.src);
-  const button = element("button", "secondary small", "Play");
+  const button = make("button", "secondary small", "Play");
   button.addEventListener("click", () => {
     if (player.paused) player.play();
     else player.pause();
   });
   player.addEventListener("play", () => (button.textContent = "Pause"));
   player.addEventListener("pause", () => (button.textContent = "Play"));
-  const wave = element("div", "wave");
+  const wave = make("div", "wave");
   for (const peak of recording.peaks) {
-    const bar = element("i");
+    const bar = make("i");
     bar.style.height = `${Math.max(4, Math.round(peak * 100))}%`;
     wave.append(bar);
   }
@@ -1749,7 +1749,7 @@ async function showRecording(box, turnId) {
 }
 
 function filterButton(text, pressed, onClick) {
-  const button = element("button", "filter", text);
+  const button = make("button", "filter", text);
   button.type = "button";
   button.setAttribute("aria-pressed", pressed);
   button.addEventListener("click", onClick);
@@ -1803,26 +1803,26 @@ function renderQuestions(questions) {
     refreshDashboard();
   };
   $("questions").replaceChildren(...questions.map((question) => {
-    const row = element("li", "memory question");
+    const row = make("li", "memory question");
     if (question.kind === "misheard") {
-      const text = element("span", "memory-text", `I heard “${question.heard}”. Did you say “${question.meant}”?`);
+      const text = make("span", "memory-text", `I heard “${question.heard}”. Did you say “${question.meant}”?`);
       row.append(text, smallButton("Yes", answer(question, () => "yes")), smallButton("No", answer(question, () => "")));
       return row;
     }
-    const form = element("form", "inline-form");
-    const input = element("input");
+    const form = make("form", "inline-form");
+    const input = make("input");
     input.type = "text";
     input.maxLength = 180;
     input.placeholder = "Open Excel";
     input.setAttribute("aria-label", `What to do for ${question.heard}`);
-    const save = element("button", "secondary small", "Save");
+    const save = make("button", "secondary small", "Save");
     save.type = "submit";
     form.append(input, save, smallButton("Skip", answer(question, () => "")));
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (input.value.trim()) answer(question, () => input.value)();
     });
-    row.append(element("span", "memory-text", `I got “${question.heard}” wrong twice. What should I do when you say that?`), form);
+    row.append(make("span", "memory-text", `I got “${question.heard}” wrong twice. What should I do when you say that?`), form);
     return row;
   }));
 }
@@ -1861,14 +1861,14 @@ function groupCost(group) {
 }
 
 function barRow(name, value, share, note) {
-  const row = element("div", "bar-row");
-  const top = element("div", "bar-top");
-  top.append(element("span", "bar-name", name), element("b", "", value));
-  const track = element("div", "bar-track");
-  const fill = element("i");
+  const row = make("div", "bar-row");
+  const top = make("div", "bar-top");
+  top.append(make("span", "bar-name", name), make("b", "", value));
+  const track = make("div", "bar-track");
+  const fill = make("i");
   fill.style.width = `${share * 100}%`;
   track.append(fill);
-  row.append(top, track, element("span", "note", note));
+  row.append(top, track, make("span", "note", note));
   return row;
 }
 
@@ -1877,7 +1877,7 @@ function renderBars(box, groups, name = (group) => group.name) {
   box.replaceChildren(...groups.map((group) => barRow(name(group), groupCost(group),
     most ? group.dollars / most : 0,
     `${group.calls} ${group.calls === 1 ? "call" : "calls"} · ${tokens(group.tokens_in)} tokens in, ${tokens(group.tokens_out)} out`)));
-  if (!groups.length) box.append(element("p", "note", "Nothing in this period."));
+  if (!groups.length) box.append(make("p", "note", "Nothing in this period."));
 }
 
 function showLimit(limit, error) {
@@ -1920,13 +1920,13 @@ function renderProviders(data) {
   fillSelect($("brain"), [["claude", "Claude Haiku (recommended)"], ...others], data.brain);
   fillSelect($("bar-brain"), [["claude", "Claude Haiku"], ...others, [ADD_PROVIDER, "Add another AI…"]], data.brain);
   $("providers").replaceChildren(...data.providers.map((provider) => {
-    const item = element("li", "memory");
-    const text = element("div", "routine-text");
-    const note = element("div", "routine-steps", provider.price_in == null
+    const item = make("li", "memory");
+    const text = make("div", "routine-text");
+    const note = make("div", "routine-steps", provider.price_in == null
       ? `${provider.model} · no price filled in`
       : `${provider.model} · $${provider.price_in} in, $${provider.price_out} out per 1M tokens`);
-    text.append(element("div", "provider-name", provider.name), note);
-    const test = element("button", "secondary small", "Test");
+    text.append(make("div", "provider-name", provider.name), note);
+    const test = make("button", "secondary small", "Test");
     test.addEventListener("click", async () => {
       test.disabled = true;
       note.textContent = "Asking it something…";
@@ -1935,7 +1935,7 @@ function renderProviders(data) {
       note.classList.toggle("bad-text", !result.ok);
       test.disabled = false;
     });
-    const remove = element("button", "memory-forget", "×");
+    const remove = make("button", "memory-forget", "×");
     remove.title = "Remove";
     remove.setAttribute("aria-label", `Remove ${provider.name}`);
     remove.addEventListener("click", async () => {
@@ -2049,7 +2049,7 @@ for (const kind of ["task", "note"]) {
 $("project-close").addEventListener("click", closePanels);
 $("new-reminder").addEventListener("click", () => startTyping("Remind me "));
 $("new-routine").addEventListener("click", () => startTyping("Make a routine called "));
-$("voice").append(...Array.from({ length: VOICE_BARS }, () => element("i")));
+$("voice").append(...Array.from({ length: VOICE_BARS }, () => make("i")));
 $("ask-input").addEventListener("input", showAskBox);
 $("ask-input").addEventListener("keydown", askKey);
 $("ask-main").addEventListener("pointerdown", pressMain);

@@ -221,6 +221,8 @@ Each plugin = folder `plugins/<name>/` with:
   `focus=False` and shown with Windows' ShowWindow(SW_SHOWNOACTIVATE); pywebview's `show()` would take
   the keyboard. Never set `on_top` from a thread (it can freeze the app) and never make it
   transparent (pywebview 6.2.1 has bugs there)
+- pywebview's own scripts set global names in our page (`element`, `value`, `key`…). Never use one of them for a
+  top-level function or variable: it gets overwritten and the page breaks (a test checks this)
 - The page rests: 8 s after the last event its endless animations stop (`stayAwake` in `app.js`).
   Don't add an endless animation that also runs while idle
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.

@@ -53,11 +53,11 @@ function showProtocols({ protocols, error, message, running }) {
 }
 
 function protocolCard(protocol) {
-  const card = element("article", "protocol-card");
-  const head = element("div", "protocol-head");
-  const title = element("div", "protocol-title");
-  title.append(element("h3", "", protocol.name), element("small", "", `Say “start ${protocol.name} protocol”`));
-  const run = element("button", "primary small", "Run");
+  const card = make("article", "protocol-card");
+  const head = make("div", "protocol-head");
+  const title = make("div", "protocol-title");
+  title.append(make("h3", "", protocol.name), make("small", "", `Say “start ${protocol.name} protocol”`));
+  const run = make("button", "primary small", "Run");
   run.type = "button";
   run.addEventListener("click", async () => {
     run.disabled = true;
@@ -65,11 +65,11 @@ function protocolCard(protocol) {
   });
   head.append(title, run, smallButton("Edit", () => editProtocol(protocol)),
     deleteButton(`Delete the protocol ${protocol.name}`, async () => showProtocols(await window.pywebview.api.delete_protocol(protocol.id))));
-  const steps = element("ol", "protocol-steps");
-  steps.append(...protocol.words.map((words) => element("li", "", words)));
+  const steps = make("ol", "protocol-steps");
+  steps.append(...protocol.words.map((words) => make("li", "", words)));
   card.append(head, steps);
   if (protocol.last_run) {
-    card.append(element("small", "protocol-last",
+    card.append(make("small", "protocol-last",
       `Last time, ${shortTimeLabel(new Date(protocol.last_run * 1000))}: ${protocol.last_result}`));
   }
   return card;
@@ -128,13 +128,13 @@ function arrowButton(index, by, className, label) {
 
 function stepRow(step, index) {
   const kind = STEP_KINDS[step.do];
-  const row = element("li", "protocol-step");
-  const body = element("div", "step-body");
-  const result = element("small", "step-result");
-  body.append(element("b", "step-kind", kind.name), step.do === "click" ? clickFields(step, result) : stepField(step, kind), result);
+  const row = make("li", "protocol-step");
+  const body = make("div", "step-body");
+  const result = make("small", "step-result");
+  body.append(make("b", "step-kind", kind.name), step.do === "click" ? clickFields(step, result) : stepField(step, kind), result);
 
-  const ask = element("label", "step-ask");
-  const box = element("input");
+  const ask = make("label", "step-ask");
+  const box = make("input");
   box.type = "checkbox";
   box.checked = Boolean(step.ask);
   box.addEventListener("change", () => (step.ask = box.checked));
@@ -150,18 +150,18 @@ function stepRow(step, index) {
     result.textContent = error || "Worked.";
     test.disabled = false;
   });
-  const tools = element("div", "step-tools");
+  const tools = make("div", "step-tools");
   tools.append(ask, test, arrowButton(index, -1, "step-up", "Move up"), arrowButton(index, 1, "step-down", "Move down"),
     crossButton("Take this step out", () => {
       editing.steps.splice(index, 1);
       renderSteps();
     }));
-  row.append(element("span", "step-number", index + 1), body, tools);
+  row.append(make("span", "step-number", index + 1), body, tools);
   return row;
 }
 
 function choice(choices, value, label, change) {
-  const select = element("select");
+  const select = make("select");
   select.setAttribute("aria-label", label);
   select.append(...Object.entries(choices).map(([key, text]) => new Option(text, key, false, key === value)));
   select.addEventListener("change", () => change(select.value));
@@ -169,12 +169,12 @@ function choice(choices, value, label, change) {
 }
 
 function stepField(step, { name, field, hint, choices, long, unit }) {
-  const holder = element("div", "step-fields");
+  const holder = make("div", "step-fields");
   if (choices) {
     holder.append(choice(choices, step[field], name, (value) => (step[field] = value)));
     return holder;
   }
-  const input = element(long ? "textarea" : "input");
+  const input = make(long ? "textarea" : "input");
   if (long) input.rows = 2;
   else input.type = unit ? "number" : "text";
   input.value = step[field];
@@ -185,13 +185,13 @@ function stepField(step, { name, field, hint, choices, long, unit }) {
   holder.append(input);
   if (unit) {
     input.classList.add("step-number-field");
-    holder.append(element("span", "note", unit));
+    holder.append(make("span", "note", unit));
   }
   return holder;
 }
 
 function clickFields(step, result) {
-  const holder = element("div", "step-fields");
+  const holder = make("div", "step-fields");
   const pick = smallButton(step.spot ? "Choose again" : "Choose the spot", async () => {
     result.className = "step-result";
     result.textContent = "Go to the app, point at the spot and press Ctrl. Esc cancels.";
@@ -208,10 +208,10 @@ function clickFields(step, result) {
   });
   pick.classList.add("step-pick");
   if (!step.spot) {
-    holder.append(pick, element("span", "note", "Open the app first. Then point at the spot and press Ctrl."));
+    holder.append(pick, make("span", "note", "Open the app first. Then point at the spot and press Ctrl."));
     return holder;
   }
-  const label = element("input");
+  const label = make("input");
   label.type = "text";
   label.maxLength = 60;
   label.value = step.label;
@@ -219,12 +219,12 @@ function clickFields(step, result) {
   label.setAttribute("aria-label", "What you click on");
   label.addEventListener("input", () => (step.label = label.value));
   holder.append(choice(BUTTONS, step.button, "Kind of click", (value) => (step.button = value)), label,
-    element("span", "note", `in ${step.spot.title}`), pick);
+    make("span", "note", `in ${step.spot.title}`), pick);
   return holder;
 }
 
 function showNotes(notes) {
-  $("protocol-notes").replaceChildren(...notes.map((note) => element("li", "", note)));
+  $("protocol-notes").replaceChildren(...notes.map((note) => make("li", "", note)));
 }
 
 async function recordSteps() {
@@ -265,7 +265,7 @@ $("protocol-record").addEventListener("click", recordSteps);
 $("protocol-save").addEventListener("click", saveProtocol);
 $("protocol-cancel").addEventListener("click", leaveEditor);
 $("protocol-add").append(...Object.entries(STEP_KINDS).map(([kind, { name }]) => {
-  const button = element("button", "idea", name);
+  const button = make("button", "idea", name);
   button.type = "button";
   button.addEventListener("click", () => addStep(kind));
   return button;

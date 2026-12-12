@@ -1,16 +1,20 @@
 import asyncio
 import contextlib
 import json
+import re
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import webview
 from pipecat.frames.frames import InputAudioRawFrame, TTSAudioRawFrame
 from pynput import keyboard
 
 from core.db import connect
+from core.paths import PROJECT_DIR
 from core.settings import DEFAULTS, Settings
 from ui.hotkey import DICTATE_KEY_VK, HoldHotkey
 from ui.things import Things
@@ -539,3 +543,16 @@ def test_google_cards_show_meetings_and_unread_email(tmp_path, monkeypatch):
     app.google_cache = (0.0, None)
     results["google__gmail_search"] = ToolResult("Not signed in to Google.", is_error=True)
     assert app.google() is None
+
+
+def test_pywebview_does_not_overwrite_our_functions():
+    """Its scripts run in our page and set global names ("element"), which broke the page once."""
+    package = Path(webview.__file__).parent
+    scripts = "".join(file.read_text("utf-8") for file in
+                      [package / "window.py", *(package / "dom").glob("*.py")])
+    theirs = set(re.findall(r"\b(?:var|let|const) (\w+)", scripts))
+    ours = {name for page in (PROJECT_DIR / "ui" / "web").glob("*.js") for name in re.findall(
+        r"^(?:async )?(?:function|let|const|var) (\w+)", page.read_text("utf-8"), re.MULTILINE)}
+    assert "element" in theirs
+    assert "make" in ours
+    assert not ours & theirs
