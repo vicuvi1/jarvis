@@ -269,6 +269,18 @@ class WatchersPlugin(BasePlugin):
         if seconds is not None:
             self.ctx.store.execute("INSERT INTO quiet VALUES (?)", (time.time() + seconds,))
 
+    async def change_do_not_disturb(self, seconds: float | None):
+        """Set it as asked; "undo that" puts back how it was (off, on, or the time left)."""
+        before = self.disturb_until()
+        self.set_do_not_disturb(seconds)
+        left = before - time.time()
+        args = {"on": left > 0}
+        if 0 < left < float("inf"):
+            args["minutes"] = max(1, round(left / 60))
+        await self.ctx.bus.publish("undoable", {
+            "what": "do not disturb is on again" if left > 0 else "do not disturb is off again",
+            "tool": "watchers__do_not_disturb", "args": args})
+
     def quiet_now(self, now: datetime) -> bool:
         setting = self.ctx.settings.get
         return (time.time() < self.disturb_until()
@@ -345,16 +357,16 @@ class WatchersPlugin(BasePlugin):
     async def quiet_intent(self, match: IntentMatch) -> str | None:
         count, unit = match.groups.get("count"), match.groups.get("unit")
         if not count:
-            self.set_do_not_disturb(float("inf"))
+            await self.change_do_not_disturb(float("inf"))
             return "Okay, I won't speak up on my own until you say do not disturb off."
         number = spoken_number(count)
         if not number:
             return None
-        self.set_do_not_disturb(number * UNITS[unit])
+        await self.change_do_not_disturb(number * UNITS[unit])
         return f"Okay, quiet for {number} {unit}{'s' if number != 1 else ''}."
 
     async def loud_intent(self, match: IntentMatch) -> str:
-        self.set_do_not_disturb(None)
+        await self.change_do_not_disturb(None)
         return "Okay, I'll speak up again."
 
     async def missed_intent(self, match: IntentMatch) -> str:
@@ -369,8 +381,8 @@ class WatchersPlugin(BasePlugin):
 
     async def quiet_tool(self, args: dict) -> ToolResult:
         if not args["on"]:
-            self.set_do_not_disturb(None)
+            await self.change_do_not_disturb(None)
             return ToolResult("Announcements are on again.")
         minutes = args.get("minutes")
-        self.set_do_not_disturb(minutes * 60 if minutes else float("inf"))
+        await self.change_do_not_disturb(minutes * 60 if minutes else float("inf"))
         return ToolResult(f"Quiet for {minutes} minutes." if minutes else "Quiet until turned off.")

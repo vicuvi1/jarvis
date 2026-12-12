@@ -78,8 +78,8 @@ def test_all_plugins_load(jarvis):
     names = ["briefing", "capture", "clipboard", "clock", "files", "focus", "google",
              "inbox", "journal", "media", "meetings", "memory", "notes", "people",
              "phone", "remote", "routines", "screen", "second_opinion", "selection",
-             "spend", "system", "tasks", "telegram", "timers", "updates", "watchers",
-             "weather", "web"]
+             "selfcheck", "spend", "system", "tasks", "telegram", "timers", "undo",
+             "updates", "watchers", "weather", "web", "windows"]
     assert statuses == {name: "loaded" for name in names}
 
 

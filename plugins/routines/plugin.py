@@ -376,10 +376,24 @@ class RoutinesPlugin(BasePlugin):
         if problem:
             return ToolResult(problem, is_error=True)
         steps = [{"tool": step["tool"], "args": step.get("args") or {}} for step in steps]
+        before = self.steps(name)
         self.ctx.store.execute("INSERT OR REPLACE INTO routines (name, steps) VALUES (?, ?)",
                                (name, json.dumps(steps)))
         self.refresh_names()
+        if before is None:
+            await self.ctx.bus.publish("undoable", {
+                "what": f"the routine {name} is deleted",
+                "tool": "routines__delete", "args": {"name": name}})
+        else:
+            await self.offer_old_routine(name, before)
         return ToolResult(f"Saved. It runs when the user says \"{name}\".")
+
+    async def offer_old_routine(self, name: str, steps: list[dict]):
+        """ "Undo that" saves the routine again as it was (after a yes, like every save).
+        Its schedules are not brought back."""
+        await self.ctx.bus.publish("undoable", {
+            "what": f"the routine {name} is as it was",
+            "tool": "routines__save", "args": {"name": name, "steps": steps}})
 
     async def run_tool(self, args: dict) -> ToolResult:
         outcome = await self.run(args["name"])
@@ -428,8 +442,11 @@ class RoutinesPlugin(BasePlugin):
 
     async def delete_tool(self, args: dict) -> ToolResult:
         name = clean_name(args["name"])
+        before = self.steps(name)
         count = self.ctx.store.execute("DELETE FROM routines WHERE name = ?", (name,)).rowcount
         self.ctx.store.execute(
             "DELETE FROM schedules WHERE kind = 'routine' AND what = ?", (name,))
         self.refresh_names()
+        if before is not None:
+            await self.offer_old_routine(name, before)
         return ToolResult("Deleted." if count else "No routine has that name.", is_error=not count)

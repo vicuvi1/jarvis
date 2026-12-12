@@ -20,6 +20,7 @@ DEFAULTS = {
     "dictation_key": "2",
     "dictation_cleanup": False,
     "follow_up": True,
+    "explain_key": "3",
 }
 
 

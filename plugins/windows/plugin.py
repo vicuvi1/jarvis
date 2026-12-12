@@ -1,0 +1,235 @@
+"""Window control: put the window in front on the left or right half of its screen,
+maximize, minimize or restore it, switch to another app's window, and close it.
+
+Everything but closing is "safe": it loses nothing and is undone in a second. Closing can
+lose unsaved work, so Jarvis asks first. The window is found with the system plugin's
+open_windows(), which never lists Jarvis's own window.
+"""
+import asyncio
+import ctypes
+import re
+import threading
+from ctypes import wintypes
+
+from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from plugins.system.plugin import ask_to_close, open_windows, windows_of
+
+SW_MAXIMIZE = 3
+SW_MINIMIZE = 6
+SW_RESTORE = 9
+SHOW = {"maximize": SW_MAXIMIZE, "minimize": SW_MINIMIZE, "restore": SW_RESTORE}
+DONE = {"left": "On the left.", "right": "On the right.", "maximize": "Maximized.",
+        "minimize": "Minimized.", "restore": "Back to its normal size."}
+MONITOR_NEAREST = 2
+DESKTOP_TITLE = "Program Manager"
+BROWSERS = ("chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc")
+CLOSE_WAIT_SECS = 2.0
+THIS = r"(?:this|that|it|the|this window|that window|the window|my window)"
+NOT_IN_AN_APP = "No other app's window is in front."
+NOT_SWITCHED = "Windows didn't let me switch; look for the flashing button in the taskbar."
+
+
+class MonitorInfo(ctypes.Structure):
+    """What GetMonitorInfoW fills in; rcWork is the screen without the taskbar."""
+
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+
+def user32():
+    return ctypes.windll.user32
+
+
+def window_in_front() -> tuple[int, str] | None:
+    """(handle, title) of the app window the user is in. None when it is Jarvis's own
+    window, the desktop or the taskbar."""
+    front = user32().GetForegroundWindow()
+    for handle, title, _ in open_windows():
+        if handle == front and title != DESKTOP_TITLE:
+            return handle, title
+    return None
+
+
+def work_area(window: int) -> tuple[int, int, int, int]:
+    """The screen the window is on, without the taskbar: left, top, width, height."""
+    info = MonitorInfo()
+    info.cbSize = ctypes.sizeof(info)
+    monitor = user32().MonitorFromWindow(window, MONITOR_NEAREST)
+    user32().GetMonitorInfoW(monitor, ctypes.byref(info))
+    area = info.rcWork
+    return area.left, area.top, area.right - area.left, area.bottom - area.top
+
+
+def put_on_half(window: int, side: str):
+    """Move and resize the window to the left or right half of its screen. A maximized
+    window is restored first, because Windows doesn't move those."""
+    left, top, width, height = work_area(window)
+    user32().ShowWindow(window, SW_RESTORE)
+    x = left if side == "left" else left + width // 2
+    user32().MoveWindow(window, x, top, width // 2, height, True)
+
+
+def arrange(window: int, how: str):
+    if how in SHOW:
+        user32().ShowWindow(window, SHOW[how])
+    else:
+        put_on_half(window, how)
+
+
+def bring_to_front(window: int) -> bool:
+    """Make the window the one in front. Windows only lets the app that has the keyboard
+    hand it over, so for the moment of the switch our thread joins that app's input
+    (AttachThreadInput). True when the window really is in front afterwards."""
+    api = user32()
+    if api.IsIconic(window):
+        api.ShowWindow(window, SW_RESTORE)
+    front_thread = api.GetWindowThreadProcessId(api.GetForegroundWindow(), None)
+    own_thread = threading.get_native_id()
+    api.AttachThreadInput(own_thread, front_thread, True)
+    api.SetForegroundWindow(window)
+    api.AttachThreadInput(own_thread, front_thread, False)
+    return api.GetForegroundWindow() == window
+
+
+def find_window(name: str, windows: list[tuple[int, str, str]]) -> tuple[int, str] | None:
+    """(handle, title) of the window to switch to: the topmost one of the named app, or
+    of any browser for "browser"."""
+    wanted = name.strip().lower()
+    if wanted in ("browser", "web browser"):
+        handles = [handle for handle, _, program in windows if program in BROWSERS]
+    else:
+        handles = windows_of(wanted, windows)
+    titles = {handle: title for handle, title, _ in windows}
+    return (handles[0], titles[handles[0]]) if handles else None
+
+
+def app_name(title: str) -> str:
+    """ "Inbox - Mozilla Firefox" -> "Mozilla Firefox": the part short enough to say."""
+    return re.split(r" [-\u2013\u2014] ", title)[-1].strip()
+
+
+class WindowsPlugin(BasePlugin):
+    """Instant intents for the common phrases, and the same actions as tools for Claude."""
+
+    def intents(self) -> list[Intent]:
+        return [
+            Intent(
+                patterns=[(rf"(?:put|move|snap|dock) {THIS}(?: window)? (?:on|to|onto) the "
+                           r"(?P<how>left|right)(?: half| side)?(?: of (?:the|my) screen)?"),
+                          r"snap (?P<how>left|right)"],
+                handler=self.arrange_intent,
+                examples=["Put this on the left half", "Move this window to the right"],
+            ),
+            Intent(
+                patterns=[rf"(?P<how>maximi[sz]e|minimi[sz]e|restore)(?: {THIS})?(?: window)?",
+                          rf"make {THIS}(?: window)? (?P<how>full ?screen)"],
+                handler=self.arrange_intent,
+                examples=["Maximize this", "Minimize this", "Make this full screen"],
+            ),
+            Intent(
+                patterns=[r"switch(?: over)? to (?:the |my )?(?P<app>.+?)(?: window| app)?"],
+                handler=self.switch_intent,
+                examples=["Switch to the browser", "Switch to Notepad"],
+            ),
+            Intent(
+                patterns=[r"close (?:this|that|it|the window|this window|that window)"],
+                handler=self.close_intent,
+                risk="confirm",
+                confirm_prompt="Close the window in front?",
+                examples=["Close this window", "Close this"],
+            ),
+        ]
+
+    def tools(self) -> list[Tool]:
+        return [
+            Tool(name="arrange",
+                 description="Move or resize the window the user is working in: left or "
+                             "right half of the screen, maximize, minimize, or restore "
+                             "(normal size).",
+                 input_schema={
+                     "type": "object",
+                     "properties": {"how": {"type": "string", "enum": list(DONE)}},
+                     "required": ["how"]},
+                 handler=self.arrange_tool),
+            Tool(name="switch_to",
+                 description="Bring an open app's window to the front, by app name or a "
+                             "word from its title; \"browser\" means whichever browser is "
+                             "open. It does not start apps: for that use system__open_app.",
+                 input_schema={"type": "object", "properties": {"name": {"type": "string"}},
+                               "required": ["name"]},
+                 handler=self.switch_tool),
+            Tool(name="list",
+                 description="The open windows, topmost first, as title and program name.",
+                 input_schema={"type": "object", "properties": {}},
+                 handler=self.list_tool),
+            Tool(name="close_front",
+                 description="Close only the window the user is working in, like clicking "
+                             "its X. To close an app by name use system__close_app.",
+                 input_schema={"type": "object", "properties": {}},
+                 handler=self.close_tool,
+                 risk="confirm",
+                 confirm_prompt="Close the window in front?"),
+        ]
+
+    def arrange_front(self, how: str) -> str | None:
+        """Arrange the window in front and return what to say; None when there is none."""
+        front = window_in_front()
+        if not front:
+            return None
+        arrange(front[0], how)
+        return DONE[how]
+
+    async def arrange_intent(self, match: IntentMatch) -> str:
+        said = match.groups["how"].lower().replace("ise", "ize")
+        how = "maximize" if said.startswith("full") else said
+        return self.arrange_front(how) or NOT_IN_AN_APP
+
+    async def arrange_tool(self, args: dict) -> ToolResult:
+        if args["how"] not in DONE:
+            return ToolResult(f"how must be one of: {', '.join(DONE)}.", is_error=True)
+        done = self.arrange_front(args["how"])
+        return ToolResult(done or NOT_IN_AN_APP, is_error=not done)
+
+    async def switch_intent(self, match: IntentMatch) -> str | None:
+        """No such window: None lets Claude answer (it may open the app instead)."""
+        found = find_window(match.groups["app"], open_windows())
+        if not found:
+            return None
+        if not bring_to_front(found[0]):
+            return NOT_SWITCHED
+        return f"Switched to {app_name(found[1])}."
+
+    async def switch_tool(self, args: dict) -> ToolResult:
+        found = find_window(args["name"], open_windows())
+        if not found:
+            return ToolResult(f"No open window matches {args['name']!r}.", is_error=True)
+        if not bring_to_front(found[0]):
+            return ToolResult(NOT_SWITCHED, is_error=True)
+        return ToolResult("That window is in front now.")
+
+    async def list_tool(self, args: dict) -> ToolResult:
+        lines = [f"{title} ({program})" for _, title, program in open_windows()]
+        return ToolResult("\n".join(lines) or "No windows are open.", untrusted=True)
+
+    async def close_front(self) -> tuple[bool, str]:
+        """Ask the window in front to close, then look again: it is only called closed
+        when it is really gone (with unsaved work it stays open and asks to save)."""
+        front = window_in_front()
+        if not front:
+            return False, NOT_IN_AN_APP
+        handle, title = front
+        ask_to_close(handle)
+        waited = 0.0
+        while waited < CLOSE_WAIT_SECS and any(handle == open_ for open_, _, _ in open_windows()):
+            await asyncio.sleep(0.2)
+            waited += 0.2
+        if any(handle == open_ for open_, _, _ in open_windows()):
+            return False, "It didn't close; it may be asking to save your work."
+        return True, f"Closed {app_name(title)}."
+
+    async def close_intent(self, match: IntentMatch) -> str:
+        return (await self.close_front())[1]
+
+    async def close_tool(self, args: dict) -> ToolResult:
+        closed, said = await self.close_front()
+        return ToolResult("Closed." if closed else said, is_error=not closed)

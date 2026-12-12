@@ -13,8 +13,17 @@ class NotesPlugin(BasePlugin):
             "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, ts REAL, text TEXT)"
         )
 
-    def add(self, text: str):
-        self.ctx.store.execute("INSERT INTO notes (ts, text) VALUES (?, ?)", (time.time(), text))
+    def add(self, text: str) -> int:
+        cursor = self.ctx.store.execute(
+            "INSERT INTO notes (ts, text) VALUES (?, ?)", (time.time(), text))
+        return cursor.lastrowid
+
+    async def add_undoable(self, text: str):
+        """Save the note; "undo that" deletes it again (after a yes, like every delete)."""
+        note_id = self.add(text)
+        await self.ctx.bus.publish("undoable", {
+            "what": "the note is deleted",
+            "tool": "notes__delete_note", "args": {"id": note_id}})
 
     def newest(self, count: int) -> list[tuple]:
         rows = self.ctx.store.execute(
@@ -96,7 +105,7 @@ class NotesPlugin(BasePlugin):
         ]
 
     async def add_intent(self, match: IntentMatch) -> str:
-        self.add(match.groups["text"])
+        await self.add_undoable(match.groups["text"])
         return "Noted."
 
     async def read_intent(self, match: IntentMatch) -> str:
@@ -121,7 +130,7 @@ class NotesPlugin(BasePlugin):
         return f"Deleted {count} notes." if count else "You have no notes."
 
     async def add_tool(self, args: dict) -> ToolResult:
-        self.add(args["text"])
+        await self.add_undoable(args["text"])
         return ToolResult("Saved.")
 
     async def list_tool(self, args: dict) -> ToolResult:

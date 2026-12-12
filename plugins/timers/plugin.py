@@ -326,6 +326,13 @@ class TimersPlugin(BasePlugin):
         self.add(time.time() + seconds, "timer", name, f"Your {name} is done.")
         return f"Timer set for {length}."
 
+    async def offer_undo(self):
+        """ "Undo that" cancels the timer just set (after a yes, like every cancel)."""
+        newest = self.ctx.store.execute("SELECT max(id) FROM alarms").fetchone()[0]
+        await self.ctx.bus.publish("undoable", {
+            "what": "the timer is cancelled",
+            "tool": "timers__cancel", "args": {"id": newest}})
+
     def start_reminder(self, due: datetime, what: str) -> str:
         self.add(due.timestamp(), "reminder", what, f"Reminder: {what}.")
         return f"Okay, I'll remind you at {when_text(due)} to {what}."
@@ -364,7 +371,9 @@ class TimersPlugin(BasePlugin):
         seconds = duration_seconds(match.groups["amount"], match.groups["unit"])
         if not seconds:
             return "Sorry, I didn't get how long."
-        return self.start_timer(seconds)
+        said = self.start_timer(seconds)
+        await self.offer_undo()
+        return said
 
     async def reminder_in_intent(self, match: IntentMatch) -> str:
         seconds = duration_seconds(match.groups["amount"], match.groups["unit"])
@@ -403,7 +412,9 @@ class TimersPlugin(BasePlugin):
         return f"Cancelled {count}." if count else "There was nothing to cancel."
 
     async def set_timer_tool(self, args: dict) -> ToolResult:
-        return ToolResult(self.start_timer(int(args["seconds"]), args.get("label", "")))
+        said = self.start_timer(int(args["seconds"]), args.get("label", ""))
+        await self.offer_undo()
+        return ToolResult(said)
 
     async def set_reminder_tool(self, args: dict) -> ToolResult:
         try:

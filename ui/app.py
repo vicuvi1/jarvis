@@ -23,6 +23,7 @@ from core.plugin_manager import PluginManager
 from core.settings import Settings, env_var
 from plugins.watchers.plugin import emails, meetings_today
 from ui import STARTED_AT, autostart, single_instance
+from ui.explain import explain_request
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
 from ui.tray import Tray
 from voice.audio import input_devices
@@ -157,6 +158,7 @@ class JarvisApp:
         self.google_cache: tuple[float, dict | None] = (0.0, None)
         self.hotkey = HoldHotkey(self.press, self.release)
         self.dictate_hotkey: HoldHotkey | None = None
+        self.explain_hotkey: HoldHotkey | None = None
         self.tray = Tray(ICON, self.toggle_window, self.toggle_mute, lambda: self.muted, self.quit)
 
     def run(self):
@@ -175,6 +177,8 @@ class JarvisApp:
             self.hotkey.stop()
             if self.dictate_hotkey:
                 self.dictate_hotkey.stop()
+            if self.explain_hotkey:
+                self.explain_hotkey.stop()
             self.tray.stop()
 
     def on_closing(self):
@@ -219,6 +223,7 @@ class JarvisApp:
         self.engine.start(self.settings.all(), self.api_key)
         self.hotkey.start()
         self.set_dictate_hotkey()
+        self.set_explain_hotkey()
 
     def set_dictate_hotkey(self):
         """(Re)make the dictation hotkey from the setting; "off" means there is none."""
@@ -229,6 +234,26 @@ class JarvisApp:
         if key != "off":
             self.dictate_hotkey = HoldHotkey(self.press_dictate, self.release, number_key_vk(key))
             self.dictate_hotkey.start()
+
+    def set_explain_hotkey(self):
+        """(Re)make the explain hotkey from the setting. There is none when it is "off" or
+        the same key as dictation."""
+        if self.explain_hotkey:
+            self.explain_hotkey.stop()
+        key = self.settings.get("explain_key")
+        self.explain_hotkey = None
+        if key not in ("off", self.settings.get("dictation_key")):
+            self.explain_hotkey = HoldHotkey(self.explain, lambda: None, number_key_vk(key))
+            self.explain_hotkey.start()
+
+    def explain(self):
+        """The explain key went down. Own thread: looking for selected text waits until
+        the keys are let go, and the hotkey listener must not wait."""
+        if self.engine:
+            threading.Thread(target=self.ask_to_explain, daemon=True).start()
+
+    def ask_to_explain(self):
+        self.send_text(explain_request(self.plugin("selection") is not None))
 
     def initial_state(self) -> dict:
         return {
@@ -412,6 +437,7 @@ class JarvisApp:
         if self.engine:
             self.engine.start(self.settings.all(), self.api_key)
             self.set_dictate_hotkey()
+            self.set_explain_hotkey()
         return self.settings.all()
 
     def plugin_list(self) -> list[dict]:

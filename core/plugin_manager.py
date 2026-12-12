@@ -203,6 +203,11 @@ class PluginManager:
         """The loaded tools a plugin may call through run_safe_tool, by full name."""
         return {name: tool for name, (_, tool) in self.tools().items() if tool.risk == "safe"}
 
+    def plugin_status(self) -> list[tuple[str, str, str | None]]:
+        """Every plugin folder as (name, status, error): "loaded", "disabled", "failed" or
+        "invalid", with the reason for the last two."""
+        return [(info.name, info.status, info.error) for info in self.plugins.values()]
+
     async def prompt_context(self) -> dict[str, str]:
         """Each loaded plugin's prompt_context() text, by plugin name (empty ones left out)."""
         texts = {}
@@ -273,6 +278,7 @@ class PluginManager:
             log=logger.bind(plugin=info.name),
             run_tool=self.run_safe_tool if "plugins" in manifest["permissions"] else None,
             safe_tools=self.safe_tools if "plugins" in manifest["permissions"] else None,
+            plugin_status=self.plugin_status if "plugins" in manifest["permissions"] else None,
             search_history=(partial(search_history, self.db)
                             if "history" in manifest["permissions"] else None),
             user_messages=(partial(user_messages, self.db)
