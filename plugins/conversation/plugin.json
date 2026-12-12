@@ -1,0 +1,9 @@
+{
+  "name": "conversation",
+  "version": "1.0.0",
+  "description": "Talk freely: say \"Let's talk\" and Jarvis keeps listening without the key or its name, until you say \"That's all\" or nobody speaks for three minutes. Everything said near the microphone is then transcribed on this PC, and the text goes to the AI that answers.",
+  "class": "ConversationPlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {}
+}

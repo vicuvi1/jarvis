@@ -43,6 +43,8 @@ ACKNOWLEDGED = re.compile(
 # The start of a sentence that never came: wait for the rest.
 UNFINISHED = re.compile(r"(okay|ok|and|but|so|well|um|uh|then|i mean|because|would you|can you|"
                         r"could you| )+")
+# "Now search for lofi beats and": these words never end a sentence.
+CUT_SHORT = re.compile(r".+ (and|or|but|the|a|an|my|your|because|if|put it|set it to)")
 EXPIRES_AFTER_SECS = 60
 
 
@@ -119,11 +121,11 @@ def is_stop(text: str) -> bool:
 
 
 def needs_no_answer(text: str, jarvis_asked: bool) -> bool:
-    """ "Okay, very good, thank you" or a lone "Okay, so": better to stay quiet and listen.
+    """ "Okay, very good, thank you" a lone "Okay, so" or "Open the": better to stay quiet and listen.
     jarvis_asked: Jarvis's last words were a question, so "okay" is an answer to it."""
     words = words_only(text)
     if not words or text.strip().endswith("?"):
         return False
     if ACKNOWLEDGED.fullmatch(words):
         return not jarvis_asked
-    return bool(UNFINISHED.fullmatch(words))
+    return bool(UNFINISHED.fullmatch(words) or CUT_SHORT.fullmatch(words))

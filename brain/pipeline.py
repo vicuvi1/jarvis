@@ -62,6 +62,9 @@ def system_prompt(base: str, contexts: dict[str, str]) -> str:
     return "\n\n".join(parts)
 
 
+OPEN_MICROPHONE_NOTE = "[Open microphone]"
+
+
 class RouterProcessor(FrameProcessor):
     """Sits between the STT and the user aggregator and looks at each transcript:
 
@@ -86,16 +89,19 @@ class RouterProcessor(FrameProcessor):
         on_heard: Callable[[str], Awaitable[None]] | None = None,
         on_handled: Callable[[str, str], None] = lambda kind, detail: None,
         jarvis_asked: Callable[[], bool] = lambda: False,
+        open_microphone: Callable[[], bool] = lambda: False,
     ):
         """on_heard(text) runs first for everything the user says or types (a ringing
         alarm stops on it). on_handled(kind, detail) is told what was handled here without
         Claude, for the talk log: "stop", "quiet", "instant" (detail: the plugin), "confirmed" or
         "declined" (detail: the question that was asked), then "ran" (detail: the result).
+        open_microphone(): an open conversation is on, so Claude is told it may be overhearing.
         jarvis_asked(): the last thing Jarvis said was a question."""
         super().__init__()
         self.on_heard = on_heard
         self.on_handled = on_handled
         self.jarvis_asked = jarvis_asked
+        self.open_microphone = open_microphone
         self.router = router
         self.confirm = confirm
         self.on_say = on_say
@@ -111,6 +117,8 @@ class RouterProcessor(FrameProcessor):
             if await self.handle(frame.text.strip()):
                 return
             frame.text = with_time_note(frame.text.strip())
+            if self.open_microphone():
+                frame.text += f"\n{OPEN_MICROPHONE_NOTE}"
         await self.push_frame(frame, direction)
 
     async def handle(self, text: str) -> bool:
@@ -228,6 +236,7 @@ def build_brain(
     on_confirm: Callable[[str | None], None] | None = None,
     provider: dict | None = None,
     on_handled: Callable[[str, str], None] = lambda kind, detail: None,
+    open_microphone: Callable[[], bool] = lambda: False,
 ) -> Brain:
     """Whoever opens a user turn (the mic gate, a typed question) interrupts Jarvis itself:
     Pipecat's turn strategy only does so when it thinks the last turn is over, which takes
@@ -236,7 +245,7 @@ def build_brain(
     mcp: the McpManager, whose running servers' tools Claude can use too.
     on_confirm(prompt or None): an action starts or stops waiting for a yes.
     provider: the AI that answers instead of Claude (core/providers.py).
-    on_handled: see RouterProcessor."""
+    on_handled, open_microphone: see RouterProcessor."""
     confirm = ConfirmGate(on_confirm)
     tools = tools_schema(manager, mcp)
     context = LLMContext(tools=tools) if tools else LLMContext()
@@ -257,7 +266,8 @@ def build_brain(
         router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language),
                                on_heard=lambda text: manager.bus.publish("heard", text),
                                on_handled=on_handled,
-                               jarvis_asked=lambda: ends_with_question(context.messages)),
+                               jarvis_asked=lambda: ends_with_question(context.messages),
+                               open_microphone=open_microphone),
         user_aggregator=aggregators.user(),
         llm=llm,
         assistant_aggregator=aggregators.assistant(),

@@ -58,6 +58,7 @@ from voice.echo import EchoCancellingTransport
 from voice.name import without_name
 from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe
 from voice.push_to_talk import PushToTalkGate
+from voice.silence import SilentReply
 from voice.speech import make_tts, warm_up
 from voice.stt import make_stt
 from voice.wake_word import WakeWordGate, load_turn_model
@@ -83,6 +84,9 @@ SPOKEN_ERROR_EVERY_SECS = 20
 WORK_MODE_STEPS = 2
 OWN_WORK = "tasks__"
 FALSE_CUTS_ALLOWED = 2
+SAME_CLICK_SECS = 10
+CONVERSATION_ENDS_AFTER_SECS = 180
+CONVERSATION_OVER = "I'll stop listening now. Say let's talk when you need me."
 
 
 class NoMicrophone(Exception):
@@ -122,6 +126,9 @@ class VoiceEngine:
         self.manager = manager
         self.mcp = mcp
         self.manager.bus.subscribe("announce", self._announce)
+        self.manager.bus.subscribe("conversation", self._on_conversation)
+        self.conversation = False
+        self.conversation_timer: asyncio.TimerHandle | None = None
         self.manager.bus.subscribe("ask", partial(self._send_text, how="jarvis"))
         self.work: Work | None = None
         self.turns = TurnLog(manager.db, lambda: manager.app_settings.get("keep_recordings"))
@@ -158,10 +165,12 @@ class VoiceEngine:
         self.cut_off = ""
         self.ask_again = False
         self.false_cuts = 0
+        self.last_sent = ("", "")
+        self.last_sent_at = 0.0
 
     def on_event(self, event: dict):
         if event["type"] == "status":
-            self.ducker.follow(event["value"])
+            self.ducker.follow("listening" if self.conversation else event["value"])
         self.send_event(event)
 
     def start(self, settings: dict, api_key: str):
@@ -191,6 +200,32 @@ class VoiceEngine:
             await self.gate.end_wake_turn()
         elif self.muted:
             await self._release()
+
+    def set_conversation(self, on: bool):
+        """Talk freely, without the key or the name, or go back to normal."""
+        asyncio.run_coroutine_threadsafe(self.manager.bus.publish("conversation", on), self.loop)
+
+    async def _on_conversation(self, on: bool):
+        self.conversation = on
+        if self.gate:
+            self.gate.always_open = on
+        self._conversation_goes_on()
+        self.ducker.follow("listening" if on else "idle")
+        self.on_event({"type": "conversation", "value": on})
+
+    def _conversation_goes_on(self):
+        """Somebody spoke: start counting the silence that ends an open conversation again."""
+        if self.conversation_timer:
+            self.conversation_timer.cancel()
+            self.conversation_timer = None
+        if self.conversation:
+            self.conversation_timer = self.loop.call_later(
+                CONVERSATION_ENDS_AFTER_SECS,
+                lambda: asyncio.create_task(self._end_quiet_conversation()))
+
+    async def _end_quiet_conversation(self):
+        await self.manager.bus.publish("conversation", False)
+        await self._announce(CONVERSATION_OVER)
 
     def release(self):
         asyncio.run_coroutine_threadsafe(self._release(), self.loop)
@@ -241,15 +276,13 @@ class VoiceEngine:
         self.barge_in = settings["barge_in"]
         self.ducker.enabled = settings["quiet_music"]
         self.ducker.restore()
-        if wake_word or self.follow_up or self.barge_in:
-            if wake_word:
-                await asyncio.to_thread(load_parakeet)
-            turn_model = await asyncio.to_thread(load_turn_model)
-            self.gate = WakeWordGate(settings["gain"], transcribe if wake_word else None, turn_model,
-                                     self._on_wake, self._after_turn, on_level=self._on_level,
-                                     echo_lost_db=transport.echo.lost_db)
-        else:
-            self.gate = PushToTalkGate(gain=settings["gain"], on_level=self._on_level)
+        if wake_word:
+            await asyncio.to_thread(load_parakeet)
+        turn_model = await asyncio.to_thread(load_turn_model)
+        self.gate = WakeWordGate(settings["gain"], transcribe if wake_word else None, turn_model,
+                                 self._on_wake, self._after_turn, on_level=self._on_level,
+                                 echo_lost_db=transport.echo.lost_db)
+        self.gate.always_open = self.conversation
         self.gate.muted = self.muted
         language = settings["language"]
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
@@ -262,7 +295,7 @@ class VoiceEngine:
         self.provider = providers.chosen(settings)
         brain = self.brain = build_brain(
             self.manager, api_key, self._on_reply, language, self.mcp, self._on_confirm,
-            self.provider, self._on_handled,
+            self.provider, self._on_handled, lambda: self.conversation,
         )
         self.dictation = DictationSwitch(self._on_dictated)
         self.clean_dictation = settings["dictation_cleanup"]
@@ -281,6 +314,7 @@ class VoiceEngine:
             brain.router,
             brain.user_aggregator,
             brain.llm,
+            SilentReply(self._on_silent),
             EventTap((LLMFullResponseStartFrame, FunctionCallsStartedFrame, LLMTextFrame,
                       LLMFullResponseEndFrame), self._on_llm),
             EventTap((FunctionCallsStartedFrame, FunctionCallResultFrame), self._on_tool),
@@ -402,6 +436,11 @@ class VoiceEngine:
         if not self.transcript_tap:
             self.on_event({"type": "error", "message": "Jarvis is still starting. Try again."})
             return
+        now = time.monotonic()
+        if ((how, text) == self.last_sent and not self.reply_given
+                and now - self.last_sent_at < SAME_CLICK_SECS):
+            return
+        self.last_sent, self.last_sent_at = (how, text), now
         self.turn = {}
         self._new_reply()
         self.turns.begin(how)
@@ -603,6 +642,7 @@ class VoiceEngine:
     def _on_transcript(self, frame: TranscriptionFrame):
         frame.text = without_name(frame.text.strip())
         self.restarts_in_a_row = 0
+        self._conversation_goes_on()
         self._new_reply()
         if self.turn and "stt" not in self.turn:
             self.turn["stt"] = self._ms_since_release()
@@ -674,6 +714,11 @@ class VoiceEngine:
                 self._show_work()
             self.on_event({"type": "assistant_end"})
 
+    def _on_silent(self):
+        """Claude heard that the sentence wasn't meant for Jarvis."""
+        self.turns.set(answered_by="quiet")
+        self.on_event({"type": "status", "value": "idle"})
+
     def _listen_while_thinking(self):
         """The user isn't done after all ("...and tomorrow"): their voice starts a new turn."""
         if self.barge_in:
@@ -698,6 +743,7 @@ class VoiceEngine:
             if self.barge_in and self.false_cuts < FALSE_CUTS_ALLOWED:
                 self.gate.open_while_speaking()
             elif isinstance(self.gate, WakeWordGate):
+                self.gate.always_open = False
                 self.gate.close_follow_up()
         elif not (self.gate and self.gate.held):
             self.on_event({"type": "status", "value": "idle"})
@@ -706,3 +752,6 @@ class VoiceEngine:
                 if self.claude_busy:
                     self._listen_while_thinking()
                 self._listen_for_follow_up()
+                if self.conversation:
+                    self.gate.always_open = True
+                    self.gate.open_follow_up()

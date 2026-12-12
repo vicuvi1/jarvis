@@ -20,6 +20,8 @@ speaks, and the new turn silences it. voice/echo.py has already removed Jarvis's
 from the mic audio. What is left of it is far quieter than what the mic heard, and the user's
 voice is not, so sound that lost more than MAX_LOST_DB is not trusted.
 
+In an open conversation (always_open, "Let's talk") every sentence opens a turn, until it ends.
+
 Push-to-talk mode uses the same gate without listening for the name: the key opens a turn as
 always, and only a follow-up or talking over Jarvis is heard without it.
 """
@@ -95,6 +97,7 @@ class WakeWordGate(PushToTalkGate):
         self.speaking = False
         self.turn_task: asyncio.Task | None = None
         self.follow_up_until = 0.0
+        self.always_open = False
 
     def listen(self, seconds: float, vad_params: VADParams):
         """For this long, the user's voice opens a turn without the key or wake word."""
@@ -246,7 +249,7 @@ class WakeWordGate(PushToTalkGate):
             await super().process_frame(frame, direction)
             return
         self.remember(frame)
-        if time.monotonic() <= self.follow_up_until:
+        if self.always_open or time.monotonic() <= self.follow_up_until:
             self.talking_secs = None
             if await self.user_started_talking(frame):
                 await self.start_turn_with(self.recent[-int(FOLLOW_UP_LEAD_SECS * SAMPLE_RATE):])

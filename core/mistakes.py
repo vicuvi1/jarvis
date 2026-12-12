@@ -12,7 +12,7 @@ import json
 import sqlite3
 import time
 
-from core.turns import recent_turns
+from core.turns import SHORT_ANSWER, recent_turns
 
 IDEA, COULD_BE_INSTANT = "Idea", "Could be instant"
 IMPROVEMENTS = (IDEA, COULD_BE_INSTANT)
@@ -32,6 +32,8 @@ def could_be_instant(turn: dict) -> str | None:
     """A short command that Claude answered with one simple action: a rule could do it at once."""
     actions = turn["actions"]
     by_rule = (turn["answered_by"] or "").startswith("instant")
+    if SHORT_ANSWER.fullmatch(turn["text"] or ""):
+        return None
     if by_rule or len(actions) != 1 or len((turn["text"] or "").split()) > SHORT_COMMAND_WORDS:
         return None
     name = actions[0]["name"]
