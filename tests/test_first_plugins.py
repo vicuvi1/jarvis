@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import subprocess
 import sys
@@ -7,12 +8,14 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
 from brain.confirm import ConfirmGate
 from brain.router import Router
 from core.db import connect
 from core.numbers import spoken_number
 from core.paths import PLUGINS_DIR
+from core.plugin import ToolResult
 from core.plugin_manager import PluginManager
 from core.settings import Settings
 
@@ -72,8 +75,9 @@ async def confirm(jarvis) -> str:
 
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
-    names = ["briefing", "clipboard", "clock", "google", "media", "memory", "notes", "phone",
-             "system", "timers", "weather", "web"]
+    names = ["briefing", "clipboard", "clock", "files", "google", "media", "memory", "notes",
+             "phone", "routines", "screen", "system", "tasks", "timers", "watchers", "weather",
+             "web"]
     assert statuses == {name: "loaded" for name in names}
 
 
@@ -377,3 +381,291 @@ async def test_web_search_uses_tavily_when_a_key_is_set(jarvis, monkeypatch):
     assert "- F1 result: Norris wins in Abu Dhabi" in result.content
     assert sent["auth"] == "Bearer tvly-test"
     assert sent["body"]["search_depth"] == "fast" and sent["body"]["include_answer"] == "basic"
+
+
+async def test_look_sends_the_active_window_or_all_screens(jarvis, monkeypatch):
+    module = sys.modules["jarvis_plugin_screen"]
+    screens = Image.new("RGB", (4000, 2000), "white")
+    monkeypatch.setattr(module.ImageGrab, "grab", lambda all_screens: screens)
+    monkeypatch.setattr(module, "active_window_box", lambda: (100, 100, 900, 500))
+    result = await jarvis.manager.run_tool("screen__look", {})
+    assert "window the user is working in" in result.content
+    assert Image.open(io.BytesIO(result.image)).size == (800, 400)
+
+    result = await jarvis.manager.run_tool("screen__look", {"area": "screen"})
+    assert "all screens" in result.content
+    picture = Image.open(io.BytesIO(result.image))
+    assert picture.format == "JPEG" and picture.size == (1568, 784)
+
+    monkeypatch.setattr(module, "active_window_box", lambda: None)
+    result = await jarvis.manager.run_tool("screen__look", {"area": "window"})
+    assert "all screens" in result.content
+
+
+WORK_MODE = {"name": "Work Mode", "steps": [
+    {"tool": "system__set_volume", "args": {"level": 30}},
+    {"tool": "system__open_app", "args": {"name": "notepad"}},
+]}
+
+
+async def test_routine_is_saved_and_runs_by_name_without_claude(jarvis, monkeypatch):
+    opened = []
+    monkeypatch.setattr(sys.modules["jarvis_plugin_system"].os, "startfile", opened.append,
+                        raising=False)
+    assert await say(jarvis, "Work mode") is None
+    tools = jarvis.manager.tools()
+    assert tools["routines__save"][1].risk == "confirm"
+    result = await jarvis.manager.run_tool("routines__save", WORK_MODE)
+    assert not result.is_error and "work mode" in result.content
+
+    assert await say(jarvis, "Work mode.") == "Work mode: done."
+    assert await say(jarvis, "Start the work mode routine") == "Work mode: done."
+    assert len(opened) == 2
+    assert await jarvis.manager.run_tool("system__get_volume", {}) == ToolResult("30")
+    assert "work mode" in (await jarvis.manager.prompt_context())["routines"]
+
+    result = await jarvis.manager.run_tool("routines__delete", {"name": "work mode"})
+    assert not result.is_error
+    assert await say(jarvis, "Work mode") is None
+
+
+async def test_routine_steps_must_be_safe_tools_and_failures_are_said(jarvis):
+    for bad in ("system__lock_pc", "nothing__here", "routines__run"):
+        result = await jarvis.manager.run_tool(
+            "routines__save", {"name": "bad", "steps": [{"tool": bad}]})
+        assert result.is_error
+    assert await say(jarvis, "bad") is None
+
+    steps = [{"tool": "system__set_volume", "args": {"level": 10}},
+             {"tool": "system__open_app", "args": {"name": "no such app"}}]
+    await jarvis.manager.run_tool("routines__save", {"name": "movie night", "steps": steps})
+    assert await say(jarvis, "Movie night") == (
+        "Movie night: 1 of 2 steps worked. Failed: open app.")
+    result = await jarvis.manager.run_tool("routines__run", {"name": "cinema"})
+    assert result.is_error and "movie night" in result.content
+
+
+CALENDAR = "2026-12-14:\n  all day: Ana's birthday\n  09:30: Standup at Room 2 [id abc]\n  15:00: Dentist"
+INBOX = ("[id m1]\nFrom: Ana Pop <ana@example.com>\nSubject: Lunch tomorrow?\nDate: x\nPreview: hi"
+         "\n\n[id m2]\nFrom: bank@example.com\nSubject: Your statement\nDate: x\nPreview: -")
+FORECAST = "Berlin now: 8, cloudy\nChance of rain in the next hours: 14:00 10%, 15:00 20%, 16:00 80%"
+
+
+def watchers_with(jarvis, replies: dict):
+    """The watchers plugin with other plugins' tools replaced by canned text."""
+    plugin = jarvis.manager.plugins["watchers"].plugin
+    calls = []
+
+    async def run_tool(name, args):
+        calls.append((name, args))
+        return ToolResult(replies[name]) if name in replies else ToolResult("off", is_error=True)
+
+    plugin.ctx.run_tool = run_tool
+    return plugin, calls
+
+
+async def test_watchers_announce_a_meeting_once_shortly_before_it(jarvis):
+    plugin, calls = watchers_with(jarvis, {"google__calendar_today": CALENDAR})
+    await plugin.check(datetime(2026, 12, 14, 9, 0))
+    assert jarvis.announced == []
+    assert calls[0] == ("google__calendar_today", {"background": True})
+    await plugin.check(datetime(2026, 12, 14, 9, 21))
+    await plugin.check(datetime(2026, 12, 14, 9, 22))
+    assert jarvis.announced == ["In 9 minutes: Standup at Room 2."]
+
+
+async def test_watchers_announce_only_email_that_arrived_after_start(jarvis):
+    replies = {"google__gmail_search": INBOX.split("\n\n")[1]}
+    plugin, _ = watchers_with(jarvis, replies)
+    monday = datetime(2026, 12, 14, 12, 0)
+    await plugin.check(monday)
+    assert jarvis.announced == []
+    replies["google__gmail_search"] = INBOX
+    plugin.checks = 0
+    await plugin.check(monday)
+    plugin.checks = 0
+    await plugin.check(monday)
+    assert jarvis.announced == ["New email from Ana Pop: Lunch tomorrow?"]
+
+
+async def test_watchers_warn_about_rain_once_when_it_is_dry_now(jarvis):
+    from plugins.watchers.plugin import rain_ahead
+
+    assert rain_ahead(FORECAST, 60) == "16:00"
+    assert rain_ahead(FORECAST, 90) is None
+    assert rain_ahead(FORECAST.replace("14:00 10%", "14:00 70%"), 60) is None
+    plugin, _ = watchers_with(jarvis, {"weather__forecast": FORECAST})
+    await plugin.check(datetime(2026, 12, 14, 14, 5))
+    plugin.checks = 0
+    await plugin.check(datetime(2026, 12, 14, 14, 35))
+    assert jarvis.announced == ["Heads up: rain is likely around 16:00."]
+
+
+async def test_watchers_stay_silent_at_night_and_on_do_not_disturb(jarvis):
+    from plugins.watchers.plugin import is_quiet
+
+    assert is_quiet(23, 22, 7) and is_quiet(3, 22, 7) and not is_quiet(12, 22, 7)
+    assert is_quiet(13, 12, 14) and not is_quiet(15, 12, 14)
+    plugin, _ = watchers_with(jarvis, {"google__calendar_today": CALENDAR})
+    assert "won't speak up" in await say(jarvis, "Do not disturb")
+    await plugin.check(datetime(2026, 12, 14, 9, 25))
+    assert jarvis.announced == []
+    assert await say(jarvis, "You can talk again") == "Okay, I'll speak up again."
+    assert await say(jarvis, "Don't disturb me for two hours") == "Okay, quiet for 2 hours."
+    await plugin.say(datetime(2026, 12, 14, 12, 0), "hello")
+    await jarvis.manager.run_tool("watchers__do_not_disturb", {"on": False})
+    await plugin.say(datetime(2026, 12, 14, 23, 0), "at night")
+    await plugin.say(datetime(2026, 12, 14, 12, 0), "at noon")
+    assert jarvis.announced == ["at noon"]
+
+
+async def test_weather_tool_lists_rain_by_hour():
+    from plugins.weather.plugin import rain_by_hour
+
+    hourly = {"time": ["2026-12-14T14:00", "2026-12-14T15:00"],
+              "precipitation_probability": [10, 80]}
+    assert rain_by_hour(hourly) == "14:00 10%, 15:00 80%"
+    assert rain_by_hour({}) == ""
+
+
+@pytest.fixture
+def my_files(jarvis, monkeypatch, tmp_path):
+    """The files plugin searching a temporary Documents folder with a few files in it."""
+    import os
+    import zipfile
+
+    module = sys.modules["jarvis_plugin_files"]
+    documents = tmp_path / "Documents"
+    (documents / "taxes" / "node_modules").mkdir(parents=True)
+    (documents / "taxes" / "Tax return 2025.txt").write_text("Refund: 420 euros. " + "x" * 9000)
+    (documents / "taxes" / "node_modules" / "tax helper.txt").write_text("skip me")
+    (documents / "old tax notes.txt").write_text("from long ago")
+    os.utime(documents / "old tax notes.txt", (1_000_000_000, 1_000_000_000))
+    (documents / "holiday.jpg").write_bytes(b"jpg")
+    (documents / "setup.exe").write_bytes(b"MZ")
+    with zipfile.ZipFile(documents / "Contract.docx", "w") as archive:
+        archive.writestr("word/document.xml",
+                         "<w:p><w:t>Notice period:</w:t></w:p><w:p><w:t>30 days</w:t></w:p>")
+    (tmp_path / "secret.txt").write_text("outside the folders")
+    monkeypatch.setattr(module, "default_folders", lambda: [documents])
+    opened = []
+    monkeypatch.setattr(module.os, "startfile", opened.append, raising=False)
+    return SimpleNamespace(run=jarvis.manager.run_tool, folder=documents, opened=opened,
+                           outside=tmp_path / "secret.txt")
+
+
+async def test_files_are_found_by_name_type_and_date(my_files):
+    result = await my_files.run("files__find", {"query": "tax return"})
+    lines = result.content.splitlines()
+    assert result.untrusted and len(lines) == 2
+    assert lines[0].startswith(str(my_files.folder / "taxes" / "Tax return 2025.txt"))
+    assert "old tax notes.txt" in lines[1] and "changed 2001-09-09" in lines[1]
+    assert "node_modules" not in result.content
+
+    recent = await my_files.run("files__find", {"query": "tax", "days": 7})
+    assert "Tax return 2025" in recent.content and "old tax notes" not in recent.content
+    pictures = await my_files.run("files__find", {"extension": ".JPG"})
+    assert pictures.content.startswith(str(my_files.folder / "holiday.jpg"))
+    nothing = await my_files.run("files__find", {"query": "passport"})
+    assert nothing.content.startswith("No file matches")
+
+
+async def test_files_are_read_only_inside_the_folders(my_files):
+    text = await my_files.run("files__read", {"path": str(my_files.folder / "taxes" / "Tax return 2025.txt")})
+    assert text.untrusted and text.content.startswith("Refund: 420 euros.")
+    assert text.content.endswith("[... cut off]") and len(text.content) < 8100
+    word = await my_files.run("files__read", {"path": str(my_files.folder / "Contract.docx")})
+    assert word.content == "Notice period:\n30 days\n"
+    picture = await my_files.run("files__read", {"path": str(my_files.folder / "holiday.jpg")})
+    assert picture.is_error and "can't be read as text" in picture.content
+    for path in (my_files.outside, my_files.folder / ".." / "secret.txt", my_files.folder / "nope.txt"):
+        outside = await my_files.run("files__read", {"path": str(path)})
+        assert outside.is_error and "outside" not in outside.content
+
+
+async def test_files_open_documents_but_never_programs(my_files):
+    opened = await my_files.run("files__open", {"path": str(my_files.folder / "holiday.jpg")})
+    assert opened.content == "Opened holiday.jpg." and len(my_files.opened) == 1
+    program = await my_files.run("files__open", {"path": str(my_files.folder / "setup.exe")})
+    outside = await my_files.run("files__open", {"path": str(my_files.outside)})
+    assert program.is_error and outside.is_error and len(my_files.opened) == 1
+
+
+def claude_says(*blocks, stop_reason="end_turn"):
+    return SimpleNamespace(content=list(blocks), stop_reason=stop_reason,
+                           usage=SimpleNamespace(input_tokens=1, output_tokens=1))
+
+
+def text(words):
+    return SimpleNamespace(type="text", text=words)
+
+
+def tool_call(name, args, call_id="call_1"):
+    return SimpleNamespace(type="tool_use", name=name, input=args, id=call_id)
+
+
+def tasks_with(jarvis, monkeypatch, replies: list):
+    """The tasks plugin with Claude replaced by scripted replies; records what was sent."""
+    plugin = jarvis.manager.plugins["tasks"].plugin
+    sent = []
+
+    async def create(**request):
+        sent.append({**request, "messages": list(request["messages"])})
+        return replies.pop(0)
+
+    plugin.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+
+    async def close():
+        pass
+
+    plugin.client.close = close
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    return plugin, sent
+
+
+async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, monkeypatch):
+    plugin, sent = tasks_with(jarvis, monkeypatch, [
+        claude_says(tool_call("notes__add_note", {"text": "Flight: 120 euros"}),
+                    tool_call("system__lock_pc", {}, "call_2"), stop_reason="tool_use"),
+        claude_says(text("The cheapest flight is 120 euros. I saved it.\n---\nDetails: Wizz, 7:40")),
+    ])
+    started = await jarvis.manager.run_tool("tasks__start", {"goal": "Find a cheap flight"})
+    assert not started.is_error
+    busy = await jarvis.manager.run_tool("tasks__start", {"goal": "Another one"})
+    assert busy.is_error and "already running" in busy.content
+    await plugin.running
+
+    assert jarvis.announced == ["Background task done. The cheapest flight is 120 euros. I saved it."]
+    assert await say(jarvis, "What are my notes?") == "You have 1 note: Flight: 120 euros."
+    names = [tool["name"] for tool in sent[0]["tools"]]
+    assert "web__search" in names and names == sorted(names)
+    assert not [n for n in names if n.startswith(("tasks__", "screen__")) or n == "system__lock_pc"]
+    assert sent[0]["model"] == "claude-opus-5-5" and sent[0]["fallbacks"] == "default"
+    saved, refused = sent[1]["messages"][-1]["content"]
+    assert saved == {"type": "tool_result", "tool_use_id": "call_1", "content": "Saved.",
+                     "is_error": False}
+    assert refused["is_error"] and "confirmation" in refused["content"]
+    full = await jarvis.manager.run_tool("tasks__result", {})
+    assert "Status: done" in full.content and "Details: Wizz, 7:40" in full.content
+    assert "The cheapest flight" in (await jarvis.manager.prompt_context())["tasks"]
+
+
+async def test_background_task_stops_at_the_step_limit_and_can_be_cancelled(jarvis, monkeypatch):
+    again = [claude_says(text("Still looking."), tool_call("clock__now", {}), stop_reason="tool_use")
+             for _ in range(3)]
+    plugin, sent = tasks_with(jarvis, monkeypatch, again)
+    await jarvis.manager.update_setting("tasks", "max_steps", 3)
+    await jarvis.manager.run_tool("tasks__start", {"goal": "Endless job"})
+    await plugin.running
+    assert jarvis.announced == ["Background task done. I ran out of steps before finishing."]
+    assert sent[2]["messages"][-1]["content"][-1]["text"].startswith("This was your last step")
+
+    async def never(**request):
+        await asyncio.sleep(60)
+
+    plugin.client.beta.messages.create = never
+    await jarvis.manager.run_tool("tasks__start", {"goal": "Slow job"})
+    await asyncio.sleep(0)
+    assert (await jarvis.manager.run_tool("tasks__cancel", {})).content == "Cancelled."
+    await asyncio.gather(plugin.running, return_exceptions=True)
+    assert "Status: cancelled" in (await jarvis.manager.run_tool("tasks__result", {})).content

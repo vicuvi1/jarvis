@@ -21,6 +21,9 @@ WEATHER_WORDS = {
 }
 
 
+RAIN_LINE = "Chance of rain in the next hours:"
+
+
 class PlaceNotFound(Exception):
     pass
 
@@ -35,6 +38,12 @@ def describe_day(daily: dict, index: int) -> str:
     if rain is not None:
         text += f", {rain} percent chance of rain"
     return text
+
+
+def rain_by_hour(hourly: dict) -> str:
+    """ "15:00 10%, 16:00 80%": the chance of rain for each of the next hours."""
+    chances = zip(hourly.get("time", []), hourly.get("precipitation_probability", []), strict=False)
+    return ", ".join(f"{hour[11:16]} {chance}%" for hour, chance in chances if chance is not None)
 
 
 class WeatherPlugin(BasePlugin):
@@ -69,6 +78,8 @@ class WeatherPlugin(BasePlugin):
             "current": "temperature_2m,weather_code,wind_speed_10m",
             "daily": "weather_code,temperature_2m_max,temperature_2m_min,"
                      "precipitation_probability_max",
+            "hourly": "precipitation_probability",
+            "forecast_hours": 12,
             "temperature_unit": self.ctx.settings.get("units"),
             "timezone": "auto",
             "forecast_days": 7,
@@ -162,4 +173,7 @@ class WeatherPlugin(BasePlugin):
         for index, day in enumerate(data["daily"]["time"]):
             weekday = date.fromisoformat(day).strftime("%A %Y-%m-%d")
             lines.append(f"{weekday}: {describe_day(data['daily'], index)}")
+        rain = rain_by_hour(data.get("hourly") or {})
+        if rain:
+            lines.append(f"{RAIN_LINE} {rain}")
         return ToolResult("\n".join(lines))

@@ -1,0 +1,16 @@
+{
+  "name": "files",
+  "version": "1.0.0",
+  "description": "Finds files in your Documents, Downloads and Desktop by name, type and date (\"find the PDF about taxes I downloaded last week\"), reads text, PDF and Word files so Claude can answer questions about them, and opens a file for you. Only reads: nothing is changed or deleted.",
+  "class": "FilesPlugin",
+  "enabled": true,
+  "permissions": ["files"],
+  "settings": {
+    "extra_folders": {
+      "type": "string",
+      "title": "More folders to search",
+      "description": "Full paths separated by ; (for example D:\\Work;C:\\Users\\me\\Projects). Documents, Downloads and Desktop are always searched.",
+      "default": ""
+    }
+  }
+}

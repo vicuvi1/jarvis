@@ -148,3 +148,78 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Tests run on Linux too (stand-ins for Windows-only modules in `tests/conftest.py`), plus
   voice engine tests (start errors, latency, spoken Claude errors)
 - See `MORNING_REPORT.md` for what is untested on Windows and what needs a decision
+
+## Power features (one per phase)
+Order: screen awareness → dictation → voice routines → watchers (proactive) → file search →
+background tasks → smart home.
+
+### Screen awareness — done
+- `plugins/screen`: tool `look` gives Claude a picture of the window in front (all screens
+  when that window is Jarvis itself, or with area "screen"); nothing is saved to disk
+- `ToolResult.image` (JPEG bytes): the bridge sends it as a Pipecat `UserImageRawFrame` tied
+  to the tool call, so it lands in the context right after the tool result
+- Captures all screens and crops to the window: Pillow's `grab(window=...)` returned a black
+  picture for GPU-drawn apps (tested on the Claude desktop app)
+- Pictures stay in the conversation (about 1,500 tokens each, cached) until Jarvis restarts
+
+### Dictation — done
+- Hold Ctrl+2, speak, release: the transcript is typed into the app in front (`type_text` in
+  `ui/hotkey.py`, pynput), with a trailing space so sentences chain
+- `voice/dictation.py` `DictationSwitch` sits right after the STT: while on, it hands the
+  transcript to the engine (event `dictation`) and drops the turn frames, so the router,
+  Claude and the history never see it. The engine turns it on per key press
+- Typing waits until Ctrl is released (up to 3 s), otherwise the letters would be shortcuts
+- Checked with a real recording through gate → Parakeet → switch (typed "What chime is it?"
+  for "What time is it?": dictation types what the STT hears, sound-alike fixes don't apply)
+- Not built: rewriting the selected text by voice ("make this more polite")
+
+### Voice routines — done
+- `plugins/routines`: a routine is a name plus a list of steps (`{"tool": "<plugin>__<tool>",
+  "args": {...}}`) in the plugin's SQLite file. Claude saves one with the `save` tool
+  (confirm), also `run`, `list`, `delete` (confirm)
+- Saying the name runs it through the zero-LLM router: the intent's pattern is built from the
+  saved names and rebuilt after every save or delete (`refresh_names`)
+- Steps run with `ctx.run_tool`, so only "safe" tools; `save` refuses others using the new
+  `ctx.safe_tools()`. A routine can't call routines
+- Tried in the text chat with the real model: save (yes) → "test check" answered instantly →
+  delete (yes). Claude at first doubted the instant "done" reply had run anything; the
+  plugin's prompt context now explains it
+
+### Watchers (proactive) — done
+- `plugins/watchers`: once a minute, no Claude. Meetings from `google__calendar_today`
+  (refreshed every 5 minutes, announced once inside the lead time), new email from
+  `google__gmail_search` (every 5 minutes; the first look after start only remembers what is
+  there), rain from `weather__forecast` (every 30 minutes, at most one warning per 6 hours)
+- Restraint: quiet hours (22–7 by default), "do not disturb" intents and a tool for Claude
+  (kept in the plugin's SQLite file), a switch per watcher. What happens while silent is not
+  said later
+- google plugin: tool args `"background": true` (not in the schema, for plugins) never open
+  the browser sign-in; weather plugin: the forecast now lists the chance of rain per hour for
+  the next 12 hours (also useful for "will it rain this afternoon?")
+- On this PC Google and the city are not set up, so a real round only confirmed that the
+  watchers stay silent without errors; the announcements themselves are covered by tests
+
+### File search — done
+- `plugins/files`: tools `find` (words in the file name, extension, changed in the last N
+  days; best 10, newest first), `read` (text files, PDF via pypdf, .docx via zipfile; first
+  8,000 characters, untrusted) and `open` (documents and media only, never programs)
+- Stays inside Documents, Downloads, Desktop (also OneDrive's) plus the folders in the
+  `extra_folders` setting; `read` and `open` refuse any path outside them
+- No index: each search walks the folders (skipping hidden and dependency folders) for at
+  most 10 s. On this PC: 46,000 files, ~4 s the first time, ~0.7 s after that
+- New dependency `pypdf` (pure Python), also added to `jarvis.spec`
+- Not built: searching the text inside files
+
+### Background tasks — done
+- `plugins/tasks`: tool `start(goal)` runs a Messages API tool loop in an asyncio task
+  (`solve`): ask Claude, run the tools it calls with `ctx.run_tool`, send the results back,
+  until it answers without a tool or the step limit is reached. Also `result` and `cancel`
+- Model `claude-opus-5-5` by default (setting; Sonnet 5.5 as the cheaper choice), effort
+  medium, prompt caching, refusal fallback. Tools: every "safe" plugin tool except its own
+  and the screen (MCP server tools are not included)
+- The answer's first sentences are announced; the rest after a `---` line is saved. The last
+  three tasks of the day are in Claude's prompt context, so Haiku can answer follow-ups
+- `result_text` moved from the bridge to `core/plugin.py` so plugins wrap untrusted tool
+  output the same way; `ctx.safe_tools()` now returns the tools, not just their names
+- Real run on this PC: "compare tomorrow's weather in Bergen and Lisbon" took 6 s, two
+  steps, both forecasts fetched in one step

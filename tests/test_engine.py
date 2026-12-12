@@ -9,13 +9,18 @@ from pipecat.frames.frames import (
     ErrorFrame,
     LLMFullResponseEndFrame,
     LLMTextFrame,
+    ProposedUserStartedSpeakingFrame,
+    ProposedUserStoppedSpeakingFrame,
     TranscriptionFrame,
     TTSAudioRawFrame,
 )
+from pipecat.processors.frame_processor import FrameDirection
 
 import voice.engine as engine_module
 from core.bus import EventBus
+from voice.dictation import DictationSwitch
 from voice.engine import CLAUDE_UNREACHABLE, VoiceEngine
+from voice.push_to_talk import PushToTalkGate
 
 
 @pytest.fixture
@@ -214,3 +219,45 @@ def test_startup_time_is_logged(engine, monkeypatch):
     engine.run(engine._restart({}, "key"))
     logger.remove(sink)
     assert any(line.startswith("Startup: voice engine ready in") for line in logged)
+
+
+async def test_dictation_switch_takes_one_transcript_and_hides_the_turn():
+    typed, passed = [], []
+    switch = DictationSwitch(typed.append)
+
+    async def push_frame(frame, direction=None):
+        passed.append(frame)
+
+    switch.push_frame = push_frame
+    hello = TranscriptionFrame(text=" Hello there. ", user_id="", timestamp="")
+    switch.on = True
+    for frame in (ProposedUserStartedSpeakingFrame(), ProposedUserStoppedSpeakingFrame(), hello):
+        await switch.process_frame(frame, FrameDirection.DOWNSTREAM)
+    assert typed == ["Hello there."] and passed == [] and switch.on is False
+
+    await switch.process_frame(hello, FrameDirection.DOWNSTREAM)
+    assert typed == ["Hello there."] and passed == [hello]
+
+
+def test_dictation_key_types_instead_of_asking(engine):
+    pushed = []
+
+    async def push_frame(frame, direction=None):
+        pushed.append(frame)
+
+    gate = PushToTalkGate()
+    gate.push_frame = push_frame
+    engine.gate, engine.dictation = gate, DictationSwitch(engine._on_dictated)
+    engine.run(engine._press(dictate=True))
+    assert engine.dictation.on and gate.held
+    engine.run(engine._release())
+    assert engine.events == [{"type": "status", "value": "listening"},
+                             {"type": "status", "value": "idle"}]
+    assert engine.dictation.on is False
+
+    engine._on_dictated("Dear Ana,")
+    assert engine.events[-2:] == [{"type": "dictation", "text": "Dear Ana,"},
+                                  {"type": "status", "value": "idle"}]
+    engine.run(engine._press())
+    assert engine.dictation.on is False
+    engine.gate = engine.dictation = None

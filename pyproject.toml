@@ -17,6 +17,7 @@ dependencies = [
     "google-auth-oauthlib>=1.2",
     "openwakeword>=0.6",
     "onnx-asr[hub]>=0.13",
+    "pypdf>=5",
 ]
 
 [project.optional-dependencies]

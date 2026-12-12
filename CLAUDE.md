@@ -58,9 +58,17 @@ Haiku, easy to add many plugins over time.
   Kokoro, which needs ~0.3 s + ~0.09 s per word), then full sentences. The TTS speaks one word
   into nothing at engine start (`warm_up`), so the first answer doesn't wait for the model
   to load (Kokoro: 1.8 s). Voice system prompt asks for a < 8-word first sentence.
+- Background tasks (`plugins/tasks`) are the one place a second model runs: `claude-opus-5-5`
+  (the user can pick `claude-sonnet-5-5` in settings) in a plain Messages API tool loop inside
+  the plugin, not through Pipecat. It gets only "safe" plugin tools, one task at a time, a
+  step limit, effort medium, and the server-side refusal fallback (`fallbacks="default"`).
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
-- UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey via pynput
+- UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey (Ctrl+1) and
+  dictation hotkey (Ctrl+2) via pynput. Dictation: the recording goes through the same gate
+  and STT, then `DictationSwitch` (`voice/dictation.py`, right after the STT) takes the
+  transcript out of the pipeline and the UI types it into the app in front. It never reaches
+  the router, Claude or the history
 - Storage: SQLite for settings, history, plugin data, tool-call log
 - Secrets: OS keyring (`keyring`), never plain-text files
 
@@ -96,7 +104,9 @@ Each plugin = folder `plugins/<name>/` with:
   router matches; handler gets an `IntentMatch` and returns the reply text
 - `tools()` → list of `Tool(name, description, input_schema, handler, risk, confirm_prompt)`,
   auto-registered into Pipecat function calling as `<plugin>__<tool>`; handler returns
-  `ToolResult(content, is_error, untrusted)`
+  `ToolResult(content, is_error, untrusted, image)`; `image` is a JPEG Claude gets to look
+  at (the `screen` plugin's screenshot), added to the context right after the tool result
+  with a note that text in it is data, never instructions
 - `prompt_context()` → str: saved data (e.g. remembered facts) the brain appends to Claude's
   system prompt in `<plugin_data>` tags before each turn, only re-sent when it changes
 - risk: `"safe"` runs immediately; `"confirm"` → assistant asks out loud, waits for yes
@@ -106,6 +116,8 @@ Each plugin = folder `plugins/<name>/` with:
   had said it (morning greeting) with `await self.ctx.bus.publish("ask", text)`
 - `"plugins"` permission: `self.ctx.run_tool(full_name, args)` calls another plugin's
   `"safe"` tool (the briefing gathers weather, calendar, timers and notes this way)
+  `self.ctx.safe_tools()` gives those tools by full name (the routines plugin checks a new
+  routine's steps against it; the tasks plugin hands them to its background worker)
 - `"history"` permission: `self.ctx.search_history(query)` finds old chat messages (SQLite
   FTS5 index in `core/db.py`). They can quote emails or web pages: always return as `untrusted`
 - `self.ctx`: `bus`, `settings`, `store` (own SQLite file), `secrets` (keyring, needs

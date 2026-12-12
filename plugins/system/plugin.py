@@ -175,7 +175,8 @@ class SystemPlugin(BasePlugin):
             Tool(
                 name="screenshot",
                 description="Save a screenshot of all screens to Pictures\\Screenshots. "
-                            "Returns the file path. It does not let you see the image.",
+                            "Returns the file path. It does not let you see the image; "
+                            "to see the screen use screen__look.",
                 input_schema={"type": "object", "properties": {}},
                 handler=self.screenshot_tool,
             ),

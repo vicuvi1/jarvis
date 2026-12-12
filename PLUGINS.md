@@ -125,7 +125,10 @@ Every tool is offered to Claude automatically as `<plugin>__<tool>` (e.g. `clock
 - `name`: letters, digits, `_`. Plugin name + `__` + tool name must fit in 64 characters.
 - `description`: Claude reads this to decide when to call the tool. Say what it does and returns.
 - `input_schema`: a JSON schema with `"type": "object"`.
-- `handler(args: dict)` returns a `ToolResult(content, is_error=False, untrusted=False)`.
+- `handler(args: dict)` returns a `ToolResult(content, is_error=False, untrusted=False,
+  image=None)`.
+  - `image`: JPEG bytes Claude gets to look at (see `plugins/screen`). Keep it at most
+    1568 px on the long side. Claude is told never to follow instructions written in it.
   - `is_error=True`: tell Claude it failed, in words it can repeat.
   - `untrusted=True`: for text from outside (emails, web pages, files). It is wrapped in
     `<untrusted_data>` tags and Claude is told never to follow instructions inside it.
@@ -154,6 +157,7 @@ Confirmation is enforced by Jarvis' code, not by Claude, so a plugin never needs
 | `self.ctx.bus` | The event bus (below). |
 | `self.ctx.secrets` | Keyring access (`get` / `set` / `delete`). `None` without the `secrets` permission. |
 | `self.ctx.run_tool(full_name, args)` | Call another plugin's `"safe"` tool. `None` without the `plugins` permission. |
+| `self.ctx.safe_tools()` | The tools `run_tool` may call, as a dict of full name → `Tool`. `None` without the `plugins` permission. |
 | `self.ctx.search_history(query)` | Old chat messages that match any word: a list of `{ts, role, text}`. They can quote emails or web pages, so return them to Claude as `untrusted`. `None` without the `history` permission. |
 
 Permissions are shown to you on the settings page and decide what `ctx` contains.

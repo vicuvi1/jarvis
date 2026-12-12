@@ -9,7 +9,7 @@ from pynput import keyboard
 
 from core.db import connect
 from core.settings import DEFAULTS, Settings
-from ui.hotkey import HoldHotkey
+from ui.hotkey import DICTATE_KEY_VK, HoldHotkey
 from voice.audio import apply_gain, gain_db_for, peak_dbfs
 from voice.push_to_talk import PushToTalkGate
 
@@ -293,3 +293,29 @@ def test_events_reach_the_page_without_waiting_for_it(tmp_path, monkeypatch):
     while not sent and time.monotonic() < deadline:
         time.sleep(0.01)
     assert sent == ['jarvis.onEvent({"type": "status", "value": "thinking"})']
+
+
+def test_dictate_hotkey_is_ctrl_2_and_leaves_1_alone():
+    events, swallowed = [], []
+    hotkey = HoldHotkey(lambda: events.append("press"), lambda: events.append("release"),
+                        DICTATE_KEY_VK)
+    hotkey.listener.suppress_event = lambda: swallowed.append(True)
+    hotkey._key_down(keyboard.Key.ctrl_l)
+    press_one(hotkey)
+    assert events == [] and swallowed == []
+    hotkey._filter_talk_key(0x0100, SimpleNamespace(vkCode=DICTATE_KEY_VK))
+    assert events == ["press"] and swallowed == [True]
+
+
+def test_dictated_text_is_typed_only_after_ctrl_is_let_go(monkeypatch):
+    import ui.hotkey as hotkey_module
+
+    typed = []
+    monkeypatch.setattr(hotkey_module.keyboard, "Controller",
+                        lambda: SimpleNamespace(type=typed.append))
+    held = iter([True, True, False])
+    assert hotkey_module.type_text("Hello.", lambda: next(held)) is True
+    assert typed == ["Hello. "]
+    monkeypatch.setattr(hotkey_module, "WAIT_FOR_CTRL_SECS", 0.05)
+    assert hotkey_module.type_text("Again.", lambda: True) is False
+    assert typed == ["Hello. "]

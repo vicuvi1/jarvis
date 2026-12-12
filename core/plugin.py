@@ -45,11 +45,23 @@ class Intent:
 @dataclass
 class ToolResult:
     """What a tool returns to Claude. untrusted=True for text from emails, web pages or files:
-    it is wrapped as data so Claude never follows instructions inside it."""
+    it is wrapped as data so Claude never follows instructions inside it. image is an optional
+    JPEG picture (a screenshot) Claude gets to look at; it is always treated as untrusted."""
 
     content: str
     is_error: bool = False
     untrusted: bool = False
+    image: bytes | None = None
+
+
+def result_text(result: ToolResult) -> str:
+    """Tool output as Claude reads it. Untrusted text (emails, web pages, files) is wrapped
+    as data."""
+    content = result.content
+    if result.untrusted:
+        content = content.replace("</untrusted_data>", "</ untrusted_data>")
+        content = f"<untrusted_data>\n{content}\n</untrusted_data>"
+    return f"Error: {content}" if result.is_error else content
 
 
 @dataclass
@@ -87,7 +99,8 @@ class PluginSettings:
 class PluginContext:
     """What a plugin gets from the app. secrets is None unless the manifest asks for the
     "secrets" permission; run_tool (call another plugin's "safe" tool by its full name, e.g.
-    "weather__forecast") is None unless it asks for the "plugins" permission; search_history (find
+    "weather__forecast") and safe_tools (every tool it may call that way, by full name) are
+    None unless it asks for the "plugins" permission; search_history (find
     old chat messages by words) is None unless it asks for the "history" permission."""
 
     name: str
@@ -97,6 +110,7 @@ class PluginContext:
     secrets: Secrets | None
     log: object
     run_tool: Callable[[str, dict], Awaitable["ToolResult"]] | None = None
+    safe_tools: Callable[[], dict[str, "Tool"]] | None = None
     search_history: Callable[[str], list[dict]] | None = None
 
 

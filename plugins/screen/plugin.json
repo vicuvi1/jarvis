@@ -1,0 +1,9 @@
+{
+  "name": "screen",
+  "version": "1.0.0",
+  "description": "Lets Claude look at your screen when you ask about it: \"what's this error?\", \"summarize this page\", \"what does this button do?\". Takes a picture of the window you are working in (or all screens) and sends it to Claude only for that question. Nothing is saved.",
+  "class": "ScreenPlugin",
+  "enabled": true,
+  "permissions": ["system"],
+  "settings": {}
+}
