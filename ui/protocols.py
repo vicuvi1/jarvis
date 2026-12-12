@@ -8,9 +8,11 @@ import time
 from loguru import logger
 
 from plugins.protocols.hands import CantDo, pick_spot
+from plugins.protocols.recorder import Recorder
 
 NOT_READY = "Jarvis is still starting, or the protocols plugin is off."
 POINT_AT_IT = "Point at the spot and press Control."
+RECORDING = "Recording. Do it once, then come back to my window."
 WINDOW_GONE_SECS = 0.6
 TRY_TIMEOUT_SECS = 150
 
@@ -67,9 +69,7 @@ class ProtocolPage:
 
     def pick(self) -> dict:
         """The user points at the spot to click. Jarvis's window makes room for it."""
-        self.app.window.minimize()
-        asyncio.run_coroutine_threadsafe(
-            self.app.manager.bus.publish("announce", POINT_AT_IT), self.app.engine.loop)
+        self.make_room(POINT_AT_IT)
         try:
             spot = pick_spot()
             return {"spot": spot, "error": "" if spot else "No spot chosen."}
@@ -77,3 +77,26 @@ class ProtocolPage:
             return {"spot": None, "error": str(problem)}
         finally:
             self.app.show_window()
+
+    def record(self) -> dict:
+        """The user does it once. Coming back to Jarvis's window ends the recording."""
+        if not self.plugin:
+            return {"steps": [], "notes": [], "error": NOT_READY}
+        if self.plugin.is_running():
+            return {"steps": [], "notes": [], "error": "A protocol is running."}
+        own_keys = {f"ctrl+{digit}" for digit in (
+            "1", self.app.settings.get("dictation_key"), self.app.settings.get("explain_key"))}
+        self.make_room(RECORDING)
+        try:
+            recorded = Recorder(own_keys).run()
+            return {**recorded, "error": "" if recorded["steps"] else "Nothing was recorded."}
+        except Exception as error:  # noqa: BLE001
+            logger.warning(f"Recording a protocol failed: {type(error).__name__}")
+            return {"steps": [], "notes": [], "error": "The recording didn't work."}
+        finally:
+            self.app.show_window()
+
+    def make_room(self, what_to_do: str):
+        self.app.window.minimize()
+        asyncio.run_coroutine_threadsafe(
+            self.app.manager.bus.publish("announce", what_to_do), self.app.engine.loop)

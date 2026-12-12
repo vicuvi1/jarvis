@@ -432,6 +432,12 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 .step-tools :is(.step-up, .step-down):hover:not(:disabled) { background: var(--card-hover); color: var(--text); }
 .step-tools .step-ask { display: flex; flex-direction: row; width: auto; white-space: nowrap; align-items: center; gap: 6px; margin-right: 6px; color: var(--muted); font-size: 12.5px; cursor: pointer; }
 .step-tools .step-ask input { width: 15px; height: 15px; margin: 0; accent-color: var(--job); }
+.protocol-record { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.protocol-record .note { margin: 0; }
+.protocol-record .secondary::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 9px; border-radius: 50%; background: var(--error); }
+.protocol-record .secondary.on { color: var(--error); opacity: 1; }
+.protocol-notes { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.protocol-notes:empty { display: none; }
 .protocol-end { display: flex; gap: 8px; margin-top: 8px; }
 
 .chat > * { width: var(--column); flex: none; }

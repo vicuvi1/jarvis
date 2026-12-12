@@ -231,6 +231,9 @@ class Api:
     def pick_protocol_spot(self) -> dict:
         return self._app.protocols.pick()
 
+    def record_protocol(self) -> dict:
+        return self._app.protocols.record()
+
     def cancel_task(self) -> dict:
         return self._app.cancel_task()
 

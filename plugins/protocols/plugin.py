@@ -12,13 +12,15 @@ import time
 
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from plugins.protocols import hands
-from plugins.protocols.hands import CantDo
+from plugins.protocols.hands import CantDo, NotYet
 from plugins.windows.plugin import find_window, open_windows, window_in_front
 
 MAX_STEPS = 40
 MAX_TYPED = 2000
 MAX_WAIT_SECS = 120
 BETWEEN_STEPS_SECS = 0.3
+FIND_WITHIN_SECS = 5
+LOOK_AGAIN_SECS = 0.3
 LOOK_EVERY_SECS = 0.04
 MOUSE_MOVED_PIXELS = 25
 MOUSE_STILL_SECS = 0.4
@@ -85,9 +87,14 @@ def number_of(step: dict, field: str, what: str, highest: int) -> float:
 
 def clean_spot(spot) -> dict:
     try:
-        return {**{field: int(spot[field]) for field in ("x", "y", "width", "height")},
-                "program": str(spot["program"]), "title": str(spot["title"])[:100],
-                "maximized": bool(spot["maximized"])}
+        clean = {**{field: int(spot[field]) for field in ("x", "y", "width", "height")},
+                 "program": str(spot["program"]), "title": str(spot["title"])[:100],
+                 "maximized": bool(spot["maximized"])}
+        if spot.get("name"):
+            across, down = spot["inside"]
+            clean |= {"name": str(spot["name"])[:hands.LONGEST_NAME], "kind": int(spot["kind"]),
+                      "inside": [min(max(float(across), 0), 1), min(max(float(down), 0), 1)]}
+        return clean
     except (TypeError, KeyError, ValueError):
         raise CantDo("Choose the spot to click.") from None
 
@@ -370,7 +377,8 @@ class ProtocolsPlugin(BasePlugin):
             if window:
                 hands.bring_to_front(window)
             for position in range(first, len(steps)):
-                if not (agreed and position == first) and await self.needs_yes(steps[position]):
+                if not (agreed and position == first) and await self.needs_yes(
+                        steps[position], guard):
                     self.remember(protocol, f"waited for your yes at step {position + 1}")
                     await self.ask_yes(protocol, position)
                     return
@@ -402,10 +410,21 @@ class ProtocolsPlugin(BasePlugin):
     async def say(self, text: str):
         await self.ctx.bus.publish("announce", text)
 
-    async def needs_yes(self, step: dict) -> bool:
+    async def find_spot(self, spot: dict, guard: Guard) -> tuple[int, int]:
+        """The app or the page may still be loading, so look for a few seconds."""
+        until = time.monotonic() + FIND_WITHIN_SECS
+        while time.monotonic() < until:
+            try:
+                return await asyncio.to_thread(hands.go_to, spot, False)
+            except NotYet:
+                await guard.sleep(LOOK_AGAIN_SECS)
+        return await asyncio.to_thread(hands.go_to, spot)
+
+    async def needs_yes(self, step: dict, guard: Guard) -> bool:
         name_there = title = ""
         if step["do"] == "click" and not must_ask(step):
-            name_there = await asyncio.to_thread(lambda: hands.name_at(*hands.go_to(step["spot"])))
+            place = await self.find_spot(step["spot"], guard)
+            name_there = await asyncio.to_thread(hands.name_at, *place)
         elif step["do"] == "keys":
             title = (window_in_front() or (0, ""))[1]
         return must_ask(step, name_there, title)
@@ -435,7 +454,7 @@ class ProtocolsPlugin(BasePlugin):
         elif kind == "wait_window":
             await self.wait_for_window(step["name"], guard)
         elif kind == "click":
-            spot = await asyncio.to_thread(hands.go_to, step["spot"])
+            spot = await self.find_spot(step["spot"], guard)
             guard.check()
             await asyncio.to_thread(hands.click, *spot, step["button"])
             guard.mouse = spot

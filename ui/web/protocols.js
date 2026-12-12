@@ -83,6 +83,7 @@ function editProtocol(protocol) {
   $("protocol-editor").hidden = false;
   $("protocol-name").value = editing.name;
   tellProtocols("");
+  showNotes([]);
   showSayIt();
   renderSteps();
   if (!editing.name) $("protocol-name").focus();
@@ -108,7 +109,6 @@ function addStep(kind) {
 function renderSteps() {
   const { steps } = editing;
   $("protocol-edit-steps").replaceChildren(...steps.map(stepRow));
-  $("protocol-no-steps").hidden = steps.length > 0;
 }
 
 function moveStep(index, by) {
@@ -223,6 +223,27 @@ function clickFields(step, result) {
   return holder;
 }
 
+function showNotes(notes) {
+  $("protocol-notes").replaceChildren(...notes.map((note) => element("li", "", note)));
+}
+
+async function recordSteps() {
+  $("protocol-record").disabled = true;
+  $("protocol-record").classList.add("on");
+  $("protocol-record").textContent = "Recording…";
+  tellProtocols("");
+  const { steps, notes, error } = await window.pywebview.api.record_protocol();
+  $("protocol-record").disabled = false;
+  $("protocol-record").classList.remove("on");
+  $("protocol-record").textContent = "Record what I do";
+  if (!editing) return;
+  editing.steps.push(...steps);
+  renderSteps();
+  showNotes(notes);
+  if (error) tellProtocols(error, true);
+  else tellProtocols(`${steps.length} ${steps.length === 1 ? "step" : "steps"} recorded. Check them, then save.`);
+}
+
 async function saveProtocol() {
   const answer = await window.pywebview.api.save_protocol(editing.id, $("protocol-name").value, editing.steps);
   if (answer.error) return tellProtocols(answer.error, true);
@@ -240,6 +261,7 @@ $("protocol-example").addEventListener("click", () => editProtocol({ name: "work
   { do: "open_app", name: "Visual Studio Code" }, { do: "arrange", how: "left" },
   { do: "open_site", url: "github.com" }, { do: "volume", level: 20 }] }));
 $("protocol-name").addEventListener("input", showSayIt);
+$("protocol-record").addEventListener("click", recordSteps);
 $("protocol-save").addEventListener("click", saveProtocol);
 $("protocol-cancel").addEventListener("click", leaveEditor);
 $("protocol-add").append(...Object.entries(STEP_KINDS).map(([kind, { name }]) => {

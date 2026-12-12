@@ -196,10 +196,13 @@ Each plugin = folder `plugins/<name>/` with:
   (`plugins/projects`, bus topic `"project"`)
 - `core/questions.py` picks the few questions about mistakes only the user can answer, with plain rules
 - Protocols (`plugins/protocols`, page `ui/protocols.py` + `ui/web/protocols.js`): the user's own lists of
-  steps, also clicks, typing and keys (`hands.py`, the only code that moves the mouse). A spot is kept
-  relative to its window; nothing is clicked when that window is covered or has another size. One yes
+  steps, also clicks, typing and keys (`hands.py`, the only code that moves the mouse). A click
+  looks up its button by name with Windows' UI Automation (`place_in`), and by its place in the window when
+  the app gives no name; nothing is clicked when that window is covered. One yes
   starts it, `must_ask` forces another one for send/delete/pay (by the button's real name too), and
   `Guard` stops it when the user moves the mouse, presses Esc or says stop. Typed text is never logged
+- `recorder.py` turns what the user does once into steps: pynput's listener threads only fill a queue,
+  `run()` makes the steps. Typed text is kept only when Windows says it is a normal text field
 - Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step.
   `Intent(preview=...)` shows what a "confirm" intent will do on the yes card
 - `ui/things.py` is the "My things" page. A click in the window is the yes that voice asks for

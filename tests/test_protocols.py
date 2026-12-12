@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from core.plugin import ToolResult
-from plugins.protocols import hands
-from plugins.protocols.hands import CantDo
+from plugins.protocols import hands, recorder
+from plugins.protocols.hands import CantDo, NotYet
 from tests.test_first_plugins import confirm, jarvis, say  # noqa: F401
 from ui.protocols import ProtocolPage
 
@@ -44,7 +44,7 @@ def pc(jarvis, monkeypatch):  # noqa: F811
 
     for name, fake in {
         "mouse_position": lambda: pc.mouse, "is_down": lambda key: pc.esc,
-        "go_to": lambda spot: (spot["x"], spot["y"]), "click": click_there,
+        "go_to": lambda spot, last_try=True: (spot["x"], spot["y"]), "click": click_there,
         "name_at": lambda x, y: pc.name_there, "in_password_field": lambda: pc.password,
         "press": lambda keys: do(f"press {keys}"), "type_piece": lambda text: do(f"type {text}"),
         "bring_to_front": lambda window: do(f"front {window}"),
@@ -227,3 +227,190 @@ def test_the_page(pc, monkeypatch):
     assert page.delete(saved["protocols"][0]["id"])["protocols"] == []
     app.plugin = lambda name: None
     assert page.all()["error"]
+
+
+async def test_a_click_waits_for_a_button_that_is_still_loading(pc, monkeypatch):
+    tries = []
+
+    def go_to(spot, last_try=True):
+        tries.append(last_try)
+        if len(tries) < 3:
+            raise NotYet("not there")
+        return 1, 2
+
+    monkeypatch.setattr(hands, "go_to", go_to)
+    monkeypatch.setattr(pc.module, "LOOK_AGAIN_SECS", 0)
+    await run(pc, click("Send"), click("New note"))
+    assert await pc.plugin.try_step(click("New note")) is None
+    assert tries == [False, False, False]
+
+
+@pytest.mark.parametrize(("fits", "there", "places", "last_try", "result"), [
+    (True, "Open", [], False, (110, 120)),
+    (True, "Other", [(500, 500), (120, 130)], False, (120, 130)),
+    (False, "", [(500, 500)], False, (500, 500)),
+    (False, "", [(500, 500), (120, 130)], True, CantDo),
+    (True, "Other", [], False, NotYet),
+    (True, "Other", [], True, (110, 120)),
+    (False, "", [], True, NotYet),
+])
+def test_the_name_finds_the_button(monkeypatch, fits, there, places, last_try, result):
+    spot = {**SPOT, "name": "Open", "kind": 50000, "inside": [0.5, 0.5]}
+    monkeypatch.setattr(hands, "box", lambda window: (100, 100, 800, 600))
+    monkeypatch.setattr(hands, "same_size", lambda window, spot: fits)
+    monkeypatch.setattr(hands, "control_at", lambda x, y: {"name": there, "kind": 50000})
+    monkeypatch.setattr(hands, "find_control", lambda window, spot: places)
+    if isinstance(result, tuple):
+        assert hands.place_in(1, spot, last_try) == result
+    else:
+        with pytest.raises(result):
+            hands.place_in(1, spot, last_try)
+
+
+@pytest.fixture
+def desk(monkeypatch):
+    """A pretend desktop for the recorder: which windows are open, and what is in them."""
+    desk = SimpleNamespace(windows=[(1, "Inbox - Mail", "mail"), (2, "Web", "chrome")],
+                           front=(1, "Inbox - Mail"), field="text", name="Reply", clock=1000.0)
+
+    def spot_at(x, y):
+        if x < 0:
+            raise CantDo("not an app")
+        named = {"name": desk.name, "kind": 50000, "inside": [0.5, 0.5]} if desk.name else {}
+        return {**SPOT, "label": desk.name, **named}
+
+    monkeypatch.setattr(recorder, "open_windows", lambda: desk.windows)
+    monkeypatch.setattr(recorder, "window_in_front", lambda: desk.front)
+    monkeypatch.setattr(recorder.time, "monotonic", lambda: desk.clock)
+    monkeypatch.setattr(hands, "spot_at", spot_at)
+    monkeypatch.setattr(hands, "field_in_focus", lambda program="": desk.field)
+    desk.recorder = recorder.Recorder({"ctrl+1"})
+    return desk
+
+
+def type_in(desk, text: str, late: float = 0):
+    for char in text:
+        desk.recorder.typed(char, desk.clock - late)
+
+
+def recorded(desk) -> list[str]:
+    desk.recorder.end_text()
+    return [" ".join(str(value) for key, value in step.items() if key not in ("do", "spot"))
+            for step in desk.recorder.steps]
+
+
+def test_clicks_typing_and_shortcuts_become_steps(desk):
+    desk.recorder.press(5, 5, "left", desk.clock)
+    desk.recorder.release(5, 5, "left", desk.clock)
+    type_in(desk, "Helloo")
+    desk.recorder.shortcut("backspace", desk.clock)
+    desk.recorder.shortcut("ctrl+s", desk.clock)
+    desk.recorder.shortcut("ctrl+1", desk.clock)
+    desk.recorder.shortcut("alt+tab", desk.clock)
+    assert recorded(desk) == ["Reply left", "Hello", "ctrl+s"]
+    assert "label" not in desk.recorder.steps[0]["spot"]
+
+
+@pytest.mark.parametrize(("field", "late", "kept"), [
+    ("password", 0, []), ("unknown", 0, [""]), ("text", 2, [""])])
+def test_typed_text_is_only_kept_from_a_text_field(desk, field, late, kept):
+    desk.recorder.press(5, 5, "left", desk.clock)
+    type_in(desk, "h")
+    desk.field = field
+    type_in(desk, "unter2", late)
+    assert recorded(desk) == ["Reply left", *kept]
+    assert desk.recorder.notes
+
+
+def test_a_password_stays_out_when_the_field_changes_before_the_end(desk):
+    desk.field = "password"
+    type_in(desk, "hunter")
+    desk.field = "text"
+    type_in(desk, "2")
+    assert recorded(desk) == []
+
+
+def test_double_clicks_and_drags(desk):
+    desk.recorder.press(5, 5, "left", desk.clock)
+    desk.recorder.press(6, 5, "left", desk.clock + 0.1)
+    assert recorded(desk) == ["Reply double"]
+    desk.clock += 5
+    desk.recorder.press(50, 50, "left", desk.clock)
+    desk.recorder.release(200, 50, "left", desk.clock)
+    assert recorded(desk) == ["Reply double"]
+    assert desk.recorder.notes == [recorder.DRAG_NOTE]
+
+
+def test_going_to_another_app(desk):
+    type_in(desk, "a")
+    desk.recorder.press(-1, 0, "left", desk.clock)
+    desk.front = (2, "Web")
+    type_in(desk, "b")
+    desk.recorder.press(-1, 0, "left", desk.clock)
+    desk.windows.append((3, "Untitled - Notepad", "notepad"))
+    desk.front = (3, "Untitled - Notepad")
+    type_in(desk, "c")
+    assert desk.recorder.steps == [
+        {"do": "switch", "name": "Mail"}, {"do": "type", "text": "a"},
+        {"do": "switch", "name": "Web"}, {"do": "type", "text": "b"},
+        {"do": "open_app", "name": "Notepad"}]
+    assert recorded(desk)[-1] == "c"
+
+
+def test_a_window_that_a_click_opened_is_waited_for(desk):
+    desk.recorder.press(5, 5, "left", desk.clock)
+    desk.windows.append((4, "Save As", "mail"))
+    desk.front = (4, "Save As")
+    type_in(desk, "notes")
+    assert recorded(desk) == ["Reply left", "Save As", "notes"]
+    assert desk.recorder.steps[1]["do"] == "wait_window"
+
+
+def test_the_start_menu_is_not_recorded(desk):
+    desk.windows.append((5, "Search", "searchhost"))
+    desk.front = (5, "Search")
+    type_in(desk, "notepad")
+    desk.recorder.shortcut("enter", desk.clock)
+    assert recorded(desk) == []
+
+
+def test_a_click_without_a_name_gets_a_note(desk):
+    desk.name = ""
+    desk.recorder.press(5, 5, "left", desk.clock)
+    assert desk.recorder.steps[0]["label"] == recorder.UNNAMED
+    assert desk.recorder.notes == [recorder.UNNAMED_NOTE]
+
+
+def test_keys_as_the_user_means_them(desk):
+    key, code = recorder.keyboard.Key, recorder.keyboard.KeyCode
+    press = desk.recorder.key_event
+    assert press(key.space) == ("typed", " ")
+    assert press(key.enter) == ("shortcut", "enter")
+    assert press(code(vk=97)) == ("typed", "1")
+    desk.recorder.held = {"ctrl", "shift"}
+    assert press(code(vk=0x53, char="\x13")) == ("shortcut", "ctrl+shift+s")
+    desk.recorder.held = {"ctrl", "altgr"}
+    assert press(code(vk=0x53, char="ș"))[1].lower() == "ș"
+    desk.recorder.held = {"shift"}
+    assert press(key.enter) == ("typed", "\n")
+
+
+def test_recorded_steps_can_be_saved(pc):
+    spot = {**SPOT, "name": "Open", "kind": 50000, "inside": [0.5, 2]}
+    pc.plugin.save("work", [{"do": "click", "spot": spot, "label": "Open", "button": "left"}])
+    assert pc.plugin.find("work")["steps"][0]["spot"] == {**spot, "inside": [0.5, 1]}
+
+
+def test_the_page_records_and_comes_back(pc, monkeypatch):
+    done = []
+    app = SimpleNamespace(
+        plugin=lambda name: pc.plugin, window=SimpleNamespace(minimize=lambda: done.append("away")),
+        show_window=lambda: done.append("back"), manager=pc.jarvis.manager,
+        settings={"dictation_key": "2", "explain_key": "off"}, engine=SimpleNamespace(loop=None))
+    monkeypatch.setattr("ui.protocols.asyncio.run_coroutine_threadsafe",
+                        lambda coroutine, loop: coroutine.close())
+    monkeypatch.setattr("ui.protocols.Recorder", lambda keys: SimpleNamespace(
+        run=lambda: {"steps": [], "notes": sorted(keys)}))
+    assert ProtocolPage(app).record() == {
+        "steps": [], "notes": ["ctrl+1", "ctrl+2", "ctrl+off"], "error": "Nothing was recorded."}
+    assert done == ["away", "back"]

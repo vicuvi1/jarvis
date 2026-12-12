@@ -191,7 +191,12 @@ asking first (so not locking the PC or sending email). "What routines do I have?
 **Protocols** on the left, add your steps, put them in order and press Try next to each one. For a
 click, choose "Choose the spot", point at it in the app and press Ctrl. Then say "start work
 protocol", or press Run.
-- The spot is remembered inside the app's window, so the window may move.
+- Or press **Record what I do**: do the task once and come back to Jarvis's window. Your clicks,
+  typing, shortcuts and app switches become steps, which you check and change before saving. Scrolling
+  and dragging aren't recorded. What you type in a password field is left out, and so is text in an app
+  that doesn't say what kind of field it is.
+- A click looks for the button by its name, so it may have moved. Some apps don't give names; there
+  the spot is remembered inside the window, which must then have the same size.
 - By voice, one with clicks or typing shows its steps and asks for one yes.
 - Moving the mouse, pressing Esc or saying "stop" ends it. A step that fails ends it too.
 - Send, Delete, Pay and similar always ask for their own yes. Tick "Ask me first" to ask at any step.

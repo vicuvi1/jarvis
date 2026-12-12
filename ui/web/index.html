@@ -144,8 +144,13 @@
           <input id="protocol-name" type="text" maxlength="40" placeholder="work" autocomplete="off">
         </label>
         <p id="protocol-say" class="note"></p>
+        <ul id="protocol-notes" class="protocol-notes"></ul>
         <ol id="protocol-edit-steps" class="steps-edit"></ol>
-        <p id="protocol-no-steps" class="note">No steps yet. Add the first one:</p>
+        <div class="protocol-record">
+          <button id="protocol-record" type="button" class="secondary">Record what I do</button>
+          <p id="protocol-record-note" class="note">Do it once. Come back to this window when you are done.</p>
+        </div>
+        <p class="note">Or add a step yourself:</p>
         <div id="protocol-add" class="ideas" aria-label="Add a step"></div>
         <div class="protocol-end">
           <button id="protocol-save" type="button" class="primary">Save</button>
