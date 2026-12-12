@@ -106,6 +106,8 @@ Each plugin = folder `plugins/<name>/` with:
   had said it (morning greeting) with `await self.ctx.bus.publish("ask", text)`
 - `"plugins"` permission: `self.ctx.run_tool(full_name, args)` calls another plugin's
   `"safe"` tool (the briefing gathers weather, calendar, timers and notes this way)
+- `"history"` permission: `self.ctx.search_history(query)` finds old chat messages (SQLite
+  FTS5 index in `core/db.py`). They can quote emails or web pages: always return as `untrusted`
 - `self.ctx`: `bus`, `settings`, `store` (own SQLite file), `secrets` (keyring, needs
   `"secrets"` permission), `log`
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.

@@ -5,6 +5,7 @@ import re
 import sqlite3
 import sys
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import aiohttp
@@ -15,7 +16,7 @@ import httpx
 from loguru import logger
 
 from core.bus import EventBus
-from core.db import log_tool_call
+from core.db import log_tool_call, search_history
 from core.manifest import ManifestError, load_manifest, value_problems
 from core.paths import DATA_DIR, PLUGINS_DIR
 from core.plugin import (
@@ -266,6 +267,8 @@ class PluginManager:
             secrets=Secrets(info.name) if "secrets" in manifest["permissions"] else None,
             log=logger.bind(plugin=info.name),
             run_tool=self.run_safe_tool if "plugins" in manifest["permissions"] else None,
+            search_history=(partial(search_history, self.db)
+                            if "history" in manifest["permissions"] else None),
         )
         return plugin_class(context)
 

@@ -132,7 +132,12 @@ first. Volume and mute don't: they're instantly reversible.
 stored only in `data/plugins/memory.db`. Claude sees the saved facts with every question, so
 "set the heating the way I like it" or "what's my sister's name?" just work; Claude can also
 save a fact itself when you ask in other words, and forgetting one asks for a yes first. ⚙ →
-Memory lists every fact with a × to delete it.
+Memory lists every fact with a × to delete it. When something changes ("I work at Y now"), Claude
+offers to update the old fact instead of adding a second one.
+
+Claude can also search your past conversations ("what was that restaurant I mentioned last
+week?"). They are stored in `data/jarvis.db`; only the matching messages are sent to Claude.
+Forgetting a fact doesn't delete the conversation where you said it.
 
 ### Windows control (MCP tool servers)
 

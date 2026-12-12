@@ -41,7 +41,7 @@ The exact interface is in `core/plugin.py`; the manifest rules are in `core/mani
 | `description` | yes | One sentence, shown on the settings page. |
 | `class` | yes | The class name in `plugin.py`. It must extend `BasePlugin`. |
 | `enabled` | no | Default `true`. The user's on/off switch is stored in SQLite and wins. |
-| `permissions` | no | A list from: `secrets`, `network`, `files`, `system`, `plugins`. |
+| `permissions` | no | A list from: `secrets`, `network`, `files`, `system`, `plugins`, `history`. |
 | `settings` | no | Field name → field (below). The settings page is generated from this. |
 
 A settings field has:
@@ -154,6 +154,7 @@ Confirmation is enforced by Jarvis' code, not by Claude, so a plugin never needs
 | `self.ctx.bus` | The event bus (below). |
 | `self.ctx.secrets` | Keyring access (`get` / `set` / `delete`). `None` without the `secrets` permission. |
 | `self.ctx.run_tool(full_name, args)` | Call another plugin's `"safe"` tool. `None` without the `plugins` permission. |
+| `self.ctx.search_history(query)` | Old chat messages that match any word: a list of `{ts, role, text}`. They can quote emails or web pages, so return them to Claude as `untrusted`. `None` without the `history` permission. |
 
 Permissions are shown to you on the settings page and decide what `ctx` contains.
 They are **not a sandbox**: a plugin is Python code and can do anything. Only install plugins you trust.

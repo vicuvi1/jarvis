@@ -1,3 +1,5 @@
+import sqlite3
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -6,7 +8,8 @@ from pipecat.frames.frames import LLMUpdateSettingsFrame
 from brain.confirm import ConfirmGate
 from brain.pipeline import RouterProcessor, system_prompt
 from brain.router import Router
-from core.db import connect
+from brain.tool_bridge import confirm_prompt
+from core.db import add_history, connect, search_history
 from core.paths import PLUGINS_DIR
 from core.plugin_manager import PluginManager
 from core.settings import Settings
@@ -18,7 +21,7 @@ async def jarvis(tmp_path):
     manager = PluginManager(Settings(db), db, plugins_dir=PLUGINS_DIR, data_dir=tmp_path / "d")
     await manager.load_all()
     gate = ConfirmGate()
-    yield SimpleNamespace(manager=manager, router=Router(manager, gate), gate=gate,
+    yield SimpleNamespace(db=db, manager=manager, router=Router(manager, gate), gate=gate,
                           memory=manager.plugins["memory"].plugin)
     await manager.teardown_all()
 
@@ -98,3 +101,64 @@ async def test_system_prompt_refreshes_only_when_memory_changes(jarvis):
     updates = [frame for frame in pushed if isinstance(frame, LLMUpdateSettingsFrame)]
     assert len(updates) == 1
     assert "[1] my sister is Ana" in updates[0].delta.system_instruction
+
+
+def add_old(db, role, text, days_ago=7):
+    db.execute("INSERT INTO history (ts, role, text) VALUES (?, ?, ?)",
+               (time.time() - days_ago * 86400, role, text))
+
+
+async def test_update_replaces_a_fact_after_a_yes(jarvis):
+    jarvis.memory.remember("I work at X")
+    tool = jarvis.manager.tools()["memory__update"][1]
+    args = {"id": 1, "fact": "I work at Y."}
+    assert tool.risk == "confirm"
+    assert confirm_prompt(tool, args).startswith('Should I update my memory to "I work at Y."?')
+    assert (await jarvis.manager.run_tool("memory__update", args)).content == "Updated."
+    assert [(fact_id, text) for fact_id, _, text in jarvis.memory.facts()] == [(1, "I work at Y")]
+    for bad in ({"id": 99, "fact": "x"}, {"id": 1, "fact": " "}, {"id": 1, "fact": "x" * 301}):
+        assert (await jarvis.manager.run_tool("memory__update", bad)).is_error
+    assert jarvis.memory.facts()[0][2] == "I work at Y"
+
+
+async def test_search_conversations(jarvis):
+    add_old(jarvis.db, "user", "I loved the restaurant Nopa")
+    add_old(jarvis.db, "assistant", "Sounds delicious!")
+    add_old(jarvis.db, "user", "tell me a joke")
+    add_old(jarvis.db, "assistant", "No.")
+    add_history(jarvis.db, "user", "which restaurants did I mention?")
+    result = await jarvis.manager.run_tool("memory__search_conversations", {"query": "restaurants"})
+    lines = result.content.splitlines()
+    assert result.untrusted and len(lines) == 2
+    assert lines[0].endswith("User: I loved the restaurant Nopa")
+    assert lines[1].endswith("Jarvis: Sounds delicious!")
+    for query in ("zebra", "", '"* OR ( NEAR'):
+        result = await jarvis.manager.run_tool("memory__search_conversations", {"query": query})
+        assert result.content == "Nothing found."
+
+
+def test_history_from_before_the_index_is_searchable(tmp_path):
+    path = tmp_path / "jarvis.db"
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE history (id INTEGER PRIMARY KEY, ts REAL, role TEXT, text TEXT)")
+    add_old(old, "user", "my flight is BA117")
+    old.commit()
+    old.close()
+    connect(path).close()
+    db = connect(path)
+    add_old(db, "assistant", "Noted, flight BA117")
+    assert len(search_history(db, "flight")) == 2
+
+
+def test_search_returns_the_best_matches_only(tmp_path):
+    db = connect(tmp_path / "jarvis.db")
+    for number in range(50):
+        add_old(db, "user", f"weather question {number}")
+    add_old(db, "user", "weather in Lisbon")
+    found = search_history(db, "weather Lisbon", limit=1)
+    assert found[-1]["text"] == "weather in Lisbon" and len(found) == 2
+
+
+async def test_history_needs_the_permission(jarvis):
+    assert jarvis.memory.ctx.search_history
+    assert jarvis.manager.plugins["notes"].plugin.ctx.search_history is None
