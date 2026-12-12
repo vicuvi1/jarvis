@@ -91,6 +91,7 @@ class Router:
                 prompt=prompt,
                 run=lambda: self.manager.run_intent(info, intent, match),
                 from_tool=False,
+                preview=intent.preview(match) if intent.preview else "",
             ))
             return RouterReply(prompt, needs_confirmation=True, plugin=info.name)
         reply = await self.manager.run_intent(info, intent, match)

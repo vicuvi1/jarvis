@@ -402,3 +402,11 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - Rules for Claude about being right: look it up first, never make up entries of lists or mail
 - Compared on 10 questions with real Claude, old against new, and on 9 talks with tools; the voice
   checked with the real Piper and Kokoro. Not yet tried by voice in the app
+
+### Protocols — step 1 done 2026-12-12
+- `plugins/protocols`: steps in a row (apps, sites, windows, clicks, typing, keys, waiting, volume,
+  music), one yes to start, its own yes for send/delete/pay, stops when the user takes over
+- The Protocols page: add, order, try and run steps; point at a spot instead of typing coordinates
+- Tested with real clicks and typing in small test windows; not yet tried by hand in the app
+- Next, when the user says so: 2. record the steps by doing them once, 3. computer settings and
+  steps inside web pages, 4. making a protocol by voice

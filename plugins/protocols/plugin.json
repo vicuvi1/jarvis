@@ -1,0 +1,9 @@
+{
+  "name": "protocols",
+  "version": "1.0.0",
+  "description": "Protocols: a name runs your own list of steps (\"start the work protocol\"): open apps and websites, arrange windows, click a spot you chose, type, press keys and wait. Make them on the Protocols page. Moving the mouse or pressing Esc stops one that uses them. Stored only on this PC.",
+  "class": "ProtocolsPlugin",
+  "enabled": true,
+  "permissions": ["plugins"],
+  "settings": {}
+}

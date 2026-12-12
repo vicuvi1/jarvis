@@ -187,6 +187,17 @@ mode") runs all of it at once, without Claude. Steps can be anything Jarvis does
 asking first (so not locking the PC or sending email). "What routines do I have?" lists them,
 "delete the routine work mode" removes one (asks first).
 
+**Protocols.** For what a routine can't do: click a spot, type, press keys and wait. Open
+**Protocols** on the left, add your steps, put them in order and press Try next to each one. For a
+click, choose "Choose the spot", point at it in the app and press Ctrl. Then say "start work
+protocol", or press Run.
+- The spot is remembered inside the app's window, so the window may move.
+- By voice, one with clicks or typing shows its steps and asks for one yes.
+- Moving the mouse, pressing Esc or saying "stop" ends it. A step that fails ends it too.
+- Send, Delete, Pay and similar always ask for their own yes. Tick "Ask me first" to ask at any step.
+- Don't write passwords in a step: steps are saved as plain text on this PC. Jarvis also refuses to
+  type into password fields it can recognize.
+
 **Routine suggestions.** When you say the same two to four commands together (within a few
 minutes) on three different days, Jarvis offers once: "You often say "open Spotify" and
 "volume 30" together. Want one command for all of it?" Say "make that a routine", give it a

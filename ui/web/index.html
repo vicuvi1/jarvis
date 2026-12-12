@@ -21,6 +21,7 @@
     <div class="places">
       <button id="setup-button" type="button" class="place" hidden><span class="place-dot"></span>Connect<b id="bar-setup"></b></button>
       <button id="things-button" type="button" class="place">My things</button>
+      <button id="protocols-button" type="button" class="place">Protocols</button>
       <button id="about-button" type="button" class="place">About you<b id="about-count"></b></button>
       <button id="activity-button" type="button" class="place">Activity</button>
       <button id="talk-log-button" type="button" class="place">Talk log<b id="bar-questions"></b></button>
@@ -121,6 +122,34 @@
           <h3>Routines</h3>
           <ul id="routines" class="memories"></ul>
           <button id="new-routine" type="button" class="idea">New routine…</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="protocols" class="things" aria-labelledby="protocols-title">
+      <h2 id="protocols-title">Protocols</h2>
+      <p id="protocol-message" class="things-message" role="status"></p>
+      <div id="protocol-home">
+        <div id="protocol-empty" class="protocol-empty">
+          <p>One sentence runs all your steps: open apps, arrange windows, click, type, press keys.</p>
+        </div>
+        <div id="protocol-list" class="protocol-list"></div>
+        <div class="protocol-end">
+          <button id="new-protocol" type="button" class="primary">New protocol</button>
+          <button id="protocol-example" type="button" class="secondary">Start from an example</button>
+        </div>
+      </div>
+      <div id="protocol-editor" class="protocol-editor" hidden>
+        <label class="protocol-name">Name
+          <input id="protocol-name" type="text" maxlength="40" placeholder="work" autocomplete="off">
+        </label>
+        <p id="protocol-say" class="note"></p>
+        <ol id="protocol-edit-steps" class="steps-edit"></ol>
+        <p id="protocol-no-steps" class="note">No steps yet. Add the first one:</p>
+        <div id="protocol-add" class="ideas" aria-label="Add a step"></div>
+        <div class="protocol-end">
+          <button id="protocol-save" type="button" class="primary">Save</button>
+          <button id="protocol-cancel" type="button" class="secondary">Cancel</button>
         </div>
       </div>
     </section>
@@ -540,5 +569,6 @@
 
   <script src="answer.js"></script>
   <script src="app.js"></script>
+  <script src="protocols.js"></script>
 </body>
 </html>

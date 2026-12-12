@@ -78,6 +78,7 @@ const jarvis = {
       placeUndo();
       refreshDashboard();
       refreshConversations();
+      refreshProtocols();
     }
     else if (event.type === "level") setLevel(event.value);
     else if (event.type === "error") showBanner(event.message);
@@ -416,7 +417,7 @@ let usedAt = Date.now();
 function showHome(on) {
   usedAt = Date.now();
   if (atHome() === on && !atThings()) return;
-  document.body.classList.remove("at-things");
+  document.body.classList.remove("at-things", "at-protocols");
   document.body.classList.toggle("at-home", on);
   showHeadline();
   showAskBox();
@@ -1127,7 +1128,7 @@ function deleteButton(label, action, text = "×") {
 async function openThings() {
   closePanels();
   usedAt = Date.now();
-  document.body.classList.remove("at-home");
+  document.body.classList.remove("at-home", "at-protocols");
   document.body.classList.add("at-things");
   renderRuns();
   $("things-message").textContent = "";

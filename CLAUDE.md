@@ -195,6 +195,13 @@ Each plugin = folder `plugins/<name>/` with:
   (`FilesPlugin.give`, the only files readable outside the chosen folders) and the open project
   (`plugins/projects`, bus topic `"project"`)
 - `core/questions.py` picks the few questions about mistakes only the user can answer, with plain rules
+- Protocols (`plugins/protocols`, page `ui/protocols.py` + `ui/web/protocols.js`): the user's own lists of
+  steps, also clicks, typing and keys (`hands.py`, the only code that moves the mouse). A spot is kept
+  relative to its window; nothing is clicked when that window is covered or has another size. One yes
+  starts it, `must_ask` forces another one for send/delete/pay (by the button's real name too), and
+  `Guard` stops it when the user moves the mouse, presses Esc or says stop. Typed text is never logged
+- Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step.
+  `Intent(preview=...)` shows what a "confirm" intent will do on the yes card
 - `ui/things.py` is the "My things" page. A click in the window is the yes that voice asks for
 - `not_ready()` on a plugin says why it can't work yet (Google not connected, no city). Calls with
   `"background": true` then stop before they run or get logged

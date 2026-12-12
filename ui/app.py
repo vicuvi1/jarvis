@@ -42,6 +42,7 @@ from ui import STARTED_AT, autostart, single_instance
 from ui.explain import explain_request
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
 from ui.mini import MiniJarvis
+from ui.protocols import ProtocolPage
 from ui.things import Things
 from ui.tray import Tray
 from voice.audio import input_devices
@@ -212,6 +213,24 @@ class Api:
     def change_thing(self, kind: str, action: str, item=None, text: str = "") -> dict:
         return self._app.things.change(kind, action, item, text)
 
+    def protocols(self) -> dict:
+        return self._app.protocols.all()
+
+    def save_protocol(self, number: int | None, name: str, steps: list) -> dict:
+        return self._app.protocols.save(number, name, steps)
+
+    def delete_protocol(self, number: int) -> dict:
+        return self._app.protocols.delete(number)
+
+    def run_protocol(self, name: str) -> dict:
+        return self._app.protocols.run(name)
+
+    def try_protocol_step(self, step: dict) -> dict:
+        return self._app.protocols.try_step(step)
+
+    def pick_protocol_spot(self) -> dict:
+        return self._app.protocols.pick()
+
     def cancel_task(self) -> dict:
         return self._app.cancel_task()
 
@@ -307,6 +326,7 @@ class JarvisApp:
         self.google_cache: tuple[float, dict | None] = (0.0, None)
         self.todo_cache: tuple[float, list[str] | None] = (0.0, None)
         self.things = Things(self)
+        self.protocols = ProtocolPage(self)
         self.project_files: list[str] = []
         self.question_cache: tuple[float, list[dict]] = (0.0, [])
         self.limit_warned = ("", 0)

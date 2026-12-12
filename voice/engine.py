@@ -42,7 +42,7 @@ from pipecat.transports.local.audio import LocalAudioTransportParams
 from pipecat.utils.errors import ErrorCategory
 from pipecat.workers.runner import WorkerRunner
 
-from brain.confirm import is_no, is_stop, is_yes
+from brain.confirm import PendingAction, is_no, is_stop, is_yes
 from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
@@ -130,6 +130,7 @@ class VoiceEngine:
         self.manager = manager
         self.mcp = mcp
         self.manager.bus.subscribe("announce", self._announce)
+        self.manager.bus.subscribe("ask_yes", self._ask_yes)
         self.manager.bus.subscribe("conversation", self._on_conversation)
         self.conversation = False
         self.conversation_timer: asyncio.TimerHandle | None = None
@@ -690,6 +691,17 @@ class VoiceEngine:
             await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
         else:
             self.unspoken.append(text)
+
+    async def _ask_yes(self, question: dict):
+        """A plugin that is already at work needs a yes for its next step (a protocol that is
+        about to send something). run() goes on and returns what to say."""
+        if not self.brain:
+            return
+        prompt = f"{question['prompt']} Say yes or no."
+        self.reply_given = True
+        await self._announce(prompt)
+        self.brain.router.confirm.ask(PendingAction(
+            prompt=prompt, run=question["run"], from_tool=False))
 
     def _on_confirm(self, prompt: str | None, preview: str = ""):
         self.asked = prompt or self.asked
