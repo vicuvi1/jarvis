@@ -3,12 +3,16 @@
 Each server's tools become plugin-style `Tool`s named `<server>__<tool>`, so they go through
 the same bridge as plugin tools: the confirm gate, untrusted results and the tool-call log.
 Only the tools listed for a server are used, and only those marked "safe" (read-only) run
-without a spoken yes. A server that can't start, or fails 3 times in a row, is stopped and
+without a spoken yes. A tool can also refuse arguments in our own code (the browser never
+types into a password field). A server that can't start, or fails 3 times in a row, is stopped and
 shows its problem in Settings; the app keeps running.
 """
 import asyncio
+import re
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from loguru import logger
 from mcp import StdioServerParameters
@@ -25,11 +29,17 @@ FAILED_PREFIXES = ("Error calling MCP tool", "Sorry, could not call the MCP tool
 
 @dataclass
 class McpTool:
-    """One server tool Jarvis uses. Anything that isn't clearly read-only is "confirm"."""
+    """One server tool Jarvis uses. Anything that isn't clearly read-only is "confirm".
+    description: replaces the server's own text for Claude. required: arguments Claude must
+    always give, because the spoken question uses them. refuse(args): returns why these
+    arguments must not run, or None; checked by our code right before the tool runs."""
 
     risk: Risk = "confirm"
     confirm_prompt: str | None = None
     fixed_args: dict = field(default_factory=dict)
+    description: str | None = None
+    required: list[str] = field(default_factory=list)
+    refuse: Callable[[dict], str | None] | None = None
 
 
 @dataclass
@@ -43,7 +53,18 @@ class McpServer:
     args: list[str]
     tools: dict[str, McpTool]
     missing_command: str
+    max_result_chars: int | None = None
 
+
+WINDOWS_TOOLS = {
+    "Snapshot": McpTool("safe", fixed_args={"use_vision": False, "save_path": None}),
+    "Wait": McpTool("safe"),
+    "App": McpTool(confirm_prompt="Open or switch to {name}?"),
+    "Click": McpTool(confirm_prompt="Click on the screen?"),
+    "Type": McpTool(confirm_prompt='Type "{text}"?'),
+    "Scroll": McpTool(confirm_prompt="Scroll {direction}?"),
+    "Shortcut": McpTool(confirm_prompt="Press {shortcut}?"),
+}
 
 WINDOWS = McpServer(
     name="windows_mcp",
@@ -54,23 +75,114 @@ WINDOWS = McpServer(
         "the screen asks you for a spoken yes first. Uses Windows-MCP, started with uvx."
     ),
     command="uvx",
-    args=["windows-mcp", "serve", "--transport", "stdio", "--no-control"],
-    tools={
-        "Snapshot": McpTool("safe", fixed_args={"use_vision": False, "save_path": None}),
-        "Wait": McpTool("safe"),
-        "App": McpTool(confirm_prompt="Open or switch to {name}?"),
-        "Click": McpTool(confirm_prompt="Click on the screen?"),
-        "Type": McpTool(confirm_prompt='Type "{text}"?'),
-        "Scroll": McpTool(confirm_prompt="Scroll {direction}?"),
-        "Shortcut": McpTool(confirm_prompt="Press {shortcut}?"),
-    },
+    args=["windows-mcp", "serve", "--transport", "stdio", "--no-control",
+          "--tools", ",".join(WINDOWS_TOOLS)],
+    tools=WINDOWS_TOOLS,
     missing_command=(
         "uvx was not found. Install uv (PowerShell: winget install astral-sh.uv), "
         "restart Jarvis and turn this on again."
     ),
 )
 
-SERVERS = {server.name: server for server in [WINDOWS]}
+SECRET_FIELD = re.compile(
+    r"passwor[dt]|passcode|passphrase|\bpin\b|card|cvv|cvc|security code|iban|"
+    r"account number|social security|\bssn\b|one.time|verification code|2fa|\botp\b",
+    re.IGNORECASE,
+)
+CARD_NUMBER = re.compile(r"(\d[ -]?){13,19}")
+BROWSER_KEYS = {"Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown",
+                "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"}
+ACTION_RESULT = (" The result is the page as it is afterwards: tell the user what it shows, "
+                 "and never say it worked unless the result shows it.")
+
+
+def refuse_address(args: dict) -> str | None:
+    """Jarvis's browser opens https pages only: no files, no http, no address with a login."""
+    parts = urlsplit(str(args.get("url", "")).strip())
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        return "Not opened: only https addresses of websites can be opened."
+    return None
+
+
+def refuse_saving(args: dict) -> str | None:
+    if args.get("filename"):
+        return "Not done: the page can be read, not saved to a file."
+    return None
+
+
+def refuse_secret_field(args: dict) -> str | None:
+    """No typing into password, card or code fields, and nothing that looks like a card
+    number, whatever Claude was told."""
+    looks_like_card = CARD_NUMBER.fullmatch(str(args.get("text", "")).strip())
+    if looks_like_card or SECRET_FIELD.search(str(args.get("element", ""))):
+        return ("Not typed: Jarvis never types passwords, card numbers or codes. "
+                "Ask the user to type it in the browser window themselves.")
+    return None
+
+
+def refuse_other_keys(args: dict) -> str | None:
+    """Only keys that move or send. Letters and digits would be typing without read-back."""
+    if args.get("key") not in BROWSER_KEYS:
+        return f"Not pressed: only these keys are allowed: {', '.join(sorted(BROWSER_KEYS))}."
+    return None
+
+
+BROWSER = McpServer(
+    name="browser",
+    title="Browser control (Playwright MCP)",
+    description=(
+        "Gives Jarvis its own Edge window, separate from your browser and without your "
+        "logins, where Claude can open a page, read it, click, and fill in fields. Reading "
+        "is free; opening, clicking, typing and pressing Enter each ask you for a spoken yes "
+        "first. It never types passwords or card numbers. Uses Microsoft's Playwright MCP, "
+        "started with npx (Node.js)."
+    ),
+    command="npx",
+    args=["-y", "@playwright/mcp@0.0.87", "--browser", "msedge", "--isolated"],
+    tools={
+        "browser_snapshot": McpTool(
+            "safe", refuse=refuse_saving,
+            description="Read the page open in Jarvis's own browser window: its text and the "
+                        "target of every link, button and field. It cannot see the user's "
+                        "own browser.",
+        ),
+        "browser_navigate": McpTool(
+            confirm_prompt="Open {url} in Jarvis's browser?", refuse=refuse_address,
+            description="Open an https page in Jarvis's own browser window (separate from the "
+                        "user's browser, not signed in anywhere), to read it or act on it "
+                        "with the other browser tools. To only show the user a page, use "
+                        "system__open_website instead." + ACTION_RESULT,
+        ),
+        "browser_click": McpTool(
+            confirm_prompt="Click {element} on the web page?", required=["element"],
+            description="Click a link or button on the page in Jarvis's browser. target: "
+                        "from the latest browser_snapshot. element: a few words naming it; "
+                        "the user hears them before saying yes." + ACTION_RESULT,
+        ),
+        "browser_type": McpTool(
+            confirm_prompt='Type "{text}" into {element}?', required=["element"],
+            fixed_args={"submit": False}, refuse=refuse_secret_field,
+            description="Type text into one field on the page in Jarvis's browser. Never "
+                        "passwords, card numbers or codes: the user types those themselves. "
+                        "element: a few words naming the field; the user hears them and the "
+                        "text. It does not send the form." + ACTION_RESULT,
+        ),
+        "browser_press_key": McpTool(
+            confirm_prompt="Press {key} on the web page?", refuse=refuse_other_keys,
+            description="Press Enter, Tab, Escape, Backspace, Delete, an arrow key, PageUp, "
+                        "PageDown, Home or End in Jarvis's browser. Enter sends the form: "
+                        "tell the user first what will be sent." + ACTION_RESULT,
+        ),
+    },
+    missing_command=(
+        "npx was not found. Install Node.js 20 or newer (PowerShell: winget install "
+        "OpenJS.NodeJS.LTS), restart Jarvis and turn this on again."
+    ),
+    max_result_chars=12000,
+)
+
+SERVERS = {server.name: server for server in [WINDOWS, BROWSER]}
+RESULT_CUT = "\n[The rest was cut: the page is longer than Jarvis reads at once.]"
 
 
 class JarvisMcpClient(MCPClient):
@@ -81,9 +193,8 @@ class JarvisMcpClient(MCPClient):
 
 
 def make_client(server: McpServer) -> JarvisMcpClient:
-    args = [*server.args, "--tools", ",".join(server.tools)]
     return JarvisMcpClient(
-        StdioServerParameters(command=server.command, args=args),
+        StdioServerParameters(command=server.command, args=server.args),
         tools_filter=list(server.tools),
         tools_arguments={name: tool.fixed_args for name, tool in server.tools.items()
                          if tool.fixed_args},
@@ -146,17 +257,26 @@ class McpManager:
         if not found:
             return ToolResult(f"Unknown tool {full_name}", is_error=True)
         state, tool = found
+        server = state.server
+        spec = server.tools[tool.name]
+        refusal = spec.refuse(args) if spec.refuse else None
+        if refusal:
+            log_tool_call(self.db, server.name, tool.name, args, "refused")
+            return ToolResult(refusal, is_error=True)
         try:
             text = await asyncio.wait_for(state.client.call(tool.name, args), CALL_TIMEOUT_SECS)
             failed = str(text).startswith(FAILED_PREFIXES)
         except Exception as error:  # noqa: BLE001
             text, failed = f"The tool failed: {error!r}", True
-        log_tool_call(self.db, state.server.name, tool.name, args, "error" if failed else "ok")
+        log_tool_call(self.db, server.name, tool.name, args, "error" if failed else "ok")
         if failed:
             await self._record_failure(state, text)
         else:
             state.failures = 0
-        return ToolResult(str(text), is_error=failed, untrusted=True)
+        text = str(text)
+        if server.max_result_chars and len(text) > server.max_result_chars:
+            text = text[:server.max_result_chars] + RESULT_CUT
+        return ToolResult(text, is_error=failed, untrusted=True)
 
     async def _start(self, state: ServerState):
         server = state.server
@@ -194,9 +314,11 @@ class McpManager:
         spec = server.tools[function.name]
         return Tool(
             name=function.name,
-            description=function.description or function.name,
+            description=spec.description or function.description or function.name,
             input_schema={"type": "object", "properties": function.properties,
-                          "required": function.required},
+                          "required": function.required + [
+                              name for name in spec.required
+                              if name not in function.required]},
             handler=None,
             risk=spec.risk,
             confirm_prompt=spec.confirm_prompt or f"Run {function.name}?",
