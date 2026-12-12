@@ -840,9 +840,7 @@ let dailyLimit = 0;
 
 function renderNumbers(today) {
   dailyLimit = today.limit;
-  const problems = today.problems;
-  $("bar-problems").textContent = problems ? `${problems} to check` : "";
-  $("bar-problems").classList.toggle("bad", problems > 0);
+  $("bar-questions").textContent = today.questions ? some(today.questions, "question", "questions") : "";
   const used = today.limit && today.spent ? today.spent.dollars / today.limit : 0;
   $("bar-spent").textContent = (today.spent ? groupCost(today.spent) : "$0") + (today.limit ? ` of ${money(today.limit)}` : "");
   $("bar-spent").classList.toggle("warn", used >= 0.8 && used < 1);
@@ -892,6 +890,10 @@ function offersFrom(data) {
   if (data.noticed) {
     offer("memory", `I noticed ${some(data.noticed, "thing", "things")} about you`,
       "Tell me if it's right, then I'll remember it", "Look", openAbout);
+  }
+  if (data.today.questions) {
+    offer("notes", `I have ${some(data.today.questions, "question", "questions")} for you`,
+      "So I stop making the same mistake", "Answer", openTalkLog);
   }
   const last = conversations[0];
   if (last && last.asked > 1 && Date.now() / 1000 - last.ts < GO_ON_DAYS * 86400) {
@@ -1596,7 +1598,44 @@ function renderSpeeds(speeds) {
     speed.ms / slowest, `${speed.turns} ${speed.turns === 1 ? "answer" : "answers"}`)));
 }
 
+/* A sentence that was probably heard wrong, or that went wrong twice: one click or one line */
+function renderQuestions(questions) {
+  $("questions-card").hidden = !questions.length;
+  const answer = (question, text) => async () => {
+    const result = await window.pywebview.api.answer_question(question.key, text());
+    $("questions-note").textContent = result.error || "";
+    if (result.error) return;
+    renderQuestions(result.questions);
+    refreshDashboard();
+  };
+  $("questions").replaceChildren(...questions.map((question) => {
+    const row = element("li", "memory question");
+    if (question.kind === "misheard") {
+      const text = element("span", "memory-text", `I heard “${question.heard}”. Did you say “${question.meant}”?`);
+      row.append(text, smallButton("Yes", answer(question, () => "yes")), smallButton("No", answer(question, () => "")));
+      return row;
+    }
+    const form = element("form", "inline-form");
+    const input = element("input");
+    input.type = "text";
+    input.maxLength = 180;
+    input.placeholder = "Open Excel";
+    input.setAttribute("aria-label", `What to do for ${question.heard}`);
+    const save = element("button", "secondary small", "Save");
+    save.type = "submit";
+    form.append(input, save, smallButton("Skip", answer(question, () => "")));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (input.value.trim()) answer(question, () => input.value)();
+    });
+    row.append(element("span", "memory-text", `I got “${question.heard}” wrong twice. What should I do when you say that?`), form);
+    return row;
+  }));
+}
+
 async function openTalkLog() {
+  $("questions-note").textContent = "";
+  window.pywebview.api.questions().then(renderQuestions);
   $("mistakes-note").textContent = "";
   openPanel("talk-log");
   showTalkLog(await window.pywebview.api.talk_log());

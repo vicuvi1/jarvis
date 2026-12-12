@@ -235,7 +235,7 @@ def test_the_bar_counts_only_today(tmp_path, monkeypatch):
     log_usage(app.db, "voice", "claude-haiku-5-5", 1_000_000, 0)
     app.db.execute("UPDATE usage SET ts = 1000 WHERE id = 1")
     today = app.today()
-    assert today["problems"] == 1
+    assert today["questions"] == 0
     assert today["spent"]["calls"] == 1 and today["spent"]["dollars"] == pytest.approx(0.10)
 
 
@@ -333,7 +333,7 @@ async def test_dashboard_without_engine(tmp_path, monkeypatch):
     assert data["weather"] is None and data["timers"] == []
     assert data["google"] is None and data["todos"] is None and data["task"] is None
     assert data["noticed"] == 0 and data["routines"] == []
-    assert data["today"] == {"problems": 0, "spent": None, "limit": 0}
+    assert data["today"] == {"questions": 0, "spent": None, "limit": 0}
     await app.manager.teardown_all()
 
 

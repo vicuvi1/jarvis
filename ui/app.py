@@ -31,6 +31,7 @@ from core.log import setup_logging
 from core.paths import PROJECT_DIR
 from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
+from core.questions import open_questions, settle
 from core.secrets import Secrets
 from core.settings import Settings, env_var
 from core.turns import delete_recordings, load_recording, recent_turns, speed_per_ai
@@ -62,6 +63,7 @@ GOOGLE_EVERY_SECS = 300
 UNREAD_EMAIL = "in:inbox is:unread newer_than:2d"
 ROUTINE_TIMEOUT_SECS = 120
 SPEED_DAYS = 7
+QUESTIONS_EVERY_SECS = 300
 MAX_NAME_LENGTH = 30
 LIMIT_WARNINGS = (100, 80)
 GOODBYE_SECS = 2.5
@@ -225,6 +227,12 @@ class Api:
     def set_keep_recordings(self, keep: bool) -> dict:
         return self._app.set_keep_recordings(keep)
 
+    def questions(self) -> list[dict]:
+        return self._app.questions()
+
+    def answer_question(self, key: str, answer: str) -> dict:
+        return self._app.answer_question(key, answer)
+
     def copy_mistakes(self) -> bool:
         return self._app.copy_mistakes()
 
@@ -294,6 +302,7 @@ class JarvisApp:
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
         self.google_cache: tuple[float, dict | None] = (0.0, None)
         self.todo_cache: tuple[float, list[str] | None] = (0.0, None)
+        self.question_cache: tuple[float, list[dict]] = (0.0, [])
         self.limit_warned = ("", 0)
         self.hotkey = HoldHotkey(self.press, self.release)
         self.dictate_hotkey: HoldHotkey | None = None
@@ -651,11 +660,10 @@ class JarvisApp:
         }
 
     def today(self) -> dict:
-        """For the list on the left: turns that went wrong and what the AI cost today."""
+        """For the list on the left: questions about mistakes, and what the AI cost today."""
         midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         return {
-            "problems": sum(1 for turn in recent_turns(self.db)
-                            if turn["ts"] >= midnight and turn["problems"]),
+            "questions": len(self.questions()),
             "spent": spend_report(self.db, midnight)["total"],
             "limit": self.settings.get("daily_limit"),
         }
@@ -964,6 +972,30 @@ class JarvisApp:
         return {"turns": recent_turns(self.db),
                 "speeds": speed_per_ai(self.db, time.time() - SPEED_DAYS * 86400),
                 "keep_recordings": self.settings.get("keep_recordings")}
+
+    def questions(self, fresh: bool = False) -> list[dict]:
+        """What only the user can answer about what went wrong, looked for every five minutes."""
+        found_at, questions = self.question_cache
+        if fresh or time.time() - found_at > QUESTIONS_EVERY_SECS:
+            questions = open_questions(self.db, learn, self.settings.get("corrections"))
+            self.question_cache = (time.time(), questions)
+        return questions
+
+    def answer_question(self, key: str, answer: str) -> dict:
+        """"" waves the question away. Otherwise a misheard sentence becomes a correction, and
+        what Jarvis should have done becomes a lesson."""
+        question = next((item for item in self.questions() if item["key"] == key), None)
+        plugin, problem = self.plugin("mistakes"), None
+        if question and answer and question["kind"] == "misheard":
+            problem = self.teach(question["heard"], question["meant"])["error"]
+        elif question and answer.strip():
+            problem = plugin.add_lesson(f'When the user says "{question["heard"]}": {answer}') \
+                if plugin else "The mistakes plugin is off."
+        if question and not problem:
+            settle(self.db, key)
+            if plugin:
+                plugin.dont_ask_about(question["heard"])
+        return {"questions": self.questions(fresh=True), "error": problem}
 
     def mistakes_report(self) -> str:
         """What went wrong since the last review, with the lessons already taught."""

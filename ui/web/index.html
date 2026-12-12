@@ -22,7 +22,7 @@
       <button id="setup-button" type="button" class="place" hidden><span class="place-dot"></span>Connect<b id="bar-setup"></b></button>
       <button id="about-button" type="button" class="place">About you<b id="about-count"></b></button>
       <button id="activity-button" type="button" class="place">Activity and routines</button>
-      <button id="talk-log-button" type="button" class="place">Talk log<b id="bar-problems"></b></button>
+      <button id="talk-log-button" type="button" class="place">Talk log<b id="bar-questions"></b></button>
       <button id="spending-button" type="button" class="place">Spent today<b id="bar-spent"></b></button>
       <button id="settings-button" type="button" class="place">Settings</button>
     </div>
@@ -324,6 +324,11 @@
       </button>
     </div>
     <div class="panel-body">
+      <section id="questions-card" class="card" hidden>
+        <h3>Only you can answer these</h3>
+        <ul id="questions" class="memories"></ul>
+        <p id="questions-note" class="note bad-text" role="status"></p>
+      </section>
       <section class="card">
         <h3>What went wrong</h3>
         <p id="problem-summary" class="plugin-description"></p>

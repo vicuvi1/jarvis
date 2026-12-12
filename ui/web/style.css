@@ -915,6 +915,8 @@ select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px c
   background: var(--bg-3);
   font-size: 14px;
 }
+.question { flex-wrap: wrap; padding: 11px 12px; }
+.question .inline-form { flex-basis: 100%; }
 .memory-text { flex: 1; overflow-wrap: anywhere; user-select: text; }
 .memory-forget {
   flex: none;

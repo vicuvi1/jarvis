@@ -167,7 +167,7 @@ async def test_history_needs_the_permission(jarvis):
     assert jarvis.manager.plugins["notes"].plugin.ctx.search_history is None
 
 
-async def test_what_to_call_the_user(jarvis):  # noqa: F811
+async def test_what_to_call_the_user(jarvis):
     memory = jarvis.manager.plugins["memory"].plugin
     assert memory.call_name() == ""
     memory.remember("call me when dinner is ready")
