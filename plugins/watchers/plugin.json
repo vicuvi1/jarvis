@@ -1,7 +1,7 @@
 {
   "name": "watchers",
   "version": "1.0.0",
-  "description": "Jarvis speaks up on its own: a meeting is about to start, a new important email arrived, rain is coming. Say \"do not disturb\" to silence it (\"do not disturb off\" to undo). Meetings and email need the google plugin set up, rain needs your city in the weather plugin.",
+  "description": "Jarvis speaks up on its own: a meeting is about to start, a new important email arrived, a package is out for delivery (off by default), rain is coming. Say \"do not disturb\" to silence it (\"do not disturb off\" to undo). Meetings and email need the google plugin set up, rain needs your city in the weather plugin.",
   "class": "WatchersPlugin",
   "enabled": true,
   "permissions": ["plugins"],
@@ -30,6 +30,12 @@
       "title": "Which emails",
       "description": "Gmail search. The default is unread emails Gmail marked as important.",
       "default": "is:unread is:important in:inbox"
+    },
+    "travel": {
+      "type": "boolean",
+      "title": "Announce travel and deliveries",
+      "description": "Among the emails found by the search above: says \"your package from DHL is out for delivery\" or \"check-in is open for your flight to Bucharest\" when the sender is a known carrier, airline, railway or booking site and the subject names a clear status. Simple rules on sender and subject: some emails will be missed, and only English subjects are understood.",
+      "default": false
     },
     "rain": {
       "type": "boolean",

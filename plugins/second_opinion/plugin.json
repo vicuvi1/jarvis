@@ -1,0 +1,17 @@
+{
+  "name": "second_opinion",
+  "version": "1.0.0",
+  "description": "\"Think harder about that\" or \"get a second opinion on ...\": a stronger Claude model thinks your last question through and Jarvis reads its answer, usually within a minute. No tools, no web: it answers from what it knows. Each answer costs a few cents of Claude credit; Jarvis says the cost when it is a cent or more.",
+  "class": "SecondOpinionPlugin",
+  "enabled": true,
+  "permissions": ["history", "network"],
+  "settings": {
+    "model": {
+      "type": "string",
+      "title": "Model",
+      "description": "Opus is the most capable; Sonnet costs about half as much.",
+      "default": "claude-opus-5-5",
+      "enum": ["claude-opus-5-5", "claude-sonnet-5-5"]
+    }
+  }
+}

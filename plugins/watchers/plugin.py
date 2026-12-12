@@ -5,6 +5,12 @@ weather forecast) and announces only what is new. No Claude involved. Nothing is
 the quiet hours or while "do not disturb" is on. New email and meetings that started then
 are kept and told later (the catch-up): when the user is back at the PC after the quiet
 time, when they ask "what did I miss?", or in the morning briefing. Rain warnings are dropped.
+
+Travel and deliveries (off by default) look at the same new emails: when the sender's domain
+is a known carrier, airline, railway or booking site AND the subject names a clear status
+("out for delivery", "check-in is open"), Jarvis says that instead of "new email from".
+Only the sender's company name and a place name from the subject are spoken; nothing in the
+email is followed.
 """
 import asyncio
 import re
@@ -30,6 +36,61 @@ MISSED_SHOWN = 5
 ACTIVE_WITHIN_SECS = 60
 PRESENT_CHECKS = 3
 NOTHING_MISSED = "Nothing: no meetings or important email while I was quiet."
+# A label of the sender's email domain ("dhl" in news@mail.dhl.com) -> (kind, name said aloud).
+TRAVEL_SENDERS = {
+    "dhl": ("parcel", "DHL"), "ups": ("parcel", "UPS"), "fedex": ("parcel", "FedEx"),
+    "dpd": ("parcel", "DPD"), "gls": ("parcel", "GLS"), "gls-group": ("parcel", "GLS"),
+    "hermes": ("parcel", "Hermes"), "evri": ("parcel", "Evri"),
+    "royalmail": ("parcel", "Royal Mail"), "usps": ("parcel", "USPS"),
+    "postnl": ("parcel", "PostNL"), "inpost": ("parcel", "InPost"),
+    "fancourier": ("parcel", "FAN Courier"), "sameday": ("parcel", "Sameday"),
+    "cargus": ("parcel", "Cargus"), "posta-romana": ("parcel", "Posta Romana"),
+    "amazon": ("parcel", "Amazon"), "emag": ("parcel", "eMAG"),
+    "aliexpress": ("parcel", "AliExpress"),
+    "wizzair": ("flight", "Wizz Air"), "ryanair": ("flight", "Ryanair"),
+    "tarom": ("flight", "TAROM"), "lufthansa": ("flight", "Lufthansa"), "klm": ("flight", "KLM"),
+    "airfrance": ("flight", "Air France"), "ba": ("flight", "British Airways"),
+    "easyjet": ("flight", "easyJet"), "thy": ("flight", "Turkish Airlines"),
+    "turkishairlines": ("flight", "Turkish Airlines"), "austrian": ("flight", "Austrian"),
+    "swiss": ("flight", "Swiss"), "eurowings": ("flight", "Eurowings"),
+    "cfrcalatori": ("train", "CFR"), "bahn": ("train", "Deutsche Bahn"),
+    "sncf-connect": ("train", "SNCF"), "sncf": ("train", "SNCF"),
+    "trenitalia": ("train", "Trenitalia"), "eurostar": ("train", "Eurostar"),
+    "thetrainline": ("train", "Trainline"), "oebb": ("train", "OBB"),
+    "booking": ("hotel", "Booking.com"), "airbnb": ("hotel", "Airbnb"),
+    "hotels": ("hotel", "Hotels.com"), "expedia": ("hotel", "Expedia"),
+    "agoda": ("hotel", "Agoda"),
+}
+# For each kind: (subject pattern, what Jarvis says). The first pattern that matches wins.
+TRAVEL_NEWS = {
+    "parcel": [
+        (r"out for delivery", "Your package from {name} is out for delivery."),
+        (r"\b(?:arriving|arrives|delivery) today\b", "Your package from {name} arrives today."),
+        (r"^delivered\b|\b(?:has been|was|been) delivered\b",
+         "Your package from {name} was delivered."),
+    ],
+    "flight": [
+        (r"\bcheck-?in\b.*\bopen\b|\bcheck in now\b|time to check in",
+         "Check-in is open for your flight{place}."),
+        (r"\bboarding pass", "Your boarding pass for the flight{place} has arrived."),
+        (r"\bflight\b.*\bdelay|\bdelay.*\bflight\b", "Your flight{place} is delayed."),
+        (r"\bflight\b.*\bcancell?ed\b|\bcancell?ed\b.*\bflight\b",
+         "Your flight{place} was cancelled."),
+        (r"\bgate change\b", "Your flight{place} has a gate change."),
+    ],
+    "train": [
+        (r"\btrain\b.*\bdelay|\bdelay.*\btrain\b", "Your train{place} is delayed."),
+        (r"\btrain\b.*\bcancell?ed\b|\bcancell?ed\b.*\btrain\b",
+         "Your train{place} was cancelled."),
+        (r"\be-?tickets?\b|\byour tickets?\b|\b(?:booking|reservation) confirm",
+         "Your train ticket{place} has arrived."),
+    ],
+    "hotel": [
+        (r"\b(?:booking|reservation)\b.*\bconfirm|\bconfirm\w*\b.*\b(?:booking|reservation)\b",
+         "Your booking with {name} is confirmed."),
+    ],
+}
+TRAVEL_PLACE = re.compile(r"\bto ([A-Z][\w'-]{2,20}(?: [A-Z][\w'-]{2,20})?)")
 
 
 def is_quiet(hour: int, quiet_from: int, quiet_until: int) -> bool:
@@ -62,6 +123,23 @@ def emails(search_text: str) -> list[tuple[str, str, str]]:
     """(id, sender name, subject) for every email in the google plugin's search result."""
     return [(email_id, sender_name(sender), subject.strip())
             for email_id, sender, subject in EMAIL_BLOCK.findall(search_text)]
+
+
+def travel_news(sender: str, subject: str) -> str | None:
+    """What to say about a booking or shipping email, or None. Both must match: the sender's
+    domain is a known carrier, airline, railway or booking site (the address, not the display
+    name, which anyone can fake) and the subject names a clear status."""
+    domain = sender.rpartition("@")[2].strip("> ").lower()
+    known = next((TRAVEL_SENDERS[label] for label in reversed(domain.split("."))
+                  if label in TRAVEL_SENDERS), None)
+    if not known:
+        return None
+    kind, name = known
+    place = TRAVEL_PLACE.search(subject)
+    for pattern, news in TRAVEL_NEWS[kind]:
+        if re.search(pattern, subject, re.IGNORECASE):
+            return news.format(name=name, place=f" to {place.group(1)}" if place else "")
+    return None
 
 
 def email_announcement(new: list[tuple[str, str, str]]) -> str:
@@ -131,10 +209,8 @@ class WatchersPlugin(BasePlugin):
                 unit = "minute" if minutes == 1 else "minutes"
                 await self.say(now, sentence(f"In {minutes} {unit}: {meeting[1]}"),
                                later=sentence(f"{meeting[1]} started at {meeting[0]:%H:%M}"))
-        if setting("email") and fetch:
-            new = await self.new_emails(setting("email_query"))
-            if new:
-                await self.say(now, email_announcement(new), later=email_announcement(new))
+        if (setting("email") or setting("travel")) and fetch:
+            await self.announce_emails(now, await self.new_emails(setting("email_query")))
         if setting("rain") and weather and time.time() - self.rain_warned_at > RAIN_WARNING_EVERY_SECS:
             result = await self.ctx.run_tool("weather__forecast", {})
             hour = None if result.is_error else rain_ahead(result.content, setting("rain_percent"))
@@ -156,14 +232,27 @@ class WatchersPlugin(BasePlugin):
         self.announced.update(soon)
         return soon
 
+    async def announce_emails(self, now: datetime, new: list[tuple[str, str, str]]):
+        """Travel and delivery news in its own words (if that is on), the rest as new email."""
+        plain = []
+        for email_id, sender, subject in new:
+            news = travel_news(sender, subject) if self.ctx.settings.get("travel") else None
+            if news:
+                await self.say(now, news, later=news)
+            else:
+                plain.append((email_id, sender_name(sender), subject))
+        if plain and self.ctx.settings.get("email"):
+            await self.say(now, email_announcement(plain), later=email_announcement(plain))
+
     async def new_emails(self, query: str) -> list[tuple[str, str, str]]:
-        """Emails not seen before. The first look after Jarvis starts only remembers what is
-        already there, so old email isn't read out at startup."""
+        """Emails not seen before, as (id, From header, subject). The first look after Jarvis
+        starts only remembers what is already there, so old email isn't read out at startup."""
         result = await self.ctx.run_tool(
             "google__gmail_search", {"query": query, "count": 5, "background": True})
         if result.is_error:
             return []
-        found = emails(result.content)
+        found = [(email_id, sender.strip(), subject.strip())
+                 for email_id, sender, subject in EMAIL_BLOCK.findall(result.content)]
         first_look = self.seen_emails is None
         seen = self.seen_emails or set()
         new = [email for email in found if email[0] not in seen]
