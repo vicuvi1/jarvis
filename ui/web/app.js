@@ -1,7 +1,7 @@
 const STATUS_TEXT = {
   loading: "Starting up…",
-  idle: "Ready when you are",
-  listening: "Listening",
+  idle: "Ready",
+  listening: "I'm listening",
   thinking: "Thinking",
   speaking: "Speaking",
   error: "Needs attention",
@@ -21,7 +21,6 @@ const HINTS = {
 const ICONS = {
   timer: '<svg viewBox="0 0 24 24"><path d="M9 1h6v2H9zm10 6.4 1.4-1.4L19 4.6l-1.4 1.4A8.5 8.5 0 1 0 19 7.4ZM12 20a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13Zm1-11h-2v5h2Z"/></svg>',
   reminder: '<svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.8V3a1.5 1.5 0 0 0-3 0v1.2A7 7 0 0 0 5 11v5l-2 2v1h18v-1Z"/></svg>',
-  note: '<svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5Zm9 1.5V8h3.5ZM8 11v2h8v-2Zm0 4v2h6v-2Z"/></svg>',
   cloud: '<svg viewBox="0 0 24 24"><path d="M6.5 19a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.6 1.5A3.8 3.8 0 0 1 17 19Z"/></svg>',
   sun: '<svg viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v4h-2zm0 18h2v4h-2zM1 11h4v2H1zm18 0h4v2h-4zM3.5 4.9 4.9 3.5l2.8 2.8-1.4 1.4zm12.8 12.8 1.4-1.4 2.8 2.8-1.4 1.4zM3.5 19.1l2.8-2.8 1.4 1.4-2.8 2.8zM16.3 6.3l2.8-2.8 1.4 1.4-2.8 2.8z"/></svg>',
   partly: '<svg viewBox="0 0 24 24"><path d="M16 2h2v3h-2zm5.2 2.4 1.4 1.4-2 2-1.4-1.4zM21 11h3v2h-3zM12 7.2a5 5 0 0 1 7.6 6.2A7.5 7.5 0 0 0 12 7.2ZM5.5 21a4 4 0 0 1-.5-8 5.4 5.4 0 0 1 10.4 1.4A3.4 3.4 0 0 1 15 21Z"/></svg>',
@@ -35,6 +34,16 @@ const WEATHER_ICONS = [
   [/partly/, "partly"], [/cloud/, "cloud"], [/clear/, "sun"],
 ];
 const CONFIRM_SHOWN_SECS = 60;
+const FACES = {
+  loading: "sleep", idle: "idle", listening: "listen", thinking: "think", speaking: "speak",
+  error: "deaf", muted: "sleep",
+};
+const FACE_STAYS_SECS = 8;
+const HAPPY_SECS = 2.5;
+const SPARK_AT_MAIL = "214deg";
+const SPARK_AT_REST = "-45deg";
+const WIRE_ANGLES = { mail: 214, files: 180, memory: 146, today: -34, job: 0, notes: 34 };
+const RIM_RADIUS = 0.375;
 const STATUS_NAMES = { loaded: "On", disabled: "Off", failed: "Failed", invalid: "Broken" };
 
 const $ = (id) => document.getElementById(id);
@@ -45,6 +54,8 @@ let held = false;
 let state = null;
 let lastStatus = "loading";
 let muted = false;
+let happyUntil = 0;
+let faceTimer = null;
 
 const jarvis = {
   onEvent(event) {
@@ -66,6 +77,10 @@ const jarvis = {
 };
 
 function setStatus(value) {
+  if (lastStatus === "speaking" && value === "idle") {
+    happyUntil = Date.now() + HAPPY_SECS * 1000;
+    setTimeout(showFace, HAPPY_SECS * 1000 + 50);
+  }
   lastStatus = value;
   const shown = muted && value === "idle" ? "muted" : value;
   document.body.dataset.state = shown;
@@ -75,7 +90,8 @@ function setStatus(value) {
   $("talk").disabled = muted || value === "loading" || value === "error";
   const cannotAsk = value === "loading" || value === "error";
   $("ask-input").disabled = $("ask-send").disabled = cannotAsk;
-  document.querySelectorAll(".suggestion, .confirm button").forEach((button) => (button.disabled = cannotAsk));
+  document.querySelectorAll(".suggestion, .tile, .confirm button").forEach((button) => (button.disabled = cannotAsk));
+  showFace();
   if (value === "listening") {
     hideBanner();
     startCaption();
@@ -84,6 +100,25 @@ function setStatus(value) {
   }
   if (value === "idle" && !$("caption-user").textContent) showWelcome();
   $("caption").classList.toggle("waiting", value === "thinking" && !$("caption-reply").textContent);
+}
+
+function showFace() {
+  const shown = document.body.dataset.state;
+  let face = FACES[shown];
+  if (!$("confirm").hidden) face = "ask";
+  else if (shown === "idle" && Date.now() < happyUntil) face = "happy";
+  document.body.dataset.face = face;
+  wakeFace();
+}
+
+function wakeFace() {
+  document.body.classList.add("awake");
+  clearTimeout(faceTimer);
+  faceTimer = setTimeout(() => {
+    if (document.body.dataset.face === "idle" && !$("talk").matches(":hover")) {
+      document.body.classList.remove("awake");
+    }
+  }, FACE_STAYS_SECS * 1000);
 }
 
 function startCaption() {
@@ -104,9 +139,10 @@ let confirmTimer = null;
 function showConfirm(prompt) {
   clearTimeout(confirmTimer);
   $("confirm").hidden = !prompt;
+  showFace();
   if (!prompt) return;
   $("confirm-text").textContent = prompt;
-  confirmTimer = setTimeout(() => ($("confirm").hidden = true), CONFIRM_SHOWN_SECS * 1000);
+  confirmTimer = setTimeout(() => showConfirm(null), CONFIRM_SHOWN_SECS * 1000);
 }
 
 function answerConfirm(answer) {
@@ -261,12 +297,12 @@ function formatLeft(seconds) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
 }
 
-function glanceChip(icon, text, title) {
+function glanceChip(icon, text) {
   const chip = element("div", "glance-chip");
   const mark = element("span", "glance-icon");
   mark.innerHTML = ICONS[icon];
   chip.append(mark, element("span", "glance-text", text));
-  chip.title = title || text;
+  chip.title = text;
   return chip;
 }
 
@@ -300,27 +336,80 @@ function renderTimers() {
   timerLengths = lengths;
 }
 
-function renderNotes(notes) {
-  $("notes").innerHTML = "";
-  if (!notes.length) return;
-  const newest = notes[notes.length - 1];
-  const all = [...notes].reverse().map((note) => `• ${note.text}`).join("\n");
-  const chip = glanceChip("note", newest.text, all);
-  if (notes.length > 1) chip.append(element("span", "glance-more", `+${notes.length - 1}`));
-  $("notes").append(chip);
-}
-
 function renderWeather(weather) {
   const box = $("weather");
   box.innerHTML = "";
   if (!weather || weather.error) return;
   const rain = weather.rain == null ? "" : ` · ${weather.rain}% rain`;
-  const details = `${weather.city}\nToday ${weather.high}° / ${weather.low}°${rain}\nTomorrow: ${weather.tomorrow}`;
+  box.title = `${weather.city}\nToday ${weather.high}° / ${weather.low}°${rain}\nTomorrow: ${weather.tomorrow}`;
   const icon = WEATHER_ICONS.find(([words]) => words.test(weather.now || ""))?.[1] || "cloud";
-  const chip = glanceChip(icon, weather.now, details);
-  chip.querySelector(".glance-text").before(element("span", "glance-time", `${weather.temp}°`));
-  chip.classList.add("weather");
-  box.append(chip);
+  box.innerHTML = ICONS[icon];
+  box.append(element("b", "", `${weather.temp}°`), element("span", "", weather.now));
+}
+
+function line(strong, soft, time) {
+  const row = element("span", "line");
+  if (time) row.append(element("span", "time", time));
+  row.append(element("b", "", strong));
+  if (soft) row.append(element("span", "", soft));
+  return row;
+}
+
+function fillTile(name, count, rows, empty) {
+  $(`${name}-count`).textContent = count || "";
+  $(`${name}-body`).replaceChildren(...(rows.length ? rows : [element("span", "tile-note", empty)]));
+}
+
+function renderTiles(data) {
+  const emails = data.google?.emails || [];
+  fillTile("mail", emails.length ? `${emails.length} new` : "",
+    emails.slice(0, 3).map((email) => line(email.sender, email.subject)),
+    data.google ? "No new email." : "Not connected. Set up Google in the settings.");
+  document.body.style.setProperty("--spark", emails.length ? SPARK_AT_MAIL : SPARK_AT_REST);
+
+  const events = data.google?.events || [];
+  fillTile("today", new Date().toLocaleDateString([], { weekday: "short", day: "numeric" }),
+    events.slice(0, 3).map((event) => line(event.title, "", event.time)),
+    data.google ? "Nothing planned today." : "Not connected. Set up Google in the settings.");
+
+  fillTile("files", "",
+    data.files.map((file) => line(file.name, shortTimeLabel(new Date(file.changed * 1000)))),
+    "No files read yet. Turn on “search inside files” in the settings.");
+
+  const known = element("span", "tile-big");
+  known.append(element("b", "", data.memory.count),
+    element("span", "", data.memory.count === 1 ? "thing I know about you" : "things I know about you"));
+  fillTile("memory", "",
+    data.memory.count ? [known, element("span", "tile-note", data.memory.newest)] : [],
+    "Nothing yet. Say “remember that…”");
+
+  fillTile("job", data.task ? TASK_STATUS[data.task.status] || data.task.status : "",
+    data.task ? [element("span", "tile-note", data.task.goal)] : [],
+    "No job running. Say “in the background, research…”");
+
+  fillTile("notes", data.note_count || "",
+    [...data.notes].reverse().slice(0, 3).map((note) => line(note.text, shortTimeLabel(new Date(note.ts * 1000)))),
+    "No notes. Say “note: buy milk”.");
+}
+
+function drawWires() {
+  const home = $("home").getBoundingClientRect();
+  const moon = $("talk").getBoundingClientRect();
+  const centreX = moon.left - home.left + moon.width / 2;
+  const centreY = moon.top - home.top + moon.height / 2;
+  let lines = "";
+  for (const [name, angle] of Object.entries(WIRE_ANGLES)) {
+    const tile = $(`${name}-card`).getBoundingClientRect();
+    if (!tile.width) continue;
+    const fromX = (tile.left < moon.left ? tile.right : tile.left) - home.left;
+    const fromY = tile.top - home.top + tile.height / 2;
+    const toX = centreX + moon.width * RIM_RADIUS * Math.cos((angle * Math.PI) / 180);
+    const toY = centreY + moon.width * RIM_RADIUS * Math.sin((angle * Math.PI) / 180);
+    const middle = (fromX + toX) / 2;
+    lines += `<path class="c-${name}" d="M${fromX} ${fromY}C${middle} ${fromY} ${middle} ${toY} ${toX} ${toY}"/>`
+      + `<circle class="c-${name}" cx="${toX}" cy="${toY}" r="3.5"/>`;
+  }
+  $("wires").innerHTML = lines;
 }
 
 function tickClock() {
@@ -335,8 +424,8 @@ async function refreshDashboard() {
   const data = await window.pywebview.api.dashboard();
   timers = data.timers;
   renderTimers();
-  renderNotes(data.notes);
   renderWeather(data.weather);
+  renderTiles(data);
 }
 
 function press() {
@@ -677,6 +766,14 @@ $("talk").addEventListener("pointerdown", (event) => {
 });
 $("talk").addEventListener("pointerup", release);
 $("talk").addEventListener("pointercancel", release);
+$("talk").addEventListener("pointerenter", wakeFace);
+new ResizeObserver(drawWires).observe($("home"));
+document.querySelectorAll(".tile").forEach((tile) => {
+  tile.addEventListener("click", () => {
+    hideBanner();
+    window.pywebview.api.send_text(tile.dataset.ask);
+  });
+});
 $("settings-button").addEventListener("click", openSettings);
 $("activity-button").addEventListener("click", openActivity);
 $("activity-close").addEventListener("click", closePanels);

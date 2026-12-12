@@ -247,6 +247,14 @@ async def test_dashboard_without_engine(tmp_path, monkeypatch):
     data = app.dashboard()
     assert [note["text"] for note in data["notes"]] == ["buy milk"]
     assert data["weather"] is None and data["timers"] == []
+    assert data["note_count"] == 1 and data["google"] is None and data["task"] is None
+    assert data["memory"] == {"count": 0, "newest": None}
+    app.plugin("memory").remember("the user likes short answers")
+    assert app.dashboard()["memory"]["count"] == 1
+    store = app.plugin("files").ctx.store
+    store.execute("INSERT INTO indexed (path, changed) VALUES (?, ?)", ("C:/docs/old.txt", 10.0))
+    store.execute("INSERT INTO indexed (path, changed) VALUES (?, ?)", ("C:/docs/lease.pdf", 20.0))
+    assert [file["name"] for file in app.new_files()] == ["lease.pdf", "old.txt"]
     await app.manager.teardown_all()
 
 
@@ -387,3 +395,32 @@ def test_window_shows_and_controls_routines_task_and_do_not_disturb(monkeypatch)
     plugins.clear()
     assert app.automation() == {"routines": [], "task": None,
                                 "quiet": {"available": False, "on": False, "until": 0.0}}
+
+
+def test_google_cards_show_meetings_and_unread_email(tmp_path, monkeypatch):
+    from core.plugin import ToolResult
+
+    app = make_app(tmp_path, monkeypatch)
+    results = {
+        "google__calendar_today": ToolResult("2026-12-12:\n  14:30: Dentist [id e1]"),
+        "google__gmail_search": ToolResult(
+            "[id m1]\nFrom: Ana Pop <ana@example.com>\nSubject: Dinner\nDate: today\nPreview: hi"),
+    }
+    calls = []
+
+    async def run_safe_tool(name, args):
+        calls.append((name, args))
+        return results[name]
+
+    app.plugin = lambda name: object()
+    app.manager.run_safe_tool = run_safe_tool
+    app.engine = SimpleNamespace(run=lambda coroutine, timeout=30: asyncio.run(coroutine))
+    assert app.google() == {"events": [{"time": "14:30", "title": "Dentist"}],
+                            "emails": [{"sender": "Ana Pop", "subject": "Dinner"}]}
+    assert all(args["background"] for _, args in calls)
+    app.google()
+    assert len(calls) == 2
+
+    app.google_cache = (0.0, None)
+    results["google__gmail_search"] = ToolResult("Not signed in to Google.", is_error=True)
+    assert app.google() is None
