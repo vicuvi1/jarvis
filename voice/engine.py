@@ -33,10 +33,11 @@ from pipecat.frames.frames import (
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker, ProcessorUnusablePolicy
 from pipecat.processors.frame_processor import FrameProcessor
-from pipecat.transports.local.audio import LocalAudioTransport, LocalAudioTransportParams
+from pipecat.transports.local.audio import LocalAudioTransportParams
 from pipecat.utils.errors import ErrorCategory
 from pipecat.workers.runner import WorkerRunner
 
+from brain.confirm import is_stop
 from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from core.plugin_manager import PluginManager
@@ -44,6 +45,7 @@ from core.usage import log_usage
 from voice.audio import existing_input_device, input_devices
 from voice.custom_words import CustomWords, parse_words
 from voice.dictation import DictationSwitch, clean_up, spoken_commands
+from voice.echo import EchoCancellingTransport
 from voice.push_to_talk import PushToTalkGate
 from voice.speech import make_tts, warm_up
 from voice.stt import make_stt
@@ -122,6 +124,7 @@ class VoiceEngine:
         self.restarts_in_a_row = 0
         self.unspoken: list[str] = []
         self.follow_up = False
+        self.barge_in = False
         self.reply_given = False
         self.claude_busy = False
         self.tools_running = False
@@ -191,7 +194,7 @@ class VoiceEngine:
         if not await asyncio.to_thread(input_devices):
             raise NoMicrophone(NO_MICROPHONE)
         self.session = aiohttp.ClientSession()
-        transport = LocalAudioTransport(
+        transport = EchoCancellingTransport(
             LocalAudioTransportParams(
                 audio_in_enabled=True,
                 audio_out_enabled=True,
@@ -200,11 +203,13 @@ class VoiceEngine:
         )
         wake_word = settings["listen_mode"] == "wake_word"
         self.follow_up = settings["follow_up"]
-        if wake_word or self.follow_up:
+        self.barge_in = settings["barge_in"]
+        if wake_word or self.follow_up or self.barge_in:
             model = await asyncio.to_thread(load_wake_model) if wake_word else None
             turn_model = await asyncio.to_thread(load_turn_model)
             self.gate = WakeWordGate(settings["gain"], model, turn_model,
-                                     self._on_wake, self._after_turn, on_level=self._on_level)
+                                     self._on_wake, self._after_turn, on_level=self._on_level,
+                                     echo_lost_db=transport.echo.lost_db)
         else:
             self.gate = PushToTalkGate(gain=settings["gain"], on_level=self._on_level)
         self.gate.muted = self.muted
@@ -349,8 +354,10 @@ class VoiceEngine:
         self.turn = {}
         self.on_event({"type": "user", "text": text})
         self.on_event({"type": "status", "value": "thinking"})
+        self._listen_while_thinking()
         frame = TranscriptionFrame(text=text, user_id="", timestamp=str(time.time()),
                                    finalized=True)
+        await self.transcript_tap.broadcast_interruption()
         await self.transcript_tap.push_frame(ProposedUserStartedSpeakingFrame())
         await self.transcript_tap.push_frame(frame)
         await self.transcript_tap.push_frame(ProposedUserStoppedSpeakingFrame())
@@ -361,6 +368,7 @@ class VoiceEngine:
             return
         self.turn = {"released": self.gate.released_at}
         self.on_event({"type": "status", "value": "thinking"})
+        self._listen_while_thinking()
         asyncio.create_task(self._watch_for_transcript(self.turn))
 
     def _on_level(self, dbfs: float):
@@ -407,6 +415,15 @@ class VoiceEngine:
         if self.turn and "stt" not in self.turn:
             self.turn["stt"] = self._ms_since_release()
         self.on_event({"type": "user", "text": frame.text.strip()})
+        if is_stop(frame.text):
+            self._after_stop()
+
+    def _after_stop(self):
+        """The user said "stop": Jarvis is silent already; listen for what they want instead."""
+        if not self.gate.held:
+            self.on_event({"type": "status", "value": "idle"})
+            if self.follow_up:
+                self.gate.open_follow_up()
 
     async def _announce(self, text: str):
         """A plugin wants Jarvis to speak on its own (a timer is done, a reminder is due).
@@ -447,6 +464,11 @@ class VoiceEngine:
             self.claude_busy = self.tools_running
             self.on_event({"type": "assistant_end"})
 
+    def _listen_while_thinking(self):
+        """The user isn't done after all ("...and tomorrow"): their voice starts a new turn."""
+        if self.barge_in:
+            self.gate.open_while_thinking()
+
     def _listen_for_follow_up(self):
         """Jarvis stopped speaking. After a finished reply (not a timer, reminder or error
         it spoke on its own) the mic opens for a few seconds without the key or wake word."""
@@ -462,9 +484,14 @@ class VoiceEngine:
                                                       if k != "released"}})
         elif isinstance(frame, BotStartedSpeakingFrame):
             self.on_event({"type": "status", "value": "speaking"})
-            if isinstance(self.gate, WakeWordGate):
+            if self.barge_in:
+                self.gate.open_while_speaking()
+            elif isinstance(self.gate, WakeWordGate):
                 self.gate.close_follow_up()
         elif not (self.gate and self.gate.held):
             self.on_event({"type": "status", "value": "idle"})
             if isinstance(self.gate, WakeWordGate):
+                self.gate.close_follow_up()
+                if self.claude_busy:
+                    self._listen_while_thinking()
                 self._listen_for_follow_up()

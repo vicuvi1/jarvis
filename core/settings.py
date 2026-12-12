@@ -14,12 +14,13 @@ DEFAULTS = {
     "gain": "auto",
     "language": "en",
     "listen_mode": "push_to_talk",
-    "tts": "piper",
+    "tts": "kokoro",
     "kokoro_voice": "af_heart",
     "custom_words": "",
     "dictation_key": "2",
     "dictation_cleanup": False,
     "follow_up": True,
+    "barge_in": True,
     "explain_key": "3",
 }
 

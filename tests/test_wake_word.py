@@ -21,6 +21,10 @@ class FakeVad:
     def __init__(self, states):
         self.states = iter(states)
         self.heard = []
+        self.params = None
+
+    def set_params(self, params):
+        self.params = params
 
     async def analyze_audio(self, audio):
         self.heard.append(np.frombuffer(audio, dtype=np.int16).max())

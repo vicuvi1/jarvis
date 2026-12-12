@@ -100,7 +100,7 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 - ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
   (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram
   if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins.
-- Voice: **Piper** (default) or **Kokoro**, which sounds more natural but starts speaking about
+- Voice: **Kokoro** (default) or **Piper**. Kokoro sounds more natural but starts speaking about
   0.55 s later on a CPU (Piper ~0.1 s, Kokoro ~0.65 s for the first words). Kokoro has US and
   UK voices and is English-only: in other languages Jarvis uses Piper. Its model (~120 MB with
   the voices) downloads the first time you pick it.
@@ -242,13 +242,16 @@ Forgetting a fact doesn't delete the conversation where you said it.
 None of these has been tried with a real microphone, real windows, real email or a real phone
 yet: they were tested with stand-ins.
 
-**Follow-up without the key.** After Jarvis answers, the microphone stays open for about six
+**Follow-up without the key.** After Jarvis answers, the microphone stays open for about ten
 seconds, so "and tomorrow?" needs no key and no "Hey Jarvis". It only opens after an answer
-(not after a timer or an error) and closes as soon as Jarvis speaks again. ⚙ → Voice →
+(not after a timer or an error). ⚙ → Voice →
 "Listen for a follow-up" turns it off.
 
-**Interrupt.** Press the talk key (or say "Hey Jarvis") while Jarvis is speaking and it stops
-at once and listens.
+**Interrupt.** Just start talking while Jarvis thinks or speaks: it goes quiet and listens (the
+talk key and "Hey Jarvis" do the same). "Stop" only silences it. An echo canceller removes
+Jarvis's own voice from the microphone, so this works on speakers; with very loud speakers it
+can miss your first words, and headphones always work best. ⚙ → Voice → "Stop when I talk"
+turns it off.
 
 **Offline.** Without internet, instant commands (timers, volume, routines…) keep working. A
 question that needs Claude is answered with "I'm offline. Timers, volume, routines and other

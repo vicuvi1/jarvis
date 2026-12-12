@@ -24,6 +24,7 @@ from pipecat.workers.runner import WorkerRunner
 from brain.pipeline import build_brain
 from tests.test_brain import manager  # noqa: F401
 from tests.test_wake_word import FakeModel, FakeTurnModel, frame
+from voice.engine import EventTap
 from voice.push_to_talk import PushToTalkGate
 from voice.wake_word import WakeWordGate
 
@@ -84,13 +85,14 @@ class Talk:
         self.gate = gate
         self.claude = SlowClaude(replies)
         self.seen = Seen()
+        self.tap = EventTap((), lambda seen_frame: None)
         self.brain = build_brain(plugin_manager, "test-key", lambda text: None)
         self.brain.llm._client = self.claude
         self.runner = WorkerRunner(handle_sigint=False)
         self.run_task = None
 
     async def __aenter__(self):
-        pipeline = Pipeline([self.gate, self.brain.router, self.brain.user_aggregator,
+        pipeline = Pipeline([self.gate, self.tap, self.brain.router, self.brain.user_aggregator,
                              self.brain.llm, self.seen, self.brain.assistant_aggregator])
         await self.runner.add_workers(PipelineWorker(pipeline, cancel_on_idle_timeout=False))
         self.run_task = asyncio.create_task(self.runner.run())
@@ -102,6 +104,7 @@ class Talk:
         await self.run_task
 
     async def ask(self, text):
+        await self.gate.broadcast_interruption()
         await self.gate.push_frame(ProposedUserStartedSpeakingFrame())
         await self.gate.push_frame(
             TranscriptionFrame(text=text, user_id="", timestamp=str(time.time()), finalized=True))

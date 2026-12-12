@@ -24,8 +24,8 @@ def checked(jarvis, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(module, "HUGGING_FACE_MODELS", tmp_path / "hf")
     monkeypatch.setattr(module, "PIPECAT_MODELS", tmp_path / "pipecat")
     (tmp_path / "hf" / module.PARAKEET_FOLDER).mkdir(parents=True)
-    (tmp_path / "pipecat" / "piper").mkdir(parents=True)
-    (tmp_path / "pipecat" / "piper" / "en_US-lessac-medium.onnx").write_bytes(b"")
+    (tmp_path / "pipecat" / "kokoro-onnx").mkdir(parents=True)
+    (tmp_path / "pipecat" / "kokoro-onnx" / "kokoro-v1.0.int8.onnx").write_bytes(b"")
     plugin.ctx.run_tool = run_tool
     jarvis.manager.app_settings.set("plugin.weather.city", "Berlin")
     return jarvis, plugin, module
@@ -52,7 +52,7 @@ async def test_problems_are_named_first_and_the_tool_gives_the_reasons(checked, 
     plugin.ctx.run_tool = not_signed_in
     app.manager.app_settings.set("plugin.weather.city", "")
     module.input_devices = list
-    (tmp_path / "pipecat" / "piper" / "en_US-lessac-medium.onnx").unlink()
+    (tmp_path / "pipecat" / "kokoro-onnx" / "kokoro-v1.0.int8.onnx").unlink()
     assert await say(app, "Is everything working?") == (
         "I found 4 problems: Google is not connected, no weather city is set, "
         "no microphone is plugged in, and the voice model is not downloaded yet. "

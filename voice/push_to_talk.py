@@ -41,6 +41,7 @@ class PushToTalkGate(FrameProcessor):
             return
         self.held = True
         self.chunks = []
+        await self.broadcast_interruption()
         await self.push_frame(ProposedUserStartedSpeakingFrame())
 
     async def release(self) -> bool:

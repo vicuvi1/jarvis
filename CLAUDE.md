@@ -55,8 +55,17 @@ Haiku, easy to add many plugins over time.
 - VAD: Silero (Pipecat `SileroVADAnalyzer`). VAD stop time = longest pause allowed inside a
   sentence: 0.2 s splits questions at 250 ms pauses, so default is 0.3 s. With push-to-talk,
   key release ends the turn (no VAD wait).
-- TTS: Piper (Pipecat `PiperTTSService`, default) or Kokoro (`KokoroTTSService`, English only,
-  int8 model, ~0.55 s slower to first audio on CPU; chosen in settings) while the LLM streams. First chunk of each reply goes
+- Talking over Jarvis (setting `barge_in`, on by default): `voice/echo.py` wraps Pipecat's local
+  transport with WebRTC echo cancelling (`livekit` package, CPU), fed with everything we play.
+  `WakeWordGate` listens while Jarvis thinks and speaks; speech opens a turn, which interrupts.
+  Sound that lost more than 14 dB to the canceller is Jarvis's own leftover echo and is ignored
+  (simulated with the user's recordings: 0 self-interruptions in 51 trials).
+- Whoever opens a user turn (`PushToTalkGate.press`, `_send_text`) calls `broadcast_interruption()`
+  itself, before anything else. Pipecat's turn strategy must not do it: it skips it while the
+  last turn still counts as open (up to 5 s after an instant reply), and it comes late enough
+  to cancel a typed question the router is already working on.
+- TTS: Kokoro (`KokoroTTSService`, default because it sounds human, English only,
+  int8 model, ~0.55 s slower to first audio on CPU; other languages use Piper) or Piper (`PiperTTSService`), while the LLM streams. First chunk of each reply goes
   to Piper at the first clause break or after 8 words (`FirstClauseAggregator`; 3 words for
   Kokoro, which needs ~0.3 s + ~0.09 s per word), then full sentences. The TTS speaks one word
   into nothing at engine start (`warm_up`), so the first answer doesn't wait for the model

@@ -487,6 +487,7 @@ function fillSettings() {
   $("dictation-cleanup").checked = state.settings.dictation_cleanup;
   fillSelect($("explain-key"), Object.entries(state.dictation_keys), state.settings.explain_key);
   $("follow-up").checked = state.settings.follow_up;
+  $("barge-in").checked = state.settings.barge_in;
   fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
   $("start-with-windows").checked = state.start_with_windows;
 }
@@ -505,6 +506,7 @@ async function saveSettings() {
     dictation_cleanup: $("dictation-cleanup").checked,
     explain_key: $("explain-key").value,
     follow_up: $("follow-up").checked,
+    barge_in: $("barge-in").checked,
     listen_mode: $("listen-mode").value,
   });
   setStatus(lastStatus);

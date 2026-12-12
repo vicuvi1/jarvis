@@ -8,11 +8,15 @@ Both hear the audio with the mic gain applied: with "auto", the gain that brings
 "Hey Jarvis" you just said to -3 dBFS, so a quiet mic still ends the turn.
 After Jarvis finishes speaking an answer, a follow-up needs no "Hey Jarvis" for FOLLOW_UP_SECS:
 if VAD hears you start talking, a new turn opens (with the last moment of audio, so the first
-word isn't cut off). The window closes as soon as Jarvis speaks again, so it never hears its
-own voice. The talk key still works.
+word isn't cut off). The talk key still works.
 
-Push-to-talk mode uses the same gate without the wake word model (setting "follow_up"): the
-key opens a turn as always, and only a follow-up is heard without it.
+Talking over Jarvis (setting "barge_in") opens a turn the same way while Jarvis thinks or
+speaks, and the new turn silences it. voice/echo.py has already removed Jarvis's own voice
+from the mic audio. What is left of it is far quieter than what the mic heard, and the user's
+voice is not, so sound that lost more than MAX_LOST_DB is not trusted.
+
+Push-to-talk mode uses the same gate without the wake word model: the key opens a turn as
+always, and only a follow-up or talking over Jarvis is heard without it.
 
 Note: openWakeWord's ready-made "hey_jarvis" model is licensed for non-commercial use only
 (CC BY-NC-SA 4.0). Fine for a personal assistant; train your own model before selling Jarvis.
@@ -40,8 +44,12 @@ FALLBACK_PAUSE_SECS = 1.5
 NO_SPEECH_TIMEOUT_SECS = 5
 MAX_TURN_SECS = 20
 RECENT_SECS = 2
-FOLLOW_UP_SECS = 6
+FOLLOW_UP_SECS = 10
 FOLLOW_UP_LEAD_SECS = 0.6
+THINKING_SECS = 20
+MAX_LOST_DB = 14
+NORMAL_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS)
+BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.5, start_secs=0.16)
 
 
 def load_wake_model():
@@ -63,7 +71,7 @@ def load_turn_model():
 
 class WakeWordGate(PushToTalkGate):
     """A push-to-talk gate that also opens by itself: when it hears "Hey Jarvis" (model None:
-    never), and for a follow-up right after an answer.
+    never), for a follow-up right after an answer, and when the user talks over Jarvis.
 
     After a short pause (SHORT_PAUSE_SECS) the turn model is asked whether the user has
     finished; if not, the gate keeps listening until FALLBACK_PAUSE_SECS of silence.
@@ -72,13 +80,16 @@ class WakeWordGate(PushToTalkGate):
     """
 
     def __init__(self, gain, model, turn_model, on_wake: Callable,
-                 on_end: Callable[[bool], None], on_level=None):
+                 on_end: Callable[[bool], None], on_level=None,
+                 echo_lost_db: Callable[[], float] = lambda: 0.0):
+        """echo_lost_db(): how much quieter echo cancelling just made the mic audio."""
         super().__init__(gain=gain, on_level=on_level)
         self.model = model
         self.turn_model = turn_model
         self.on_wake = on_wake
         self.on_end = on_end
-        self.vad = SileroVADAnalyzer(params=VADParams(stop_secs=SHORT_PAUSE_SECS))
+        self.echo_lost_db = echo_lost_db
+        self.vad = SileroVADAnalyzer(params=NORMAL_VAD)
         self.vad.set_sample_rate(SAMPLE_RATE)
         self.turn_model.set_sample_rate(SAMPLE_RATE)
         self.turn_model.update_vad_start_secs(self.vad.params.start_secs)
@@ -91,13 +102,27 @@ class WakeWordGate(PushToTalkGate):
         self.turn_task: asyncio.Task | None = None
         self.follow_up_until = 0.0
 
+    def listen(self, seconds: float, vad_params: VADParams):
+        """For this long, the user's voice opens a turn without the key or wake word."""
+        if self.held:
+            return
+        self.follow_up_until = time.monotonic() + seconds
+        if self.vad.params != vad_params:
+            self.vad.set_params(vad_params)
+
     def open_follow_up(self):
-        """Jarvis just finished speaking: listen for a follow-up without the wake word."""
-        if not self.held:
-            self.follow_up_until = time.monotonic() + FOLLOW_UP_SECS
+        """Jarvis just finished speaking: listen for a follow-up."""
+        self.listen(FOLLOW_UP_SECS, NORMAL_VAD)
+
+    def open_while_thinking(self):
+        """The answer isn't there yet: the user may add something."""
+        self.listen(THINKING_SECS, NORMAL_VAD)
+
+    def open_while_speaking(self):
+        """Jarvis is speaking, for as long as it takes: the user may talk over it."""
+        self.listen(float("inf"), BARGE_IN_VAD)
 
     def close_follow_up(self):
-        """Jarvis started speaking: stop listening, or the mic would hear Jarvis itself."""
         self.follow_up_until = 0.0
 
     async def release(self) -> bool:
@@ -124,11 +149,12 @@ class WakeWordGate(PushToTalkGate):
         return heard
 
     async def follow_up_started(self, frame: InputAudioRawFrame) -> bool:
-        """True when, inside the follow-up window, VAD hears the user start talking."""
+        """True when the mic is open without the key and VAD hears the user start talking."""
         if time.monotonic() > self.follow_up_until:
             return False
         audio = apply_gain(np.frombuffer(frame.audio, dtype=np.int16), self.turn_gain_db)
-        return await self.vad.analyze_audio(audio.tobytes()) == VADState.SPEAKING
+        state = await self.vad.analyze_audio(audio.tobytes())
+        return state == VADState.SPEAKING and self.echo_lost_db() <= MAX_LOST_DB
 
     async def start_follow_up_turn(self):
         lead = self.recent[-int(FOLLOW_UP_LEAD_SECS * SAMPLE_RATE):]

@@ -183,7 +183,10 @@ def build_brain(
     mcp=None,
     on_confirm: Callable[[str | None], None] | None = None,
 ) -> Brain:
-    """on_say(text) is called for everything Jarvis says without Claude writing it.
+    """Whoever opens a user turn (the mic gate, a typed question) interrupts Jarvis itself:
+    Pipecat's turn strategy only does so when it thinks the last turn is over, which takes
+    up to 5 s after an instant reply.
+    on_say(text) is called for everything Jarvis says without Claude writing it.
     mcp: the McpManager, whose running servers' tools Claude can use too.
     on_confirm(prompt or None): an action starts or stops waiting for a yes."""
     confirm = ConfirmGate(on_confirm)
@@ -198,7 +201,7 @@ def build_brain(
         context,
         user_params=LLMUserAggregatorParams(
             user_turn_strategies=UserTurnStrategies(
-                start=[ExternalUserTurnStartStrategy()],
+                start=[ExternalUserTurnStartStrategy(enable_interruptions=False)],
                 stop=[ExternalUserTurnStopStrategy()],
             ),
             empty_user_turn=None,

@@ -41,6 +41,12 @@ class FakeGate(WakeWordGate):
     def open_follow_up(self):
         self.open = True
 
+    def open_while_thinking(self):
+        self.open = "thinking"
+
+    def open_while_speaking(self):
+        self.open = "speaking"
+
     def close_follow_up(self):
         self.open = False
 
