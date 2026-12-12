@@ -6,9 +6,13 @@ listens to the whole question to decide whether you have finished or are only pa
 mid-sentence. If Smart Turn keeps saying "not finished", a longer silence ends the turn anyway.
 Both hear the audio with the mic gain applied: with "auto", the gain that brings the
 "Hey Jarvis" you just said to -3 dBFS, so a quiet mic still ends the turn.
-After Jarvis finishes speaking, a follow-up needs no "Hey Jarvis" for FOLLOW_UP_SECS: if VAD
-hears you start talking, a new turn opens (with the last moment of audio, so the first word
-isn't cut off). The talk key still works.
+After Jarvis finishes speaking an answer, a follow-up needs no "Hey Jarvis" for FOLLOW_UP_SECS:
+if VAD hears you start talking, a new turn opens (with the last moment of audio, so the first
+word isn't cut off). The window closes as soon as Jarvis speaks again, so it never hears its
+own voice. The talk key still works.
+
+Push-to-talk mode uses the same gate without the wake word model (setting "follow_up"): the
+key opens a turn as always, and only a follow-up is heard without it.
 
 Note: openWakeWord's ready-made "hey_jarvis" model is licensed for non-commercial use only
 (CC BY-NC-SA 4.0). Fine for a personal assistant; train your own model before selling Jarvis.
@@ -58,7 +62,8 @@ def load_turn_model():
 
 
 class WakeWordGate(PushToTalkGate):
-    """A push-to-talk gate that also opens by itself when it hears "Hey Jarvis".
+    """A push-to-talk gate that also opens by itself: when it hears "Hey Jarvis" (model None:
+    never), and for a follow-up right after an answer.
 
     After a short pause (SHORT_PAUSE_SECS) the turn model is asked whether the user has
     finished; if not, the gate keeps listening until FALLBACK_PAUSE_SECS of silence.
@@ -91,10 +96,25 @@ class WakeWordGate(PushToTalkGate):
         if not self.held:
             self.follow_up_until = time.monotonic() + FOLLOW_UP_SECS
 
+    def close_follow_up(self):
+        """Jarvis started speaking: stop listening, or the mic would hear Jarvis itself."""
+        self.follow_up_until = 0.0
+
+    async def release(self) -> bool:
+        """The talk key was released. The gain that suits this recording is kept for the
+        follow-up that may come without the key."""
+        samples = np.frombuffer(b"".join(c.audio for c in self.chunks), dtype=np.int16)
+        if self.held and len(samples) >= SAMPLE_RATE // 2:
+            self.turn_gain_db = gain_db_for(samples, self.gain)
+        return await super().release()
+
     def wake_word_heard(self, frame: InputAudioRawFrame) -> bool:
-        """Feed the audio to openWakeWord in 80 ms chunks; True if one chunk scored high."""
+        """Feed the audio to openWakeWord in 80 ms chunks; True if one chunk scored high.
+        The last RECENT_SECS of audio are kept either way."""
         samples = np.frombuffer(frame.audio, dtype=np.int16)
         self.recent = np.concatenate([self.recent, samples])[-RECENT_SECS * SAMPLE_RATE:]
+        if not self.model:
+            return False
         self.pending = np.concatenate([self.pending, samples])
         heard = False
         while len(self.pending) >= CHUNK_SAMPLES:
@@ -119,7 +139,8 @@ class WakeWordGate(PushToTalkGate):
         self.speaking = True
 
     async def start_wake_turn(self, keep_gain: bool = False):
-        self.model.reset()
+        if self.model:
+            self.model.reset()
         self.follow_up_until = 0.0
         if not keep_gain:
             self.turn_gain_db = gain_db_for(self.recent, self.gain)
@@ -139,7 +160,7 @@ class WakeWordGate(PushToTalkGate):
         if self.turn_task and self.turn_task is not asyncio.current_task():
             self.turn_task.cancel()
         if self.heard_speech:
-            had_speech = await self.release()
+            had_speech = await super().release()
         else:
             self.held = False
             await self.push_frame(ProposedUserStoppedSpeakingFrame())
