@@ -1,10 +1,10 @@
 {
   "name": "memory",
-  "version": "1.0.0",
-  "description": "Remembers facts about you between days (\"remember that my sister is Ana\") and gives them to Claude. Stored only on this PC.",
+  "version": "1.1.0",
+  "description": "Remembers facts about you between days (\"remember that my sister is Ana\") and finds things in your past conversations. Claude sees the facts and what it finds. Stored only on this PC.",
   "class": "MemoryPlugin",
   "enabled": true,
-  "permissions": [],
+  "permissions": ["history"],
   "settings": {
     "prompt_limit": {
       "type": "integer",

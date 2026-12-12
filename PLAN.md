@@ -94,6 +94,14 @@ Each phase ends with: tests pass, manual try-it steps, short summary, commit + p
 - Not used: Pipecat's mem0 service (needs an LLM + embedding model per message and the
   mem0ai package); a plain list of facts is enough for one person and is easy to inspect
 
+## Extra — Conversation search and fact updates — done
+- `memory__search_conversations`: FTS5 index over the `history` table (`core/db.py`, filled
+  from existing history on first start). Returns the 5 best matches with the message before
+  and after each, always untrusted; skips the last 60 s (the question itself)
+- `memory__update` (confirm): replaces a fact, so "I work at Y now" doesn't sit next to the
+  old one
+- New `"history"` permission gives a plugin `ctx.search_history`
+
 ## Extra — MCP tool servers — done
 - `brain/mcp_servers.py`: Pipecat's MCP client starts each server turned on in ⚙ (stdio);
   its tools reach Claude as `<server>__<tool>` through the same bridge as plugin tools:

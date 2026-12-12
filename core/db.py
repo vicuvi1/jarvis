@@ -1,5 +1,6 @@
 """The app's SQLite database: settings, conversation history, tool-call log, latency."""
 import json
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -18,6 +19,19 @@ CREATE TABLE IF NOT EXISTS latency (
     id INTEGER PRIMARY KEY, ts REAL, stt TEXT, stt_ms INTEGER, llm_ms INTEGER, audio_ms INTEGER
 );
 """
+# A full-text index (SQLite FTS5) over history.text. "porter" also matches word endings
+# ("restaurants" finds "restaurant"). The trigger indexes every new message.
+HISTORY_INDEX = """
+CREATE VIRTUAL TABLE history_index USING fts5(
+    text, content='history', content_rowid='id', tokenize='porter unicode61'
+);
+CREATE TRIGGER history_added AFTER INSERT ON history BEGIN
+    INSERT INTO history_index (rowid, text) VALUES (new.id, new.text);
+END;
+INSERT INTO history_index (history_index) VALUES ('rebuild');
+"""
+# Newer messages are still in Claude's conversation, and one of them is the question itself.
+SEARCH_SKIPS_LAST_SECS = 60
 
 
 def connect(path: Path = DATA_DIR / "jarvis.db") -> sqlite3.Connection:
@@ -25,6 +39,8 @@ def connect(path: Path = DATA_DIR / "jarvis.db") -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
     db.executescript(SCHEMA)
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'history_index'").fetchone():
+        db.executescript(f"BEGIN; {HISTORY_INDEX} COMMIT;")
     return db
 
 
@@ -38,6 +54,27 @@ def recent_history(db: sqlite3.Connection, limit: int = 20) -> list[dict]:
         "SELECT ts, role, text FROM history ORDER BY id DESC LIMIT ?", (limit,)
     ).fetchall()
     return [dict(zip(("ts", "role", "text"), row, strict=True)) for row in reversed(rows)]
+
+
+def search_history(db: sqlite3.Connection, query: str, limit: int = 5) -> list[dict]:
+    """The `limit` old messages that best match any word of the query (3+ letters), each with
+    the message before and after it. Oldest first."""
+    words = [word for word in re.findall(r"\w+", query) if len(word) >= 3]
+    if not words:
+        return []
+    before = time.time() - SEARCH_SKIPS_LAST_SECS
+    found = db.execute(
+        "SELECT history.id FROM history_index JOIN history ON history.id = history_index.rowid "
+        "WHERE history_index MATCH ? AND ts < ? ORDER BY rank LIMIT ?",
+        (" OR ".join(f'"{word}"' for word in words), before, limit),
+    ).fetchall()
+    ids = {near for (found_id,) in found for near in (found_id - 1, found_id, found_id + 1)}
+    marks = ", ".join("?" * len(ids))
+    rows = db.execute(
+        f"SELECT ts, role, text FROM history WHERE id IN ({marks}) AND ts < ? ORDER BY id",
+        (*ids, before),
+    ).fetchall()
+    return [dict(zip(("ts", "role", "text"), row, strict=True)) for row in rows]
 
 
 def recent_tool_calls(db: sqlite3.Connection, limit: int = 50) -> list[dict]:
