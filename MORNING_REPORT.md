@@ -86,5 +86,4 @@ In PowerShell, in your `jarvis` folder:
 ## What I'd do next
 1. Your accuracy test results → confirm Parakeet vs Moonshine and the gain default.
 2. Try the robustness fixes live (unplug mic; wrong key with `setx ANTHROPIC_API_KEY "bad"` then restart).
-3. Close SQLite connections in test fixtures to silence the warnings.
-4. If startup feels slow on your PC, measure it before trying lazy imports.
+3. If startup feels slow on your PC, measure it before trying lazy imports.

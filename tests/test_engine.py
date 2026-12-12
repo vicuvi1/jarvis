@@ -28,6 +28,9 @@ def engine():
     if voice.watch_task:
         voice.loop.call_soon_threadsafe(voice.watch_task.cancel)
     voice.loop.call_soon_threadsafe(voice.loop.stop)
+    while voice.loop.is_running():
+        time.sleep(0.01)
+    voice.loop.close()
 
 
 def types(engine) -> list:

@@ -21,6 +21,7 @@ async def jarvis(tmp_path):
     yield SimpleNamespace(manager=manager, router=Router(manager, gate), gate=gate,
                           memory=manager.plugins["memory"].plugin)
     await manager.teardown_all()
+    db.close()
 
 
 async def say(jarvis, text):
