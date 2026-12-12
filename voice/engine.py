@@ -14,12 +14,15 @@ from collections.abc import Callable
 from functools import partial
 
 import aiohttp
+import anthropic
 from loguru import logger
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
     ErrorFrame,
+    FunctionCallsStartedFrame,
     LLMFullResponseEndFrame,
+    LLMFullResponseStartFrame,
     LLMTextFrame,
     ProposedUserStartedSpeakingFrame,
     ProposedUserStoppedSpeakingFrame,
@@ -58,6 +61,7 @@ KEY_REJECTED = ("Claude rejected the API key. Check ANTHROPIC_API_KEY "
                 "(setx ANTHROPIC_API_KEY \"sk-ant-...\") and restart Jarvis.")
 NO_CREDIT = "Your Anthropic account is out of credit. Add credit at console.anthropic.com."
 CLAUDE_UNREACHABLE = "I can't reach Claude right now. Please try again in a moment."
+OFFLINE = "I'm offline. Timers, volume, routines and other instant commands still work."
 SPOKEN_ERROR_EVERY_SECS = 20
 
 
@@ -117,6 +121,10 @@ class VoiceEngine:
         self.restart_lock = asyncio.Lock()
         self.restarts_in_a_row = 0
         self.unspoken: list[str] = []
+        self.follow_up = False
+        self.reply_given = False
+        self.claude_busy = False
+        self.tools_running = False
 
     def start(self, settings: dict, api_key: str):
         asyncio.run_coroutine_threadsafe(self._restart(settings, api_key), self.loop)
@@ -190,8 +198,10 @@ class VoiceEngine:
                 input_device_index=existing_input_device(settings["input_device"]),
             )
         )
-        if settings["listen_mode"] == "wake_word":
-            model = await asyncio.to_thread(load_wake_model)
+        wake_word = settings["listen_mode"] == "wake_word"
+        self.follow_up = settings["follow_up"]
+        if wake_word or self.follow_up:
+            model = await asyncio.to_thread(load_wake_model) if wake_word else None
             turn_model = await asyncio.to_thread(load_turn_model)
             self.gate = WakeWordGate(settings["gain"], model, turn_model,
                                      self._on_wake, self._after_turn, on_level=self._on_level)
@@ -205,7 +215,7 @@ class VoiceEngine:
         )
         await warm_up(tts)
         brain = self.brain = build_brain(
-            self.manager, api_key, self._on_say, language, self.mcp, self._on_confirm
+            self.manager, api_key, self._on_reply, language, self.mcp, self._on_confirm
         )
         self.dictation = DictationSwitch(self._on_dictated)
         self.clean_dictation = settings["dictation_cleanup"]
@@ -221,7 +231,8 @@ class VoiceEngine:
             brain.router,
             brain.user_aggregator,
             brain.llm,
-            EventTap((LLMTextFrame, LLMFullResponseEndFrame), self._on_llm),
+            EventTap((LLMFullResponseStartFrame, FunctionCallsStartedFrame, LLMTextFrame,
+                      LLMFullResponseEndFrame), self._on_llm),
             tts,
             EventTap(
                 (TTSAudioRawFrame, BotStartedSpeakingFrame, BotStoppedSpeakingFrame),
@@ -288,6 +299,7 @@ class VoiceEngine:
 
     async def _press(self, dictate: bool = False):
         if self.gate:
+            self.reply_given = False
             self.dictation.on = dictate
             self.on_event({"type": "status", "value": "listening"})
             await self.gate.press()
@@ -355,6 +367,7 @@ class VoiceEngine:
         self.on_event({"type": "level", "value": dbfs})
 
     def _on_wake(self):
+        self.reply_given = False
         self.dictation.on = False
         self.on_event({"type": "status", "value": "listening"})
 
@@ -368,9 +381,15 @@ class VoiceEngine:
         return round((time.perf_counter() - self.turn["released"]) * 1000)
 
     def _on_error(self, frame: ErrorFrame):
+        """Shows every error. One from Claude is also spoken: no connection (said after
+        every question that needed Claude), a rejected key, no credit, or anything else."""
         from_claude = self.brain is not None and frame.processor is self.brain.llm
+        offline = (frame.category is ErrorCategory.CONNECTIVITY
+                   or isinstance(frame.exception, anthropic.APIConnectionError))
         message, spoken = str(frame.error), CLAUDE_UNREACHABLE
-        if frame.category in (ErrorCategory.AUTHENTICATION, ErrorCategory.AUTHORIZATION):
+        if offline:
+            message = spoken = OFFLINE
+        elif frame.category in (ErrorCategory.AUTHENTICATION, ErrorCategory.AUTHORIZATION):
             message, spoken = KEY_REJECTED, "Claude rejected my API key. Details are on screen."
         elif frame.category is ErrorCategory.QUOTA:
             message, spoken = NO_CREDIT, "Your Anthropic account is out of credit."
@@ -379,7 +398,7 @@ class VoiceEngine:
             return
         self.on_event({"type": "status", "value": "idle"})
         now = time.monotonic()
-        if now - self.error_spoken_at > SPOKEN_ERROR_EVERY_SECS:
+        if offline or now - self.error_spoken_at > SPOKEN_ERROR_EVERY_SECS:
             self.error_spoken_at = now
             asyncio.create_task(self._announce(spoken))
 
@@ -405,13 +424,35 @@ class VoiceEngine:
         self.on_event({"type": "assistant", "text": text})
         self.on_event({"type": "assistant_end"})
 
+    def _on_reply(self, text: str):
+        """An instant reply from a plugin, or the question before a risky action."""
+        self.reply_given = True
+        self.claude_busy = False
+        self._on_say(text)
+
     def _on_llm(self, frame):
-        if isinstance(frame, LLMTextFrame):
+        """Shows Claude's reply as it streams, and keeps track of whether Claude is done:
+        after a tool call the reply isn't over, the real answer is still to come."""
+        if isinstance(frame, LLMFullResponseStartFrame):
+            self.claude_busy = True
+            self.tools_running = False
+        elif isinstance(frame, FunctionCallsStartedFrame):
+            self.tools_running = True
+        elif isinstance(frame, LLMTextFrame):
+            self.reply_given = True
             if self.turn and "llm" not in self.turn:
                 self.turn["llm"] = self._ms_since_release()
             self.on_event({"type": "assistant", "text": frame.text})
         else:
+            self.claude_busy = self.tools_running
             self.on_event({"type": "assistant_end"})
+
+    def _listen_for_follow_up(self):
+        """Jarvis stopped speaking. After a finished reply (not a timer, reminder or error
+        it spoke on its own) the mic opens for a few seconds without the key or wake word."""
+        if self.follow_up and self.reply_given and not self.claude_busy:
+            self.reply_given = False
+            self.gate.open_follow_up()
 
     def _on_audio(self, frame):
         if isinstance(frame, TTSAudioRawFrame):
@@ -421,7 +462,9 @@ class VoiceEngine:
                                                       if k != "released"}})
         elif isinstance(frame, BotStartedSpeakingFrame):
             self.on_event({"type": "status", "value": "speaking"})
+            if isinstance(self.gate, WakeWordGate):
+                self.gate.close_follow_up()
         elif not (self.gate and self.gate.held):
             self.on_event({"type": "status", "value": "idle"})
             if isinstance(self.gate, WakeWordGate):
-                self.gate.open_follow_up()
+                self._listen_for_follow_up()
