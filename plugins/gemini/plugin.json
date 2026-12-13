@@ -1,0 +1,16 @@
+{
+  "name": "gemini",
+  "version": "1.0.0",
+  "description": "Makes pictures (Nano Banana) and videos (Veo) with your own Gemini subscription, at no extra cost: \"make a video of a cat surfing\". Jarvis turns your idea into a detailed prompt, opens Gemini in your own Chrome (signed in as you), asks for it, waits, and puts the result in Documents\\Jarvis and opens it. Leave the Gemini window alone while it types the prompt. Your subscription's daily limits apply, so each video needs a yes.",
+  "class": "GeminiPlugin",
+  "enabled": true,
+  "permissions": ["network", "files", "system"],
+  "settings": {
+    "chrome_profile": {
+      "type": "string",
+      "title": "Chrome profile",
+      "description": "The name of the Chrome profile signed in to your Gemini subscription. Leave empty for the one you used last.",
+      "default": ""
+    }
+  }
+}

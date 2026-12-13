@@ -3,7 +3,10 @@
 Run with:  .venv\\Scripts\\pythonw -m ui.app   (or the "Jarvis" shortcut)
 """
 import asyncio
+import base64
+import io
 import json
+import os
 import queue
 import threading
 import time
@@ -95,6 +98,17 @@ def main_screen():
                 webview.screens[0])
 
 
+def preview_url(path: Path, longest: int = 1400) -> str:
+    """A picture as a small JPEG data: URL, light enough to send to the page."""
+    from PIL import Image
+
+    with Image.open(path) as picture:
+        picture.thumbnail((longest, longest))
+        out = io.BytesIO()
+        picture.convert("RGB").save(out, "JPEG", quality=85)
+    return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+
+
 class Api:
     """Methods the web page calls through window.pywebview.api."""
 
@@ -183,6 +197,11 @@ class Api:
     def open_link(self, url: str):
         if url.startswith(("https://", "http://")):
             webbrowser.open(url)
+
+    def open_media(self, number: int):
+        """Open a picture or video the chat shows, by its number: never a path from the page."""
+        if isinstance(number, int) and 0 <= number < len(self._app.media):
+            os.startfile(self._app.media[number])
 
     def copy_text(self, text: str) -> bool:
         return set_clipboard_text(text)
@@ -376,6 +395,8 @@ class JarvisApp:
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
         self.manager.bus.subscribe("work", self.show_work)
         self.manager.bus.subscribe("board", self.show_board)
+        self.manager.bus.subscribe("show_media", self.show_media)
+        self.media: list[Path] = []
         self.manager.bus.subscribe("board_focus", self.focus_card)
         self.manager.bus.subscribe("stage", self.show_stage)
         self.manager.bus.subscribe("wakeup", self.show_wakeup)
@@ -516,6 +537,21 @@ class JarvisApp:
         if board and not self.visible:
             self.show_window()
         self.send({"type": "board", "board": board})
+
+    async def show_media(self, media: dict):
+        """A picture or video a plugin made (bus topic "show_media", {"path", "kind"}), in the
+        chat. Pictures go to the page as a small JPEG preview; a click opens the file."""
+        path = Path(media["path"])
+        if not path.is_file():
+            return
+        self.media.append(path)
+        event = {"type": "media", "kind": media["kind"], "name": path.name,
+                 "number": len(self.media) - 1}
+        if media["kind"] == "image":
+            event["src"] = await asyncio.to_thread(preview_url, path)
+        if not self.visible:
+            self.show_window()
+        self.send(event)
 
     async def focus_card(self, index: int | None):
         """The card Jarvis is talking about while he presents the board."""
