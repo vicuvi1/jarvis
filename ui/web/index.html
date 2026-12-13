@@ -596,19 +596,20 @@
     </footer>
   </section>
 
-  <!-- The hologram: rings of light round the eclipse. Only on the big screen. -->
+  <!-- The hologram: layers of rings round the eclipse. Only on the big screen. -->
   <div id="holo" class="holo" aria-hidden="true">
-    <div class="holo-scale">
-      <div class="gyro">
-        <span class="ring r1"></span>
-        <span class="ring r2"></span>
-        <span class="ring r3"></span>
-        <span class="ring r4"></span>
+    <div class="holo-drift">
+      <div class="holo-turn">
+        <span class="layer l-dial"><i></i></span>
+        <span class="layer l-arcs"><i></i></span>
+        <span class="layer l-ring"><i></i></span>
+        <span class="layer l-core"><i></i></span>
+        <span class="layer l-thin"><i></i></span>
+        <span class="layer l-frag"><i></i></span>
+        <span class="axis"></span>
       </div>
-      <span class="ticks"></span>
-      <span class="axis"></span>
-      <span class="holo-wave"></span><span class="holo-wave"></span>
     </div>
+    <span class="holo-wave"></span><span class="holo-wave"></span>
     <div id="holo-core" class="holo-core"></div>
   </div>
 

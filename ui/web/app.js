@@ -332,11 +332,10 @@ function setStage(on, forBoard = false) {
   window.pywebview?.api.set_big_screen(on);
 }
 
+/* Arriving: the hologram starts in pieces and folds into the badge. */
 function unfold() {
-  const holo = $("holo");
-  holo.classList.remove("unfold");
-  void holo.offsetWidth;
-  holo.classList.add("unfold");
+  $("holo").classList.add("apart");
+  setTimeout(() => $("holo").classList.remove("apart"), 1300);
 }
 
 function flicker() {
@@ -360,6 +359,7 @@ function stageSay(who, text) {
 function showStageJob(work) {
   const box = $("stage-job");
   box.hidden = false;
+  document.body.classList.toggle("job-running", isOpen(work));
   const running = work.steps.find((step) => step.status === "running");
   box.replaceChildren(
     make("h3", "", work.goal),
