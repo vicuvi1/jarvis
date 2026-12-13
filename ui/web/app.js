@@ -315,6 +315,9 @@ function jobGauges(work) {
   const numbers = make("div", "job-numbers");
   numbers.append(make("span", "", some(counts.cards, "card", "cards")), make("span", "", some(counts.sources, "source", "sources")));
   gauges.append(head, bar, numbers);
+  if (isOpen(work) && counts.hands) {
+    gauges.append(make("p", "job-hands", "Using your mouse and keyboard. Move the mouse, type or press Esc to take them back."));
+  }
   return gauges;
 }
 

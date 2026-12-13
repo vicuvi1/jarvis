@@ -7,6 +7,16 @@ import itertools
 import time
 
 STEP_NAMES = {
+    "computer__double_click": "Double-click",
+    "computer__key": "Press keys",
+    "computer__left_click": "Click",
+    "computer__left_click_drag": "Drag",
+    "computer__right_click": "Right-click",
+    "computer__screenshot": "Look at the screen",
+    "computer__scroll": "Scroll",
+    "computer__type": "Type",
+    "computer__zoom": "Look closer",
+    "tasks__use_computer": "Ask to use your mouse and keyboard",
     "briefing__today": "Gather your day",
     "hidden_browser__click": "Click on the page",
     "hidden_browser__download": "Download a file",

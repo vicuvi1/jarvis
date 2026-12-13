@@ -317,6 +317,8 @@ class PluginManager:
             add_idea=partial(add_idea, self.db) if "history" in manifest["permissions"] else None,
             agent_tools=self.all_tools if "agent" in manifest["permissions"] else None,
             run_agent_tool=self.run_tool if "agent" in manifest["permissions"] else None,
+            log_call=(lambda tool, status, name=info.name: log_tool_call(self.db, name, tool, {}, status))
+            if "agent" in manifest["permissions"] else None,
         )
         return plugin_class(context)
 

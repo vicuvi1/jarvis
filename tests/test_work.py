@@ -148,8 +148,12 @@ def test_step_words():
 def test_every_named_step_is_a_real_tool():
     from core.paths import PROJECT_DIR
     from core.work import STEP_NAMES
+    hands = (PROJECT_DIR / "plugins" / "tasks" / "computer.py").read_text("utf-8")
     for tool in STEP_NAMES:
         plugin, name = tool.split("__")
+        if plugin == "computer":
+            assert f"async def do_{name}(" in hands, tool
+            continue
         assert f'"{name}"' in (PROJECT_DIR / "plugins" / plugin / "plugin.py").read_text("utf-8"), tool
 
 

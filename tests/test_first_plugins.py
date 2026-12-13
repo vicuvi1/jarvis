@@ -673,9 +673,9 @@ async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, m
 
     assert jarvis.announced == ["Background task done. The cheapest flight is 120 euros."]
     assert await say(jarvis, "What are my notes?") == "You have 1 note: Flight: 120 euros."
-    names = [tool["name"] for tool in sent[0]["tools"]]
-    assert "web__search" in names and names[:-2] == sorted(names[:-2])
-    assert names[-2:] == ["add_card", "update_plan"]
+    names = [tool.get("name") for tool in sent[0]["tools"]]
+    assert "web__search" in names and names[:-4] == sorted(names[:-4])
+    assert names[-4:] == ["add_card", "update_plan", "use_computer", None]
     assert not [n for n in names if n.startswith(("tasks__", "screen__", "system__"))]
     assert sent[0]["model"] == "claude-opus-5-5" and sent[0]["fallbacks"] == "default"
     assert "notes__add_note" in names and "notes__delete_note" in names
@@ -791,6 +791,59 @@ async def test_background_agent_goes_on_after_jarvis_restarts(jarvis, monkeypatc
     assert jarvis.announced[-1] == "Background task done. Summary written."
     statuses = store.execute("SELECT goal, status FROM tasks ORDER BY id").fetchall()
     assert statuses == [("older", "stopped"), ("Summarize my mail", "done")]
+
+
+async def test_background_agent_uses_the_screen_only_after_a_yes(jarvis, monkeypatch):
+    from plugins.tasks import computer
+    from tests.test_computer_use import FakeDesktop
+
+    monkeypatch.setattr(computer, "STILL_SECS", 0.05)
+    monkeypatch.setattr(computer, "SETTLE_SECS", 0)
+    screen_call = SimpleNamespace(type="tool_use", toolset_name="computer", id="s1",
+                                  name="left_click", input={"coordinate": [5, 5]})
+    refused = SimpleNamespace(type="tool_use", toolset_name="computer", id="s2",
+                              name="type", input={"text": "my secret"})
+    after = SimpleNamespace(type="tool_use", toolset_name="computer", id="s3",
+                            name="key", input={"text": "Return"})
+    plugin, sent = tasks_with(jarvis, monkeypatch, [
+        claude_says(screen_call, stop_reason="tool_use"),
+        claude_says(tool_call("use_computer", {"reason": "fill in a form"}, "u1"),
+                    stop_reason="tool_use"),
+        claude_says(screen_call, refused, after, stop_reason="tool_use"),
+        claude_says(text("The form is filled in.")),
+    ])
+    desktop = FakeDesktop()
+    plugin.computer.desktop = desktop
+    asked, shown = [], []
+
+    async def ask_yes(question):
+        asked.append(question["prompt"])
+        desktop.field = ("password", "Password")
+        await question["run"]()
+
+    async def show(work):
+        shown.append(work)
+
+    jarvis.manager.bus.subscribe("ask_yes", ask_yes)
+    jarvis.manager.bus.subscribe("work", show)
+    await jarvis.manager.run_tool("tasks__start", {"goal": "Fill in the form"})
+    await plugin.running
+
+    assert {"type": "computer_toolset_20260801"}.items() <= sent[0]["tools"][-1].items()
+    early = sent[1]["messages"][-1]["content"][0]
+    assert early["toolset_name"] == "computer" and early["is_error"]
+    assert asked == [("For the background job, may I use your mouse and keyboard to fill in a "
+                      "form? Moving the mouse, typing or pressing Escape stops me at once.")]
+    clicked, typed, not_run = sent[3]["messages"][-1]["content"]
+    assert not clicked["is_error"] and typed["is_error"] and "password" in typed["content"]
+    assert not_run["content"] == computer.NOT_RUN and not_run["toolset_name"] == "computer"
+    assert desktop.done == [("click", 10, 10, "left", 1, ())]
+    assert not plugin.computer.active and shown[-1]["counts"]["hands"] is False
+    assert any(work["counts"].get("hands") for work in shown)
+    assert all("my secret" not in json.dumps(work) for work in shown)
+    calls = jarvis.manager.db.execute(
+        "SELECT tool, args FROM tool_calls WHERE plugin = 'tasks' ORDER BY id").fetchall()
+    assert ("computer__type", "{}") in calls and ("tasks__use_computer", "{}") in calls
 
 
 def selection_with(jarvis, monkeypatch, selected: str, clipboard="my own copy"):
@@ -1107,7 +1160,8 @@ async def test_research_task_builds_a_board_with_cards_and_sources(jarvis, monke
     await jarvis.manager.run_tool("tasks__start", {"goal": "Research the state of VR"})
     await plugin.running
 
-    assert [tool["name"] for tool in sent[0]["tools"][-2:]] == ["add_card", "update_plan"]
+    names = [tool.get("name", tool.get("type")) for tool in sent[0]["tools"][-4:]]
+    assert names == ["add_card", "update_plan", "use_computer", "computer_toolset_20260801"]
     refused = sent[2]["messages"][-1]["content"][2]
     assert refused["is_error"] and "at least two bars" in refused["content"]
     assert [s["title"] for s in shown[-1]["steps"]] == ["Search the web"]

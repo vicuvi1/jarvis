@@ -123,7 +123,9 @@ class PluginContext:
     repeated_mistakes(since), the sentences Jarvis got wrong twice. agent_tools (every loaded
     tool by full name, "confirm" ones too) and run_agent_tool (run any of them) are None unless
     it asks for the "agent" permission: that plugin must get the user's yes itself before it
-    runs a "confirm" tool (the tasks plugin's worker does, through bus topic "ask_yes"). log_usage(model, tokens_in, tokens_out, cache_read, cache_write)
+    runs a "confirm" tool (the tasks plugin's worker does, through bus topic "ask_yes").
+    log_call(tool, status) puts an action the plugin did itself (a click on the screen) in the
+    tool-call log, without its arguments; it is None without the "agent" permission. log_usage(model, tokens_in, tokens_out, cache_read, cache_write)
     records a Claude call the plugin made itself, so it shows up in that cost."""
 
     name: str
@@ -143,6 +145,7 @@ class PluginContext:
     add_idea: Callable[[str, str], None] | None = None
     agent_tools: Callable[[], dict[str, "Tool"]] | None = None
     run_agent_tool: Callable[[str, dict], Awaitable["ToolResult"]] | None = None
+    log_call: Callable[[str, str], None] | None = None
     repeated_mistakes: Callable[[float], list[str]] | None = None
     pause_reason: Callable[[], str] = lambda: ""
     service_error: Callable[[], None] = lambda: None

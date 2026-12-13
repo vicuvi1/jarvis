@@ -1,0 +1,509 @@
+"""Jarvis's hands for the background worker: it sees the main screen and uses the real mouse and
+keyboard, through Claude's computer use toolset (computer_toolset_20260801).
+
+Our code decides what is allowed, not Claude:
+- nothing happens until the user said yes to this job using the computer (grant), and it ends
+  with the job, after 30 minutes, or as soon as the user moves the mouse, uses the keyboard,
+  presses Esc or talks to Jarvis (they're back); after that the job can't ask again,
+- a click on a button whose words mean send, delete, pay... (RISKY), Enter outside a search or
+  address field, opening things in File Explorer, Alt+F4 and Shift+Delete wait for the user's
+  yes (away: no answer means no),
+- never: password fields, card numbers, the Windows key, Jarvis's own shortcuts (Ctrl+digit),
+  opening programs and scripts by double click, and apps where one wrong move is dangerous
+  (terminals, password managers, Windows security, the registry, Jarvis itself, so it can't
+  answer its own yes card),
+- only the main screen is seen and used; screenshots go to Claude and are not kept.
+All the Windows work is in WindowsDesktop, so the rules can be tested with a pretend screen.
+"""
+import asyncio
+import base64
+import ctypes
+import io
+import os
+import re
+import time
+from ctypes import wintypes
+
+TOOLSET = {"type": "computer_toolset_20260801",
+           "configs": {"hold_key": {"enabled": False}, "left_mouse_down": {"enabled": False},
+                       "left_mouse_up": {"enabled": False}}}
+TOOLSET_NAME = "computer"
+NOT_RUN = "Not executed: an earlier computer action in this turn failed."
+LONG_EDGE = 1366
+GRANT_SECS = 30 * 60
+STILL_SECS, STILL_WAIT_SECS = 1.0, 6.0
+LOOK_EVERY_SECS = 0.05
+MOUSE_MOVED_PIXELS = 25
+LONGEST_WAIT_SECS = 10
+SETTLE_SECS = 0.15
+HEARD_AFTER_ASKING_SECS = 4
+MOST_SCROLL = 30
+RISKY = re.compile(
+    r"\b(send|delete|remove|erase|pay|buy|purchase|order|checkout|book|subscribe|unsubscribe|"
+    r"submit|post|publish|share|transfer|confirm|accept|agree|install|uninstall|format|reset|"
+    r"shut ?down|restart|sign out|log ?out|recycle bin|empty|discard|forward|reply|merge|"
+    r"deploy|approve|allow|authori[sz]e|grant|sign in|log ?in|upload|yes)\b", re.IGNORECASE)
+PROGRAM_FILE = re.compile(r"\.(exe|msi|bat|cmd|ps1|vbs|js|scr|lnk|reg|hta|com)\b", re.IGNORECASE)
+CARD_NUMBER = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+SEARCH_FIELD = re.compile(r"search|address|find|url|filter|look up", re.IGNORECASE)
+NEVER_PROGRAMS = {
+    "jarvis", "cmd", "powershell", "pwsh", "windowsterminal", "wt", "conhost", "bash", "wsl",
+    "regedit", "mmc", "taskmgr", "consent", "credentialuibroker", "securityhealthui",
+    "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "enpass",
+}
+MODIFIERS = {"ctrl", "shift", "alt"}
+KEY_NAMES = {"return": "enter", "escape": "esc", "pagedown": "pagedown", "pageup": "pageup",
+             "control": "ctrl", "del": "delete", "backspace": "backspace", "space": "space",
+             "arrowup": "up", "arrowdown": "down", "arrowleft": "left", "arrowright": "right"}
+KEYS = {"enter", "tab", "esc", "space", "backspace", "delete", "up", "down", "left", "right",
+        "home", "end", "pageup", "pagedown", *(f"f{number}" for number in range(1, 13))}
+WINDOWS_KEY = {"super", "win", "windows", "cmd", "meta"}
+ASK_FIRST_KEYS = {("alt", "f4"): "close the window in front with Alt+F4",
+                  ("shift", "delete"): "delete for good with Shift+Delete",
+                  ("ctrl", "shift", "delete"): "press Ctrl+Shift+Delete"}
+
+
+MOUSE_BUTTONS = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010), "middle": (0x0020, 0x0040)}
+WHEEL, HORIZONTAL_WHEEL, WHEEL_STEP = 0x0800, 0x1000, 120
+
+
+class HandsOff(Exception):
+    """An action that may not run, with the reason Claude gets."""
+
+
+def parse_keys(text: str) -> tuple[list[str], str]:
+    """ "ctrl+Return" -> (["ctrl"], "enter"). The Windows key is never pressed."""
+    names = [KEY_NAMES.get(name, name) for name in
+             (part.strip().lower().replace("_", "") for part in re.split(r"\+(?=.)", text))]
+    *held, last = names
+    if WINDOWS_KEY & set(names):
+        raise HandsOff("I never press the Windows key.")
+    if any(name not in MODIFIERS for name in held) or not (last in KEYS or len(last) == 1):
+        raise HandsOff(f"I don't know the keys {text!r}.")
+    if "ctrl" in held and last.isdigit():
+        raise HandsOff("Ctrl with a digit is one of Jarvis's own shortcuts: I never press it.")
+    return held, last
+
+
+def modifiers(text: str | None) -> list[str]:
+    if not text:
+        return []
+    names = [part.strip().lower() for part in text.split("+")]
+    if WINDOWS_KEY & set(names):
+        raise HandsOff("I never press the Windows key.")
+    if any(name not in MODIFIERS for name in names):
+        raise HandsOff(f"I don't know the modifier keys {text!r}.")
+    return names
+
+
+class Computer:
+    """The worker's hands, on for one job after the user's yes. ask(question) gets the user's
+    yes for one risky action (True) or not (False); on_stop(reason) is told when the user takes
+    over."""
+
+    def __init__(self, desktop, ask, on_stop):
+        self.desktop = desktop
+        self.ask = ask
+        self.on_stop = on_stop
+        self.until = 0.0
+        self.stopped = ""
+        self.expected = (0, 0)
+        self.last_input = 0
+        self.acting = False
+        self.quiet_until = 0.0
+        self.watcher: asyncio.Task | None = None
+
+    @property
+    def active(self) -> bool:
+        return time.monotonic() < self.until and not self.stopped
+
+    async def grant(self):
+        """The user said yes: wait until their hand is off the mouse, then watch it."""
+        await self.wait_until_still()
+        await self.remember_where_things_are()
+        self.until = time.monotonic() + GRANT_SECS
+        self.stopped = ""
+        self.watcher = asyncio.create_task(self.watch())
+
+    async def wait_until_still(self):
+        began = still_since = time.monotonic()
+        last = await self.call(self.desktop.mouse_position)
+        while time.monotonic() - began < STILL_WAIT_SECS:
+            await asyncio.sleep(LOOK_EVERY_SECS)
+            now = await self.call(self.desktop.mouse_position)
+            if now != last:
+                last, still_since = now, time.monotonic()
+            elif time.monotonic() - still_since >= STILL_SECS:
+                return
+
+    async def remember_where_things_are(self):
+        """After our own input, so that only the user's input counts as theirs."""
+        await asyncio.sleep(SETTLE_SECS)
+        self.expected = await self.call(self.desktop.mouse_position)
+        self.last_input = await self.call(self.desktop.last_input)
+
+    def heard(self):
+        """The user talked to Jarvis: they're back. Not their answer to our own question."""
+        if self.active and time.monotonic() > self.quiet_until:
+            self.stop("You talked to Jarvis.")
+
+    async def ask_user(self, question: str) -> bool:
+        """The user's yes for one action. Their answer (voice or a click on the yes card) is
+        input of theirs, so it doesn't count as taking over; their hand must rest again after."""
+        self.quiet_until = float("inf")
+        try:
+            yes = await self.ask(question)
+        finally:
+            self.quiet_until = time.monotonic() + HEARD_AFTER_ASKING_SECS
+        if yes:
+            await self.wait_until_still()
+        return yes
+
+    def stop(self, reason: str, tell: bool = True):
+        """Hands off for the rest of the job."""
+        was_active = self.active
+        self.until = 0.0
+        self.stopped = self.stopped or reason
+        if self.watcher and self.watcher is not asyncio.current_task():
+            self.watcher.cancel()
+        if was_active and tell:
+            self.on_stop(reason)
+
+    def end(self):
+        """The job is over: hands off, nothing to tell."""
+        self.stop("The job is over.", tell=False)
+        self.stopped = ""
+
+    async def watch(self):
+        """The user takes over by moving the mouse or pressing Esc."""
+        while self.active:
+            await asyncio.sleep(LOOK_EVERY_SECS)
+            if self.acting:
+                continue
+            if await self.call(self.desktop.esc_down):
+                self.stop("You pressed Esc.")
+                continue
+            x, y = await self.call(self.desktop.mouse_position)
+            if self.acting:
+                continue
+            if abs(x - self.expected[0]) + abs(y - self.expected[1]) > MOUSE_MOVED_PIXELS:
+                self.stop("You moved the mouse.")
+            elif await self.call(self.desktop.last_input) != self.last_input:
+                self.stop("You used the keyboard or the mouse.")
+        if not self.stopped and self.until:
+            self.stop("Half an hour is up.")
+
+    @staticmethod
+    async def call(function, *args):
+        return await asyncio.to_thread(function, *args)
+
+    async def run(self, name: str, args: dict) -> tuple[list | str, bool]:
+        """One toolset action: (content for the tool_result, is_error)."""
+        if not self.active:
+            reason = (f"You may not use the computer any more: {self.stopped} Don't try again; "
+                      "finish what you can without it and say what is left."
+                      if self.stopped else
+                      "You may not use the computer yet: call use_computer first.")
+            return reason, True
+        handler = getattr(self, f"do_{name}", None)
+        if not handler:
+            return f"{name} is not available.", True
+        self.acting = True
+        try:
+            content = await handler(args)
+        except HandsOff as refused:
+            return str(refused), True
+        except Exception as error:  # noqa: BLE001  (Windows said no; Claude can try another way)
+            return f"That didn't work: {error}", True
+        finally:
+            await self.remember_where_things_are()
+            self.acting = False
+        if not self.active:
+            return f"Stopped: {self.stopped}", True
+        return content, False
+
+    def scale(self) -> float:
+        width, height = self.desktop.screen_size()
+        return min(1.0, LONG_EDGE / max(width, height))
+
+    def real(self, point) -> tuple[int, int]:
+        """Screenshot pixels -> real screen pixels, checked to be on the main screen."""
+        if not isinstance(point, list | tuple) or len(point) != 2:
+            raise HandsOff("A coordinate is [x, y].")
+        scale = self.scale()
+        width, height = self.desktop.screen_size()
+        x, y = round(point[0] / scale), round(point[1] / scale)
+        if not (0 <= x < width and 0 <= y < height):
+            raise HandsOff("That point is outside the screen.")
+        return x, y
+
+    async def check_place(self, x: int, y: int):
+        program = await self.call(self.desktop.program_at, x, y)
+        if program in NEVER_PROGRAMS:
+            raise HandsOff(f"I never use {program or 'that window'} with your mouse and keyboard.")
+
+    async def check_front(self):
+        program = await self.call(self.desktop.foreground_program)
+        if program in NEVER_PROGRAMS:
+            raise HandsOff(f"I never type into {program}.")
+        return program
+
+    async def picture(self, region=None) -> list:
+        image = await self.call(self.desktop.screenshot)
+        if region:
+            left, top = self.real(region[:2])
+            right, bottom = self.real(region[2:])
+            if right <= left or bottom <= top:
+                raise HandsOff("region is [x0, y0, x1, y1] with x1 > x0 and y1 > y0.")
+            image = image.crop((left, top, right, bottom))
+            fit = min(1.0, LONG_EDGE / max(image.size))
+        else:
+            fit = self.scale()
+        if fit < 1:
+            image = image.resize((round(image.width * fit), round(image.height * fit)))
+        data = io.BytesIO()
+        image.convert("RGB").save(data, "PNG")
+        return [{"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                             "data": base64.b64encode(data.getvalue()).decode()}}]
+
+    async def do_screenshot(self, args: dict):
+        if await self.call(self.desktop.foreground_program) in NEVER_PROGRAMS - {"jarvis"}:
+            raise HandsOff("The window in front is one I never look at (a terminal, password "
+                           "manager or security window).")
+        return await self.picture()
+
+    async def do_zoom(self, args: dict):
+        region = args.get("region")
+        if not isinstance(region, list | tuple) or len(region) != 4:
+            raise HandsOff("region is [x0, y0, x1, y1].")
+        return await self.picture(region)
+
+    async def do_cursor_position(self, args: dict):
+        x, y = await self.call(self.desktop.mouse_position)
+        scale = self.scale()
+        return f"[{round(x * scale)}, {round(y * scale)}]"
+
+    async def do_mouse_move(self, args: dict):
+        await self.call(self.desktop.move, *self.real(args.get("coordinate")))
+        return "OK"
+
+    async def click(self, args: dict, button: str, count: int):
+        if args.get("coordinate") is not None:
+            x, y = self.real(args["coordinate"])
+        else:
+            x, y = await self.call(self.desktop.mouse_position)
+        held = modifiers(args.get("text"))
+        await self.check_place(x, y)
+        name = await self.call(self.desktop.control_name, x, y)
+        if count >= 2 and PROGRAM_FILE.search(name):
+            raise HandsOff(f"“{name}” looks like a program or script: I never open those.")
+        question = ""
+        if button == "left" and RISKY.search(name):
+            question = f"click “{name}”"
+        elif count == 2 and await self.call(self.desktop.program_at, x, y) == "explorer":
+            question = f"open “{name or 'this item'}” in File Explorer"
+        if question and not await self.ask_user(question):
+            raise HandsOff(f"The user didn't say yes to: {question}. It didn't happen. Don't "
+                           "try it again.")
+        await self.call(self.desktop.click, x, y, button, count, held)
+        return "OK"
+
+    async def do_left_click(self, args: dict):
+        return await self.click(args, "left", 1)
+
+    async def do_right_click(self, args: dict):
+        return await self.click(args, "right", 1)
+
+    async def do_middle_click(self, args: dict):
+        return await self.click(args, "middle", 1)
+
+    async def do_double_click(self, args: dict):
+        return await self.click(args, "left", 2)
+
+    async def do_triple_click(self, args: dict):
+        return await self.click(args, "left", 3)
+
+    async def do_left_click_drag(self, args: dict):
+        start, end = self.real(args.get("start_coordinate")), self.real(args.get("coordinate"))
+        held = modifiers(args.get("text"))
+        for point in (start, end):
+            await self.check_place(*point)
+        target = await self.call(self.desktop.control_name, *end)
+        if RISKY.search(target) and not await self.ask_user(f"drag something onto “{target}”"):
+            raise HandsOff(f"The user didn't say yes to dragging onto “{target}”.")
+        await self.call(self.desktop.drag, start, end, held)
+        return "OK"
+
+    async def do_scroll(self, args: dict):
+        direction = args.get("scroll_direction")
+        if direction not in ("up", "down", "left", "right"):
+            raise HandsOff("scroll_direction is up, down, left or right.")
+        amount = max(1, min(int(args.get("scroll_amount") or 3), MOST_SCROLL))
+        if args.get("coordinate") is not None:
+            x, y = self.real(args["coordinate"])
+        else:
+            x, y = await self.call(self.desktop.mouse_position)
+        await self.check_place(x, y)
+        await self.call(self.desktop.scroll, x, y, direction, amount, modifiers(args.get("text")))
+        return "OK"
+
+    async def do_type(self, args: dict):
+        text = str(args.get("text", ""))
+        await self.check_front()
+        kind, _ = await self.call(self.desktop.focused_field)
+        if kind == "password":
+            raise HandsOff("I never type into password fields. The user has to do that part.")
+        if CARD_NUMBER.search(text):
+            raise HandsOff("That looks like a card number: I never type those.")
+        await self.call(self.desktop.type_text, text)
+        return "OK"
+
+    async def do_key(self, args: dict):
+        held, last = parse_keys(str(args.get("text", "")))
+        repeat = max(1, min(int(args.get("repeat") or 1), 100))
+        program = await self.check_front()
+        combo = (*sorted(held), last)
+        if combo in ASK_FIRST_KEYS and not await self.ask_user(ASK_FIRST_KEYS[combo]):
+            raise HandsOff("The user didn't say yes, so the keys weren't pressed.")
+        if last == "enter" and "shift" not in held:
+            kind, field = await self.call(self.desktop.focused_field)
+            if kind == "password":
+                raise HandsOff("I never press Enter in a password field.")
+            searching = program != "explorer" and SEARCH_FIELD.search(field)
+            question = (f"press Enter in {program or 'the app in front'} (it may send, open or "
+                        "confirm something)")
+            if not searching and not await self.ask_user(question):
+                raise HandsOff("The user didn't say yes to Enter. Click a clearly named button "
+                               "instead, or say what is left.")
+        await self.call(self.desktop.press, held, last, repeat)
+        return "OK"
+
+    async def do_wait(self, args: dict):
+        until = time.monotonic() + max(0.0, min(float(args.get("duration") or 1), LONGEST_WAIT_SECS))
+        while time.monotonic() < until:
+            self.acting = False
+            await asyncio.sleep(LOOK_EVERY_SECS)
+            if not self.active:
+                break
+        self.acting = True
+        return "OK"
+
+
+class WindowsDesktop:
+    """The real main screen, mouse and keyboard. Every method blocks; Computer runs them in a
+    thread."""
+
+    def __init__(self):
+        from plugins.protocols import hands
+
+        self.hands = hands
+
+    def screen_size(self) -> tuple[int, int]:
+        with self.hands.real_pixels():
+            return (ctypes.windll.user32.GetSystemMetrics(0), ctypes.windll.user32.GetSystemMetrics(1))
+
+    def screenshot(self):
+        from PIL import ImageGrab
+
+        width, height = self.screen_size()
+        with self.hands.real_pixels():
+            return ImageGrab.grab(bbox=(0, 0, width, height))
+
+    def mouse_position(self) -> tuple[int, int]:
+        return self.hands.mouse_position()
+
+    def esc_down(self) -> bool:
+        return self.hands.is_down(self.hands.VK_ESCAPE)
+
+    def last_input(self) -> int:
+        """When Windows last got a key press or mouse move, in its own clock."""
+        class LastInput(ctypes.Structure):
+            _fields_ = [("size", wintypes.UINT), ("time", wintypes.DWORD)]
+
+        info = LastInput(ctypes.sizeof(LastInput), 0)
+        ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info))
+        return info.time
+
+    def program_of(self, window: int) -> str:
+        from plugins.system.plugin import program_name
+
+        process = wintypes.DWORD()
+        ctypes.windll.user32.GetWindowThreadProcessId(window, ctypes.byref(process))
+        if process.value == os.getpid():
+            return "jarvis"
+        return program_name(ctypes.windll.kernel32, process.value)
+
+    def program_at(self, x: int, y: int) -> str:
+        with self.hands.real_pixels():
+            return self.program_of(self.hands.window_at(x, y))
+
+    def foreground_program(self) -> str:
+        return self.program_of(ctypes.windll.user32.GetForegroundWindow())
+
+    def control_name(self, x: int, y: int) -> str:
+        return self.hands.name_at(x, y)
+
+    def focused_field(self) -> tuple[str, str]:
+        """("password" | "text" | "unknown", the field's name)."""
+        try:
+            element = self.hands.accessibility()[0].GetFocusedElement()
+            if element.CurrentIsPassword:
+                return "password", element.CurrentName or ""
+            return "text", f"{element.CurrentName or ''} {element.CurrentAutomationId or ''}"
+        except Exception:  # noqa: BLE001
+            return "unknown", ""
+
+    def keys(self):
+        from pynput import keyboard
+
+        return keyboard
+
+    def held(self, names: list[str]):
+        keyboard = self.keys()
+        keys = {"ctrl": keyboard.Key.ctrl, "shift": keyboard.Key.shift, "alt": keyboard.Key.alt}
+        return keyboard.Controller().pressed(*[keys[name] for name in names])
+
+    def move(self, x: int, y: int):
+        with self.hands.real_pixels():
+            ctypes.windll.user32.SetCursorPos(x, y)
+
+    def click(self, x: int, y: int, button: str, count: int, held: list[str]):
+        down, up = MOUSE_BUTTONS[button]
+        self.hands.wait_for_free_keys()
+        with self.held(held):
+            self.move(x, y)
+            time.sleep(0.06)
+            for _ in range(count):
+                ctypes.windll.user32.mouse_event(down, 0, 0, 0, 0)
+                ctypes.windll.user32.mouse_event(up, 0, 0, 0, 0)
+                time.sleep(0.03)
+
+    def drag(self, start: tuple[int, int], end: tuple[int, int], held: list[str]):
+        down, up = MOUSE_BUTTONS["left"]
+        with self.held(held):
+            self.move(*start)
+            time.sleep(0.06)
+            ctypes.windll.user32.mouse_event(down, 0, 0, 0, 0)
+            for step in range(1, 11):
+                self.move(start[0] + (end[0] - start[0]) * step // 10,
+                          start[1] + (end[1] - start[1]) * step // 10)
+                time.sleep(0.02)
+            ctypes.windll.user32.mouse_event(up, 0, 0, 0, 0)
+
+    def scroll(self, x: int, y: int, direction: str, amount: int, held: list[str]):
+        flag = WHEEL if direction in ("up", "down") else HORIZONTAL_WHEEL
+        sign = 1 if direction in ("up", "right") else -1
+        with self.held(held):
+            self.move(x, y)
+            ctypes.windll.user32.mouse_event(flag, 0, 0, sign * WHEEL_STEP * amount, 0)
+
+    def type_text(self, text: str):
+        self.hands.type_piece(text)
+
+    def press(self, held: list[str], last: str, repeat: int):
+        self.hands.wait_for_free_keys()
+        keyboard = self.keys()
+        key = self.hands.KEYS.get(last, last)
+        with self.held(held):
+            for _ in range(repeat):
+                keyboard.Controller().tap(key)

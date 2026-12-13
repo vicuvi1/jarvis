@@ -1,3 +1,4 @@
+import asyncio
 import os
 import time
 
@@ -60,7 +61,7 @@ async def test_a_new_fact_survives_an_older_file(memory, tmp_path):
     memory.sync_folder()
     path = tmp_path / folder.FILE_NAME
     edit(path, "- my sister is Ana\n- my brother is Ion\n")
-    time.sleep(0.01)
+    await asyncio.sleep(0.01)
     memory.remember("I play chess")
     memory.sync_folder()
     assert texts(memory) == ["my sister is Ana", "I play chess", "my brother is Ion"]

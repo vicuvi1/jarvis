@@ -116,6 +116,15 @@ Haiku, easy to add many plugins over time.
   submit button can't be `click`ed, only `press_final` ("confirm"); `download` is "confirm" and never
   saves programs; password/card/code fields are never typed into; every request (also redirects and
   scripts, via `context.route`) may only go to public internet addresses. Closes after 5 quiet minutes
+- Hands (`plugins/tasks/computer.py`): with the user's yes (`use_computer`, setting `use_computer`) a
+  background job sees the main screen and uses the real mouse and keyboard through Claude's
+  `computer_toolset_20260801` (screenshots scaled to 1366 px wide, results carry `toolset_name`; in a
+  batch, the screen actions after a failed one don't run). `Computer` checks every action, not Claude:
+  send/delete/pay-like buttons, Enter outside search fields and opening things in Explorer ask again;
+  never passwords, card numbers, the Windows key, Ctrl+digit, terminals, password managers or Jarvis's
+  own window. Moving the mouse, any input, Esc or talking to Jarvis takes the hands back for the rest
+  of the job (`GetLastInputInfo`; the user's answer to our own question doesn't count). Typed text is
+  never shown or logged. Tests use a pretend screen (`tests/test_computer_use.py`)
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
 - UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey (Ctrl+1) and
