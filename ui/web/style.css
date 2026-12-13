@@ -1402,52 +1402,69 @@ body.stage-on.chat-open .stage { right: var(--drawer); }
 body.stage-on.chat-open .holo { left: calc((100% - var(--drawer)) / 2); }
 body.stage-on.chat-open .stage-job { display: none; }
 
-/* The hologram: layers of rings round the eclipse, in 3D. At rest they lie flat, one inside
-   the other, like a badge. While Jarvis thinks or works they come apart: the stack turns
-   sideways, the layers slide apart along a beam of light and each one turns on its own.
-   When the work is done they fold back into the badge. The eclipse (a ball) stays in front. */
+/* The hologram: layers of light in 3D round the name JARVIS. One bright colour (--hue) and
+   white, with a strong glow. At rest the layers lie flat, one inside the other, as a badge.
+   While Jarvis thinks or works they come apart: the stack turns sideways, the layers slide
+   apart along a beam of light and each one turns on its own, then they fold back. The colour
+   follows the state: blue at rest, lime while listening, violet while thinking. */
 @property --gap { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --hue { syntax: "<color>"; inherits: true; initial-value: #3fd0ff; }
 .holo {
-  --holo: min(52vmin, 480px);
+  --holo: min(70vmin, 820px);
   --gap: 0px;
+  --hue: #3fd0ff;
+  --soft: color-mix(in srgb, var(--hue) 45%, transparent);
   position: fixed;
   z-index: 8;
   left: 50%;
-  top: 46%;
+  top: 45%;
   width: var(--holo);
   height: var(--holo);
   display: none;
   transform: translate(-50%, -50%);
-  perspective: 1200px;
+  perspective: 1400px;
   pointer-events: none;
-  transition: left 0.9s var(--ease), top 0.9s var(--ease), transform 0.9s var(--ease), --gap 1.1s var(--ease);
+  transition: left 0.9s var(--ease), top 0.9s var(--ease), transform 0.9s var(--ease), --gap 1.1s var(--ease), --hue 0.6s;
 }
 body.stage-on .holo { display: block; }
-body.stage-on.board-open .holo { left: calc(100% - 78px); top: calc(100% - 78px); transform: translate(-50%, -50%) scale(0.26); }
+body.stage-on.chat-open .holo { --holo: min(56vmin, 640px); }
+body.stage-on.board-open .holo { left: calc(100% - 78px); top: calc(100% - 78px); transform: translate(-50%, -50%) scale(0.2); }
 .holo-drift, .holo-turn { position: absolute; inset: 0; transform-style: preserve-3d; }
 .holo-turn { transition: transform 1.1s var(--ease); }
 .layer { position: absolute; inset: var(--in); translate: 0 0 calc(var(--gap) * var(--z)); transition: translate 1.1s var(--ease), opacity 0.6s; }
-.layer i { position: absolute; inset: 0; border-radius: 50%; filter: drop-shadow(0 0 6px var(--glow, rgba(92, 200, 255, 0.6))); animation: turn var(--speed) linear infinite var(--way, normal); }
+.layer i { position: absolute; inset: 0; border-radius: 50%; animation: turn var(--speed) linear infinite var(--way, normal); }
 @keyframes turn { to { rotate: 360deg; } }
 
-.l-dial { --in: -6%; --z: -3; --speed: 70s; --way: reverse; }
-.l-dial i { background: repeating-conic-gradient(rgba(92, 200, 255, 0.8) 0 0.8deg, transparent 0.8deg 6deg); mask: radial-gradient(closest-side, transparent 92%, #000 93% 99%, transparent 100%), conic-gradient(#000 0 230deg, transparent 230deg); mask-composite: intersect; }
-.l-arcs { --in: 2%; --z: -2; --speed: 24s; }
-.l-arcs i { border: 2px solid; border-color: rgba(235, 245, 255, 0.9) transparent rgba(235, 245, 255, 0.55) transparent; }
-.l-ring { --in: 9%; --z: -1; --speed: 40s; --way: reverse; }
-.l-ring i { border: 1px solid rgba(92, 200, 255, 0.75); }
-.l-ring i::after { content: ""; position: absolute; top: -4px; left: 50%; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px 2px var(--job); }
-.l-core { --in: 15%; --z: 0; --speed: 18s; }
-.l-core { --glow: var(--notes); }
-.l-core i { background: var(--colours); mask: radial-gradient(closest-side, transparent 88%, #000 90% 98%, transparent 100%); }
-.l-thin { --in: 21%; --z: 1; --speed: 13s; --way: reverse; }
-.l-thin i { border: 2px solid; border-color: rgba(235, 245, 255, 0.85) rgba(235, 245, 255, 0.85) transparent transparent; }
-.l-frag { --in: 27%; --z: 2; --speed: 9s; }
-.l-frag i { background: conic-gradient(rgba(201, 242, 168, 0.9) 0 26deg, transparent 26deg 120deg, rgba(185, 155, 255, 0.9) 120deg 150deg, transparent 150deg 250deg, rgba(92, 200, 255, 0.9) 250deg 262deg, transparent 262deg); mask: radial-gradient(closest-side, transparent 90%, #000 92% 98%, transparent 100%); }
-.axis { position: absolute; left: -40%; right: -40%; top: 50%; height: 2px; margin-top: -1px; background: linear-gradient(90deg, transparent, var(--notes) 25%, #fff 50%, var(--notes) 75%, transparent); transform: rotateY(90deg); opacity: 0; transition: opacity 0.8s; }
-.holo-wave { position: absolute; inset: 22%; border-radius: 50%; border: 2px solid var(--job); opacity: 0; }
+/* Outside in: a dotted dial with ticks and striped blocks, white arcs, a dashed ring with a
+   bright dot, the wide glowing band, a thin hot ring, and brackets with a crosshair. */
+.l-dial { --in: -5%; --z: -3; --speed: 90s; --way: reverse; }
+.l-dial i { background: repeating-conic-gradient(var(--hue) 0 1.2deg, transparent 1.2deg 30deg), repeating-conic-gradient(var(--soft) 0 0.6deg, transparent 0.6deg 3deg); mask: radial-gradient(closest-side, transparent 93%, #000 94% 99%, transparent 100%); }
+.l-dial::before, .l-dial::after, .l-dial i::before, .l-dial i::after { content: ""; position: absolute; width: 5.5%; height: 2.2%; margin: -1.1% 0 0 -2.75%; background: repeating-linear-gradient(90deg, #fff 0 2px, transparent 2px 5px); opacity: 0.85; filter: drop-shadow(0 0 4px var(--hue)); }
+.l-dial::before { left: 14.6%; top: 14.6%; rotate: -45deg; }
+.l-dial::after { left: 85.4%; top: 85.4%; rotate: -45deg; }
+.l-dial i::before { left: 85.4%; top: 14.6%; rotate: 45deg; }
+.l-dial i::after { left: 14.6%; top: 85.4%; rotate: 45deg; }
+.l-arcs { --in: 2%; --z: -2; --speed: 30s; }
+.l-arcs i { border: 2px solid; border-color: #fff transparent rgba(255, 255, 255, 0.7) transparent; box-shadow: 0 0 10px -2px var(--hue), inset 0 0 10px -2px var(--hue); }
+.l-ring { --in: 7.5%; --z: -1; --speed: 46s; --way: reverse; }
+.l-ring i { border: 2px dashed var(--soft); }
+.l-ring i::after { content: ""; position: absolute; top: -5px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 12px 3px var(--hue); }
+.l-core { --in: 11%; --z: 0; --speed: 22s; }
+.l-core i { background: radial-gradient(closest-side, transparent 87%, var(--soft) 90%, var(--hue) 93%, #fff 94.2%, var(--hue) 95.4%, var(--soft) 97.5%, transparent 99.5%); mask: conic-gradient(#000 0 156deg, transparent 156deg 160deg, #000 160deg 336deg, transparent 336deg); filter: drop-shadow(0 0 14px var(--hue)) drop-shadow(0 0 34px var(--soft)); }
+.l-thin { --in: 20%; --z: 1; --speed: 15s; --way: reverse; }
+.l-thin i { border: 2px solid; border-color: #fff #fff var(--hue) transparent; box-shadow: 0 0 14px -3px var(--hue), inset 0 0 14px -3px var(--hue); }
+.l-frag { --in: 25%; --z: 2; --speed: 60s; }
+.l-frag i { border: 2px solid rgba(255, 255, 255, 0.9); mask: conic-gradient(from -24deg, #000 0 48deg, transparent 48deg 180deg, #000 180deg 228deg, transparent 228deg); filter: drop-shadow(0 0 5px var(--hue)); }
+.l-frag::before { content: ""; position: absolute; left: 50%; top: -6%; bottom: -6%; width: 2px; margin-left: -1px; background: linear-gradient(var(--hue) 0 7%, transparent 7% 93%, var(--hue) 93%); opacity: 0.8; }
+.axis { position: absolute; left: -45%; right: -45%; top: 50%; height: 2px; margin-top: -1px; background: linear-gradient(90deg, transparent, var(--hue) 25%, #fff 50%, var(--hue) 75%, transparent); box-shadow: 0 0 10px var(--hue); transform: rotateY(90deg); opacity: 0; transition: opacity 0.8s; }
+.holo-wave { position: absolute; inset: 14%; border-radius: 50%; border: 2px solid var(--hue); box-shadow: 0 0 18px var(--hue); opacity: 0; }
+
+/* The middle: the name, white-hot with the colour round it. The talk button sits under it,
+   unseen (hold it to talk, like the eclipse in the normal window). */
 .holo-core { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: auto; }
-.holo-core .eclipse { --size: calc(var(--holo) * 0.46); transition: scale 0.9s var(--ease); }
+.holo-core .eclipse { --size: calc(var(--holo) * 0.44); grid-area: 1 / 1; border-radius: 50%; }
+.holo-core .eclipse > * { visibility: hidden; }
+.holo-mark { grid-area: 1 / 1; pointer-events: none; font: italic 900 calc(var(--holo) * 0.118) / 1 "Segoe UI Black", var(--display); letter-spacing: 0.01em; color: #fff; text-shadow: 0 0 4px #fff, 0 0 16px var(--hue), 0 0 40px var(--hue), 0 0 80px var(--soft); transform: skewX(-8deg); transition: opacity 0.6s, scale 0.9s var(--ease); }
 
 /* Coming apart: thinking, starting up, a background job at work, or just arrived. */
 :is(body.stage-on:is([data-state="thinking"], [data-state="loading"]), body.stage-on.job-running:not(.board-open)) .holo,
@@ -1461,22 +1478,22 @@ body.stage-on.board-open .holo { left: calc(100% - 78px); top: calc(100% - 78px)
 .holo.apart :is(.axis, .layer) { opacity: 1; }
 :is(body.stage-on:is([data-state="thinking"], [data-state="loading"]), body.stage-on.job-running:not(.board-open)) .layer i,
 .holo.apart .layer i { animation-duration: calc(var(--speed) / 4); }
-:is(body.stage-on:is([data-state="thinking"], [data-state="loading"]), body.stage-on.job-running:not(.board-open)) .holo-core .eclipse,
-.holo.apart .holo-core .eclipse { scale: 0.62; }
+:is(body.stage-on:is([data-state="thinking"], [data-state="loading"]), body.stage-on.job-running:not(.board-open)) .holo-mark,
+.holo.apart .holo-mark { opacity: 0; scale: 0.5; }
 
-/* Listening: the badge grows with your voice. Speaking: light leaves it in waves. */
-body.stage-on[data-state="listening"] .holo { --glow: var(--lime); }
-body.stage-on[data-state="listening"] .holo-turn { scale: calc(1.02 + var(--level) * 0.14); transition: transform 1.1s var(--ease), scale 0.1s linear; }
-body.stage-on[data-state="listening"] .l-ring i, body.stage-on[data-state="listening"] .l-arcs i { border-color: var(--lime) transparent; }
+/* The colour of each state. Listening: the badge also grows with your voice. Speaking:
+   light leaves it in waves. */
+body.stage-on[data-state="listening"] .holo, body.stage-on[data-face="ask"] .holo { --hue: #9cf56a; }
+body.stage-on:is([data-state="thinking"], [data-state="loading"]) .holo { --hue: #a98bff; }
+body.stage-on[data-state="error"] .holo { --hue: var(--error); }
+body.stage-on[data-state="muted"] .holo { --hue: #687080; }
+body.stage-on[data-state="listening"] .holo-turn { scale: calc(1.02 + var(--level) * 0.12); transition: transform 1.1s var(--ease), scale 0.1s linear; }
 body.stage-on[data-state="speaking"] .holo-wave { animation: holo-wave 1.8s ease-out infinite; }
 body.stage-on[data-state="speaking"] .holo-wave + .holo-wave { animation-delay: 0.9s; }
-@keyframes holo-wave { from { opacity: 0.85; transform: scale(1); } to { opacity: 0; transform: scale(2.1); } }
-body.stage-on[data-face="ask"] .l-ring i { border-color: var(--lime); }
-body.stage-on[data-state="muted"] .layer { opacity: 0.35; }
-body.stage-on[data-state="error"] :is(.l-ring, .l-arcs, .l-thin) i { border-color: var(--error) transparent; }
+@keyframes holo-wave { from { opacity: 0.85; transform: scale(1); } to { opacity: 0; transform: scale(1.7); } }
 
 /* A new state: a short flicker, like a hologram catching the light. */
-.holo.flicker .layer { animation: flicker 0.35s steps(2) 1; }
+.holo.flicker :is(.layer, .holo-mark) { animation: flicker 0.35s steps(2) 1; }
 @keyframes flicker { 0% { opacity: 0.4; } 40% { opacity: 1; } 60% { opacity: 0.6; } 100% { opacity: 1; } }
 
 /* Resting: everything stands still where it is (no CPU or graphics work while idle). */
