@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import io
 import json
 import subprocess
@@ -78,7 +79,8 @@ def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "capture", "clipboard", "clock", "conversation", "files", "focus", "google",
              "inbox", "journal", "media", "meetings", "memory", "mistakes", "notes", "people",
-             "phone", "projects", "protocols", "remote", "routines", "screen", "second_opinion", "selection",
+             "personality", "phone", "projects", "protocols", "remote", "routines", "screen",
+             "second_opinion", "selection",
              "selfcheck", "spend", "system", "tasks", "telegram", "timers", "todo", "undo",
              "updates", "watchers", "weather", "web", "windows"]
     assert statuses == {name: "loaded" for name in names}
@@ -1061,7 +1063,7 @@ async def test_research_task_builds_a_board_with_cards_and_sources(jarvis, monke
 
 
 def test_cards_are_checked_before_they_go_on_the_board():
-    from jarvis_plugin_tasks import make_card
+    from plugins.tasks.board import make_card
 
     assert make_card({"kind": "chart", "title": "X"}).startswith("A card needs a kind")
     assert make_card({"kind": "text", "title": "X"}) == "A text card needs text."
@@ -1072,3 +1074,133 @@ def test_cards_are_checked_before_they_go_on_the_board():
     bars = make_card({"kind": "bars", "title": "B", "bars": [
         {"label": "a", "value": 1}, {"label": "b", "value": "lots"}, {"label": "c", "value": 2.5}]})
     assert [bar["label"] for bar in bars["bars"]] == ["a", "c"]
+
+
+async def saved_board(jarvis, monkeypatch, cards):
+    """A finished research task whose board has these cards (add_card arguments)."""
+    plugin, _ = tasks_with(jarvis, monkeypatch, [
+        claude_says(*[tool_call("add_card", card, f"c{n}") for n, card in enumerate(cards)],
+                    stop_reason="tool_use"),
+        claude_says(text("Done.")),
+    ])
+    await jarvis.manager.run_tool("tasks__start", {"goal": "Research VR"})
+    await plugin.running
+    return plugin
+
+
+def listen(jarvis, topic):
+    heard = []
+
+    async def keep(value):
+        heard.append(value)
+
+    jarvis.manager.bus.subscribe(topic, keep)
+    return heard
+
+
+async def test_walking_through_the_report_speaks_card_by_card(jarvis, monkeypatch):
+    plugin = await saved_board(jarvis, monkeypatch, [
+        {"kind": "number", "title": "Headsets sold", "value": "≈20m", "board_title": "VR"},
+        {"kind": "text", "title": "Why", "text": "Cheaper.", "say": "Mostly, they got cheaper."}])
+    monkeypatch.setattr(sys.modules["jarvis_plugin_tasks"], "START_SPEAKING_SECS", 0.05)
+    focus, said = listen(jarvis, "board_focus"), listen(jarvis, "announce")
+    said.clear()
+    assert await say(jarvis, "walk me through the report") == "Okay, here goes."
+    await plugin.presenting
+    assert said == ["Here's VR. Headsets sold: ≈20m.", "Mostly, they got cheaper.",
+                    "That's the report."]
+    assert focus == [0, 1, None]
+
+
+async def test_the_presentation_waits_for_each_card_and_stops_when_the_user_talks(jarvis,
+                                                                                   monkeypatch):
+    plugin = await saved_board(jarvis, monkeypatch, [
+        {"kind": "text", "title": "One", "text": "First."},
+        {"kind": "text", "title": "Two", "text": "Second."}])
+    focus, said = listen(jarvis, "board_focus"), listen(jarvis, "announce")
+    said.clear()
+    await jarvis.manager.run_tool("tasks__show_report", {"walk": True})
+
+    async def engine(event):
+        await jarvis.manager.bus.publish("engine", event)
+        await asyncio.sleep(0)
+
+    for value in ("speaking", "idle"):
+        await engine({"type": "status", "value": value})
+    assert focus == [0] and said == ["Here's Research VR. One. First."]
+    await engine({"type": "status", "value": "speaking"})
+    await engine({"type": "status", "value": "listening"})
+    await plugin.presenting
+    assert focus == [0, None] and len(said) == 1
+
+
+async def test_picture_cards_only_use_pages_a_tool_returned(jarvis, monkeypatch):
+    from plugins.tasks import pictures
+
+    async def search(args):
+        return ToolResult("Sources:\n- Quest 4 review — https://a.example/review", untrusted=True)
+
+    async def page_picture(page):
+        return "data:image/jpeg;base64,AAAA" if page == "https://a.example/review" else None
+
+    async def thumbnail(video_id):
+        return f"data:image/jpeg;base64,{video_id}"
+
+    monkeypatch.setattr(jarvis.manager.tools()["web__search"][1], "handler", search)
+    monkeypatch.setattr(pictures, "page_picture", page_picture)
+    monkeypatch.setattr(pictures, "video_thumbnail", thumbnail)
+    plugin, sent = tasks_with(jarvis, monkeypatch, [
+        claude_says(tool_call("web__search", {"query": "quest 4"}), stop_reason="tool_use"),
+        claude_says(
+            tool_call("add_card", {"kind": "picture", "title": "Quest 4",
+                                   "page": "https://a.example/review"}, "c1"),
+            tool_call("add_card", {"kind": "picture", "title": "Elsewhere",
+                                   "page": "https://evil.example/x"}, "c2"),
+            tool_call("add_card", {"kind": "video", "title": "Trailer",
+                                   "page": "https://youtu.be/dQw4w9WgXcQ?t=3"}, "c3"),
+            tool_call("add_card", {"kind": "video", "title": "Not YouTube",
+                                   "page": "https://vimeo.com/1"}, "c4"),
+            stop_reason="tool_use"),
+        claude_says(text("Done.")),
+    ])
+    await jarvis.manager.run_tool("tasks__start", {"goal": "Quest 4"})
+    await plugin.running
+    results = sent[2]["messages"][-1]["content"]
+    assert [result["is_error"] for result in results] == [False, True, False, True]
+    assert "one of the sources" in results[1]["content"]
+    picture, video = plugin.newest_board()["cards"]
+    assert picture["picture"] == "data:image/jpeg;base64,AAAA"
+    assert video["page"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert video["picture"] == "data:image/jpeg;base64,dQw4w9WgXcQ"
+
+
+async def test_pictures_come_only_from_public_https_addresses():
+    from plugins.tasks import pictures
+
+    for address in ("http://a.example/x", "https://localhost/x", "https://127.0.0.1/x",
+                    "https://192.168.1.10/x", "https://[::1]/x", "file:///C:/x"):
+        assert not await pictures.is_public(address), address
+        assert await pictures.fetch(address, 100) is None
+    assert pictures.youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1") == "dQw4w9WgXcQ"
+    assert pictures.youtube_id("https://youtube.com/shorts/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    assert pictures.youtube_id("https://youtube.com.evil.example/watch?v=dQw4w9WgXcQ") is None
+    html = ('<head><meta name="x" content="y"><meta content="/img/a.png?w=1&amp;h=2" '
+            'property="og:image"></head>')
+    assert pictures.preview_address("https://a.example/p/1", html) == (
+        "https://a.example/img/a.png?w=1&h=2")
+    assert pictures.preview_address("https://a.example/", "<p>no picture</p>") is None
+    picture = io.BytesIO()
+    Image.new("RGB", (2000, 1000), "red").save(picture, "PNG")
+    small = pictures.small_jpeg(picture.getvalue())
+    assert small.startswith("data:image/jpeg;base64,")
+    with Image.open(io.BytesIO(base64.b64decode(small.split(",", 1)[1]))) as shown:
+        assert shown.size == (720, 360)
+    assert pictures.small_jpeg(b"<html>not a picture</html>") is None
+
+
+async def test_personality_adds_the_chosen_style_and_name(jarvis):
+    assert (await jarvis.manager.prompt_context()).get("personality", "") == ""
+    await jarvis.manager.update_setting("personality", "style", "cheeky")
+    await jarvis.manager.update_setting("personality", "call_me", "  boss ")
+    context = (await jarvis.manager.prompt_context())["personality"]
+    assert "cheeky" in context and 'called "boss"' in context

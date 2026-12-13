@@ -5,11 +5,12 @@ This is a plain tool loop on the Claude Messages API (no Pipecat): ask Claude, r
 it calls, send the results back, repeat until it answers without calling a tool.
 
 For research and reports the worker also has add_card, its own tool: each call puts one card
-(text, a number, bars or a list) on a report board, which the window shows full screen.
+(text, a number, bars, a list, a picture or a video) on a report board, which the window shows
+full screen. "Walk me through the report" presents it: Jarvis speaks about one card at a time
+while the window lights that card up, and stops as soon as the user talks.
 """
 import asyncio
 import json
-import re
 import time
 from datetime import datetime
 
@@ -18,6 +19,8 @@ import anthropic
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
 from core.settings import env_var
 from core.work import Work
+from plugins.tasks import pictures
+from plugins.tasks.board import ADD_CARD, MAX_CARDS, SOURCE_LINE, make_card, spoken_card
 
 MAX_TOKENS = 16000
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -25,6 +28,10 @@ NOT_FOR_WORKER = ("tasks__", "screen__", "selection__")
 SPOKEN_END = "\n---"
 SHOWN_FOR_SECS = 24 * 3600
 SHOWN_CHARS = 600
+START_SPEAKING_SECS = 12
+SPEAKING_SECS = 90
+WALK_INTRO = "Here's {title}."
+WALK_END = "That's the report."
 LAST_STEP = "This was your last step. Answer now with what you have; say what is missing."
 SYSTEM = (
     "You are the background worker of Jarvis, a voice assistant on the user's Windows PC. "
@@ -41,65 +48,6 @@ SYSTEM = (
     "For research, comparisons and reports, also build a board the user looks at: call "
     "add_card for each finding as soon as you have it, 4 to 12 cards, each about one thing."
 )
-MAX_CARDS = 16
-MAX_BARS = 8
-MAX_POINTS = 6
-CARD_KINDS = ("text", "number", "bars", "list")
-SOURCE_LINE = re.compile(r"^- (.+?) — (https?://\S+)$", re.MULTILINE)
-ADD_CARD = {
-    "name": "add_card",
-    "description": (
-        "Put one card on the report board the user sees on screen. kind text: title and "
-        "text (one to three short sentences). kind number: value (short, like '≈20m' or "
-        "'$499'), title, and text as a caption. kind bars: title and bars (up to 8 labels "
-        "with numbers, same unit, unit in the title). kind list: title and points (up to 6 "
-        "short ones). Give the board's title with the first card. Only facts you found."
-    ),
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "kind": {"type": "string", "enum": list(CARD_KINDS)},
-            "title": {"type": "string"},
-            "text": {"type": "string"},
-            "value": {"type": "string"},
-            "bars": {"type": "array", "items": {
-                "type": "object", "required": ["label", "value"],
-                "properties": {"label": {"type": "string"}, "value": {"type": "number"}}}},
-            "points": {"type": "array", "items": {"type": "string"}},
-            "board_title": {"type": "string"},
-        },
-        "required": ["kind", "title"],
-    },
-}
-
-
-def make_card(args: dict) -> dict | str:
-    """The card add_card asked for, or what is wrong with it."""
-    kind, title = args.get("kind"), str(args.get("title") or "").strip()
-    if kind not in CARD_KINDS or not title:
-        return "A card needs a kind (text, number, bars or list) and a title."
-    card = {"kind": kind, "title": title[:80], "text": str(args.get("text") or "").strip()[:400]}
-    if kind == "text" and not card["text"]:
-        return "A text card needs text."
-    if kind == "number":
-        card["value"] = str(args.get("value") or "").strip()[:16]
-        if not card["value"]:
-            return "A number card needs a value."
-    if kind == "bars":
-        bars = [{"label": str(bar.get("label", ""))[:30], "value": bar.get("value")}
-                for bar in args.get("bars") or [] if isinstance(bar, dict)]
-        bars = [bar for bar in bars if isinstance(bar["value"], int | float)][:MAX_BARS]
-        if len(bars) < 2:
-            return "A bars card needs at least two bars with numbers."
-        card["bars"] = bars
-    if kind == "list":
-        points = [str(point).strip()[:120] for point in args.get("points") or [] if str(point).strip()]
-        if not points:
-            return "A list card needs points."
-        card["points"] = points[:MAX_POINTS]
-    return card
-
-
 def spoken_part(result: str) -> str:
     """The sentences before the --- line: what Jarvis says out loud."""
     return result.split(SPOKEN_END, 1)[0].strip()
@@ -124,10 +72,14 @@ class TasksPlugin(BasePlugin):
         self.running: asyncio.Task | None = None
         self.progress: Work | None = None
         self.board = {"title": "", "cards": [], "sources": []}
+        self.presenting: asyncio.Task | None = None
+        self.heard: asyncio.Queue | None = None
+        self.ctx.bus.subscribe("engine", self.on_engine)
 
     async def teardown(self):
         if self.running:
             self.running.cancel()
+        self.stop_presenting()
         await self.client.close()
 
     def tools(self) -> list[Tool]:
@@ -159,25 +111,34 @@ class TasksPlugin(BasePlugin):
                  handler=self.cancel),
             Tool(name="show_report",
                  description="Put the newest report board (the cards a background task made) "
-                             "full screen in the window, or take it away with hide true.",
+                             "full screen in the window, or take it away with hide true. With "
+                             "walk true Jarvis also presents it out loud, card by card, right "
+                             "after your reply: then say only a few words yourself.",
                  input_schema={"type": "object",
-                               "properties": {"hide": {"type": "boolean"}}},
+                               "properties": {"hide": {"type": "boolean"},
+                                              "walk": {"type": "boolean"}}},
                  handler=self.show_report),
         ]
 
     def intents(self) -> list[Intent]:
         report = r"(?:the |my |that |your )?(?:research |new )?(?:report|board)"
         return [
-            Intent(patterns=[(rf"(?:please )?(?:show|present|open|put up) (?:me )?{report}"
+            Intent(patterns=[(rf"(?:please )?(?:show|open|put up) (?:me )?{report}"
                               r"(?: on (?:the )?screen)?(?: please)?"),
                              rf"put {report} on (?:the )?screen(?: please)?"],
                    handler=self.say_show, examples=["show the report"]),
+            Intent(patterns=[(rf"(?:please )?(?:walk|talk|take) me through {report}(?: please)?"),
+                             rf"(?:please )?(?:present|go through) {report}(?: please)?"],
+                   handler=self.say_walk, examples=["walk me through the report"]),
             Intent(patterns=[rf"(?:close|hide) {report}(?: please)?"],
                    handler=self.say_hide, examples=["close the report"]),
         ]
 
     async def say_show(self, match: IntentMatch) -> str:
         return (await self.show_report({})).content
+
+    async def say_walk(self, match: IntentMatch) -> str:
+        return (await self.show_report({"walk": True})).content
 
     async def say_hide(self, match: IntentMatch) -> str:
         return (await self.show_report({"hide": True})).content
@@ -190,6 +151,7 @@ class TasksPlugin(BasePlugin):
         return {"task": row[0], **json.loads(row[1])} if row else None
 
     async def show_report(self, args: dict) -> ToolResult:
+        self.stop_presenting()
         if args.get("hide"):
             await self.ctx.bus.publish("board", None)
             return ToolResult("Report's away.")
@@ -197,8 +159,57 @@ class TasksPlugin(BasePlugin):
         if not board:
             return ToolResult("There's no report yet. Ask me to research something first.")
         await self.ctx.bus.publish("board", board)
+        if args.get("walk"):
+            self.heard = asyncio.Queue()
+            self.presenting = asyncio.create_task(self.present(board))
+            return ToolResult("Okay, here goes.")
         return ToolResult(f"Report's up: {len(board['cards'])} cards, "
                           f"{len(board['sources'])} sources.")
+
+    def stop_presenting(self):
+        if self.presenting and not self.presenting.done():
+            self.presenting.cancel()
+        self.presenting = self.heard = None
+
+    async def on_engine(self, event: dict):
+        """The voice engine's status changes and what the user said, while presenting."""
+        if self.heard is not None:
+            self.heard.put_nowait(event)
+
+    async def present(self, board: dict):
+        """Speak about one card at a time and light it up; stop when the user talks."""
+        try:
+            if not await self.spoken():
+                return
+            lines = [spoken_card(card) for card in board["cards"]]
+            lines[0] = f"{WALK_INTRO.format(title=board['title'])} {lines[0]}"
+            for index, line in enumerate(lines):
+                await self.ctx.bus.publish("board_focus", index)
+                await self.ctx.bus.publish("announce", line)
+                if not await self.spoken():
+                    return
+            await self.ctx.bus.publish("announce", WALK_END)
+        finally:
+            await self.ctx.bus.publish("board_focus", None)
+            self.heard = None
+
+    async def spoken(self) -> bool:
+        """Wait until Jarvis has said what he is saying now. False when the user talks first
+        (or Esc closed the board). When he doesn't start speaking at all (no voice yet),
+        go on after a moment."""
+        started = False
+        while True:
+            try:
+                event = await asyncio.wait_for(
+                    self.heard.get(), SPEAKING_SECS if started else START_SPEAKING_SECS)
+            except TimeoutError:
+                return not started
+            if event.get("type") == "user" or event.get("value") == "listening":
+                return False
+            if event.get("value") == "speaking":
+                started = True
+            elif started and event.get("value") == "idle":
+                return True
 
     def prompt_context(self) -> str:
         rows = self.ctx.store.execute(
@@ -351,6 +362,10 @@ class TasksPlugin(BasePlugin):
         if len(self.board["cards"]) >= MAX_CARDS:
             return {"type": "tool_result", "tool_use_id": call_id, "is_error": True,
                     "content": f"The board is full ({MAX_CARDS} cards)."}
+        problem = await self.add_picture(card)
+        if problem:
+            return {"type": "tool_result", "tool_use_id": call_id, "content": problem,
+                    "is_error": True}
         if str(args.get("board_title") or "").strip():
             self.board["title"] = str(args["board_title"]).strip()[:80]
         self.board["cards"].append(card)
@@ -367,3 +382,20 @@ class TasksPlugin(BasePlugin):
                 known.add(url)
                 self.board["sources"].append({"title": title[:120], "url": url})
         self.progress.counts["sources"] = len(self.board["sources"])
+
+    async def add_picture(self, card: dict) -> str:
+        """Fetch the picture a picture or video card shows. Returns what went wrong, if anything.
+        A picture only comes from a page a tool really returned, never from any address."""
+        if card["kind"] == "video":
+            video_id = pictures.youtube_id(card["page"])
+            if not video_id:
+                return "A video card needs a YouTube address."
+            card["page"] = f"https://www.youtube.com/watch?v={video_id}"
+            card["picture"] = await pictures.video_thumbnail(video_id) or ""
+        elif card["kind"] == "picture":
+            if card["page"] not in {source["url"] for source in self.board["sources"]}:
+                return "page must be the address of one of the sources you read."
+            card["picture"] = await pictures.page_picture(card["page"]) or ""
+            if not card["picture"]:
+                return "That page has no picture I can show. Try another page or another card."
+        return ""

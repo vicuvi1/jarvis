@@ -1336,4 +1336,12 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 .board-sources .link { padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .board-sources .link:hover { color: var(--job); text-decoration: underline; }
 .board-site { display: block; font-size: 11px; color: var(--faint); }
+.board-card { transition: opacity 0.35s, transform 0.35s var(--ease), box-shadow 0.35s, border-color 0.35s; }
+.board.presenting .board-card { opacity: 0.38; }
+.board.presenting .board-card.focus { opacity: 1; transform: scale(1.025); border-color: var(--job); box-shadow: 0 0 60px -12px var(--job), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.board-picture { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; margin: -4px -6px 0; padding: 0; overflow: hidden; border: 0; border-radius: 8px; background: #0b0d11; }
+.board-picture img { width: 100%; height: 100%; object-fit: cover; }
+button.board-picture { cursor: pointer; }
+.board-play { position: absolute; display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: rgba(8, 10, 14, 0.7); color: var(--text); font-size: 20px; box-shadow: 0 0 24px -4px var(--job); }
+button.board-picture:hover .board-play { background: var(--job); color: var(--ink); }
 @media (max-width: 640px) { .board-card.bars, .board-card.sources { grid-column: auto; } }

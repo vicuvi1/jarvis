@@ -1,0 +1,23 @@
+{
+  "name": "personality",
+  "version": "1.0.0",
+  "description": "How Jarvis sounds: friendly (the default), cheeky like a sidekick who teases you and then does it anyway, calm, or formal like a butler. And what he calls you, like \"boss\".",
+  "class": "PersonalityPlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {
+    "style": {
+      "type": "string",
+      "title": "Style",
+      "description": "friendly: a relaxed friend. cheeky: dry jokes and a little teasing (late nights, the same thing twice), then he does it well anyway. calm: warm and quiet, few words. formal: polite like a butler, no slang.",
+      "default": "friendly",
+      "enum": ["friendly", "cheeky", "calm", "formal"]
+    },
+    "call_me": {
+      "type": "string",
+      "title": "What Jarvis calls you",
+      "description": "For example boss, sir, or your first name. Used now and then, not in every reply. Leave empty for nothing.",
+      "default": ""
+    }
+  }
+}

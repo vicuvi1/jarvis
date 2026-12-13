@@ -87,6 +87,7 @@ const jarvis = {
     else if (event.type === "undo") setUndo(event);
     else if (event.type === "work") showWork(event.work);
     else if (event.type === "board") showBoard(event.board);
+    else if (event.type === "board_focus") focusCard(event.index);
     else if (event.type === "conversation") setTalkingFreely(event.value);
     else if (event.type === "overheard") markOverheard();
     else if (event.type === "new_conversation") clearChat(event.id);
@@ -301,6 +302,7 @@ function showBoard(board) {
   const shown = $("board");
   shown.hidden = !board;
   document.body.classList.toggle("board-open", Boolean(board));
+  focusCard(null);
   if (!board) return;
   $("board-title").textContent = board.title;
   $("board-count").textContent = `${some(board.cards.length, "card", "cards")} · ${some(board.sources.length, "source", "sources")}`;
@@ -311,8 +313,22 @@ function showBoard(board) {
   shown.scrollTop = 0;
 }
 
+function closeBoard() {
+  showBoard(null);
+  window.pywebview.api.board_closed();
+}
+
+/* While Jarvis presents the board, the card he talks about lights up and the rest dim. */
+function focusCard(index) {
+  const cards = [...$("board-cards").children];
+  $("board").classList.toggle("presenting", index != null);
+  cards.forEach((card, at) => card.classList.toggle("focus", at === index));
+  if (index != null) cards[index]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
 function boardCard(card) {
   const node = make("article", `board-card ${card.kind}`);
+  if (card.kind === "picture" || card.kind === "video") return pictureCard(node, card);
   if (card.kind === "number") {
     node.append(make("p", "board-value", card.value), make("h3", "", card.title));
     if (card.text) node.append(make("p", "board-text", card.text));
@@ -325,6 +341,26 @@ function boardCard(card) {
     list.append(...card.points.map((point) => make("li", "", point)));
     node.append(list);
   }
+  if (card.text) node.append(make("p", "board-text", card.text));
+  return node;
+}
+
+/* A picture comes as a small data: URL the app fetched, never straight from the web. */
+function pictureCard(node, card) {
+  const frame = make(card.kind === "video" ? "button" : "div", "board-picture");
+  if (card.picture?.startsWith("data:image/")) {
+    const picture = make("img");
+    picture.src = card.picture;
+    picture.alt = card.title;
+    frame.append(picture);
+  }
+  if (card.kind === "video") {
+    frame.type = "button";
+    frame.title = "Play on YouTube";
+    frame.append(make("span", "board-play", "▶"));
+    frame.addEventListener("click", () => window.pywebview.api.open_link(card.page));
+  }
+  node.append(frame, make("h3", "", card.title));
   if (card.text) node.append(make("p", "board-text", card.text));
   return node;
 }
@@ -2219,10 +2255,10 @@ $("language").addEventListener("change", () => {
 $("tts").addEventListener("change", showKokoroVoice);
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
-  if (!$("board").hidden) showBoard(null);
+  if (!$("board").hidden) closeBoard();
   else closePanels();
 });
-$("board-close").addEventListener("click", () => showBoard(null));
+$("board-close").addEventListener("click", closeBoard);
 tickClock();
 setInterval(tickClock, 1000);
 setInterval(tickJobClocks, 1000);

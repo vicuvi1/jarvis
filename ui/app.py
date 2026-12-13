@@ -240,6 +240,9 @@ class Api:
     def show_report(self) -> bool:
         return self._app.show_report()
 
+    def board_closed(self):
+        self._app.board_closed()
+
     def set_do_not_disturb(self, on: bool) -> dict:
         return self._app.set_do_not_disturb(on)
 
@@ -315,6 +318,7 @@ class JarvisApp:
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
         self.manager.bus.subscribe("work", self.show_work)
         self.manager.bus.subscribe("board", self.show_board)
+        self.manager.bus.subscribe("board_focus", self.focus_card)
         self.manager.bus.subscribe("can_undo", self.show_undo)
         self.manager.bus.subscribe("project", self.on_project)
         self.mcp = McpManager(self.settings, self.db)
@@ -451,6 +455,16 @@ class JarvisApp:
         if board and not self.visible:
             self.show_window()
         self.send({"type": "board", "board": board})
+
+    async def focus_card(self, index: int | None):
+        """The card Jarvis is talking about while he presents the board."""
+        self.send({"type": "board_focus", "index": index})
+
+    def board_closed(self):
+        """Esc or the cross took the board away: stop presenting it."""
+        plugin = self.plugin("tasks")
+        if plugin and self.engine:
+            self.engine.loop.call_soon_threadsafe(plugin.stop_presenting)
 
     def show_report(self) -> bool:
         """The window's "Show the report" button."""

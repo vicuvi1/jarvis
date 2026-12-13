@@ -179,7 +179,14 @@ class VoiceEngine:
     def on_event(self, event: dict):
         if event["type"] == "status":
             self.ducker.follow("listening" if self.conversation else event["value"])
+        if event["type"] in ("status", "user"):
+            self.loop.call_soon_threadsafe(self._tell_plugins, event)
         self.send_event(event)
+
+    def _tell_plugins(self, event: dict):
+        """Bus topic "engine": status changes and what the user said (the presenter of the
+        report board waits for Jarvis to finish speaking, and stops when the user talks)."""
+        asyncio.ensure_future(self.manager.bus.publish("engine", event))
 
     def start(self, settings: dict, api_key: str):
         asyncio.run_coroutine_threadsafe(self._restart(settings, api_key), self.loop)

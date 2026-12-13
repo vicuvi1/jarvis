@@ -219,6 +219,15 @@ Each plugin = folder `plugins/<name>/` with:
   its own on the bus topic `"work"`. The page (`showWork` in `app.js`) shows the steps under the
   request, and the yes/no card at the end of the conversation. Haiku hands long or hard jobs to the tasks plugin itself
 - `Tool(preview=...)`: what exactly will happen (the whole email), shown on the yes card, not spoken
+- Report board (`plugins/tasks/board.py`): the background worker's own `add_card` tool puts cards
+  (text, number, bars, list, picture, video) on a board saved with the task; `web__search` ends with
+  "- title — url" source lines, which the board counts. Pictures (`plugins/tasks/pictures.py`) come
+  only from a page a tool returned or a YouTube thumbnail, https and public addresses only, kept as
+  small data: URLs so the window loads nothing from the web. Bus topics `"board"` and
+  `"board_focus"`. "Walk me through the report" speaks card by card: the engine publishes its
+  status and the user's words on bus topic `"engine"`, and the presenter stops when the user talks
+- `plugins/personality`: style (friendly, cheeky, calm, formal) and what Jarvis calls the user,
+  added to Claude's context
 - Mini Jarvis (`ui/mini.py`, `mini.html`, setting `mini_window`): a second pywebview window, made with
   `focus=False` and shown with Windows' ShowWindow(SW_SHOWNOACTIVATE); pywebview's `show()` would take
   the keyboard. Never set `on_top` from a thread (it can freeze the app) and never make it
