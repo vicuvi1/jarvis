@@ -18,6 +18,7 @@ first touch in the morning after that pause. "Show my sleep" puts the last week 
 """
 import asyncio
 import ctypes
+import os
 import re
 import subprocess
 import sys
@@ -192,6 +193,10 @@ def put_pc_to_sleep():
 
 
 def powershell(script: str):
+    """Runs a Windows task change. Never in the tests (conftest sets JARVIS_NO_WINDOWS_TASKS):
+    they would change the user's real wake-up task."""
+    if os.environ.get("JARVIS_NO_WINDOWS_TASKS"):
+        return
     subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
                    capture_output=True, text=True, check=True, timeout=30,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
