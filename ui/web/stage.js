@@ -91,10 +91,18 @@ function showWakeup(wakeup) {
   clearTimeout(sunriseTimer);
   const box = $("sunrise");
   $("sunrise-text").classList.toggle("slept", Boolean(wakeup.slept));
-  if (wakeup.ringing) {
+  $("sunrise-question").hidden = !wakeup.question;
+  $("sunrise-question").textContent = wakeup.question || "";
+  $("sunrise-up").hidden = Boolean(wakeup.question);
+  if (wakeup.rated) {
+    $("sunrise-rate-label").textContent = wakeup.rated;
+    $("sunrise-rate").querySelector(".sunrise-stars").hidden = true;
+    sunriseTimer = setTimeout(() => { box.hidden = true; }, 4000);
+  } else if (wakeup.ringing) {
     setStage(true);
     document.body.classList.add("waking");
     box.hidden = false;
+    $("sunrise-rate").hidden = true;
     $("sunrise-text").textContent = `It's ${wakeup.time}`;
     $("sunrise-buttons").hidden = false;
   } else if (wakeup.snoozed) {
@@ -104,7 +112,11 @@ function showWakeup(wakeup) {
     document.body.classList.remove("waking");
     $("sunrise-buttons").hidden = true;
     $("sunrise-text").textContent = wakeup.slept ? `You slept ${wakeup.slept}` : "";
-    sunriseTimer = setTimeout(() => { box.hidden = true; }, wakeup.slept ? 90000 : 0);
+    $("sunrise-rate").hidden = !wakeup.rate;
+    $("sunrise-rate-label").textContent = "How did you sleep?";
+    $("sunrise-rate").querySelector(".sunrise-stars").hidden = false;
+    const stays = wakeup.slept || wakeup.rate;
+    sunriseTimer = setTimeout(() => { box.hidden = true; }, stays ? 90000 : 0);
   }
   stayAwake();
 }

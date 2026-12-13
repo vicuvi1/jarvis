@@ -280,6 +280,12 @@ Each plugin = folder `plugins/<name>/` with:
   later, a bedtime reminder, "Test the alarm" (a one-time wake task in 2 min), "Show my sleep" (a
   board), and bus topic `"phone"`: after 5 min without a touch Telegram writes to the owner's own chat.
   In the built app the wake task starts Jarvis.exe (a second start only shows the running one)
+  Evenings it reads tomorrow in the calendar (`sleep.py` `calendar_plan`: an early first event moves the
+  alarm, with a one-time "Jarvis wake-up early" task; an all-day holiday/day off skips it), winds down at the
+  bedtime reminder (volume 30 %, music paused) and nudges once 30 min past bedtime. After "I'm up": a 1-5
+  sleep rating (buttons, voice, `rate_sleep`), "What helps me sleep?" (`insights`), today's board and the
+  `open_apps`. Optional wake-up challenge (math or a phrase): then only the answer stops it. From the phone,
+  Telegram hands each message to bus topic `"phone_reply"` first, so "up"/"snooze" answers the alarm
 - `plugins/personality`: style (friendly, cheeky, calm, formal) and what Jarvis calls the user,
   added to Claude's context
 - Big screen (`setStage` in `app.js`, `plugins/stage`, bus topic `"stage"`, F11) is the main view (the

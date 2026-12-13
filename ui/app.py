@@ -330,6 +330,9 @@ class Api:
     def wake_up(self, snooze: bool = False):
         self._app.wake_up_button(snooze)
 
+    def rate_sleep(self, rating: int):
+        self._app.rate_sleep_button(rating)
+
     def set_big_screen(self, on: bool) -> bool:
         return self._app.set_big_screen(on)
 
@@ -590,6 +593,12 @@ class JarvisApp:
         plugin = self.plugin("morning")
         if plugin and self.engine:
             self.engine.run(plugin.answer_button(bool(snooze)))
+
+    def rate_sleep_button(self, rating: int):
+        """One of the 1-5 buttons under "How did you sleep?"."""
+        plugin = self.plugin("morning")
+        if plugin and self.engine and str(rating) in "12345":
+            self.engine.run(plugin.rate_button(int(rating)))
 
     def set_big_screen(self, on: bool) -> bool:
         """The page went to the big screen (or back): the window fills the screen with it."""

@@ -1716,6 +1716,10 @@ $("stage-button").addEventListener("click", () => setStage(true));
 $("stage-exit").addEventListener("click", () => setStage(false));
 $("sunrise-up").addEventListener("click", () => window.pywebview.api.wake_up(false));
 $("sunrise-snooze").addEventListener("click", () => window.pywebview.api.wake_up(true));
+$("sunrise-rate").addEventListener("click", (event) => {
+  const rating = event.target.closest("[data-rate]")?.dataset.rate;
+  if (rating) window.pywebview.api.rate_sleep(Number(rating));
+});
 $("stage-chat").addEventListener("click", () => toggleDrawer("chat"));
 $("stage-menu").addEventListener("click", () => toggleDrawer("menu"));
 $("stage").addEventListener("click", (event) => {

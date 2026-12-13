@@ -64,6 +64,51 @@
       "description": "15 minutes before the bedtime that gives your sleep goal, if you're at the PC.",
       "default": true
     },
+    "use_calendar": {
+      "type": "boolean",
+      "title": "Follow my calendar",
+      "description": "An early first event moves the alarm earlier; a holiday, vacation or day off (an all-day event) skips it. Needs Google connected.",
+      "default": true
+    },
+    "ready_minutes": {
+      "type": "integer",
+      "title": "Time to get ready (minutes)",
+      "description": "How long before your first event you want to be up.",
+      "default": 60,
+      "min": 15,
+      "max": 180
+    },
+    "wind_down": {
+      "type": "boolean",
+      "title": "Wind down at bedtime",
+      "description": "With the bedtime reminder: volume down to 30 % and music paused.",
+      "default": true
+    },
+    "challenge": {
+      "type": "string",
+      "title": "Wake-up challenge",
+      "description": "Off: a touch stops the alarm. Math: only the answer to a sum does. Phrase: only saying your phrase does (voice, typing or your phone).",
+      "default": "off",
+      "enum": ["off", "math", "phrase"]
+    },
+    "challenge_phrase": {
+      "type": "string",
+      "title": "Challenge phrase",
+      "description": "What you must say to stop the alarm when the challenge is \"phrase\".",
+      "default": "I am awake and getting up"
+    },
+    "today_board": {
+      "type": "boolean",
+      "title": "Show today on the big screen",
+      "description": "After you get up: how long you slept, today's to-dos and calendar as cards.",
+      "default": true
+    },
+    "open_apps": {
+      "type": "string",
+      "title": "Open these apps when I get up",
+      "description": "Names separated by commas, like: Outlook, Spotify.",
+      "default": ""
+    },
     "loudest": {
       "type": "integer",
       "title": "Loudest volume",

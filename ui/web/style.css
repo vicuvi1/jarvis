@@ -1632,7 +1632,11 @@ label.pick:hover, label.pick:focus-within { border-color: var(--line-strong); }
 /* The morning alarm: warm light rises from below the big screen (once, over 90 s), the
    hologram turns gold, and the time stands above it with "I'm up" and "9 more minutes". */
 .sunrise { position: fixed; z-index: 8; left: 50%; top: 9vh; transform: translateX(-50%); display: grid; justify-items: center; gap: 10px; text-align: center; animation: fade 0.6s ease-out; }
-.sunrise[hidden], .sunrise-buttons[hidden] { display: none; }
+.sunrise[hidden], .sunrise-buttons[hidden], .sunrise-rate[hidden], .sunrise-question[hidden], .sunrise-stars[hidden], .sunrise .hud-button[hidden] { display: none; }
+.sunrise-question { margin: 4px 0 0; font: 600 28px/1.2 var(--display); color: #ffc27a; }
+.sunrise-rate { display: grid; justify-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 15px; }
+.sunrise-stars { display: flex; gap: 8px; }
+.sunrise-stars .hud-button { padding: 9px 16px; }
 .sunrise-kicker { margin: 0; font: 600 13px/1 var(--font); letter-spacing: 0.22em; text-transform: uppercase; color: #ffc27a; }
 .sunrise-text { margin: 0; font: 600 46px/1.1 var(--display); font-variant-numeric: tabular-nums; color: var(--text); }
 .sunrise-text:empty { display: none; }
