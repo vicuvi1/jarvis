@@ -18,7 +18,7 @@ DEFAULTS = {
     "gain": "auto",
     "language": "en",
     "listen_mode": "push_to_talk",
-    "tts": "kokoro",
+    "tts": "natural",
     "kokoro_voice": "bm_george_fable",
     "piper_voice": "en_US-ryan-medium",
     "pronunciations": "",
