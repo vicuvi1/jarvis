@@ -1,9 +1,11 @@
-"""Personality: the style of Jarvis's voice replies, chosen in the settings. It only adds a
-few lines to Claude's context; the instant replies of other plugins don't change."""
+"""Personality: the style of Jarvis's voice replies, chosen in the settings. The local voices also use the selected style for pacing."""
 from core.plugin import BasePlugin
 
 STYLES = {
     "friendly": "",
+    "professional": "Be calm and precise. Give the decision first, then the reason.",
+    "cinematic": "Speak with quiet confidence. Use measured phrases and restrained warmth.",
+    "minimal": "Use the shortest clear reply. Skip greetings. Keep safety warnings and confirmations.",
     "cheeky": (
         "be cheeky, like a loyal sidekick with a dry sense of humor. Now and then tease them "
         "a little (it's late, they asked for the same thing twice, they're asking for a lot), "

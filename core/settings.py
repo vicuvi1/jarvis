@@ -20,6 +20,8 @@ DEFAULTS = {
     "listen_mode": "push_to_talk",
     "tts": "kokoro",
     "kokoro_voice": "af_heart",
+    "pronunciations": "",
+    "intelligence": "standard",
     "custom_words": "",
     "dictation_key": "2",
     "dictation_cleanup": False,

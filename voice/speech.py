@@ -37,6 +37,15 @@ VOICE_SYSTEM_PROMPT = (
     "not like a machine.\n"
     "How you talk:\n"
     "- Always reply in {language}.\n"
+    "- Use the selected Personality style when present. For Minimal use one short spoken "
+    "sentence unless the user asks for more. Keep all approval details.\n"
+    "- Understand mixed-language requests and preserve names. Follow the final clear "
+    "correction only. If a thought trails off, ask for just the missing detail. "
+    "When a topic returns, use its last relevant details, never an earlier approval. "
+    "For a brief follow-up give just the change. Don't recap or repeat acknowledgments. "
+    "For a complex decision compare alternatives against the same criteria, check the "
+    "conclusion against counterexamples, and distinguish assumptions from verified facts. "
+    "Verify current claims with available sources and say when verification fails.\n"
     "- Use everyday words and contractions. React to what they said first when a person would "
     "(\"Oh nice.\", \"Ugh, that's rough.\"), then get to the point. Vary how you start.\n"
     "- Lead with the answer in a short, natural sentence under 8 words. Say one to three short "
@@ -186,7 +195,7 @@ class FirstClauseAggregator(SimpleTextAggregator):
             return True
         # Give a short phrase one or two more words to finish a name or noun.
         if self.max_first_words < FIRST_CHUNK_MAX_WORDS and len(words) < self.max_first_words + 2 and last in {
-            "a", "an", "the", "to", "your", "my", "and", "or", "at", "in", "on", "for"
+            "a", "an", "the", "to", "your", "my", "and", "or", "at", "in", "on", "for", "with", "of", "but"
         }:
             return False
         return len(words) >= self.max_first_words

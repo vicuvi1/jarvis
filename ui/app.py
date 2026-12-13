@@ -139,12 +139,13 @@ class Api:
             return True
         return False
 
-    def sound_check(self, language, mode, voice, calibrate=False):
+    def sound_check(self, language, mode, voice, calibrate=False, names="", cloud=False):
         engine = self._app.engine
         if not engine or language not in LANGUAGES or mode not in TTS_OPTIONS or voice not in KOKORO_VOICES:
             return {"error": "Select a voice and wait for Jarvis to start."}
         try:
-            return engine.run(check_sound(engine, language, mode, voice, calibrate is True), timeout=120)
+            return engine.run(check_sound(engine, language, mode, voice, calibrate is True,
+                                          names, cloud is True), timeout=120)
         except Exception:  # noqa: BLE001
             engine.cancel_check = True
             logger.exception("Sound check failed")
@@ -637,6 +638,7 @@ class JarvisApp:
             "stt_options": available_stt_options(),
             "english_only": sorted(ENGLISH_ONLY),
             "languages": {code: name for code, (name, _) in LANGUAGES.items()},
+            "cloud_sample": bool(env_var("DEEPGRAM_API_KEY")),
             "tts_options": TTS_OPTIONS,
             "english_only_tts": sorted(ENGLISH_ONLY_TTS),
             "kokoro_voices": KOKORO_VOICES,
@@ -1045,6 +1047,10 @@ class JarvisApp:
                 for fact_id, ts, text in reversed(plugin.facts())]
 
     def save_settings(self, values: dict) -> dict:
+        if values.get("intelligence") in ("standard", "adaptive"):
+            self.settings.set("intelligence", values["intelligence"])
+        if isinstance(values.get("pronunciations"), str):
+            self.settings.set("pronunciations", values["pronunciations"][:1000])
         for key in ("trust_youtube", "trust_wikipedia"):
             if type(values.get(key)) is bool:
                 self.settings.set(key, values[key])

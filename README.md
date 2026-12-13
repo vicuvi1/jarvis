@@ -640,3 +640,57 @@ Under **Settings > Voice performance**, Reliability compares the last seven days
 with the previous seven. Missed speech counts empty voice transcripts. False
 interruptions count recoveries after a noise. Tool success uses completed calls.
 Missing averages and rates appear as n/a. Earlier builds did not count recoveries.
+
+## Group B (phases 14 through 16)
+
+### Conversation
+
+Try "Open Spotify, actually no, YouTube", "Put something energetic" and
+"A little quieter". Music uses the existing YouTube plugin, which can make
+a paid search for a new song. "Mai tare", "abre Chrome" and "deschide
+Spotify" are examples of short mixed-language commands. Recognition still
+depends on the selected speech recognizer. Jarvis answers in the selected
+language.
+
+An unfinished "open" can take a common app name within six seconds.
+"Weather in" waits up to eight seconds for a location. Use your normal mic
+key again if the mic has closed. "Let me think" stays quiet. "Let me finish"
+interrupts speech. A pending confirmation is handled before speech repairs.
+
+### Voices
+
+Choose **Personality** under Plugins. Try Friendly, Professional, Cinematic
+or Minimal. The local voices adjust their speed to the style and slow down
+for numbers. The language model receives the style for new replies.
+Existing Cheeky, Calm and Formal choices remain available.
+
+Compare Piper, Balanced Kokoro and Natural Kokoro with **Preview voice**.
+In Pronunciation, try "Ana=Ah nah, Chisinau=Kee shee now". Local preview
+reads up to three examples. Names affect speech only. Check the original
+spelling on the confirmation card.
+
+If DEEPGRAM_API_KEY is configured, **Compare Deepgram** offers a paid,
+English-only sample after a separate confirmation. This sends the same
+fixed demo text each time. The cloud sample cannot become your live voice.
+It is disabled in private mode. The Spending panel records it as unpriced
+because Deepgram bills it separately.
+
+### Intelligence
+
+The default keeps your current model. To opt in, set a positive daily limit
+in Spending, select Claude, then save **Adaptive Claude** in Settings.
+Local commands still run first. Comparisons can use Sonnet and deeper
+analysis can use Opus. Try "Use maximum intelligence, analyze this idea"
+to request Opus for one turn. The next ordinary question returns to Haiku.
+Other providers and private sessions keep their selected model.
+
+Explicit research requests can start the existing background worker when
+available. It is asked to compare independent sources and flag gaps.
+Implementation requests are directed to the coding tool when available,
+with the existing project and approval checks. Review sources and changes
+before relying on them. Model selection is based on wording.
+
+The limit checks estimated spending before upgrading a turn or starting
+adaptive research. An in-flight call can exceed it. Enable the separate
+paid jobs pause in Spending to stop later worker steps at the threshold.
+Regular chat, manual tools and unpriced services can still incur charges.

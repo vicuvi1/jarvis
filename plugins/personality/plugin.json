@@ -9,9 +9,9 @@
     "style": {
       "type": "string",
       "title": "Style",
-      "description": "friendly: a relaxed friend. cheeky: dry jokes and a little teasing (late nights, the same thing twice), then he does it well anyway. calm: warm and quiet, few words. formal: polite like a butler, no slang.",
+      "description": "Friendly is relaxed. Professional is precise. Cinematic is slower and composed. Minimal uses short answers. Preview your selection in Voice settings. cheeky: dry jokes and a little teasing (late nights, the same thing twice), then he does it well anyway. calm: warm and quiet, few words. formal: polite like a butler, no slang.",
       "default": "friendly",
-      "enum": ["friendly", "cheeky", "calm", "formal"]
+      "enum": ["friendly", "professional", "cinematic", "minimal", "cheeky", "calm", "formal"]
     },
     "call_me": {
       "type": "string",

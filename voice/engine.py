@@ -54,6 +54,7 @@ from core.usage import log_usage
 from core.work import Work
 from voice.audio import existing_input_device, input_devices
 from voice.custom_words import CustomWords, parse_words
+from voice.delivery import speak_names
 from voice.dictation import DictationSwitch, clean_up, spoken_commands
 from voice.ducking import MusicDucker
 from voice.echo import EchoCancellingTransport
@@ -356,6 +357,23 @@ class VoiceEngine:
             stt.on_nothing_heard = self._on_nothing_heard
         if language == "en" and hasattr(tts, "add_text_transformer"):
             tts.add_text_transformer(pronounce_english)
+        if hasattr(tts, "style"):
+            def style():
+                prefs = self.manager.app_settings
+                if not prefs.get("plugin.personality.enabled", True):
+                    return "friendly"
+                return prefs.get("plugin.personality.style", "friendly")
+
+            tts.style = style
+        if settings.get("pronunciations") and hasattr(tts, "add_text_transformer"):
+            pronounce = speak_names(settings["pronunciations"])
+
+            async def names(text, text_type):
+                if self.asked:
+                    return text
+                return await pronounce(text, text_type)
+
+            tts.add_text_transformer(names)
         await warm_up(tts)
         self.output = transport.output()
         self.output.on_level = lambda db: self.on_event({"type": "output_level", "value": db})
@@ -850,7 +868,9 @@ class VoiceEngine:
             self.writing = False
             self.tools_running = False
             self.reply_text += " "
-            self.turns.answered_by(self.provider["name"] if self.provider else "Claude")
+            model = getattr(getattr(self.brain, "router", None), "selection", ("",))[0]
+            label = {"claude-sonnet-5-5": "Claude Sonnet", "claude-opus-5-5": "Claude Opus"}
+            self.turns.answered_by(self.provider["name"] if self.provider else label.get(model, "Claude"))
             self.turns.next_part()
         elif isinstance(frame, FunctionCallsStartedFrame):
             self.tools_running = True

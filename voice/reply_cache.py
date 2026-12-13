@@ -4,6 +4,8 @@ from collections import OrderedDict
 
 from pipecat.frames.frames import TTSAudioRawFrame
 
+from voice.delivery import delivery, rate_for
+
 COMMON = {
     "Done.", "Next one.", "Paused.", "Playing.", "Going back.", "Muted.",
     "Sound is back on.", "Noted.", "Okay.", "Okay, I won't.", "Cancelled.",
@@ -23,7 +25,17 @@ class ReplyCache:
         super().__init__(**kwargs)
         self._replies = OrderedDict()
 
+    style = None
+
     async def run_tts(self, text: str, context_id: str):
+        if self.style:
+            style = self.style()
+            text = delivery(text, style)
+            speed = rate_for(text, style)
+            if hasattr(self._settings, "speed"):
+                self._settings.speed = speed
+            elif hasattr(self._settings, "length_scale"):
+                self._settings.length_scale = 1 / speed
         if text not in COMMON and not NUMBERED.fullmatch(text):
             async for frame in super().run_tts(text, context_id):
                 yield frame
@@ -33,7 +45,7 @@ class ReplyCache:
         # Pipecat resamples these source frames at playback. The output rate
         # is still unset during warm-up and can change without changing the clip.
         key = (text, settings.voice, settings.language,
-               getattr(settings, "speed", None))
+               getattr(settings, "speed", None), getattr(settings, "length_scale", None))
         if key in self._replies:
             chunks = self._replies[key]
             self._replies.move_to_end(key)

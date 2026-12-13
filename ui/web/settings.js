@@ -38,30 +38,33 @@ async function showProfile() {
   $("reset-profile").dataset.pair = profile.pair;
 }
 
-async function soundCheck(calibrate) {
+async function soundCheck(calibrate, cloud = false) {
   const message = $("sound-check");
   if (calibrate && $("input-device").value !== String(state.settings.input_device ?? "")) {
     message.textContent = "Save the new microphone first, then reopen settings.";
     return;
   }
-  $("settings-save").disabled = $("preview-voice").disabled = $("calibrate").disabled = true;
+  $("cloud-sample").disabled = $("settings-save").disabled = $("preview-voice").disabled = $("calibrate").disabled = true;
   $("stop-check").hidden = false;
   message.textContent = "Preparing the selected voice...";
   try {
     const result = await window.pywebview.api.sound_check(
-      $("language").value, $("tts").value, $("kokoro-voice").value, calibrate);
+      $("language").value, $("tts").value, $("kokoro-voice").value, calibrate, $("pronunciations").value, cloud);
     message.textContent = result.message || result.error;
     if (calibrate) await showProfile();
   } catch {
     message.textContent = "Could not run the sound check.";
   } finally {
-    $("settings-save").disabled = $("preview-voice").disabled = $("calibrate").disabled = false;
+    $("cloud-sample").disabled = $("settings-save").disabled = $("preview-voice").disabled = $("calibrate").disabled = false;
     $("stop-check").hidden = true;
   }
 }
 
 function fillSettings() {
   for (const key of ["trust_youtube","trust_wikipedia"]) $(key).checked = state.settings[key] === true;
+  $("cloud-sample").hidden = !state.cloud_sample || state.private;
+  $("intelligence").value = state.settings.intelligence || "standard";
+  $("pronunciations").value = state.settings.pronunciations || "";
   $("graphics").value = document.body.dataset.graphics = state.settings.graphics || "balanced";
   const devices = [["", "System default"], ...state.devices.map((d) => [d.index, d.name])];
   fillSelect($("input-device"), devices, state.settings.input_device ?? "");
@@ -91,6 +94,8 @@ async function saveSettings() {
     stt: $("stt").value,
     trust_youtube: $("trust_youtube").checked,
     trust_wikipedia: $("trust_wikipedia").checked,
+    intelligence: $("intelligence").value,
+    pronunciations: $("pronunciations").value,
     graphics: $("graphics").value,
     tts: $("tts").value,
     kokoro_voice: $("kokoro-voice").value,

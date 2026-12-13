@@ -30,6 +30,8 @@ from pipecat.turns.user_stop.external_user_turn_stop_strategy import ExternalUse
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
 from brain.confirm import ConfirmGate, PendingAction, is_no, is_stop, is_yes, needs_no_answer
+from brain.conversation import Conversation
+from brain.intelligence import FAST, available, choose, classify
 from brain.navigation import Navigation
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
@@ -37,7 +39,7 @@ from core import providers
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
 from core.usage import log_usage
-from voice.speech import LLM_MODEL, make_llm, make_other_llm, voice_prompt
+from voice.speech import LLM_MODEL, CountingLLM, make_llm, make_other_llm, voice_prompt
 
 DECLINED_REPLY = "Okay, I won't."
 DECLINED_NOTE = "[The user said no. The action did not run.]"
@@ -120,6 +122,10 @@ class RouterProcessor(FrameProcessor):
         self.private = False
         self.change_privacy = None
         self.navigation = None
+        self.conversation = Conversation()
+        self.claude = False
+        self.selection = FAST
+        self.request = ""
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
@@ -136,19 +142,21 @@ class RouterProcessor(FrameProcessor):
                 return
             if await self.handle(frame.text.strip(), local=local, typed=origin == "typed"):
                 return
-            frame.text = with_time_note(frame.text.strip())
+            frame.text = with_time_note(self.request or frame.text.strip())
             if self.open_microphone():
                 frame.text += f"\n{OPEN_MICROPHONE_NOTE}"
         await self.push_frame(frame, direction)
 
     async def handle(self, text: str, *, local: bool = False, typed: bool = False) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
+        self.request = ""
         await self.start_fresh_after_a_break()
         if self.written:
             await self.push_frame(LLMMessagesAppendFrame(run_llm=False, messages=[
                 {"role": "assistant", "content": f"---\n{self.written}"}]))
             self.written = ""
         if self.recalled:
+            self.conversation.reset()
             if self.navigation:
                 self.navigation.reset()
             self.confirm.take()
@@ -164,6 +172,8 @@ class RouterProcessor(FrameProcessor):
         if self.on_heard:
             await self.on_heard(text)
         pending = self.confirm.pending
+        if pending or not (local or typed):
+            self.conversation.reset()
         if pending and not local and is_yes(text, pending.prompt):
             await self.say(text, "Please confirm at the PC using your voice or the Yes button.")
             return True
@@ -174,10 +184,16 @@ class RouterProcessor(FrameProcessor):
         if action and action.from_tool:
             await self.add_to_context(CANCELLED_NOTE)
         if is_stop(text):
+            self.conversation.reset()
             if self.navigation:
                 self.navigation.reset()
             self.on_handled("stop", "")
             return True
+        if (local or typed) and not action:
+            text = self.conversation.repair(text)
+            if not text:
+                self.on_handled("quiet", "")
+                return True
         if needs_no_answer(text, self.jarvis_asked()):
             self.on_handled("quiet", "")
             await self.add_to_context(text)
@@ -190,11 +206,42 @@ class RouterProcessor(FrameProcessor):
                 return True
         reply = await self.router.answer(text)
         if reply is None:
+            self.request = text
+            kind = classify(text) if local or typed else "fast"
+            choice = choose(self.router.manager, kind) if self.claude else FAST
+            await self.select_model(choice)
+            if kind == "maximum" and choice == FAST:
+                await self.say(text, "Maximum intelligence needs Adaptive Claude and an "
+                               "unspent daily limit. Check Intelligence and Spending.")
+                return True
+            if (kind == "research" and self.claude
+                    and self.router.manager.app_settings.get("intelligence") == "adaptive"):
+                manager = self.router.manager
+                if not available(manager):
+                    await self.say(text, "Set an available daily limit before starting research.")
+                    return True
+                worker = manager.tools().get("tasks__start")
+                if worker and worker[1].risk == "safe":
+                    goal = text + "\nCheck independent sources and flag disagreements or missing evidence."
+                    result = await manager.run_tool("tasks__start", {"goal": goal})
+                    self.on_handled("instant", "tasks")
+                    await self.say(text, result.content)
+                    return True
+            if kind == "coding":
+                self.request += ("\n[Use coding__start for implementation if available. Ask for "
+                                 "the project when unclear. Wait for its confirmation.]")
             await self.refresh_system_prompt()
             return False
         self.on_handled("instant", reply.plugin)
         await self.say(text, reply.text)
         return True
+
+    async def select_model(self, choice):
+        if self.selection != choice:
+            model, effort = choice
+            delta = CountingLLM.Settings(model=model, effort=effort)
+            await self.push_frame(LLMUpdateSettingsFrame(delta=delta))
+            self.selection = choice
 
     async def start_fresh_after_a_break(self):
         """After IDLE_RESET_SECS without talking, Claude starts with an empty conversation:
@@ -202,6 +249,7 @@ class RouterProcessor(FrameProcessor):
         now = time.monotonic()
         if self.reset_requested or now - self.last_turn > IDLE_RESET_SECS:
             self.reset_requested = False
+            self.conversation.reset()
             if self.navigation:
                 self.navigation.reset()
             self.router.forecast = None
@@ -220,6 +268,7 @@ class RouterProcessor(FrameProcessor):
         result = await action.run()
         self.on_handled("ran", result)
         if action.from_tool:
+            await self.select_model(FAST)
             message = with_time_note(f"{text}\n[The user confirmed. The action ran. Result: {result}]")
             await self.refresh_system_prompt()
             await self.push_frame(
@@ -268,7 +317,7 @@ class Brain:
     assistant_aggregator: FrameProcessor
 
 
-def usage_logger(db, provider: dict | None) -> Callable[[LLMTokenUsage], None]:
+def usage_logger(db, provider: dict | None, current_model=lambda: LLM_MODEL) -> Callable[[LLMTokenUsage], None]:
     """Logs the tokens of each spoken or typed question. OpenAI-style APIs count cached tokens
     inside the prompt tokens; Claude counts them apart."""
     def log(tokens: LLMTokenUsage):
@@ -278,7 +327,7 @@ def usage_logger(db, provider: dict | None) -> Callable[[LLMTokenUsage], None]:
             log_usage(db, "voice", provider["model"], prompt - cached, reply, cached,
                       provider=provider["name"], dollars=providers.dollars(provider, prompt, reply))
         else:
-            log_usage(db, "voice", LLM_MODEL, prompt, reply, cached, written)
+            log_usage(db, "voice", current_model(), prompt, reply, cached, written)
     return log
 
 
@@ -306,7 +355,7 @@ def build_brain(
     tools = None if private else tools_schema(manager, mcp)
     context = LLMContext(tools=tools) if tools else LLMContext()
     llm = make_other_llm(provider, language) if provider else make_llm(api_key, language)
-    llm.on_usage = usage_logger(manager.db, provider)
+    llm.on_usage = usage_logger(manager.db, provider, lambda: llm._settings.model)
     if private:
         llm._settings.system_instruction = (
             f"You are Jarvis in private chat. Reply in {language}. You have no access to "
@@ -336,6 +385,7 @@ def build_brain(
         assistant_aggregator=aggregators.assistant(),
     )
     brain.router.private = private
+    brain.router.claude = not private and not provider
     if mcp and not private:
         brain.router.navigation = Navigation(mcp, confirm)
     return brain

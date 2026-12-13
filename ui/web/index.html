@@ -259,10 +259,18 @@
         <label>Microphone <select id="input-device"></select></label>
         <label>Language <select id="language"></select></label>
         <label>Speech recognition <select id="stt"></select></label>
+        <label>Intelligence <select id="intelligence">
+          <option value="standard">Current model</option>
+          <option value="adaptive">Adaptive Claude (higher cost)</option>
+        </select></label>
+        <p class="note">Adaptive uses Sonnet for comparisons and Opus for deep analysis. Set a daily limit in Spending. Other providers keep their selected model.</p>
         <label>Voice <select id="tts"></select></label>
+        <label>Pronunciation <input id="pronunciations" type="text" maxlength="1000" placeholder="Ana=Ah nah, Chisinau=Kee shee now"></label>
+        <p class="note">Choose a speaking style in Plugins under Personality. Preview local voices here. A Deepgram key enables a paid English sample.</p>
         <label id="kokoro-voice-row">Kokoro voice <select id="kokoro-voice"></select></label>
         <div class="row">
           <button type="button" id="preview-voice" class="small">Preview voice</button>
+          <button type="button" id="cloud-sample" class="small" hidden>Compare Deepgram (paid)</button>
           <button type="button" id="calibrate" class="small">Calibrate microphone</button>
           <button type="button" id="stop-check" class="small" hidden>Stop</button>
         </div>

@@ -65,6 +65,8 @@ class MediaPlugin(BasePlugin):
                                        (key,)).fetchone()
         if saved:
             return saved
+        if self.ctx.pause_reason():
+            return None
         response = await self.client.messages.create(
             model=SEARCH_MODEL, max_tokens=300, system=SEARCH_SYSTEM,
             output_config={"effort": "low"},

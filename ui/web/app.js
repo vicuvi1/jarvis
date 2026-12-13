@@ -1647,6 +1647,12 @@ $("reset-profile").addEventListener("click", async () => {
   $("sound-check").textContent = cleared ? "Using default levels." : "Wait until Jarvis is ready and retry.";
   await showProfile();
 });
+$("cloud-sample").addEventListener("click", () => {
+  if (window.confirm("Play one paid Deepgram sample? Only a fixed English sentence is sent. Deepgram bills your account separately.")) {
+    soundCheck(false, true);
+  }
+});
+
 $("preview-voice").addEventListener("click", () => soundCheck(false));
 $("calibrate").addEventListener("click", () => soundCheck(true));
 $("stop-check").addEventListener("click", () => window.pywebview.api.stop_sound_check());

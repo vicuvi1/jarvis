@@ -2,10 +2,14 @@
 import asyncio
 from dataclasses import dataclass
 
+import aiohttp
 import numpy as np
 from pipecat.frames.frames import OutputAudioRawFrame, TTSAudioRawFrame
 
+from core.settings import env_var
+from core.usage import log_usage
 from voice.audio import input_devices
+from voice.delivery import dictionary, speak_names
 from voice.speech import make_tts
 
 
@@ -53,17 +57,50 @@ class SoundCheck:
                 "gain": round(max(0, min(30, -16 - voice)), 1)}
 
 
-async def render(language, mode, voice):
+SAMPLE = "Good morning. Your next meeting is at ten. Do you want to hear the details?"
+
+
+async def cloud_sample(engine):
+    """One fixed, opt-in comparison. Never use chat, pronunciation data or mic input."""
+    key = env_var("DEEPGRAM_API_KEY")
+    if not key:
+        raise ValueError("A Deepgram key is required for this preview.")
+    if engine.private or engine.manager.pause_reason():
+        raise ValueError("Cloud comparison is paused in private mode or at your spending limit.")
+    params = {"model": "aura-2-helena-en", "encoding": "linear16",
+              "sample_rate": "24000", "container": "none"}
+    async with (
+        aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as session,
+        session.post("https://api.deepgram.com/v1/speak", params=params,
+                     headers={"Authorization": "Token " + key},
+                     json={"text": SAMPLE}, allow_redirects=False) as reply,
+    ):
+        if reply.status != 200:
+            raise ValueError("Deepgram could not play the preview. Check your account.")
+        pcm = await reply.read()
+    log_usage(engine.manager.db, "voice_preview", params["model"], 0, 0, provider="Deepgram")
+    if not pcm or len(pcm) % 2:
+        raise ValueError("The preview audio was incomplete.")
+    return pcm, 24000
+
+
+async def render(language, mode, voice, style="friendly", names=""):
     tts = make_tts(language, mode, voice)
-    text = ("Good morning. Your next meeting is at ten. Do you want to hear the details?"
+    text = (SAMPLE
             if language == "en" else "Jarvis. 1, 2, 3, 4, 5. 10, 20, 30.")
+    tts.style = lambda: style
+    if names:
+        sample_names = list(dictionary(names))[:3]
+        if sample_names:
+            text += " " + ", ".join(sample_names) + "."
+        text = await speak_names(names)(text, "sentence")
     frames = [f async for f in tts.run_tts(text, "preview")]
     if not frames or not all(isinstance(f, TTSAudioRawFrame) for f in frames):
         raise ValueError("Voice preview unavailable. Check the installed voice model.")
     return b"".join(f.audio for f in frames), frames[0].sample_rate
 
 
-async def check_sound(engine, language, mode, voice, calibrate):
+async def check_sound(engine, language, mode, voice, calibrate, names="", cloud=False):
     """Play through the active output, with the command gate closed throughout."""
     gate, output = engine.gate, engine.output
     if not gate or not output or engine.status != "idle" or engine.checking or gate.held:
@@ -108,9 +145,17 @@ async def check_sound(engine, language, mode, voice, calibrate):
         await wait(0.4)
 
     try:
-        def prepare():
-            return asyncio.run(render(language, mode, voice))
+        style = engine.manager.app_settings.get("plugin.personality.style") or "friendly"
 
+        def prepare():
+            return asyncio.run(render(language, mode, voice, style, names))
+
+        if cloud:
+            if calibrate or language != "en":
+                raise ValueError("Choose English to compare this voice.")
+            pcm, source_rate = await cloud_sample(engine)
+            await play()
+            return {"message": "Deepgram preview finished. Your local voice is unchanged."}
         pcm, source_rate = await asyncio.to_thread(prepare)
         if not calibrate:
             await play()
