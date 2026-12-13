@@ -81,7 +81,7 @@ def test_all_plugins_load(jarvis):
              "inbox", "journal", "media", "meetings", "memory", "mistakes", "notes", "people",
              "personality", "phone", "projects", "protocols", "remote", "routines", "screen",
              "second_opinion", "selection",
-             "selfcheck", "spend", "system", "tasks", "telegram", "timers", "todo", "undo",
+             "selfcheck", "spend", "stage", "system", "tasks", "telegram", "timers", "todo", "undo",
              "updates", "watchers", "weather", "web", "windows"]
     assert statuses == {name: "loaded" for name in names}
 
@@ -1204,3 +1204,12 @@ async def test_personality_adds_the_chosen_style_and_name(jarvis):
     await jarvis.manager.update_setting("personality", "call_me", "  boss ")
     context = (await jarvis.manager.prompt_context())["personality"]
     assert "cheeky" in context and 'called "boss"' in context
+
+
+async def test_big_screen_by_voice_and_not_mistaken_for_an_app(jarvis):
+    stage = listen(jarvis, "stage")
+    assert await say(jarvis, "Big screen please") == "Going big."
+    assert await say(jarvis, "hologram mode") == "Going big."
+    assert await say(jarvis, "close the hologram") == "Back to normal."
+    assert await say(jarvis, "back to normal") == "Back to normal."
+    assert stage == [True, True, False, False]

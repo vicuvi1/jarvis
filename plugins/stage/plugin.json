@@ -1,0 +1,9 @@
+{
+  "name": "stage",
+  "version": "1.0.0",
+  "description": "The big screen: \"big screen\" or \"hologram mode\" puts Jarvis full screen with the hologram in the middle, \"back to normal\" leaves it. Also F11 or the button next to the microphone.",
+  "class": "StagePlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {}
+}

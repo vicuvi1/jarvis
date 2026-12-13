@@ -228,6 +228,10 @@ Each plugin = folder `plugins/<name>/` with:
   status and the user's words on bus topic `"engine"`, and the presenter stops when the user talks
 - `plugins/personality`: style (friendly, cheeky, calm, formal) and what Jarvis calls the user,
   added to Claude's context
+- Big screen (`setStage` in `app.js`, `plugins/stage`, bus topic `"stage"`, F11): the window goes full
+  screen, the eclipse moves into the hologram (`#holo`, 3D rings in CSS) with HUD bars, the spoken
+  line and the background job card. A report board opens it too and puts the hologram in the
+  corner. Its rings pause with the rest of the page when it rests
 - Mini Jarvis (`ui/mini.py`, `mini.html`, setting `mini_window`): a second pywebview window, made with
   `focus=False` and shown with Windows' ShowWindow(SW_SHOWNOACTIVATE); pywebview's `show()` would take
   the keyboard. Never set `on_top` from a thread (it can freeze the app) and never make it

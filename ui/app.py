@@ -243,6 +243,9 @@ class Api:
     def board_closed(self):
         self._app.board_closed()
 
+    def set_big_screen(self, on: bool) -> bool:
+        return self._app.set_big_screen(on)
+
     def set_do_not_disturb(self, on: bool) -> dict:
         return self._app.set_do_not_disturb(on)
 
@@ -319,6 +322,7 @@ class JarvisApp:
         self.manager.bus.subscribe("work", self.show_work)
         self.manager.bus.subscribe("board", self.show_board)
         self.manager.bus.subscribe("board_focus", self.focus_card)
+        self.manager.bus.subscribe("stage", self.show_stage)
         self.manager.bus.subscribe("can_undo", self.show_undo)
         self.manager.bus.subscribe("project", self.on_project)
         self.mcp = McpManager(self.settings, self.db)
@@ -331,6 +335,7 @@ class JarvisApp:
         self.engine = None
         self.muted = False
         self.visible = True
+        self.big_screen = False
         self.quitting = False
         self.told_about_tray = False
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
@@ -459,6 +464,19 @@ class JarvisApp:
     async def focus_card(self, index: int | None):
         """The card Jarvis is talking about while he presents the board."""
         self.send({"type": "board_focus", "index": index})
+
+    async def show_stage(self, on: bool):
+        """ "Big screen" or "back to normal" by voice: the page switches and calls set_big_screen."""
+        if on and not self.visible:
+            self.show_window()
+        self.send({"type": "stage", "on": on})
+
+    def set_big_screen(self, on: bool) -> bool:
+        """The page went to the big screen (or back): the window fills the screen with it."""
+        if bool(on) != self.big_screen and self.window:
+            self.window.toggle_fullscreen()
+            self.big_screen = bool(on)
+        return self.big_screen
 
     def board_closed(self):
         """Esc or the cross took the board away: stop presenting it."""

@@ -1345,3 +1345,106 @@ button.board-picture { cursor: pointer; }
 .board-play { position: absolute; display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: rgba(8, 10, 14, 0.7); color: var(--text); font-size: 20px; box-shadow: 0 0 24px -4px var(--job); }
 button.board-picture:hover .board-play { background: var(--job); color: var(--ink); }
 @media (max-width: 640px) { .board-card.bars, .board-card.sources { grid-column: auto; } }
+
+/* The big screen: a dark stage, HUD bars at the top and bottom, the hologram in the middle */
+.stage {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  background:
+    radial-gradient(ellipse at 50% 46%, color-mix(in srgb, var(--job) 13%, transparent) 0%, transparent 46%),
+    linear-gradient(rgba(92, 200, 255, 0.035) 1px, transparent 1px) 0 0 / 100% 46px,
+    linear-gradient(90deg, rgba(92, 200, 255, 0.035) 1px, transparent 1px) 0 0 / 46px 100%,
+    #06070a;
+  animation: fade 0.35s ease-out;
+}
+.stage[hidden] { display: none; }
+.stage-top, .stage-bottom { display: flex; align-items: center; gap: 14px; padding: 14px 22px; font-size: 11px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+.stage-top { border-bottom: 1px solid rgba(92, 200, 255, 0.1); }
+.stage-bottom { grid-row: 4; border-top: 1px solid rgba(92, 200, 255, 0.1); }
+.stage-name { color: var(--text); }
+.stage-state { color: var(--state, var(--job)); }
+.stage-state::before { content: "● "; }
+.stage-clock { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text); }
+.stage-buttons { display: flex; gap: 8px; }
+.hud-button { padding: 5px 10px; border: 1px solid rgba(92, 200, 255, 0.35); border-radius: 3px; background: rgba(92, 200, 255, 0.04); color: var(--text); font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.hud-button:hover { border-color: var(--job); background: rgba(92, 200, 255, 0.14); }
+.hud-button.on { border-color: var(--error); color: var(--error); }
+.stage-label { color: var(--job); }
+.stage-meter { width: 160px; height: 6px; border-radius: 1px; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.08) 0 6px, transparent 6px 8px); overflow: hidden; }
+.stage-meter i { display: block; height: 100%; width: calc(var(--level) * 100%); background: repeating-linear-gradient(90deg, var(--lime) 0 6px, transparent 6px 8px); transition: width 0.09s linear; }
+.stage-db { min-width: 64px; font-variant-numeric: tabular-nums; color: var(--text); letter-spacing: 0.06em; }
+.stage-hint { margin-left: auto; color: var(--faint); letter-spacing: 0.1em; }
+.stage-said { grid-row: 3; justify-self: center; width: min(880px, calc(100% - 60px)); min-height: 3.2em; margin: 0 0 18px; text-align: center; font: 500 20px/1.45 var(--display); color: var(--text); text-shadow: 0 0 18px rgba(92, 200, 255, 0.35); }
+.stage-said:not(:empty)::before { content: attr(data-who); display: block; margin-bottom: 4px; font: 700 10px/1 var(--font); letter-spacing: 0.2em; text-transform: uppercase; color: var(--job); }
+.stage-said[data-who="You"]::before { color: var(--lime); }
+.stage-job { position: fixed; z-index: 8; left: 28px; top: 50%; transform: translateY(-50%); width: 300px; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid rgba(92, 200, 255, 0.45); border-radius: 4px; background: rgba(6, 12, 18, 0.82); box-shadow: 0 0 40px -16px var(--job); animation: rise 0.4s var(--ease); }
+.stage-job[hidden], body:not(.stage-on) .stage-job, body.board-open .stage-job { display: none; }
+.stage-job h3 { margin: 0; font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.stage-job-step { margin: 0; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.stage-job .job-gauges { padding: 0; border: 0; background: none; }
+body.stage-on .confirm-card:not([hidden]) { position: fixed; z-index: 9; left: 50%; bottom: 84px; width: min(520px, calc(100% - 40px)); transform: translateX(-50%); }
+body.stage-on .banner { position: fixed; z-index: 9; top: 58px; left: 50%; transform: translateX(-50%); }
+
+/* The hologram: the eclipse in the middle of rings that turn in 3D. Calm when idle, the
+   rings open up with your voice, spin fast while thinking and send out light while speaking. */
+.holo {
+  --holo: min(54vmin, 500px);
+  position: fixed;
+  z-index: 8;
+  left: 50%;
+  top: 46%;
+  width: var(--holo);
+  height: var(--holo);
+  display: none;
+  transform: translate(-50%, -50%);
+  perspective: 1100px;
+  pointer-events: none;
+  transition: left 0.9s var(--ease), top 0.9s var(--ease), transform 0.9s var(--ease);
+}
+body.stage-on .holo { display: block; }
+body.stage-on.board-open .holo { left: calc(100% - 80px); top: calc(100% - 80px); transform: translate(-50%, -50%) scale(0.26); }
+.holo-scale, .gyro { position: absolute; inset: 0; transform-style: preserve-3d; }
+.holo-scale { transition: transform 0.12s linear, filter 0.4s; filter: drop-shadow(0 0 10px rgba(92, 200, 255, 0.55)); }
+.gyro { animation: gyro 48s linear infinite; }
+@keyframes gyro { from { transform: rotateX(64deg) rotateZ(0deg); } to { transform: rotateX(64deg) rotateZ(360deg); } }
+.ring { position: absolute; border-radius: 50%; border: 2px solid var(--job); }
+.r1 { inset: 4%; border-color: rgba(92, 200, 255, 0.9); animation: spin-y 16s linear infinite; }
+.r2 { inset: 11%; border-color: var(--notes); border-width: 3px; animation: spin-x 11s linear infinite; }
+.r3 { inset: 17%; border-color: rgba(185, 155, 255, 0.85); border-style: dashed; animation: spin-y 21s linear infinite reverse; }
+.r4 { inset: -2%; border-width: 1px; border-color: rgba(92, 200, 255, 0.4); animation: spin-z 30s linear infinite; }
+.r1::before, .r1::after { content: ""; position: absolute; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 12px 3px var(--job); }
+.r1::before { top: -5px; }
+.r1::after { bottom: -5px; }
+@keyframes spin-y { from { transform: rotateY(0deg); } to { transform: rotateY(360deg); } }
+@keyframes spin-x { from { transform: rotateX(70deg) rotateZ(0deg); } to { transform: rotateX(70deg) rotateZ(360deg); } }
+@keyframes spin-z { from { transform: rotateZ(0deg); } to { transform: rotateZ(360deg); } }
+.ticks { position: absolute; inset: -7%; border-radius: 50%; background: repeating-conic-gradient(rgba(92, 200, 255, 0.75) 0 0.7deg, transparent 0.7deg 7.5deg); mask: radial-gradient(closest-side, transparent 94%, #000 95%, #000 99%, transparent 100%); animation: spin-z 60s linear infinite reverse; }
+.axis { position: absolute; left: -16%; right: -16%; top: 50%; height: 2px; margin-top: -1px; background: linear-gradient(90deg, transparent, var(--notes) 30%, #fff 50%, var(--notes) 70%, transparent); opacity: 0.7; transform: rotate(-26deg); }
+.holo-wave { position: absolute; inset: 24%; border-radius: 50%; border: 2px solid var(--job); opacity: 0; }
+.holo-core { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: auto; }
+.holo-core .eclipse { --size: calc(var(--holo) * 0.5); }
+.holo::after { content: ""; position: absolute; inset: -8%; border-radius: 50%; pointer-events: none; background: repeating-linear-gradient(transparent 0 3px, rgba(92, 200, 255, 0.05) 3px 4px); mask: radial-gradient(closest-side, #000 60%, transparent); }
+
+body.stage-on[data-state="listening"] .holo-scale { transform: scale(calc(1.04 + var(--level) * 0.16)); filter: drop-shadow(0 0 14px var(--lime)); }
+body.stage-on[data-state="listening"] .ring { border-color: var(--lime); }
+body.stage-on:is([data-state="thinking"], [data-state="loading"]) .gyro { animation-duration: 7s; }
+body.stage-on:is([data-state="thinking"], [data-state="loading"]) .ring { animation-duration: 2.6s; }
+body.stage-on[data-state="thinking"] .holo-scale { filter: drop-shadow(0 0 16px var(--memory)); }
+body.stage-on[data-state="speaking"] .holo-wave { animation: holo-wave 1.8s ease-out infinite; }
+body.stage-on[data-state="speaking"] .holo-wave + .holo-wave { animation-delay: 0.9s; }
+@keyframes holo-wave { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(2.1); } }
+body.stage-on[data-face="ask"] .ring { border-color: var(--lime); }
+body.stage-on[data-state="muted"] .holo-scale { filter: grayscale(1) brightness(0.6); }
+body.stage-on[data-state="error"] .ring { border-color: var(--error); }
+
+/* Arriving: the rings unfold from a flat line. A new state: a short flicker, like a hologram. */
+.holo.unfold .holo-scale { animation: unfold 1.2s var(--ease) backwards; }
+@keyframes unfold { from { opacity: 0; transform: rotateX(88deg) scale(0.3); } 60% { opacity: 1; } }
+.holo.flicker .holo-scale { animation: flicker 0.35s steps(2) 1; }
+@keyframes flicker { 0% { opacity: 0.4; } 40% { opacity: 1; } 60% { opacity: 0.6; } 100% { opacity: 1; } }
+
+/* Resting: the rings stand still where they are (no CPU or graphics work while idle). */
+body.resting .holo *, body.resting .holo { animation-play-state: paused; }

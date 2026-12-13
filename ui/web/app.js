@@ -70,8 +70,14 @@ const jarvis = {
       if (lastStatus === "loading" && event.value === "idle") refreshDashboard();
       setStatus(event.value);
     }
-    else if (event.type === "user") addUserMessage(event.text, event.spoken);
-    else if (event.type === "assistant") addReplyText(event.text);
+    else if (event.type === "user") {
+      addUserMessage(event.text, event.spoken);
+      stageSay("you", event.text);
+    }
+    else if (event.type === "assistant") {
+      addReplyText(event.text);
+      stageSay("jarvis", event.text);
+    }
     else if (event.type === "assistant_end") {
       $("announcer").textContent = lastMessage("jarvis")?.raw || "";
       currentReply = null;
@@ -88,6 +94,7 @@ const jarvis = {
     else if (event.type === "work") showWork(event.work);
     else if (event.type === "board") showBoard(event.board);
     else if (event.type === "board_focus") focusCard(event.index);
+    else if (event.type === "stage") setStage(event.on);
     else if (event.type === "conversation") setTalkingFreely(event.value);
     else if (event.type === "overheard") markOverheard();
     else if (event.type === "new_conversation") clearChat(event.id);
@@ -104,7 +111,9 @@ function setStatus(value) {
   }
   lastStatus = value;
   const shown = muted && value === "idle" ? "muted" : value;
+  if (document.body.dataset.state !== shown && stageOn) flicker();
   document.body.dataset.state = shown;
+  $("stage-state").textContent = STATUS_TEXT[shown] || shown;
   stayAwake();
   const wakeWord = state?.settings.listen_mode === "wake_word";
   const hint = shown === "idle" && talkingFreely ? FREE_TALK_HINT
@@ -229,6 +238,7 @@ function showWork(work) {
     addToChat(card, false);
   }
   workCards[work.id] = card;
+  if (work.kind === "background") showStageJob(work);
   $("thinking").hidden = true;
   renderRuns();
   showHeadline();
@@ -296,10 +306,78 @@ function tickJobClocks() {
   }
 }
 
+/* The big screen: the window goes full screen, the eclipse moves into the middle of a
+   hologram (rings of light that turn with what Jarvis does) and the chat makes way for one
+   line of what was said. A report board puts the hologram in the corner. Esc, Exit, F11 or
+   "back to normal" leave it. The rings stop turning when the page rests, like the eclipse. */
+let stageOn = false;
+let stageForBoard = false;
+let stageWho = "";
+
+function setStage(on, forBoard = false) {
+  if (on === stageOn) return;
+  stageOn = on;
+  stageForBoard = on && forBoard;
+  document.body.classList.toggle("stage-on", on);
+  $("stage").hidden = !on;
+  if (on) {
+    $("holo-core").append($("talk"));
+    unfold();
+    tickStageClock();
+  } else {
+    document.querySelector(".hero").prepend($("talk"));
+    if (!$("board").hidden) closeBoard();
+  }
+  stayAwake();
+  window.pywebview?.api.set_big_screen(on);
+}
+
+function unfold() {
+  const holo = $("holo");
+  holo.classList.remove("unfold");
+  void holo.offsetWidth;
+  holo.classList.add("unfold");
+}
+
+function flicker() {
+  const holo = $("holo");
+  holo.classList.remove("flicker");
+  void holo.offsetWidth;
+  holo.classList.add("flicker");
+}
+
+/* One line under the hologram: what you said, then what Jarvis says (the spoken part only). */
+function stageSay(who, text) {
+  const line = $("stage-said");
+  if (who !== stageWho || who === "you") line.dataset.raw = "";
+  stageWho = who;
+  line.dataset.raw = (line.dataset.raw || "") + text;
+  const spoken = line.dataset.raw.split("\n---")[0].trim();
+  line.dataset.who = who === "you" ? "You" : "Jarvis";
+  line.textContent = spoken.length > 240 ? `…${spoken.slice(-240)}` : spoken;
+}
+
+function showStageJob(work) {
+  const box = $("stage-job");
+  box.hidden = false;
+  const running = work.steps.find((step) => step.status === "running");
+  box.replaceChildren(
+    make("h3", "", work.goal),
+    make("p", "stage-job-step", running ? running.title : isOpen(work) ? "Working out what's next" : "Done"),
+  );
+  if (work.counts?.steps) box.append(jobGauges(work));
+}
+
+function tickStageClock() {
+  if (stageOn) $("stage-clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 /* The report board: a background job's cards full screen. Esc, the cross or "close the
    report" takes it away. Its text comes from web pages: only ever set as textContent. */
 function showBoard(board) {
   const shown = $("board");
+  if (board && !stageOn) setStage(true, true);
+  else if (!board && stageForBoard) setStage(false);
   shown.hidden = !board;
   document.body.classList.toggle("board-open", Boolean(board));
   focusCard(null);
@@ -573,12 +651,15 @@ function leaveOldConversation() {
 function setLevel(dbfs) {
   const level = dbfs === null ? 0 : Math.min(1, Math.max(0, (dbfs + 60) / 35));
   document.body.style.setProperty("--level", level.toFixed(2));
+  if (stageOn) $("stage-db").textContent = dbfs === null ? "– dB" : `${dbfs.toFixed(1)} dB`;
 }
 
 function setMuted(value) {
   muted = value;
   $("mute-button").classList.toggle("muted", muted);
   $("mute-button").title = muted ? "Unmute microphone" : "Mute microphone";
+  $("stage-mute").textContent = muted ? "Unmute" : "Mute";
+  $("stage-mute").classList.toggle("on", muted);
   setStatus(lastStatus);
 }
 
@@ -2254,10 +2335,20 @@ $("language").addEventListener("change", () => {
 });
 $("tts").addEventListener("change", showKokoroVoice);
 document.addEventListener("keydown", (event) => {
+  if (event.key === "F11") {
+    event.preventDefault();
+    setStage(!stageOn);
+  }
   if (event.key !== "Escape") return;
   if (!$("board").hidden) closeBoard();
+  else if (stageOn) setStage(false);
   else closePanels();
 });
+$("stage-button").addEventListener("click", () => setStage(true));
+$("stage-exit").addEventListener("click", () => setStage(false));
+$("stage-mute").addEventListener("click", () => $("mute-button").click());
+$("stage-report").addEventListener("click", () => window.pywebview.api.show_report());
+setInterval(tickStageClock, 15000);
 $("board-close").addEventListener("click", closeBoard);
 tickClock();
 setInterval(tickClock, 1000);

@@ -187,8 +187,10 @@ def find_app(name: str, apps: dict) -> tuple[str, str] | None:
     return None
 
 
-# "Open/close the report" is the tasks plugin's board, not an app.
-REPORT = r"(?:the |my |that |your )?(?:research |new )?(?:report|board)\b"
+# "Open/close the report" (the tasks plugin's board) and "open/close the big screen" (the stage
+# plugin) are not apps.
+REPORT = (r"(?:(?:the |my |that |your )?(?:research |new )?(?:report|board)"
+          r"|(?:the )?(?:big screen|full ?screen|hologram|hud))\b")
 
 
 class SystemPlugin(BasePlugin):
