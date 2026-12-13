@@ -1,5 +1,6 @@
 """Timers, reminders and alarms, kept in the plugin's own SQLite file so they survive a restart.
-An alarm also rings (Windows' alarm sound) until the user says or types anything."""
+An alarm also rings (Windows' alarm sound) until the user says or types anything.
+"Snooze" with nothing of its own to snooze goes to the morning plugin (bus topic "snooze")."""
 import asyncio
 import re
 import sys
@@ -222,7 +223,7 @@ class TimersPlugin(BasePlugin):
                      rf"(?: (?P<day>today|tomorrow))?(?: at)? {CLOCK_TIME}{REPEAT}"),
                 ],
                 handler=self.alarm_intent,
-                examples=["Set an alarm for 7 am", "Wake me up at 6:30 every weekday",
+                examples=["Set an alarm for 7 am", "Set an alarm for 6:30 every weekday",
                           "Wake me up tomorrow at 7"],
             ),
             Intent(
@@ -360,7 +361,9 @@ class TimersPlugin(BasePlugin):
     async def snooze_intent(self, match: IntentMatch) -> str:
         self.stop_ringing()
         if not self.last_fired or time.time() - self.last_fired[0] > SNOOZE_WITHIN_SECS:
-            return "There's nothing to snooze."
+            request = {"reply": None}
+            await self.ctx.bus.publish("snooze", request)
+            return request["reply"] or "There's nothing to snooze."
         seconds = SNOOZE_MINUTES * 60
         if match.groups.get("amount"):
             seconds = duration_seconds(match.groups["amount"], match.groups["unit"]) or seconds

@@ -111,7 +111,7 @@
   const modes = {
     idle:[.07,.64,1], listening:[.15,1,.66], thinking:[.48,.29,1],
     speaking:[.08,.84,1], working:[.18,.53,1], ask:[1,.48,.06],
-    error:[1,.09,.045], muted:[.34,.43,.55]
+    error:[1,.09,.045], muted:[.34,.43,.55], waking:[1,.58,.2]
   };
   let draw, frame=0, last=0, time=0, fade=0, volume=0, pressure=0, failed=false;
   let state=[0,0,0,0,0,0,...modes.idle];
@@ -119,6 +119,7 @@
     frame=0;
     const quality=body.dataset.graphics, small=body.classList.contains("board-open");
     const mode=body.dataset.face==="ask" ? "ask" : body.dataset.state==="loading" ? "thinking" :
+      body.classList.contains("waking") && body.dataset.state==="idle" ? "waking" :
       body.classList.contains("job-running") && ["idle","thinking"].includes(body.dataset.state)
         ? "working" : body.dataset.state;
     const still=body.classList.contains("resting") || reduced.matches || quality==="minimal" || mode==="muted";
