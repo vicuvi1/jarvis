@@ -7,8 +7,11 @@ import pytest
 
 from tests.test_first_plugins import FakeSpeakers, jarvis, say  # noqa: F401
 
-from plugins.morning.plugin import (greeting, next_wake, parse_time, ring_due, say_length,
+from core.plugin import ToolResult
+from plugins.morning.plugin import (greeting, next_wake, parse_time, plain_lines, say_length,
                                     sleep_debt, smart_moment, weather_words, windows_wake_script)
+from plugins.morning.sleep import (calendar_plan, insights, is_answer, math_question,
+                                   weekend_drift)
 
 
 def test_times_and_days():
@@ -20,12 +23,6 @@ def test_times_and_days():
     assert next_wake(friday_night, "06:00", "every day") == datetime(2026, 12, 12, 6, 0)
     assert next_wake(friday_night, "06:00", "weekdays") == datetime(2026, 12, 14, 6, 0)
     assert next_wake(friday_night, "06:00", "every day", skip="2026-12-12") == datetime(2026, 12, 13, 6, 0)
-    monday = datetime(2026, 12, 14, 6, 5)
-    six = datetime(2026, 12, 14, 6, 0)
-    assert ring_due(monday, six, "weekdays", done="", skip="")
-    assert not ring_due(monday, six, "weekdays", done="2026-12-14", skip="")
-    assert not ring_due(monday + timedelta(hours=2), six, "weekdays", done="", skip="")
-    assert not ring_due(datetime(2026, 12, 13, 6, 5), datetime(2026, 12, 13, 6, 0), "weekdays", "", "")
     assert say_length(7.5 * 3600) == "7 hours 30 minutes"
     assert say_length(1800) == "30 minutes"
     assert "-Daily -At 06:30" in windows_wake_script(datetime(2026, 12, 14, 6, 30), "every day")
@@ -60,10 +57,21 @@ def morning(jarvis, monkeypatch):  # noqa: F811
     monkeypatch.setattr(module, "play_sound", played.append)
     monkeypatch.setattr(module, "stay_awake", lambda how: None)
     monkeypatch.setattr(module, "turn_screen_on", lambda: None)
+    monkeypatch.setattr(module, "turn_screens_off", lambda: None)
     monkeypatch.setattr(module, "put_pc_to_sleep", lambda: slept.append(True))
     monkeypatch.setattr(module, "powershell", scripts.append)
     monkeypatch.setattr(module, "seconds_since_input", lambda: 10_000)
     monkeypatch.setattr(module, "GREETING_SECS", 0)
+    real_tool = plugin.tool
+    plugin.fake_tools, plugin.tools_called = {}, []
+
+    async def tool(name, args):
+        plugin.tools_called.append(name)
+        if name.split("__")[0] in ("media", "google", "todo") or name == "system__open_app":
+            return plugin.fake_tools.get(name)
+        return await real_tool(name, args)
+
+    monkeypatch.setattr(plugin, "tool", tool)
 
     def collect(into):
         async def handler(event):
@@ -98,7 +106,7 @@ async def test_rings_louder_snoozes_and_logs_the_night(jarvis, morning):  # noqa
     assert plugin.ringing
     await jarvis.manager.bus.publish("heard", "I'm up")
     assert not plugin.ringing and played[-1] is False
-    assert events[-1] == {"ringing": False, "slept": "7 hours 30 minutes"}
+    assert events[-1] == {"ringing": False, "rate": True, "slept": "7 hours 30 minutes"}
     assert "I slept 7 hours 30 minutes" in asked[-1]
     assert round(FakeSpeakers.level * 100) == 35
     assert (await say(jarvis, "How did I sleep?")).startswith("Last night you slept 7 hours 30 minutes")
@@ -224,3 +232,124 @@ async def test_good_night_and_the_alarm_by_voice(jarvis, morning):  # noqa: F811
     await jarvis.manager.bus.publish("heard", "wait, one more thing")
     assert plugin.going_to_sleep is None
     assert await say(jarvis, "Five more minutes") is None
+
+
+CALENDAR = """2026-12-14:
+  all day: Bank holiday [id a1]
+2026-12-15:
+  08:00: Dentist at Main St [id b2]
+  10:00: Standup [id c3]
+"""
+
+
+def test_calendar_plan_moves_or_skips_the_alarm():
+    assert calendar_plan(CALENDAR, datetime(2026, 12, 14).date(), datetime(2026, 12, 14, 6, 0), 60) == (
+        "off", None, "Bank holiday")
+    assert calendar_plan(CALENDAR, datetime(2026, 12, 15).date(), datetime(2026, 12, 15, 7, 30), 60) == (
+        "early", datetime(2026, 12, 15, 7, 0), "08:00 Dentist at Main St")
+    assert calendar_plan(CALENDAR, datetime(2026, 12, 15).date(), datetime(2026, 12, 15, 6, 0), 60) is None
+    assert calendar_plan("No events.", datetime(2026, 12, 15).date(), datetime(2026, 12, 15, 6, 0), 60) is None
+    assert plain_lines("Today is 2026-12-14.\n[id 9] Call the bank (due 2026-12-14)") == [
+        "Call the bank (due 2026-12-14)"]
+
+
+def test_insights_drift_and_the_challenge():
+    nights = []
+    for day in range(12):
+        early = day % 2 == 0
+        bed = datetime(2026, 11, 1 + day, 22 if early else 0, 30) + (timedelta(0) if early else timedelta(days=1))
+        up = datetime(2026, 11, 2 + day, 6, 30)
+        nights.append((bed.timestamp(), up.timestamp(), 5 if early else 2))
+    found = insights(nights, 7.5)
+    assert found and "5.0 out of 5 after going to bed before 23:00" in found[0]
+    assert insights(nights[:5], 7.5) == []
+    week = [("2026-12-08", datetime(2026, 12, 7, 23, 0).timestamp(), 0),
+            ("2026-12-09", datetime(2026, 12, 8, 23, 0).timestamp(), 0),
+            ("2026-12-12", datetime(2026, 12, 12, 1, 30).timestamp(), 0)]
+    assert weekend_drift(week) == 2.5
+    question, answer = math_question()
+    assert question.startswith("What is ") and answer.isdigit()
+    assert is_answer("it's 65", "65", "math") and is_answer("sixty five", "65", "math")
+    assert not is_answer("sixty", "65", "math")
+    assert is_answer("I am awake and getting up", "I am awake and getting up.", "phrase")
+    assert not is_answer("stop", "I am awake and getting up", "phrase")
+
+
+async def test_rating_and_what_helps(jarvis, morning):  # noqa: F811
+    plugin, _, _, events, *_ = morning
+    assert await say(jarvis, "four") is None
+    assert await say(jarvis, "Rate my sleep 4") == "I have no night logged for today to rate."
+    up = datetime.now()
+    plugin.log_night((up - timedelta(hours=7)).timestamp(), up.timestamp(), alarm=True)
+    assert await say(jarvis, "Rate my sleep 4") == "Noted: 4 out of 5."
+    plugin.rate_until = time.time() + 60
+    assert await say(jarvis, "five") == "Noted: 5 out of 5."
+    plugin.log_night((up - timedelta(hours=7)).timestamp(), up.timestamp(), alarm=True)
+    assert plugin.rated_nights()[0][2] == 5
+    await plugin.rate_button(3)
+    assert events[-1]["rated"] == "Noted: 3 out of 5."
+    assert (await say(jarvis, "What helps me sleep?")).startswith("I need at least 10 rated nights")
+
+
+async def test_the_challenge_needs_the_answer(jarvis, morning, monkeypatch):  # noqa: F811
+    plugin, module, played, events, *_ = morning
+    monkeypatch.setattr(module, "seconds_since_input", lambda: 0)
+    plugin.ctx.settings.set("challenge", "math")
+    plugin.ctx.settings.set("talk_first", False)
+    plugin.start_ringing()
+    await asyncio.sleep(0.05)
+    assert events[-1]["question"].startswith("What is ")
+    assert not plugin.touched()
+    await jarvis.manager.bus.publish("heard", "I'm up")
+    assert plugin.ringing and jarvis.announced[-1].startswith("Not quite. What is ")
+    await jarvis.manager.bus.publish("heard", f"it's {plugin.answer}")
+    assert not plugin.ringing and played[-1] is False
+
+
+async def test_stop_or_snooze_from_the_phone(jarvis, morning):  # noqa: F811
+    plugin, *_ = morning
+    request = {"text": "up", "reply": None}
+    await jarvis.manager.bus.publish("phone_reply", request)
+    assert request["reply"] is None
+    plugin.start_ringing()
+    await asyncio.sleep(0.05)
+    request = {"text": "snooze", "reply": None}
+    await jarvis.manager.bus.publish("phone_reply", request)
+    assert request["reply"] == "Okay, 9 more minutes." and plugin.ring_later_at
+    request = {"text": "I'm up", "reply": None}
+    await jarvis.manager.bus.publish("phone_reply", request)
+    assert request["reply"] == "Alarm off. Good morning!" and not plugin.ring_later_at
+    assert not plugin.still_up_at
+
+
+async def test_the_calendar_moves_the_alarm(jarvis, morning, monkeypatch):  # noqa: F811
+    plugin, module, *_, scripts, _ = morning
+    monkeypatch.setattr(module, "seconds_since_input", lambda: 0)
+    plugin.ctx.settings.set("wake_time", "07:30")
+    plugin.fake_tools["google__calendar_events"] = ToolResult(CALENDAR)
+    evening = datetime(2026, 12, 14, 21, 0)
+    await plugin.check(evening)
+    assert plugin.get("plan_kind") == "early"
+    assert "Jarvis wake-up early" in scripts[-1] and "2026-12-15 06:40:00" in scripts[-1]
+    assert plugin.alarm_for(datetime(2026, 12, 15).date()) == datetime(2026, 12, 15, 7, 0)
+    await plugin.check(datetime(2026, 12, 14, 23, 15))
+    assert jarvis.announced[-1].startswith("It's 23:15. To sleep 7 and a half hours before your 07:00")
+    assert "Early start tomorrow: 08:00 Dentist at Main St. I'll wake you at 07:00." in jarvis.announced[-1]
+    assert "media__control" in plugin.tools_called
+    await plugin.check(datetime(2026, 12, 15, 0, 1))
+    assert jarvis.announced[-1].startswith("It's 00:01, half an hour past your bedtime")
+    plugin.planned_at = 0
+    await plugin.plan_tomorrow(datetime(2026, 12, 13, 21, 0))
+    assert plugin.alarm_for(datetime(2026, 12, 14).date()) is None
+
+
+async def test_morning_setup_shows_today_and_opens_apps(jarvis, morning):  # noqa: F811
+    plugin, *_, boards = morning
+    plugin.ctx.settings.set("open_apps", "Outlook, Spotify")
+    plugin.fake_tools["todo__list"] = ToolResult("Today is 2026-12-14.\n[id 1] Call the bank")
+    plugin.fake_tools["google__calendar_today"] = ToolResult("No events.")
+    await plugin.morning_setup(7 * 3600)
+    assert boards[-1]["cards"][0]["value"] == "7 hours"
+    assert boards[-1]["cards"][1] == {"kind": "list", "title": "To do today", "points": ["Call the bank"]}
+    assert len(boards[-1]["cards"]) == 2
+    assert plugin.tools_called.count("system__open_app") == 2

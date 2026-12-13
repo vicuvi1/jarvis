@@ -1,20 +1,26 @@
 """Morning: wakes the user up and keeps a sleep log.
 
-Evening: at bedtime minus the sleep goal Jarvis says when to go to bed. "Good night" puts the PC
-to sleep after 30 seconds (saying anything or touching the mouse keeps it on).
+Evening: once an hour Jarvis reads tomorrow in the calendar: an early first event moves the alarm
+earlier, a holiday or day off skips it. At bedtime minus the sleep goal it says when to go to bed
+(and that tomorrow starts early, or that the weekend drifted), turns the volume down and pauses
+music; half an hour after bedtime it says it once more. "Good night" turns the screens off and
+puts the PC to sleep after 30 seconds (saying anything or touching the mouse keeps it on).
 
 Morning: a Windows task with "wake the computer to run this task" starts the PC (and Jarvis, if
 it was closed). With smart wake the PC wakes 20 minutes early, and Jarvis rings when a 90-minute
 sleep cycle ends in those 20 minutes, else at the set time. It turns the screen on, shows the
 sunrise, says good morning with the weather, then plays the user's music or the alarm sound, soft
 at first and louder every 20 seconds, until the user touches the mouse or keyboard, presses "I'm
-up" or says something. After 5 minutes without that it writes to the user's phone (Telegram).
-"Snooze" gives 9 more minutes. Then: how long they slept and the briefing. Five minutes later
-it asks "Still up?" and rings again when nobody answers.
+up" or says something; with the wake-up challenge only the right answer stops it. After 5 minutes
+without that it writes to the user's phone (Telegram), where "up" or "snooze" answers it.
+"Snooze" gives 9 more minutes. Then: how long they slept, today's board, the user's morning apps,
+the briefing and "rate your sleep 1 to 5". Five minutes later it asks "Still up?" and rings
+again when nobody answers.
 
 The sleep log needs no "good night": bedtime is the last time the user touched the PC before a
 pause of 3 hours or more, and the wake-up is the alarm's "I'm up" or, without the alarm, the
-first touch in the morning after that pause. "Show my sleep" puts the last week on the board.
+first touch in the morning after that pause. "Show my sleep" puts the last week on the board,
+"What helps me sleep?" compares the rated nights. The calculations are in sleep.py.
 """
 import asyncio
 import ctypes
@@ -27,18 +33,21 @@ from datetime import date, datetime, timedelta
 
 from core.idle import seconds_since_input
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from plugins.morning.sleep import (SMART_WINDOW_MINUTES, calendar_plan, insights, is_answer,
+                                   math_question, say_hours, say_length, sleep_debt, smart_moment,
+                                   weekend_drift)
 
 TASK_NAME = "Jarvis wake-up"
+EARLY_TASK_NAME = "Jarvis wake-up early"
 TEST_TASK_NAME = "Jarvis wake-up test"
 CHECK_EVERY_SECS = 20
 ACTIVE_WITHIN_SECS = 60
 NIGHT_PAUSE_SECS = 3 * 3600
 MIN_NIGHT_SECS = 3600
 MORNING_HOURS = range(3, 13)
+PLAN_HOURS = (17, 3)
+PLAN_EVERY_SECS = 3600
 RING_LATE_SECS = 3600
-SMART_WINDOW_MINUTES = 20
-CYCLE_MINUTES = 90
-FALL_ASLEEP_MINUTES = 15
 RING_SOUND = r"C:\Windows\Media\Alarm05.wav"
 GREETING_VOLUME = 45
 GREETING_SECS = 8
@@ -51,22 +60,33 @@ TOUCH_GRACE_SECS = 8
 SNOOZE_MINUTES = 9
 STILL_UP_AFTER_SECS = 5 * 60
 STILL_UP_ANSWER_SECS = 2 * 60
+RATE_WITHIN_SECS = 30 * 60
 REMIND_BEFORE_BED_MINUTES = 15
+NUDGE_AFTER_BED_MINUTES = 30
+WIND_DOWN_VOLUME = 30
+DRIFT_HOURS = 1.5
 TEST_AFTER_SECS = 120
 TEST_SLEEP_AFTER_SECS = 10
 SLEEP_AFTER_SECS = 30
 MIN_VOLUME_AFTER = 35
 SNOOZE_WORDS = re.compile(r"\bsnooze\b|more minutes", re.IGNORECASE)
+UP_WORDS = re.compile(r"\b(up|awake|stop|off|ok|okay|yes)\b", re.IGNORECASE)
 WEATHER_NOW = re.compile(r"now: (-?[\d.]+)°\w, ([^,]+)")
+RATING = r"(?P<n>[1-5]|one|two|three|four|five)"
+RATINGS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 CLOCK = r"(?P<time>\d{1,2}(?:[:.]\d{2})?(?: ?[ap]\.? ?m\.?)?)"
 ALARM = r"(?:the |my )?(?:morning alarm|wake[- ]?up(?: alarm| time)?|alarm in the morning)"
 MORNING_ASK = ("Good morning! (Wake-up alarm, I just got up. {slept}Give my morning briefing in "
-               "four short spoken sentences: weather, then today's to-dos and calendar.)")
+               "four short spoken sentences: weather, then today's to-dos and calendar. End by "
+               "asking me to rate my sleep from 1 to 5.)")
 
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x1
 ES_DISPLAY_REQUIRED = 0x2
 MOUSEEVENTF_MOVE = 0x1
+HWND_BROADCAST = 0xFFFF
+WM_SYSCOMMAND = 0x0112
+SC_MONITORPOWER = 0xF170
 
 
 def parse_time(text: str) -> tuple[int, int] | None:
@@ -93,56 +113,13 @@ def wake_moment(day: date, wake_time: str) -> datetime:
 
 
 def next_wake(now: datetime, wake_time: str, days: str, skip: str = "") -> datetime:
-    """The next time the alarm is set for after now."""
+    """The next time the usual alarm is set for after now."""
     day = now.date()
     while True:
         moment = wake_moment(day, wake_time)
         if moment > now and rings_on(day, days) and day.isoformat() != skip:
             return moment
         day += timedelta(days=1)
-
-
-def smart_moment(alarm: datetime, bed: datetime | None) -> datetime:
-    """The end of a 90-minute sleep cycle in the 20 minutes before the alarm, counted from
-    bedtime plus 15 minutes to fall asleep; the alarm itself when no cycle ends there."""
-    if not bed or not timedelta(hours=3) < alarm - bed < timedelta(hours=16):
-        return alarm
-    asleep = bed + timedelta(minutes=FALL_ASLEEP_MINUTES)
-    cycles = (alarm - asleep) // timedelta(minutes=CYCLE_MINUTES)
-    end = asleep + cycles * timedelta(minutes=CYCLE_MINUTES)
-    return end if alarm - end <= timedelta(minutes=SMART_WINDOW_MINUTES) else alarm
-
-
-def ring_due(now: datetime, ring_at: datetime, days: str, done: str, skip: str) -> bool:
-    """Today's ring time has come (at most an hour ago: a PC that was off doesn't ring at 9)
-    and it hasn't rung today."""
-    today = now.date()
-    if today.isoformat() in (done, skip) or not rings_on(today, days):
-        return False
-    return 0 <= (now - ring_at).total_seconds() < RING_LATE_SECS
-
-
-def say_length(seconds: float) -> str:
-    """26100 -> "7 hours 15 minutes"."""
-    minutes = round(seconds / 60)
-    hours, minutes = divmod(minutes, 60)
-    parts = []
-    if hours:
-        parts.append(f"{hours} hour{'s' if hours != 1 else ''}")
-    if minutes or not hours:
-        parts.append(f"{minutes} minute{'s' if minutes != 1 else ''}")
-    return " ".join(parts)
-
-
-def say_hours(hours: float) -> str:
-    """7.5 -> "7 and a half hours"."""
-    whole = int(hours)
-    return f"{whole} and a half hours" if hours - whole >= 0.5 else f"{whole} hours"
-
-
-def sleep_debt(nights: list[float], goal_hours: float) -> float:
-    """Hours short of the goal over these nights (0 when there is no debt)."""
-    return max(0.0, sum(goal_hours - slept / 3600 for slept in nights))
 
 
 def greeting(now: datetime, name: str, weather: str) -> str:
@@ -157,6 +134,16 @@ def weather_words(forecast: str) -> str:
     "3 degrees and cloudy"."""
     found = WEATHER_NOW.search(forecast)
     return f"{round(float(found[1]))} degrees and {found[2]}" if found else ""
+
+
+def plain_lines(listing: str) -> list[str]:
+    """A to-do or calendar tool's lines for a board card: without ids and headings."""
+    lines = []
+    for line in listing.splitlines():
+        line = re.sub(r"\s*\[id [^\]]*\]\s*", " ", line).strip()
+        if line and not line.startswith(("Today is", "No tasks", "No events")) and not re.fullmatch(r"\d{4}-\d{2}-\d{2}:", line):
+            lines.append(line[:90])
+    return lines[:8]
 
 
 def play_sound(on: bool):
@@ -185,6 +172,11 @@ def turn_screen_on():
     if sys.platform == "win32":
         ctypes.windll.user32.mouse_event(MOUSEEVENTF_MOVE, 1, 0, 0, 0)
         ctypes.windll.user32.mouse_event(MOUSEEVENTF_MOVE, -1, 0, 0, 0)
+
+
+def turn_screens_off():
+    if sys.platform == "win32":
+        ctypes.windll.user32.PostMessageW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, 2)
 
 
 def put_pc_to_sleep():
@@ -228,11 +220,14 @@ def windows_wake_script(at: datetime, days: str, name: str = TASK_NAME, once: bo
 
 
 class MorningPlugin(BasePlugin):
-    """The wake-up alarm, "good night", the bedtime reminder and the sleep log."""
+    """The wake-up alarm, "good night", the evening and the sleep log."""
 
     async def setup(self):
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS nights (day TEXT PRIMARY KEY, bed REAL,"
-                               " up REAL, alarm INTEGER)")
+                               " up REAL, alarm INTEGER, rating INTEGER)")
+        columns = [row[1] for row in self.ctx.store.execute("PRAGMA table_info(nights)")]
+        if "rating" not in columns:
+            self.ctx.store.execute("ALTER TABLE nights ADD COLUMN rating INTEGER")
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT)")
         self.ringing: asyncio.Task | None = None
         self.ring_started = 0.0
@@ -240,12 +235,17 @@ class MorningPlugin(BasePlugin):
         self.music_on = False
         self.ring_later_at = 0.0
         self.testing = False
+        self.question = ""
+        self.answer = ""
         self.still_up_at = 0.0
         self.asked_still_up = 0.0
+        self.rate_until = 0.0
+        self.planned_at = 0.0
         self.holding_pc = False
         self.going_to_sleep: asyncio.Task | None = None
         self.unsubscribe = [self.ctx.bus.subscribe("heard", self.on_heard),
-                            self.ctx.bus.subscribe("snooze", self.on_snooze)]
+                            self.ctx.bus.subscribe("snooze", self.on_snooze),
+                            self.ctx.bus.subscribe("phone_reply", self.on_phone_reply)]
         self.scheduling = asyncio.create_task(self.schedule_windows_wake())
         self.task = asyncio.create_task(self.watch())
 
@@ -281,6 +281,15 @@ class MorningPlugin(BasePlugin):
         """What the personality plugin's setting says Jarvis calls the user."""
         return (self.ctx.settings.app_settings.get("plugin.personality.call_me", "") or "").strip()
 
+    async def tool(self, name: str, args: dict) -> ToolResult | None:
+        """Another plugin's "safe" tool, or None when that plugin is off or too slow."""
+        if not self.ctx.run_tool:
+            return None
+        try:
+            return await asyncio.wait_for(self.ctx.run_tool(name, args), 20)
+        except TimeoutError:
+            return None
+
     async def run_windows(self, script: str):
         try:
             await asyncio.to_thread(powershell, script)
@@ -293,10 +302,12 @@ class MorningPlugin(BasePlugin):
             await self.run_windows(f"Unregister-ScheduledTask -TaskName '{TASK_NAME}' "
                                    "-Confirm:$false -ErrorAction SilentlyContinue")
             return
-        at = wake_moment(date.today(), self.setting("wake_time"))
-        if self.setting("smart_wake"):
-            at -= timedelta(minutes=SMART_WINDOW_MINUTES)
-        await self.run_windows(windows_wake_script(at, self.setting("days")))
+        await self.run_windows(windows_wake_script(
+            self.pc_wakes_at(wake_moment(date.today(), self.setting("wake_time"))),
+            self.setting("days")))
+
+    def pc_wakes_at(self, alarm: datetime) -> datetime:
+        return alarm - timedelta(minutes=SMART_WINDOW_MINUTES) if self.setting("smart_wake") else alarm
 
     async def watch(self):
         while True:
@@ -307,14 +318,34 @@ class MorningPlugin(BasePlugin):
         last = float(self.get("last_active", "0"))
         return datetime.fromtimestamp(last) if last else None
 
-    def ring_time(self, day: date) -> datetime:
-        alarm = wake_moment(day, self.setting("wake_time"))
+    def alarm_for(self, day: date) -> datetime | None:
+        """That morning's alarm: the usual time, earlier for an early calendar event, or none
+        (alarm off, a day it doesn't ring, skipped, or a day off in the calendar)."""
+        if not self.setting("wake_up") or day.isoformat() == self.get("skip"):
+            return None
+        if not rings_on(day, self.setting("days")):
+            return None
+        if self.get("plan_day") == day.isoformat():
+            if self.get("plan_kind") == "off":
+                return None
+            if self.get("plan_kind") == "early":
+                return datetime.fromisoformat(self.get("plan_time"))
+        return wake_moment(day, self.setting("wake_time"))
+
+    def next_alarm(self, now: datetime) -> datetime | None:
+        for ahead in range(8):
+            alarm = self.alarm_for(now.date() + timedelta(days=ahead))
+            if alarm and alarm > now:
+                return alarm
+        return None
+
+    def ring_time(self, alarm: datetime) -> datetime:
         return smart_moment(alarm, self.bedtime()) if self.setting("smart_wake") else alarm
 
     async def check(self, now: datetime):
-        """Every 20 seconds: time to ring, to ask "still up?" or to say when to go to bed?
-        Otherwise note when the user was last at the PC, and log a night when they come back
-        in the morning."""
+        """Every 20 seconds: time to ring, to ask "still up?", to plan tomorrow or to talk about
+        bedtime? Otherwise note when the user was last at the PC, and log a night when they
+        come back in the morning."""
         if self.ringing:
             return
         stamp = now.timestamp()
@@ -323,21 +354,21 @@ class MorningPlugin(BasePlugin):
             self.start_ringing()
             return
         today = now.date().isoformat()
-        waiting = False
-        if self.setting("wake_up") and rings_on(now.date(), self.setting("days")) and (
-                today not in (self.get("rang"), self.get("skip"))):
-            if ring_due(now, self.ring_time(now.date()), self.setting("days"), "", ""):
-                self.put("rang", today)
-                self.start_ringing()
-                return
-            alarm = wake_moment(now.date(), self.setting("wake_time"))
-            waiting = timedelta(0) <= alarm - now <= timedelta(minutes=SMART_WINDOW_MINUTES)
+        alarm = self.alarm_for(now.date()) if self.get("rang") != today else None
+        if alarm and 0 <= (now - self.ring_time(alarm)).total_seconds() < RING_LATE_SECS:
+            self.put("rang", today)
+            self.start_ringing()
+            return
+        waiting = bool(alarm) and timedelta(0) <= alarm - now <= timedelta(minutes=SMART_WINDOW_MINUTES)
         if waiting != self.holding_pc:
             self.holding_pc = waiting
             stay_awake("pc" if waiting else None)
         if await self.check_still_up(stamp):
             return
-        await self.remind_bedtime(now)
+        if (now.hour >= PLAN_HOURS[0] or now.hour < PLAN_HOURS[1]) and (
+                time.time() - self.planned_at >= PLAN_EVERY_SECS):
+            await self.plan_tomorrow(now)
+        await self.evening(now)
         if self.ring_later_at or seconds_since_input() >= ACTIVE_WITHIN_SECS:
             return
         last = float(self.get("last_active", "0"))
@@ -362,20 +393,85 @@ class MorningPlugin(BasePlugin):
                 return True
         return False
 
-    async def remind_bedtime(self, now: datetime):
-        """Once an evening, while the user is at the PC: when to go to bed for the sleep goal."""
-        if not (self.setting("wake_up") and self.setting("bedtime_reminder")):
+    def morning_after(self, now: datetime) -> date:
+        """The morning the user goes to sleep towards: tomorrow, or today after midnight."""
+        return now.date() if now.hour < PLAN_HOURS[1] + 9 else now.date() + timedelta(days=1)
+
+    async def plan_tomorrow(self, now: datetime) -> str:
+        """Reads that morning in the calendar: an early first event moves the alarm earlier
+        (a one-time Windows wake), a holiday or day off skips it. Returns what to tell the user."""
+        self.planned_at = time.time()
+        day = self.morning_after(now)
+        if not (self.setting("wake_up") and self.setting("use_calendar")
+                and rings_on(day, self.setting("days")) and day.isoformat() != self.get("skip")):
+            return ""
+        result = await self.tool("google__calendar_events", {"days": 2, "background": True})
+        if not result or result.is_error:
+            return ""
+        usual = wake_moment(day, self.setting("wake_time"))
+        plan = calendar_plan(result.content, day, usual, int(self.setting("ready_minutes")))
+        old = (self.get("plan_day"), self.get("plan_kind"), self.get("plan_time"))
+        if not plan:
+            if old[0] == day.isoformat():
+                self.put("plan_kind", "")
+            return ""
+        kind, wake, why = plan
+        self.put("plan_day", day.isoformat())
+        self.put("plan_kind", kind)
+        self.put("plan_time", wake.isoformat() if wake else "")
+        self.put("plan_why", why)
+        if kind == "early" and old != (day.isoformat(), kind, wake.isoformat()):
+            await self.run_windows(windows_wake_script(self.pc_wakes_at(wake), "", EARLY_TASK_NAME,
+                                                       once=True))
+        return self.plan_words(day)
+
+    def plan_words(self, day: date) -> str:
+        if self.get("plan_day") != day.isoformat():
+            return ""
+        why = self.get("plan_why")
+        if self.get("plan_kind") == "off":
+            return f"Tomorrow is a day off in your calendar ({why}), so no alarm."
+        if self.get("plan_kind") == "early":
+            wake = datetime.fromisoformat(self.get("plan_time"))
+            return f"Early start tomorrow: {why}. I'll wake you at {wake:%H:%M}."
+        return ""
+
+    async def evening(self, now: datetime):
+        """The bedtime reminder (with tomorrow's plan and the weekend drift), turning things
+        down, and one nudge half an hour after bedtime. Only while the user is at the PC."""
+        alarm = self.next_alarm(now)
+        if not (alarm and self.setting("bedtime_reminder")) or seconds_since_input() >= 5 * 60:
             return
-        alarm = next_wake(now, self.setting("wake_time"), self.setting("days"), self.get("skip"))
+        if alarm - now > timedelta(hours=16):
+            return
         bed = alarm - timedelta(hours=self.goal_hours())
         remind = bed - timedelta(minutes=REMIND_BEFORE_BED_MINUTES)
+        nudge = bed + timedelta(minutes=NUDGE_AFTER_BED_MINUTES)
         night = alarm.date().isoformat()
-        if (remind <= now < bed + timedelta(hours=2) and self.get("reminded") != night
-                and seconds_since_input() < 5 * 60):
+        if remind <= now < nudge and self.get("reminded") != night:
             self.put("reminded", night)
+            said = [f"It's {now:%H:%M}. To sleep {say_hours(self.goal_hours())} before your "
+                    f"{alarm:%H:%M} alarm, go to bed by {bed:%H:%M}."]
+            if alarm.date() == now.date() + timedelta(days=1) or now.hour < PLAN_HOURS[1]:
+                said.append(self.plan_words(alarm.date()))
+            drift = weekend_drift(self.nights(14))
+            if alarm.weekday() == 0 and drift >= DRIFT_HOURS:
+                said.append(f"Your weekend bedtimes were {drift:.0f} hours later than in the "
+                            "week, so tonight matters for Monday.")
+            await self.ctx.bus.publish("announce", " ".join(filter(None, said)))
+            await self.wind_down()
+        elif nudge <= now < nudge + timedelta(hours=3) and self.get("nudged") != night:
+            self.put("nudged", night)
             await self.ctx.bus.publish("announce", (
-                f"It's {now:%H:%M}. To sleep {say_hours(self.goal_hours())} before your "
-                f"{alarm:%H:%M} alarm, go to bed by {bed:%H:%M}."))
+                f"It's {now:%H:%M}, half an hour past your bedtime. Say good night when you're done."))
+
+    async def wind_down(self):
+        if not self.setting("wind_down"):
+            return
+        level = await self.volume()
+        if level is not None and level > WIND_DOWN_VOLUME:
+            await self.volume(WIND_DOWN_VOLUME)
+        await self.tool("media__control", {"action": "pause"})
 
     def start_ringing(self):
         self.ringing = asyncio.create_task(self.ring())
@@ -387,14 +483,22 @@ class MorningPlugin(BasePlugin):
         turn_screen_on()
         if self.volume_before is None:
             self.volume_before = await self.volume()
+        first_ring = not self.testing and self.get("briefed") != date.today().isoformat()
+        kind = self.setting("challenge")
+        if kind != "off" and not self.testing:
+            self.question, self.answer = (math_question() if kind == "math" else
+                                          (f"Say: {self.setting('challenge_phrase')}",
+                                           self.setting("challenge_phrase")))
         await self.ctx.bus.publish("stage", True)
-        await self.ctx.bus.publish("wakeup", {"ringing": True, "time": f"{datetime.now():%H:%M}"})
+        await self.ctx.bus.publish("wakeup", {"ringing": True, "time": f"{datetime.now():%H:%M}",
+                                              "question": self.question})
         try:
-            first_ring = not self.testing and self.get("briefed") != date.today().isoformat()
             if self.setting("talk_first") and first_ring:
                 await self.say_good_morning()
                 if await self.wait_for_touch(GREETING_SECS):
                     return
+            elif self.question:
+                await self.ctx.bus.publish("announce", f"To stop the alarm: {self.question}")
             await self.start_sound()
             level, phoned = FIRST_VOLUME, False
             while time.time() - self.ring_started < RING_MAX_SECS:
@@ -419,49 +523,48 @@ class MorningPlugin(BasePlugin):
 
     async def say_good_morning(self):
         await self.volume(max(self.volume_before or 0, GREETING_VOLUME))
-        weather = ""
-        if self.ctx.run_tool:
-            try:
-                result = await asyncio.wait_for(
-                    self.ctx.run_tool("weather__forecast", {"background": True}), 6)
-                weather = "" if result.is_error else weather_words(result.content)
-            except TimeoutError:
-                pass
-        await self.ctx.bus.publish("announce", greeting(datetime.now(), self.call_me(), weather))
+        result = await self.tool("weather__forecast", {"background": True})
+        weather = weather_words(result.content) if result and not result.is_error else ""
+        said = greeting(datetime.now(), self.call_me(), weather)
+        if self.question:
+            said += f" To stop the alarm: {self.question}"
+        await self.ctx.bus.publish("announce", said)
 
     async def start_sound(self):
         """The user's music (YouTube, through the media plugin), or the alarm sound."""
         music = (self.setting("music") or "").strip()
-        if music and self.ctx.run_tool and not self.testing:
-            result = await self.ctx.run_tool("media__play_song", {"query": music})
-            self.music_on = not result.is_error
+        if music and not self.testing:
+            result = await self.tool("media__play_song", {"query": music})
+            self.music_on = bool(result) and not result.is_error
         if not self.music_on:
             play_sound(True)
 
     async def stop_sound(self):
         play_sound(False)
-        if self.music_on and self.ctx.run_tool:
+        if self.music_on:
             self.music_on = False
-            await self.ctx.run_tool("media__control", {"action": "pause"})
+            await self.tool("media__control", {"action": "pause"})
 
     async def phone(self):
         """No touch for 5 minutes: maybe the PC didn't wake the user, or they're not near it."""
+        how = f"answer: {self.question}" if self.question else "reply \"up\" or \"snooze\""
         await self.ctx.bus.publish("phone", (
-            f"⏰ Wake-up alarm: it's {datetime.now():%H:%M} and nobody has touched the PC yet."))
+            f"⏰ Wake-up alarm: it's {datetime.now():%H:%M} and nobody has touched the PC yet. "
+            f"To stop it from here, {how}."))
 
     def touched(self) -> bool:
         """A key or the mouse after the first few seconds (the nudge that lit the screen is
-        input too)."""
+        input too). With the wake-up challenge only the answer counts."""
+        if self.question:
+            return False
         since_start = time.time() - self.ring_started
         return since_start > TOUCH_GRACE_SECS and seconds_since_input() < since_start - TOUCH_GRACE_SECS
 
     async def volume(self, level: int | None = None) -> int | None:
-        if not self.ctx.run_tool:
-            return None
         if level is None:
-            result = await self.ctx.run_tool("system__get_volume", {})
-            return None if result.is_error else int(result.content)
-        await self.ctx.run_tool("system__set_volume", {"level": level})
+            result = await self.tool("system__get_volume", {})
+            return None if not result or result.is_error else int(result.content)
+        await self.tool("system__set_volume", {"level": level})
         return level
 
     def stop_ringing(self):
@@ -471,12 +574,14 @@ class MorningPlugin(BasePlugin):
             self.ringing = None
             play_sound(False)
 
-    async def woke_up(self, answered: bool = True):
+    async def woke_up(self, answered: bool = True, from_phone: bool = False):
         """The user is up (or 20 minutes went by). The first time this morning: log the night,
-        say how long it was and ask for the briefing. A test or a "still up?" ring only stops."""
+        show today's board, open the morning apps and ask for the briefing. A test or a
+        "still up?" ring only stops."""
         self.stop_ringing()
         await self.stop_sound()
         self.ring_later_at = self.asked_still_up = 0.0
+        self.question = self.answer = ""
         stay_awake(None)
         before, self.volume_before = self.volume_before, None
         if before is not None:
@@ -495,12 +600,32 @@ class MorningPlugin(BasePlugin):
         bed = float(self.get("last_active", "0"))
         slept = self.log_night(bed, now, alarm=True) if now - bed >= MIN_NIGHT_SECS else None
         self.put("last_active", now)
-        if self.setting("still_up"):
+        if self.setting("still_up") and not from_phone:
             self.still_up_at = now + STILL_UP_AFTER_SECS
-        await self.ctx.bus.publish("wakeup", {"ringing": False,
+        self.rate_until = now + RATE_WITHIN_SECS
+        await self.ctx.bus.publish("wakeup", {"ringing": False, "rate": True,
                                               "slept": say_length(slept) if slept else ""})
         await self.ctx.bus.publish("greeted", today)
+        await self.morning_setup(slept)
         await self.ctx.bus.publish("ask", MORNING_ASK.format(slept=self.sleep_note(slept)))
+
+    async def morning_setup(self, slept: float | None):
+        """Today's board (sleep, to-dos, calendar) and the apps the user starts the day with."""
+        if self.setting("today_board"):
+            cards = []
+            if slept:
+                cards.append({"kind": "number", "title": "Slept", "value": say_length(slept),
+                              "text": f"Goal: {self.goal_hours():g} hours"})
+            for title, name, args in (("To do today", "todo__list", {"today": True}),
+                                      ("Calendar today", "google__calendar_today", {})):
+                result = await self.tool(name, {"background": True, **args})
+                if result and not result.is_error and plain_lines(result.content):
+                    cards.append({"kind": "list", "title": title, "points": plain_lines(result.content)})
+            if cards:
+                await self.ctx.bus.publish("board", {"title": f"Today, {date.today():%A %d %B}",
+                                                     "cards": cards, "sources": []})
+        for app in [name.strip() for name in (self.setting("open_apps") or "").split(",") if name.strip()]:
+            await self.tool("system__open_app", {"name": app})
 
     def sleep_note(self, slept: float | None) -> str:
         """For the briefing: last night, and the week when it is short of the goal."""
@@ -515,19 +640,44 @@ class MorningPlugin(BasePlugin):
     async def snooze(self) -> str:
         self.stop_ringing()
         await self.stop_sound()
+        self.question = self.answer = ""
         self.ring_later_at = time.time() + SNOOZE_MINUTES * 60
         until = datetime.fromtimestamp(self.ring_later_at)
         await self.ctx.bus.publish("wakeup", {"ringing": False, "snoozed": f"{until:%H:%M}"})
         return f"Okay, {SNOOZE_MINUTES} more minutes."
+
+    def alarm_waiting(self) -> bool:
+        return bool(self.ringing or (self.ring_later_at and not self.testing))
 
     async def on_heard(self, text: str):
         if self.going_to_sleep:
             self.going_to_sleep.cancel()
             self.going_to_sleep = None
         self.asked_still_up = 0.0
-        waiting_to_ring = self.ring_later_at and not self.testing
-        if (self.ringing or waiting_to_ring) and not SNOOZE_WORDS.search(text):
+        if not self.alarm_waiting() or SNOOZE_WORDS.search(text):
+            return
+        if not self.question or is_answer(text, self.answer, self.setting("challenge")):
             await self.woke_up()
+        else:
+            await self.ctx.bus.publish("announce", f"Not quite. {self.question}")
+
+    async def on_phone_reply(self, request: dict):
+        """A message from the user's own Telegram chat while the alarm is on: "up" stops it
+        (or the challenge's answer), "snooze" snoozes it. Anything else goes on to Jarvis."""
+        if not self.alarm_waiting():
+            return
+        text = request["text"]
+        if SNOOZE_WORDS.search(text):
+            request["reply"] = await self.snooze()
+        elif self.question:
+            if is_answer(text, self.answer, self.setting("challenge")):
+                await self.woke_up(from_phone=True)
+                request["reply"] = "Alarm off. Good morning!"
+            else:
+                request["reply"] = f"Not quite. To stop it: {self.question}"
+        elif UP_WORDS.search(text):
+            await self.woke_up(from_phone=True)
+            request["reply"] = "Alarm off. Good morning!"
 
     async def on_snooze(self, request: dict):
         """ "Snooze" goes to the timers plugin first; it hands it here when it has nothing to snooze."""
@@ -538,10 +688,11 @@ class MorningPlugin(BasePlugin):
         return await self.snooze() if self.ringing else None
 
     async def answer_button(self, snooze: bool):
-        """ "I'm up" or "9 more minutes" on the sunrise screen."""
+        """ "I'm up" or "9 more minutes" on the sunrise screen ("I'm up" isn't there while a
+        challenge question is)."""
         if snooze:
             await self.snooze()
-        elif self.ringing or self.ring_later_at:
+        elif self.alarm_waiting() and not self.question:
             await self.woke_up()
 
     def night(self, day: date) -> tuple | None:
@@ -549,26 +700,54 @@ class MorningPlugin(BasePlugin):
                                       (day.isoformat(),)).fetchone()
 
     def log_night(self, bed: float, up: float, alarm: bool) -> float:
-        """Keeps one night per morning; returns how long it was."""
+        """Keeps one night per morning (and its rating, if it was already given); returns how
+        long it was."""
         day = datetime.fromtimestamp(up).date().isoformat()
-        self.ctx.store.execute("INSERT OR REPLACE INTO nights VALUES (?, ?, ?, ?)",
-                               (day, bed, up, int(alarm)))
+        self.ctx.store.execute(
+            "INSERT INTO nights (day, bed, up, alarm) VALUES (?, ?, ?, ?) ON CONFLICT(day) DO "
+            "UPDATE SET bed = excluded.bed, up = excluded.up, alarm = excluded.alarm",
+            (day, bed, up, int(alarm)))
         return up - bed
 
     def nights(self, count: int) -> list[tuple[str, float, float]]:
         return self.ctx.store.execute(
             "SELECT day, bed, up FROM nights ORDER BY day DESC LIMIT ?", (count,)).fetchall()
 
+    def rate(self, rating: int) -> str:
+        day = date.today().isoformat()
+        if not self.ctx.store.execute("UPDATE nights SET rating = ? WHERE day = ?",
+                                      (rating, day)).rowcount:
+            return "I have no night logged for today to rate."
+        self.rate_until = 0.0
+        return f"Noted: {rating} out of 5."
+
+    async def rate_button(self, rating: int):
+        """One of the 1-5 buttons under "How did you sleep?" on the sunrise screen."""
+        await self.ctx.bus.publish("wakeup", {"ringing": False, "rated": self.rate(int(rating))})
+
+    async def rate_intent(self, match: IntentMatch) -> str | None:
+        """A bare "four" counts only right after the briefing asked for it."""
+        if not match.groups.get("asked") and time.time() > self.rate_until:
+            return None
+        said = match.groups["n"].lower()
+        return self.rate(RATINGS.get(said) or int(said))
+
     async def good_night(self, match: IntentMatch) -> str:
         self.put("last_active", time.time())
+        now = datetime.now()
+        if time.time() - self.planned_at >= PLAN_EVERY_SECS:
+            await self.plan_tomorrow(now)
         parts = ["Good night."]
-        if self.setting("wake_up"):
-            wake = next_wake(datetime.now(), self.setting("wake_time"), self.setting("days"),
-                             self.get("skip"))
-            soon = wake.date() <= date.today() + timedelta(days=1)
-            parts.append(f"I'll wake you at {wake:%H:%M}" + ("." if soon else f" on {wake:%A}."))
+        alarm = self.next_alarm(now)
+        day = self.morning_after(now)
+        if self.get("plan_day") == day.isoformat() and self.get("plan_kind"):
+            parts.append(self.plan_words(day))
+        elif alarm:
+            soon = alarm.date() <= date.today() + timedelta(days=1)
+            parts.append(f"I'll wake you at {alarm:%H:%M}" + ("." if soon else f" on {alarm:%A}."))
         if self.setting("sleep_pc"):
             parts.append(f"The PC goes to sleep in {SLEEP_AFTER_SECS} seconds.")
+            turn_screens_off()
             self.sleep_pc_in(SLEEP_AFTER_SECS)
         return " ".join(parts)
 
@@ -640,8 +819,21 @@ class MorningPlugin(BasePlugin):
             said += f" Over the last {len(nights)} nights, {say_length(average)} on average."
         return said
 
+    def rated_nights(self) -> list[tuple[float, float, int | None]]:
+        return self.ctx.store.execute(
+            "SELECT bed, up, rating FROM nights ORDER BY day DESC LIMIT 90").fetchall()
+
+    async def what_helps(self, match: IntentMatch) -> str:
+        found = insights(self.rated_nights(), self.goal_hours())
+        if found:
+            return " ".join(found)
+        rated = sum(1 for _, _, rating in self.rated_nights() if rating)
+        return (f"I need at least 10 rated nights to see a pattern; I have {rated}. "
+                "Rate your sleep each morning, 1 to 5.")
+
     def sleep_board(self) -> dict | None:
-        """The last 7 nights as a report board: hours per night, the average and the debt."""
+        """The last 7 nights as a report board: hours per night, the average, the debt, the
+        bedtimes and, with enough ratings, what goes with the better nights."""
         nights = list(reversed(self.nights(7)))
         if not nights:
             return None
@@ -660,6 +852,9 @@ class MorningPlugin(BasePlugin):
                 f"{date.fromisoformat(day):%a}: {datetime.fromtimestamp(bed):%H:%M} – "
                 f"{datetime.fromtimestamp(up):%H:%M}" for day, bed, up in nights]},
         ]
+        found = insights(self.rated_nights(), self.goal_hours())
+        if found:
+            cards.append({"kind": "list", "title": "What helps you sleep", "points": found})
         return {"title": "Your sleep this week", "cards": cards, "sources": []}
 
     async def show_sleep(self, match: IntentMatch) -> str:
@@ -676,6 +871,14 @@ class MorningPlugin(BasePlugin):
                    handler=self.good_night, examples=["Good night"]),
             Intent(patterns=[r"(?:just )?(?:five|5|ten|10|a few|some) more minutes(?: please)?"],
                    handler=self.more_minutes, examples=["Five more minutes"]),
+            Intent(patterns=[rf"(?P<asked>rate|rating)(?: (?:my|last night'?s?) sleep| last night)?"
+                             rf"(?: (?:a|as|at))? {RATING}(?: out of (?:5|five))?",
+                             rf"(?:i'?d say |about |maybe |a |it was a )?{RATING}"
+                             rf"(?: out of (?:5|five))?(?: please)?"],
+                   handler=self.rate_intent, examples=["Rate my sleep 4"]),
+            Intent(patterns=[r"what helps me sleep(?: better)?",
+                             r"(?:any |my )?sleep (?:insights|tips|patterns|advice)"],
+                   handler=self.what_helps, examples=["What helps me sleep?"]),
             Intent(patterns=[rf"test {ALARM}", r"test (?:the |my )?alarm(?: clock)?"],
                    handler=self.test_alarm, examples=["Test the alarm"]),
             Intent(patterns=[rf"(?:turn|switch) (?P<switch>on|off) {ALARM}",
@@ -704,11 +907,20 @@ class MorningPlugin(BasePlugin):
         return [
             Tool(
                 name="sleep_log",
-                description="The user's nights: bedtime, wake-up and hours slept, newest first.",
+                description="The user's nights: bedtime, wake-up, hours slept and their 1-5 "
+                            "rating, newest first.",
                 input_schema={"type": "object",
                               "properties": {"nights": {"type": "integer", "minimum": 1,
                                                         "maximum": 60, "default": 14}}},
                 handler=self.sleep_log_tool,
+            ),
+            Tool(
+                name="rate_sleep",
+                description="Save the user's 1-5 rating of last night's sleep.",
+                input_schema={"type": "object", "properties": {
+                    "rating": {"type": "integer", "minimum": 1, "maximum": 5}},
+                    "required": ["rating"]},
+                handler=self.rate_sleep_tool,
             ),
             Tool(
                 name="show_sleep_chart",
@@ -730,10 +942,16 @@ class MorningPlugin(BasePlugin):
         ]
 
     async def sleep_log_tool(self, args: dict) -> ToolResult:
-        rows = [f"{day}: bed {datetime.fromtimestamp(bed):%a %H:%M}, up "
-                f"{datetime.fromtimestamp(up):%H:%M}, slept {say_length(up - bed)}"
-                for day, bed, up in self.nights(int(args.get("nights", 14)))]
-        return ToolResult("\n".join(rows) or "No nights logged yet.")
+        rows = self.ctx.store.execute("SELECT day, bed, up, rating FROM nights ORDER BY day DESC "
+                                      "LIMIT ?", (int(args.get("nights", 14)),)).fetchall()
+        lines = [f"{day}: bed {datetime.fromtimestamp(bed):%a %H:%M}, up "
+                 f"{datetime.fromtimestamp(up):%H:%M}, slept {say_length(up - bed)}"
+                 + (f", rated {rating}/5" if rating else "") for day, bed, up, rating in rows]
+        return ToolResult("\n".join(lines) or "No nights logged yet.")
+
+    async def rate_sleep_tool(self, args: dict) -> ToolResult:
+        said = self.rate(int(args["rating"]))
+        return ToolResult(said, is_error=said.startswith("I have no"))
 
     async def show_sleep_tool(self, args: dict) -> ToolResult:
         return ToolResult(await self.show_sleep(IntentMatch("", {})))

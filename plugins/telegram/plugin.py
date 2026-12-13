@@ -215,6 +215,11 @@ class TelegramPlugin(BasePlugin):
         """One question from the user's phone: Jarvis answers it as if it were typed, and the
         reply goes back to the chat."""
         owner = self.owner()
+        request = {"text": question, "reply": None}
+        await self.ctx.bus.publish("phone_reply", request)
+        if request["reply"]:
+            await self.tell(owner, request["reply"])
+            return
         if is_yes(question):
             await self.tell(owner, YES_AT_PC)
             return
