@@ -8,6 +8,13 @@ import time
 
 STEP_NAMES = {
     "briefing__today": "Gather your day",
+    "hidden_browser__click": "Click on the page",
+    "hidden_browser__download": "Download a file",
+    "hidden_browser__look": "Look at the page",
+    "hidden_browser__open": "Open a web page",
+    "hidden_browser__press_final": "Press the final button",
+    "hidden_browser__read": "Read the page",
+    "hidden_browser__type": "Fill in a field",
     "files__find": "Find files",
     "files__open": "Open a file",
     "files__read": "Read a file",

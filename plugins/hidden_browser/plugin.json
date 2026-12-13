@@ -1,0 +1,9 @@
+{
+  "name": "hidden_browser",
+  "version": "1.0.0",
+  "description": "Jarvis's own hidden web browser (your Microsoft Edge, with an empty profile: none of your logins). Background jobs use it to read websites, search them, fill in forms and compare things while your mouse stays free. Buttons that buy, send, book or delete, and downloads, always wait for your yes. It never types passwords or card numbers, and it only visits sites on the public internet.",
+  "class": "BrowserPlugin",
+  "enabled": true,
+  "permissions": ["network", "files"],
+  "settings": {}
+}
