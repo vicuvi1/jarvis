@@ -545,10 +545,11 @@ function hideBanner() {
 const nearBottom = () => $("chat").scrollHeight - $("chat").scrollTop - $("chat").clientHeight < 160;
 
 /* Put something at the end of the conversation and show it. */
+let restoringHistory = false;
 function addToChat(node, open = true) {
   if (open) showHome(false);
   $("chat").append(node);
-  scrollDown();
+  if (!restoringHistory) scrollDown();
 }
 
 /* A picture or video Jarvis made, in the chat. A video plays right here (it never starts by
@@ -1738,14 +1739,40 @@ tickClock();
 setInterval(tickClock, 1000);
 setInterval(tickJobClocks, 1000);
 
+// Draw the stage while the native bridge connects. Keep controls inert until ready.
+$("dismiss-chat").addEventListener("click", () => {
+  openDrawer(null);
+  $("stage-chat").focus();
+});
+document.body.classList.add("stage-on");
+$("stage").hidden = false;
+$("stage").inert = $("talk").inert = true;
 window.addEventListener("pywebviewready", async () => {
-  state = await window.pywebview.api.ready();
+  setStage(true);
+  try {
+    state = await window.pywebview.api.ready();
+  } catch (error) {
+    console.error(error);
+    $("stage").inert = false;
+    document.body.dataset.state = "error";
+    $("stage-state").textContent = "Startup failed";
+    $("stage-said").textContent = "Jarvis could not start. Please restart the app.";
+    return;
+  }
+  $("stage").inert = $("talk").inert = false;
   openId = state.conversation;
   if (state.private) showPrivacy(true);
-  for (const item of state.history) addHistoryMessage(item);
-  await refreshConversations();
+  // Avoid a forced layout and scroll on every restored bubble.
+  restoringHistory = true;
+  try {
+    for (const item of state.history) addHistoryMessage(item);
+  } finally {
+    restoringHistory = false;
+    scrollDown();
+  }
   fillSettings();
-  renderProviders(await window.pywebview.api.providers());
+  refreshConversations().catch(console.warn);
+  window.pywebview.api.providers().then(renderProviders).catch(console.warn);
   refreshDashboard();
   setInterval(refreshDashboard, 30000);
   setMuted(state.muted);
@@ -1753,5 +1780,4 @@ window.addEventListener("pywebviewready", async () => {
     setStatus("error");
     showBanner(state.error);
   }
-  setStage(true);
 });
