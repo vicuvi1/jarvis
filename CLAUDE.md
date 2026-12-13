@@ -110,6 +110,12 @@ Haiku, easy to add many plugins over time.
   `"ask_yes"` (`declined` tells the worker no; 70 s without an answer is a no). Plan and a short
   log of what ran are saved after each step; a job Jarvis closed in the middle of resumes 20 s
   after the next start, told never to repeat what already ran.
+- Hidden browser (`plugins/hidden_browser`; not the visible Playwright MCP browser in `brain/mcp_servers.py`): a hidden Microsoft Edge (Playwright, `channel="msedge"`, empty profile,
+  no logins) that the background agent uses for websites. Pages come back as untrusted text plus
+  numbered links/buttons/fields. Our code decides the risk: words like buy/send/book/delete or a form's
+  submit button can't be `click`ed, only `press_final` ("confirm"); `download` is "confirm" and never
+  saves programs; password/card/code fields are never typed into; every request (also redirects and
+  scripts, via `context.route`) may only go to public internet addresses. Closes after 5 quiet minutes
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
 - UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey (Ctrl+1) and

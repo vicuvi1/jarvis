@@ -1,0 +1,141 @@
+"""The browser plugin with a real hidden Edge and a small test site on this PC."""
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from core.db import connect
+from core.paths import PLUGINS_DIR
+from core.plugin_manager import PluginManager
+from core.settings import Settings
+
+EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+pytestmark = pytest.mark.skipif(not EDGE.exists(), reason="needs Microsoft Edge")
+
+PAGES = {
+    "index.html": """<title>Shop</title><h1>Cheap kettles</h1>
+        <form action="results.html"><input name="q" placeholder="Search"></form>
+        <a href="kettle.html">Blue kettle</a>
+        <a href="manual.pdf" download>Manual</a> <a href="setup.exe" download>Setup</a>""",
+    "results.html": "<title>Results</title><p>3 kettles found</p>",
+    "kettle.html": """<title>Blue kettle</title><p>Price: 25 euros</p>
+        <form action="done.html"><input name="email" placeholder="Email">
+        <input type="password" name="password" placeholder="Password">
+        <button>Place order</button></form><button type="button">Show reviews</button>""",
+    "done.html": "<title>Done</title><p>Order placed</p>",
+}
+
+
+@pytest.fixture
+def site(tmp_path):
+    folder = tmp_path / "site"
+    folder.mkdir()
+    for name, html in PAGES.items():
+        (folder / name).write_text(html, encoding="utf-8")
+    (folder / "manual.pdf").write_bytes(b"%PDF-1.4 test")
+    (folder / "setup.exe").write_bytes(b"MZ")
+
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(folder), **kwargs)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+
+
+@pytest.fixture
+async def browser(tmp_path, monkeypatch):
+    db = connect(tmp_path / "jarvis.db")
+    manager = PluginManager(Settings(db), db, plugins_dir=PLUGINS_DIR, data_dir=tmp_path / "d")
+    await manager.load_all()
+    plugin = manager.plugins["hidden_browser"].plugin
+    monkeypatch.setattr("jarvis_plugin_hidden_browser.DOWNLOADS", tmp_path / "downloads")
+    yield manager, plugin
+    await manager.teardown_all()
+    db.close()
+
+
+async def test_private_addresses_are_never_opened(browser, site):
+    manager, _ = browser
+    for url in (site, "file:///C:/Windows/win.ini", "http://localhost/", "http://192.168.1.1/"):
+        result = await manager.run_tool("hidden_browser__open", {"url": url})
+        assert result.is_error and "public internet" in result.content
+    assert manager.tools()["hidden_browser__press_final"][1].risk == "confirm"
+    assert manager.tools()["hidden_browser__download"][1].risk == "confirm"
+    assert manager.tools()["hidden_browser__click"][1].risk == "safe"
+
+
+async def test_reads_searches_and_asks_before_the_final_button(browser, site, monkeypatch, tmp_path):
+    manager, plugin = browser
+
+    async def local_is_fine(url):
+        return url.startswith((site, "data:"))
+
+    monkeypatch.setattr(plugin, "public", local_is_fine)
+    page = await manager.run_tool("hidden_browser__open", {"url": site + "/index.html"})
+    assert not page.is_error and page.untrusted
+    assert "Cheap kettles" in page.content and "[1] field (text): Search" in page.content
+    assert "[2] link: Blue kettle" in page.content
+
+    found = await manager.run_tool("hidden_browser__type", {"number": 1, "text": "kettle", "enter": True})
+    assert "3 kettles found" in found.content
+
+    await manager.run_tool("hidden_browser__open", {"url": site + "/index.html"})
+    kettle = await manager.run_tool("hidden_browser__click", {"number": 2})
+    assert "Price: 25 euros" in kettle.content
+    numbers = {line.split("]")[1].strip(): int(line[1:line.index("]")])
+               for line in kettle.content.splitlines() if line.startswith("[")}
+    secret = await manager.run_tool("hidden_browser__type", {"number": numbers["field (password): Password"],
+                                                      "text": "hunter2"})
+    assert secret.is_error and "never type passwords" in secret.content
+    enter = await manager.run_tool("hidden_browser__type", {"number": numbers["field (text): Email"],
+                                                     "text": "a@b.c", "enter": True})
+    assert enter.is_error and "search fields" in enter.content
+    order = numbers["button: Place order"]
+    refused = await manager.run_tool("hidden_browser__click", {"number": order})
+    assert refused.is_error and "press_final" in refused.content
+    shown = await manager.run_tool("hidden_browser__click", {"number": numbers["button: Show reviews"]})
+    assert not shown.is_error
+
+    tool = manager.tools()["hidden_browser__press_final"][1]
+    assert await tool.target({"number": order}) == '"Place order" on 127.0.0.1'
+    done = await manager.run_tool("hidden_browser__press_final", {"number": order})
+    assert "Order placed" in done.content
+
+    await manager.run_tool("hidden_browser__open", {"url": site + "/index.html"})
+    page = await manager.run_tool("hidden_browser__read", {})
+    numbers = {line.split("]")[1].strip(): int(line[1:line.index("]")])
+               for line in page.content.splitlines() if line.startswith("[")}
+    saved = await manager.run_tool("hidden_browser__download", {"number": numbers["link: Manual"]})
+    assert saved.content.startswith("Saved") and (tmp_path / "downloads" / "manual.pdf").exists()
+    program = await manager.run_tool("hidden_browser__download", {"number": numbers["link: Setup"]})
+    assert program.is_error and "never save" in program.content
+    assert not (tmp_path / "downloads" / "setup.exe").exists()
+
+    picture = await manager.run_tool("hidden_browser__look", {})
+    assert picture.image[:2] == b"\xff\xd8"
+
+
+async def test_requests_to_private_addresses_are_blocked_inside_pages(browser):
+    _, plugin = browser
+    seen = []
+
+    class Route:
+        def __init__(self, url):
+            self.request = type("R", (), {"url": url})()
+
+        async def continue_(self):
+            seen.append(("go", self.request.url))
+
+        async def abort(self, reason):
+            seen.append(("stop", self.request.url))
+
+    await plugin.guard(Route("http://127.0.0.1:8080/admin"))
+    await plugin.guard(Route("data:image/png;base64,AA"))
+    assert seen == [("stop", "http://127.0.0.1:8080/admin"), ("go", "data:image/png;base64,AA")]
