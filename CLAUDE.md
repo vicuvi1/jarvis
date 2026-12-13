@@ -236,6 +236,9 @@ Each plugin = folder `plugins/<name>/` with:
 - `plugins/coding` runs Claude Code (`claude -p`) or Codex (`codex exec`) in a folder the user listed,
   one job at a time, the job on stdin, never commit/push. Claude Code gets no `ANTHROPIC_API_KEY` (it uses
   the user's own login) and runs commands only with `allow_commands` (then in its auto mode)
+- `plugins/documents` makes new files (`makers.py`: PDF via fpdf2 with Segoe UI, Word, Excel, PowerPoint,
+  matplotlib charts, SVG drawings) in Documents\Jarvis. Never overwrites, so its tools are "safe". Excel keeps
+  only plain-arithmetic formulas; SVG loses scripts, event handlers and outside links (`clean_svg`)
 - Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step.
   `Intent(preview=...)` shows what a "confirm" intent will do on the yes card
 - `ui/things.py` is the "My things" page. A click in the window is the yes that voice asks for

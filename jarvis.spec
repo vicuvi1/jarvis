@@ -36,7 +36,7 @@ for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "pipe
                 "comtypes", "pycaw", "pipecat_resampler", "kokoro_onnx", "espeakng_loader",
                 "phonemizer", "winrt", "googleapiclient", "google_auth_oauthlib", "google.auth",
                 "google.oauth2", "httplib2", "oauthlib", "requests_oauthlib", "pypdf", "livekit",
-                "playwright"]:
+                "playwright", "fpdf", "docx", "openpyxl", "pptx", "matplotlib"]:
     package_datas, package_binaries, package_imports = collect_all(package)
     datas += package_datas
     binaries += package_binaries

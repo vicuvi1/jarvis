@@ -1,0 +1,212 @@
+"""Makes new files: PDF, Word, Excel, PowerPoint, charts and drawings (makers.py writes them).
+
+Every file is new: it goes into the Jarvis folder in Documents (or the folder in settings),
+with a number added when the name is taken, so nothing the user has is ever changed or
+replaced. That is why the tools are "safe". The file opens when it is ready.
+"""
+import asyncio
+import ctypes
+import os
+import re
+from pathlib import Path
+
+from core.plugin import BasePlugin, Tool, ToolResult
+from plugins.documents import makers
+
+MAX_NAME = 80
+MAX_TEXT = 200_000
+MAX_CELLS = 100_000
+MAX_SLIDES = 60
+MAX_SVG = 300_000
+DOCUMENT_CONTENT = (
+    "The document in simple Markdown: # headings, paragraphs, - bullet lists, 1. numbered "
+    "lists, tables as | a | b | lines (the first row is the header), **bold**. "
+    "No title line: the title is added at the top.")
+
+
+def documents_folder() -> Path:
+    """Windows' own Documents folder, which OneDrive may have moved."""
+    buffer = ctypes.create_unicode_buffer(260)
+    if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer) == 0 and buffer.value:
+        return Path(buffer.value)
+    return Path.home() / "Documents"
+
+
+def file_name(title: str) -> str:
+    """A title as a Windows file name: no \\ / : * ? " < > |, not empty, not too long."""
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", title)
+    name = re.sub(r"\s+", " ", name).strip(" .")[:MAX_NAME].strip(" .")
+    return name or "Jarvis"
+
+
+def free_path(folder: Path, title: str, extension: str) -> Path:
+    """folder/title.ext, or "title (2).ext" and so on when that name is taken."""
+    name = file_name(title)
+    path = folder / f"{name}{extension}"
+    number = 2
+    while path.exists():
+        path = folder / f"{name} ({number}){extension}"
+        number += 1
+    return path
+
+
+class DocumentsPlugin(BasePlugin):
+    """Tools that write a new file and open it."""
+
+    def folder(self) -> Path:
+        chosen = (self.ctx.settings.get("folder") or "").strip().strip('"')
+        return Path(chosen) if chosen else documents_folder() / "Jarvis"
+
+    def tools(self) -> list[Tool]:
+        title = {"type": "string", "description": "Also the file name."}
+        return [
+            Tool(name="make_pdf",
+                 description="Make a PDF document (a list, a report, a letter, a summary). "
+                             "Write the whole content yourself.",
+                 input_schema={"type": "object",
+                               "properties": {"title": title,
+                                              "content": {"type": "string",
+                                                          "description": DOCUMENT_CONTENT}},
+                               "required": ["title", "content"]},
+                 handler=self.make_pdf),
+            Tool(name="make_word",
+                 description="Make a Word document (.docx) the user can edit further.",
+                 input_schema={"type": "object",
+                               "properties": {"title": title,
+                                              "content": {"type": "string",
+                                                          "description": DOCUMENT_CONTENT}},
+                               "required": ["title", "content"]},
+                 handler=self.make_word),
+            Tool(name="make_excel",
+                 description="Make an Excel workbook (.xlsx): tables, budgets, lists to sort "
+                             "and filter. Put numbers as numbers. Totals may use simple "
+                             "formulas like =SUM(B2:B9).",
+                 input_schema={"type": "object",
+                               "properties": {
+                                   "title": title,
+                                   "sheets": {"type": "array", "items": {
+                                       "type": "object",
+                                       "properties": {
+                                           "name": {"type": "string"},
+                                           "rows": {"type": "array",
+                                                    "description": "First row is the header.",
+                                                    "items": {"type": "array", "items": {
+                                                        "type": ["string", "number", "null"]}}}},
+                                       "required": ["rows"]}}},
+                               "required": ["title", "sheets"]},
+                 handler=self.make_excel),
+            Tool(name="make_slides",
+                 description="Make a PowerPoint presentation (.pptx): a title slide, then one "
+                             "slide per item with a title and a few short points.",
+                 input_schema={"type": "object",
+                               "properties": {
+                                   "title": title,
+                                   "slides": {"type": "array", "items": {
+                                       "type": "object",
+                                       "properties": {"title": {"type": "string"},
+                                                      "points": {"type": "array",
+                                                                 "items": {"type": "string"}}},
+                                       "required": ["title"]}}},
+                               "required": ["title", "slides"]},
+                 handler=self.make_slides),
+            Tool(name="make_chart",
+                 description="Make a chart picture (.png): bar, line or pie.",
+                 input_schema={"type": "object",
+                               "properties": {
+                                   "title": title,
+                                   "kind": {"type": "string", "enum": ["bar", "line", "pie"]},
+                                   "labels": {"type": "array", "items": {"type": "string"},
+                                              "description": "One per bar, point or slice."},
+                                   "series": {"type": "array", "items": {
+                                       "type": "object",
+                                       "properties": {"name": {"type": "string"},
+                                                      "values": {"type": "array",
+                                                                 "items": {"type": "number"}}},
+                                       "required": ["values"]},
+                                              "description": "Each with one value per label. "
+                                                             "A pie uses only the first."}},
+                               "required": ["title", "kind", "labels", "series"]},
+                 handler=self.make_chart),
+            Tool(name="make_drawing",
+                 description="Make a picture you draw yourself as SVG code (.svg): a logo, "
+                             "an icon, a diagram, a poster, a simple illustration. It opens in "
+                             "the browser. Not for photos.",
+                 input_schema={"type": "object",
+                               "properties": {"title": title,
+                                              "svg": {"type": "string",
+                                                      "description": "A whole <svg> element "
+                                                                     "with a viewBox."}},
+                               "required": ["title", "svg"]},
+                 handler=self.make_drawing),
+        ]
+
+    async def save(self, title: str, extension: str, write) -> ToolResult:
+        """Find a free name, write the file on a worker thread, open it."""
+        folder = self.folder()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            path = free_path(folder, title, extension)
+            detail = await asyncio.to_thread(write, path)
+        except (ValueError, KeyError, TypeError, IndexError) as error:
+            return ToolResult(f"Couldn't make the file: {error}", is_error=True)
+        except OSError as error:
+            return ToolResult(f"Couldn't save the file in {folder}: {error.strerror or error}",
+                              is_error=True)
+        opened = ""
+        if self.ctx.settings.get("open_when_done"):
+            try:
+                await asyncio.to_thread(os.startfile, path)
+                opened = " and opened it"
+            except OSError:
+                opened = ", but Windows couldn't open it"
+        return ToolResult(f"Saved {path.name}{detail or ''} in {folder}{opened}.")
+
+    async def make_pdf(self, args: dict) -> ToolResult:
+        content = str(args.get("content", ""))[:MAX_TEXT]
+
+        def write(path):
+            pages = makers.write_pdf(path, str(args["title"]), content)
+            return f" ({pages} page{'s' if pages != 1 else ''})"
+        return await self.save(args["title"], ".pdf", write)
+
+    async def make_word(self, args: dict) -> ToolResult:
+        content = str(args.get("content", ""))[:MAX_TEXT]
+        return await self.save(args["title"], ".docx",
+                               lambda path: makers.write_word(path, str(args["title"]), content))
+
+    async def make_excel(self, args: dict) -> ToolResult:
+        sheets = args.get("sheets") or []
+        cells = sum(len(row) for sheet in sheets for row in sheet.get("rows") or [])
+        if not cells:
+            return ToolResult("Couldn't make the file: the sheets have no rows.", is_error=True)
+        if cells > MAX_CELLS:
+            return ToolResult(f"Couldn't make the file: more than {MAX_CELLS} cells.",
+                              is_error=True)
+        return await self.save(args["title"], ".xlsx",
+                               lambda path: makers.write_excel(path, sheets))
+
+    async def make_slides(self, args: dict) -> ToolResult:
+        slides = (args.get("slides") or [])[:MAX_SLIDES]
+        return await self.save(args["title"], ".pptx",
+                               lambda path: makers.write_slides(path, str(args["title"]), slides))
+
+    async def make_chart(self, args: dict) -> ToolResult:
+        labels, series = args.get("labels") or [], args.get("series") or []
+        if not labels or not series or any(len(line.get("values") or []) != len(labels)
+                                           for line in series):
+            return ToolResult("Couldn't make the chart: every series needs one value per label.",
+                              is_error=True)
+        kind = args.get("kind") if args.get("kind") in ("bar", "line", "pie") else "bar"
+        return await self.save(args["title"], ".png", lambda path: makers.write_chart(
+            path, str(args["title"]), kind, labels, series))
+
+    async def make_drawing(self, args: dict) -> ToolResult:
+        svg = str(args.get("svg", ""))
+        if len(svg) > MAX_SVG:
+            return ToolResult("Couldn't make the drawing: it is too big.", is_error=True)
+        try:
+            clean = makers.clean_svg(svg)
+        except ValueError as error:
+            return ToolResult(f"Couldn't make the drawing: {error}", is_error=True)
+        return await self.save(args["title"], ".svg",
+                               lambda path: path.write_text(clean, encoding="utf-8"))
