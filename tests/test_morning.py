@@ -353,3 +353,94 @@ async def test_morning_setup_shows_today_and_opens_apps(jarvis, morning):  # noq
     assert boards[-1]["cards"][1] == {"kind": "list", "title": "To do today", "points": ["Call the bank"]}
     assert len(boards[-1]["cards"]) == 2
     assert plugin.tools_called.count("system__open_app") == 2
+
+
+def test_report_nap_away_dates_and_minutes(tmp_path):
+    from plugins.morning.sleep import minutes_said, nap_time, until_day, weekly_report
+    from plugins.morning.sounds import SOUNDS, sound_file
+
+    assert nap_time(datetime(2026, 12, 14, 6, 0)) == datetime(2026, 12, 14, 13, 0)
+    assert nap_time(datetime(2026, 12, 14, 7, 30)) == datetime(2026, 12, 14, 14, 30)
+    assert nap_time(datetime(2026, 12, 14, 10, 0)) == datetime(2026, 12, 14, 15, 30)
+    sunday = datetime(2026, 12, 13).date()
+    assert until_day("Friday", sunday) == datetime(2026, 12, 18).date()
+    assert until_day("sunday", sunday) == datetime(2026, 12, 20).date()
+    assert until_day("tomorrow", sunday) == datetime(2026, 12, 14).date()
+    assert until_day("the 20th", sunday) == datetime(2026, 12, 20).date()
+    assert until_day("the 5th", sunday) == datetime(2027, 1, 5).date()
+    assert until_day("january 3", sunday) == datetime(2027, 1, 3).date()
+    assert until_day("for three days", sunday) == datetime(2026, 12, 16).date()
+    assert until_day("whenever", sunday) is None
+    assert minutes_said("about ten minutes") == 10
+    assert minutes_said("half an hour") == 30
+    assert minutes_said("45") == 45
+    assert minutes_said("ages") is None
+    nights = [(f"2026-12-{day:02d}", datetime(2026, 12, day - 1, 23, 0).timestamp(),
+               datetime(2026, 12, day, 6, 0 if day != 9 else 30).timestamp(), None)
+              for day in range(7, 14)]
+    report = weekly_report(nights, 8)
+    assert report.startswith("Your sleep this week: 7 hours 4 minutes a night on average over 7 nights.")
+    assert "Best on Wednesday with 7 hours 30 minutes" in report
+    assert "go to bed 30 minutes earlier" in report
+    assert weekly_report(nights[:2], 7.5) == ""
+    for name in SOUNDS:
+        path = sound_file(name, tmp_path)
+        assert path.stat().st_size > 400_000 and sound_file(name, tmp_path) == path
+
+
+async def test_caffeine_latency_and_away(jarvis, morning):  # noqa: F811
+    plugin, module, *_ = morning
+    plugin.ctx.settings.set("wake_time", "06:00")
+    reply = await say(jarvis, "I just had a coffee")
+    assert reply.startswith("Noted")
+    assert plugin.ctx.store.execute("SELECT what FROM drinks").fetchone() == ("coffee",)
+    assert await say(jarvis, "ten minutes") is None
+    up = datetime.now()
+    plugin.log_night((up - timedelta(hours=7)).timestamp(), up.timestamp(), alarm=True)
+    assert await say(jarvis, "It took me about 25 minutes to fall asleep") == (
+        "Noted: 25 minutes to fall asleep.")
+    assert plugin.fall_asleep_minutes() == 25
+    assert (await say(jarvis, "I'm away until the 20th")).startswith("Okay, no alarm")
+    assert plugin.alarm_for(datetime(2026, 12, 19).date()) is None
+    assert plugin.next_alarm(datetime(2026, 12, 19, 12, 0)) == datetime(2026, 12, 21, 6, 0)
+    assert (await say(jarvis, "I'm back")).startswith("Welcome back.")
+    assert await say(jarvis, "I'm back") is None
+
+
+async def test_adaptive_morning_and_weekly_report(jarvis, morning, monkeypatch):  # noqa: F811
+    plugin, module, *_ = morning
+    short = plugin.morning_ask(5 * 3600)
+    assert "two short spoken sentences" in short and "nap at" in short
+    assert "fall asleep" in short and plugin.latency_until
+    good = plugin.morning_ask(8 * 3600)
+    assert "top 3 priorities" in good and "fall asleep" not in good
+    phoned = []
+
+    async def on_phone(text):
+        phoned.append(text)
+
+    jarvis.manager.bus.subscribe("phone", on_phone)
+    for day in range(7, 14):
+        up = datetime(2026, 12, day, 6, 0)
+        plugin.log_night((up - timedelta(hours=7)).timestamp(), up.timestamp(), alarm=True)
+    await plugin.weekly(datetime(2026, 12, 12, 20, 0))
+    assert not phoned
+    await plugin.weekly(datetime(2026, 12, 13, 20, 0))
+    await plugin.weekly(datetime(2026, 12, 13, 21, 0))
+    assert len(phoned) == 1 and "Your sleep this week: 7 hours a night" in phoned[0]
+    assert (await say(jarvis, "Sleep report")).startswith("Your sleep this week")
+
+
+async def test_wake_sound_and_fade(jarvis, morning, monkeypatch, tmp_path):  # noqa: F811
+    plugin, module, played, *_ = morning
+    monkeypatch.setattr(module, "SOUND_DIR", tmp_path)
+    plugin.ctx.settings.set("sound", "chimes")
+    plugin.ctx.settings.set("fade_minutes", 3)
+    plugin.ctx.settings.set("talk_first", False)
+    FakeSpeakers.level = 0.5
+    plugin.start_ringing()
+    await asyncio.sleep(1.5)
+    assert played and str(played[0]).endswith("chimes.wav")
+    assert round(FakeSpeakers.level * 100) == 5
+    await jarvis.manager.bus.publish("heard", "ok I'm up")
+    assert played[-1] is False

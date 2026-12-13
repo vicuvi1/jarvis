@@ -286,6 +286,10 @@ Each plugin = folder `plugins/<name>/` with:
   sleep rating (buttons, voice, `rate_sleep`), "What helps me sleep?" (`insights`), today's board and the
   `open_apps`. Optional wake-up challenge (math or a phrase): then only the answer stops it. From the phone,
   Telegram hands each message to bus topic `"phone_reply"` first, so "up"/"snooze" answers the alarm
+  Wake sounds made in `sounds.py` (no sample files), fade-in, a morning ask that fits the night
+  (`morning_ask`), a weekly fall-asleep question (`fall_asleep_minutes` feeds smart wake), caffeine log
+  (table `drinks`), dark mode + dimming at bedtime (`evening_screen`, put back in the morning), Sunday sleep
+  report (`weekly_report`, also to the phone) and away mode (state `away_until`)
 - `plugins/personality`: style (friendly, cheeky, calm, formal) and what Jarvis calls the user,
   added to Claude's context
 - Big screen (`setStage` in `app.js`, `plugins/stage`, bus topic `"stage"`, F11) is the main view (the
