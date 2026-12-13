@@ -676,7 +676,7 @@ async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, m
     names = [tool.get("name") for tool in sent[0]["tools"]]
     assert "web__search" in names and names[:-4] == sorted(names[:-4])
     assert names[-4:] == ["add_card", "update_plan", "use_computer", None]
-    assert not [n for n in names if n.startswith(("tasks__", "screen__", "system__"))]
+    assert not [n for n in names if n and n.startswith(("tasks__", "screen__", "system__"))]
     assert sent[0]["model"] == "claude-opus-5-5" and sent[0]["fallbacks"] == "default"
     assert "notes__add_note" in names and "notes__delete_note" in names
     wrote, refused = sent[1]["messages"][-1]["content"]
