@@ -52,6 +52,7 @@ from ui import STARTED_AT, autostart, single_instance
 from ui.explain import explain_request
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
 from ui.mini import MiniJarvis
+from ui.everything import catalog
 from ui.protocols import ProtocolPage
 from ui.things import Things
 from ui.tray import Tray
@@ -290,6 +291,9 @@ class Api:
 
     def things(self) -> dict:
         return self._app.things.all()
+
+    def everything(self) -> list[dict]:
+        return catalog(self._app.manager)
 
     def todo_list(self) -> dict:
         return self._app.things.todos()
