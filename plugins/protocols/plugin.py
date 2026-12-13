@@ -10,6 +10,7 @@ import json
 import re
 import time
 
+from brain.confirm import is_stop
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from plugins.protocols import hands, n8n
 from plugins.protocols.hands import CantDo, NotYet
@@ -29,7 +30,6 @@ TYPE_AT_ONCE = 15
 KEY_UP_SECS = 0.05
 NEVER_MATCHES = r"(?!)"
 VERB = r"(?:run|start|activate|begin|launch|do)"
-STOP = re.compile(r"(?:(?:please|jarvis|no|and),? )*(?:stop|cancel|halt|abort)\b.{0,25}", re.IGNORECASE)
 # The steps that use the user's mouse and keyboard.
 HANDS = {"click", "type", "keys"}
 # Steps that are another plugin's tool. The step's field has the same name as the tool's argument.
@@ -278,7 +278,7 @@ class ProtocolsPlugin(BasePlugin):
             self.running.cancel()
 
     async def on_heard(self, text: str):
-        if self.guard and STOP.fullmatch(text.strip().rstrip(".!")):
+        if self.guard and is_stop(text):
             self.guard.said_stop = True
 
     def all(self) -> list[dict]:

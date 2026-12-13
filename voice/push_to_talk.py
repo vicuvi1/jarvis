@@ -35,6 +35,7 @@ class PushToTalkGate(FrameProcessor):
         self.last_audio_at = time.monotonic()
         self.chunks: list[InputAudioRawFrame] = []
         self.released_at: float | None = None
+        self.trailing_ms = None
 
     async def press(self):
         if self.held:
@@ -50,6 +51,7 @@ class PushToTalkGate(FrameProcessor):
             return False
         self.held = False
         self.released_at = time.perf_counter()
+        self.trailing_ms = None
         speech = self.recording()
         if speech is not None:
             await self.push_frame(VADUserStartedSpeakingFrame())
@@ -75,6 +77,7 @@ class PushToTalkGate(FrameProcessor):
         samples = np.frombuffer(b"".join(c.audio for c in self.chunks), dtype=np.int16)
         if len(samples) < MIN_SECONDS * first.sample_rate * first.num_channels:
             return None
+        self.trailing_ms = trailing_quiet_ms(samples, first.sample_rate * first.num_channels)
         samples = apply_gain(samples, gain_db_for(samples, self.gain))
         return InputAudioRawFrame(
             audio=samples.tobytes(), sample_rate=first.sample_rate, num_channels=first.num_channels
@@ -89,3 +92,15 @@ class PushToTalkGate(FrameProcessor):
                 self.report_level(frame)
             return
         await self.push_frame(frame, direction)
+
+
+def trailing_quiet_ms(samples: np.ndarray, rate: int) -> int | None:
+    """Estimate the final quiet tail from 10 ms blocks, without another inference pass."""
+    size = rate // 100
+    count = len(samples) // size
+    if not count:
+        return None
+    blocks = samples[-count * size:].astype(np.float32).reshape(count, size)
+    energy = np.mean(blocks * blocks, axis=1)
+    audible = np.flatnonzero(energy > max(32 ** 2, energy.max() * 0.01))
+    return int(count - 1 - audible[-1]) * 10 if audible.size else None

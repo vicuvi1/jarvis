@@ -26,7 +26,13 @@ from core.db import (
     find_requests,
     recent_tool_calls,
 )
-from core.latency import average_latency, recent_latency, record_latency
+from core.latency import (
+    average_latency,
+    performance,
+    recent_latency,
+    record_latency,
+    record_performance,
+)
 from core.log import setup_logging
 from core.paths import PROJECT_DIR
 from core.plugin import PluginSettings
@@ -107,6 +113,9 @@ class Api:
 
     def send_text(self, text: str):
         self._app.send_text(text)
+
+    def answer_button(self, answer: str):
+        self._app.answer_button(answer)
 
     def timers(self) -> list[dict]:
         return self._app.timers()
@@ -197,6 +206,9 @@ class Api:
 
     def set_mcp_enabled(self, name: str, enabled: bool) -> dict:
         return self._app.set_mcp_enabled(name, enabled)
+
+    def performance(self) -> dict:
+        return performance(self._app.db)
 
     def activity(self) -> dict:
         return self._app.activity()
@@ -359,7 +371,7 @@ class JarvisApp:
         )
         self.window.events.closing += self.on_closing
         self.window.events.loaded += self.accept_drops
-        self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.send_text, self.show_window)
+        self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.answer_button, self.show_window)
         self.mini.set_enabled(self.settings.get("mini_window"))
         self.tray.start()
         webview.start(icon=str(ICON))
@@ -627,13 +639,17 @@ class JarvisApp:
         if event["type"] == "user" and event["text"]:
             self.begin_conversation()
             add_history(self.db, "user", event["text"], self.conversations.current)
-        elif event["type"] == "assistant":
+        elif event["type"] == "assistant" and not event.get("private"):
             if not self.reply:
                 self.begin_conversation()
             self.reply += event["text"]
         elif event["type"] == "assistant_end" and self.reply:
             add_history(self.db, "assistant", self.reply, self.conversations.current)
             self.reply = ""
+        elif event["type"] == "audio_event":
+            self.db.execute("INSERT INTO audio_events VALUES (?, ?)", (time.time(), event["kind"]))
+        elif event["type"] == "performance":
+            record_performance(self.db, event)
         elif event["type"] == "latency":
             record_latency(self.db, self.settings.get("stt"), event)
 
@@ -690,6 +706,12 @@ class JarvisApp:
     def send_text(self, text: str):
         if self.engine and text.strip():
             self.engine.send_text(text.strip())
+
+    def answer_button(self, answer: str):
+        if answer == "stop":
+            self.send_text(answer)
+        elif self.engine:
+            self.engine.answer_button(answer)
 
     def plugin(self, name: str):
         info = self.manager.plugins.get(name)

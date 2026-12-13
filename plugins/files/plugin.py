@@ -201,13 +201,22 @@ def best_passages(passages: list[tuple[str, str]], question: str,
     return [passages[number] for number in sorted(chosen)]
 
 
-def update_index(store: sqlite3.Connection, folders: list[Path], stop: threading.Event) -> int:
+def update_index(store: sqlite3.Connection, folders: list[Path], stop: threading.Event,
+                 voice_busy: threading.Event | None = None) -> int:
     """Bring the text index in line with the disk: forget files that are gone, read files
     that are new or changed. Returns how many files it read. Runs in a thread; a short pause
     after each file leaves the processor to the voice."""
+    def stopping() -> bool:
+        while voice_busy and voice_busy.is_set():
+            if stop.wait(0.1):
+                return True
+        return stop.is_set()
+
     on_disk = {}
     for folder in folders:
         for entry in walk(folder, float("inf")):
+            if stopping():
+                return 0
             if os.path.splitext(entry.name)[1].lower() not in INDEX_TYPES:
                 continue
             try:
@@ -216,13 +225,17 @@ def update_index(store: sqlite3.Connection, folders: list[Path], stop: threading
                 continue
             if info.st_size <= INDEX_MAX_BYTES:
                 on_disk[entry.path] = info.st_mtime
+    if stopping():
+        return 0
     known = dict(store.execute("SELECT path, changed FROM indexed").fetchall())
     for path in known.keys() - on_disk.keys():
+        if stopping():
+            return 0
         store.execute("DELETE FROM indexed WHERE path = ?", (path,))
         store.execute("DELETE FROM texts WHERE path = ?", (path,))
     read = 0
     for path, changed in on_disk.items():
-        if stop.is_set():
+        if stopping():
             break
         if known.get(path) == changed:
             continue
@@ -271,15 +284,32 @@ class FilesPlugin(BasePlugin):
         self.given: list[Path] = []
         self.ctx.store.executescript(INDEX_TABLES)
         self.stop = threading.Event()
+        self.voice_busy = threading.Event()
+        self.unsubscribe = self.ctx.bus.subscribe("engine", self.on_engine)
         self.index_ready = bool(self.ctx.store.execute("SELECT 1 FROM indexed LIMIT 1").fetchone())
         self.indexer: asyncio.Task | None = None
         if self.ctx.settings.get("search_inside"):
             self.indexer = asyncio.create_task(self.keep_index())
 
+    async def on_engine(self, event: dict):
+        if event.get("type") == "status":
+            if event["value"] in ("listening", "thinking", "speaking"):
+                self.voice_busy.set()
+            else:
+                self.voice_busy.clear()
+
     async def teardown(self):
+        if self.unsubscribe:
+            self.unsubscribe()
+            self.unsubscribe = None
+        await self.stop_index()
+
+    async def stop_index(self):
         self.stop.set()
         if self.indexer:
             self.indexer.cancel()
+            await asyncio.gather(self.indexer, return_exceptions=True)
+            self.indexer = None
 
     async def on_settings_changed(self, key: str, value):
         if key != "search_inside":
@@ -288,9 +318,7 @@ class FilesPlugin(BasePlugin):
             self.stop.clear()
             self.indexer = asyncio.create_task(self.keep_index())
         elif not value and self.indexer:
-            self.stop.set()
-            self.indexer.cancel()
-            self.indexer = None
+            await self.stop_index()
 
     async def keep_index(self):
         """Background loop: update the index a minute after start, then every half hour."""
@@ -304,7 +332,15 @@ class FilesPlugin(BasePlugin):
             await asyncio.sleep(INDEX_EVERY_SECS)
 
     async def refresh_index(self) -> int:
-        read = await asyncio.to_thread(update_index, self.ctx.store, self.folders(), self.stop)
+        worker = asyncio.create_task(
+            asyncio.to_thread(update_index, self.ctx.store, self.folders(), self.stop, self.voice_busy))
+        try:
+            read = await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            # Cancelling an asyncio task cannot stop a thread using the plugin database.
+            self.stop.set()
+            await worker
+            raise
         self.index_ready = not self.stop.is_set()
         return read
 

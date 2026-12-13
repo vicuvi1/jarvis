@@ -24,7 +24,11 @@ from plugins.tasks.board import ADD_CARD, MAX_CARDS, SOURCE_LINE, make_card, spo
 
 MAX_TOKENS = 16000
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-NOT_FOR_WORKER = ("tasks__", "screen__", "selection__")
+RESEARCH_TOOLS = {
+    "clock__now", "web__search", "weather__forecast", "files__find", "files__search_text",
+    "files__read", "notes__list_notes", "todo__list", "google__calendar_today",
+    "google__calendar_events", "google__gmail_search", "google__gmail_read",
+}
 SPOKEN_END = "\n---"
 SHOWN_FOR_SECS = 24 * 3600
 SHOWN_CHARS = 600
@@ -298,10 +302,10 @@ class TasksPlugin(BasePlugin):
                                    f"Background task done. {spoken_part(result)}{offer}")
 
     def worker_tools(self) -> list[dict]:
-        """Every safe plugin tool in Claude's format, in a fixed order (keeps the cache)."""
+        """Only reviewed read-only tools in Claude's format, in a fixed order (keeps the cache)."""
         return [{"name": name, "description": tool.description, "input_schema": tool.input_schema}
                 for name, tool in sorted(self.ctx.safe_tools().items())
-                if not name.startswith(NOT_FOR_WORKER)]
+                if name in RESEARCH_TOOLS]
 
     async def solve(self, goal: str) -> str:
         """The tool loop. Returns Claude's final answer."""
@@ -345,7 +349,12 @@ class TasksPlugin(BasePlugin):
             return await self.add_card(call.id, args)
         self.progress.add_step(call.id, call.name, args)
         await self.show()
-        result = await self.ctx.run_tool(call.name, args)
+        if call.name not in RESEARCH_TOOLS:
+            result = ToolResult("Not allowed in background research.", is_error=True)
+        else:
+            if call.name.startswith("google__"):
+                args["background"] = True
+            result = await self.ctx.run_tool(call.name, args)
         self.note_sources(result.content)
         problem = result.content[:300] if result.is_error else ""
         self.progress.end_step(call.id, "error" if result.is_error else "ok", problem)

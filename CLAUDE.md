@@ -205,6 +205,13 @@ Each plugin = folder `plugins/<name>/` with:
   such a protocol always needs a yes to start by voice, because the workflow can do anything
 - `recorder.py` turns what the user does once into steps: pynput's listener threads only fill a queue,
   `run()` makes the steps. Typed text is kept only when Windows says it is a normal text field
+- Bus topic `"reply"`: the engine publishes the whole answer to each question once it is complete
+  (`_reply_done` in `voice/engine.py`). `plugins/telegram` uses it to talk to Jarvis from the phone: what
+  the user's own chat id writes to the bot goes to `"ask"`, the reply goes back to that chat. A "yes" is
+  never taken from the phone (same rule as `plugins/remote`)
+- `plugins/coding` runs Claude Code (`claude -p`) or Codex (`codex exec`) in a folder the user listed,
+  one job at a time, the job on stdin, never commit/push. Claude Code gets no `ANTHROPIC_API_KEY` (it uses
+  the user's own login) and runs commands only with `allow_commands` (then in its auto mode)
 - Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step.
   `Intent(preview=...)` shows what a "confirm" intent will do on the yes card
 - `ui/things.py` is the "My things" page. A click in the window is the yes that voice asks for

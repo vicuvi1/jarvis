@@ -57,3 +57,12 @@ async def test_a_new_correction_works_without_a_restart(monkeypatch):
         await words.process_frame(frame, FrameDirection.DOWNSTREAM)
         saved.append(learn("Open the door", "Open YouTube"))
     assert passed == ["Open the door and Spotify", "Open YouTube and Spotify"]
+
+
+def test_stop_correction_never_rewrites_a_longer_sentence():
+    correction = learn("Okay, it's not", "Okay, stop.")
+    assert correction["whole"]
+    for whole in (True, False):
+        saved = [dict(correction, whole=whole)]
+        assert apply_corrections("Okay, it's not ready", saved) == "Okay, it's not ready"
+        assert apply_corrections("Okay, it's not", saved) == "Okay stop"

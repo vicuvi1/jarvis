@@ -129,3 +129,71 @@ async def test_errors_never_carry_the_token(keys, jarvis, monkeypatch):  # noqa:
     for error in (offline.value, refused.value):
         assert TOKEN not in str(error) and TOKEN not in repr(error)
     assert str(refused.value) == "Telegram said: Unauthorized"
+
+
+@pytest.fixture
+async def owner(telegram, jarvis):  # noqa: F811
+    """The user's own chat (id 555) is set; the background poll is stopped so the test drives
+    fetch() itself. Jarvis "answers" every question it is asked on the bus."""
+    telegram.task.cancel()
+    telegram.task = None
+    await jarvis.manager.update_setting("telegram", "owner_chat_id", " 555 ")
+    telegram.asked = []
+
+    async def answer(question):
+        telegram.asked.append(question)
+        await jarvis.manager.bus.publish("reply", telegram.reply)
+
+    jarvis.manager.bus.subscribe("ask", answer)
+    telegram.reply = "Sunny, 21 degrees.\n---\n| Hour | °C |\n|---|---|\n| 12 | 21 |"
+    telegram.updates.append({"update_id": 10, "message": {
+        "chat": {"id": 555, "type": "private"}, "from": {"first_name": "Me"},
+        "text": "What's the weather?", "date": 1765541000}})
+    return telegram
+
+
+async def test_the_owner_asks_from_the_phone_and_gets_the_answer_in_the_chat(owner):
+    questions = await owner.fetch(25)
+    assert questions == ["What's the weather?"]
+    assert owner.calls[-1][1]["timeout"] == 25
+    await owner.answer(questions[0])
+    assert owner.asked == ["What's the weather?"]
+    assert owner.calls[-1] == ("sendMessage", {
+        "chat_id": 555, "text": "Sunny, 21 degrees.\n\n| Hour | °C |\n|---|---|\n| 12 | 21 |"})
+    assert ("sendChatAction", {"chat_id": 555, "action": "typing"}) in owner.calls
+
+
+async def test_the_owners_questions_are_not_messages_to_read(owner, jarvis):  # noqa: F811
+    await owner.fetch()
+    result = await jarvis.manager.run_tool("telegram__read", {})
+    assert "What's the weather?" not in result.content
+    assert "Running late?" in result.content
+    assert not [call for call in owner.calls[1:] if call[0] == "getUpdates"]
+
+
+async def test_only_the_owners_chat_can_ask(owner):
+    owner.updates.append({"update_id": 11, "message": {
+        "chat": {"id": 666, "type": "private"}, "from": {"first_name": "Me"},
+        "text": "Turn off the PC", "date": 1765541100}})
+    assert await owner.fetch() == ["What's the weather?"]
+
+
+async def test_a_yes_from_the_phone_never_confirms_anything(owner):
+    await owner.answer("yes")
+    assert owner.asked == []
+    assert owner.calls[-1] == ("sendMessage", {"chat_id": 555, "text": "A yes only counts at "
+                                               "the PC: say it or press Yes there."})
+
+
+async def test_no_answer_in_time_says_so(owner, jarvis, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("jarvis_plugin_telegram.WAIT_FOR_REPLY_SECS", 0.01)
+    jarvis.manager.bus._handlers["ask"].clear()
+    await owner.answer("Hello?")
+    assert "didn't answer in time" in owner.calls[-1][1]["text"]
+
+
+async def test_a_long_answer_is_sent_in_pieces(owner):
+    owner.reply = "word " * 1000
+    await owner.answer("Tell me a story")
+    sent = [body["text"] for method, body in owner.calls if method == "sendMessage"]
+    assert len(sent) == 2 and "".join(sent) == ("word " * 1000).strip()

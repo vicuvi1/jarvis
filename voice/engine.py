@@ -8,6 +8,7 @@ The router answers plugin intents itself (no Haiku); see brain/pipeline.py. A re
 with the dictation key stops at the DictationSwitch and is typed instead (voice/dictation.py).
 """
 import asyncio
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -23,6 +24,7 @@ from pipecat.frames.frames import (
     FunctionCallResultFrame,
     FunctionCallsStartedFrame,
     InputAudioRawFrame,
+    LLMContextFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMMessagesAppendFrame,
@@ -42,7 +44,7 @@ from pipecat.transports.local.audio import LocalAudioTransportParams
 from pipecat.utils.errors import ErrorCategory
 from pipecat.workers.runner import WorkerRunner
 
-from brain.confirm import PendingAction, is_no, is_stop, is_yes
+from brain.confirm import PendingAction, interruption_stop, is_no, is_stop, is_yes
 from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
@@ -152,6 +154,8 @@ class VoiceEngine:
         self.clean_dictation = False
         self.transcript_tap: EventTap | None = None
         self.turn: dict = {}
+        self.output = None
+        self.cpu_started = 0.0
         self.started_with: tuple[dict, str] | None = None
         self.watch_task: asyncio.Task | None = None
         self.error_spoken_at = 0.0
@@ -172,6 +176,7 @@ class VoiceEngine:
         self.write_again = False
         self.cut_off = ""
         self.ask_again = False
+        self.interrupted_speech = False
         self.false_cuts = 0
         self.last_sent = ("", "")
         self.last_sent_at = 0.0
@@ -249,6 +254,10 @@ class VoiceEngine:
         """A typed question: handled exactly like a spoken one, from the transcript on."""
         asyncio.run_coroutine_threadsafe(self._send_text(text), self.loop)
 
+    def answer_button(self, answer: str):
+        if answer in ("yes", "no"):
+            asyncio.run_coroutine_threadsafe(self._send_text(answer, how="button"), self.loop)
+
     def recall(self, note: str):
         """The user opened an old conversation: Claude gets it with the next question."""
         if self.brain:
@@ -312,6 +321,13 @@ class VoiceEngine:
         if isinstance(stt, ParakeetSTTService):
             stt.on_nothing_heard = self._on_nothing_heard
         await warm_up(tts)
+        self.output = transport.output()
+        self.output.on_gap = lambda: self.on_event({"type": "audio_event", "kind": "gap"})
+
+        @tts.event_handler("on_tts_request")
+        async def mark_synthesis(service, context_id, text):
+            self._mark("synthesis")
+
         self.provider = providers.chosen(settings)
         brain = self.brain = build_brain(
             self.manager, api_key, self._on_reply, language, self.mcp, self._on_confirm,
@@ -333,6 +349,7 @@ class VoiceEngine:
             self.transcript_tap,
             brain.router,
             brain.user_aggregator,
+            EventTap((LLMContextFrame,), lambda frame: self._mark("request")),
             brain.llm,
             SilentReply(self._on_silent),
             EventTap((LLMFullResponseStartFrame, FunctionCallsStartedFrame, LLMTextFrame,
@@ -344,7 +361,7 @@ class VoiceEngine:
                 (TTSAudioRawFrame, BotStartedSpeakingFrame, BotStoppedSpeakingFrame),
                 self._on_audio,
             ),
-            transport.output(),
+            self.output,
             EventTap((TTSTextFrame,), self._on_spoken),
             brain.assistant_aggregator,
         ])
@@ -407,6 +424,7 @@ class VoiceEngine:
 
     async def _press(self, dictate: bool = False):
         if self.gate:
+            self._begin_input(dictate)
             self.reply_given = False
             self._new_reply()
             self.turn_opened_by = "key"
@@ -473,6 +491,7 @@ class VoiceEngine:
         self._listen_while_thinking()
         frame = TranscriptionFrame(text=text, user_id="", timestamp=str(time.time()),
                                    finalized=True)
+        frame.metadata["origin"] = how
         await self.transcript_tap.broadcast_interruption()
         await self.transcript_tap.push_frame(ProposedUserStartedSpeakingFrame())
         await self.transcript_tap.push_frame(frame)
@@ -482,7 +501,9 @@ class VoiceEngine:
         if not had_speech:
             self.on_event({"type": "status", "value": "idle"})
             return
-        self.turn = {"released": self.gate.released_at}
+        self.cpu_started = time.process_time()
+        self.turn = {"released": self.gate.released_at,
+                     "endpoint": getattr(self.gate, "trailing_ms", None)}
         self.on_event({"type": "status", "value": "thinking"})
         self._listen_while_thinking()
         asyncio.create_task(self._watch_for_transcript(self.turn))
@@ -490,7 +511,15 @@ class VoiceEngine:
     def _on_level(self, dbfs: float):
         self.on_event({"type": "level", "value": dbfs})
 
+    def _begin_input(self, dictate: bool):
+        self.interrupted_speech = self.speaking and not dictate
+        if self.speaking:
+            self.on_event({"type": "audio_event", "kind": "cut"})
+        if self.output:
+            self.output.on_first_write = None
+
     def _on_wake(self):
+        self._begin_input(False)
         self._remember_cut_off()
         self.reply_given = False
         self.turn_opened_by = "voice"
@@ -551,6 +580,18 @@ class VoiceEngine:
             self.on_event({"type": "status", "value": "idle"})
             self.on_event({"type": "error", "message": "Didn't catch that. Try again."})
 
+    def _mark(self, name: str):
+        if self.turn and name not in self.turn and "audio" not in self.turn:
+            self.turn[name] = self._ms_since_release()
+
+    def _first_write(self, turn: dict):
+        if self.turn is not turn:
+            return
+        elapsed = self._ms_since_release()
+        cpu_ms = (time.process_time() - self.cpu_started) * 1000
+        cpu = min(100, round(100 * cpu_ms / max(elapsed, 1) / (os.cpu_count() or 1), 1))
+        self.on_event({"type": "performance", **turn, "output": elapsed, "cpu": cpu})
+
     def _ms_since_release(self) -> int:
         return round((time.perf_counter() - self.turn["released"]) * 1000)
 
@@ -603,6 +644,7 @@ class VoiceEngine:
     def _on_heard(self, frame: TranscriptionFrame):
         """The words exactly as speech recognition heard them, before anything fixes them."""
         if not self.dictation.on:
+            frame.metadata.update(origin="mic", raw=without_name(frame.text.strip()))
             self.turns.set(heard=frame.text.strip())
 
     def _on_handled(self, kind: str, detail: str):
@@ -619,7 +661,7 @@ class VoiceEngine:
         if kind == "quiet":
             self._after_stop()
         if kind == "confirmed":
-            self.turns.action("confirmed", detail, {})
+            self.turns.action("confirmed", "confirmed", {})
         if self.work and self.work.status == "asking" and kind in ("confirmed", "declined"):
             self.work.answered(kind == "confirmed")
             if kind == "declined":
@@ -671,6 +713,13 @@ class VoiceEngine:
 
     def _on_transcript(self, frame: TranscriptionFrame):
         frame.text = without_name(frame.text.strip())
+        if frame.metadata.get("origin") == "mic":
+            raw = frame.metadata["raw"]
+            if is_stop(raw):
+                frame.text = raw
+            elif self.interrupted_speech and interruption_stop(raw):
+                frame.text = "Stop."
+        self.interrupted_speech = False
         self.restarts_in_a_row = 0
         self._conversation_goes_on()
         self._new_reply()
@@ -705,18 +754,22 @@ class VoiceEngine:
         if not self.brain:
             return
         prompt = f"{question['prompt']} Say yes or no."
-        self.reply_given = True
-        await self._announce(prompt)
-        self.brain.router.confirm.ask(PendingAction(
-            prompt=prompt, run=question["run"], from_tool=False))
+        action = PendingAction(prompt=prompt, run=question["run"], from_tool=False)
+        if self.brain.router.confirm.ask(action):
+            self.reply_given = True
+            await self._announce(prompt)
 
     def _on_confirm(self, prompt: str | None, preview: str = ""):
-        self.asked = prompt or self.asked
+        self.asked = prompt or ""
         self.on_event({"type": "confirm", "prompt": prompt, "preview": preview})
 
     def _on_say(self, text: str):
-        self.reply_text += f" {text}"
-        self.on_event({"type": "assistant", "text": text})
+        event = {"type": "assistant", "text": text}
+        if text == self.asked:
+            event["private"] = True
+        else:
+            self.reply_text += f" {text}"
+        self.on_event(event)
         self.on_event({"type": "assistant_end"})
 
     def _on_reply(self, text: str):
@@ -724,9 +777,21 @@ class VoiceEngine:
         self.reply_given = True
         self.claude_busy = False
         self.turns.next_part()
-        self.turns.add_reply(text)
+        self.turns.add_reply("[Confirmation requested]" if text == self.asked else text)
         self.turns.save()
         self._on_say(text)
+        if text == self.asked:
+            self.loop.call_soon_threadsafe(self._tell_reply, "Please check the confirmation on your PC.")
+        else:
+            self._reply_done()
+
+    def _reply_done(self):
+        """Bus topic "reply": the whole answer to the last question, once it is complete (the
+        Telegram plugin sends it to the phone that asked)."""
+        self.loop.call_soon_threadsafe(self._tell_reply, self.reply_text.strip())
+
+    def _tell_reply(self, text: str):
+        asyncio.ensure_future(self.manager.bus.publish("reply", text))
 
     def _on_llm(self, frame):
         """Shows Claude's reply as it streams, and keeps track of whether Claude is done:
@@ -754,6 +819,8 @@ class VoiceEngine:
             if self.work and self.work.status == "running" and not self.claude_busy:
                 self.work.finish("done")
                 self._show_work()
+            if not self.claude_busy:
+                self._reply_done()
             self.on_event({"type": "assistant_end"})
             if self.writing:
                 self.writing = False
@@ -787,6 +854,8 @@ class VoiceEngine:
         if isinstance(frame, TTSAudioRawFrame):
             if self.turn and "audio" not in self.turn and "stt" in self.turn:
                 self.turn["audio"] = self._ms_since_release()
+                if self.output:
+                    self.output.on_first_write = partial(self._first_write, self.turn)
                 self.turns.set(llm_ms=self.turn.get("llm"), audio_ms=self.turn["audio"])
                 self.on_event({"type": "latency", **{k: v for k, v in self.turn.items()
                                                       if k != "released"}})
@@ -800,6 +869,8 @@ class VoiceEngine:
                 self.gate.close_follow_up()
         else:
             self.speaking = False
+            if self.output:
+                self.output.last_write = None
             if not (self.gate and self.gate.held):
                 self._after_speaking()
 

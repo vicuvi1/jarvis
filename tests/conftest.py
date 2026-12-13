@@ -1,5 +1,5 @@
 """Lets the suite run on Linux too (the cloud dev container): Windows-only packages get
-stand-ins that the tests replace with fakes anyway. On Windows nothing here changes."""
+stand-ins that the tests replace with fakes anyway. Tests use a temporary keyring on every platform."""
 import os
 import subprocess
 import sys
@@ -58,7 +58,7 @@ def pytest_collection_modifyitems(items):
 
 
 class MemoryKeyring(keyring.backend.KeyringBackend):
-    """In-memory keyring for systems without one (the Linux container has no Secret Service)."""
+    """Test credentials stay in memory and never reach the real user account."""
 
     priority = 1
 
@@ -76,5 +76,6 @@ class MemoryKeyring(keyring.backend.KeyringBackend):
         self.passwords.pop((service, username), None)
 
 
-if sys.platform != "win32":
+@pytest.fixture(autouse=True)
+def isolated_keyring():
     keyring.set_keyring(MemoryKeyring())

@@ -1,6 +1,7 @@
 """Turns plugin tools and MCP server tools into Pipecat function calls for Claude:
 `<plugin>__<tool>` / `<server>__<tool>`. A tool source is anything with tools() and
 run_tool(): the PluginManager or the McpManager."""
+import asyncio
 from collections.abc import Callable
 
 from loguru import logger
@@ -112,7 +113,16 @@ def make_handler(full_name, tool, source, confirm, on_say):
     async def handler(params: FunctionCallParams):
         args = dict(params.arguments or {})
 
+        async def resolve() -> str:
+            try:
+                return await asyncio.wait_for(tool.target(args), timeout=10)
+            except Exception:  # noqa: BLE001
+                return ""
+
         async def run() -> str:
+            if tool.target and await resolve() != target:
+                log_tool_call(source.db, source_name, tool_name, args, "refused: target changed")
+                return "Error: The item changed or could not be verified. Nothing was done."
             return result_text(await source.run_tool(full_name, args))
 
         if tool.risk == "confirm":
@@ -121,8 +131,17 @@ def make_handler(full_name, tool, source, confirm, on_say):
                 log_tool_call(source.db, source_name, tool_name, args, "refused: another waits")
                 await params.result_callback(ANOTHER_ACTION_WAITING)
                 return
+            target = await resolve() if tool.target else ""
+            if tool.target and not target:
+                log_tool_call(source.db, source_name, tool_name, args, "refused: unverified item")
+                await params.result_callback("Error: I couldn't verify that item. Nothing was done.")
+                return
+            if confirm.pending:
+                log_tool_call(source.db, source_name, tool_name, args, "refused: another waits")
+                await params.result_callback(ANOTHER_ACTION_WAITING)
+                return
             log_tool_call(source.db, source_name, tool_name, args, "asked for a yes")
-            prompt = confirm_prompt(tool, args)
+            prompt = confirm_prompt(tool, args | {"verified_target": target})
             confirm.ask(PendingAction(prompt=prompt, run=run, from_tool=True,
                                       preview=preview(tool, args)))
             await params.result_callback(

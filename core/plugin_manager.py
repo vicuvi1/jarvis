@@ -182,7 +182,7 @@ class PluginManager:
         try:
             result = await asyncio.wait_for(tool.handler(args), TOOL_TIMEOUT_SECS)
         except TEMPORARY_ERRORS as error:
-            logger.warning(f"Tool {full_name}: temporary error: {error!r}")
+            logger.warning(f"Tool {full_name}: temporary error: {type(error).__name__}")
             result = ToolResult("The service didn't answer (network problem or it is down). "
                                 "Try again in a moment.", is_error=True)
         except Exception as error:  # noqa: BLE001
@@ -253,7 +253,7 @@ class PluginManager:
 
     async def _record_failure(self, info: PluginInfo, error: Exception):
         info.failures += 1
-        logger.opt(exception=error).error(f"Plugin {info.name} failed ({info.failures} in a row)")
+        logger.error(f"Plugin {info.name} failed ({info.failures} in a row): {type(error).__name__}")
         if info.failures >= MAX_FAILURES and info.status == "loaded":
             await self._unload(info, "failed", f"disabled after {MAX_FAILURES} failures: {error}")
 

@@ -239,6 +239,14 @@
         </div>
       </section>
       <section class="card">
+        <h3>Voice performance</h3>
+        <p class="note" id="performance-summary" aria-live="polite"></p>
+        <div class="bars" id="performance-bars"></div>
+        <p class="note" id="performance-health"></p>
+        <p class="note">Speech end is estimated from quiet audio. Output means the first completed device write. Bluetooth and speaker delay can add time. Routing, tools and text buffering also take time.</p>
+        <button type="button" class="secondary small" id="performance-refresh">Refresh measurements</button>
+      </section>
+      <section class="card">
         <h3>Voice</h3>
         <label>How to talk to Jarvis <select id="listen-mode"></select></label>
         <label>Microphone <select id="input-device"></select></label>
@@ -478,7 +486,7 @@
         <p id="mistakes-note" class="note" role="status"></p>
       </section>
       <section id="speed-card" class="card">
-        <h3>Time to the first word, last 7 days</h3>
+        <h3>Time to generated audio, last 7 days</h3>
         <div id="speeds" class="bars"></div>
       </section>
       <div id="turns" class="turns"></div>
@@ -555,13 +563,13 @@
       <section class="stats">
         <div class="stat"><span class="stat-label">Transcript</span><span id="avg-stt" class="stat-value">–</span></div>
         <div class="stat"><span class="stat-label">First token</span><span id="avg-llm" class="stat-value">–</span></div>
-        <div class="stat"><span class="stat-label">First word</span><span id="avg-audio" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">Audio ready</span><span id="avg-audio" class="stat-value">–</span></div>
       </section>
       <p id="latency-average" class="note"></p>
       <section class="card">
         <h3>Recent answers</h3>
         <table>
-          <thead><tr><th>Time</th><th>Speech</th><th>Transcript</th><th>Token</th><th>Word</th></tr></thead>
+          <thead><tr><th>Time</th><th>Speech</th><th>Transcript</th><th>Token</th><th>Audio</th></tr></thead>
           <tbody id="latency-rows"></tbody>
         </table>
       </section>

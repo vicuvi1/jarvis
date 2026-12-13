@@ -243,12 +243,30 @@ bank tomorrow at 9 to my to-do list", "I finished the report". "Undo that" bring
 task back; deleting asks first. Connect it once: "Connect" on the left, then paste your Todoist API
 token.
 
+**Confirming an action.** In the desktop assistant, say yes into the PC microphone or use
+the Yes button in Jarvis or Mini Jarvis. Typed messages, phone messages, scheduled prompts and
+learned corrections cannot approve actions. Check the item on the card before you agree.
+Calendar events, Todoist tasks and notes are checked again when you approve a deletion.
+
+**Stopping Jarvis.** "Okay, stop" also stops a running protocol. "Stop the timer" still goes
+to timers. If speech recognition hears exactly "Okay, it's not" while you interrupt Jarvis,
+it counts as Stop. Longer sentences stay unchanged. Corrections to control phrases apply only
+to complete sentences.
+
+**Voice performance.** Open Settings and select Refresh measurements after speaking. The card
+shows averages for up to 20 new voice replies. The speech endpoint is an estimate based on the
+quiet end of the recording. The last milestone is the first completed audio write. Headphones
+can add extra delay. CPU is the Jarvis process share of logical CPU capacity from release to
+that write. Interruptions count microphone turns that cut into speech. Gaps over 150 ms can
+include natural pauses. Activity still shows cumulative times from release to generated audio.
+
 **Talk log.** "Talk log" on the left lists everything you said: the recording (Play), the words
 Jarvis heard, what they were corrected to, what it did, what it said and how long it took. Simple
 rules (`find_problems` in `core/turns.py`, no AI) mark what may have gone wrong: cut off, action
 failed, kept talking, you corrected it, slow. The last 50 recordings stay on this PC in
 `data/recordings`; the switch at the bottom turns that off and deletes them. Dictation is never
-logged.
+logged. New tool logs omit private arguments and failure details. Your own words and ordinary
+replies still appear in conversation history. Older logs are unchanged.
 
 **Mistakes database.** Every problem the talk log finds is kept in a database, and so is what could
 be better: things you asked for that Jarvis can't do, your wishes ("I wish you could...",
@@ -307,12 +325,12 @@ and × to delete one. To change a routine, say it again with the new
 steps; the new version replaces the old one.
 
 **Background tasks.** "In the background, compare the three best robot vacuums under 400
-euros and put the result in my notes." Jarvis says it's on it and stays free for other
+euros and make a report." Jarvis says it's on it and stays free for other
 questions; a more capable Claude model (Opus, or Sonnet if you choose it in ⚙) works alone
 with Jarvis's tools and Jarvis announces a short result when it is done. "Tell me the
 details" gives the rest, "cancel the background task" stops it. One task at a time, at most
-12 steps (change it in ⚙). The worker can only do what Jarvis does without asking, so it
-never sends, deletes or buys. Each task costs Claude credit: a few cents for a small one,
+12 steps (change it in ⚙). The worker has a limited list of research tools. It can read notes and
+create report cards. Ask Jarvis directly to write a note or change a task. Each task costs Claude credit: a few cents for a small one,
 more for long research.
 
 **Screen.** Ask about what you are looking at: "what's this error?", "summarize this page",

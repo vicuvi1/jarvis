@@ -121,14 +121,17 @@ class RouterProcessor(FrameProcessor):
         is_transcript = isinstance(frame, TranscriptionFrame) and frame.text.strip()
         downstream = direction == FrameDirection.DOWNSTREAM
         if downstream and is_transcript:
-            if await self.handle(frame.text.strip()):
+            origin = frame.metadata.get("origin")
+            local = origin == "button" or (
+                origin == "mic" and frame.metadata.get("raw") == frame.text.strip())
+            if await self.handle(frame.text.strip(), local=local):
                 return
             frame.text = with_time_note(frame.text.strip())
             if self.open_microphone():
                 frame.text += f"\n{OPEN_MICROPHONE_NOTE}"
         await self.push_frame(frame, direction)
 
-    async def handle(self, text: str) -> bool:
+    async def handle(self, text: str, *, local: bool = False) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
         await self.start_fresh_after_a_break()
         if self.written:
@@ -140,6 +143,10 @@ class RouterProcessor(FrameProcessor):
             self.recalled = ""
         if self.on_heard:
             await self.on_heard(text)
+        pending = self.confirm.pending
+        if pending and not local and is_yes(text, pending.prompt):
+            await self.say(text, "Please confirm at the PC using your voice or the Yes button.")
+            return True
         action = self.confirm.take()
         if action and (is_yes(text, action.prompt) or is_no(text)):
             await self.answer_confirmation(text, action)

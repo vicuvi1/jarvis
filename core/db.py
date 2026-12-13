@@ -8,6 +8,7 @@ from pathlib import Path
 
 from core.conversations import add_conversations
 from core.paths import DATA_DIR
+from core.privacy import logged_args
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
@@ -20,6 +21,11 @@ CREATE TABLE IF NOT EXISTS tool_calls (
 );
 CREATE TABLE IF NOT EXISTS latency (
     id INTEGER PRIMARY KEY, ts REAL, stt TEXT, stt_ms INTEGER, llm_ms INTEGER, audio_ms INTEGER
+);
+CREATE TABLE IF NOT EXISTS audio_events (ts REAL, kind TEXT);
+CREATE TABLE IF NOT EXISTS performance (
+    id INTEGER PRIMARY KEY, ts REAL, endpoint_ms INTEGER, stt_ms INTEGER, model_ms INTEGER,
+    tts_ms INTEGER, output_ms INTEGER, total_ms INTEGER, cpu REAL
 );
 CREATE TABLE IF NOT EXISTS usage (
     id INTEGER PRIMARY KEY, ts REAL, source TEXT, model TEXT, tokens_in INTEGER,
@@ -130,5 +136,5 @@ def recent_tool_calls(db: sqlite3.Connection, limit: int = 50) -> list[dict]:
 def log_tool_call(db: sqlite3.Connection, plugin: str, tool: str, args: dict, status: str):
     db.execute(
         "INSERT INTO tool_calls (ts, plugin, tool, args, status) VALUES (?, ?, ?, ?, ?)",
-        (time.time(), plugin, tool, json.dumps(args), status),
+        (time.time(), plugin, tool, json.dumps(logged_args(f'{plugin}__{tool}', args)), status),
     )

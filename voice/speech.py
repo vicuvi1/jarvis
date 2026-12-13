@@ -15,6 +15,7 @@ from pipecat.utils.text.base_text_aggregator import Aggregation, TextType
 from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
 
 from core.providers import api_key
+from voice.reply_cache import ReplyCache
 
 LANGUAGES = {
     "en": ("English", "en_US-lessac-medium"),
@@ -37,7 +38,7 @@ VOICE_SYSTEM_PROMPT = (
     "- Always reply in {language}.\n"
     "- Use everyday words and contractions. React to what they said first when a person would "
     "(\"Oh nice.\", \"Ugh, that's rough.\"), then get to the point. Vary how you start.\n"
-    "- Start with a very short first sentence, under 8 words. Say one to three short "
+    "- Lead with the answer in a short, natural sentence under 8 words. Say one to three short "
     "sentences in total. What needs more belongs in the written part.\n"
     "- Match their mood and energy. Light humor is welcome, gushing is not. Have opinions "
     "when asked for one.\n"
@@ -130,7 +131,7 @@ KOKORO_MODEL_URL = (
 LLM_MODEL = "claude-haiku-5-5"
 FIRST_CHUNK_MAX_WORDS = 8
 KOKORO_FIRST_CHUNK_MAX_WORDS = 3
-WARM_UP_TEXT = "Ready."
+WARM_UP_TEXT = "Done."
 FIRST_CHUNK_BREAKS = ",;:.!?—"
 
 
@@ -138,7 +139,7 @@ class FirstClauseAggregator(SimpleTextAggregator):
     """Splits each reply for TTS: the first chunk ends at the first clause break or after
     FIRST_CHUNK_MAX_WORDS words, every later chunk is a full sentence.
 
-    Breaks are only checked when a space arrives, so "1,000" and "3.5" are never split.
+    Wait for whitespace after numeric punctuation to keep "1,000" and "3.5" intact.
     """
 
     def __init__(self, max_first_words: int = FIRST_CHUNK_MAX_WORDS, **kwargs):
@@ -153,7 +154,10 @@ class FirstClauseAggregator(SimpleTextAggregator):
             return
         for i, char in enumerate(text):
             self._text += char
-            if char.isspace() and self._first_chunk_ready():
+            # A complete question or exclamation can start before the next token.
+            end = (char in "!?" and i == len(text) - 1 and len(self._text.strip()) > 1
+                   and all(word.isalpha() for word in self._text[:-1].split()))
+            if end or (char.isspace() and self._first_chunk_ready()):
                 chunk = self._text.strip()
                 self._text = ""
                 self.first_chunk_sent = True
@@ -217,13 +221,19 @@ def make_tts(language: str = "en", name: str = "piper",
         model_path = KOKORO_CACHE_DIR / KOKORO_MODEL_FILE
         if not model_path.exists():
             _download_file(KOKORO_MODEL_URL, model_path)
-        tts = KokoroTTSService(
+        class CachedKokoro(ReplyCache, KokoroTTSService):
+            pass
+
+        tts = CachedKokoro(
             model_path=str(model_path),
             settings=KokoroTTSService.Settings(voice=kokoro_voice),
         )
         return use_first_clause_chunks(tts, KOKORO_FIRST_CHUNK_MAX_WORDS)
     voice = LANGUAGES[language][1]
-    tts = PiperTTSService(settings=PiperTTSService.Settings(voice=voice))
+    class CachedPiper(ReplyCache, PiperTTSService):
+        pass
+
+    tts = CachedPiper(settings=PiperTTSService.Settings(voice=voice))
     return use_first_clause_chunks(tts)
 
 

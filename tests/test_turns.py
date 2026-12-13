@@ -79,7 +79,7 @@ def test_a_spoken_turn_is_logged_from_the_recording_to_the_answer(engine, db, tm
     assert logged["answered_by"] == "Claude"
     assert logged["actions"] == [{"id": "c1", "name": "system__open_app",
                                   "args": {"name": "Obsidian"}, "status": "error",
-                                  "detail": "no such app"}]
+                                  "detail": "Tool failed. Private details omitted."}]
     assert logged["reply"] == "On it. It isn't there."
     assert 500 <= logged["stt_ms"] <= logged["audio_ms"]
     assert [problem["kind"] for problem in logged["problems"]] == ["Action failed"]

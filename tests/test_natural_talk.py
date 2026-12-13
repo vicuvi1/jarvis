@@ -83,7 +83,7 @@ async def test_yes_save_it_runs_the_action(manager):  # noqa: F811
 
     gate, said = ConfirmGate(), []
     gate.ask(PendingAction(prompt=SAVE, run=run, from_tool=False))
-    assert await router_processor(manager, gate, said).handle("Yes, save it.") is True
+    assert await router_processor(manager, gate, said).handle("Yes, save it.", local=True) is True
     assert said == ["Saved."]
 
 

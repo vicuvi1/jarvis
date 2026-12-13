@@ -53,6 +53,7 @@ async def jarvis(tmp_path, monkeypatch):
     manager = PluginManager(Settings(db), db, plugins_dir=PLUGINS_DIR, data_dir=tmp_path / "d")
     await manager.load_all()
     monkeypatch.setattr(sys.modules["jarvis_plugin_system"], "open_windows", list)
+    monkeypatch.setattr(sys.modules["jarvis_plugin_files"], "default_folders", list)
     announced = []
 
     async def on_announce(text):
@@ -77,7 +78,7 @@ async def confirm(jarvis) -> str:
 
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
-    names = ["briefing", "capture", "clipboard", "clock", "conversation", "files", "focus", "google",
+    names = ["briefing", "capture", "clipboard", "clock", "coding", "conversation", "files", "focus", "google",
              "inbox", "journal", "media", "meetings", "memory", "mistakes", "notes", "people",
              "personality", "phone", "projects", "protocols", "remote", "routines", "screen",
              "second_opinion", "selection",
@@ -662,7 +663,7 @@ async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, m
     plugin, sent = tasks_with(jarvis, monkeypatch, [
         claude_says(tool_call("notes__add_note", {"text": "Flight: 120 euros"}),
                     tool_call("system__lock_pc", {}, "call_2"), stop_reason="tool_use"),
-        claude_says(text("The cheapest flight is 120 euros. I saved it.\n---\nDetails: Wizz, 7:40")),
+        claude_says(text("The cheapest flight is 120 euros.\n---\nDetails: Wizz, 7:40")),
     ])
     started = await jarvis.manager.run_tool("tasks__start", {"goal": "Find a cheap flight"})
     assert not started.is_error
@@ -670,17 +671,16 @@ async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, m
     assert busy.is_error and "already running" in busy.content
     await plugin.running
 
-    assert jarvis.announced == ["Background task done. The cheapest flight is 120 euros. I saved it."]
-    assert await say(jarvis, "What are my notes?") == "You have 1 note: Flight: 120 euros."
+    assert jarvis.announced == ["Background task done. The cheapest flight is 120 euros."]
+    assert await say(jarvis, "What are my notes?") == "You have no notes."
     names = [tool["name"] for tool in sent[0]["tools"]]
     assert "web__search" in names and names[:-1] == sorted(names[:-1])
     assert names[-1] == "add_card"
     assert not [n for n in names if n.startswith(("tasks__", "screen__")) or n == "system__lock_pc"]
     assert sent[0]["model"] == "claude-opus-5-5" and sent[0]["fallbacks"] == "default"
-    saved, refused = sent[1]["messages"][-1]["content"]
-    assert saved == {"type": "tool_result", "tool_use_id": "call_1", "content": "Saved.",
-                     "is_error": False}
-    assert refused["is_error"] and "confirmation" in refused["content"]
+    assert "notes__add_note" not in names and "system__open_website" not in names
+    for refused in sent[1]["messages"][-1]["content"]:
+        assert refused["is_error"] and "Not allowed" in refused["content"]
     full = await jarvis.manager.run_tool("tasks__result", {})
     assert "Status: done" in full.content and "Details: Wizz, 7:40" in full.content
     assert "The cheapest flight" in (await jarvis.manager.prompt_context())["tasks"]
@@ -688,7 +688,7 @@ async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, m
 
 async def test_background_task_shows_each_step_in_the_window(jarvis, monkeypatch):
     plugin, _ = tasks_with(jarvis, monkeypatch, [
-        claude_says(tool_call("notes__add_note", {"text": "Flight: 120 euros"}),
+        claude_says(tool_call("notes__list_notes", {}),
                     tool_call("system__lock_pc", {}, "call_2"), stop_reason="tool_use"),
         claude_says(text("Found one.\n---\nDetails: Wizz, 7:40")),
     ])
@@ -703,7 +703,7 @@ async def test_background_task_shows_each_step_in_the_window(jarvis, monkeypatch
         "background", "Find a cheap flight", [])
     await plugin.running
     first_step = next(work for work in shown if work["steps"])
-    assert [(s["title"], s["status"]) for s in first_step["steps"]] == [("Write a note", "running")]
+    assert [(s["title"], s["status"]) for s in first_step["steps"]] == [("Read your notes", "running")]
     last = shown[-1]
     assert last["status"] == "done" and [s["status"] for s in last["steps"]] == ["ok", "error"]
     assert "Details: Wizz, 7:40" in last["result"] and "---" not in last["result"]
@@ -1213,3 +1213,66 @@ async def test_big_screen_by_voice_and_not_mistaken_for_an_app(jarvis):
     assert await say(jarvis, "close the hologram") == "Back to normal."
     assert await say(jarvis, "back to normal") == "Back to normal."
     assert stage == [True, True, False, False]
+
+
+async def test_delete_last_note_keeps_the_approved_target(jarvis):
+    notes = jarvis.manager.plugins["notes"].plugin
+    notes.add("original")
+    await say(jarvis, "Delete the last note")
+    assert jarvis.gate.pending.preview == "original"
+    notes.add("newer")
+    assert await confirm(jarvis) == "Deleted: original."
+    assert notes.newest(1)[0][2] == "newer"
+
+
+async def test_files_shutdown_waits_for_index_worker(jarvis, monkeypatch):
+    import threading
+
+    plugin = jarvis.manager.plugins["files"].plugin
+    module = sys.modules["jarvis_plugin_files"]
+    await plugin.on_settings_changed("search_inside", False)
+    started = threading.Event()
+    finished = threading.Event()
+
+    def index(store, folders, stop, voice_busy):
+        started.set()
+        assert stop.wait(2)
+        time.sleep(0.02)
+        store.execute("SELECT 1")
+        finished.set()
+        return 0
+
+    monkeypatch.setattr(module, "INDEX_START_SECS", 0)
+    monkeypatch.setattr(module, "update_index", index)
+    await plugin.on_settings_changed("search_inside", True)
+    assert await asyncio.to_thread(started.wait, 2)
+    await plugin.teardown()
+    assert finished.is_set()
+
+
+async def test_common_local_phrasings(jarvis):
+    for question in ("Tell me what time it is", "What time is it right now?"):
+        assert (await say(jarvis, question)).startswith("It's ")
+    assert (await say(jarvis, "What's my volume set to?")).startswith("The volume is ")
+    for text in ("Skip to the next track", "Go back one song", "What song is playing right now?",
+                 "What's the name of this song?"):
+        assert jarvis.router.safe_match(text)[0].name == "media"
+    assert not jarvis.router.safe_match("What time is it right now in Rome?")
+    assert not jarvis.router.safe_match("What song is playing right now in the movie?")
+
+
+async def test_index_yields_during_voice_and_resumes(jarvis, my_files):
+    plugin = jarvis.manager.plugins["files"].plugin
+    bus = jarvis.manager.bus
+    await bus.publish("engine", {"type": "status", "value": "listening"})
+    task = asyncio.create_task(plugin.refresh_index())
+    try:
+        for status in ("thinking", "speaking"):
+            await bus.publish("engine", {"type": "status", "value": status})
+            assert plugin.voice_busy.is_set()
+            await asyncio.sleep(0.1)
+            assert not task.done()
+            assert not plugin.newest(1)
+    finally:
+        await bus.publish("engine", {"type": "status", "value": "idle"})
+    assert await asyncio.wait_for(task, timeout=5) == 3

@@ -513,7 +513,7 @@ function stopWork(work) {
 
 function answerConfirm(answer) {
   showConfirm(null);
-  window.pywebview.api.send_text(answer);
+  window.pywebview.api.answer_button(answer);
 }
 
 /* The list on the left: background work, then your conversations, newest first. The one on
@@ -1667,8 +1667,38 @@ function make(tag, className, text) {
   return node;
 }
 
+async function refreshPerformance() {
+  const { rows, cuts, gaps } = await window.pywebview.api.performance();
+  const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const samples = (key) => rows.map((row) => row[key]).filter(Number.isFinite);
+  const total = mean(samples("total"));
+  const stages = [
+    ["endpoint", "End of speech to release"],
+    ["stt", "Speech recognition"],
+    ["model", "Model request to first text"],
+    ["tts", "Speech synthesis"],
+    ["output", "Audio ready to device write"],
+  ];
+  $("performance-summary").textContent = rows.length
+    ? `Estimated average to output · ${ms(total)} across ${rows.length} recent voice replies`
+    : "No new measurements yet. Ask a question by voice, then refresh.";
+  $("performance-bars").replaceChildren(...stages.flatMap(([key, label]) => {
+    const values = samples(key);
+    if (!values.length) return [];
+    const average = mean(values);
+    return [barRow(label, ms(average), Math.min(1, average / Math.max(1, total)),
+      `${values.length} samples`)];
+  }));
+  const cpu = rows.length ? `Jarvis CPU during startup of replies · ${mean(samples("cpu")).toFixed(1)}%. ` : "";
+  $("performance-health").textContent = cpu +
+    `Last 24 hours · ${cuts} speech interruptions · ${gaps} output gaps over 150 ms, including possible pauses.`;
+}
+
+$("performance-refresh").addEventListener("click", refreshPerformance);
+
 async function openSettings() {
   openPanel("settings");
+  refreshPerformance();
   renderCorrections(await window.pywebview.api.corrections());
   renderProviders(await window.pywebview.api.providers());
   renderPlugins(await window.pywebview.api.plugins());
@@ -1843,7 +1873,7 @@ async function openActivity() {
   $("avg-llm").textContent = ms(avg.llm);
   $("avg-audio").textContent = ms(avg.audio);
   $("latency-average").textContent = avg.turns
-    ? `Averages over the last ${avg.turns} answers, counted from when you release the talk key.`
+    ? `Averages over the last ${avg.turns} answers, measured from key release or automatic turn end. See Settings for separate stage times.`
     : "No answers yet. Ask something first.";
   fillTable($("latency-rows"), data.latency.map((row) => [
     [clock(row.ts)], [row.stt], [ms(row.stt_ms)],
@@ -1855,7 +1885,7 @@ async function openActivity() {
   ]));
 }
 
-const HOW = { key: "Talk key", voice: "Voice", typed: "Typed", jarvis: "Jarvis on its own" };
+const HOW = { key: "Talk key", voice: "Voice", typed: "Typed", button: "Confirmation button", jarvis: "Jarvis on its own" };
 const ACTION_STATUS = {
   ok: "done", error: "failed", running: "didn't finish", "asked for a yes": "asked you first",
 };

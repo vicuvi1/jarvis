@@ -5,11 +5,14 @@ Jarvis too, and would answer itself. WebRTC's echo canceller (the one browsers u
 from the livekit package, on the CPU) gets both sounds, what we play and what the mic hears,
 and subtracts the first from the second.
 """
+import time
+
 import numpy as np
 import pyaudio
 from livekit.rtc import AudioFrame
 from livekit.rtc.apm import AudioProcessingModule
 from pipecat.audio.filters.base_audio_filter import BaseAudioFilter
+from pipecat.frames.frames import TTSAudioRawFrame
 from pipecat.transports.local.audio import (
     LocalAudioOutputTransport,
     LocalAudioTransport,
@@ -89,10 +92,25 @@ class EchoCancellingOutput(LocalAudioOutputTransport):
                  echo: EchoCanceller):
         super().__init__(py_audio, params)
         self.echo = echo
+        self.on_first_write = None
+        self.on_gap = None
+        self.last_write = None
 
     async def write_audio_frame(self, frame) -> bool:
         self.echo.played(frame.audio, frame.sample_rate)
-        return await super().write_audio_frame(frame)
+        if not isinstance(frame, TTSAudioRawFrame):
+            return await super().write_audio_frame(frame)
+        callback = self.on_first_write
+        written = await super().write_audio_frame(frame)
+        if written:
+            now = time.perf_counter()
+            if self.last_write and now - self.last_write > 0.15 and self.on_gap:
+                self.on_gap()
+            self.last_write = now
+        if written and callback and self.on_first_write is callback:
+            self.on_first_write = None
+            callback()
+        return written
 
 
 class EchoCancellingTransport(LocalAudioTransport):

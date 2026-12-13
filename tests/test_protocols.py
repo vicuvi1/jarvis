@@ -116,12 +116,13 @@ async def test_the_user_takes_over(pc, change, reason):
     assert pc.jarvis.announced == [f"Stopped. {reason}"]
 
 
-async def test_saying_stop_ends_it(pc):
+@pytest.mark.parametrize("phrase", ["Stop it, please.", "Okay, stop.", "Abort protocol"])
+async def test_saying_stop_ends_it(pc, phrase):
     pc.plugin.save("work", [{"do": "wait", "seconds": 60}])
     pc.plugin.start("work")
     while not pc.plugin.guard:
         await pc.module.asyncio.sleep(0)
-    await pc.jarvis.manager.bus.publish("heard", "Stop it, please.")
+    await pc.jarvis.manager.bus.publish("heard", phrase)
     await pc.plugin.running
     assert "You said stop" in pc.plugin.find("work")["last_result"]
 

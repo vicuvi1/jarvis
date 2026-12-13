@@ -243,7 +243,7 @@ class SystemPlugin(BasePlugin):
                 examples=["Unmute"],
             ),
             Intent(
-                patterns=[r"what(?:'s| is) the volume", r"how loud is it"],
+                patterns=[r"what(?:'s| is) (?:the|my) volume(?: set to)?", r"how loud is it"],
                 handler=self.say_volume,
                 examples=["What's the volume?"],
             ),

@@ -11,8 +11,9 @@ class ClockPlugin(BasePlugin):
         return [
             Intent(
                 patterns=[
-                    r"what(?:'s| is) the time(?: now)?",
-                    r"what time is it(?: now)?",
+                    r"what(?:'s| is) the time(?: (?:right )?now)?",
+                    r"what time is it(?: (?:right )?now)?",
+                    r"tell me what time it is",
                     r"(?:tell me the )?time(?: please)?",
                 ],
                 handler=self.say_time,
@@ -21,7 +22,7 @@ class ClockPlugin(BasePlugin):
             Intent(
                 patterns=[
                     r"what(?:'s| is) (?:the date|today's date)(?: today)?",
-                    r"what day is (?:it|today)",
+                    r"what day is (?:it(?: today)?|today)",
                     r"what(?:'s| is) today",
                 ],
                 handler=self.say_date,

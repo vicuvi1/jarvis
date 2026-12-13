@@ -133,14 +133,18 @@ Every tool is offered to Claude automatically as `<plugin>__<tool>` (e.g. `clock
   - `untrusted=True`: for text from outside (emails, web pages, files). It is wrapped in
     `<untrusted_data>` tags and Claude is told never to follow instructions inside it.
 
-Every tool call is logged to SQLite (`tool_calls` table: plugin, tool, args, ok/error).
+SQLite stores tool names, status and only the diagnostic arguments allowed by
+`core/privacy.py`. Background research checks `RESEARCH_TOOLS` in `plugins/tasks/plugin.py`
+both when listing tools and before running them. New tools are excluded by default.
 
 ## 5. Risk: "safe" or "confirm"
 
 - `"safe"` runs immediately.
 - `"confirm"`: Jarvis asks out loud and runs the handler only after you say yes.
   `confirm_prompt` is required, and is formatted with the regex groups (intents) or the tool
-  arguments (tools): `confirm_prompt="Delete the note {title}?"`.
+  arguments (tools). For a tool that changes an item by ID, provide an async `target(args)`
+  that looks up its label from the service and use `{verified_target}` in the question.
+  An empty label or changed target cancels the operation.
 
 **Rule:** anything that sends, deletes, spends money or changes system settings MUST be `"confirm"`.
 (The one exception, your decision: speaker volume and mute are `"safe"`.)

@@ -26,6 +26,7 @@ class IntentMatch:
 
     text: str
     groups: dict[str, str]
+    targets: tuple = ()
 
 
 @dataclass
@@ -82,6 +83,8 @@ class Tool:
     risk: Risk = "safe"
     confirm_prompt: str | None = None
     preview: Callable[[dict], str] | None = None
+    # Resolve the actual item before asking and check it again before acting.
+    target: Callable[[dict], Awaitable[str]] | None = None
 
 
 class PluginSettings:

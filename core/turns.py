@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from core.paths import DATA_DIR
+from core.privacy import logged_args
 from core.replies import spoken_part
 
 RECORDINGS_DIR = DATA_DIR / "recordings"
@@ -81,7 +82,7 @@ class TurnLog:
 
     def action(self, call_id: str, name: str, args: dict, status: str = "running"):
         if self.turn:
-            self.turn["actions"].append({"id": call_id, "name": name, "args": args,
+            self.turn["actions"].append({"id": call_id, "name": name, "args": logged_args(name, args),
                                          "status": status})
             self.save()
 
@@ -89,6 +90,8 @@ class TurnLog:
         """detail is kept for failures only: results can hold emails or file contents."""
         for action in self.turn["actions"] if self.turn else []:
             if action["id"] == call_id:
+                if detail:
+                    detail = "Tool failed. Private details omitted."
                 action |= {"status": status, "detail": detail}
         self.save()
 
