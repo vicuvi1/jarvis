@@ -86,6 +86,7 @@ const jarvis = {
     else if (event.type === "confirm") showConfirm(event.prompt, event.preview);
     else if (event.type === "undo") setUndo(event);
     else if (event.type === "work") showWork(event.work);
+    else if (event.type === "board") showBoard(event.board);
     else if (event.type === "conversation") setTalkingFreely(event.value);
     else if (event.type === "overheard") markOverheard();
     else if (event.type === "new_conversation") clearChat(event.id);
@@ -236,6 +237,7 @@ function workCard(work) {
   const card = make("section", `work-card ${work.kind} ${work.status}`);
   if (work.kind === "background") {
     card.append(make("p", "work-kind", "In the background"), make("p", "work-goal", work.goal));
+    if (work.counts?.steps) card.append(jobGauges(work));
   }
   const steps = make("ol", "steps");
   steps.append(...work.steps.map(stepRow));
@@ -256,7 +258,105 @@ function workCard(work) {
   } else if (!isOpen(work) && work.steps.length > 1) {
     card.append(make("p", "note", finishedNote(work)));
   }
+  if (!isOpen(work) && work.counts?.cards) {
+    card.append(smallButton("Show the report", () => window.pywebview.api.show_report()));
+  }
   return card;
+}
+
+/* A background job's numbers: time so far, how far through its steps, cards and sources. */
+function jobGauges(work) {
+  const counts = work.counts;
+  const gauges = make("div", "job-gauges");
+  const head = make("div", "job-head");
+  const label = { running: "Active", asking: "Waiting", done: "Done", failed: "Failed", stopped: "Stopped" };
+  head.append(make("span", "job-state", `Research // ${label[work.status] || work.status}`));
+  const clock = make("span", "job-clock", clockText(isOpen(work) ? Date.now() / 1000 - work.started : work.secs));
+  if (isOpen(work)) clock.dataset.started = work.started;
+  head.append(clock);
+  const bar = make("div", "job-bar");
+  const fill = make("span");
+  fill.style.width = `${isOpen(work) ? Math.min(100, (100 * counts.step) / counts.steps) : 100}%`;
+  bar.append(fill);
+  const numbers = make("div", "job-numbers");
+  numbers.append(make("span", "", some(counts.cards, "card", "cards")), make("span", "", some(counts.sources, "source", "sources")));
+  gauges.append(head, bar, numbers);
+  return gauges;
+}
+
+function clockText(secs) {
+  const whole = Math.max(0, Math.floor(secs));
+  return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+function tickJobClocks() {
+  for (const clock of document.querySelectorAll(".job-clock[data-started]")) {
+    clock.textContent = clockText(Date.now() / 1000 - Number(clock.dataset.started));
+  }
+}
+
+/* The report board: a background job's cards full screen. Esc, the cross or "close the
+   report" takes it away. Its text comes from web pages: only ever set as textContent. */
+function showBoard(board) {
+  const shown = $("board");
+  shown.hidden = !board;
+  document.body.classList.toggle("board-open", Boolean(board));
+  if (!board) return;
+  $("board-title").textContent = board.title;
+  $("board-count").textContent = `${some(board.cards.length, "card", "cards")} · ${some(board.sources.length, "source", "sources")}`;
+  const grid = $("board-cards");
+  grid.replaceChildren(...board.cards.map(boardCard));
+  if (board.sources.length) grid.append(sourcesCard(board.sources));
+  [...grid.children].forEach((card, index) => { card.style.animationDelay = `${index * 70}ms`; });
+  shown.scrollTop = 0;
+}
+
+function boardCard(card) {
+  const node = make("article", `board-card ${card.kind}`);
+  if (card.kind === "number") {
+    node.append(make("p", "board-value", card.value), make("h3", "", card.title));
+    if (card.text) node.append(make("p", "board-text", card.text));
+    return node;
+  }
+  node.append(make("h3", "", card.title));
+  if (card.kind === "bars") node.append(boardBars(card.bars));
+  if (card.kind === "list") {
+    const list = make("ul", "board-points");
+    list.append(...card.points.map((point) => make("li", "", point)));
+    node.append(list);
+  }
+  if (card.text) node.append(make("p", "board-text", card.text));
+  return node;
+}
+
+function boardBars(bars) {
+  const top = Math.max(...bars.map((bar) => Math.abs(bar.value))) || 1;
+  const chart = make("div", "board-bars");
+  for (const bar of bars) {
+    const column = make("div", "board-bar");
+    const fill = make("span", "board-fill");
+    fill.style.height = `${Math.max(3, (100 * Math.abs(bar.value)) / top)}%`;
+    column.append(make("b", "", bar.value.toLocaleString()), fill, make("small", "", bar.label));
+    chart.append(column);
+  }
+  return chart;
+}
+
+function sourcesCard(sources) {
+  const node = make("article", "board-card sources");
+  node.append(make("h3", "", "Sources"));
+  const list = make("ol", "board-sources");
+  for (const source of sources) {
+    const item = make("li");
+    const link = make("button", "link", source.title);
+    link.type = "button";
+    link.title = source.url;
+    link.addEventListener("click", () => window.pywebview.api.open_link(source.url));
+    item.append(link, make("span", "board-site", new URL(source.url).hostname.replace(/^www\./, "")));
+    list.append(item);
+  }
+  node.append(list);
+  return node;
 }
 
 function stepRow(step) {
@@ -2118,10 +2218,14 @@ $("language").addEventListener("change", () => {
 });
 $("tts").addEventListener("change", showKokoroVoice);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closePanels();
+  if (event.key !== "Escape") return;
+  if (!$("board").hidden) showBoard(null);
+  else closePanels();
 });
+$("board-close").addEventListener("click", () => showBoard(null));
 tickClock();
 setInterval(tickClock, 1000);
+setInterval(tickJobClocks, 1000);
 
 window.addEventListener("pywebviewready", async () => {
   state = await window.pywebview.api.ready();

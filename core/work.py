@@ -62,7 +62,8 @@ def step_detail(args: dict) -> str:
 class Work:
     """One request and its steps.
     status: running, asking (waits for the user's yes), done, failed or stopped.
-    A step's status: running, asking, ok, error or stopped."""
+    A step's status: running, asking, ok, error or stopped.
+    counts: numbers the window shows on a background card (cards, sources, step, steps)."""
 
     def __init__(self, kind: str, goal: str):
         """kind: "now" (the conversation) or "background" (the tasks plugin)."""
@@ -74,6 +75,7 @@ class Work:
         self.result = ""
         self.started = time.time()
         self.secs = 0.0
+        self.counts: dict[str, int] = {}
 
     def add_step(self, call_id: str, tool: str, args: dict):
         self.steps.append({"id": call_id, "title": step_title(tool), "detail": step_detail(args),
@@ -114,4 +116,4 @@ class Work:
     def snapshot(self) -> dict:
         return {"id": self.id, "kind": self.kind, "goal": self.goal, "status": self.status,
                 "steps": [dict(step) for step in self.steps], "result": self.result,
-                "started": self.started, "secs": self.secs}
+                "started": self.started, "secs": self.secs, "counts": dict(self.counts)}

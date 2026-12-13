@@ -110,7 +110,7 @@ function addStep(kind) {
 
 function renderSteps() {
   const { steps } = editing;
-  $("protocol-edit-steps").replaceChildren(...steps.map(stepRow));
+  $("protocol-edit-steps").replaceChildren(...steps.map(protocolStepRow));
 }
 
 function moveStep(index, by) {
@@ -128,7 +128,7 @@ function arrowButton(index, by, className, label) {
   return button;
 }
 
-function stepRow(step, index) {
+function protocolStepRow(step, index) {
   const kind = STEP_KINDS[step.do];
   const row = make("li", "protocol-step");
   const body = make("div", "step-body");

@@ -558,3 +558,17 @@ def test_expired_google_sign_in_is_forgotten_so_the_next_use_signs_in_again(goog
     RevokedCredentials.saved = RevokedCredentials(valid=False, refresh_token="old")
     assert google.credentials() is None
     assert google.ctx.secrets.saved == {}
+
+
+async def test_web_answer_lists_the_pages_it_read(jarvis, monkeypatch):
+    pages = SimpleNamespace(type="web_search_tool_result", content=[
+        SimpleNamespace(title="Match report", url="https://news.example/ajax"),
+        SimpleNamespace(title="Match report", url="https://news.example/ajax"),
+        SimpleNamespace(title="", url="https://scores.example/live")])
+    failed = SimpleNamespace(type="web_search_tool_result",
+                             content=SimpleNamespace(error_code="too_many_requests"))
+    answer = SimpleNamespace(stop_reason="end_turn", content=[pages, failed, text_block("Ajax won.")])
+    use_fake_claude(jarvis, monkeypatch, [answer])
+    result = await jarvis.manager.run_tool("web__search", {"query": "who won"})
+    assert result.content == ("Ajax won.\nSources:\n- Match report — https://news.example/ajax\n"
+                              "- https://scores.example/live — https://scores.example/live")

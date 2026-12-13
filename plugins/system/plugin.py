@@ -187,6 +187,10 @@ def find_app(name: str, apps: dict) -> tuple[str, str] | None:
     return None
 
 
+# "Open/close the report" is the tasks plugin's board, not an app.
+REPORT = r"(?:the |my |that |your )?(?:research |new )?(?:report|board)\b"
+
+
 class SystemPlugin(BasePlugin):
     """Volume up/down/mute/set, "open <app>", screenshots and locking the PC (asks first)."""
 
@@ -263,14 +267,14 @@ class SystemPlugin(BasePlugin):
                 examples=["Close yourself", "Quit Jarvis"],
             ),
             Intent(
-                patterns=[r"(?:close|quit|exit) (?P<app>(?!this|that|it\b|the window).+)"],
+                patterns=[r"(?:close|quit|exit) (?P<app>(?!this|that|it\b|the window)(?!" + REPORT + r").+)"],
                 handler=self.close_intent,
                 risk="confirm",
                 confirm_prompt="Close {app}?",
                 examples=["Close Notepad"],
             ),
             Intent(
-                patterns=[r"(?:open|launch) (?P<app>.+)"],
+                patterns=[r"(?:open|launch) (?P<app>(?!" + REPORT + r").+)"],
                 handler=self.open_intent,
                 examples=["Open Spotify", "Launch Notepad"],
             ),

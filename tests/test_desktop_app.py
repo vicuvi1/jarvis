@@ -556,3 +556,16 @@ def test_pywebview_does_not_overwrite_our_functions():
     assert "element" in theirs
     assert "make" in ours
     assert not ours & theirs
+
+
+def test_the_window_scripts_never_share_a_top_level_name():
+    """The window loads several scripts into one page: the last one wins a shared name
+    (protocols.js once replaced app.js's stepRow, and every work card broke)."""
+    page = (PROJECT_DIR / "ui" / "web" / "index.html").read_text("utf-8")
+    seen: dict[str, str] = {}
+    for script in re.findall(r'<script src="(\w+\.js)"', page):
+        text = (PROJECT_DIR / "ui" / "web" / script).read_text("utf-8")
+        for name in re.findall(r"^(?:async )?(?:function|let|const|var) (\w+)", text, re.MULTILINE):
+            assert name not in seen, f"{name} is in both {seen[name]} and {script}"
+            seen[name] = script
+    assert {"app.js", "protocols.js"} <= set(seen.values())

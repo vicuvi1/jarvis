@@ -671,7 +671,8 @@ async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, m
     assert jarvis.announced == ["Background task done. The cheapest flight is 120 euros. I saved it."]
     assert await say(jarvis, "What are my notes?") == "You have 1 note: Flight: 120 euros."
     names = [tool["name"] for tool in sent[0]["tools"]]
-    assert "web__search" in names and names == sorted(names)
+    assert "web__search" in names and names[:-1] == sorted(names[:-1])
+    assert names[-1] == "add_card"
     assert not [n for n in names if n.startswith(("tasks__", "screen__")) or n == "system__lock_pc"]
     assert sent[0]["model"] == "claude-opus-5-5" and sent[0]["fallbacks"] == "default"
     saved, refused = sent[1]["messages"][-1]["content"]
@@ -699,7 +700,8 @@ async def test_background_task_shows_each_step_in_the_window(jarvis, monkeypatch
     assert (shown[0]["kind"], shown[0]["goal"], shown[0]["steps"]) == (
         "background", "Find a cheap flight", [])
     await plugin.running
-    assert [(s["title"], s["status"]) for s in shown[1]["steps"]] == [("Write a note", "running")]
+    first_step = next(work for work in shown if work["steps"])
+    assert [(s["title"], s["status"]) for s in first_step["steps"]] == [("Write a note", "running")]
     last = shown[-1]
     assert last["status"] == "done" and [s["status"] for s in last["steps"]] == ["ok", "error"]
     assert "Details: Wizz, 7:40" in last["result"] and "---" not in last["result"]
@@ -1004,3 +1006,69 @@ async def test_claude_calls_are_logged_and_the_spend_is_said_per_source(jarvis):
     assert spend_since(db, 0)["questions"] > 36
     assert await say(jarvis, "What did Claude cost this month?") == (
         "About 42 cents this month: 40 cents for background tasks, 2 cents for questions.")
+
+
+async def test_research_task_builds_a_board_with_cards_and_sources(jarvis, monkeypatch):
+    async def search(args):
+        return ToolResult("VR is growing.\nSources:\n- Quest sales — https://a.example/quest\n"
+                          "- Market — https://b.example/vr", untrusted=True)
+
+    monkeypatch.setattr(jarvis.manager.tools()["web__search"][1], "handler", search)
+    plugin, sent = tasks_with(jarvis, monkeypatch, [
+        claude_says(tool_call("web__search", {"query": "state of VR"}), stop_reason="tool_use"),
+        claude_says(tool_call("add_card", {"kind": "number", "title": "Headsets sold",
+                                           "value": "≈20m", "text": "In 2026",
+                                           "board_title": "State of VR"}, "c1"),
+                    tool_call("add_card", {"kind": "bars", "title": "Share (%)",
+                                           "bars": [{"label": "Quest", "value": 70},
+                                                    {"label": "Other", "value": 30}]}, "c2"),
+                    tool_call("add_card", {"kind": "bars", "title": "Too few",
+                                           "bars": [{"label": "One", "value": 1}]}, "c3"),
+                    stop_reason="tool_use"),
+        claude_says(text("VR is growing, led by Quest.\n---\nMore details.")),
+    ])
+    shown, boards = [], []
+
+    async def show(work):
+        shown.append(work)
+
+    async def board(value):
+        boards.append(value)
+
+    jarvis.manager.bus.subscribe("work", show)
+    jarvis.manager.bus.subscribe("board", board)
+    assert await say(jarvis, "show the report") == (
+        "There's no report yet. Ask me to research something first.")
+    await jarvis.manager.run_tool("tasks__start", {"goal": "Research the state of VR"})
+    await plugin.running
+
+    assert sent[0]["tools"][-1]["name"] == "add_card"
+    refused = sent[2]["messages"][-1]["content"][2]
+    assert refused["is_error"] and "at least two bars" in refused["content"]
+    assert [s["title"] for s in shown[-1]["steps"]] == ["Search the web"]
+    assert shown[-1]["counts"] == {"cards": 2, "sources": 2, "step": 3, "steps": 12}
+    assert jarvis.announced == [("Background task done. VR is growing, led by Quest. The report "
+                                 "has 2 cards from 2 sources. Say show the report to see it.")]
+
+    assert await say(jarvis, "Show me the report on screen") == "Report's up: 2 cards, 2 sources."
+    shown_board = boards[-1]
+    assert shown_board["title"] == "State of VR"
+    assert [card["kind"] for card in shown_board["cards"]] == ["number", "bars"]
+    assert shown_board["cards"][0]["value"] == "≈20m"
+    assert shown_board["sources"][0] == {"title": "Quest sales", "url": "https://a.example/quest"}
+    assert await say(jarvis, "close the report") == "Report's away."
+    assert boards[-1] is None
+
+
+def test_cards_are_checked_before_they_go_on_the_board():
+    from jarvis_plugin_tasks import make_card
+
+    assert make_card({"kind": "chart", "title": "X"}).startswith("A card needs a kind")
+    assert make_card({"kind": "text", "title": "X"}) == "A text card needs text."
+    assert make_card({"kind": "number", "title": "X"}) == "A number card needs a value."
+    assert make_card({"kind": "list", "title": "X", "points": ["", " "]}) == "A list card needs points."
+    listed = make_card({"kind": "list", "title": "Picks", "points": [str(n) for n in range(9)]})
+    assert listed["points"] == ["0", "1", "2", "3", "4", "5"]
+    bars = make_card({"kind": "bars", "title": "B", "bars": [
+        {"label": "a", "value": 1}, {"label": "b", "value": "lots"}, {"label": "c", "value": 2.5}]})
+    assert [bar["label"] for bar in bars["bars"]] == ["a", "c"]

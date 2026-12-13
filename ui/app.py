@@ -237,6 +237,9 @@ class Api:
     def cancel_task(self) -> dict:
         return self._app.cancel_task()
 
+    def show_report(self) -> bool:
+        return self._app.show_report()
+
     def set_do_not_disturb(self, on: bool) -> dict:
         return self._app.set_do_not_disturb(on)
 
@@ -311,6 +314,7 @@ class JarvisApp:
         self.manager.bus.subscribe("announce", self.notify)
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
         self.manager.bus.subscribe("work", self.show_work)
+        self.manager.bus.subscribe("board", self.show_board)
         self.manager.bus.subscribe("can_undo", self.show_undo)
         self.manager.bus.subscribe("project", self.on_project)
         self.mcp = McpManager(self.settings, self.db)
@@ -441,6 +445,20 @@ class JarvisApp:
     async def show_work(self, work: dict):
         """The steps of a background task, for the window's work panel."""
         self.send({"type": "work", "work": work})
+
+    async def show_board(self, board: dict | None):
+        """A report board full screen in the window, or (None) away again."""
+        if board and not self.visible:
+            self.show_window()
+        self.send({"type": "board", "board": board})
+
+    def show_report(self) -> bool:
+        """The window's "Show the report" button."""
+        plugin = self.plugin("tasks")
+        board = plugin.newest_board() if plugin else None
+        if board:
+            self.send({"type": "board", "board": board})
+        return bool(board)
 
     async def show_undo(self, undo: dict):
         """An action can be undone for a few minutes, or (what: None) no longer."""
