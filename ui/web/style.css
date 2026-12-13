@@ -1548,3 +1548,7 @@ body.resting .holo, body.resting .holo * { animation-play-state: paused; }
 }
 #privacy-banner:hover, #stage-private[aria-pressed="true"] { background: #463272; }
 #reliability td:not(:first-child) { font-variant-numeric: tabular-nums; }
+
+.holo canvas { position: absolute; inset: -15%; width: 130%; height: 130%; pointer-events: none; }
+.holo.luminous .holo-drift, .holo.luminous .holo-wave { display: none; }
+.holo.luminous .holo-mark { text-shadow: 0 1px 8px #031423, 0 0 16px var(--hue); }

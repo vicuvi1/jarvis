@@ -584,8 +584,35 @@ device names, noise thresholds and starting gain are saved. Repeat with headphon
 and speakers separately. Jarvis checks for device changes when idle and restores
 saved levels for the active pair. **Reset calibration** clears the current pair.
 
-Hologram quality defaults to Balanced. Full keeps all rotating rings and glow.
-Minimal stops continuous rotation and keeps the voice level and approval cues.
+In full screen, the WebGL sphere reacts to your microphone, Jarvis's voice
+and the current task. Balanced targets 30 frames per second. Full targets 60.
+Both reduce detail when frames fall behind. Minimal and reduced motion keep
+a still image with status colors. If WebGL is unavailable the CSS rings return.
+
+## Choosing results and controlling permissions
+
+Enable **Browser control (Playwright MCP)** under **Tool servers (MCP)**.
+Try "Search YouTube for relaxing music", then "play the second one",
+"no, the one below it", and "back to results". Jarvis checks the destination.
+A video opening does not guarantee playback if Edge blocks autoplay.
+The list counts distinct recognized video links or English Wikipedia articles
+in the browser snapshot, in page order. The browser has its own Edge window.
+Sign-in screens, cookie prompts and redirects can prevent verification.
+
+One local yes covers that search and its verified links for five minutes.
+To skip this question for future direct searches, check the site in Settings
+and save. "End navigation" forgets the current list. Uncheck the site and
+save to remove lasting trust. This permission never covers typing or form
+submission. Tool calls are logged with search arguments redacted.
+
+With **Windows control** enabled, try "scroll down" or "click the second one"
+in a focused window with one vertical list. Check the label on the confirmation
+card. Jarvis checks the list again before clicking. If the window changes,
+start again. A changed screen alone cannot establish what an app did.
+
+"Next tab" and "previous tab" use the Windows plugin and a focused browser.
+Edit the trusted browser list in that plugin's settings to restrict shortcuts.
+The opposite shortcut usually returns to the previous tab.
 
 ## Follow-ups, private chat and reliability
 

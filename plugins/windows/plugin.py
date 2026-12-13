@@ -134,6 +134,11 @@ class WindowsPlugin(BasePlugin):
                 examples=["Maximize this", "Minimize this", "Make this full screen"],
             ),
             Intent(
+                patterns=[r"(?:switch to |go to )?(?:the )?(?P<direction>next|previous) tab"],
+                handler=self.tab_intent,
+                examples=["Next tab", "Switch to the previous tab"],
+            ),
+            Intent(
                 patterns=[r"switch(?: over)? to (?:the |my )?(?P<app>.+?)(?: window| app)?"],
                 handler=self.switch_intent,
                 examples=["Switch to the browser", "Switch to Notepad"],
@@ -196,6 +201,29 @@ class WindowsPlugin(BasePlugin):
             return ToolResult(f"how must be one of: {', '.join(DONE)}.", is_error=True)
         done = self.arrange_front(args["how"])
         return ToolResult(done or NOT_IN_AN_APP, is_error=not done)
+
+    async def tab_intent(self, match: IntentMatch) -> str:
+        api = user32()
+        handle = api.GetForegroundWindow()
+        app = next((app for hwnd, _, app in open_windows() if hwnd == handle), "")
+        trusted = {name.strip().lower() for name in self.ctx.settings.get("tab_apps").split(",")}
+        if app not in BROWSERS or app not in trusted:
+            return "Focus a trusted browser first. You can choose browsers in Window settings."
+        if api.GetForegroundWindow() != handle:
+            return "The focused window changed. I skipped the shortcut."
+        # Ctrl+Tab or Ctrl+Shift+Tab. Never release a key the user is holding.
+        if any(api.GetAsyncKeyState(key) & 0x8000 for key in (9, 16, 17, 18, 91, 92)):
+            return "Release the modifier keys and try again."
+        keys = [17, 9] if match.groups["direction"] == "next" else [17, 16, 9]
+        pressed = []
+        try:
+            for key in keys:
+                api.keybd_event(key, 0, 0, 0)
+                pressed.append(key)
+        finally:
+            for key in reversed(pressed):
+                api.keybd_event(key, 0, KEY_UP, 0)
+        return "Tab shortcut sent."
 
     async def switch_intent(self, match: IntentMatch) -> str | None:
         """No such window: None lets Claude answer (it may open the app instead)."""

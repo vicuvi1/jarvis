@@ -5,5 +5,12 @@
   "class": "WindowsPlugin",
   "enabled": true,
   "permissions": ["system"],
-  "settings": {}
+  "settings": {
+    "tab_apps": {
+      "type": "string",
+      "title": "Trusted browsers for next and previous tab",
+      "default": "chrome, msedge, firefox, brave, opera, vivaldi, arc",
+      "description": "Comma-separated browser names. Remove a browser to block tab shortcuts there. This never allows typing, sending or closing tabs."
+    }
+  }
 }

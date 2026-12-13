@@ -30,6 +30,7 @@ from pipecat.turns.user_stop.external_user_turn_stop_strategy import ExternalUse
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
 from brain.confirm import ConfirmGate, PendingAction, is_no, is_stop, is_yes, needs_no_answer
+from brain.navigation import Navigation
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
 from core import providers
@@ -118,6 +119,7 @@ class RouterProcessor(FrameProcessor):
         self.reset_requested = False
         self.private = False
         self.change_privacy = None
+        self.navigation = None
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
@@ -132,14 +134,14 @@ class RouterProcessor(FrameProcessor):
                     "enter private mode", "turn on private mode", "go private"):
                 self.change_privacy(True)
                 return
-            if await self.handle(frame.text.strip(), local=local):
+            if await self.handle(frame.text.strip(), local=local, typed=origin == "typed"):
                 return
             frame.text = with_time_note(frame.text.strip())
             if self.open_microphone():
                 frame.text += f"\n{OPEN_MICROPHONE_NOTE}"
         await self.push_frame(frame, direction)
 
-    async def handle(self, text: str, *, local: bool = False) -> bool:
+    async def handle(self, text: str, *, local: bool = False, typed: bool = False) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
         await self.start_fresh_after_a_break()
         if self.written:
@@ -147,6 +149,8 @@ class RouterProcessor(FrameProcessor):
                 {"role": "assistant", "content": f"---\n{self.written}"}]))
             self.written = ""
         if self.recalled:
+            if self.navigation:
+                self.navigation.reset()
             self.confirm.take()
             await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
             self.router.forecast = None
@@ -170,12 +174,20 @@ class RouterProcessor(FrameProcessor):
         if action and action.from_tool:
             await self.add_to_context(CANCELLED_NOTE)
         if is_stop(text):
+            if self.navigation:
+                self.navigation.reset()
             self.on_handled("stop", "")
             return True
         if needs_no_answer(text, self.jarvis_asked()):
             self.on_handled("quiet", "")
             await self.add_to_context(text)
             return True
+        if self.navigation and (local or typed):
+            answer = await self.navigation.handle(text)
+            if answer:
+                self.on_handled("instant", "navigation")
+                await self.say(text, answer)
+                return True
         reply = await self.router.answer(text)
         if reply is None:
             await self.refresh_system_prompt()
@@ -190,6 +202,8 @@ class RouterProcessor(FrameProcessor):
         now = time.monotonic()
         if self.reset_requested or now - self.last_turn > IDLE_RESET_SECS:
             self.reset_requested = False
+            if self.navigation:
+                self.navigation.reset()
             self.router.forecast = None
             self.confirm.take()
             await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
@@ -322,4 +336,6 @@ def build_brain(
         assistant_aggregator=aggregators.assistant(),
     )
     brain.router.private = private
+    if mcp and not private:
+        brain.router.navigation = Navigation(mcp, confirm)
     return brain

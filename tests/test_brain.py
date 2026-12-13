@@ -395,3 +395,22 @@ async def test_remote_verb_and_corrected_yes_cannot_approve(manager):
         frame.metadata.update(origin=origin, raw="not yet")
         await processor.process_frame(frame, FrameDirection.DOWNSTREAM)
         assert gate.pending is not None
+
+
+async def test_navigation_only_from_direct_input_and_cleared_on_reset(manager):
+    from unittest.mock import AsyncMock, Mock
+
+    gate, said = ConfirmGate(), []
+    processor = router_processor(manager, gate, said)
+    processor.navigation = Mock(handle=AsyncMock(return_value="Opened result 2."))
+    assert not await processor.handle("click the second one")
+    processor.navigation.handle.assert_not_awaited()
+    assert await processor.handle("click the second one", typed=True)
+    assert await processor.handle("click the second one", local=True)
+    assert processor.navigation.handle.await_count == 2
+    processor.reset_requested = True
+    await processor.start_fresh_after_a_break()
+    processor.navigation.reset.assert_called_once()
+    processor.private = True
+    assert not await processor.handle("click the second one", local=True)
+    assert processor.navigation.handle.await_count == 2

@@ -276,6 +276,10 @@
           <option value="balanced">Balanced</option>
           <option value="minimal">Minimal</option>
         </select></label>
+        <p class="note">Trusted searches in Jarvis's browser</p>
+        <label><input type="checkbox" id="trust_youtube"> YouTube videos</label>
+        <label><input type="checkbox" id="trust_wikipedia"> Wikipedia articles</label>
+        <p class="note">Skip the five-minute permission question for your direct searches on checked sites. Say "end navigation" to forget the current list.</p>
         <label>Mic gain <select id="gain"></select></label>
         <label>Names and words to get right
           <input id="custom-words" type="text" placeholder="Ana, Spotify, VS Code, Bucharest">
@@ -665,6 +669,7 @@
   <script src="settings.js"></script>
   <script src="activity.js"></script>
   <script src="spending.js"></script>
+  <script src="orb.js"></script>
   <script src="app.js"></script>
   <script src="protocols.js"></script>
 </body>

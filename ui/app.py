@@ -1045,6 +1045,9 @@ class JarvisApp:
                 for fact_id, ts, text in reversed(plugin.facts())]
 
     def save_settings(self, values: dict) -> dict:
+        for key in ("trust_youtube", "trust_wikipedia"):
+            if type(values.get(key)) is bool:
+                self.settings.set(key, values[key])
         if values.get("graphics") in ("full", "balanced", "minimal"):
             self.settings.set("graphics", values["graphics"])
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",

@@ -162,8 +162,18 @@ def make_handler(full_name, tool, source, confirm, on_say):
                 return
             log_tool_call(source.db, source_name, tool_name, args, "asked for a yes")
             prompt = confirm_prompt(tool, args | {"verified_target": target})
-            confirm.ask(PendingAction(prompt=prompt, run=run, from_tool=True,
-                                      preview=preview(tool, args)))
+            details = preview(tool, args)
+            if not details and source_name in ("windows_mcp", "browser"):
+                details = {
+                    "Click": "A screen coordinate cannot prove what will be activated.",
+                    "Type": "This will enter text in the focused application.",
+                    "Shortcut": "This key combination could change the focused application.",
+                    "browser_click": "This control can run page code or submit a form.",
+                    "browser_type": "The website may read the text as soon as it is entered.",
+                    "browser_press_key": "This key can change a field or submit a form.",
+                    "browser_navigate": "This address is outside a verified search task.",
+                }.get(tool_name, "This action is outside routine navigation.")
+            confirm.ask(PendingAction(prompt=prompt, run=run, from_tool=True, preview=details))
             await params.result_callback(
                 WAITING_FOR_CONFIRMATION.format(prompt=prompt),
                 properties=FunctionCallResultProperties(run_llm=False),

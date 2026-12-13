@@ -158,3 +158,15 @@ def test_close_by_name_still_belongs_to_the_system_plugin(jarvis):  # noqa: F811
 async def test_window_list_is_untrusted(jarvis, desk):  # noqa: F811
     listed = await jarvis.manager.run_tool("windows__list", {})
     assert listed.untrusted and listed.content.startswith("Untitled - Notepad (notepad)\n")
+
+
+async def test_tabs_only_in_trusted_foreground_browser(jarvis, desk):  # noqa: F811
+    assert "trusted browser" in await say(jarvis, "Next tab")
+    assert not desk.calls
+    desk.front = FIREFOX
+    desk.GetAsyncKeyState = lambda key: 0
+    assert await say(jarvis, "Switch to the previous tab") == "Tab shortcut sent."
+    assert desk.calls == [("key", key, 0) for key in (17, 16, 9)] + [
+        ("key", key, 2) for key in (9, 16, 17)]
+    jarvis.manager.plugins["windows"].plugin.ctx.settings.set("tab_apps", "chrome")
+    assert "trusted browser" in await say(jarvis, "Next tab")

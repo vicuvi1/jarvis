@@ -11,6 +11,8 @@ except ImportError:
 DEFAULTS = {
     "input_device": None,
     "audio_profiles": {},
+    "trust_youtube": False,
+    "trust_wikipedia": False,
     "graphics": "balanced",
     "stt": "parakeet",
     "gain": "auto",

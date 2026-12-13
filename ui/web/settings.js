@@ -61,6 +61,7 @@ async function soundCheck(calibrate) {
 }
 
 function fillSettings() {
+  for (const key of ["trust_youtube","trust_wikipedia"]) $(key).checked = state.settings[key] === true;
   $("graphics").value = document.body.dataset.graphics = state.settings.graphics || "balanced";
   const devices = [["", "System default"], ...state.devices.map((d) => [d.index, d.name])];
   fillSelect($("input-device"), devices, state.settings.input_device ?? "");
@@ -88,6 +89,8 @@ async function saveSettings() {
     input_device: device === "" ? null : Number(device),
     language: $("language").value,
     stt: $("stt").value,
+    trust_youtube: $("trust_youtube").checked,
+    trust_wikipedia: $("trust_wikipedia").checked,
     graphics: $("graphics").value,
     tts: $("tts").value,
     kokoro_voice: $("kokoro-voice").value,
