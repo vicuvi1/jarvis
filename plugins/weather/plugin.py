@@ -139,6 +139,8 @@ class WeatherPlugin(BasePlugin):
         return [
             Intent(
                 patterns=[
+                    (r"(?:(?:what(?:'s| is)|how(?:'s| is)) the )?weather(?: like)? in "
+                    r"(?P<place>[^\W\d_]+(?:[ '-][^\W\d_]+){0,3}?)(?: (?P<day>today|tomorrow|now))?"),
                     r"what(?:'s| is) the weather(?: like)?(?: (?P<day>today|now|tomorrow))?",
                     r"(?:how(?:'s| is) the )?weather(?: (?P<day>today|now|tomorrow))?",
                     r"(?:what(?:'s| is) the )?(?:temperature|forecast)(?: (?P<day>today|now|tomorrow))?",
@@ -178,13 +180,19 @@ class WeatherPlugin(BasePlugin):
             ),
         ]
 
-    async def weather_intent(self, match: IntentMatch) -> str:
-        city = self.ctx.settings.get("city")
+    async def weather_intent(self, match: IntentMatch) -> str | None:
+        place = match.groups.get("place")
+        if place and any(word in place.lower().split() for word in
+                         ("and", "then", "or", "next", "last", "this", "today", "tomorrow")):
+            return None
+        city = place or self.ctx.settings.get("city")
         if not city:
             return NO_CITY
         try:
             _, data = await self.forecast(city)
         except PlaceNotFound:
+            if match.groups.get("place"):
+                return None
             return f"I couldn't find {city}. Check the city in the weather settings."
         except (aiohttp.ClientError, TimeoutError):
             return OFFLINE

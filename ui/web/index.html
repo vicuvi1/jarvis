@@ -26,10 +26,12 @@
       <button id="activity-button" type="button" class="place">Activity</button>
       <button id="talk-log-button" type="button" class="place">Talk log<b id="bar-questions"></b></button>
       <button id="spending-button" type="button" class="place">Spent today<b id="bar-spent"></b></button>
+      <button id="privacy-button" type="button" class="place" aria-pressed="false">Private chat</button>
       <button id="settings-button" type="button" class="place">Settings</button>
     </div>
   </nav>
 
+  <button id="privacy-banner" type="button" hidden>Private chat / Cloud AI can still receive messages / Tools off / Exit</button>
   <div class="main">
     <header>
       <div id="weather" class="weather"></div>
@@ -244,6 +246,11 @@
         <div class="bars" id="performance-bars"></div>
         <p class="note" id="performance-health"></p>
         <p class="note">Speech end is estimated from quiet audio. Output means the first completed device write. Bluetooth and speaker delay can add time. Routing, tools and text buffering also take time.</p>
+        <h3>Reliability</h3>
+        <table><thead><tr><th>Measure</th><th>Last 7 days</th><th>Previous 7</th></tr></thead>
+          <tbody id="reliability"></tbody>
+        </table>
+        <p class="note">Rates use logged turns and completed tool calls. Private chat is excluded. Missed speech counts empty voice transcripts.</p>
         <button type="button" class="secondary small" id="performance-refresh">Refresh measurements</button>
       </section>
       <section class="card">
@@ -538,6 +545,7 @@
           <input id="limit" type="text" inputmode="decimal" placeholder="No limit" aria-label="Daily limit in dollars">
           <button type="submit" class="secondary">Save</button>
         </form>
+        <label><input id="pause-jobs" type="checkbox"> Pause paid background jobs at the limit</label>
         <p id="limit-note" class="note"></p>
       </section>
       <section class="card"><h3>What it went to</h3><div id="spend-sources" class="bars"></div></section>
@@ -605,6 +613,7 @@
       <span id="stage-state" class="stage-state">Ready</span>
       <span id="stage-clock" class="stage-clock"></span>
       <span class="stage-buttons">
+        <button id="stage-private" class="hud-button" type="button" aria-pressed="false" title="New chat without local history. Cloud processing can still apply.">Private</button>
         <button id="stage-chat" class="hud-button" type="button" aria-expanded="false">Chat</button>
         <button id="stage-report" class="hud-button" type="button">Report</button>
         <button id="stage-exit" class="hud-button" type="button" title="The normal window, not full screen (F11)">Window</button>
@@ -652,6 +661,10 @@
   </section>
 
   <script src="answer.js"></script>
+  <script src="stage.js"></script>
+  <script src="settings.js"></script>
+  <script src="activity.js"></script>
+  <script src="spending.js"></script>
   <script src="app.js"></script>
   <script src="protocols.js"></script>
 </body>

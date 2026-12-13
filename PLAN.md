@@ -414,3 +414,14 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - "Run n8n workflow" step done 2026-12-12 (`n8n.py`)
 - Next, when the user says so: 3. computer settings and steps inside web pages, 4. making a protocol
   by voice
+
+## December 2026 review roadmap, phases 8 through 10
+
+- Phase 8 adds short-lived local weather context, conversation resets, draft
+  follow-ups and specific Windows navigation exceptions. The model still
+  interprets references to people, apps and documents in the active conversation.
+- Phase 9 adds temporary private chat, duplicate and credential checks for
+  suggested memories, an optional spending pause and weekly reliability.
+- Phase 10 splits interface scripts and voice error handling, cleans experiment
+  imports, and tests these changes. Use python -m scripts.bench_voice for a
+  local synthesis comparison. Test live microphone and speaker latency separately.

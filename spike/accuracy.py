@@ -28,8 +28,6 @@ from pathlib import Path
 
 import aiohttp
 import numpy as np
-from num2words import num2words
-
 import voice_common
 from audio_utils import (
     VOICE_DIR,
@@ -41,6 +39,7 @@ from audio_utils import (
     load_manifest,
     load_wav,
 )
+from num2words import num2words
 from pipecat.frames.frames import ErrorFrame, TranscriptionFrame
 
 OPTIONS = [
@@ -122,7 +121,7 @@ async def transcribe(stt, samples) -> str:
         if isinstance(frame, TranscriptionFrame):
             texts.append(frame.text)
         elif isinstance(frame, ErrorFrame):
-            raise RuntimeError(frame.error)
+            raise RuntimeError(frame.error)  # noqa: TRY004  the recognizer returned an error frame
     return " ".join(texts).strip()
 
 
@@ -223,7 +222,7 @@ async def main():
             print(f"Running {option}...", flush=True)
             try:
                 results[option] = await run_option(option, clips, session, args.threads)
-            except Exception as error:
+            except (RuntimeError, OSError, ValueError, ImportError, KeyError) as error:
                 print(f"  {option} failed: {error}")
 
     if args.details:

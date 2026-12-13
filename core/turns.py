@@ -156,7 +156,8 @@ def recent_turns(db: sqlite3.Connection, limit: int = 100, folder: Path = RECORD
         turn["actions"] = json.loads(turn["actions"] or "[]")
         turn["recording"] = (folder / f"{turn['id']}.wav").exists()
         turn["problems"] = find_problems(turn, newer, now or time.time())
-        newer = turn
+        if turn["how"] != "jarvis":
+            newer = turn
     return turns
 
 

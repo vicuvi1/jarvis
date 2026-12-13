@@ -109,6 +109,23 @@ def register_tools(
             llm.register_function(full_name, make_handler(full_name, tool, source, confirm, on_say))
 
 
+def routine_navigation(name: str, args: dict) -> bool:
+    """Allow only these exact Windows navigation calls. No arbitrary keys or launches."""
+    if name == "windows_mcp__App":
+        return (set(args) == {"mode", "name"} and args["mode"] == "switch"
+                and isinstance(args["name"], str) and 0 < len(args["name"].strip()) <= 100)
+    if name == "windows_mcp__Shortcut":
+        return (set(args) == {"shortcut"} and isinstance(args["shortcut"], str)
+                and args["shortcut"].lower() in ("alt+left", "alt+right"))
+    if name == "windows_mcp__Scroll":
+        count = args.get("wheel_times", 1)
+        return (set(args) <= {"type", "direction", "wheel_times"}
+                and args.get("type", "vertical") == "vertical"
+                and args.get("direction") in ("up", "down")
+                and type(count) is int and 1 <= count <= 5)
+    return False
+
+
 def make_handler(full_name, tool, source, confirm, on_say):
     async def handler(params: FunctionCallParams):
         args = dict(params.arguments or {})
@@ -130,6 +147,9 @@ def make_handler(full_name, tool, source, confirm, on_say):
             if confirm.pending:
                 log_tool_call(source.db, source_name, tool_name, args, "refused: another waits")
                 await params.result_callback(ANOTHER_ACTION_WAITING)
+                return
+            if not tool.target and routine_navigation(full_name, args):
+                await params.result_callback(result_text(await source.run_tool(full_name, args)))
                 return
             target = await resolve() if tool.target else ""
             if tool.target and not target:

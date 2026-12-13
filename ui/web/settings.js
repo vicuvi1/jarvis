@@ -1,0 +1,275 @@
+function fillSelect(select, options, selected) {
+  select.innerHTML = "";
+  for (const [value, label] of options) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    option.selected = String(value) === String(selected);
+    select.appendChild(option);
+  }
+}
+
+function fillSttOptions(language, selected) {
+  const options = Object.entries(state.stt_options).filter(
+    ([key]) => language === "en" || !state.english_only.includes(key)
+  );
+  if (!options.some(([key]) => key === selected)) selected = options[0][0];
+  fillSelect($("stt"), options, selected);
+}
+
+function fillTtsOptions(language, selected) {
+  const options = Object.entries(state.tts_options).filter(
+    ([key]) => language === "en" || !state.english_only_tts.includes(key)
+  );
+  if (!options.some(([key]) => key === selected)) selected = options[0][0];
+  fillSelect($("tts"), options, selected);
+  showKokoroVoice();
+}
+
+function showKokoroVoice() {
+  $("kokoro-voice-row").hidden = $("tts").value === "piper";
+}
+
+async function showProfile() {
+  const profile = await window.pywebview.api.audio_profile();
+  $("profile-name").textContent = profile.pair
+    ? (profile.saved ? "Calibrated on " : "Using ") + profile.pair : "Waiting for audio devices";
+  $("reset-profile").hidden = !profile.saved;
+  $("reset-profile").dataset.pair = profile.pair;
+}
+
+async function soundCheck(calibrate) {
+  const message = $("sound-check");
+  if (calibrate && $("input-device").value !== String(state.settings.input_device ?? "")) {
+    message.textContent = "Save the new microphone first, then reopen settings.";
+    return;
+  }
+  $("settings-save").disabled = $("preview-voice").disabled = $("calibrate").disabled = true;
+  $("stop-check").hidden = false;
+  message.textContent = "Preparing the selected voice...";
+  try {
+    const result = await window.pywebview.api.sound_check(
+      $("language").value, $("tts").value, $("kokoro-voice").value, calibrate);
+    message.textContent = result.message || result.error;
+    if (calibrate) await showProfile();
+  } catch {
+    message.textContent = "Could not run the sound check.";
+  } finally {
+    $("settings-save").disabled = $("preview-voice").disabled = $("calibrate").disabled = false;
+    $("stop-check").hidden = true;
+  }
+}
+
+function fillSettings() {
+  $("graphics").value = document.body.dataset.graphics = state.settings.graphics || "balanced";
+  const devices = [["", "System default"], ...state.devices.map((d) => [d.index, d.name])];
+  fillSelect($("input-device"), devices, state.settings.input_device ?? "");
+  fillSelect($("language"), Object.entries(state.languages), state.settings.language);
+  fillSttOptions(state.settings.language, state.settings.stt);
+  fillTtsOptions(state.settings.language, state.settings.tts);
+  fillSelect($("kokoro-voice"), Object.entries(state.kokoro_voices), state.settings.kokoro_voice);
+  fillSelect($("gain"), Object.entries(state.gain_options), state.settings.gain);
+  $("custom-words").value = state.settings.custom_words;
+  fillSelect($("dictation-key"), Object.entries(state.dictation_keys), state.settings.dictation_key);
+  $("dictation-cleanup").checked = state.settings.dictation_cleanup;
+  fillSelect($("explain-key"), Object.entries(state.dictation_keys), state.settings.explain_key);
+  $("follow-up").checked = state.settings.follow_up;
+  $("barge-in").checked = state.settings.barge_in;
+  $("mini-window").checked = state.settings.mini_window;
+  $("quiet-music").checked = state.settings.quiet_music;
+  fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
+  $("start-with-windows").checked = state.start_with_windows;
+  fillBarPicks();
+}
+
+async function saveSettings() {
+  const device = $("input-device").value;
+  state.settings = await window.pywebview.api.save_settings({
+    input_device: device === "" ? null : Number(device),
+    language: $("language").value,
+    stt: $("stt").value,
+    graphics: $("graphics").value,
+    tts: $("tts").value,
+    kokoro_voice: $("kokoro-voice").value,
+    gain: $("gain").value,
+    custom_words: $("custom-words").value,
+    dictation_key: $("dictation-key").value,
+    dictation_cleanup: $("dictation-cleanup").checked,
+    explain_key: $("explain-key").value,
+    follow_up: $("follow-up").checked,
+    barge_in: $("barge-in").checked,
+    quiet_music: $("quiet-music").checked,
+    listen_mode: $("listen-mode").value,
+  });
+  document.body.dataset.graphics = state.settings.graphics;
+  fillBarPicks();
+  setStatus(lastStatus);
+  closePanels();
+}
+
+function openPanel(id) {
+  document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = panel.id !== id));
+  $("scrim").hidden = false;
+}
+
+function closePanels() {
+  if (!$("stop-check").hidden) window.pywebview.api.stop_sound_check();
+  document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = true));
+  $("scrim").hidden = true;
+}
+
+function make(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+async function refreshPerformance() {
+  const { rows, cuts, gaps, weeks } = await window.pywebview.api.performance();
+  const measures = [
+    ["turns", "Requests"], ["ms", "Average to audio", " ms"], ["instant", "Instant replies", "%"],
+    ["missed", "Missed speech"], ["cuts", "False interruptions"], ["success", "Tool success", "%"],
+    ["errors", "Request errors"], ["background", "Background errors"],
+  ];
+  fillTable($("reliability"), measures.map(([field, label, unit = ""]) => [
+    [label], ...weeks.map(week => [week[field] == null ? "n/a" : String(week[field]) + unit]),
+  ]));
+  const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const samples = (key) => rows.map((row) => row[key]).filter(Number.isFinite);
+  const total = mean(samples("total"));
+  const stages = [
+    ["endpoint", "End of speech to release"],
+    ["stt", "Speech recognition"],
+    ["model", "Model request to first text"],
+    ["tts", "Speech synthesis"],
+    ["output", "Audio ready to device write"],
+  ];
+  $("performance-summary").textContent = rows.length
+    ? `Estimated average to output · ${ms(total)} across ${rows.length} recent voice replies`
+    : "No new measurements yet. Ask a question by voice, then refresh.";
+  $("performance-bars").replaceChildren(...stages.flatMap(([key, label]) => {
+    const values = samples(key);
+    if (!values.length) return [];
+    const average = mean(values);
+    return [barRow(label, ms(average), Math.min(1, average / Math.max(1, total)),
+      `${values.length} samples`)];
+  }));
+  const cpu = rows.length ? `Jarvis CPU during startup of replies · ${mean(samples("cpu")).toFixed(1)}%. ` : "";
+  $("performance-health").textContent = cpu +
+    `Last 24 hours · ${cuts} speech interruptions · ${gaps} output gaps over 150 ms, including possible pauses.`;
+}
+
+
+async function openSettings() {
+  openPanel("settings");
+  showProfile();
+  refreshPerformance();
+  renderCorrections(await window.pywebview.api.corrections());
+  renderProviders(await window.pywebview.api.providers());
+  renderPlugins(await window.pywebview.api.plugins());
+  renderMcpServers(await window.pywebview.api.mcp_servers());
+}
+
+function renderMcpServers(servers) {
+  $("mcp-servers").innerHTML = "";
+  for (const server of servers) $("mcp-servers").appendChild(mcpCard(server));
+}
+
+function mcpCard(server) {
+  const card = make("div", "card plugin");
+  const top = make("div", "plugin-top");
+  const badge = make("span", `badge ${server.status}`, STATUS_NAMES[server.status] || server.status);
+  top.append(make("span", "plugin-name", server.title), badge);
+  const toggle = switchInput(server.enabled, async (checked) => {
+    badge.textContent = checked ? "Starting…" : "Stopping…";
+    const result = await window.pywebview.api.set_mcp_enabled(server.name, checked);
+    renderMcpServers(result.servers);
+  });
+  toggle.title = "Turn on or off";
+  top.append(toggle);
+  card.append(top, make("p", "plugin-description", server.description));
+  if (server.error) card.append(make("p", "plugin-problem", server.error));
+  if (server.tools.length) {
+    card.append(make("p", "plugin-description", `Tools: ${server.tools.join(", ")}`));
+  }
+  return card;
+}
+
+function renderPlugins(plugins) {
+  $("plugins").innerHTML = "";
+  for (const plugin of plugins) $("plugins").appendChild(pluginCard(plugin));
+}
+
+function switchInput(checked, onChange) {
+  const wrapper = make("span", "switch");
+  const input = make("input");
+  input.type = "checkbox";
+  input.checked = checked;
+  input.addEventListener("change", () => onChange(input.checked));
+  wrapper.append(input, make("span", "track"));
+  return wrapper;
+}
+
+function pluginCard(plugin) {
+  const card = make("div", "card plugin");
+  card.id = `plugin-${plugin.name}`;
+  const top = make("div", "plugin-top");
+  top.append(make("span", "plugin-name", plugin.name));
+  if (plugin.version) top.append(make("span", "plugin-version", `v${plugin.version}`));
+  top.append(make("span", `badge ${plugin.status}`, STATUS_NAMES[plugin.status] || plugin.status));
+  if (plugin.enabled !== undefined) {
+    const toggle = switchInput(plugin.enabled, async (checked) => {
+      const result = await window.pywebview.api.set_plugin_enabled(plugin.name, checked);
+      renderPlugins(result.plugins);
+    });
+    toggle.title = "Turn on or off";
+    top.append(toggle);
+  }
+  card.append(top);
+  if (plugin.description) card.append(make("p", "plugin-description", plugin.description));
+  if (plugin.error) card.append(make("p", "plugin-problem", plugin.error));
+  if (plugin.permissions?.length) {
+    card.append(make("p", "plugin-description", `Permissions: ${plugin.permissions.join(", ")}`));
+  }
+  for (const field of plugin.settings || []) card.append(settingField(plugin.name, field));
+  return card;
+}
+
+function settingField(pluginName, field) {
+  const label = make("label", field.type === "boolean" ? "checkbox" : "", field.title);
+  let input;
+  if (field.enum) {
+    input = make("select");
+    fillSelect(input, field.enum.map((value) => [value, value]), field.value);
+  } else {
+    input = make("input");
+    input.type = field.type === "boolean" ? "checkbox"
+      : field.secret ? "password"
+      : field.type === "string" ? "text" : "number";
+    if (field.type === "boolean") input.checked = field.value;
+    else if (field.secret) input.placeholder = field.value ? "Saved (type to replace)" : "Not set";
+    else input.value = field.value ?? "";
+    if (field.min !== undefined) input.min = field.min;
+    if (field.max !== undefined) input.max = field.max;
+    if (field.type === "number") input.step = "any";
+  }
+  if (field.type === "boolean") label.prepend(input);
+  else label.append(input);
+  if (field.description) label.title = field.description;
+  const error = make("span", "field-error");
+  label.append(error);
+  input.addEventListener("change", async () => {
+    let value = input.value;
+    if (field.type === "boolean") value = input.checked;
+    else if (field.type === "number" || field.type === "integer") value = Number(value);
+    const result = await window.pywebview.api.set_plugin_setting(pluginName, field.key, value);
+    error.textContent = result.error || "";
+    if (!result.error) refreshDashboard();
+    if (field.secret && !result.error) {
+      input.value = "";
+      input.placeholder = value ? "Saved (type to replace)" : "Not set";
+    }
+  });
+  return label;
+}

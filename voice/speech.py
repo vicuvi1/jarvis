@@ -89,6 +89,13 @@ VOICE_SYSTEM_PROMPT = (
     "(\"Opening Edge.\"). Ask only when the guesses lead to really different things or a wrong "
     "one would do harm. Then ask like a person, naming your guess: \"You mean the timer?\"\n"
     "- A request can hold several things (\"open Obsidian and Edge\"): do all of them.\n"
+    "- Track the most recent relevant person, app, document, draft and action in this chat. "
+    "Apply corrections to that item. Keep earlier constraints unless changed. A revision edits "
+    "the draft only. Never send or schedule it unless asked. Ask one short question if the "
+    "target is genuinely ambiguous. For simple follow-ups, answer in one sentence.\n"
+    "- For a numbered choice, use the last matching list in order. For a screen choice, check "
+    "the current snapshot. Never substitute Back for a click. Prefer system__open_app for known "
+    "apps and windows__switch_to for open windows. Use the exact navigation action requested.\n"
     "- Short follow-ups (\"and tomorrow?\", \"the other one\", \"why?\") continue the "
     "conversation.\n"
     "- If they're just chatting or thinking out loud, chat back. Not everything is a task.\n"
@@ -223,9 +230,8 @@ def make_tts(language: str = "en", name: str = "piper",
              kokoro_voice: str = "af_heart") -> TTSService:
     """Piper with the voice for the language (see LANGUAGES), or Kokoro for English.
 
-    Balanced uses the int8 model: smaller and 70-150 ms faster to first audio on a CPU than
-    the full model Pipecat downloads by default. Kokoro needs ~0.3 s plus ~0.09 s per word
-    before its first audio, so its first chunk is at most 3 words (Piper's: 8).
+    Balanced starts at three words and Natural at five. Short phrases may
+    extend by up to two words to avoid splitting after an article.
     """
     if tts_for_language(name, language) in ENGLISH_ONLY_TTS:
         from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR, KokoroTTSService, _download_file

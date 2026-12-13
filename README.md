@@ -284,7 +284,11 @@ while "explain this code" stays as it is. ⚙ → "Corrections you taught" lists
 
 **Under the typing box** are the AI that answers, the microphone (with a level meter that moves
 while Jarvis listens) and how Jarvis listens. Spending has a daily limit: Jarvis tells you at
-80 % and at 100 %, and keeps working.
+80 % and at 100 %. In **Spent today**, you can also pause paid jobs. Jarvis checks
+priced usage since local midnight before new reports, each report model step,
+coding starts, second opinions, title generation, journals, meeting summaries and memory analysis.
+Chat stays available. In-flight requests, external agents and unpriced calls can
+exceed this estimate.
 
 **Other AI providers.** Pick the AI under the typing box; "Add another AI…" adds one: any service that speaks the
 OpenAI chat protocol (OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, xAI, or Ollama on this
@@ -464,9 +468,9 @@ English.
 what's on your screen, open, switch and resize windows, and click, type, scroll and press
 shortcuts in your apps ("open Notepad and type hello", "put Spotify on the left"). It is
 off by default. It needs [uv](https://docs.astral.sh/uv/) (`winget install astral-sh.uv`):
-Jarvis starts the server with `uvx windows-mcp` (the first start downloads it). Only looking
-at the screen runs straight away; every click, keypress or window change asks for a spoken
-yes first. Each call shows under ≡ activity. If the server can't start, the card in ⚙ says
+Jarvis starts the server with `uvx windows-mcp` (the first start downloads it). Reading the screen, waiting, switching to an open app, scrolling vertically
+at the pointer up to five ticks, and Back or Forward (Alt+Left or Alt+Right) can run
+directly. Clicks, typing, launches, resizing and all other shortcuts ask first. Each call shows under ≡ activity. If the server can't start, the card in ⚙ says
 why and Jarvis carries on without it.
 
 Press the talk key while Jarvis is speaking to cut it off. Saying only "stop" or "never mind"
@@ -582,3 +586,30 @@ saved levels for the active pair. **Reset calibration** clears the current pair.
 
 Hologram quality defaults to Balanced. Full keeps all rotating rings and glow.
 Minimal stops continuous rotation and keeps the voice level and approval cues.
+
+## Follow-ups, private chat and reliability
+
+Try "What's the weather in London?", "And tomorrow?", then "What about here?"
+A local weather answer keeps its city and day for up to two minutes, until the
+topic changes. "Here" uses your saved city. Other follow-ups use the current
+conversation, including the written part of a draft. Starting a new chat clears
+the previous context. Editing a draft gives no permission to send it.
+
+Click **Private** or say **Enter private mode**. Wait for the banner and Ready
+before saying anything private. The command itself is part of the previous chat.
+Private chat starts with a fresh model context and no plugin tools or saved
+memories. Jarvis skips chat history, talk-log entries, new voice recordings,
+automatic learning and diagnostic logging during this session. It keeps usage
+counts and estimated costs. The active chat stays visible until you exit.
+
+**Cloud processing can still apply.** Your chosen chat and speech providers can
+receive input. Their retention policies still apply. Private chat does not erase
+old history, stop external programs, or cancel ongoing calls. Separate features
+such as dictation, meeting capture and explicit actions outside chat have their
+own storage. Exit with the banner or Private button to start another fresh chat.
+Private mode ends on quit.
+
+Under **Settings > Voice performance**, Reliability compares the last seven days
+with the previous seven. Missed speech counts empty voice transcripts. False
+interruptions count recoveries after a noise. Tool success uses completed calls.
+Missing averages and rates appear as n/a. Earlier builds did not count recoveries.

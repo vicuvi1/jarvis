@@ -31,6 +31,7 @@ DEFAULTS = {
     "keep_recordings": True,
     "corrections": [],
     "daily_limit": 0,
+    "pause_paid_jobs": False,
 }
 
 

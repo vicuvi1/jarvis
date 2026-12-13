@@ -109,6 +109,24 @@ def suggest_due(today: str, last_day: str | None, idle_secs: float) -> bool:
     return last_day != today and idle_secs < ACTIVE_WITHIN_SECS
 
 
+def fresh_suggestions(candidates, saved):
+    """Avoid duplicates and keep credentials out of proposed memories."""
+    def key(text):
+        return " ".join(text.casefold().split()).rstrip(".!?")
+
+    seen = {key(text) for text in saved}
+    found = []
+    for text in candidates:
+        normal = key(text)
+        if not normal or normal in seen or re.search(
+                r"\b(password|passcode|api[ _-]?key|access token|secret key|pin code|otp)\b|"
+                r"sk-[\w-]{12,}|(?:\d[ -]?){13,19}", normal):
+            continue
+        seen.add(normal)
+        found.append(text.strip())
+    return found
+
+
 class MemoryPlugin(BasePlugin):
     """Remembers, lists, updates, searches and forgets facts about the user, and searches
     old conversations."""
@@ -135,18 +153,22 @@ class MemoryPlugin(BasePlugin):
     async def watch_days(self):
         while True:
             await asyncio.sleep(SUGGEST_CHECK_SECS)
+            if self.ctx.pause_reason():
+                continue
             last = self.last_run()
             if self.ctx.settings.get("suggest") and suggest_due(
                     date.today().isoformat(), last[0], seconds_since_input()):
                 try:
                     await self.suggest(time.time())
                 except Exception:
+                    self.ctx.service_error()
                     self.ctx.log.exception("Memory suggestions failed")
             if self.ctx.settings.get("tidy") and suggest_due(
                     date.today().isoformat(), self.last_tidy()[0], seconds_since_input()):
                 try:
                     await self.tidy(time.time())
                 except Exception:
+                    self.ctx.service_error()
                     self.ctx.log.exception("Tidying the memory failed")
 
     def last_tidy(self) -> tuple[str | None, float]:
@@ -157,6 +179,8 @@ class MemoryPlugin(BasePlugin):
     async def tidy(self, now: float):
         """Merge facts that say the same or contradict each other. Does nothing when no fact is
         new since the last time."""
+        if self.ctx.pause_reason():
+            return
         last = self.last_tidy()[1]
         facts = self.facts()
         self.ctx.store.execute("INSERT INTO tidy_runs VALUES (?, ?)",
@@ -167,6 +191,8 @@ class MemoryPlugin(BasePlugin):
         listed = "\n".join(f"[{fact_id}] ({date.fromtimestamp(ts)}) {text}"
                            for fact_id, ts, text in facts)
         reply = await self.ask_haiku(TIDY_SYSTEM, listed)
+        if self.ctx.pause_reason():
+            return
         for ids, fact in groups_in_reply(reply, {fact_id for fact_id, _, _ in facts}):
             self.merge(ids, fact, now)
 
@@ -215,6 +241,8 @@ class MemoryPlugin(BasePlugin):
         """Ask Claude for lasting facts in what the user said since the last run, keep the new
         ones as suggestions and tell the user. Suggestions nobody reviewed in three days are
         dropped; while some are still waiting, no new ones are looked for."""
+        if self.ctx.pause_reason():
+            return
         self.ctx.store.execute("DELETE FROM suggestions WHERE ts < ?",
                                (now - SUGGESTIONS_KEPT_SECS,))
         if self.suggestions() or not env_var("ANTHROPIC_API_KEY"):
@@ -225,9 +253,12 @@ class MemoryPlugin(BasePlugin):
         said = [text[:MAX_MESSAGE_LENGTH] for _, text in self.ctx.user_messages(since)]
         if len(said) < SUGGEST_MIN_SENTENCES:
             return
-        known = {text.lower() for _, _, text in self.facts()}
-        found = [fact for fact in await self.ask_for_facts(said[-MAX_SENTENCES:])
-                 if fact.lower() not in known]
+        if self.ctx.pause_reason():
+            return
+        candidates = await self.ask_for_facts(said[-MAX_SENTENCES:])
+        if self.ctx.pause_reason():
+            return
+        found = fresh_suggestions(candidates, [text for _, _, text in self.facts()])
         for number, fact in enumerate(found, start=1):
             self.ctx.store.execute("INSERT INTO suggestions VALUES (?, ?, ?)", (number, now, fact))
         if found:

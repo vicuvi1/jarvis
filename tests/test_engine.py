@@ -110,11 +110,10 @@ def test_other_errors_are_shown_but_not_spoken(engine, monkeypatch):
     assert engine.events == [{"type": "error", "message": "STT broke"}]
 
 
-def test_no_transcript_after_a_turn_says_didnt_catch_that(engine, monkeypatch):
-    monkeypatch.setattr(engine_module, "NO_TRANSCRIPT_TIMEOUT_SECS", 0)
+def test_no_transcript_after_a_turn_says_didnt_catch_that(engine):
     turn = {"released": time.perf_counter()}
     engine.turn = turn
-    engine.run(engine._watch_for_transcript(turn))
+    engine._transcript_missing(turn)
     assert engine.events[-1] == {"type": "error", "message": "Didn't catch that. Try again."}
 
 

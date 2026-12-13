@@ -32,6 +32,7 @@ from core.latency import (
     recent_latency,
     record_latency,
     record_performance,
+    reliability,
 )
 from core.log import setup_logging
 from core.paths import PROJECT_DIR
@@ -238,7 +239,15 @@ class Api:
         return self._app.set_mcp_enabled(name, enabled)
 
     def performance(self) -> dict:
-        return performance(self._app.db)
+        return {**performance(self._app.db), "weeks": reliability(self._app.db)}
+
+    def set_private(self, enabled: bool):
+        if self._app.engine and type(enabled) is bool:
+            self._app.engine.set_private(enabled)
+
+    def pause_paid_jobs(self, enabled: bool):
+        if type(enabled) is bool:
+            self._app.settings.set("pause_paid_jobs", enabled)
 
     def activity(self) -> dict:
         return self._app.activity()
@@ -623,6 +632,7 @@ class JarvisApp:
     def initial_state(self) -> dict:
         return {
             "settings": self.settings.all(),
+            "private": self.manager.private,
             "devices": input_devices(),
             "stt_options": available_stt_options(),
             "english_only": sorted(ENGLISH_ONLY),
@@ -635,7 +645,7 @@ class JarvisApp:
             "dictation_keys": DICTATION_KEYS,
             "start_with_windows": autostart.is_enabled(),
             "muted": self.muted,
-            "history": self.conversations.messages(self.conversations.current),
+            "history": [] if self.manager.private else self.conversations.messages(self.conversations.current),
             "conversation": self.conversations.current,
             "error": None if self.someone_can_answer() else MISSING_KEY_MESSAGE,
         }
@@ -645,9 +655,13 @@ class JarvisApp:
         if event["type"] == "dictation":
             threading.Thread(target=self.type_dictation, args=(event["text"],), daemon=True).start()
             return
+        if event["type"] == "privacy":
+            self.reply = ""
+            self.claude_knows = None
+            self.conversations.leave()
         self.remember(event)
         self.to_page.put(event)
-        if self.mini:
+        if self.mini and not event.get("private"):
             self.mini.on_event(event)
 
     def type_dictation(self, text: str):
@@ -666,6 +680,8 @@ class JarvisApp:
                 logger.exception("Couldn't send an event to the window")
 
     def remember(self, event: dict):
+        if self.manager.private or event.get("private"):
+            return
         if event["type"] == "user" and event["text"]:
             self.begin_conversation()
             add_history(self.db, "user", event["text"], self.conversations.current)
@@ -693,6 +709,8 @@ class JarvisApp:
     def open_conversation(self, conversation: int) -> list[dict]:
         """Go on with an old conversation. Claude gets the end of it with the next question,
         unless it is the one Claude still has in its context."""
+        if self.manager.private:
+            return []
         if conversation != self.conversations.current:
             self.close_project()
             self.take_back_files()
@@ -706,12 +724,15 @@ class JarvisApp:
     def leave_conversation(self):
         """Back on the start page: what comes next has nothing to do with it, or its files."""
         self.conversations.leave()
+        if self.engine and getattr(self.engine, "brain", None):
+            self.engine.brain.router.reset_requested = True
+            self.engine.brain.router.recalled = ""
         self.close_project()
         self.take_back_files()
 
     def title_conversations(self):
         """Only with Claude: another provider was chosen to keep conversations away from it."""
-        if self.api_key and self.engine and not providers.chosen(self.settings.all()):
+        if self.api_key and self.engine and not self.manager.pause_reason() and not providers.chosen(self.settings.all()):
             threading.Thread(target=self.write_titles, daemon=True).start()
 
     def write_titles(self):

@@ -55,3 +55,35 @@ def performance(db: sqlite3.Connection, limit: int = 20) -> dict:
         (time.time() - 86400,)))
     return {"rows": [dict(zip(keys, row, strict=True)) for row in rows],
             "cuts": counts.get("cut", 0), "gaps": counts.get("gap", 0)}
+
+
+def reliability(db, now=None):
+    """Two consecutive seven-day windows. Unknown rates stay blank."""
+    end = time.time() if now is None else now
+    weeks = []
+    for _ in range(2):
+        start = end - 7 * 86400
+        period = (start, end)
+        total, instant, failures, missed = db.execute(
+            "SELECT COUNT(*), SUM(answered_by LIKE 'instant:%'), "
+            "SUM(error IS NOT NULL AND error != ''), "
+            "SUM(how IN ('key','voice') AND COALESCE(text,'') = '') "
+            "FROM turns WHERE ts>=? AND ts<? AND how != 'jarvis'", period).fetchone()
+        mean = db.execute("SELECT AVG(total_ms) FROM performance WHERE ts>=? AND ts<?",
+                          period).fetchone()[0]
+        calls, ok = db.execute(
+            "SELECT COUNT(*), SUM(status='ok') FROM tool_calls "
+            "WHERE ts>=? AND ts<? AND status IN ('ok','error')", period).fetchone()
+        background = db.execute(
+            "SELECT COUNT(*) FROM turns WHERE ts>=? AND ts<? AND how='jarvis' "
+            "AND COALESCE(error,'') != ''", period).fetchone()[0]
+        background += db.execute(
+            "SELECT COUNT(*) FROM service_errors WHERE ts>=? AND ts<?", period).fetchone()[0]
+        cuts = db.execute("SELECT COUNT(*) FROM audio_events WHERE ts>=? AND ts<? "
+                          "AND kind='false_cut'", period).fetchone()[0]
+        weeks.append({"turns": total, "ms": round(mean) if mean is not None else None,
+                      "instant": round(100 * (instant or 0) / total) if total else None,
+                      "missed": missed or 0, "cuts": cuts, "errors": failures or 0,
+                      "background": background, "success": round(100 * ok / calls) if calls else None})
+        end = start
+    return weeks

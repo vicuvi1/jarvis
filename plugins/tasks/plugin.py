@@ -52,6 +52,10 @@ SYSTEM = (
     "For research, comparisons and reports, also build a board the user looks at: call "
     "add_card for each finding as soon as you have it, 4 to 12 cards, each about one thing."
 )
+class JobPaused(Exception):
+    """A private session or a spending limit stopped this report."""
+
+
 def spoken_part(result: str) -> str:
     """The sentences before the --- line: what Jarvis says out loud."""
     return result.split(SPOKEN_END, 1)[0].strip()
@@ -237,6 +241,8 @@ class TasksPlugin(BasePlugin):
         return {"goal": goal, "status": status, "result": spoken_part(result), "started": started}
 
     async def start(self, args: dict) -> ToolResult:
+        if reason := self.ctx.pause_reason():
+            return ToolResult(reason, is_error=True)
         if self.running and not self.running.done():
             return ToolResult("A background task is already running. Only one at a time: "
                               "wait for it or cancel it.", is_error=True)
@@ -285,10 +291,15 @@ class TasksPlugin(BasePlugin):
         """Run the job to the end, save the result and announce it."""
         try:
             result = await self.solve(goal)
+        except JobPaused as error:
+            await self.finish(task_id, "cancelled", str(error))
+            await self.ctx.bus.publish("announce", str(error))
+            return
         except asyncio.CancelledError:
             await self.finish(task_id, "cancelled", "")
             raise
         except anthropic.APIError as error:
+            self.ctx.service_error()
             self.ctx.log.error(f"Background task failed: {error!r}")
             await self.finish(task_id, "failed", f"Claude couldn't be reached: {error}")
             await self.ctx.bus.publish(
@@ -317,6 +328,8 @@ class TasksPlugin(BasePlugin):
         for step in range(steps):
             self.progress.counts["step"] = step + 1
             await self.show()
+            if reason := self.ctx.pause_reason():
+                raise JobPaused(reason)
             response = await self.client.beta.messages.create(
                 model=setting("model"), max_tokens=MAX_TOKENS, system=SYSTEM, tools=tools,
                 messages=messages, output_config={"effort": "medium"},

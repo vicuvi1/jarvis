@@ -39,6 +39,8 @@ class MistakesPlugin(BasePlugin):
     async def watch(self):
         while True:
             await asyncio.sleep(CHECK_EVERY_SECS)
+            if self.ctx.pause_reason():
+                continue
             if self.ctx.settings.get("ask") and seconds_since_input() < ACTIVE_WITHIN_SECS:
                 await self.ask_about_repeated(time.time())
 

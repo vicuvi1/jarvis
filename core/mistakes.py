@@ -55,6 +55,8 @@ def collect(db: sqlite3.Connection, now: float | None = None) -> None:
     settled = [turn for turn in recent_turns(db, waiting, now=now)
                if turn["id"] > last and turn["ts"] < now - SETTLED_SECS]
     for turn in reversed(settled):
+        if turn["how"] == "jarvis":
+            continue
         actions = [{"name": action["name"], "args": action["args"], "status": action["status"]}
                    for action in turn["actions"]]
         found = list(turn["problems"])

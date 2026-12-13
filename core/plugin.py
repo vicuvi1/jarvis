@@ -139,6 +139,8 @@ class PluginContext:
     mistakes: Callable[[], list[tuple[str, int]]] | None = None
     add_idea: Callable[[str, str], None] | None = None
     repeated_mistakes: Callable[[float], list[str]] | None = None
+    pause_reason: Callable[[], str] = lambda: ""
+    service_error: Callable[[], None] = lambda: None
 
 
 class BasePlugin:

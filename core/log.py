@@ -14,9 +14,16 @@ if sys.stderr and hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 
+PRIVATE_SESSION = False
+
+
+def keep_log(record):
+    return not PRIVATE_SESSION
+
+
 def setup_logging():
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     logger.remove()
-    logger.add(LOG_DIR / "jarvis.log", level="INFO", rotation="5 MB", retention=3, diagnose=False)
+    logger.add(LOG_DIR / "jarvis.log", level="INFO", filter=keep_log, rotation="5 MB", retention=3, diagnose=False)
     if sys.stderr:
-        logger.add(sys.stderr, level="WARNING", diagnose=False)
+        logger.add(sys.stderr, level="WARNING", filter=keep_log, diagnose=False)

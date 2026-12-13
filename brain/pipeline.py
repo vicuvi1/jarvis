@@ -115,6 +115,9 @@ class RouterProcessor(FrameProcessor):
         self.last_turn = time.monotonic()
         self.recalled = ""
         self.written = ""
+        self.reset_requested = False
+        self.private = False
+        self.change_privacy = None
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
@@ -124,6 +127,11 @@ class RouterProcessor(FrameProcessor):
             origin = frame.metadata.get("origin")
             local = origin == "button" or (
                 origin == "mic" and frame.metadata.get("raw") == frame.text.strip())
+            request = frame.text.lower().strip().rstrip(".!?")
+            if self.change_privacy and (local or origin == "typed") and request in (
+                    "enter private mode", "turn on private mode", "go private"):
+                self.change_privacy(True)
+                return
             if await self.handle(frame.text.strip(), local=local):
                 return
             frame.text = with_time_note(frame.text.strip())
@@ -139,8 +147,16 @@ class RouterProcessor(FrameProcessor):
                 {"role": "assistant", "content": f"---\n{self.written}"}]))
             self.written = ""
         if self.recalled:
+            self.confirm.take()
+            await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
+            self.router.forecast = None
             await self.add_to_context(self.recalled)
             self.recalled = ""
+        if self.private:
+            if is_stop(text):
+                self.on_handled("stop", "")
+                return True
+            return False
         if self.on_heard:
             await self.on_heard(text)
         pending = self.confirm.pending
@@ -172,7 +188,10 @@ class RouterProcessor(FrameProcessor):
         """After IDLE_RESET_SECS without talking, Claude starts with an empty conversation:
         old turns would be re-sent (and re-cached) with every question for the rest of the day."""
         now = time.monotonic()
-        if now - self.last_turn > IDLE_RESET_SECS:
+        if self.reset_requested or now - self.last_turn > IDLE_RESET_SECS:
+            self.reset_requested = False
+            self.router.forecast = None
+            self.confirm.take()
             await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
             self.written = ""
         self.last_turn = now
@@ -269,11 +288,19 @@ def build_brain(
     provider: the AI that answers instead of Claude (core/providers.py).
     on_handled, open_microphone: see RouterProcessor."""
     confirm = ConfirmGate(on_confirm)
-    tools = tools_schema(manager, mcp)
+    private = getattr(manager, "private", False)
+    tools = None if private else tools_schema(manager, mcp)
     context = LLMContext(tools=tools) if tools else LLMContext()
     llm = make_other_llm(provider, language) if provider else make_llm(api_key, language)
     llm.on_usage = usage_logger(manager.db, provider)
-    register_tools(llm, manager, confirm, on_say, mcp)
+    if private:
+        llm._settings.system_instruction = (
+            f"You are Jarvis in private chat. Reply in {language}. You have no access to "
+            "tools, saved memories, apps, or current online facts. Never claim to perform "
+            "actions. Answer briefly in natural spoken language. The user can leave private "
+            "mode with the Private button. Cloud processing is still active.")
+    else:
+        register_tools(llm, manager, confirm, on_say, mcp)
     aggregators = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
@@ -284,7 +311,7 @@ def build_brain(
             empty_user_turn=None,
         ),
     )
-    return Brain(
+    brain = Brain(
         router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language),
                                on_heard=lambda text: manager.bus.publish("heard", text),
                                on_handled=on_handled,
@@ -294,3 +321,5 @@ def build_brain(
         llm=llm,
         assistant_aggregator=aggregators.assistant(),
     )
+    brain.router.private = private
+    return brain

@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS tool_calls (
 CREATE TABLE IF NOT EXISTS latency (
     id INTEGER PRIMARY KEY, ts REAL, stt TEXT, stt_ms INTEGER, llm_ms INTEGER, audio_ms INTEGER
 );
+CREATE TABLE IF NOT EXISTS service_errors (ts REAL, service TEXT);
 CREATE TABLE IF NOT EXISTS audio_events (ts REAL, kind TEXT);
 CREATE TABLE IF NOT EXISTS performance (
     id INTEGER PRIMARY KEY, ts REAL, endpoint_ms INTEGER, stt_ms INTEGER, model_ms INTEGER,

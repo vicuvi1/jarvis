@@ -1,4 +1,4 @@
-"""Compare local synthesis and replay. Run python -m scripts.bench_voice [piper].
+"""Compare local synthesis and replay. Run python -m scripts.bench_voice [piper|kokoro|natural].
 
 Uses synthetic text and local voices only. First use may download the voice model.
 Measures all PCM frames before playback, excluding microphone, routing and speaker time.

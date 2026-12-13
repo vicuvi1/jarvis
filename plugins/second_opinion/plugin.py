@@ -125,6 +125,8 @@ class SecondOpinionPlugin(BasePlugin):
         return ToolResult(self.start(args["question"].strip()))
 
     def start(self, question: str) -> str:
+        if reason := self.ctx.pause_reason():
+            return reason
         if self.running and not self.running.done():
             return "I'm still thinking about the last one. One moment."
         if not env_var("ANTHROPIC_API_KEY"):
@@ -137,6 +139,7 @@ class SecondOpinionPlugin(BasePlugin):
         try:
             answer, dollars = await self.ask_claude(question)
         except anthropic.APIError as error:
+            self.ctx.service_error()
             self.ctx.log.error(f"Second opinion failed: {error!r}")
             await self.ctx.bus.publish("announce", "Sorry, I couldn't reach the stronger model.")
             return

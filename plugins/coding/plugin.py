@@ -155,6 +155,8 @@ class CodingPlugin(BasePlugin):
                 f"{args.get('job', '')}")
 
     async def start(self, args: dict) -> ToolResult:
+        if reason := self.ctx.pause_reason():
+            return ToolResult(reason, is_error=True)
         if self.running and not self.running.done():
             return ToolResult("A coding job is already running. Wait for it, or stop it first.",
                               is_error=True)

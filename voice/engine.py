@@ -15,7 +15,6 @@ from collections.abc import Callable
 from functools import partial
 
 import aiohttp
-import anthropic
 from loguru import logger
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
@@ -41,14 +40,13 @@ from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker, ProcessorUnusablePolicy
 from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.transports.local.audio import LocalAudioTransportParams
-from pipecat.utils.errors import ErrorCategory
 from pipecat.workers.runner import WorkerRunner
 
 from brain.confirm import PendingAction, interruption_stop, is_no, is_stop, is_yes
 from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
-from core import providers
+from core import log, providers
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
 from core.turns import TurnLog
@@ -59,6 +57,7 @@ from voice.custom_words import CustomWords, parse_words
 from voice.dictation import DictationSwitch, clean_up, spoken_commands
 from voice.ducking import MusicDucker
 from voice.echo import EchoCancellingTransport
+from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
 from voice.name import without_name
 from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe
 from voice.profiles import device_pair
@@ -79,15 +78,6 @@ NO_MICROPHONE = "No microphone found. Plug one in: Jarvis tries again every 30 s
 KEEPS_STOPPING = "The voice engine keeps stopping. Trying again every 30 seconds; see logs\\jarvis.log."
 WRITE_AGAIN_NOTE = ("[A noise cut off your answer before the written part was complete. Give only "
                     "the written part again, from its start: a line with --- and then the text.]")
-KEY_REJECTED = ("Claude rejected the API key. Check ANTHROPIC_API_KEY "
-                "(setx ANTHROPIC_API_KEY \"sk-ant-...\") and restart Jarvis.")
-NO_CREDIT = "Your Anthropic account is out of credit. Add credit at console.anthropic.com."
-OTHER_KEY_REJECTED = ("{name} rejected its API key. Remove it and add it again in the settings, "
-                      "under AI that answers.")
-OTHER_NO_CREDIT = "Your {name} account is out of credit."
-OTHER_UNREACHABLE = "{name} isn't answering properly. Details are on screen."
-CLAUDE_UNREACHABLE = "I can't reach Claude right now. Please try again in a moment."
-OFFLINE = "I'm offline. Timers, volume, routines and other instant commands still work."
 SPOKEN_ERROR_EVERY_SECS = 20
 OWN_WORK = "tasks__"
 FALSE_CUTS_ALLOWED = 2
@@ -140,6 +130,8 @@ class VoiceEngine:
         self.manager.bus.subscribe("ask", partial(self._send_text, how="jarvis"))
         self.work: Work | None = None
         self.turns = TurnLog(manager.db, lambda: manager.app_settings.get("keep_recordings"))
+        self.private = False
+        self.switching_privacy = False
         self.turn_opened_by = "key"
         self.provider: dict | None = None
         self.plugins_loaded = False
@@ -163,6 +155,7 @@ class VoiceEngine:
         self.cpu_started = 0.0
         self.started_with: tuple[dict, str] | None = None
         self.watch_task: asyncio.Task | None = None
+        self.transcript_timeout: asyncio.TimerHandle | None = None
         self.error_spoken_at = 0.0
         self.restart_lock = asyncio.Lock()
         self.restarts_in_a_row = 0
@@ -190,7 +183,9 @@ class VoiceEngine:
         if event["type"] == "status":
             self.status = event["value"]
             self.ducker.follow("listening" if self.conversation else event["value"])
-        if event["type"] in ("status", "user"):
+        if self.private and event["type"] in ("user", "assistant", "assistant_end", "work"):
+            event = {**event, "private": True}
+        if event["type"] == "status" or (event["type"] == "user" and not self.private):
             self.loop.call_soon_threadsafe(self._tell_plugins, event)
         self.send_event(event)
 
@@ -266,13 +261,41 @@ class VoiceEngine:
 
     def recall(self, note: str):
         """The user opened an old conversation: Claude gets it with the next question."""
-        if self.brain:
+        if self.brain and not self.private:
             self.brain.router.recalled = note
+            self.brain.router.router.forecast = None
 
-    async def _restart(self, settings: dict, api_key: str):
+    def set_private(self, enabled: bool):
+        asyncio.run_coroutine_threadsafe(self._change_privacy(enabled), self.loop)
+
+    async def _change_privacy(self, enabled: bool):
+        if self.switching_privacy or not self.started_with:
+            return
+        if enabled == self.private:
+            self.on_event({"type": "status", "value": "idle"})
+            return
+        self.switching_privacy = True
+        try:
+            await self._restart(*self.started_with, privacy=enabled)
+        finally:
+            self.switching_privacy = False
+
+    async def _restart(self, settings: dict, api_key: str, *, privacy=None):
         """One restart at a time: two at once would leave two pipelines listening."""
         async with self.restart_lock:
             await self._stop()
+            if privacy is not None:
+                log.PRIVATE_SESSION = self.private = self.manager.private = privacy
+                self.turns = TurnLog(None if privacy else self.manager.db,
+                                     lambda: self.manager.app_settings.get("keep_recordings"),
+                                     self.turns.folder)
+                self.work = None
+                self.turn = {}
+                self._new_reply()
+                self.last_sent = ("", "")
+                self.claude_busy = self.speaking = self.writing = False
+                self._on_confirm(None)
+                self.on_event({"type": "privacy", "enabled": privacy})
             self.started_with = (settings, api_key)
             self.on_event({"type": "status", "value": "loading"})
             began = time.perf_counter()
@@ -347,8 +370,9 @@ class VoiceEngine:
             self.manager, api_key, self._on_reply, language, self.mcp, self._on_confirm,
             self.provider, self._on_handled, lambda: self.conversation,
         )
+        brain.router.change_privacy = self.set_private
         self.dictation = DictationSwitch(self._on_dictated)
-        self.clean_dictation = settings["dictation_cleanup"]
+        self.clean_dictation = settings["dictation_cleanup"] and not self.private
         self.transcript_tap = EventTap((TranscriptionFrame,), self._on_transcript)
         pipeline = Pipeline([
             transport.input(),
@@ -424,11 +448,13 @@ class VoiceEngine:
         self.started_with = None
         async with self.restart_lock:
             await self._stop()
+            log.PRIVATE_SESSION = False
         await asyncio.wrap_future(self.ducker.restore())
         await self.manager.teardown_all()
         await self.mcp.stop_all()
 
     async def _stop(self):
+        self._cancel_transcript_timeout()
         if self.watch_task and self.watch_task is not asyncio.current_task():
             self.watch_task.cancel()
         self.watch_task = None
@@ -443,7 +469,7 @@ class VoiceEngine:
         self.transcript_tap = None
 
     async def _press(self, dictate: bool = False):
-        if self.gate and not self.checking:
+        if self.gate and not self.checking and not self.switching_privacy:
             self._begin_input(dictate)
             self.reply_given = False
             self._new_reply()
@@ -492,6 +518,8 @@ class VoiceEngine:
         self.on_event({"type": "status", "value": "idle"})
 
     async def _send_text(self, text: str, how: str = "typed"):
+        if self.switching_privacy or (self.private and how not in ("typed", "button")):
+            return
         if not self.transcript_tap:
             self.on_event({"type": "error", "message": "Jarvis is still starting. Try again."})
             return
@@ -499,6 +527,7 @@ class VoiceEngine:
         if ((how, text) == self.last_sent and not self.reply_given
                 and now - self.last_sent_at < SAME_CLICK_SECS):
             return
+        self._cancel_transcript_timeout()
         self.last_sent, self.last_sent_at = (how, text), now
         self.turn = {}
         self._new_reply()
@@ -531,12 +560,15 @@ class VoiceEngine:
                      "endpoint": getattr(self.gate, "trailing_ms", None)}
         self.on_event({"type": "status", "value": "thinking"})
         self._listen_while_thinking()
-        asyncio.create_task(self._watch_for_transcript(self.turn))
+        self._cancel_transcript_timeout()
+        self.transcript_timeout = self.loop.call_later(
+            NO_TRANSCRIPT_TIMEOUT_SECS, self._transcript_missing, self.turn)
 
     def _on_level(self, dbfs: float):
         self.on_event({"type": "level", "value": dbfs})
 
     def _begin_input(self, dictate: bool):
+        self._cancel_transcript_timeout()
         self.interrupted_speech = self.speaking and not dictate
         if self.speaking:
             self.on_event({"type": "audio_event", "kind": "cut"})
@@ -577,6 +609,7 @@ class VoiceEngine:
 
     def _on_nothing_heard(self):
         """The sound had no words in it (a cough, a door, music)."""
+        self._cancel_transcript_timeout()
         if self.dictation.on:
             return
         self.turn = {}
@@ -588,6 +621,7 @@ class VoiceEngine:
             self.on_event({"type": "status", "value": "idle"})
             return
         self.false_cuts += 1
+        self.on_event({"type": "audio_event", "kind": "false_cut"})
         self.reply_given = True
         frame = LLMRunFrame()
         if write_again:
@@ -599,8 +633,13 @@ class VoiceEngine:
             frame = TTSSpeakFrame(cut_off, append_to_context=True)
         asyncio.create_task(self.brain.router.push_frame(frame))
 
-    async def _watch_for_transcript(self, turn: dict):
-        await asyncio.sleep(NO_TRANSCRIPT_TIMEOUT_SECS)
+    def _cancel_transcript_timeout(self):
+        if self.transcript_timeout:
+            self.transcript_timeout.cancel()
+            self.transcript_timeout = None
+
+    def _transcript_missing(self, turn: dict):
+        self.transcript_timeout = None
         if self.turn is turn and "stt" not in turn:
             self.on_event({"type": "status", "value": "idle"})
             self.on_event({"type": "error", "message": "Didn't catch that. Try again."})
@@ -624,19 +663,11 @@ class VoiceEngine:
         """Shows every error. One from Claude is also spoken: no connection (said after
         every question that needed Claude), a rejected key, no credit, or anything else."""
         from_claude = self.brain is not None and frame.processor is self.brain.llm
-        offline = (frame.category is ErrorCategory.CONNECTIVITY
-                   or isinstance(frame.exception, anthropic.APIConnectionError))
-        message, spoken = str(frame.error), CLAUDE_UNREACHABLE
-        if from_claude and self.provider:
-            message, spoken = self._other_error(frame)
-        elif offline:
-            message = spoken = OFFLINE
-        elif frame.category in (ErrorCategory.AUTHENTICATION, ErrorCategory.AUTHORIZATION):
-            message, spoken = KEY_REJECTED, "Claude rejected my API key. Details are on screen."
-        elif frame.category is ErrorCategory.QUOTA:
-            message, spoken = NO_CREDIT, "Your Anthropic account is out of credit."
-        message = message if from_claude else str(frame.error)
-        logger.error(f"Pipeline error: {frame.error}")
+        message, spoken, offline = describe_error(frame, self.provider, from_claude)
+        if self.private:
+            logger.error("Private chat pipeline error (details omitted)")
+        else:
+            logger.error(f"Pipeline error: {frame.error}")
         self.turns.set(error=message)
         if from_claude and self.work and self.work.open:
             self.work.finish("failed", message)
@@ -649,16 +680,6 @@ class VoiceEngine:
         if offline or now - self.error_spoken_at > SPOKEN_ERROR_EVERY_SECS:
             self.error_spoken_at = now
             asyncio.create_task(self._announce(spoken))
-
-    def _other_error(self, frame: ErrorFrame) -> tuple[str, str]:
-        """What to show and say when the user's own provider fails (not Claude)."""
-        name = self.provider["name"]
-        if frame.category in (ErrorCategory.AUTHENTICATION, ErrorCategory.AUTHORIZATION):
-            return OTHER_KEY_REJECTED.format(name=name), f"{name} rejected its API key."
-        if frame.category is ErrorCategory.QUOTA:
-            message = OTHER_NO_CREDIT.format(name=name)
-            return message, message
-        return f"{name}: {frame.error}", OTHER_UNREACHABLE.format(name=name)
 
     def _on_recording(self, frame: InputAudioRawFrame):
         """What the gate lets through is one whole recording: a new turn in the talk log.
@@ -737,6 +758,7 @@ class VoiceEngine:
             self._show_work()
 
     def _on_transcript(self, frame: TranscriptionFrame):
+        self._cancel_transcript_timeout()
         frame.text = without_name(frame.text.strip())
         if frame.metadata.get("origin") == "mic":
             raw = frame.metadata["raw"]
@@ -776,7 +798,7 @@ class VoiceEngine:
     async def _ask_yes(self, question: dict):
         """A plugin that is already at work needs a yes for its next step (a protocol that is
         about to send something). run() goes on and returns what to say."""
-        if not self.brain:
+        if not self.brain or self.private:
             return
         prompt = f"{question['prompt']} Say yes or no."
         action = PendingAction(prompt=prompt, run=question["run"], from_tool=False)
@@ -813,10 +835,12 @@ class VoiceEngine:
     def _reply_done(self):
         """Bus topic "reply": the whole answer to the last question, once it is complete (the
         Telegram plugin sends it to the phone that asked)."""
-        self.loop.call_soon_threadsafe(self._tell_reply, self.reply_text.strip())
+        if not self.private:
+            self.loop.call_soon_threadsafe(self._tell_reply, self.reply_text.strip())
 
     def _tell_reply(self, text: str):
-        asyncio.ensure_future(self.manager.bus.publish("reply", text))
+        if not self.private:
+            asyncio.ensure_future(self.manager.bus.publish("reply", text))
 
     def _on_llm(self, frame):
         """Shows Claude's reply as it streams, and keeps track of whether Claude is done:

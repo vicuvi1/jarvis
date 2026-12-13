@@ -4,6 +4,7 @@ import importlib.util
 import re
 import sqlite3
 import sys
+import time
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -31,7 +32,7 @@ from core.plugin import (
     ToolResult,
 )
 from core.secrets import Secrets
-from core.usage import log_usage, spend_since
+from core.usage import budget_reached, log_usage, spend_since
 
 MAX_FAILURES = 3
 TOOL_NAME = re.compile(r"^[a-zA-Z0-9_]+$")
@@ -74,6 +75,7 @@ class PluginManager:
         data_dir: Path = DATA_DIR / "plugins",
     ):
         self.app_settings = app_settings
+        self.private = False
         self.db = db
         self.bus = bus or EventBus()
         self.plugins_dir = plugins_dir
@@ -104,6 +106,17 @@ class PluginManager:
         for info in self.plugins.values():
             if info.status == "loaded":
                 await self._unload(info, "disabled")
+
+    def service_error(self, name: str):
+        if not self.private:
+            self.db.execute("INSERT INTO service_errors VALUES (?, ?)", (time.time(), name))
+
+    def pause_reason(self) -> str:
+        if self.private:
+            return "Background analysis is paused in private mode."
+        if budget_reached(self.db, self.app_settings):
+            return "Daily spending limit reached. Paid jobs are paused."
+        return ""
 
     def is_enabled(self, name: str) -> bool:
         default = self.plugins[name].manifest["enabled"]
@@ -201,7 +214,10 @@ class PluginManager:
         reason = found[0].plugin.not_ready() if found and args.get("background") else None
         if reason:
             return ToolResult(reason, is_error=True)
-        return await self.run_tool(full_name, args)
+        result = await self.run_tool(full_name, args)
+        if result.is_error and args.get("background") and found:
+            self.service_error(found[0].name)
+        return result
 
     def safe_tools(self) -> dict[str, Tool]:
         """The loaded tools a plugin may call through run_safe_tool, by full name."""
@@ -289,6 +305,8 @@ class PluginManager:
                            if "history" in manifest["permissions"] else None),
             spend=partial(spend_since, self.db) if "history" in manifest["permissions"] else None,
             log_usage=partial(log_usage, self.db, info.name),
+            pause_reason=self.pause_reason,
+            service_error=partial(self.service_error, info.name),
             mistakes=partial(counts, self.db) if "history" in manifest["permissions"] else None,
             repeated_mistakes=(partial(repeated, self.db)
                                if "history" in manifest["permissions"] else None),
