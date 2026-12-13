@@ -107,7 +107,7 @@ def test_every_language_has_a_name_and_its_own_piper_voice():
 
 
 def test_piper_speaks_with_the_voice_of_the_language(fake_services):
-    assert speech.make_tts("en").kwargs["settings"].voice == "en_US-lessac-medium"
+    assert speech.make_tts("en").kwargs["settings"].voice == "en_US-ryan-medium"
     assert speech.make_tts("de").kwargs["settings"].voice == "de_DE-thorsten-medium"
 
 

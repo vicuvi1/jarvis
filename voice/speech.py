@@ -19,7 +19,7 @@ from core.providers import api_key
 from voice.reply_cache import ReplyCache
 
 LANGUAGES = {
-    "en": ("English", "en_US-lessac-medium"),
+    "en": ("English", "en_US-ryan-medium"),
     "de": ("German", "de_DE-thorsten-medium"),
     "fr": ("French", "fr_FR-siwis-medium"),
     "es": ("Spanish", "es_ES-davefx-medium"),
@@ -236,7 +236,7 @@ def tts_for_language(name: str, language: str) -> str:
 
 
 def make_tts(language: str = "en", name: str = "piper",
-             kokoro_voice: str = "af_heart") -> TTSService:
+             kokoro_voice: str = "bm_george") -> TTSService:
     """Piper with the voice for the language (see LANGUAGES), or Kokoro for English.
 
     Balanced starts at three words and Natural at five. Short phrases may
