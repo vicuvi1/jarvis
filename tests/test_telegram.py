@@ -197,3 +197,71 @@ async def test_a_long_answer_is_sent_in_pieces(owner):
     await owner.answer("Tell me a story")
     sent = [body["text"] for method, body in owner.calls if method == "sendMessage"]
     assert len(sent) == 2 and "".join(sent) == ("word " * 1000).strip()
+
+
+@pytest.fixture
+def uploads(owner, monkeypatch):
+    """Files the plugin sends to Telegram, as (method, field, file name, body)."""
+    sent = []
+
+    async def upload(method, field, path, body):
+        if method in owner.refuse:
+            raise RuntimeError("Telegram said: Bad Request")
+        sent.append((method, field, path.name, body))
+        return {"ok": True}
+
+    owner.refuse = set()
+    monkeypatch.setattr(owner, "upload", upload)
+    return sent
+
+
+async def test_a_picture_asked_from_the_phone_arrives_in_the_chat(owner, uploads, tmp_path):
+    picture = tmp_path / "Red fox.jpeg"
+    picture.write_bytes(b"jpeg")
+    await owner.answer("Make a picture of a red fox")
+    await owner.ctx.bus.publish("show_media", {"path": str(picture), "kind": "picture"})
+    assert uploads == [("sendPhoto", "photo", "Red fox.jpeg",
+                        {"chat_id": "555", "caption": "Your picture is ready: Red fox.jpeg"})]
+
+
+async def test_a_video_goes_as_a_video_and_falls_back_to_a_file(owner, uploads, tmp_path):
+    video = tmp_path / "Fox.mp4"
+    video.write_bytes(b"mp4")
+    await owner.answer("Make a video of a fox")
+    owner.refuse = {"sendVideo"}
+    await owner.ctx.bus.publish("show_media", {"path": str(video), "kind": "video"})
+    assert [(method, name) for method, _, name, _ in uploads] == [("sendDocument", "Fox.mp4")]
+
+
+async def test_media_made_at_the_pc_stays_on_the_pc(owner, uploads, tmp_path, monkeypatch):
+    picture = tmp_path / "Fox.jpeg"
+    picture.write_bytes(b"jpeg")
+    await owner.ctx.bus.publish("show_media", {"path": str(picture), "kind": "picture"})
+    await owner.answer("Make a picture of a fox")
+    monkeypatch.setattr("jarvis_plugin_telegram.MEDIA_AFTER_PHONE_SECS", -1)
+    await owner.ctx.bus.publish("show_media", {"path": str(picture), "kind": "picture"})
+    assert uploads == []
+
+
+async def test_a_file_too_big_for_telegram_is_only_mentioned(owner, uploads, tmp_path,
+                                                             monkeypatch):
+    video = tmp_path / "Long.mp4"
+    video.write_bytes(b"x" * 20)
+    monkeypatch.setattr("jarvis_plugin_telegram.UPLOAD_LIMIT", 10)
+    await owner.answer("Make a long video")
+    await owner.ctx.bus.publish("show_media", {"path": str(video), "kind": "video"})
+    assert uploads == []
+    assert "too big for Telegram" in owner.calls[-1][1]["text"]
+
+
+async def test_upload_errors_never_carry_the_token(owner, tmp_path, monkeypatch):
+    picture = tmp_path / "Fox.jpeg"
+    picture.write_bytes(b"jpeg")
+
+    async def broken(self, *args, **kwargs):
+        raise httpx.ConnectError(f"cannot reach https://api.telegram.org/bot{TOKEN}/sendPhoto")
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", broken)
+    with pytest.raises(httpx.TransportError) as failed:
+        await owner.upload("sendPhoto", "photo", picture, {"chat_id": "555"})
+    assert TOKEN not in str(failed.value)

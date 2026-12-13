@@ -8,9 +8,12 @@ Talking to Jarvis from the phone: when the user enters their own chat id, what t
 writes to the bot is a question to Jarvis (bus topic "ask"), and the answer (bus topic "reply")
 is sent back to it. Telegram tells the bot who wrote, so nobody else can ask. A "yes" is never
 taken from the phone: actions that need one are still confirmed at the PC.
+A picture or video Jarvis makes (bus topic "show_media") goes to the same chat when the user
+asked from the phone shortly before.
 """
 import asyncio
 import time
+from pathlib import Path
 
 import httpx
 
@@ -29,6 +32,17 @@ RETRY_SECS = 15
 TELEGRAM_LIMIT = 4000
 NO_REPLY = "Jarvis didn't answer in time. Is it running and not busy?"
 YES_AT_PC = "A yes only counts at the PC: say it or press Yes there."
+MEDIA_AFTER_PHONE_SECS = 30 * 60
+PHOTO_LIMIT = 10_000_000
+UPLOAD_LIMIT = 50_000_000
+UPLOAD_SECS = 180
+
+
+def checked(response: httpx.Response) -> dict:
+    answer = response.json()
+    if not answer.get("ok"):
+        raise RuntimeError(f"Telegram said: {answer.get('description', response.status_code)}")
+    return answer
 
 
 def parse_chat_id(text) -> int | None:
@@ -70,11 +84,14 @@ class TelegramPlugin(BasePlugin):
         self.waiting: asyncio.Future | None = None
         self.unsubscribe = self.ctx.bus.subscribe("reply", self.on_reply)
         self.unsubscribe_phone = self.ctx.bus.subscribe("phone", self.to_my_phone)
+        self.unsubscribe_media = self.ctx.bus.subscribe("show_media", self.media_to_my_phone)
+        self.phone_asked = None
         self.task = asyncio.create_task(self.poll()) if self.token() else None
 
     async def teardown(self):
         self.unsubscribe()
         self.unsubscribe_phone()
+        self.unsubscribe_media()
         if self.task:
             self.task.cancel()
 
@@ -121,10 +138,18 @@ class TelegramPlugin(BasePlugin):
                 response = await client.post(f"{API}/bot{self.token()}/{method}", json=body)
             except httpx.TransportError as error:
                 raise httpx.TransportError(type(error).__name__) from None
-        answer = response.json()
-        if not answer.get("ok"):
-            raise RuntimeError(f"Telegram said: {answer.get('description', response.status_code)}")
-        return answer
+        return checked(response)
+
+    async def upload(self, method: str, field: str, path: Path, body: dict) -> dict:
+        """One Bot API call that sends a file. Errors never include the address (see call)."""
+        async with httpx.AsyncClient(timeout=UPLOAD_SECS) as client:
+            try:
+                with path.open("rb") as file:
+                    response = await client.post(f"{API}/bot{self.token()}/{method}",
+                                                 data=body, files={field: (path.name, file)})
+            except httpx.TransportError as error:
+                raise httpx.TransportError(type(error).__name__) from None
+        return checked(response)
 
     async def send(self, args: dict) -> ToolResult:
         if not self.token():
@@ -215,6 +240,7 @@ class TelegramPlugin(BasePlugin):
         """One question from the user's phone: Jarvis answers it as if it were typed, and the
         reply goes back to the chat."""
         owner = self.owner()
+        self.phone_asked = time.monotonic()
         request = {"text": question, "reply": None}
         await self.ctx.bus.publish("phone_reply", request)
         if request["reply"]:
@@ -246,6 +272,39 @@ class TelegramPlugin(BasePlugin):
         nobody answered). Only ever the owner's chat, so it needs no yes."""
         if self.token() and self.owner() is not None:
             await self.tell(self.owner(), text)
+
+    async def media_to_my_phone(self, media: dict):
+        """Bus topic "show_media": a picture or video Jarvis made goes to the user's own chat
+        when they asked from the phone in the last half hour."""
+        owner = self.owner()
+        if not self.token() or owner is None or self.phone_asked is None:
+            return
+        if time.monotonic() - self.phone_asked > MEDIA_AFTER_PHONE_SECS:
+            return
+        path = Path(media.get("path") or "")
+        if not path.is_file():
+            return
+        kind = "video" if media.get("kind") == "video" else "picture"
+        caption = f"Your {kind} is ready: {path.name}"
+        size = path.stat().st_size
+        if size > UPLOAD_LIMIT:
+            await self.tell(owner, f"{caption}. It's too big for Telegram, so it's only on the "
+                                   "PC, in Documents, Jarvis.")
+            return
+        if kind == "video":
+            tries = [("sendVideo", "video"), ("sendDocument", "document")]
+        elif size <= PHOTO_LIMIT:
+            tries = [("sendPhoto", "photo"), ("sendDocument", "document")]
+        else:
+            tries = [("sendDocument", "document")]
+        for method, field in tries:
+            try:
+                await self.upload(method, field, path, {"chat_id": str(owner), "caption": caption})
+                return
+            except Exception as error:  # noqa: BLE001
+                self.ctx.log.warning(f"Telegram {method} failed: {type(error).__name__}")
+        await self.tell(owner, f"{caption}. Sending it failed, so it's only on the PC, in "
+                               "Documents, Jarvis.")
 
     async def tell(self, chat_id: int, text: str):
         try:

@@ -231,7 +231,8 @@ Each plugin = folder `plugins/<name>/` with:
   `run()` makes the steps. Typed text is kept only when Windows says it is a normal text field
 - Bus topic `"reply"`: the engine publishes the whole answer to each question once it is complete
   (`_reply_done` in `voice/engine.py`). `plugins/telegram` uses it to talk to Jarvis from the phone: what
-  the user's own chat id writes to the bot goes to `"ask"`, the reply goes back to that chat. A "yes" is
+  the user's own chat id writes to the bot goes to `"ask"`, the reply goes back to that chat. A picture or
+  video made (bus topic `"show_media"`) goes there too when the user asked from the phone in the last 30 minutes. A "yes" is
   never taken from the phone (same rule as `plugins/remote`)
 - `plugins/coding` runs Claude Code (`claude -p`) or Codex (`codex exec`) in a folder the user listed,
   one job at a time, the job on stdin, never commit/push. Claude Code gets no `ANTHROPIC_API_KEY` (it uses
@@ -246,7 +247,9 @@ Each plugin = folder `plugins/<name>/` with:
   the keyboard, then the "Download..." button and Chrome's download folder. The window is invisible but on
   screen (`hide`: alpha 1, click-through, topmost, no taskbar button): Chrome stops drawing minimized,
   off-screen or covered windows and Gemini then never shows the result. It has the keyboard only until
-  the prompt is typed and is closed when the job ends. Claude writes the prompt from the user's idea;
+  the prompt is typed and is closed when the job ends. While it waits it reloads the page now and then
+  (a finished video sometimes never shows in the hidden window), but only once the window title shows a
+  named chat: reloading before Gemini saved the chat throws the request away. Claude writes the prompt from the user's idea;
   it never gives an address. Videos are "confirm" (few per day)
 - Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step.
   `Intent(preview=...)` shows what a "confirm" intent will do on the yes card

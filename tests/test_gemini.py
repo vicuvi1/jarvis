@@ -185,3 +185,71 @@ def test_the_prompt_goes_to_the_window_letter_by_letter_without_the_keyboard(mon
     chrome.send_text(7, "é😀")
     assert sent == [(7, chrome.WM_CHAR, 0xE9), (7, chrome.WM_CHAR, 0xD83D),
                     (7, chrome.WM_CHAR, 0xDE00)]
+
+
+def test_a_video_that_never_shows_up_is_found_by_reloading_the_page(monkeypatch, tmp_path):
+    clock = [0.0]
+
+    class HiddenPage:
+        """Gemini's page in the hidden window: the video only shows after a reload."""
+        reloads = 0
+
+        def wait_for(self, name, *kinds, secs=0):
+            return name
+
+        def press(self, element):
+            pass
+
+        def type_prompt(self, prompt, user_window):
+            pass
+
+        def texts_after(self, prompt):
+            return "Generating your video"
+
+        def chat_is_saved(self):
+            return clock[0] > chrome.FIRST_RELOAD_SECS + 20
+
+        def reload(self):
+            self.reloads += 1
+
+        def named(self, name, *kinds):
+            return ["Download video"] if self.reloads else []
+
+    page = HiddenPage()
+    monkeypatch.setattr(chrome.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(chrome.time, "sleep", lambda secs: clock.__setitem__(0, clock[0] + secs))
+    monkeypatch.setattr(chrome, "download_folder", lambda profile: tmp_path)
+    monkeypatch.setattr(chrome, "new_file", lambda folder, before: tmp_path / "Fox.mp4")
+    assert chrome.ask(page, "video", "A fox", "Profile 28", 1) == tmp_path / "Fox.mp4"
+    assert page.reloads == 1
+    assert chrome.FIRST_RELOAD_SECS + 20 < clock[0] < chrome.FIRST_RELOAD_SECS + 24
+
+
+def test_only_a_saved_chat_is_reloaded(monkeypatch):
+    titles = {1: "Google Gemini - Google Chrome - Victor",
+              2: "Winter Fox Morning - Google Gemini - Google Chrome - Victor"}
+
+    def title_of(window, buffer, size):
+        buffer.value = titles[window]
+        return len(buffer.value)
+
+    monkeypatch.setattr(chrome.ctypes.windll.user32, "GetWindowTextW", title_of)
+    page = chrome.Page.__new__(chrome.Page)
+    page.window = 1
+    assert not page.chat_is_saved()
+    page.window = 2
+    assert page.chat_is_saved()
+
+
+def test_a_button_that_vanishes_while_pressed_is_a_plain_gave_up(monkeypatch):
+    class Gone:
+        def GetCurrentPattern(self, pattern_id):
+            raise OSError("element not available")
+
+        @property
+        def CurrentName(self):
+            raise OSError("element not available")
+
+    page = chrome.Page.__new__(chrome.Page)
+    with pytest.raises(GaveUp, match="a button"):
+        page.press(Gone())
