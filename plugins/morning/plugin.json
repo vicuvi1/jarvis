@@ -109,6 +109,41 @@
       "description": "Names separated by commas, like: Outlook, Spotify.",
       "default": ""
     },
+    "sound": {
+      "type": "string",
+      "title": "Wake-up sound",
+      "description": "\"my music\" plays what is set under \"Wake up to music\"; the others are made by Jarvis.",
+      "default": "alarm",
+      "enum": ["alarm", "my music", "birdsong", "rising tone", "chimes"]
+    },
+    "fade_minutes": {
+      "type": "integer",
+      "title": "Fade in over (minutes)",
+      "description": "0: start at 20 % and get louder every 20 seconds. More: start very soft and reach the loudest volume after this many minutes.",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    "evening_screen": {
+      "type": "boolean",
+      "title": "Dark screen at bedtime",
+      "description": "At the bedtime reminder: Windows dark mode and the screen dimmed (laptop screens); back to how it was in the morning.",
+      "default": true
+    },
+    "caffeine_hours": {
+      "type": "integer",
+      "title": "No caffeine this many hours before bed",
+      "description": "\"I had a coffee\" warns you when it is later than this.",
+      "default": 8,
+      "min": 2,
+      "max": 12
+    },
+    "weekly_report": {
+      "type": "boolean",
+      "title": "Weekly sleep report",
+      "description": "Sunday evening: the week's average, best and worst night, how regular your bedtimes were and one thing to try. Also to your phone.",
+      "default": true
+    },
     "loudest": {
       "type": "integer",
       "title": "Loudest volume",
