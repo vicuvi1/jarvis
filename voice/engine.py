@@ -64,7 +64,7 @@ from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe
 from voice.profiles import device_pair
 from voice.push_to_talk import PushToTalkGate
 from voice.silence import SilentReply
-from voice.speech import make_tts, pronounce_english, warm_up
+from voice.speech import make_tts, pronounce_english, voice_for, warm_up
 from voice.stt import make_stt
 from voice.wake_word import WakeWordGate, load_turn_model
 from voice.written import WrittenPart
@@ -351,7 +351,7 @@ class VoiceEngine:
         language = settings["language"]
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
         tts = await asyncio.to_thread(
-            make_tts, language, settings["tts"], settings["kokoro_voice"]
+            make_tts, language, settings["tts"], voice_for(settings)
         )
         if isinstance(stt, ParakeetSTTService):
             stt.on_nothing_heard = self._on_nothing_heard

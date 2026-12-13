@@ -55,7 +55,7 @@ from ui.tray import Tray
 from voice.audio import input_devices
 from voice.corrections import add_correction, learn
 from voice.profiles import check_sound
-from voice.speech import ENGLISH_ONLY_TTS, KOKORO_VOICES, LANGUAGES, TTS_OPTIONS
+from voice.speech import ENGLISH_ONLY_TTS, KOKORO_VOICES, LANGUAGES, PIPER_VOICES, TTS_OPTIONS
 from voice.stt import ENGLISH_ONLY, available_stt_options
 
 WEB_DIR = PROJECT_DIR / "ui" / "web"
@@ -141,7 +141,7 @@ class Api:
 
     def sound_check(self, language, mode, voice, calibrate=False, names="", cloud=False):
         engine = self._app.engine
-        if not engine or language not in LANGUAGES or mode not in TTS_OPTIONS or voice not in KOKORO_VOICES:
+        if not engine or language not in LANGUAGES or mode not in TTS_OPTIONS or voice not in KOKORO_VOICES | PIPER_VOICES:
             return {"error": "Select a voice and wait for Jarvis to start."}
         try:
             return engine.run(check_sound(engine, language, mode, voice, calibrate is True,
@@ -642,6 +642,7 @@ class JarvisApp:
             "tts_options": TTS_OPTIONS,
             "english_only_tts": sorted(ENGLISH_ONLY_TTS),
             "kokoro_voices": KOKORO_VOICES,
+            "piper_voices": PIPER_VOICES,
             "gain_options": GAIN_OPTIONS,
             "listen_modes": LISTEN_MODES,
             "dictation_keys": DICTATION_KEYS,
@@ -1057,7 +1058,7 @@ class JarvisApp:
         if values.get("graphics") in ("full", "balanced", "minimal"):
             self.settings.set("graphics", values["graphics"])
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",
-                    "kokoro_voice", "custom_words", "dictation_key", "dictation_cleanup",
+                    "kokoro_voice", "piper_voice", "custom_words", "dictation_key", "dictation_cleanup",
                     "follow_up", "barge_in", "quiet_music", "explain_key"):
             self.settings.set(key, values[key])
         if self.engine:
