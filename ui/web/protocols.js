@@ -27,7 +27,7 @@ const atProtocols = () => document.body.classList.contains("at-protocols");
 async function openProtocols() {
   closePanels();
   usedAt = Date.now();
-  document.body.classList.remove("at-home");
+  document.body.classList.remove("at-home", "at-everything");
   document.body.classList.add("at-things", "at-protocols");
   renderRuns();
   if (!editing) showProtocols(await window.pywebview.api.protocols());

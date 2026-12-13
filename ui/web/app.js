@@ -493,7 +493,7 @@ let usedAt = Date.now();
 function showHome(on) {
   usedAt = Date.now();
   if (atHome() === on && !atThings()) return;
-  document.body.classList.remove("at-things", "at-protocols");
+  document.body.classList.remove("at-things", "at-protocols", "at-everything");
   document.body.classList.toggle("at-home", on);
   showHeadline();
   showAskBox();
@@ -1240,7 +1240,7 @@ function deleteButton(label, action, text = "×") {
 async function openThings() {
   closePanels();
   usedAt = Date.now();
-  document.body.classList.remove("at-home", "at-protocols");
+  document.body.classList.remove("at-home", "at-protocols", "at-everything");
   document.body.classList.add("at-things");
   renderRuns();
   $("things-message").textContent = "";
@@ -1727,7 +1727,7 @@ $("stage").addEventListener("click", (event) => {
 });
 document.querySelector(".rail").addEventListener("click", (event) => {
   if (!stageOn || !event.target.closest("button")) return;
-  const inChat = event.target.closest(".run, #home-button, #things-button, #protocols-button");
+  const inChat = event.target.closest(".run, #home-button, #things-button, #protocols-button, #everything-button");
   openDrawer(inChat ? "chat" : null);
 });
 $("stage-mute").addEventListener("click", () => $("mute-button").click());

@@ -20,6 +20,7 @@
     <div id="runs" class="runs"></div>
     <div class="places">
       <button id="setup-button" type="button" class="place" hidden><span class="place-dot"></span>Connect<b id="bar-setup"></b></button>
+      <button id="everything-button" type="button" class="place">Everything I can do</button>
       <button id="things-button" type="button" class="place">My things</button>
       <button id="protocols-button" type="button" class="place">Protocols</button>
       <button id="about-button" type="button" class="place">About you<b id="about-count"></b></button>
@@ -162,6 +163,14 @@
           <button id="protocol-cancel" type="button" class="secondary">Cancel</button>
         </div>
       </div>
+    </section>
+
+    <section id="everything" class="things" aria-labelledby="everything-title">
+      <h2 id="everything-title">Everything I can do</h2>
+      <input id="everything-find" class="everything-find" type="search" placeholder="Find a command or feature" aria-label="Find a command or feature">
+      <p class="things-message">Click a sentence and Jarvis does it. Click a feature and Jarvis tells you how to use it.</p>
+      <div id="everything-places" class="everything-group"></div>
+      <div id="everything-list" class="everything-list"></div>
     </section>
 
     <main id="chat" class="chat" aria-label="Conversation">
@@ -763,5 +772,6 @@
   <script src="orb.js"></script>
   <script src="app.js"></script>
   <script src="protocols.js"></script>
+  <script src="everything.js"></script>
 </body>
 </html>
