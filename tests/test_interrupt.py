@@ -147,13 +147,13 @@ async def test_the_next_question_after_an_interruption_is_answered(manager):  # 
         await talk.gate.release()
         await talk.ask("How many legs does a spider have?")
         await talk.until(lambda: talk.seen.text.endswith("Eight."))
+        await talk.until(lambda: talk.spoken_so_far() == "Eight.")
 
         second = talk.claude.requests[1]
         roles = [message["role"] for message in second["messages"]]
         assert roles == ["user", "assistant", "user"]
         assert "Bob" not in str(second["messages"][1])
         assert second["thinking"]["block_binding"] == {"prefix_mismatch_behavior": "drop_block"}
-        assert talk.spoken_so_far() == "Eight."
 
 
 async def test_the_wake_word_stops_claude_mid_answer_too(manager):  # noqa: F811
