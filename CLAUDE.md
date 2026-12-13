@@ -94,6 +94,11 @@ Haiku, easy to add many plugins over time.
   Kokoro, which needs ~0.3 s + ~0.09 s per word), then full sentences. The TTS speaks one word
   into nothing at engine start (`warm_up`), so the first answer doesn't wait for the model
   to load (Kokoro: 1.8 s). Voice system prompt asks for a < 8-word first sentence.
+- Kokoro voice: default `bm_george_fable`, a blend (`KOKORO_BLENDS` in `voice/speech.py`, the user's pick
+  from samples, 2026-12-13). `voice/colour.py` speaks each sentence in pieces with pauses (0.14 s after a
+  comma, 0.32 s after a sentence), shifts the blend per mood (happy leans to Fable, bad news to George) and
+  adds warmth, gentle compression and a short room echo. Custom voice: `scripts/eleven_reference.py` makes a
+  reference once with ElevenLabs' free credits, `scripts/voice_search.py` walks a Kokoro voice towards it.
 - A reply has a spoken and a written part (`core/replies.py`): Claude writes a short sentence, a line
   with only `---`, then Markdown for the window (tables, steps, code, diagrams as "A -> B: label").
   `WrittenPart` (`voice/written.py`, right before the TTS) keeps the second part from the voice and
