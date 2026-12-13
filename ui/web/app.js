@@ -102,6 +102,7 @@ const jarvis = {
     else if (event.type === "undo") setUndo(event);
     else if (event.type === "work") showWork(event.work);
     else if (event.type === "board") showBoard(event.board);
+    else if (event.type === "media") showMedia(event);
     else if (event.type === "board_focus") focusCard(event.index);
     else if (event.type === "stage") setStage(event.on);
     else if (event.type === "wakeup") showWakeup(event);
@@ -548,6 +549,27 @@ function addToChat(node, open = true) {
   if (open) showHome(false);
   $("chat").append(node);
   scrollDown();
+}
+
+/* A picture or video Jarvis made, in the chat. A click opens the file itself. */
+function showMedia(media) {
+  const message = make("div", "message jarvis media");
+  const card = make("button", `media-card ${media.kind}`);
+  card.title = `Open ${media.name}`;
+  if (media.kind === "image") {
+    const picture = make("img");
+    picture.src = media.src;
+    picture.alt = media.name;
+    card.append(picture);
+  } else {
+    card.append(make("span", "media-play", "▶"), make("span", "", media.name));
+  }
+  card.addEventListener("click", () => window.pywebview.api.open_media(media.number));
+  const meta = make("div", "meta");
+  meta.append(make("span", "", media.name));
+  message.append(card, meta);
+  addToChat(message);
+  if (stageOn) openDrawer("chat");
 }
 
 function lastMessage(kind) {

@@ -1,0 +1,142 @@
+import asyncio
+
+import pytest
+
+from plugins.gemini import chrome
+from plugins.gemini.chrome import GAVE_UP, GaveUp
+from plugins.gemini.plugin import first_sentences
+from tests.test_first_plugins import jarvis  # noqa: F401
+
+
+@pytest.fixture
+def gemini(jarvis, tmp_path, monkeypatch):  # noqa: F811
+    """The gemini plugin with a pretend Gemini that "makes" a file at once."""
+    plugin = jarvis.manager.plugins["gemini"].plugin
+    plugin.asked = []
+    opened = []
+    monkeypatch.setattr("os.startfile", opened.append, raising=False)
+    plugin.opened = opened
+
+    async def make(kind, prompt, title):
+        plugin.asked.append((kind, prompt, title))
+        path = tmp_path / f"{title}.png"
+        path.write_bytes(b"x")
+        return path
+
+    plugin.make = make
+    return plugin
+
+
+def test_only_videos_need_a_yes_and_claude_develops_the_prompt(gemini, jarvis):  # noqa: F811
+    tools = jarvis.manager.tools()
+    assert tools["gemini__make_picture"][1].risk == "safe"
+    video = tools["gemini__make_video"][1]
+    assert video.risk == "confirm" and "{prompt}" in video.confirm_prompt
+    assert "develop their idea" in video.input_schema["properties"]["prompt"]["description"]
+    assert "url" not in str(video.input_schema).lower()
+
+
+async def test_a_picture_is_made_in_the_background_saved_opened_and_announced(gemini, jarvis):  # noqa: F811
+    result = await gemini.make_picture({"prompt": "A blue robot waving, soft light",
+                                        "title": "Robot"})
+    assert not result.is_error and "Chrome window" in result.content
+    assert "The prompt sent: A blue robot waving" in result.content
+    await gemini.job
+    assert gemini.asked == [("image", "A blue robot waving, soft light", "Robot")]
+    assert gemini.opened[0].name == "Robot.png"
+    assert jarvis.announced[-1] == "Your picture is ready: Robot.png, in Documents, Jarvis."
+
+
+async def test_one_job_at_a_time_and_a_prompt_is_needed(gemini):
+    assert (await gemini.make_video({"prompt": "  "})).is_error
+
+    async def slow(kind, prompt, title):
+        await asyncio.sleep(3600)
+
+    gemini.make = slow
+    assert not (await gemini.make_video({"prompt": "A cat surfing"})).is_error
+    again = await gemini.make_picture({"prompt": "A dog"})
+    assert again.is_error and "still making" in again.content
+    gemini.job.cancel()
+
+
+async def test_gemini_saying_no_is_passed_on(gemini, jarvis):  # noqa: F811
+    async def refuse(kind, prompt, title):
+        raise GaveUp("Gemini said\nYou've reached your video limit for today. Try again later.")
+
+    gemini.make = refuse
+    await gemini.make_video({"prompt": "A cat surfing"})
+    await gemini.job
+    assert jarvis.announced[-1] == ("Gemini didn't make the video. You've reached your video "
+                                    "limit for today. Try again later.")
+
+
+def test_what_counts_as_giving_up():
+    assert GAVE_UP.search("You've reached your limit")
+    assert GAVE_UP.search("I can't make videos of real people")
+    assert not GAVE_UP.search("Creating your video... this takes a few minutes")
+    assert first_sentences("word " * 100).endswith("…")
+
+
+def test_the_users_own_signed_in_profile_is_used(tmp_path, monkeypatch):
+    (tmp_path / "Local State").write_text(
+        '{"profile": {"last_used": "Profile 28", "info_cache": {'
+        '"Profile 28": {"name": "Victor", "user_name": "me"}, '
+        '"Profile 2": {"name": "Work", "user_name": "work"}, '
+        '"Default": {"name": "Old"}}}}', encoding="utf-8")
+    monkeypatch.setattr(chrome, "USER_DATA", tmp_path)
+    assert chrome.main_profile() == "Profile 28"
+    assert chrome.main_profile("work") == "Profile 2"
+    assert chrome.main_profile("Old") == "Profile 28"
+    (tmp_path / "Profile 2").mkdir()
+    (tmp_path / "Profile 2" / "Preferences").write_text(
+        '{"download": {"default_directory": "D:\\\\Saved"}}', encoding="utf-8")
+    assert chrome.download_folder("Profile 2") == chrome.Path("D:\\Saved")
+    assert chrome.download_folder("Profile 28") == chrome.Path.home() / "Downloads"
+
+
+def test_a_finished_download_is_found_and_unfinished_ones_are_not(tmp_path):
+    (tmp_path / "old.png").write_bytes(b"x")
+    before = {"old.png"}
+    (tmp_path / "video.mp4.crdownload").write_bytes(b"x")
+    (tmp_path / "video.mp4").write_bytes(b"done")
+    assert chrome.new_file(tmp_path, before, secs=5).name == "video.mp4"
+    with pytest.raises(GaveUp):
+        chrome.new_file(tmp_path, before | {"video.mp4"}, secs=1.5)
+
+
+async def test_the_picture_is_also_shown_in_the_window(gemini, jarvis):  # noqa: F811
+    shown = []
+
+    async def show(media):
+        shown.append(media)
+
+    jarvis.manager.bus.subscribe("show_media", show)
+    await gemini.make_picture({"prompt": "A blue robot", "title": "Robot"})
+    await gemini.job
+    assert shown[0]["kind"] == "image" and shown[0]["path"].endswith("Robot.png")
+
+
+async def test_the_window_shows_a_light_preview_and_opens_only_what_it_showed(tmp_path,
+                                                                            monkeypatch):
+    from PIL import Image
+
+    from tests.test_desktop_app import make_app
+    from ui.app import Api, preview_url
+
+    picture = tmp_path / "big.png"
+    Image.new("RGB", (3000, 2000), "blue").save(picture)
+    assert preview_url(picture).startswith("data:image/jpeg;base64,")
+    app = make_app(tmp_path, monkeypatch)
+    sent, opened = [], []
+    monkeypatch.setattr(app, "send", sent.append)
+    monkeypatch.setattr(app, "visible", True, raising=False)
+    monkeypatch.setattr("os.startfile", opened.append, raising=False)
+    await app.show_media({"path": str(picture), "kind": "image"})
+    await app.show_media({"path": str(tmp_path / "gone.mp4"), "kind": "video"})
+    assert len(sent) == 1 and sent[0]["type"] == "media" and sent[0]["number"] == 0
+    api = Api(app)
+    api.open_media(0)
+    api.open_media(5)
+    api.open_media("C:\\Windows\\notepad.exe")
+    assert opened == [picture]

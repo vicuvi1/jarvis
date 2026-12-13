@@ -449,6 +449,10 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 .bubble { max-width: 88%; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .message.user .bubble { padding: 10px 17px; border-radius: 20px 20px 6px 20px; background: #2d313b; font-size: 16px; }
 .message.jarvis .bubble { max-width: 100%; white-space: normal; font-size: 16px; color: #e4e7ec; }
+.media-card { border: 0; padding: 0; background: none; cursor: pointer; max-width: min(520px, 100%); border-radius: 14px; overflow: hidden; }
+.media-card img { display: block; width: 100%; height: auto; }
+.media-card.video { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: #1e2230; color: #e4e7ec; font-size: 15px; }
+.media-play { font-size: 20px; color: #3ab4ff; }
 .message.found .bubble { animation: found 1.6s ease-out; }
 @keyframes found { from { box-shadow: 0 0 0 3px var(--lime); } to { box-shadow: 0 0 0 3px transparent; } }
 .message.overheard { opacity: 0.55; }

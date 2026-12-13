@@ -239,6 +239,12 @@ Each plugin = folder `plugins/<name>/` with:
 - `plugins/documents` makes new files (`makers.py`: PDF via fpdf2 with Segoe UI, Word, Excel, PowerPoint,
   matplotlib charts, SVG drawings) in Documents\Jarvis. Never overwrites, so its tools are "safe". Excel keeps
   only plain-arithmetic formulas; SVG loses scripts, event handlers and outside links (`clean_svg`)
+- `plugins/gemini` makes pictures (Nano Banana) and videos (Veo) with the user's own Gemini subscription in
+  their own Chrome profile (Chrome's last used, setting `chrome_profile`), not the API. Chrome blocks remote
+  control of that profile, so `chrome.py` opens Gemini in a new window and uses UI Automation: buttons by
+  name (Invoke/Expand, else a click), the prompt typed only after checking the prompt box has the keyboard,
+  then the "Download..." button and Chrome's download folder. Claude writes the prompt from the user's idea;
+  it never gives an address. Videos are "confirm" (few per day)
 - Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step.
   `Intent(preview=...)` shows what a "confirm" intent will do on the yes card
 - `ui/things.py` is the "My things" page. A click in the window is the yes that voice asks for
