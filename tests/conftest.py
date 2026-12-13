@@ -9,6 +9,8 @@ import keyring
 import keyring.backend
 import pytest
 
+os.environ["JARVIS_NO_WINDOWS_TASKS"] = "1"
+
 if sys.platform != "win32":
 
     def _fake_module(name: str, **attributes):
