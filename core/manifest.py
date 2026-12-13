@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-PERMISSIONS = {"secrets", "network", "files", "system", "plugins", "history"}
+PERMISSIONS = {"secrets", "network", "files", "system", "plugins", "history", "agent"}
 SETTING_TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool}
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 

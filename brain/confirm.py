@@ -53,13 +53,16 @@ EXPIRES_AFTER_SECS = 60
 class PendingAction:
     """An action waiting for a yes. run() does it and returns the result text.
     from_tool: True when Claude asked for it (the result goes back to Claude).
-    preview: what exactly will happen, for the window only (the whole email)."""
+    preview: what exactly will happen, for the window only (the whole email).
+    declined: called when the user says no or talks about something else instead (a background
+    job waiting for this answer goes on without it)."""
 
     prompt: str
     run: Callable[[], Awaitable[str]]
     from_tool: bool
     preview: str = ""
     created: float = field(default_factory=time.monotonic)
+    declined: Callable[[], None] | None = None
 
 
 class ConfirmGate:

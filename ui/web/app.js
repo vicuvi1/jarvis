@@ -264,6 +264,7 @@ function workCard(work) {
   if (work.kind === "background") {
     card.append(make("p", "work-kind", "In the background"), make("p", "work-goal", work.goal));
     if (work.counts?.steps) card.append(jobGauges(work));
+    if (work.plan?.length) card.append(planList(work.plan));
   }
   const steps = make("ol", "steps");
   steps.append(...work.steps.map(stepRow));
@@ -290,13 +291,20 @@ function workCard(work) {
   return card;
 }
 
+/* The background worker's own plan, as a checklist. */
+function planList(plan) {
+  const list = make("ul", "job-plan");
+  for (const item of plan) list.append(make("li", item.done ? "done" : "", item.text));
+  return list;
+}
+
 /* A background job's numbers: time so far, how far through its steps, cards and sources. */
 function jobGauges(work) {
   const counts = work.counts;
   const gauges = make("div", "job-gauges");
   const head = make("div", "job-head");
   const label = { running: "Active", asking: "Waiting", done: "Done", failed: "Failed", stopped: "Stopped" };
-  head.append(make("span", "job-state", `Research // ${label[work.status] || work.status}`));
+  head.append(make("span", "job-state", `Job // ${label[work.status] || work.status}`));
   const clock = make("span", "job-clock", clockText(isOpen(work) ? Date.now() / 1000 - work.started : work.secs));
   if (isOpen(work)) clock.dataset.started = work.started;
   head.append(clock);

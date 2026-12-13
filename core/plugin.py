@@ -120,7 +120,10 @@ class PluginContext:
     unless it asks for the "history" permission, and so is spend (dollars Claude cost since
     a time, per source) and mistakes (what went wrong since the last review, as (kind, how
     often)) and add_idea(said, idea), which saves something to improve, and
-    repeated_mistakes(since), the sentences Jarvis got wrong twice. log_usage(model, tokens_in, tokens_out, cache_read, cache_write)
+    repeated_mistakes(since), the sentences Jarvis got wrong twice. agent_tools (every loaded
+    tool by full name, "confirm" ones too) and run_agent_tool (run any of them) are None unless
+    it asks for the "agent" permission: that plugin must get the user's yes itself before it
+    runs a "confirm" tool (the tasks plugin's worker does, through bus topic "ask_yes"). log_usage(model, tokens_in, tokens_out, cache_read, cache_write)
     records a Claude call the plugin made itself, so it shows up in that cost."""
 
     name: str
@@ -138,6 +141,8 @@ class PluginContext:
     log_usage: Callable[..., None] | None = None
     mistakes: Callable[[], list[tuple[str, int]]] | None = None
     add_idea: Callable[[str, str], None] | None = None
+    agent_tools: Callable[[], dict[str, "Tool"]] | None = None
+    run_agent_tool: Callable[[str, dict], Awaitable["ToolResult"]] | None = None
     repeated_mistakes: Callable[[float], list[str]] | None = None
     pause_reason: Callable[[], str] = lambda: ""
     service_error: Callable[[], None] = lambda: None

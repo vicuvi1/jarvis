@@ -672,15 +672,16 @@ async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, m
     await plugin.running
 
     assert jarvis.announced == ["Background task done. The cheapest flight is 120 euros."]
-    assert await say(jarvis, "What are my notes?") == "You have no notes."
+    assert await say(jarvis, "What are my notes?") == "You have 1 note: Flight: 120 euros."
     names = [tool["name"] for tool in sent[0]["tools"]]
-    assert "web__search" in names and names[:-1] == sorted(names[:-1])
-    assert names[-1] == "add_card"
-    assert not [n for n in names if n.startswith(("tasks__", "screen__")) or n == "system__lock_pc"]
+    assert "web__search" in names and names[:-2] == sorted(names[:-2])
+    assert names[-2:] == ["add_card", "update_plan"]
+    assert not [n for n in names if n.startswith(("tasks__", "screen__", "system__"))]
     assert sent[0]["model"] == "claude-opus-5-5" and sent[0]["fallbacks"] == "default"
-    assert "notes__add_note" not in names and "system__open_website" not in names
-    for refused in sent[1]["messages"][-1]["content"]:
-        assert refused["is_error"] and "Not allowed" in refused["content"]
+    assert "notes__add_note" in names and "notes__delete_note" in names
+    wrote, refused = sent[1]["messages"][-1]["content"]
+    assert not wrote["is_error"]
+    assert refused["is_error"] and "Not allowed" in refused["content"]
     full = await jarvis.manager.run_tool("tasks__result", {})
     assert "Status: done" in full.content and "Details: Wizz, 7:40" in full.content
     assert "The cheapest flight" in (await jarvis.manager.prompt_context())["tasks"]
@@ -728,6 +729,68 @@ async def test_background_task_stops_at_the_step_limit_and_can_be_cancelled(jarv
     assert (await jarvis.manager.run_tool("tasks__cancel", {})).content == "Cancelled."
     await asyncio.gather(plugin.running, return_exceptions=True)
     assert "Status: cancelled" in (await jarvis.manager.run_tool("tasks__result", {})).content
+
+
+async def test_background_agent_plans_and_deletes_only_after_a_yes(jarvis, monkeypatch):
+    await say(jarvis, "Take a note: old idea")
+    await say(jarvis, "Take a note: keep this")
+    plan = [{"text": "Find the old note", "done": True}, {"text": "Delete it", "done": False}]
+    plugin, sent = tasks_with(jarvis, monkeypatch, [
+        claude_says(tool_call("update_plan", {"steps": plan}, "p1"),
+                    tool_call("notes__delete_note", {"id": 1}, "d1"), stop_reason="tool_use"),
+        claude_says(tool_call("notes__delete_note", {"id": 2}, "d2"), stop_reason="tool_use"),
+        claude_says(text("Deleted the old note; kept the other.")),
+    ])
+    asked, shown = [], []
+
+    async def ask_yes(question):
+        asked.append(question)
+        if len(asked) == 1:
+            await question["run"]()
+        else:
+            question["declined"]()
+
+    async def show(work):
+        shown.append(work)
+
+    jarvis.manager.bus.subscribe("ask_yes", ask_yes)
+    jarvis.manager.bus.subscribe("work", show)
+    await jarvis.manager.run_tool("tasks__start", {"goal": "Clean up my notes"})
+    await plugin.running
+
+    assert asked[0]["prompt"].startswith("For the background job, delete note from")
+    assert asked[0]["prompt"].endswith("old idea?") and asked[0]["preview"] == "old idea"
+    planned, yes = sent[1]["messages"][-1]["content"]
+    assert planned["content"] == "Plan saved: 1 steps to go." and not yes["is_error"]
+    no = sent[2]["messages"][-1]["content"][0]
+    assert no["is_error"] and "didn't say yes" in no["content"]
+    assert await say(jarvis, "What are my notes?") == "You have 1 note: keep this."
+    assert shown[-1]["plan"] == plan and shown[-1]["status"] == "done"
+    row = plugin.ctx.store.execute("SELECT plan, log FROM tasks").fetchone()
+    assert json.loads(row[0]) == plan and len(json.loads(row[1])) == 2
+
+
+async def test_background_agent_goes_on_after_jarvis_restarts(jarvis, monkeypatch):
+    monkeypatch.setattr("jarvis_plugin_tasks.RESUME_AFTER_SECS", 0)
+    plugin = jarvis.manager.plugins["tasks"].plugin
+    plan = [{"text": "Read mail", "done": True}, {"text": "Write summary", "done": False}]
+    store = plugin.ctx.store
+    store.execute("INSERT INTO tasks (goal, status, result, started) VALUES "
+                  "('older', 'running', '', 1)")
+    store.execute("INSERT INTO tasks (goal, status, result, started, plan, log) VALUES "
+                  "('Summarize my mail', 'running', '', 2, ?, ?)",
+                  (json.dumps(plan), json.dumps(["google__gmail_search: 3 emails"])))
+    await plugin.teardown()
+    await plugin.setup()
+    plugin, sent = tasks_with(jarvis, monkeypatch, [claude_says(text("Summary written."))])
+    await plugin.running
+
+    first = sent[0]["messages"][0]["content"]
+    assert first.startswith("Summarize my mail") and "[x] Read mail" in first
+    assert "[ ] Write summary" in first and "google__gmail_search: 3 emails" in first
+    assert jarvis.announced[-1] == "Background task done. Summary written."
+    statuses = store.execute("SELECT goal, status FROM tasks ORDER BY id").fetchall()
+    assert statuses == [("older", "stopped"), ("Summarize my mail", "done")]
 
 
 def selection_with(jarvis, monkeypatch, selected: str, clipboard="my own copy"):
@@ -1044,11 +1107,11 @@ async def test_research_task_builds_a_board_with_cards_and_sources(jarvis, monke
     await jarvis.manager.run_tool("tasks__start", {"goal": "Research the state of VR"})
     await plugin.running
 
-    assert sent[0]["tools"][-1]["name"] == "add_card"
+    assert [tool["name"] for tool in sent[0]["tools"][-2:]] == ["add_card", "update_plan"]
     refused = sent[2]["messages"][-1]["content"][2]
     assert refused["is_error"] and "at least two bars" in refused["content"]
     assert [s["title"] for s in shown[-1]["steps"]] == ["Search the web"]
-    assert shown[-1]["counts"] == {"cards": 2, "sources": 2, "step": 3, "steps": 12}
+    assert shown[-1]["counts"] == {"cards": 2, "sources": 2, "step": 3, "steps": 40}
     assert jarvis.announced == [("Background task done. VR is growing, led by Quest. The report "
                                  "has 2 cards from 2 sources. Say show the report to see it.")]
 

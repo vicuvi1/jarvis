@@ -223,6 +223,10 @@ class PluginManager:
         """The loaded tools a plugin may call through run_safe_tool, by full name."""
         return {name: tool for name, (_, tool) in self.tools().items() if tool.risk == "safe"}
 
+    def all_tools(self) -> dict[str, Tool]:
+        """Every loaded tool by full name, "confirm" ones too (for the "agent" permission)."""
+        return {name: tool for name, (_, tool) in self.tools().items()}
+
     def plugin_status(self) -> list[tuple[str, str, str | None]]:
         """Every plugin folder as (name, status, error): "loaded", "disabled", "failed" or
         "invalid", with the reason for the last two."""
@@ -311,6 +315,8 @@ class PluginManager:
             repeated_mistakes=(partial(repeated, self.db)
                                if "history" in manifest["permissions"] else None),
             add_idea=partial(add_idea, self.db) if "history" in manifest["permissions"] else None,
+            agent_tools=self.all_tools if "agent" in manifest["permissions"] else None,
+            run_agent_tool=self.run_tool if "agent" in manifest["permissions"] else None,
         )
         return plugin_class(context)
 
