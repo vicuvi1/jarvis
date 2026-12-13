@@ -57,7 +57,7 @@ class SoundCheck:
                 "gain": round(max(0, min(30, -16 - voice)), 1)}
 
 
-SAMPLE = "Good morning. Your next meeting is at ten. Do you want to hear the details?"
+SAMPLE = "Good news. Your meeting in Chișinău is at 10:05. Want to hear the details?"
 
 
 async def cloud_sample(engine):

@@ -19,7 +19,7 @@ DEFAULTS = {
     "language": "en",
     "listen_mode": "push_to_talk",
     "tts": "kokoro",
-    "kokoro_voice": "bm_george",
+    "kokoro_voice": "bm_george_fable",
     "piper_voice": "en_US-ryan-medium",
     "pronunciations": "",
     "intelligence": "standard",
