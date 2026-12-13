@@ -14,7 +14,7 @@ CONNECT_TIMEOUT_SECS = 3
 HUGGING_FACE_MODELS = Path.home() / ".cache" / "huggingface" / "hub"
 PIPECAT_MODELS = Path.home() / ".cache" / "pipecat"
 PARAKEET_FOLDER = "models--istupakov--parakeet-tdt-0.6b-v2-onnx"
-KOKORO_FILE = "kokoro-v1.0.int8.onnx"
+KOKORO_FILES = {"kokoro": "kokoro-v1.0.int8.onnx", "natural": "kokoro-v1.0.onnx"}
 
 
 @dataclass
@@ -52,8 +52,8 @@ def stt_folder(stt: str, language: str) -> Path | None:
 
 def voice_files(tts: str, language: str) -> list[Path]:
     """The downloaded voice model files for the chosen voice and language."""
-    if tts == "kokoro" and language == "en":
-        return list((PIPECAT_MODELS / "kokoro-onnx").glob(KOKORO_FILE))
+    if tts in KOKORO_FILES and language == "en":
+        return list((PIPECAT_MODELS / "kokoro-onnx").glob(KOKORO_FILES[tts]))
     return list((PIPECAT_MODELS / "piper").glob(f"{language}_*.onnx"))
 
 
