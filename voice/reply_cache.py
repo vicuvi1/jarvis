@@ -4,7 +4,7 @@ from collections import OrderedDict
 
 from pipecat.frames.frames import TTSAudioRawFrame
 
-from voice.delivery import delivery, rate_for
+from voice.delivery import delivery, rate_for, spoken_english
 
 COMMON = {
     "Done.", "Next one.", "Paused.", "Playing.", "Going back.", "Muted.",
@@ -28,15 +28,19 @@ class ReplyCache:
     style = None
 
     async def run_tts(self, text: str, context_id: str):
+        original = text
         if self.style:
             style = self.style()
-            text = delivery(text, style)
+            if getattr(self, "english_delivery", False):
+                text = delivery(text, style)
             speed = rate_for(text, style)
             if hasattr(self._settings, "speed"):
                 self._settings.speed = speed
             elif hasattr(self._settings, "length_scale"):
                 self._settings.length_scale = 1 / speed
-        if text not in COMMON and not NUMBERED.fullmatch(text):
+        if getattr(self, "english_delivery", False):
+            text = spoken_english(text)
+        if original not in COMMON and not NUMBERED.fullmatch(original):
             async for frame in super().run_tts(text, context_id):
                 yield frame
             return

@@ -48,6 +48,9 @@ VOICE_SYSTEM_PROMPT = (
     "Verify current claims with available sources and say when verification fails.\n"
     "- Use everyday words and contractions. React to what they said first when a person would "
     "(\"Oh nice.\", \"Ugh, that's rough.\"), then get to the point. Vary how you start.\n"
+    "- For spoken delivery, let the situation guide the rhythm. Give good news a little lift, "
+    "give difficult news space, and keep routine answers matter of fact. Use punctuation "
+    "and contractions naturally. Never read stage directions or emotion labels aloud.\n"
     "- Lead with the answer in a short, natural sentence under 8 words. Say one to three short "
     "sentences in total. What needs more belongs in the written part.\n"
     "- Match their mood and energy. Light humor is welcome, gushing is not. Have opinions "
@@ -134,6 +137,7 @@ TTS_OPTIONS = {
 }
 ENGLISH_ONLY_TTS = {"kokoro", "natural"}
 KOKORO_VOICES = {
+    "bm_george_fable": "George + Fable (male, UK)",
     "bm_george": "George (male, UK)",
     "bm_lewis": "Lewis (male, UK)",
     "bm_daniel": "Daniel (male, UK)",
@@ -154,6 +158,11 @@ KOKORO_VOICES = {
     "bf_isabella": "Isabella (female, UK)",
     "bf_lily": "Lily (female, UK)",
 }
+# Our own voices, mixed from Kokoro's: name -> ({voice: share}, speed).
+# The user picked George + Fable from samples (2026-12-13): warmer and less robotic.
+KOKORO_BLENDS = {
+    "bm_george_fable": ({"bm_george": 0.6, "bm_fable": 0.4}, 0.92),
+}
 PIPER_VOICES = {
     "en_US-ryan-medium": "Ryan (male, US)",
     "en_US-joe-medium": "Joe (male, US)",
@@ -169,7 +178,7 @@ KOKORO_MODEL_URL = (
 )
 LLM_MODEL = "claude-haiku-5-5"
 FIRST_CHUNK_MAX_WORDS = 8
-KOKORO_FIRST_CHUNK_MAX_WORDS = 3
+KOKORO_FIRST_CHUNK_MAX_WORDS = 16
 WARM_UP_TEXT = "Done."
 FIRST_CHUNK_BREAKS = ",;:.!?—"
 
@@ -212,6 +221,23 @@ class FirstClauseAggregator(SimpleTextAggregator):
         last = words[-1].lower()
         if last in {"dr.", "mr.", "mrs.", "ms.", "prof.", "e.g.", "i.e."}:
             return False
+        if self.max_first_words == KOKORO_FIRST_CHUNK_MAX_WORDS:
+            # Keep greetings, names and short introductory phrases with their clause.
+            if last.endswith((".", "!", "?", '!"', '?"', '."')):
+                return True
+            if last.endswith((",", ";", ":", "—")):
+                return len(words) >= 6
+            if len(words) < self.max_first_words:
+                return False
+            # Prefer a complete phrase to a hard cut after a determiner, verb or number.
+            if len(words) < self.max_first_words + 6 and (
+                last in {"a", "an", "the", "to", "your", "my", "and", "or", "at", "in",
+                         "on", "for", "with", "of", "but", "is", "are", "will", "have",
+                         "can", "might", "would", "should", "from", "that", "by", "not"}
+                or last[0].isdigit() or words[-1].istitle()
+            ):
+                return False
+            return True
         if last[-1] in FIRST_CHUNK_BREAKS:
             return True
         # Give a short phrase one or two more words to finish a name or noun.
@@ -263,13 +289,25 @@ def voice_for(settings: dict) -> str:
     return settings["kokoro_voice"]
 
 
+def add_blend(tts, name: str, mix: dict[str, float]) -> None:
+    """Mix Kokoro voices into a new one and make the TTS speak with it.
+
+    Pipecat only accepts a voice that is in Kokoro's voices file, so the TTS starts with the
+    first voice of the mix and switches once the blend is added to its voice list.
+    """
+    kokoro = tts._kokoro
+    voices = {key: kokoro.voices[key] for key in kokoro.voices}
+    voices[name] = sum(share * voices[voice] for voice, share in mix.items())
+    kokoro.voices = voices
+    tts._settings.voice = name
+
+
 def make_tts(language: str = "en", name: str = "piper", voice: str | None = None) -> TTSService:
     """Piper with the voice for the language (see LANGUAGES), or Kokoro for English.
 
     voice is a KOKORO_VOICES key for Kokoro, or a PIPER_VOICES key for English Piper.
 
-    Balanced starts at three words and Natural at five. Short phrases may
-    extend by up to two words to avoid splitting after an article.
+    Both Kokoro models wait for a natural phrase, with a bounded first chunk.
     """
     if tts_for_language(name, language) in ENGLISH_ONLY_TTS:
         from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR, KokoroTTSService, _download_file
@@ -280,17 +318,26 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
         class CachedKokoro(ReplyCache, KokoroTTSService):
             pass
 
+        from pipecat.transcriptions.language import Language
+
+        selected = voice if voice in KOKORO_VOICES else "bm_george"
+        accent = Language.EN_GB if selected.startswith("b") else Language.EN_US
+        mix, speed = KOKORO_BLENDS.get(selected, ({selected: 1.0}, 1.0))
         tts = CachedKokoro(
             model_path=str(model_path) if name == "kokoro" else None,
-            settings=KokoroTTSService.Settings(voice=voice if voice in KOKORO_VOICES else "bm_george"),
+            settings=KokoroTTSService.Settings(voice=next(iter(mix)), language=accent, speed=speed),
         )
-        return use_first_clause_chunks(tts, 5 if name == "natural" else KOKORO_FIRST_CHUNK_MAX_WORDS)
+        if selected in KOKORO_BLENDS:
+            add_blend(tts, selected, mix)
+        tts.english_delivery = True
+        return use_first_clause_chunks(tts, KOKORO_FIRST_CHUNK_MAX_WORDS)
     if language != "en" or voice not in PIPER_VOICES:
         voice = LANGUAGES[language][1]
     class CachedPiper(ReplyCache, PiperTTSService):
         pass
 
     tts = CachedPiper(settings=PiperTTSService.Settings(voice=voice))
+    tts.english_delivery = language == "en"
     return use_first_clause_chunks(tts)
 
 

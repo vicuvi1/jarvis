@@ -256,11 +256,13 @@ def test_claude_gets_the_local_time_with_each_question():
     assert note == "how many days until christmas\n[Now: Friday 11 December 2026, 09:05]"
 
 
-def test_kokoro_first_chunk_is_short():
+def test_kokoro_first_chunk_keeps_the_predicate():
     from voice.speech import KOKORO_FIRST_CHUNK_MAX_WORDS, FirstClauseAggregator
 
     aggregator = FirstClauseAggregator(max_first_words=KOKORO_FIRST_CHUNK_MAX_WORDS)
     aggregator._text = "The capital is"
+    assert not aggregator._first_chunk_ready()
+    aggregator._text = "The capital is Paris."
     assert aggregator._first_chunk_ready()
     aggregator._text = "The capital"
     assert not aggregator._first_chunk_ready()

@@ -214,3 +214,17 @@ async def test_warm_up_speaks_one_word_into_nothing():
 
     await speech.warm_up(FakeTTS())
     assert spoken == [speech.WARM_UP_TEXT]
+
+
+def test_a_blended_voice_mixes_kokoro_voices_and_speaks_with_it():
+    from types import SimpleNamespace
+    import numpy as np
+
+    tts = SimpleNamespace(
+        _kokoro=SimpleNamespace(voices={"bm_george": np.ones(2), "bm_fable": np.zeros(2)}),
+        _settings=SimpleNamespace(voice="bm_george"),
+    )
+    speech.add_blend(tts, "bm_george_fable", {"bm_george": 0.6, "bm_fable": 0.4})
+    assert np.allclose(tts._kokoro.voices["bm_george_fable"], [0.6, 0.6])
+    assert tts._settings.voice == "bm_george_fable"
+    assert set(speech.KOKORO_BLENDS) <= set(speech.KOKORO_VOICES)
