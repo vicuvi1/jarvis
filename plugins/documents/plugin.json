@@ -1,0 +1,21 @@
+{
+  "name": "documents",
+  "version": "1.0.0",
+  "description": "Makes files for you: PDF and Word documents, Excel sheets, PowerPoint slides, charts and drawings (\"make a PDF with a list of famous inventors\", \"put my expenses in an Excel sheet\", \"draw a bar chart of this\"). New files go into the Jarvis folder in your Documents and open when they are ready. It never changes or replaces a file that is already there.",
+  "class": "DocumentsPlugin",
+  "enabled": true,
+  "permissions": ["files"],
+  "settings": {
+    "folder": {
+      "type": "string",
+      "title": "Save in",
+      "description": "The folder for new files. Leave empty for Documents\\Jarvis.",
+      "default": ""
+    },
+    "open_when_done": {
+      "type": "boolean",
+      "title": "Open each new file",
+      "default": true
+    }
+  }
+}
