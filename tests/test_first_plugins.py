@@ -79,7 +79,7 @@ async def confirm(jarvis) -> str:
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "capture", "clipboard", "clock", "coding", "conversation", "files", "focus", "google", "hidden_browser",
-             "inbox", "journal", "media", "meetings", "memory", "mistakes", "notes", "people",
+             "inbox", "journal", "media", "meetings", "memory", "mistakes", "morning", "notes", "people",
              "personality", "phone", "projects", "protocols", "remote", "routines", "screen",
              "second_opinion", "selection",
              "selfcheck", "spend", "stage", "system", "tasks", "telegram", "timers", "todo", "undo",
@@ -148,7 +148,7 @@ async def test_alarm_rings_until_heard_and_snoozes(jarvis, monkeypatch):
     played = []
     monkeypatch.setattr(timers, "play_alarm", played.append)
     monkeypatch.setattr(timers, "RING_AFTER_SECS", 0)
-    reply = await say(jarvis, "Wake me up at 6:30 every weekday")
+    reply = await say(jarvis, "Set an alarm for 6:30 every weekday")
     assert reply.startswith("Alarm set for 06:30 every weekday, starting")
     due = plugin.alarms()[0][1]
     await plugin.announce_due(due + 1)

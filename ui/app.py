@@ -295,6 +295,9 @@ class Api:
     def board_closed(self):
         self._app.board_closed()
 
+    def wake_up(self, snooze: bool = False):
+        self._app.wake_up_button(snooze)
+
     def set_big_screen(self, on: bool) -> bool:
         return self._app.set_big_screen(on)
 
@@ -375,6 +378,7 @@ class JarvisApp:
         self.manager.bus.subscribe("board", self.show_board)
         self.manager.bus.subscribe("board_focus", self.focus_card)
         self.manager.bus.subscribe("stage", self.show_stage)
+        self.manager.bus.subscribe("wakeup", self.show_wakeup)
         self.manager.bus.subscribe("can_undo", self.show_undo)
         self.manager.bus.subscribe("project", self.on_project)
         self.mcp = McpManager(self.settings, self.db)
@@ -522,6 +526,18 @@ class JarvisApp:
         if on and not self.visible:
             self.show_window()
         self.send({"type": "stage", "on": on})
+
+    async def show_wakeup(self, wakeup: dict):
+        """The morning alarm: the sunrise while it rings, then how long the user slept."""
+        if wakeup.get("ringing") and not self.visible:
+            self.show_window()
+        self.send({"type": "wakeup", **wakeup})
+
+    def wake_up_button(self, snooze: bool):
+        """ "I'm up" or "9 more minutes" on the sunrise."""
+        plugin = self.plugin("morning")
+        if plugin and self.engine:
+            self.engine.run(plugin.answer_button(bool(snooze)))
 
     def set_big_screen(self, on: bool) -> bool:
         """The page went to the big screen (or back): the window fills the screen with it."""

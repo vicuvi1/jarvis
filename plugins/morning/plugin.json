@@ -1,0 +1,45 @@
+{
+  "name": "morning",
+  "version": "1.0.0",
+  "description": "Wakes you up: the PC turns itself on, a sunrise on the big screen and a soft sound that gets louder, then how long you slept and your briefing. \"Good night\" puts the PC to sleep. Keeps a sleep log: \"How did I sleep?\"",
+  "class": "MorningPlugin",
+  "enabled": true,
+  "permissions": [
+    "plugins"
+  ],
+  "settings": {
+    "wake_up": {
+      "type": "boolean",
+      "title": "Wake me up",
+      "description": "Off: no alarm, but the sleep log goes on.",
+      "default": true
+    },
+    "wake_time": {
+      "type": "string",
+      "title": "Wake-up time",
+      "description": "24-hour time, like 06:00.",
+      "default": "06:00"
+    },
+    "days": {
+      "type": "string",
+      "title": "On which days",
+      "description": "Weekends off, or every day.",
+      "default": "every day",
+      "enum": ["every day", "weekdays"]
+    },
+    "loudest": {
+      "type": "integer",
+      "title": "Loudest volume",
+      "description": "The sound starts soft and gets louder every 20 seconds, up to this.",
+      "default": 70,
+      "min": 30,
+      "max": 100
+    },
+    "sleep_pc": {
+      "type": "boolean",
+      "title": "\"Good night\" puts the PC to sleep",
+      "description": "After 30 seconds. Touch the mouse or say anything to keep it on.",
+      "default": true
+    }
+  }
+}

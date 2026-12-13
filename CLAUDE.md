@@ -257,6 +257,12 @@ Each plugin = folder `plugins/<name>/` with:
   small data: URLs so the window loads nothing from the web. Bus topics `"board"` and
   `"board_focus"`. "Walk me through the report" speaks card by card: the engine publishes its
   status and the user's words on bus topic `"engine"`, and the presenter stops when the user talks
+- Morning (`plugins/morning`, bus topics `"wakeup"`, `"snooze"`, `"greeted"`): a Windows task with
+  WakeToRun ("Jarvis wake-up") wakes the PC from sleep; the plugin keeps the screen on
+  (SetThreadExecutionState, plus a one-pixel mouse nudge, the one move outside `hands.py`), shows the
+  sunrise on the big screen and rings louder every 20 s until a touch, "I'm up" or any words. Then it
+  logs the night and asks for the briefing. "Good night" puts the PC to sleep after 30 s. The sleep
+  log needs no "good night": bedtime is the last touch before a 3-hour pause. Timers hands it "snooze"
 - `plugins/personality`: style (friendly, cheeky, calm, formal) and what Jarvis calls the user,
   added to Claude's context
 - Big screen (`setStage` in `app.js`, `plugins/stage`, bus topic `"stage"`, F11) is the main view (the

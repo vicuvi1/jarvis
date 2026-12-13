@@ -83,6 +83,32 @@ function showStageJob(work) {
   if (work.counts?.steps) box.append(jobGauges(work));
 }
 
+/* The morning alarm: while it rings, a sunrise rises behind the hologram (warm light, once,
+   over a minute and a half). Afterwards it says how long you slept, then fades away. */
+let sunriseTimer = null;
+
+function showWakeup(wakeup) {
+  clearTimeout(sunriseTimer);
+  const box = $("sunrise");
+  $("sunrise-text").classList.toggle("slept", Boolean(wakeup.slept));
+  if (wakeup.ringing) {
+    setStage(true);
+    document.body.classList.add("waking");
+    box.hidden = false;
+    $("sunrise-text").textContent = `It's ${wakeup.time}`;
+    $("sunrise-buttons").hidden = false;
+  } else if (wakeup.snoozed) {
+    $("sunrise-text").textContent = `Snoozing until ${wakeup.snoozed}`;
+    $("sunrise-buttons").hidden = false;
+  } else {
+    document.body.classList.remove("waking");
+    $("sunrise-buttons").hidden = true;
+    $("sunrise-text").textContent = wakeup.slept ? `You slept ${wakeup.slept}` : "";
+    sunriseTimer = setTimeout(() => { box.hidden = true; }, wakeup.slept ? 90000 : 0);
+  }
+  stayAwake();
+}
+
 function tickStageClock() {
   if (stageOn) $("stage-clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }

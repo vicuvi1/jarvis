@@ -1623,3 +1623,19 @@ label.pick:hover, label.pick:focus-within { border-color: var(--line-strong); }
 .job-plan li.done { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
 .job-plan li.done::before { background: var(--job); border-color: var(--job); }
 .job-plan li.done::after { content: ""; position: absolute; left: 4.5px; top: calc(0.2em + 2px); width: 4px; height: 8px; border: solid #000; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+/* The morning alarm: warm light rises from below the big screen (once, over 90 s), the
+   hologram turns gold, and the time stands above it with "I'm up" and "9 more minutes". */
+.sunrise { position: fixed; z-index: 8; left: 50%; top: 9vh; transform: translateX(-50%); display: grid; justify-items: center; gap: 10px; text-align: center; animation: fade 0.6s ease-out; }
+.sunrise[hidden], .sunrise-buttons[hidden] { display: none; }
+.sunrise-kicker { margin: 0; font: 600 13px/1 var(--font); letter-spacing: 0.22em; text-transform: uppercase; color: #ffc27a; }
+.sunrise-text { margin: 0; font: 600 46px/1.1 var(--display); font-variant-numeric: tabular-nums; color: var(--text); }
+.sunrise-text:empty { display: none; }
+.sunrise-text.slept { font-size: 30px; }
+.sunrise-buttons { display: flex; gap: 10px; margin-top: 8px; }
+.sunrise .hud-button { padding: 11px 22px; font-size: 15px; border-color: rgba(255, 178, 92, 0.5); background: rgba(255, 178, 92, 0.08); }
+.sunrise .hud-button:hover { border-color: #ffb25c; background: rgba(255, 178, 92, 0.2); }
+.sunrise .hud-button:focus-visible { outline-color: #ffb25c; }
+body.waking .stage::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 120% 85% at 50% 118%, #ffb15c 0%, rgba(255, 122, 62, 0.75) 28%, rgba(168, 70, 110, 0.35) 52%, rgba(60, 40, 90, 0.12) 70%, transparent 85%); opacity: 0; transform: translateY(55%); animation: sunrise 90s ease-out forwards; }
+@keyframes sunrise { to { opacity: 1; transform: none; } }
+body.stage-on.waking .holo { --hue: #ffb25c; }

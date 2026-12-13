@@ -104,6 +104,7 @@ const jarvis = {
     else if (event.type === "board") showBoard(event.board);
     else if (event.type === "board_focus") focusCard(event.index);
     else if (event.type === "stage") setStage(event.on);
+    else if (event.type === "wakeup") showWakeup(event);
     else if (event.type === "conversation") setTalkingFreely(event.value);
     else if (event.type === "overheard") markOverheard();
     else if (event.type === "new_conversation") clearChat(event.id);
@@ -194,7 +195,8 @@ function stayAwake() {
   document.body.classList.remove("resting");
   clearTimeout(restTimer);
   restTimer = setTimeout(() => {
-    if (["idle", "muted"].includes(document.body.dataset.state)) document.body.classList.add("resting");
+    const waking = document.body.classList.contains("waking");
+    if (["idle", "muted"].includes(document.body.dataset.state) && !waking) document.body.classList.add("resting");
   }, REST_AFTER_SECS * 1000);
 }
 
@@ -1682,6 +1684,8 @@ document.addEventListener("keydown", (event) => {
 });
 $("stage-button").addEventListener("click", () => setStage(true));
 $("stage-exit").addEventListener("click", () => setStage(false));
+$("sunrise-up").addEventListener("click", () => window.pywebview.api.wake_up(false));
+$("sunrise-snooze").addEventListener("click", () => window.pywebview.api.wake_up(true));
 $("stage-chat").addEventListener("click", () => toggleDrawer("chat"));
 $("stage-menu").addEventListener("click", () => toggleDrawer("menu"));
 $("stage").addEventListener("click", (event) => {

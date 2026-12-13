@@ -38,9 +38,15 @@ class BriefingPlugin(BasePlugin):
     async def setup(self):
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS greeted (day TEXT)")
         self.task = asyncio.create_task(self.watch_mornings())
+        self.unsubscribe = self.ctx.bus.subscribe("greeted", self.on_greeted)
 
     async def teardown(self):
         self.task.cancel()
+        self.unsubscribe()
+
+    async def on_greeted(self, day: str):
+        """The wake-up alarm already gave today's briefing."""
+        self.ctx.store.execute("INSERT INTO greeted VALUES (?)", (day,))
 
     def last_greeted(self) -> str | None:
         row = self.ctx.store.execute("SELECT max(day) FROM greeted").fetchone()
