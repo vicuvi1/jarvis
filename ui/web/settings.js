@@ -27,7 +27,14 @@ function fillTtsOptions(language, selected) {
 }
 
 function showKokoroVoice() {
-  $("kokoro-voice-row").hidden = $("tts").value === "piper";
+  const piper = $("tts").value === "piper";
+  $("kokoro-voice").hidden = piper;
+  $("piper-voice").hidden = !piper;
+  $("voice-row").hidden = piper && $("language").value !== "en";
+}
+
+function chosenVoice() {
+  return $("tts").value === "piper" ? $("piper-voice").value : $("kokoro-voice").value;
 }
 
 async function showProfile() {
@@ -49,7 +56,7 @@ async function soundCheck(calibrate, cloud = false) {
   message.textContent = "Preparing the selected voice...";
   try {
     const result = await window.pywebview.api.sound_check(
-      $("language").value, $("tts").value, $("kokoro-voice").value, calibrate, $("pronunciations").value, cloud);
+      $("language").value, $("tts").value, chosenVoice(), calibrate, $("pronunciations").value, cloud);
     message.textContent = result.message || result.error;
     if (calibrate) await showProfile();
   } catch {
@@ -72,6 +79,8 @@ function fillSettings() {
   fillSttOptions(state.settings.language, state.settings.stt);
   fillTtsOptions(state.settings.language, state.settings.tts);
   fillSelect($("kokoro-voice"), Object.entries(state.kokoro_voices), state.settings.kokoro_voice);
+  fillSelect($("piper-voice"), Object.entries(state.piper_voices), state.settings.piper_voice);
+  showKokoroVoice();
   fillSelect($("gain"), Object.entries(state.gain_options), state.settings.gain);
   $("custom-words").value = state.settings.custom_words;
   fillSelect($("dictation-key"), Object.entries(state.dictation_keys), state.settings.dictation_key);
@@ -99,6 +108,7 @@ async function saveSettings() {
     graphics: $("graphics").value,
     tts: $("tts").value,
     kokoro_voice: $("kokoro-voice").value,
+    piper_voice: $("piper-voice").value,
     gain: $("gain").value,
     custom_words: $("custom-words").value,
     dictation_key: $("dictation-key").value,

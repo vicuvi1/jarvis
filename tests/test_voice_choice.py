@@ -107,9 +107,23 @@ def test_every_language_has_a_name_and_its_own_piper_voice():
 
 
 def test_piper_speaks_with_the_voice_of_the_language(fake_services):
-    assert speech.make_tts("en").kwargs["settings"].voice == "en_US-lessac-medium"
+    assert speech.make_tts("en").kwargs["settings"].voice == "en_US-ryan-medium"
     assert speech.make_tts("de").kwargs["settings"].voice == "de_DE-thorsten-medium"
 
+
+
+def test_the_chosen_piper_voice_is_used_for_english_only(fake_services):
+    assert speech.make_tts("en", "piper", "en_GB-alan-medium").kwargs["settings"].voice == "en_GB-alan-medium"
+    assert speech.make_tts("de", "piper", "en_GB-alan-medium").kwargs["settings"].voice == "de_DE-thorsten-medium"
+    assert speech.make_tts("en", "piper", "not_a_voice").kwargs["settings"].voice == "en_US-ryan-medium"
+
+
+def test_voice_for_picks_the_list_of_the_engine_that_speaks():
+    settings = {"tts": "kokoro", "language": "en", "kokoro_voice": "am_adam", "piper_voice": "en_US-joe-medium"}
+    assert speech.voice_for(settings) == "am_adam"
+    assert speech.voice_for(settings | {"tts": "piper"}) == "en_US-joe-medium"
+    assert speech.voice_for(settings | {"language": "de"}) == "en_US-joe-medium"
+    assert all(voice.startswith("en_") for voice in speech.PIPER_VOICES)
 
 def test_piper_gets_the_fast_first_chunk(fake_services):
     tts = speech.make_tts("en")

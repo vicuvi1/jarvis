@@ -19,7 +19,7 @@ from core.providers import api_key
 from voice.reply_cache import ReplyCache
 
 LANGUAGES = {
-    "en": ("English", "en_US-lessac-medium"),
+    "en": ("English", "en_US-ryan-medium"),
     "de": ("German", "de_DE-thorsten-medium"),
     "fr": ("French", "fr_FR-siwis-medium"),
     "es": ("Spanish", "es_ES-davefx-medium"),
@@ -134,12 +134,33 @@ TTS_OPTIONS = {
 }
 ENGLISH_ONLY_TTS = {"kokoro", "natural"}
 KOKORO_VOICES = {
-    "af_heart": "Heart (female, US)",
-    "af_bella": "Bella (female, US)",
+    "bm_george": "George (male, UK)",
+    "bm_lewis": "Lewis (male, UK)",
+    "bm_daniel": "Daniel (male, UK)",
+    "bm_fable": "Fable (male, UK)",
     "am_michael": "Michael (male, US)",
     "am_fenrir": "Fenrir (male, US)",
+    "am_adam": "Adam (male, US)",
+    "am_eric": "Eric (male, US)",
+    "am_liam": "Liam (male, US)",
+    "am_onyx": "Onyx (male, US)",
+    "am_echo": "Echo (male, US)",
+    "af_heart": "Heart (female, US)",
+    "af_bella": "Bella (female, US)",
+    "af_nicole": "Nicole (female, US)",
+    "af_sarah": "Sarah (female, US)",
+    "af_nova": "Nova (female, US)",
     "bf_emma": "Emma (female, UK)",
-    "bm_george": "George (male, UK)",
+    "bf_isabella": "Isabella (female, UK)",
+    "bf_lily": "Lily (female, UK)",
+}
+PIPER_VOICES = {
+    "en_US-ryan-medium": "Ryan (male, US)",
+    "en_US-joe-medium": "Joe (male, US)",
+    "en_GB-alan-medium": "Alan (male, UK)",
+    "en_GB-northern_english_male-medium": "Northern English (male, UK)",
+    "en_US-lessac-medium": "Lessac (female, US)",
+    "en_US-amy-medium": "Amy (female, US)",
 }
 KOKORO_MODEL_FILE = "kokoro-v1.0.int8.onnx"
 KOKORO_MODEL_URL = (
@@ -235,9 +256,17 @@ def tts_for_language(name: str, language: str) -> str:
     return name
 
 
-def make_tts(language: str = "en", name: str = "piper",
-             kokoro_voice: str = "af_heart") -> TTSService:
+def voice_for(settings: dict) -> str:
+    """The chosen voice for the engine that will speak: a Kokoro or an English Piper voice."""
+    if tts_for_language(settings["tts"], settings["language"]) == "piper":
+        return settings["piper_voice"]
+    return settings["kokoro_voice"]
+
+
+def make_tts(language: str = "en", name: str = "piper", voice: str | None = None) -> TTSService:
     """Piper with the voice for the language (see LANGUAGES), or Kokoro for English.
+
+    voice is a KOKORO_VOICES key for Kokoro, or a PIPER_VOICES key for English Piper.
 
     Balanced starts at three words and Natural at five. Short phrases may
     extend by up to two words to avoid splitting after an article.
@@ -253,10 +282,11 @@ def make_tts(language: str = "en", name: str = "piper",
 
         tts = CachedKokoro(
             model_path=str(model_path) if name == "kokoro" else None,
-            settings=KokoroTTSService.Settings(voice=kokoro_voice),
+            settings=KokoroTTSService.Settings(voice=voice if voice in KOKORO_VOICES else "bm_george"),
         )
         return use_first_clause_chunks(tts, 5 if name == "natural" else KOKORO_FIRST_CHUNK_MAX_WORDS)
-    voice = LANGUAGES[language][1]
+    if language != "en" or voice not in PIPER_VOICES:
+        voice = LANGUAGES[language][1]
     class CachedPiper(ReplyCache, PiperTTSService):
         pass
 

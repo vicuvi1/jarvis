@@ -1615,6 +1615,8 @@ label.pick:hover, label.pick:focus-within { border-color: var(--line-strong); }
 @media (max-width: 620px) { .pick select { max-width: 96px; } }
 
 /* Background job plan checklist */
+.job-hands { margin: 4px 0 0; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--job) 70%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--job) 14%, transparent); color: var(--text); font-size: 0.88rem; font-weight: 600; }
+.job-hands::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--job); vertical-align: 1px; }
 .job-plan { width: 100%; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 0.92rem; }
 .job-plan li { position: relative; padding-left: 26px; color: var(--text); }
 .job-plan li::before { content: ""; position: absolute; left: 0; top: 0.2em; width: 14px; height: 14px; border: 1.5px solid color-mix(in srgb, var(--job) 70%, transparent); border-radius: 4px; }
