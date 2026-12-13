@@ -551,23 +551,31 @@ function addToChat(node, open = true) {
   scrollDown();
 }
 
-/* A picture or video Jarvis made, in the chat. A click opens the file itself. */
+/* A picture or video Jarvis made, in the chat. A video plays right here (it never starts by
+   itself, so it can't talk over Jarvis); Open, or a click on a picture, opens the file itself. */
 function showMedia(media) {
   const message = make("div", "message jarvis media");
-  const card = make("button", `media-card ${media.kind}`);
-  card.title = `Open ${media.name}`;
-  if (media.kind === "image") {
-    const picture = make("img");
-    picture.src = media.src;
-    picture.alt = media.name;
-    card.append(picture);
+  const open = () => window.pywebview.api.open_media(media.number);
+  let shown;
+  if (media.kind === "video" && media.src) {
+    shown = make("video", "media-card video-player");
+    Object.assign(shown, { src: media.src, controls: true, preload: "metadata", playsInline: true });
   } else {
-    card.append(make("span", "media-play", "▶"), make("span", "", media.name));
+    shown = make("button", `media-card ${media.kind}`);
+    shown.title = `Open ${media.name}`;
+    if (media.kind === "image") {
+      const picture = make("img");
+      picture.src = media.src;
+      picture.alt = media.name;
+      shown.append(picture);
+    } else {
+      shown.append(make("span", "media-play", "▶"), make("span", "", media.name));
+    }
+    shown.addEventListener("click", open);
   }
-  card.addEventListener("click", () => window.pywebview.api.open_media(media.number));
   const meta = make("div", "meta");
-  meta.append(make("span", "", media.name));
-  message.append(card, meta);
+  meta.append(make("span", "", media.name), metaButton("Open", open));
+  message.append(shown, meta);
   addToChat(message);
   if (stageOn) openDrawer("chat");
 }

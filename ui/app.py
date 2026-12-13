@@ -98,6 +98,19 @@ def main_screen():
                 webview.screens[0])
 
 
+VIDEO_TYPES = {".mp4": "video/mp4", ".webm": "video/webm", ".m4v": "video/mp4"}
+LARGEST_VIDEO_BYTES = 15_000_000
+
+
+def video_url(path: Path) -> str | None:
+    """A short video as a data: URL the chat can play, or None when it is too big or of a kind
+    the window can't play (then the chat shows a card that opens it)."""
+    kind = VIDEO_TYPES.get(path.suffix.lower())
+    if not kind or path.stat().st_size > LARGEST_VIDEO_BYTES:
+        return None
+    return f"data:{kind};base64," + base64.b64encode(path.read_bytes()).decode()
+
+
 def preview_url(path: Path, longest: int = 1400) -> str:
     """A picture as a small JPEG data: URL, light enough to send to the page."""
     from PIL import Image
@@ -540,7 +553,8 @@ class JarvisApp:
 
     async def show_media(self, media: dict):
         """A picture or video a plugin made (bus topic "show_media", {"path", "kind"}), in the
-        chat. Pictures go to the page as a small JPEG preview; a click opens the file."""
+        chat. Pictures go to the page as a small JPEG preview, short videos whole, to play
+        there; a click (or the Open button) opens the file itself."""
         path = Path(media["path"])
         if not path.is_file():
             return
@@ -549,6 +563,8 @@ class JarvisApp:
                  "number": len(self.media) - 1}
         if media["kind"] == "image":
             event["src"] = await asyncio.to_thread(preview_url, path)
+        else:
+            event["src"] = await asyncio.to_thread(video_url, path)
         if not self.visible:
             self.show_window()
         self.send(event)

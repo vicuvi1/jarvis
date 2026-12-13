@@ -140,3 +140,24 @@ async def test_the_window_shows_a_light_preview_and_opens_only_what_it_showed(tm
     api.open_media(5)
     api.open_media("C:\\Windows\\notepad.exe")
     assert opened == [picture]
+
+
+async def test_a_short_video_plays_in_the_window(tmp_path, monkeypatch):
+    from tests.test_desktop_app import make_app
+    from ui.app import video_url
+
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"x" * 100)
+    assert video_url(video).startswith("data:video/mp4;base64,AAAAGGZ0eXBtcDQy")
+    other = tmp_path / "clip.avi"
+    other.write_bytes(b"x")
+    assert video_url(other) is None
+    monkeypatch.setattr("ui.app.LARGEST_VIDEO_BYTES", 50)
+    assert video_url(video) is None
+    monkeypatch.undo()
+    app = make_app(tmp_path, monkeypatch)
+    sent = []
+    monkeypatch.setattr(app, "send", sent.append)
+    monkeypatch.setattr(app, "visible", True, raising=False)
+    await app.show_media({"path": str(video), "kind": "video"})
+    assert sent[0]["kind"] == "video" and sent[0]["src"].startswith("data:video/mp4")
