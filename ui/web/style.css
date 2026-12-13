@@ -1613,3 +1613,11 @@ label.pick:hover, label.pick:focus-within { border-color: var(--line-strong); }
 .ask-main:disabled { opacity: 1; background: rgba(255, 255, 255, 0.07); color: var(--faint); box-shadow: none; }
 .ask-main svg { width: 20px; height: 20px; }
 @media (max-width: 620px) { .pick select { max-width: 96px; } }
+
+/* Background job plan checklist */
+.job-plan { width: 100%; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 0.92rem; }
+.job-plan li { position: relative; padding-left: 26px; color: var(--text); }
+.job-plan li::before { content: ""; position: absolute; left: 0; top: 0.2em; width: 14px; height: 14px; border: 1.5px solid color-mix(in srgb, var(--job) 70%, transparent); border-radius: 4px; }
+.job-plan li.done { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.job-plan li.done::before { background: var(--job); border-color: var(--job); }
+.job-plan li.done::after { content: ""; position: absolute; left: 4.5px; top: calc(0.2em + 2px); width: 4px; height: 8px; border: solid #000; border-width: 0 2px 2px 0; transform: rotate(45deg); }

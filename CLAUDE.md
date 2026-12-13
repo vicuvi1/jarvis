@@ -102,8 +102,14 @@ Haiku, easy to add many plugins over time.
   `ui/web/answer.js` draws it, with the same split rule as `core/replies.py`: change both together.
 - Background tasks (`plugins/tasks`) are the one place a second model runs: `claude-opus-5-5`
   (the user can pick `claude-sonnet-5-5` in settings) in a plain Messages API tool loop inside
-  the plugin, not through Pipecat. It gets only "safe" plugin tools, one task at a time, a
-  step limit, effort medium, and the server-side refusal fallback (`fallbacks="default"`).
+  the plugin, not through Pipecat. It is an agent (permission `"agent"`: `ctx.agent_tools`,
+  `ctx.run_agent_tool`): every tool except screen/window/selection/protocols/system ones
+  (`NOT_FOR_WORKER`), its own `update_plan` checklist (shown on the job card), one task at a time,
+  a step limit (default 40, up to 150), effort medium, and the server-side refusal fallback
+  (`fallbacks="default"`). A "confirm" tool runs only after our code gets a yes on bus topic
+  `"ask_yes"` (`declined` tells the worker no; 70 s without an answer is a no). Plan and a short
+  log of what ran are saved after each step; a job Jarvis closed in the middle of resumes 20 s
+  after the next start, told never to repeat what already ran.
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
 - UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey (Ctrl+1) and

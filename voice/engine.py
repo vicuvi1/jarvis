@@ -816,13 +816,19 @@ class VoiceEngine:
     async def _ask_yes(self, question: dict):
         """A plugin that is already at work needs a yes for its next step (a protocol that is
         about to send something). run() goes on and returns what to say."""
+        declined = question.get("declined")
         if not self.brain or self.private:
+            if declined:
+                declined()
             return
         prompt = f"{question['prompt']} Say yes or no."
-        action = PendingAction(prompt=prompt, run=question["run"], from_tool=False)
+        action = PendingAction(prompt=prompt, run=question["run"], from_tool=False,
+                               preview=question.get("preview", ""), declined=declined)
         if self.brain.router.confirm.ask(action):
             self.reply_given = True
             await self._announce(prompt)
+        elif declined:
+            declined()
 
     def _on_confirm(self, prompt: str | None, preview: str = ""):
         self.asked = prompt or ""

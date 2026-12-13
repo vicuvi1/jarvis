@@ -181,6 +181,8 @@ class RouterProcessor(FrameProcessor):
         if action and (is_yes(text, action.prompt) or is_no(text)):
             await self.answer_confirmation(text, action)
             return True
+        if action and action.declined:
+            action.declined()
         if action and action.from_tool:
             await self.add_to_context(CANCELLED_NOTE)
         if is_stop(text):
@@ -262,6 +264,8 @@ class RouterProcessor(FrameProcessor):
         said_yes = is_yes(text, action.prompt)
         self.on_handled("confirmed" if said_yes else "declined", action.prompt)
         if not said_yes:
+            if action.declined:
+                action.declined()
             note = f"{text}\n{DECLINED_NOTE}" if action.from_tool else text
             await self.say(note, DECLINED_REPLY)
             return
