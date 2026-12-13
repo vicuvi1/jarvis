@@ -39,6 +39,9 @@ GAVE_UP = re.compile(r"\b(limit|can't|cannot|unable|not able|isn't available|not
 NOT_DOWNLOADED = (".crdownload", ".tmp", ".part")
 WAIT_SECS = {"image": 240, "video": 900}
 OPEN_SECS = 30
+LOAD_SECS = 90
+SIGN_IN = re.compile(r"^sign in$", re.IGNORECASE)
+LINK = 50005
 POLL_SECS = 2
 QUIET_BEFORE_GIVING_UP = 45
 FIRST_RELOAD_SECS = 90
@@ -299,8 +302,21 @@ def make(kind: str, prompt: str, profile: str) -> Path:
         close(window)
 
 
+def first_button(page: Page):
+    """Gemini's tools button, once the page has loaded. A busy PC can take a minute; a page
+    with a Sign in button means this Chrome profile isn't signed in."""
+    try:
+        return page.wait_for(TOOLS_BUTTON, BUTTON, secs=LOAD_SECS)
+    except GaveUp:
+        if page.named(SIGN_IN, BUTTON, LINK):
+            raise GaveUp("Gemini in Chrome isn't signed in. Sign in to Gemini in your Chrome "
+                         "profile, or pick another profile in the Gemini settings.") from None
+        raise GaveUp(f"Gemini didn't finish loading in {LOAD_SECS} seconds (the PC may have been "
+                     "busy). Nothing was made; ask again.") from None
+
+
 def ask(page: Page, kind: str, prompt: str, profile: str, user_window: int) -> Path:
-    page.press(page.wait_for(TOOLS_BUTTON, BUTTON))
+    page.press(first_button(page))
     page.press(page.wait_for(TOOL_NAMES[kind], MENU_ITEM, CHECK_BOX, BUTTON, secs=5))
     before = len(page.named(DOWNLOAD, BUTTON))
     page.type_prompt(prompt, user_window)

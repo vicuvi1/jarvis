@@ -253,3 +253,24 @@ def test_a_button_that_vanishes_while_pressed_is_a_plain_gave_up(monkeypatch):
     page = chrome.Page.__new__(chrome.Page)
     with pytest.raises(GaveUp, match="a button"):
         page.press(Gone())
+
+
+def test_a_slow_or_signed_out_page_says_which(monkeypatch):
+    class SlowPage:
+        signed_out = False
+        waited = 0
+
+        def wait_for(self, name, *kinds, secs=0):
+            self.waited = secs
+            raise chrome.GaveUp("wasn't there")
+
+        def named(self, name, *kinds):
+            return ["Sign in"] if self.signed_out else []
+
+    page = SlowPage()
+    with pytest.raises(chrome.GaveUp, match="didn't finish loading in 90 seconds"):
+        chrome.first_button(page)
+    assert page.waited == chrome.LOAD_SECS == 90
+    page.signed_out = True
+    with pytest.raises(chrome.GaveUp, match="isn't signed in"):
+        chrome.first_button(page)

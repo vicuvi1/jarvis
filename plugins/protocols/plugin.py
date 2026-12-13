@@ -348,7 +348,8 @@ class ProtocolsPlugin(BasePlugin):
     def prompt_context(self) -> str:
         names = [one["name"] for one in self.all()]
         if not names:
-            return ""
+            return ("The user has no saved protocols yet. They make them on the Protocols page "
+                    "(Menu, Protocols), or by showing Jarvis once with the recorder there.")
         return ("Protocols the user saved (their own lists of steps on this PC): "
                 f"{', '.join(names)}. They make and change them on the Protocols page.")
 

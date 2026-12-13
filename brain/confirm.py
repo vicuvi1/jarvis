@@ -10,6 +10,8 @@ YES = re.compile(
     rf"{YES_WORD}(,? (please|thanks|thank you|do it|go ahead|that's right|{YES_WORD}))*",
     re.IGNORECASE,
 )
+# "Yeah, I said yes": the user repeating their answer.
+SAID = re.compile(r"^(?:(?:yeah|yes|ok|okay|no),? )?(?:i )?said,? (?=yes|yeah|ok)", re.IGNORECASE)
 # "Yes, save it": a yes that repeats the action. The verb must mean what the question asked,
 # so "okay, close it" never confirms sending an email.
 YES_AND_VERB = re.compile(
@@ -100,7 +102,7 @@ class ConfirmGate:
 def is_yes(text: str, question: str = "") -> bool:
     """Only a plain yes ("yes", "okay, do it"): "okay, never mind, don't" is not a yes.
     question: what was asked; then "yes, save it" counts too when it asked about saving."""
-    text = text.strip().rstrip(".!")
+    text = SAID.sub("", text.strip().rstrip(".!"))
     if YES.fullmatch(text):
         return True
     match = YES_AND_VERB.fullmatch(text)

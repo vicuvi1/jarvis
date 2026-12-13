@@ -444,3 +444,25 @@ async def test_wake_sound_and_fade(jarvis, morning, monkeypatch, tmp_path):  # n
     assert round(FakeSpeakers.level * 100) == 5
     await jarvis.manager.bus.publish("heard", "ok I'm up")
     assert played[-1] is False
+
+
+async def test_timer_alarms_wake_the_pc_and_claude_knows(jarvis, morning):  # noqa: F811
+    plugin, module, *_, scripts, _ = morning
+    timers = jarvis.manager.plugins["timers"].plugin
+    await timers.send_next_alarm()
+    reply = await say(jarvis, "Set an alarm for 6:30 every weekday")
+    assert reply
+    await timers.send_next_alarm()
+    assert "Jarvis wake-up timer" in scripts[-1] and "-Once" in scripts[-1]
+    due = timers.ctx.store.execute("SELECT MIN(due) FROM alarms").fetchone()[0]
+    wake = datetime.fromtimestamp(due - 60)
+    assert f"{wake:%Y-%m-%d %H:%M}" in scripts[-1]
+    count = len(scripts)
+    await timers.send_next_alarm()
+    assert len(scripts) == count
+    timers.ctx.store.execute("DELETE FROM alarms")
+    await timers.send_next_alarm()
+    assert "Unregister-ScheduledTask -TaskName 'Jarvis wake-up timer'" in scripts[-1]
+    said = plugin.prompt_context()
+    assert "The morning alarm is on: 06:00 every day" in said
+    assert "wake the PC from sleep" in said and "Test the alarm" in said
