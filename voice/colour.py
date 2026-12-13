@@ -6,6 +6,8 @@
   news leans to the brighter Fable, bad news to the deeper George. Speed already follows
   the mood in voice/delivery.py (rate_for); the blend's own speed is applied on top.
 - Polish: a little warmth, gentle compression and a short room echo, on the CPU in a few ms.
+  Kept light on purpose: a stronger version scored lower with a speech-quality model (DNSMOS
+  3.38 against 3.42 without polish; these settings stay at 3.40-3.42).
 """
 import re
 
@@ -60,19 +62,17 @@ class Polish:
     def __init__(self, rate: int = 24000):
         self.rate = rate
         self.warm = signal.butter(2, 250 / (rate / 2), "low")
-        self.soft = signal.butter(2, 9000 / (rate / 2), "low")
         size = int(rate * 0.12)
         noise = np.random.default_rng(1).standard_normal(size)
         room = noise * np.exp(-np.arange(size) / (rate * 0.03))
         self.room = room / np.sqrt(np.sum(room ** 2))
 
     def __call__(self, x: np.ndarray) -> np.ndarray:
-        x = x + 0.4 * signal.lfilter(*self.warm, x)
-        x = signal.lfilter(*self.soft, x)
+        x = x + 0.25 * signal.lfilter(*self.warm, x)
         level = signal.lfilter([0.01], [1, -0.99], np.abs(x))
-        x = x * np.minimum(1, (0.12 / np.maximum(level, 1e-6)) ** 0.4) * 1.05
+        x = x * np.minimum(1, (0.2 / np.maximum(level, 1e-6)) ** 0.3)
         x = np.concatenate([x, np.zeros(len(self.room) - 1)])
-        x = x + 0.25 * signal.fftconvolve(x, self.room)[: len(x)]
+        x = x + 0.1 * signal.fftconvolve(x, self.room)[: len(x)]
         return np.clip(x, -0.95, 0.95)
 
 

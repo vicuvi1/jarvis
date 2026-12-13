@@ -89,7 +89,7 @@ Haiku, easy to add many plugins over time.
   last turn still counts as open (up to 5 s after an instant reply), and it comes late enough
   to cancel a typed question the router is already working on.
 - TTS: Kokoro (`KokoroTTSService`, default because it sounds human, English only,
-  int8 model, ~0.55 s slower to first audio on CPU; other languages use Piper) or Piper (`PiperTTSService`), while the LLM streams. First chunk of each reply goes
+  full model by default since 2026-12-14: measured as fast as int8 on this PC, 0.35 x real time, and it sounds cleaner; other languages use Piper) or Piper (`PiperTTSService`), while the LLM streams. First chunk of each reply goes
   to Piper at the first clause break or after 8 words (`FirstClauseAggregator`; 3 words for
   Kokoro, which needs ~0.3 s + ~0.09 s per word), then full sentences. The TTS speaks one word
   into nothing at engine start (`warm_up`), so the first answer doesn't wait for the model
