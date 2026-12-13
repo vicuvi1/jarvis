@@ -1,7 +1,7 @@
 {
   "name": "morning",
   "version": "1.0.0",
-  "description": "Wakes you up: the PC turns itself on, a sunrise on the big screen and a soft sound that gets louder, then how long you slept and your briefing. \"Good night\" puts the PC to sleep. Keeps a sleep log: \"How did I sleep?\"",
+  "description": "Wakes you up: the PC turns itself on, a sunrise on the big screen, good morning with the weather and a sound or your music that gets louder, then how long you slept and your briefing. Writes to your phone (Telegram) if you don't get up. \"Good night\" puts the PC to sleep, \"Test the alarm\" tries it all in two minutes, \"Show my sleep\" charts your week.",
   "class": "MorningPlugin",
   "enabled": true,
   "permissions": [
@@ -26,6 +26,43 @@
       "description": "Weekends off, or every day.",
       "default": "every day",
       "enum": ["every day", "weekdays"]
+    },
+    "smart_wake": {
+      "type": "boolean",
+      "title": "Smart wake",
+      "description": "Up to 20 minutes early, when a 90-minute sleep cycle ends (counted from your bedtime). You wake up less groggy.",
+      "default": true
+    },
+    "talk_first": {
+      "type": "boolean",
+      "title": "Say good morning first",
+      "description": "Jarvis says the time and the weather before the sound starts.",
+      "default": true
+    },
+    "music": {
+      "type": "string",
+      "title": "Wake up to music",
+      "description": "A song, artist or playlist to play on YouTube instead of the alarm sound, like \"lofi morning\". Empty: the alarm sound.",
+      "default": ""
+    },
+    "still_up": {
+      "type": "boolean",
+      "title": "Ask \"Still up?\"",
+      "description": "Five minutes after you get up. No answer and no touch in two minutes: it rings again.",
+      "default": true
+    },
+    "sleep_goal": {
+      "type": "string",
+      "title": "Sleep goal (hours)",
+      "description": "For the bedtime reminder, the weekly chart and the morning briefing.",
+      "default": "7.5",
+      "enum": ["6", "6.5", "7", "7.5", "8", "8.5", "9"]
+    },
+    "bedtime_reminder": {
+      "type": "boolean",
+      "title": "Bedtime reminder",
+      "description": "15 minutes before the bedtime that gives your sleep goal, if you're at the PC.",
+      "default": true
     },
     "loudest": {
       "type": "integer",
