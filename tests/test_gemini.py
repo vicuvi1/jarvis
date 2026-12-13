@@ -161,3 +161,27 @@ async def test_a_short_video_plays_in_the_window(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "visible", True, raising=False)
     await app.show_media({"path": str(video), "kind": "video"})
     assert sent[0]["kind"] == "video" and sent[0]["src"].startswith("data:video/mp4")
+
+
+def test_the_gemini_window_is_always_closed_even_when_gemini_gives_up(monkeypatch):
+    closed = []
+
+    def refuse(page, kind, prompt, profile, user_window):
+        raise GaveUp("You've reached your limit")
+
+    monkeypatch.setattr(chrome, "open_gemini", lambda profile: 42)
+    monkeypatch.setattr(chrome, "Page", lambda window: window)
+    monkeypatch.setattr(chrome, "ask", refuse)
+    monkeypatch.setattr(chrome, "close", closed.append)
+    with pytest.raises(GaveUp):
+        chrome.make("video", "A cat", "Profile 28")
+    assert closed == [42]
+
+
+def test_the_prompt_goes_to_the_window_letter_by_letter_without_the_keyboard(monkeypatch):
+    sent = []
+    monkeypatch.setattr(chrome.ctypes.windll.user32, "PostMessageW",
+                        lambda window, message, code, _: sent.append((window, message, code)))
+    chrome.send_text(7, "é😀")
+    assert sent == [(7, chrome.WM_CHAR, 0xE9), (7, chrome.WM_CHAR, 0xD83D),
+                    (7, chrome.WM_CHAR, 0xDE00)]

@@ -1,7 +1,8 @@
 """Pictures (Nano Banana) and videos (Veo) from the user's own Gemini subscription.
 
 Claude develops the user's idea into a full prompt; chrome.py opens Gemini in the user's own
-Chrome (their main profile, already signed in), asks for the picture or video and downloads it.
+Chrome (their main profile, already signed in) in an invisible window, asks for the picture or
+video, downloads it and closes the window.
 The file is moved into Documents\\Jarvis and opened, and Jarvis says it is ready. One job at a
 time, in the background. Claude only ever gives a prompt: the window only goes to Gemini.
 """
@@ -77,7 +78,7 @@ class GeminiPlugin(BasePlugin):
         title = str(args.get("title") or prompt[:60]).strip()
         self.job = asyncio.create_task(self.run(kind, prompt, title))
         wait = "a few minutes" if kind == "video" else "about a minute"
-        return ToolResult(f"Gemini is making the {WORDS[kind]} in a Chrome window. It takes "
+        return ToolResult(f"Gemini is making the {WORDS[kind]} in a hidden Chrome window. It takes "
                           f"{wait}; Jarvis will say when it's ready and open it. Tell the user "
                           f"briefly how you developed their idea. The prompt sent: {prompt}")
 

@@ -1,7 +1,7 @@
 {
   "name": "gemini",
   "version": "1.0.0",
-  "description": "Makes pictures (Nano Banana) and videos (Veo) with your own Gemini subscription, at no extra cost: \"make a video of a cat surfing\". Jarvis turns your idea into a detailed prompt, opens Gemini in your own Chrome (signed in as you), asks for it, waits, and puts the result in Documents\\Jarvis and opens it. Leave the Gemini window alone while it types the prompt. Your subscription's daily limits apply, so each video needs a yes.",
+  "description": "Makes pictures (Nano Banana) and videos (Veo) with your own Gemini subscription, at no extra cost: \"make a video of a cat surfing\". Jarvis turns your idea into a detailed prompt, asks Gemini in your own Chrome (signed in as you) in a window you never see, which closes again when it's done, and puts the result in Documents\\Jarvis, opens it and shows it in the chat. For the few seconds it types the prompt, your keystrokes would go to Gemini. Your subscription's daily limits apply, so each video needs a yes.",
   "class": "GeminiPlugin",
   "enabled": true,
   "permissions": ["network", "files", "system"],

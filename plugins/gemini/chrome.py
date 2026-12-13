@@ -1,14 +1,17 @@
 """Gemini in the user's own Chrome, signed in as them, driven like a screen reader would.
 
 Chrome won't let a program remote-control the user's everyday profile, so Jarvis opens Gemini
-in a new window of that profile and then works through Windows' UI Automation: it finds
-buttons by their names and presses them (Invoke, no mouse), and types the prompt only after
-checking that Gemini's prompt box has the keyboard. Chrome saves the result to its download
-folder; Jarvis moves it into Documents\\Jarvis.
+in a new window of that profile, made invisible (see hide()), and works through
+Windows' UI Automation: it finds buttons by their names and presses them (Invoke or Expand,
+never the mouse), and sends the prompt's letters to that window only after checking that
+Gemini's prompt box has the keyboard; then it gives the keyboard back to the window the user
+had in front. Chrome saves the result to its download folder; Jarvis moves it into
+Documents\\Jarvis. The window is closed when the job is over, also when it failed.
 
 Everything here blocks: the plugin runs make() on a worker thread. Gemini's website changes now
 and then; the names it looks for are the constants below.
 """
+import ctypes
 import json
 import os
 import re
@@ -16,9 +19,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from pynput import keyboard
-
-from plugins.protocols.hands import accessibility, click, type_piece, wait_for_free_keys
+from plugins.protocols.hands import accessibility
 from plugins.system.plugin import open_windows
 from plugins.windows.plugin import bring_to_front
 
@@ -28,6 +29,7 @@ CHROME = [Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
 USER_DATA = Path(os.environ.get("LOCALAPPDATA", "")) / r"Google\Chrome\User Data"
 GEMINI = "https://gemini.google.com/app"
 TOOLS_BUTTON = "Upload & tools"
+SEND_BUTTON = "Send message"
 TOOL_NAMES = {"image": "Create image", "video": "Create video"}
 PROMPT_BOX = re.compile(r"prompt|describe", re.IGNORECASE)
 DOWNLOAD = re.compile(r"^Download", re.IGNORECASE)
@@ -39,10 +41,14 @@ OPEN_SECS = 30
 POLL_SECS = 2
 QUIET_BEFORE_GIVING_UP = 45
 SAVE_SECS = 120
+PLACE = (0, 0, 1280, 900)
+WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_CLOSE, VK_RETURN = 0x0102, 0x0100, 0x0101, 0x0010, 0x0D
+SWP_NOACTIVATE, HWND_TOPMOST, GWL_EXSTYLE, LWA_ALPHA = 0x0010, -1, -20, 0x2
+WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_EX_TOOLWINDOW = 0x80000, 0x20, 0x80
 # Windows' numbers (UI Automation): kinds of controls, properties, patterns, where to look
 BUTTON, EDIT, MENU_ITEM, CHECK_BOX, TEXT = 50000, 50004, 50011, 50002, 50020
 CONTROL_TYPE, INSIDE_IT = 30003, 4
-INVOKE, EXPAND, TOGGLE = 10000, 10005, 10015
+INVOKE, VALUE, EXPAND, TOGGLE = 10000, 10002, 10005, 10015
 
 
 class GaveUp(Exception):
@@ -82,7 +88,7 @@ def gemini_windows() -> set[int]:
 
 
 def open_gemini(profile: str) -> int:
-    """A new Chrome window of the user's profile on Gemini. Returns its handle."""
+    """A new Chrome window of the user's profile on Gemini, off the screen. Returns its handle."""
     chrome = chrome_path()
     if not chrome:
         raise GaveUp("Google Chrome isn't installed.")
@@ -90,11 +96,40 @@ def open_gemini(profile: str) -> int:
     subprocess.Popen([str(chrome), f"--profile-directory={profile}", "--new-window", GEMINI])
     deadline = time.monotonic() + OPEN_SECS
     while time.monotonic() < deadline:
-        time.sleep(0.5)
+        time.sleep(0.1)
         new = gemini_windows() - before
         if new:
-            return new.pop()
+            window = new.pop()
+            hide(window)
+            return window
     raise GaveUp("Chrome didn't open Gemini.")
+
+
+def hide(window: int):
+    """Invisible, but to Chrome still a window on the screen: Chrome stops drawing windows that
+    are minimized, off the screen or covered, and then Gemini never shows the result. So it
+    stays on top, almost fully see-through (1 of 255), lets every click through to what is
+    under it, and has no taskbar button."""
+    api = ctypes.windll.user32
+    api.GetWindowLongW.restype = ctypes.c_long
+    style = api.GetWindowLongW(window, GWL_EXSTYLE)
+    api.SetWindowLongW(window, GWL_EXSTYLE,
+                       style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW)
+    api.SetLayeredWindowAttributes(window, 0, 1, LWA_ALPHA)
+    api.SetWindowPos(window, HWND_TOPMOST, *PLACE, SWP_NOACTIVATE)
+
+
+def close(window: int):
+    ctypes.windll.user32.PostMessageW(window, WM_CLOSE, 0, 0)
+
+
+def send_text(window: int, text: str):
+    """The letters straight to the window, as Windows' WM_CHAR messages: the user's own
+    keyboard isn't used, so their typing can't mix in. Letters outside the basic set go as
+    their two UTF-16 halves, as Windows expects."""
+    data = text.encode("utf-16-le")
+    for i in range(0, len(data), 2):
+        ctypes.windll.user32.PostMessageW(window, WM_CHAR, int.from_bytes(data[i:i + 2], "little"), 0)
 
 
 class Page:
@@ -106,18 +141,24 @@ class Page:
 
     def controls(self, *kinds: int) -> list:
         """Every control of these kinds in the window, in page order."""
-        root = self.automation.ElementFromHandle(self.window)
         found = []
-        for kind in kinds:
-            condition = self.automation.CreatePropertyCondition(CONTROL_TYPE, kind)
-            elements = root.FindAll(INSIDE_IT, condition)
-            found += [elements.GetElement(number) for number in range(elements.Length)]
+        try:
+            root = self.automation.ElementFromHandle(self.window)
+            for kind in kinds:
+                condition = self.automation.CreatePropertyCondition(CONTROL_TYPE, kind)
+                elements = root.FindAll(INSIDE_IT, condition)
+                found += [elements.GetElement(number) for number in range(elements.Length)]
+        except Exception:  # noqa: BLE001  (the page changed while it was read: try next time)
+            return []
         return found
 
     def named(self, name, *kinds: int) -> list:
         """Controls whose name is name (text) or matches it (a regex)."""
         def fits(element):
-            text = (element.CurrentName or "").strip()
+            try:
+                text = (element.CurrentName or "").strip()
+            except Exception:  # noqa: BLE001  (gone from the page meanwhile)
+                return False
             return name.search(text) if isinstance(name, re.Pattern) else text == name
         return [element for element in self.controls(*kinds) if fits(element)]
 
@@ -132,8 +173,8 @@ class Page:
                      "in to Gemini in Chrome?")
 
     def press(self, element):
-        """Press a button or menu item: without the mouse when Chrome allows it, else a click
-        in its middle with the window in front."""
+        """Press a button or menu item without the mouse (the window is invisible and lets clicks
+        through, so a click would land on whatever is under it)."""
         for pattern_id, interface, action in ((INVOKE, "IUIAutomationInvokePattern", "Invoke"),
                                               (EXPAND, "IUIAutomationExpandCollapsePattern",
                                                "Expand"),
@@ -142,26 +183,63 @@ class Page:
                 pattern = element.GetCurrentPattern(pattern_id)
                 getattr(pattern.QueryInterface(getattr(self.module, interface)), action)()
                 return
-            except Exception:  # noqa: BLE001  (Chrome doesn't offer this way for the control)
+            except Exception:  # noqa: BLE001, S112  (Chrome doesn't offer this way for the control)
                 continue
-        area = element.CurrentBoundingRectangle
-        if area.right <= area.left or not bring_to_front(self.window):
-            raise GaveUp(f"Couldn't press “{element.CurrentName}”.")
-        click((area.left + area.right) // 2, (area.top + area.bottom) // 2)
+        raise GaveUp(f"Couldn't press “{element.CurrentName}”.")
 
-    def type_prompt(self, prompt: str):
-        """Only into Gemini's own prompt box: checked right before typing."""
+    def type_prompt(self, prompt: str, user_window: int):
+        """Only into Gemini's own prompt box: checked right before typing. Gemini's window has
+        the keyboard from its start until here (its menu closes without it), a few seconds;
+        then it goes back to the window the user had in front."""
+        self.wait_for(PROMPT_BOX, EDIT)
+        try:
+            if not bring_to_front(self.window):
+                raise GaveUp("Couldn't give the Gemini window the keyboard.")
+            if not self.focus_box():
+                raise GaveUp("Gemini's prompt box didn't take the keyboard, so nothing was typed.")
+            send_text(self.window, prompt)
+            if not self.shows(prompt):
+                raise GaveUp(f"The prompt didn't arrive in Gemini's box ({self.box_text()[:60]!r}), "
+                             "so nothing was sent.")
+        finally:
+            if user_window:
+                bring_to_front(user_window)
+        send = self.named(SEND_BUTTON, BUTTON)
+        if send:
+            self.press(send[0])
+        else:
+            ctypes.windll.user32.PostMessageW(self.window, WM_KEYDOWN, VK_RETURN, 0)
+            ctypes.windll.user32.PostMessageW(self.window, WM_KEYUP, VK_RETURN, 0)
+
+    def focus_box(self) -> bool:
+        """The keyboard in Gemini's prompt box. Chrome needs a moment after the window got the
+        keyboard, so it is tried a few times."""
+        for _ in range(8):
+            time.sleep(0.4)
+            try:
+                self.wait_for(PROMPT_BOX, EDIT).SetFocus()
+                time.sleep(0.2)
+                focused = self.automation.GetFocusedElement()
+                if focused.CurrentControlType == EDIT and PROMPT_BOX.search(focused.CurrentName or ""):
+                    return True
+            except Exception:  # noqa: BLE001, S112  (Chrome wasn't ready to take it yet)
+                continue
+        return False
+
+    def shows(self, prompt: str, secs: float = 5) -> bool:
+        """True once the whole prompt is in Gemini's box."""
+        wanted = " ".join(prompt.split())
+        deadline = time.monotonic() + secs
+        while time.monotonic() < deadline:
+            time.sleep(0.3)
+            if " ".join(self.box_text().split()).endswith(wanted[-30:]):
+                return True
+        return False
+
+    def box_text(self) -> str:
         box = self.wait_for(PROMPT_BOX, EDIT)
-        if not bring_to_front(self.window):
-            raise GaveUp("Couldn't bring the Gemini window to the front.")
-        box.SetFocus()
-        time.sleep(0.3)
-        focused = self.automation.GetFocusedElement()
-        if focused.CurrentControlType != EDIT or not PROMPT_BOX.search(focused.CurrentName or ""):
-            raise GaveUp("Gemini's prompt box didn't take the keyboard, so nothing was typed.")
-        type_piece(prompt)
-        wait_for_free_keys()
-        keyboard.Controller().tap(keyboard.Key.enter)
+        value = box.GetCurrentPattern(VALUE).QueryInterface(self.module.IUIAutomationValuePattern)
+        return value.CurrentValue or ""
 
     def texts_after(self, prompt: str) -> str:
         """The words Gemini shows after the prompt: its answer."""
@@ -188,12 +266,21 @@ def new_file(folder: Path, before: set[str], secs: float = SAVE_SECS) -> Path:
 
 
 def make(kind: str, prompt: str, profile: str) -> Path:
-    """Ask Gemini in the user's Chrome and wait for the download. Returns the downloaded file."""
-    page = Page(open_gemini(profile))
+    """Ask Gemini in the user's Chrome, unseen, and wait for the download. Returns the
+    downloaded file. The Gemini window is closed afterwards, whatever happened."""
+    user_window = ctypes.windll.user32.GetForegroundWindow()
+    window = open_gemini(profile)
+    try:
+        return ask(Page(window), kind, prompt, profile, user_window)
+    finally:
+        close(window)
+
+
+def ask(page: Page, kind: str, prompt: str, profile: str, user_window: int) -> Path:
     page.press(page.wait_for(TOOLS_BUTTON, BUTTON))
     page.press(page.wait_for(TOOL_NAMES[kind], MENU_ITEM, CHECK_BOX, BUTTON, secs=5))
     before = len(page.named(DOWNLOAD, BUTTON))
-    page.type_prompt(prompt)
+    page.type_prompt(prompt, user_window)
     started = time.monotonic()
     while time.monotonic() - started < WAIT_SECS[kind]:
         time.sleep(POLL_SECS)
@@ -207,5 +294,5 @@ def make(kind: str, prompt: str, profile: str) -> Path:
             said = page.texts_after(prompt)
             if GAVE_UP.search(said):
                 raise GaveUp(said)
-    raise GaveUp(f"It took longer than {WAIT_SECS[kind] // 60} minutes. The Gemini window is "
-                 "still open, so you can look there.")
+    raise GaveUp(f"It took longer than {WAIT_SECS[kind] // 60} minutes. It may still be in "
+                 "your Gemini chats.")

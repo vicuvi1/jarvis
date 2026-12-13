@@ -242,8 +242,11 @@ Each plugin = folder `plugins/<name>/` with:
 - `plugins/gemini` makes pictures (Nano Banana) and videos (Veo) with the user's own Gemini subscription in
   their own Chrome profile (Chrome's last used, setting `chrome_profile`), not the API. Chrome blocks remote
   control of that profile, so `chrome.py` opens Gemini in a new window and uses UI Automation: buttons by
-  name (Invoke/Expand, else a click), the prompt typed only after checking the prompt box has the keyboard,
-  then the "Download..." button and Chrome's download folder. Claude writes the prompt from the user's idea;
+  name (Invoke/Expand, never the mouse), the prompt sent as WM_CHAR only after checking the prompt box has
+  the keyboard, then the "Download..." button and Chrome's download folder. The window is invisible but on
+  screen (`hide`: alpha 1, click-through, topmost, no taskbar button): Chrome stops drawing minimized,
+  off-screen or covered windows and Gemini then never shows the result. It has the keyboard only until
+  the prompt is typed and is closed when the job ends. Claude writes the prompt from the user's idea;
   it never gives an address. Videos are "confirm" (few per day)
 - Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step.
   `Intent(preview=...)` shows what a "confirm" intent will do on the yes card
