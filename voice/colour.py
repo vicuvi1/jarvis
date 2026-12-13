@@ -1,0 +1,113 @@
+"""Make Kokoro sound less like reading: pauses, a mood for each sentence, and voice polish.
+
+- Pauses: each sentence is spoken in pieces cut at commas and sentence ends, with a short
+  breath (0.14 s) after a comma and a real pause (0.32 s) after a sentence.
+- Mood: a blended voice (KOKORO_BLENDS in voice/speech.py) shifts its mix per sentence. Good
+  news leans to the brighter Fable, bad news to the deeper George. Speed already follows
+  the mood in voice/delivery.py (rate_for); the blend's own speed is applied on top.
+- Polish: a little warmth, gentle compression and a short room echo, on the CPU in a few ms.
+"""
+import re
+
+import numpy as np
+from pipecat.frames.frames import TTSAudioRawFrame
+from scipy import signal
+
+from voice.delivery import BRIGHT, GENTLE
+
+COMMA_PAUSE = 0.14
+SENTENCE_PAUSE = 0.32
+# Share of the first voice of the blend (George) for each mood.
+MOOD_MIX = {"plain": 0.6, "happy": 0.35, "serious": 0.8, "warm": 0.5}
+# Bad news a little slower than voice/delivery.py's rate_for makes it.
+MOOD_PACE = {"serious": 0.95}
+SERIOUS = re.compile(r"\b(?:afraid|unfortunately|sorry|failed|couldn't|can't|problem|error|"
+                     r"cancelled|missed|bad news)\b", re.I)
+WARM = re.compile(r"\b(?:don't worry|no worries|no problem|it's okay|easy fix|take your time|"
+                  r"here for you|shall i|want me to)\b", re.I)
+HAPPY = re.compile(r"\b(?:brilliant|awesome|amazing|wonderful|nice one|great news)\b", re.I)
+PIECE_END = re.compile(r"(?<=[,;:.!?])\s+")
+
+
+def mood(text: str) -> str:
+    """plain, happy, serious or warm, from the words of one sentence."""
+    if SERIOUS.search(text) or GENTLE.search(text):
+        return "serious" if SERIOUS.search(text) else "warm"
+    if BRIGHT.search(text) or HAPPY.search(text) or text.rstrip().endswith("!"):
+        return "happy"
+    if WARM.search(text):
+        return "warm"
+    return "plain"
+
+
+def pieces(text: str) -> list[tuple[str, float]]:
+    """The text cut at commas and sentence ends, each piece with the pause after it."""
+    parts = [part for part in PIECE_END.split(text.strip()) if part]
+    return [(part, SENTENCE_PAUSE if part.endswith((".", "!", "?")) else COMMA_PAUSE)
+            for part in parts]
+
+
+def mood_voices(voices, name: str, mix: dict[str, float]) -> dict:
+    """One voice per mood, named '<blend>:<mood>', from a two-voice blend."""
+    first, second = list(mix)
+    return {f"{name}:{feel}": share * voices[first] + (1 - share) * voices[second]
+            for feel, share in MOOD_MIX.items()}
+
+
+class Polish:
+    """Warmth, gentle compression and a short small-room echo for 24 kHz speech."""
+
+    def __init__(self, rate: int = 24000):
+        self.rate = rate
+        self.warm = signal.butter(2, 250 / (rate / 2), "low")
+        self.soft = signal.butter(2, 9000 / (rate / 2), "low")
+        size = int(rate * 0.12)
+        noise = np.random.default_rng(1).standard_normal(size)
+        room = noise * np.exp(-np.arange(size) / (rate * 0.03))
+        self.room = room / np.sqrt(np.sum(room ** 2))
+
+    def __call__(self, x: np.ndarray) -> np.ndarray:
+        x = x + 0.4 * signal.lfilter(*self.warm, x)
+        x = signal.lfilter(*self.soft, x)
+        level = signal.lfilter([0.01], [1, -0.99], np.abs(x))
+        x = x * np.minimum(1, (0.12 / np.maximum(level, 1e-6)) ** 0.4) * 1.05
+        x = np.concatenate([x, np.zeros(len(self.room) - 1)])
+        x = x + 0.25 * signal.fftconvolve(x, self.room)[: len(x)]
+        return np.clip(x, -0.95, 0.95)
+
+
+class Colour:
+    """Mixin before KokoroTTSService: speaks each sentence in pieces with mood and polish."""
+
+    blend_speed = 1.0
+    moods = None  # mood -> voice name, set for blended voices
+    polish = None
+
+    async def run_tts(self, text: str, context_id: str):
+        settings = self._settings
+        voice, speed = settings.voice, settings.speed
+        self.polish = self.polish or Polish()
+        try:
+            feel = mood(text)
+            if self.moods:
+                settings.voice = self.moods[feel]
+            settings.speed = round(speed * self.blend_speed * MOOD_PACE.get(feel, 1), 3)
+            for piece, pause in pieces(text):
+                audio, rate = [], None
+                async for frame in super().run_tts(piece, context_id):
+                    if not isinstance(frame, TTSAudioRawFrame):
+                        yield frame
+                        continue
+                    rate = frame.sample_rate
+                    audio.append(np.frombuffer(frame.audio, dtype=np.int16))
+                if not audio:
+                    continue
+                if rate != self.polish.rate:
+                    self.polish = Polish(rate)
+                sound = self.polish(np.concatenate(audio) / 32767)
+                tail = len(self.polish.room) - 1
+                sound = np.concatenate([sound, np.zeros(max(0, int(rate * pause) - tail))])
+                yield TTSAudioRawFrame(audio=(sound * 32767).astype(np.int16).tobytes(),
+                                       sample_rate=rate, num_channels=1, context_id=context_id)
+        finally:
+            settings.voice, settings.speed = voice, speed

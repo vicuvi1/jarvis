@@ -295,11 +295,15 @@ def add_blend(tts, name: str, mix: dict[str, float]) -> None:
     Pipecat only accepts a voice that is in Kokoro's voices file, so the TTS starts with the
     first voice of the mix and switches once the blend is added to its voice list.
     """
+    from voice.colour import mood_voices
+
     kokoro = tts._kokoro
     voices = {key: kokoro.voices[key] for key in kokoro.voices}
     voices[name] = sum(share * voices[voice] for voice, share in mix.items())
+    voices.update(mood_voices(voices, name, mix))
     kokoro.voices = voices
     tts._settings.voice = name
+    tts.moods = {key.split(":")[1]: key for key in voices if key.startswith(name + ":")}
 
 
 def make_tts(language: str = "en", name: str = "piper", voice: str | None = None) -> TTSService:
@@ -315,7 +319,9 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
         model_path = KOKORO_CACHE_DIR / KOKORO_MODEL_FILE
         if name == "kokoro" and not model_path.exists():
             _download_file(KOKORO_MODEL_URL, model_path)
-        class CachedKokoro(ReplyCache, KokoroTTSService):
+        from voice.colour import Colour
+
+        class CachedKokoro(ReplyCache, Colour, KokoroTTSService):
             pass
 
         from pipecat.transcriptions.language import Language
@@ -325,8 +331,9 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
         mix, speed = KOKORO_BLENDS.get(selected, ({selected: 1.0}, 1.0))
         tts = CachedKokoro(
             model_path=str(model_path) if name == "kokoro" else None,
-            settings=KokoroTTSService.Settings(voice=next(iter(mix)), language=accent, speed=speed),
+            settings=KokoroTTSService.Settings(voice=next(iter(mix)), language=accent),
         )
+        tts.blend_speed = speed
         if selected in KOKORO_BLENDS:
             add_blend(tts, selected, mix)
         tts.english_delivery = True
