@@ -6,7 +6,7 @@ Our code decides what is allowed, not Claude:
   with the job, after 30 minutes, or as soon as the user moves the mouse, uses the keyboard,
   presses Esc or talks to Jarvis (they're back); after that the job can't ask again,
 - a click on a button whose words mean send, delete, pay... (RISKY), Enter outside a search or
-  address field, opening things in File Explorer, Alt+F4 and Shift+Delete wait for the user's
+  address field or the text of a plain editor like Notepad (EDITORS), opening things in File Explorer, Alt+F4 and Shift+Delete wait for the user's
   yes (away: no answer means no),
 - never: password fields, card numbers, the Windows key, Jarvis's own shortcuts (Ctrl+digit),
   opening programs and scripts by double click, and apps where one wrong move is dangerous
@@ -36,6 +36,7 @@ LOOK_EVERY_SECS = 0.05
 MOUSE_MOVED_PIXELS = 25
 LONGEST_WAIT_SECS = 10
 SETTLE_SECS = 0.15
+CHARACTER_SECS, LINE_SECS = 0.012, 0.08  # typed at full speed, Notepad drops and mixes letters
 HEARD_AFTER_ASKING_SECS = 4
 MOST_SCROLL = 30
 RISKY = re.compile(
@@ -45,6 +46,7 @@ RISKY = re.compile(
     r"deploy|approve|allow|authori[sz]e|grant|sign in|log ?in|upload|yes)\b", re.IGNORECASE)
 PROGRAM_FILE = re.compile(r"\.(exe|msi|bat|cmd|ps1|vbs|js|scr|lnk|reg|hta|com)\b", re.IGNORECASE)
 CARD_NUMBER = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+EDITORS = {"notepad", "wordpad", "winword", "notepad++", "obsidian", "onenote"}
 SEARCH_FIELD = re.compile(r"search|address|find|url|filter|look up", re.IGNORECASE)
 NEVER_PROGRAMS = {
     "jarvis", "cmd", "powershell", "pwsh", "windowsterminal", "wt", "conhost", "bash", "wsl",
@@ -369,10 +371,11 @@ class Computer:
             kind, field = await self.call(self.desktop.focused_field)
             if kind == "password":
                 raise HandsOff("I never press Enter in a password field.")
-            searching = program != "explorer" and SEARCH_FIELD.search(field)
+            new_line = kind == "text" and program in EDITORS
+            searching = kind == "text" and program != "explorer" and SEARCH_FIELD.search(field)
             question = (f"press Enter in {program or 'the app in front'} (it may send, open or "
                         "confirm something)")
-            if not searching and not await self.ask_user(question):
+            if not (new_line or searching) and not await self.ask_user(question):
                 raise HandsOff("The user didn't say yes to Enter. Click a clearly named button "
                                "instead, or say what is left.")
         await self.call(self.desktop.press, held, last, repeat)
@@ -444,12 +447,16 @@ class WindowsDesktop:
         return self.hands.name_at(x, y)
 
     def focused_field(self) -> tuple[str, str]:
-        """("password" | "text" | "unknown", the field's name)."""
+        """("password" | "text" | "other" | "unknown", the field's name). "text" is a place to
+        write in (an edit box or a document), not a button that has the focus."""
+        hands = self.hands
         try:
-            element = self.hands.accessibility()[0].GetFocusedElement()
+            element = hands.accessibility()[0].GetFocusedElement()
+            name = f"{element.CurrentName or ''} {element.CurrentAutomationId or ''}"
             if element.CurrentIsPassword:
-                return "password", element.CurrentName or ""
-            return "text", f"{element.CurrentName or ''} {element.CurrentAutomationId or ''}"
+                return "password", name
+            writing = element.CurrentControlType in {hands.EDIT, hands.DOCUMENT, hands.COMBO_BOX}
+            return ("text" if writing else "other"), name
         except Exception:  # noqa: BLE001
             return "unknown", ""
 
@@ -498,7 +505,19 @@ class WindowsDesktop:
             ctypes.windll.user32.mouse_event(flag, 0, 0, sign * WHEEL_STEP * amount, 0)
 
     def type_text(self, text: str):
-        self.hands.type_piece(text)
+        """A little slower than pynput's own typing, which some apps can't keep up with. A line
+        break is Shift+Enter: plain Enter would send the message in a chat app."""
+        self.hands.wait_for_free_keys()
+        keyboard = self.keys()
+        keys = keyboard.Controller()
+        for number, line in enumerate(text.split("\n")):
+            if number:
+                with keys.pressed(keyboard.Key.shift):
+                    keys.tap(keyboard.Key.enter)
+                time.sleep(LINE_SECS)
+            for character in line:
+                keys.type(character)
+                time.sleep(CHARACTER_SECS)
 
     def press(self, held: list[str], last: str, repeat: int):
         self.hands.wait_for_free_keys()

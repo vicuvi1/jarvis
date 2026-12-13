@@ -147,6 +147,7 @@ async def test_never_passwords_cards_terminals_the_windows_key_or_jarvis():
 async def test_enter_asks_except_in_a_search_field():
     computer_, desktop, asked, _ = hands(answers=[False])
     await computer_.grant()
+    desktop.front = "telegram"
     desktop.field = ("text", "Search")
     assert await computer_.run("key", {"text": "Return"}) == ("OK", False)
     desktop.field = ("text", "Message")
@@ -154,6 +155,18 @@ async def test_enter_asks_except_in_a_search_field():
     assert is_error and len(asked) == 1 and "Enter" in asked[0]
     assert await computer_.run("type", {"text": "hello"}) == ("OK", False)
     assert desktop.done == [("press", (), "enter", 1), ("type", "hello")]
+    computer_.end()
+
+
+async def test_enter_makes_a_new_line_in_notepad_but_asks_on_its_buttons():
+    computer_, desktop, asked, _ = hands(answers=[False])
+    await computer_.grant()
+    desktop.field = ("text", "Text editor")
+    assert await computer_.run("key", {"text": "Return"}) == ("OK", False)
+    desktop.field = ("other", "Save")
+    _, is_error = await computer_.run("key", {"text": "Return"})
+    assert is_error and len(asked) == 1
+    assert desktop.done == [("press", (), "enter", 1)]
     computer_.end()
 
 
