@@ -61,9 +61,10 @@ from voice.ducking import MusicDucker
 from voice.echo import EchoCancellingTransport
 from voice.name import without_name
 from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe
+from voice.profiles import device_pair
 from voice.push_to_talk import PushToTalkGate
 from voice.silence import SilentReply
-from voice.speech import make_tts, warm_up
+from voice.speech import make_tts, pronounce_english, warm_up
 from voice.stt import make_stt
 from voice.wake_word import WakeWordGate, load_turn_model
 from voice.written import WrittenPart
@@ -142,6 +143,10 @@ class VoiceEngine:
         self.turn_opened_by = "key"
         self.provider: dict | None = None
         self.plugins_loaded = False
+        self.status = "loading"
+        self.checking = self.cancel_check = False
+        self.device_index = None
+        self.pair = ""
         self.muted = False
         self.brain = None
         self.loop = asyncio.new_event_loop()
@@ -183,6 +188,7 @@ class VoiceEngine:
 
     def on_event(self, event: dict):
         if event["type"] == "status":
+            self.status = event["value"]
             self.ducker.follow("listening" if self.conversation else event["value"])
         if event["type"] in ("status", "user"):
             self.loop.call_soon_threadsafe(self._tell_plugins, event)
@@ -215,7 +221,7 @@ class VoiceEngine:
     async def _apply_mute(self):
         if not self.gate:
             return
-        self.gate.muted = self.muted
+        self.gate.muted = self.muted or self.checking
         if self.muted and isinstance(self.gate, WakeWordGate) and self.gate.by_wake:
             await self.gate.end_wake_turn()
         elif self.muted:
@@ -293,10 +299,14 @@ class VoiceEngine:
         if not await asyncio.to_thread(input_devices):
             raise NoMicrophone(NO_MICROPHONE)
         self.session = aiohttp.ClientSession()
+        self.device_index = settings["input_device"]
+        self.pair = await asyncio.to_thread(device_pair, self.device_index)
         transport = EchoCancellingTransport(
             LocalAudioTransportParams(
                 audio_in_enabled=True,
                 audio_out_enabled=True,
+                # Pipecat buffers 10 ms blocks before each hardware write.
+                audio_out_10ms_chunks={"piper": 4, "kokoro": 6, "natural": 8}.get(settings["tts"], 4),
                 input_device_index=existing_input_device(settings["input_device"]),
             )
         )
@@ -311,6 +321,7 @@ class VoiceEngine:
         self.gate = WakeWordGate(settings["gain"], transcribe if wake_word else None, turn_model,
                                  self._on_wake, self._after_turn, on_level=self._on_level,
                                  echo_lost_db=transport.echo.lost_db)
+        self.gate.apply_profile(self.manager.app_settings.get("audio_profiles").get(self.pair, {}))
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
         language = settings["language"]
@@ -320,8 +331,11 @@ class VoiceEngine:
         )
         if isinstance(stt, ParakeetSTTService):
             stt.on_nothing_heard = self._on_nothing_heard
+        if language == "en" and hasattr(tts, "add_text_transformer"):
+            tts.add_text_transformer(pronounce_english)
         await warm_up(tts)
         self.output = transport.output()
+        self.output.on_level = lambda db: self.on_event({"type": "output_level", "value": db})
         self.output.on_gap = lambda: self.on_event({"type": "audio_event", "kind": "gap"})
 
         @tts.event_handler("on_tts_request")
@@ -384,6 +398,12 @@ class VoiceEngine:
         """No audio from the mic for a while (device unplugged, PC woke from sleep): restart."""
         while True:
             await asyncio.sleep(WATCH_EVERY_SECS)
+            if self.status == "idle" and not self.checking:
+                pair = await asyncio.to_thread(device_pair, self.device_index)
+                if (pair and pair != self.pair and self.started_with and self.status == "idle"
+                        and not self.checking and not self.conversation):
+                    await self._restart(*self.started_with)
+                    return
             if self.gate and time.monotonic() - self.gate.last_audio_at > MIC_SILENT_RESTART_SECS:
                 logger.warning("No audio from the microphone; restarting the voice engine")
                 await self._heal()
@@ -423,7 +443,7 @@ class VoiceEngine:
         self.transcript_tap = None
 
     async def _press(self, dictate: bool = False):
-        if self.gate:
+        if self.gate and not self.checking:
             self._begin_input(dictate)
             self.reply_given = False
             self._new_reply()
@@ -499,6 +519,11 @@ class VoiceEngine:
 
     def _after_turn(self, had_speech: bool):
         if not had_speech:
+            # A noise can be too short even to reach recognition. Resume only
+            # already generated speech, never start a new tool or model request.
+            if self.turn_opened_by == "voice" and self.cut_off and not self.muted and not self.write_again:
+                self._on_nothing_heard()
+                return
             self.on_event({"type": "status", "value": "idle"})
             return
         self.cpu_started = time.process_time()

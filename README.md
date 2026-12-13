@@ -566,3 +566,19 @@ Claude Haiku, which can call plugin tools; risky tools ask for a yes first):
 ```powershell
 .\.venv\Scripts\python -m brain.repl
 ```
+
+## Voice and hologram settings
+
+In Settings, preview Fast (Piper), Balanced (Kokoro int8), or Natural (full Kokoro)
+before saving. Both Kokoro choices are for English. The first use may download a
+model. Previews use a fixed local sample and pause voice commands.
+
+Save a microphone selection first. With your usual output selected in Windows,
+choose **Calibrate microphone**. Follow the prompts for quiet, speech, short commands,
+listening and interrupting. Commands are suspended during this check. Only the
+device names, noise thresholds and starting gain are saved. Repeat with headphones
+and speakers separately. Jarvis checks for device changes when idle and restores
+saved levels for the active pair. **Reset calibration** clears the current pair.
+
+Hologram quality defaults to Balanced. Full keeps all rotating rings and glow.
+Minimal stops continuous rotation and keeps the voice level and approval cues.

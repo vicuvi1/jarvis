@@ -1430,7 +1430,7 @@ body.stage-on .holo { display: block; }
 body.stage-on.chat-open .holo { --holo: min(56vmin, 640px); }
 body.stage-on.board-open .holo { left: calc(100% - 78px); top: calc(100% - 78px); transform: translate(-50%, -50%) scale(0.2); }
 .holo-drift, .holo-turn { position: absolute; inset: 0; transform-style: preserve-3d; }
-.holo-turn { transition: transform 1.1s var(--ease); }
+.holo-turn { transition: transform 1.1s var(--ease), scale .32s ease; }
 .layer { position: absolute; inset: var(--in); translate: 0 0 calc(var(--gap) * var(--z)); transition: translate 1.1s var(--ease), opacity 0.6s; }
 .layer i { position: absolute; inset: 0; border-radius: 50%; animation: turn var(--speed) linear infinite var(--way, normal); }
 @keyframes turn { to { rotate: 360deg; } }
@@ -1488,9 +1488,48 @@ body.stage-on:is([data-state="thinking"], [data-state="loading"]) .holo { --hue:
 body.stage-on[data-state="error"] .holo { --hue: var(--error); }
 body.stage-on[data-state="muted"] .holo { --hue: #687080; }
 body.stage-on[data-state="listening"] .holo-turn { scale: calc(1.02 + var(--level) * 0.12); transition: transform 1.1s var(--ease), scale 0.1s linear; }
-body.stage-on[data-state="speaking"] .holo-wave { animation: holo-wave 1.8s ease-out infinite; }
-body.stage-on[data-state="speaking"] .holo-wave + .holo-wave { animation-delay: 0.9s; }
-@keyframes holo-wave { from { opacity: 0.85; transform: scale(1); } to { opacity: 0; transform: scale(1.7); } }
+body.stage-on[data-state="speaking"] .holo-wave {
+  opacity: calc(0.14 + 0.68 * var(--voice, 0));
+  transform: scale(calc(1 + 0.42 * var(--voice, 0)));
+  transition: opacity 120ms linear, transform 120ms ease-out;
+}
+body.stage-on[data-state="speaking"] .holo-wave + .holo-wave {
+  inset: 18%;
+  transition-duration: 240ms;
+}
+body.stage-on[data-state="thinking"] .holo-turn { scale: 0.94; }
+body.stage-on.understanding[data-state="thinking"] .holo-turn { scale: .86; transform: none; }
+body.stage-on.understanding[data-state="thinking"] .holo { --gap: 0px; --hue: #3fd0ff; }
+body.stage-on[data-face="ask"] .holo { --hue: #ffc261; }
+body.stage-on[data-face="ask"] .stage-state { color: #ffc261; }
+body.stage-on[data-state="muted"] .holo * { animation-play-state: paused !important; }
+body.stage-on[data-state="muted"] .holo { opacity: 0.54; }
+body.stage-on[data-state="error"] .holo { animation: error-pulse 480ms ease-out; }
+@keyframes error-pulse { 50% { opacity: 0.45; } }
+.holo-core .hold-label {
+  grid-area: 1 / 1;
+  pointer-events: none;
+  margin-top: 19%;
+  font: 600 clamp(10px, 1.65vmin, 15px) "Segoe UI", sans-serif;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--hue);
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+body[data-state="idle"] .holo-core:has(#talk:is(:hover, :focus-visible)) .hold-label { opacity: 1; }
+.holo-core #talk:focus-visible { outline: 2px solid var(--hue); outline-offset: 5px; }
+.holo-core #talk:active { box-shadow: inset 0 0 24px var(--soft); }
+body:not([data-graphics="full"]) .holo .layer i { filter: none; box-shadow: none; }
+body[data-graphics="balanced"] .holo .l-core i { filter: drop-shadow(0 0 10px var(--hue)); }
+body[data-graphics="balanced"] .holo :is(.l-dial, .l-frag, .l-ring) i { animation: none; }
+body[data-graphics="minimal"] .holo :is(.l-frag, .l-ring, .l-dial, .axis, .holo-wave + .holo-wave) { display: none; }
+body[data-graphics="minimal"] .holo * { animation: none !important; }
+body[data-graphics="minimal"] .holo .holo-turn { transform: none !important; }
+body[data-graphics="minimal"] .holo .holo-mark { opacity: 1 !important; scale: 1 !important; text-shadow: 0 0 8px var(--hue); }
+body[data-graphics="minimal"] .holo .layer { translate: none; }
+body.stage-on .confirm-card { border: 1px solid #ffc261; }
+body.stage-on .confirm-preview { max-height: 30vh; overflow: auto; overflow-wrap: anywhere; }
 
 /* A new state: a short flicker, like a hologram catching the light. */
 .holo.flicker :is(.layer, .holo-mark) { animation: flicker 0.35s steps(2) 1; }

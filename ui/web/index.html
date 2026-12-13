@@ -254,6 +254,21 @@
         <label>Speech recognition <select id="stt"></select></label>
         <label>Voice <select id="tts"></select></label>
         <label id="kokoro-voice-row">Kokoro voice <select id="kokoro-voice"></select></label>
+        <div class="row">
+          <button type="button" id="preview-voice" class="small">Preview voice</button>
+          <button type="button" id="calibrate" class="small">Calibrate microphone</button>
+          <button type="button" id="stop-check" class="small" hidden>Stop</button>
+        </div>
+        <div class="row">
+          <span class="note" id="profile-name"></span>
+          <button type="button" class="small" id="reset-profile" hidden>Reset calibration</button>
+        </div>
+        <p id="sound-check" role="status" class="note">Calibration takes about 30 seconds. Follow the prompts and talk over the second sample. Only sound levels are saved for this microphone and output.</p>
+        <label>Hologram quality <select id="graphics">
+          <option value="full">Full</option>
+          <option value="balanced">Balanced</option>
+          <option value="minimal">Minimal</option>
+        </select></label>
         <label>Mic gain <select id="gain"></select></label>
         <label>Names and words to get right
           <input id="custom-words" type="text" placeholder="Ana, Spotify, VS Code, Bucharest">
@@ -289,7 +304,7 @@
           </div>
           <span class="switch"><input id="quiet-music" type="checkbox"><span class="track"></span></span>
         </div>
-        <button id="settings-save" class="primary">Save voice settings</button>
+        <button id="settings-save" class="primary">Save settings</button>
         <p class="note">Saving restarts the voice engine (a few seconds).</p>
       </section>
       <section class="card">
@@ -607,8 +622,8 @@
   </section>
 
   <!-- The hologram: layers of light round the name. Only on the big screen. -->
-  <div id="holo" class="holo" aria-hidden="true">
-    <div class="holo-drift">
+  <div id="holo" class="holo">
+    <div class="holo-drift" aria-hidden="true">
       <div class="holo-turn">
         <span class="layer l-dial"><i></i></span>
         <span class="layer l-arcs"><i></i></span>
@@ -620,7 +635,8 @@
       </div>
     </div>
     <span class="holo-wave"></span><span class="holo-wave"></span>
-    <div id="holo-core" class="holo-core"><span class="holo-mark">JARVIS</span></div>
+    <div id="holo-core" class="holo-core"><span class="holo-mark" aria-hidden="true">JARVIS</span>
+      <span class="hold-label" aria-hidden="true">Hold to talk</span></div>
   </div>
 
   <section id="board" class="board" hidden aria-label="Report">

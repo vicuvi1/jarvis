@@ -53,6 +53,7 @@ from ui.things import Things
 from ui.tray import Tray
 from voice.audio import input_devices
 from voice.corrections import add_correction, learn
+from voice.profiles import check_sound
 from voice.speech import ENGLISH_ONLY_TTS, KOKORO_VOICES, LANGUAGES, TTS_OPTIONS
 from voice.stt import ENGLISH_ONLY, available_stt_options
 
@@ -122,6 +123,35 @@ class Api:
 
     def cancel_timer(self, alarm_id: int) -> list[dict]:
         return self._app.cancel_timer(alarm_id)
+
+    def audio_profile(self):
+        pair = self._app.engine.pair if self._app.engine else ""
+        return {"pair": pair, "saved": pair in self._app.settings.get("audio_profiles")}
+
+    def reset_audio_profile(self, pair):
+        engine = self._app.engine
+        if engine and engine.pair == pair and not engine.checking and engine.status == "idle":
+            profiles = self._app.settings.get("audio_profiles")
+            profiles.pop(pair, None)
+            self._app.settings.set("audio_profiles", profiles)
+            self._app.restart_engine()
+            return True
+        return False
+
+    def sound_check(self, language, mode, voice, calibrate=False):
+        engine = self._app.engine
+        if not engine or language not in LANGUAGES or mode not in TTS_OPTIONS or voice not in KOKORO_VOICES:
+            return {"error": "Select a voice and wait for Jarvis to start."}
+        try:
+            return engine.run(check_sound(engine, language, mode, voice, calibrate is True), timeout=120)
+        except Exception:  # noqa: BLE001
+            engine.cancel_check = True
+            logger.exception("Sound check failed")
+            return {"error": "Check your microphone, speakers and voice model, then try again."}
+
+    def stop_sound_check(self):
+        if self._app.engine:
+            self._app.engine.cancel_check = True
 
     def save_settings(self, values: dict) -> dict:
         return self._app.save_settings(values)
@@ -994,6 +1024,8 @@ class JarvisApp:
                 for fact_id, ts, text in reversed(plugin.facts())]
 
     def save_settings(self, values: dict) -> dict:
+        if values.get("graphics") in ("full", "balanced", "minimal"):
+            self.settings.set("graphics", values["graphics"])
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",
                     "kokoro_voice", "custom_words", "dictation_key", "dictation_cleanup",
                     "follow_up", "barge_in", "quiet_music", "explain_key"):

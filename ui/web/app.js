@@ -71,6 +71,8 @@ const jarvis = {
       setStatus(event.value);
     }
     else if (event.type === "user") {
+      document.body.classList.remove("understanding");
+      if ($("confirm").hidden) $("stage-state").textContent = STATUS_TEXT[lastStatus] || lastStatus;
       addUserMessage(event.text, event.spoken);
       stageSay("you", event.text);
     }
@@ -79,12 +81,18 @@ const jarvis = {
       stageSay("jarvis", event.text);
     }
     else if (event.type === "assistant_end") {
+      stageWho = "";
       $("announcer").textContent = lastMessage("jarvis")?.raw || "";
       currentReply = null;
       placeUndo();
       refreshDashboard();
       refreshConversations();
       refreshProtocols();
+    }
+    else if (event.type === "sound_check") $("sound-check").textContent = event.message;
+    else if (event.type === "output_level" && lastStatus === "speaking" && stageOn) {
+      const amplitude = Math.min(1, Math.max(0, (event.value + 52) / 40));
+      $("holo").style.setProperty("--voice", amplitude.toFixed(2));
     }
     else if (event.type === "level") setLevel(event.value);
     else if (event.type === "error") showBanner(event.message);
@@ -109,11 +117,15 @@ function setStatus(value) {
     happyUntil = Date.now() + HAPPY_SECS * 1000;
     setTimeout(showFace, HAPPY_SECS * 1000 + 50);
   }
+  if (value !== "speaking") $("holo").style.removeProperty("--voice");
+  const understanding = lastStatus === "listening" && value === "thinking";
+  document.body.classList.toggle("understanding", understanding);
   lastStatus = value;
   const shown = muted && value === "idle" ? "muted" : value;
-  if (document.body.dataset.state !== shown && stageOn) flicker();
+  if (document.body.dataset.state !== shown && stageOn && document.body.dataset.graphics === "full") flicker();
   document.body.dataset.state = shown;
-  $("stage-state").textContent = STATUS_TEXT[shown] || shown;
+  $("stage-state").textContent = !$("confirm").hidden ? "Approval needed"
+    : understanding ? "Understanding" : STATUS_TEXT[shown] || shown;
   stayAwake();
   const wakeWord = state?.settings.listen_mode === "wake_word";
   const hint = shown === "idle" && talkingFreely ? FREE_TALK_HINT
@@ -197,6 +209,7 @@ let confirmTimer = null;
 function showConfirm(prompt, preview = "") {
   clearTimeout(confirmTimer);
   $("confirm").hidden = !prompt;
+  $("stage-state").textContent = prompt ? "Approval needed" : STATUS_TEXT[document.body.dataset.state] || lastStatus;
   showFace();
   showHeadline();
   if (!prompt) return;
@@ -209,6 +222,7 @@ function showConfirm(prompt, preview = "") {
   currentReply = null;
   closePanels();
   addToChat($("confirm"));
+  if (stageOn) openDrawer("chat");
   confirmTimer = setTimeout(() => {
     showConfirm(null);
     if (works.now?.status === "asking") showWork({ ...works.now, status: "stopped", result: "You didn't answer, so I left it." });
@@ -322,6 +336,7 @@ function setStage(on, forBoard = false) {
   $("stage").hidden = !on;
   if (on) {
     $("holo-core").append($("talk"));
+    if (!$("confirm").hidden) openDrawer("chat");
     unfold();
     tickStageClock();
   } else {
@@ -349,11 +364,17 @@ function flicker() {
 /* One line under the hologram: what you said, then what Jarvis says (the spoken part only). */
 function stageSay(who, text) {
   const line = $("stage-said");
-  if (who !== stageWho || who === "you") line.dataset.raw = "";
+  if (who !== stageWho || who === "you") {
+    line.dataset.raw = "";
+    line.dataset.opened = "";
+  }
   stageWho = who;
   line.dataset.raw = (line.dataset.raw || "") + text;
   const [spoken, written] = line.dataset.raw.split("\n---");
-  if (who === "jarvis" && written?.trim() && stageOn) openDrawer("chat");
+  if (who === "jarvis" && written?.trim() && stageOn && !line.dataset.opened) {
+    line.dataset.opened = "yes";
+    if (!document.body.classList.contains("menu-open")) openDrawer("chat");
+  }
   line.dataset.who = who === "you" ? "You" : "Jarvis";
   line.textContent = spoken.trim().length > 240 ? `…${spoken.trim().slice(-240)}` : spoken.trim();
 }
@@ -361,6 +382,7 @@ function stageSay(who, text) {
 /* On the big screen the chat and the menu are drawers: the chat slides in from the right
    (typing opens it, and so does an answer with a written part), the menu from the left. */
 function openDrawer(which) {
+  if (which !== "chat" && stageWho === "jarvis") $("stage-said").dataset.opened = "yes";
   document.body.classList.toggle("chat-open", which === "chat");
   document.body.classList.toggle("menu-open", which === "menu");
   $("stage-chat").setAttribute("aria-expanded", which === "chat");
@@ -1603,10 +1625,41 @@ function fillTtsOptions(language, selected) {
 }
 
 function showKokoroVoice() {
-  $("kokoro-voice-row").hidden = $("tts").value !== "kokoro";
+  $("kokoro-voice-row").hidden = $("tts").value === "piper";
+}
+
+async function showProfile() {
+  const profile = await window.pywebview.api.audio_profile();
+  $("profile-name").textContent = profile.pair
+    ? (profile.saved ? "Calibrated on " : "Using ") + profile.pair : "Waiting for audio devices";
+  $("reset-profile").hidden = !profile.saved;
+  $("reset-profile").dataset.pair = profile.pair;
+}
+
+async function soundCheck(calibrate) {
+  const message = $("sound-check");
+  if (calibrate && $("input-device").value !== String(state.settings.input_device ?? "")) {
+    message.textContent = "Save the new microphone first, then reopen settings.";
+    return;
+  }
+  $("settings-save").disabled = $("preview-voice").disabled = $("calibrate").disabled = true;
+  $("stop-check").hidden = false;
+  message.textContent = "Preparing the selected voice...";
+  try {
+    const result = await window.pywebview.api.sound_check(
+      $("language").value, $("tts").value, $("kokoro-voice").value, calibrate);
+    message.textContent = result.message || result.error;
+    if (calibrate) await showProfile();
+  } catch {
+    message.textContent = "Could not run the sound check.";
+  } finally {
+    $("settings-save").disabled = $("preview-voice").disabled = $("calibrate").disabled = false;
+    $("stop-check").hidden = true;
+  }
 }
 
 function fillSettings() {
+  $("graphics").value = document.body.dataset.graphics = state.settings.graphics || "balanced";
   const devices = [["", "System default"], ...state.devices.map((d) => [d.index, d.name])];
   fillSelect($("input-device"), devices, state.settings.input_device ?? "");
   fillSelect($("language"), Object.entries(state.languages), state.settings.language);
@@ -1633,6 +1686,7 @@ async function saveSettings() {
     input_device: device === "" ? null : Number(device),
     language: $("language").value,
     stt: $("stt").value,
+    graphics: $("graphics").value,
     tts: $("tts").value,
     kokoro_voice: $("kokoro-voice").value,
     gain: $("gain").value,
@@ -1645,6 +1699,7 @@ async function saveSettings() {
     quiet_music: $("quiet-music").checked,
     listen_mode: $("listen-mode").value,
   });
+  document.body.dataset.graphics = state.settings.graphics;
   fillBarPicks();
   setStatus(lastStatus);
   closePanels();
@@ -1656,6 +1711,7 @@ function openPanel(id) {
 }
 
 function closePanels() {
+  if (!$("stop-check").hidden) window.pywebview.api.stop_sound_check();
   document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = true));
   $("scrim").hidden = true;
 }
@@ -1698,6 +1754,7 @@ $("performance-refresh").addEventListener("click", refreshPerformance);
 
 async function openSettings() {
   openPanel("settings");
+  showProfile();
   refreshPerformance();
   renderCorrections(await window.pywebview.api.corrections());
   renderProviders(await window.pywebview.api.providers());
@@ -2381,6 +2438,14 @@ $("language").addEventListener("change", () => {
   fillTtsOptions($("language").value, $("tts").value);
 });
 $("tts").addEventListener("change", showKokoroVoice);
+$("reset-profile").addEventListener("click", async () => {
+  const cleared = await window.pywebview.api.reset_audio_profile($("reset-profile").dataset.pair);
+  $("sound-check").textContent = cleared ? "Using default levels." : "Wait until Jarvis is ready and retry.";
+  await showProfile();
+});
+$("preview-voice").addEventListener("click", () => soundCheck(false));
+$("calibrate").addEventListener("click", () => soundCheck(true));
+$("stop-check").addEventListener("click", () => window.pywebview.api.stop_sound_check());
 document.addEventListener("keydown", (event) => {
   if (event.key === "F11") {
     event.preventDefault();

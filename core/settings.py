@@ -10,6 +10,8 @@ except ImportError:
 
 DEFAULTS = {
     "input_device": None,
+    "audio_profiles": {},
+    "graphics": "balanced",
     "stt": "parakeet",
     "gain": "auto",
     "language": "en",

@@ -44,5 +44,5 @@ async def benchmark(name):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("voice", choices=("kokoro", "piper"), default="kokoro", nargs="?")
+    parser.add_argument("voice", choices=("kokoro", "natural", "piper"), default="kokoro", nargs="?")
     asyncio.run(benchmark(parser.parse_args().voice))
