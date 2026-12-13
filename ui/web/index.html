@@ -215,148 +215,211 @@
   <div id="drop-here" class="drop-here" hidden><p>Drop it here</p><small>PDF, Word, text or a picture</small></div>
   <div id="scrim" class="scrim" hidden></div>
 
-  <aside id="settings" class="panel" hidden>
+  <aside id="settings" class="panel settings-panel" aria-labelledby="settings-title" hidden>
     <div class="panel-header">
-      <h2>Settings</h2>
+      <h2 id="settings-title">Settings</h2>
       <button id="settings-close" class="icon-button" aria-label="Close settings">
         <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
       </button>
     </div>
-    <div class="panel-body">
-      <section class="card">
-        <h3>General</h3>
-        <div class="row">
-          <div>
-            <div class="row-title">Start with Windows</div>
-            <div class="note">Jarvis starts in the tray when you sign in.</div>
+    <div class="settings-layout">
+      <nav class="settings-tabs" aria-label="Settings sections">
+        <button type="button" data-tab="general"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg>General</button>
+        <button type="button" data-tab="voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg>Voice</button>
+        <button type="button" data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zm2 2v8h14V8zm1 1h2v2H6zm3 0h2v2H9zm3 0h2v2h-2zm3 0h2v2h-2zM7 13h10v2H7z"/></svg>Keys</button>
+        <button type="button" data-tab="ai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500 14.100 9.900 21.500 12l-7.400 2.100L12 21.500l-2.100-7.400L2.500 12l7.400-2.100z"/></svg>AI</button>
+        <button type="button" data-tab="plugins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/></svg>Plugins</button>
+        <button type="button" data-tab="speed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16v2H4zM5 11h3v6H5zm5.500-5h3v11h-3zM16 8h3v9h-3z"/></svg>Speed</button>
+      </nav>
+      <div id="settings-body" class="panel-body settings-body">
+        <section class="card" data-tab="general">
+          <h3>App</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Start with Windows</span><span class="note">Jarvis starts in the tray when you sign in.</span></span>
+            <span class="switch"><input id="start-with-windows" type="checkbox"><span class="track"></span></span>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Mini Jarvis</span><span class="note">While you work in another app, a small Jarvis in the corner shows what it heard, its answer and its yes or no questions.</span></span>
+            <span class="switch"><input id="mini-window" type="checkbox"><span class="track"></span></span>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Hologram quality</span><span class="note">Lower it if the PC feels slow.</span></span>
+            <select id="graphics">
+              <option value="full">Full</option>
+              <option value="balanced">Balanced</option>
+              <option value="minimal">Minimal</option>
+            </select>
+          </label>
+        </section>
+
+        <section class="card" data-tab="voice">
+          <h3>Listening</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">How to talk to Jarvis</span></span>
+            <select id="listen-mode"></select>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Microphone</span></span>
+            <select id="input-device"></select>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Mic gain</span></span>
+            <select id="gain"></select>
+          </label>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">Calibrate microphone</span><span id="sound-check" role="status" class="note">About 30 seconds. Follow the prompts and talk over the second sample. Only sound levels are saved for this microphone and output.</span><span class="note" id="profile-name"></span></span>
+            <span class="setting-actions">
+              <button type="button" id="calibrate" class="secondary small">Calibrate</button>
+              <button type="button" id="stop-check" class="secondary small" hidden>Stop</button>
+              <button type="button" id="reset-profile" class="secondary small" hidden>Reset</button>
+            </span>
           </div>
-          <span class="switch"><input id="start-with-windows" type="checkbox"><span class="track"></span></span>
-        </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Mini Jarvis</div>
-            <div class="note">While you work in another app, a small Jarvis in the corner shows what it heard, its answer, and its yes or no questions.</div>
+        </section>
+        <section class="card" data-tab="voice">
+          <h3>Conversation</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Listen for a follow-up</span><span class="note">After an answer the microphone stays open for about ten seconds, so "and tomorrow?" needs no key. Turn it off if a TV or other voices set it off.</span></span>
+            <span class="switch"><input id="follow-up" type="checkbox"><span class="track"></span></span>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Stop when I talk</span><span class="note">Start talking while Jarvis speaks and it goes quiet and listens.</span></span>
+            <span class="switch"><input id="barge-in" type="checkbox"><span class="track"></span></span>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Quiet music while we talk</span><span class="note">Other apps get quieter while you talk, then go back to how they were.</span></span>
+            <span class="switch"><input id="quiet-music" type="checkbox"><span class="track"></span></span>
+          </label>
+        </section>
+        <section class="card" data-tab="voice">
+          <h3>Understanding you</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Language</span></span>
+            <select id="language"></select>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Speech recognition</span></span>
+            <select id="stt"></select>
+          </label>
+          <label class="setting setting-wide">
+            <span class="setting-text"><span class="setting-title">Names and words to get right</span><span class="note">Separate with commas. When Jarvis hears something close, it uses your spelling.</span></span>
+            <input id="custom-words" type="text" placeholder="Ana, Spotify, VS Code, Bucharest">
+          </label>
+          <div class="setting setting-wide">
+            <span class="setting-text"><span class="setting-title">Corrections you taught</span><span class="note">Open a turn in the talk log and type what you really said to add one.</span></span>
+            <ul id="corrections" class="memories"></ul>
           </div>
-          <span class="switch"><input id="mini-window" type="checkbox"><span class="track"></span></span>
-        </div>
-      </section>
-      <section class="card">
-        <h3>Voice performance</h3>
-        <p class="note" id="performance-summary" aria-live="polite"></p>
-        <div class="bars" id="performance-bars"></div>
-        <p class="note" id="performance-health"></p>
-        <p class="note">Speech end is estimated from quiet audio. Output means the first completed device write. Bluetooth and speaker delay can add time. Routing, tools and text buffering also take time.</p>
-        <h3>Reliability</h3>
-        <table><thead><tr><th>Measure</th><th>Last 7 days</th><th>Previous 7</th></tr></thead>
-          <tbody id="reliability"></tbody>
-        </table>
-        <p class="note">Rates use logged turns and completed tool calls. Private chat is excluded. Missed speech counts empty voice transcripts.</p>
-        <button type="button" class="secondary small" id="performance-refresh">Refresh measurements</button>
-      </section>
-      <section class="card">
-        <h3>Voice</h3>
-        <label>How to talk to Jarvis <select id="listen-mode"></select></label>
-        <label>Microphone <select id="input-device"></select></label>
-        <label>Language <select id="language"></select></label>
-        <label>Speech recognition <select id="stt"></select></label>
-        <label>Intelligence <select id="intelligence">
-          <option value="standard">Current model</option>
-          <option value="adaptive">Adaptive Claude (higher cost)</option>
-        </select></label>
-        <p class="note">Adaptive uses Sonnet for comparisons and Opus for deep analysis. Set a daily limit in Spending. Other providers keep their selected model.</p>
-        <label>Voice <select id="tts"></select></label>
-        <label>Pronunciation <input id="pronunciations" type="text" maxlength="1000" placeholder="Ana=Ah nah, Chisinau=Kee shee now"></label>
-        <p class="note">Choose a speaking style in Plugins under Personality. Preview local voices here. A Deepgram key enables a paid English sample.</p>
-        <label id="kokoro-voice-row">Kokoro voice <select id="kokoro-voice"></select></label>
-        <div class="row">
-          <button type="button" id="preview-voice" class="small">Preview voice</button>
-          <button type="button" id="cloud-sample" class="small" hidden>Compare Deepgram (paid)</button>
-          <button type="button" id="calibrate" class="small">Calibrate microphone</button>
-          <button type="button" id="stop-check" class="small" hidden>Stop</button>
-        </div>
-        <div class="row">
-          <span class="note" id="profile-name"></span>
-          <button type="button" class="small" id="reset-profile" hidden>Reset calibration</button>
-        </div>
-        <p id="sound-check" role="status" class="note">Calibration takes about 30 seconds. Follow the prompts and talk over the second sample. Only sound levels are saved for this microphone and output.</p>
-        <label>Hologram quality <select id="graphics">
-          <option value="full">Full</option>
-          <option value="balanced">Balanced</option>
-          <option value="minimal">Minimal</option>
-        </select></label>
-        <p class="note">Trusted searches in Jarvis's browser</p>
-        <label><input type="checkbox" id="trust_youtube"> YouTube videos</label>
-        <label><input type="checkbox" id="trust_wikipedia"> Wikipedia articles</label>
-        <p class="note">Skip the five-minute permission question for your direct searches on checked sites. Say "end navigation" to forget the current list.</p>
-        <label>Mic gain <select id="gain"></select></label>
-        <label>Names and words to get right
-          <input id="custom-words" type="text" placeholder="Ana, Spotify, VS Code, Bucharest">
-        </label>
-        <p class="note">Separate with commas. When Jarvis hears something close to one of these, it uses your spelling.</p>
-        <label>Dictation key (hold it and speak to type) <select id="dictation-key"></select></label>
-        <div class="row">
-          <div>
-            <div class="row-title">Clean up dictation</div>
-            <div class="note">Claude fixes punctuation and misheard words before typing. About a second slower, and what you dictate goes to Anthropic.</div>
+        </section>
+        <section class="card" data-tab="voice">
+          <h3>Jarvis's voice</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Voice engine</span></span>
+            <select id="tts"></select>
+          </label>
+          <label class="setting" id="kokoro-voice-row">
+            <span class="setting-text"><span class="setting-title">Kokoro voice</span></span>
+            <select id="kokoro-voice"></select>
+          </label>
+          <label class="setting setting-wide">
+            <span class="setting-text"><span class="setting-title">Pronunciation</span><span class="note">Choose a speaking style in Plugins under Personality.</span></span>
+            <input id="pronunciations" type="text" maxlength="1000" placeholder="Ana=Ah nah, Chisinau=Kee shee now">
+          </label>
+          <div class="setting-actions">
+            <button type="button" id="preview-voice" class="secondary small">Preview voice</button>
+            <button type="button" id="cloud-sample" class="secondary small" hidden>Compare Deepgram (paid)</button>
           </div>
-          <span class="switch"><input id="dictation-cleanup" type="checkbox"><span class="track"></span></span>
-        </div>
-        <label>Explain key (press it: Jarvis explains the selected text, or your screen) <select id="explain-key"></select></label>
-        <div class="row">
-          <div>
-            <div class="row-title">Listen for a follow-up</div>
-            <div class="note">After an answer the microphone stays open for about ten seconds, so "and tomorrow?" needs no key. Turn it off if a TV or other voices set it off.</div>
+        </section>
+
+        <section class="card" data-tab="keys">
+          <h3>Keys</h3>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">Talk</span><span class="note">Hold it and speak.</span></span>
+            <kbd>Ctrl+1</kbd>
           </div>
-          <span class="switch"><input id="follow-up" type="checkbox"><span class="track"></span></span>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Dictation</span><span class="note">Hold it and speak: Jarvis types what you say into the app in front.</span></span>
+            <select id="dictation-key"></select>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Clean up dictation</span><span class="note">Claude fixes punctuation and misheard words before typing. About a second slower, and what you dictate goes to Anthropic.</span></span>
+            <span class="switch"><input id="dictation-cleanup" type="checkbox"><span class="track"></span></span>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Explain</span><span class="note">Press it: Jarvis explains the selected text, or your screen.</span></span>
+            <select id="explain-key"></select>
+          </label>
+        </section>
+
+        <section class="card" data-tab="ai">
+          <h3>AI that answers</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Who answers your questions</span><span class="note">Background tasks, second opinions and dictation clean-up always use Claude.</span></span>
+            <select id="brain"></select>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Intelligence</span><span class="note">Adaptive uses Sonnet for comparisons and Opus for deep analysis. Set a daily limit in Spending.</span></span>
+            <select id="intelligence">
+              <option value="standard">Current model</option>
+              <option value="adaptive">Adaptive Claude (higher cost)</option>
+            </select>
+          </label>
+          <ul id="providers" class="memories"></ul>
+          <div class="setting-actions"><button id="provider-new" type="button" class="secondary small">Add a provider</button></div>
+          <form id="provider-form" class="provider-form" autocomplete="off" hidden>
+            <label>Service <select id="provider-preset"></select></label>
+            <label>Name <input id="provider-name" type="text"></label>
+            <label>Address <input id="provider-url" type="text" placeholder="https://…/v1"></label>
+            <label>Model <input id="provider-model" type="text" placeholder="The model's exact name, from the provider's site"></label>
+            <label>API key <input id="provider-key" type="password" placeholder="Leave empty for a model on this PC"></label>
+            <div class="price-fields">
+              <label>Input price <input id="provider-price-in" type="text" inputmode="decimal" placeholder="$ per 1M tokens"></label>
+              <label>Output price <input id="provider-price-out" type="text" inputmode="decimal" placeholder="$ per 1M tokens"></label>
+            </div>
+            <p class="note">The prices are only used to show your spending. The key is stored in the Windows Credential Manager. What you say to Jarvis, and what its tools find (emails, files), goes to the provider you choose.</p>
+            <p id="provider-error" class="field-error"></p>
+            <button type="submit" class="primary">Save provider</button>
+          </form>
+        </section>
+        <section class="card" data-tab="ai">
+          <h3>Trusted searches</h3>
+          <p class="note">Skip the five-minute permission question for your direct searches on these sites. Say "end navigation" to forget the current list.</p>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">YouTube videos</span></span>
+            <span class="switch"><input id="trust_youtube" type="checkbox"><span class="track"></span></span>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Wikipedia articles</span></span>
+            <span class="switch"><input id="trust_wikipedia" type="checkbox"><span class="track"></span></span>
+          </label>
+        </section>
+
+        <div class="settings-group" data-tab="plugins">
+          <h3 class="section-title">Plugins</h3>
+          <div id="plugins"></div>
+          <h3 class="section-title">Tool servers (MCP)</h3>
+          <div id="mcp-servers"></div>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Stop when I talk</div>
-            <div class="note">Start talking while Jarvis speaks and it goes quiet and listens. Turn it off if a TV or other voices interrupt it.</div>
-          </div>
-          <span class="switch"><input id="barge-in" type="checkbox"><span class="track"></span></span>
-        </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Quiet music while we talk</div>
-            <div class="note">Other apps get quieter while you and Jarvis talk, so it hears you better, then go back to how they were.</div>
-          </div>
-          <span class="switch"><input id="quiet-music" type="checkbox"><span class="track"></span></span>
-        </div>
-        <button id="settings-save" class="primary">Save settings</button>
-        <p class="note">Saving restarts the voice engine (a few seconds).</p>
-      </section>
-      <section class="card">
-        <h3>Corrections you taught</h3>
-        <p class="note">Open a turn in the talk log and type what you really said to add one.</p>
-        <ul id="corrections" class="memories"></ul>
-      </section>
-      <section class="card">
-        <h3>AI that answers</h3>
-        <label>Who answers your questions <select id="brain"></select></label>
-        <p class="note">Background tasks, second opinions and dictation clean-up always use Claude.</p>
-        <ul id="providers" class="memories"></ul>
-        <button id="provider-new" type="button" class="secondary">Add a provider</button>
-        <form id="provider-form" class="provider-form" autocomplete="off" hidden>
-          <label>Service <select id="provider-preset"></select></label>
-          <label>Name <input id="provider-name" type="text"></label>
-          <label>Address <input id="provider-url" type="text" placeholder="https://…/v1"></label>
-          <label>Model <input id="provider-model" type="text" placeholder="The model's exact name, from the provider's site"></label>
-          <label>API key <input id="provider-key" type="password" placeholder="Leave empty for a model on this PC"></label>
-          <div class="price-fields">
-            <label>Input price <input id="provider-price-in" type="text" inputmode="decimal" placeholder="$ per 1M tokens"></label>
-            <label>Output price <input id="provider-price-out" type="text" inputmode="decimal" placeholder="$ per 1M tokens"></label>
-          </div>
-          <p class="note">The prices are only used to show your spending. The key is stored in the Windows Credential Manager. What you say to Jarvis, and what its tools find (emails, files), goes to the provider you choose.</p>
-          <p id="provider-error" class="field-error"></p>
-          <button type="submit" class="primary">Save provider</button>
-        </form>
-      </section>
-      <h3 class="section-title">Plugins</h3>
-      <div id="plugins"></div>
-      <h3 class="section-title">Tool servers (MCP)</h3>
-      <div id="mcp-servers"></div>
+
+        <section class="card" data-tab="speed">
+          <h3>Voice performance</h3>
+          <p class="note" id="performance-summary" aria-live="polite"></p>
+          <div class="bars" id="performance-bars"></div>
+          <p class="note" id="performance-health"></p>
+          <p class="note">Speech end is estimated from quiet audio. Output means the first completed device write. Bluetooth and speaker delay can add time.</p>
+          <div class="setting-actions"><button type="button" class="secondary small" id="performance-refresh">Refresh measurements</button></div>
+        </section>
+        <section class="card" data-tab="speed">
+          <h3>Reliability</h3>
+          <table><thead><tr><th>Measure</th><th>Last 7 days</th><th>Previous 7</th></tr></thead>
+            <tbody id="reliability"></tbody>
+          </table>
+          <p class="note">Rates use logged turns and completed tool calls. Private chat is excluded. Missed speech counts empty voice transcripts.</p>
+        </section>
+      </div>
     </div>
+    <footer class="settings-footer">
+      <p class="note">Saving restarts the voice engine (a few seconds).</p>
+      <button id="settings-save" class="primary">Save settings</button>
+    </footer>
   </aside>
 
   <aside id="project" class="panel" aria-labelledby="project-title" hidden>

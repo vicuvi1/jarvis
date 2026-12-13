@@ -1,7 +1,7 @@
 {
   "name": "memory",
-  "version": "1.3.0",
-  "description": "Remembers facts about you between days (\"remember that my sister is Ana\") and finds things in your past conversations. Claude sees the facts and what it finds. Stored only on this PC. Once a day it can also suggest facts it noticed in what you said; nothing is saved until you say so.",
+  "version": "1.4.0",
+  "description": "Remembers facts about you between days (\"remember that my sister is Ana\") and finds things in your past conversations. Claude sees the facts and what it finds. Stored on this PC, and as a Markdown file in a folder you pick (your Obsidian vault or Google Drive), if you pick one. Once a day it can also suggest facts it noticed in what you said; nothing is saved until you say so.",
   "class": "MemoryPlugin",
   "enabled": true,
   "permissions": ["history", "network"],
@@ -25,6 +25,12 @@
       "title": "Tidy up by itself",
       "description": "Once a day, if there are new facts, Claude Haiku merges the ones that say the same or contradict each other (the newest wins). The window shows what changed, and you can put it back.",
       "default": true
+    },
+    "folder": {
+      "type": "string",
+      "title": "Memory folder",
+      "description": "A folder for Jarvis in your Obsidian vault or Google Drive, e.g. G:\\My Drive\\Notes\\Jarvis. Jarvis keeps \"About me.md\" there and reads your edits back. Passwords, keys and card numbers stay only on this PC. Empty: only on this PC.",
+      "default": ""
     }
   }
 }

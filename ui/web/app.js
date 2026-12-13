@@ -1509,7 +1509,10 @@ $("talk").addEventListener("pointerup", release);
 $("talk").addEventListener("pointercancel", release);
 $("talk").addEventListener("pointerenter", wakeFace);
 $("performance-refresh").addEventListener("click", refreshPerformance);
-$("settings-button").addEventListener("click", openSettings);
+$("settings-button").addEventListener("click", () => openSettings());
+for (const tab of document.querySelectorAll(".settings-tabs [data-tab]")) {
+  tab.addEventListener("click", () => showSettingsTab(tab.dataset.tab));
+}
 $("activity-button").addEventListener("click", openActivity);
 $("activity-close").addEventListener("click", closePanels);
 $("talk-log-button").addEventListener("click", openTalkLog);
@@ -1601,7 +1604,7 @@ async function chooseBrain(brain) {
 $("brain").addEventListener("change", (event) => chooseBrain(event.target.value));
 $("bar-brain").addEventListener("change", async (event) => {
   if (event.target.value !== ADD_PROVIDER) return chooseBrain(event.target.value);
-  await openSettings();
+  await openSettings("ai");
   openProviderForm();
   $("provider-form").scrollIntoView({ block: "center" });
 });

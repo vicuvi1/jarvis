@@ -182,6 +182,9 @@ Each plugin = folder `plugins/<name>/` with:
 - Learning by itself: `plugins/memory` merges its facts once a day (`tidy`; the old ones stay in
   `old_facts` for "Put back"), `plugins/routines` offers a schedule (kind `"ask"`) for what is asked
   at the same time on three days, `plugins/mistakes` asks about a sentence that went wrong twice
+- Memory folder (`plugins/memory/folder.py`, memory setting `folder`): the facts are also kept as
+  "About me.md" in a folder the user picks (their Obsidian vault inside Google Drive). Their edits
+  come back on each question and once a minute; facts that look like a password never go there
 - Mistakes: `core/mistakes.py` copies each problem from the talk log into table `mistakes` once (the
   turn must be 2 minutes old), until somebody reviews them, next to what could be better (kinds in `IMPROVEMENTS`:
   ideas from the user or Claude, and commands that could be instant). Before improving Jarvis, read

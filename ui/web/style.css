@@ -1552,3 +1552,64 @@ body.resting .holo, body.resting .holo * { animation-play-state: paused; }
 .holo canvas { position: absolute; inset: -15%; width: 130%; height: 130%; pointer-events: none; }
 .holo.luminous .holo-drift, .holo.luminous .holo-wave { display: none; }
 .holo.luminous .holo-mark { text-shadow: 0 1px 8px #031423, 0 0 16px var(--hue); }
+
+/* Settings: a wide panel with sections on the left, one row per setting, Save always visible */
+.settings-panel { width: min(960px, 100%); }
+.settings-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 196px minmax(0, 1fr); }
+.settings-tabs { display: flex; flex-direction: column; gap: 4px; padding: 18px 12px; border-right: 1px solid var(--line); background: rgba(0, 0, 0, 0.14); }
+.settings-tabs button { display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 14px; font-weight: 500; text-align: left; cursor: pointer; transition: background 0.15s, color 0.15s; }
+.settings-tabs button svg { flex: none; width: 17px; height: 17px; fill: currentColor; opacity: 0.8; }
+.settings-tabs button:hover { background: var(--card-hover); color: var(--text); }
+.settings-tabs button[aria-current="page"] { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--text); box-shadow: inset 3px 0 0 var(--accent); }
+.settings-tabs button[aria-current="page"] svg { color: var(--accent); opacity: 1; }
+.settings-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.settings-body { padding: 22px 28px 32px; gap: 16px; }
+.settings-body .card { gap: 0; padding: 4px 22px 6px; }
+.settings-body .card > h3 { margin: 16px 0 6px; }
+.settings-body .card > .note { margin-bottom: 4px; }
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 270px); align-items: center; gap: 28px; padding: 14px 0; border-top: 1px solid var(--line); color: var(--text); font-size: 14px; font-weight: 400; }
+.card > h3 + .setting, .card > h3 + .note + .setting { border-top: 0; }
+.setting[hidden] { display: none; }
+.setting:has(> .switch), .setting:has(> kbd) { grid-template-columns: minmax(0, 1fr) auto; }
+.setting-wide { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.setting-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.setting-text .note:empty { display: none; }
+.setting-title { color: var(--text); font-size: 14px; font-weight: 500; }
+.setting .switch { margin-left: 0; justify-self: end; }
+.setting kbd { justify-self: end; font-size: 12px; }
+.setting-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.card > .setting-actions { justify-content: flex-start; padding: 12px 0 12px; border-top: 1px solid var(--line); }
+.card > .provider-form { padding: 12px 0 14px; }
+.card > .memories:not(:empty) { padding: 10px 0; }
+.card > table { margin: 4px 0 10px; }
+.settings-group { display: flex; flex-direction: column; gap: 12px; }
+.settings-group[hidden] { display: none; }
+.settings-group > .section-title:first-child { margin-top: 0; }
+.settings-footer { display: flex; align-items: center; justify-content: flex-end; gap: 18px; padding: 14px 24px; border-top: 1px solid var(--line); background: var(--bg-2); }
+.settings-footer .primary { min-width: 150px; }
+@media (max-width: 760px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .settings-tabs { flex-direction: row; overflow-x: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .settings-tabs button { flex: none; }
+  .settings-tabs button[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--accent); }
+  .settings-body { padding: 16px 16px 28px; }
+  .setting { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .settings-footer .note { display: none; }
+}
+
+/* The typing bar: a calm dark glass card, chips for the pickers, one bright button */
+.ask { padding: 12px 12px 10px; border-radius: 22px; background: linear-gradient(180deg, rgba(31, 35, 43, 0.97), rgba(17, 19, 24, 0.98)) padding-box, linear-gradient(var(--edge), var(--edge)) border-box, var(--colours) border-box; --edge: #2c313b; box-shadow: 0 24px 60px -26px #000, 0 0 0 1px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.ask:hover { --edge: #3b414d; }
+.ask-field { padding: 2px 8px 0; }
+.ask textarea { font-size: 16px; line-height: 26px; }
+.ask-tools { gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.ask-tool { width: 32px; height: 32px; margin-right: 2px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.04); color: var(--muted); }
+.ask-tool:hover { border-color: var(--line-strong); }
+label.pick { height: 32px; padding: 0 2px 0 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.04); color: #c3c8d2; }
+label.pick:hover, label.pick:focus-within { border-color: var(--line-strong); }
+.pick svg { width: 13px; height: 13px; opacity: 0.75; }
+.pick select { min-height: 30px; max-width: 160px; font-size: 12.5px; }
+.ask-main { width: 40px; height: 40px; border-radius: 12px; background: var(--accent); color: var(--ink); box-shadow: 0 8px 22px -8px color-mix(in srgb, var(--accent) 70%, transparent); }
+.ask-main:disabled { opacity: 1; background: rgba(255, 255, 255, 0.07); color: var(--faint); box-shadow: none; }
+.ask-main svg { width: 20px; height: 20px; }
+@media (max-width: 620px) { .pick select { max-width: 96px; } }

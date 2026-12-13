@@ -12,6 +12,9 @@ memories", then "save all", "save the first", "skip the second", "skip all").
 Tidying: on the same daily round, if there are new facts, one more Haiku call finds facts that
 say the same or contradict each other. They become one fact (the newest wins), and the old
 ones are kept aside, so the window can show what changed and put it back.
+
+Folder: when the user picks one (their Obsidian vault or a Google Drive folder), the facts are
+also kept there as "About me.md", and the user's edits of that file come back (folder.py).
 """
 import asyncio
 import re
@@ -23,6 +26,7 @@ import anthropic
 from core.idle import seconds_since_input
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.settings import env_var
+from plugins.memory import folder
 
 MAX_FACT_LENGTH = 300
 MAX_MESSAGE_LENGTH = 500
@@ -143,6 +147,9 @@ class MemoryPlugin(BasePlugin):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS old_facts (id INTEGER, ts REAL, text TEXT, "
             "became INTEGER, tidied REAL)")
+        self.ctx.store.execute(
+            "CREATE TABLE IF NOT EXISTS folder_state (path TEXT, written REAL, mtime REAL)")
+        self.folder_problem = ""
         self.client = anthropic.AsyncAnthropic(api_key=env_var("ANTHROPIC_API_KEY"), timeout=60)
         self.task = asyncio.create_task(self.watch_days())
 
@@ -153,6 +160,7 @@ class MemoryPlugin(BasePlugin):
     async def watch_days(self):
         while True:
             await asyncio.sleep(SUGGEST_CHECK_SECS)
+            self.sync_folder()
             if self.ctx.pause_reason():
                 continue
             last = self.last_run()
@@ -170,6 +178,48 @@ class MemoryPlugin(BasePlugin):
                 except Exception:
                     self.ctx.service_error()
                     self.ctx.log.exception("Tidying the memory failed")
+
+    async def on_settings_changed(self, key, value):
+        if key == "folder":
+            self.sync_folder()
+
+    def sync_folder(self):
+        """Keep "About me.md" in the chosen folder and the saved facts the same. The user's
+        edits of the file win, except over facts saved after Jarvis last wrote it."""
+        try:
+            path = folder.memory_file(self.ctx.settings.get("folder") or "")
+            if path is None:
+                return
+            row = self.ctx.store.execute("SELECT written, mtime FROM folder_state WHERE path = ?",
+                                         (str(path),)).fetchone()
+            written, mtime = row or (0.0, 0.0)
+            current = path.read_text(encoding="utf-8") if path.exists() else None
+            if current is not None and path.stat().st_mtime != mtime:
+                self.take_edits(folder.facts_in(current, MAX_FACT_LENGTH), written)
+            shown = [text for _, _, text in self.facts() if not folder.looks_secret(text)]
+            if current is None or folder.facts_in(current, MAX_FACT_LENGTH) != shown:
+                written = time.time()
+                mtime = folder.write(path, folder.as_markdown(shown, written))
+            else:
+                mtime = path.stat().st_mtime
+            self.ctx.store.execute("DELETE FROM folder_state")
+            self.ctx.store.execute("INSERT INTO folder_state VALUES (?, ?, ?)",
+                                   (str(path), written, mtime))
+            self.folder_problem = ""
+        except OSError as error:
+            if str(error) != self.folder_problem:
+                self.ctx.log.warning(f"Memory folder: {error}")
+            self.folder_problem = str(error)
+
+    def take_edits(self, file_facts: list[str], written: float):
+        """Make the saved facts what the file says. Kept anyway: facts saved since the file was
+        last written, and facts that never go into the file (they look like a password)."""
+        wanted = {fact.lower() for fact in file_facts}
+        for fact_id, ts, text in self.facts():
+            if text.lower() not in wanted and ts <= written and not folder.looks_secret(text):
+                self.forget(fact_id)
+        for fact in file_facts:
+            self.remember(fact)
 
     def last_tidy(self) -> tuple[str | None, float]:
         row = self.ctx.store.execute(
@@ -337,6 +387,7 @@ class MemoryPlugin(BasePlugin):
         return [row for row in self.facts() if any(word in row[2].lower() for word in words)]
 
     def prompt_context(self) -> str:
+        self.sync_folder()
         facts = self.facts()
         if not facts:
             return "\n".join(self.suggestion_lines())

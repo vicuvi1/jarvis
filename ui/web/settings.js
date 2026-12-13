@@ -169,8 +169,18 @@ async function refreshPerformance() {
 }
 
 
-async function openSettings() {
+function showSettingsTab(tab) {
+  for (const button of document.querySelectorAll(".settings-tabs [data-tab]")) {
+    if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  for (const part of document.querySelectorAll(".settings-body > [data-tab]")) part.hidden = part.dataset.tab !== tab;
+  $("settings-body").scrollTop = 0;
+}
+
+async function openSettings(tab = "general") {
   openPanel("settings");
+  showSettingsTab(tab);
   showProfile();
   refreshPerformance();
   renderCorrections(await window.pywebview.api.corrections());
