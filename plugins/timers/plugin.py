@@ -1,7 +1,10 @@
 """Timers, reminders and alarms, kept in the plugin's own SQLite file so they survive a restart.
 An alarm also rings (Windows' alarm sound) until the user says or types anything.
-"Snooze" with nothing of its own to snooze goes to the morning plugin (bus topic "snooze")."""
+"Snooze" with nothing of its own to snooze goes to the morning plugin (bus topic "snooze").
+The next alarm's time goes to bus topic "wake_at", so the morning plugin can make Windows wake
+the PC from sleep for it; while it rings the PC and screen stay on."""
 import asyncio
+import ctypes
 import re
 import sys
 import time
@@ -101,6 +104,12 @@ def when_text(moment: datetime) -> str:
     return f"{moment:%H:%M}" if moment.date() == datetime.now().date() else f"{moment:%A %H:%M}"
 
 
+def keep_awake(on: bool):
+    """Windows sleeps again 2 minutes after a wake by timer and leaves the screen dark."""
+    if sys.platform == "win32":
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x3 if on else 0))
+
+
 def play_alarm(on: bool):
     if sys.platform != "win32":
         return
@@ -126,6 +135,7 @@ class TimersPlugin(BasePlugin):
             self.ctx.store.execute("ALTER TABLE alarms ADD COLUMN repeat TEXT DEFAULT ''")
         self.ringing: asyncio.Task | None = None
         self.last_fired: tuple | None = None
+        self.wake_sent: float | None = -1.0
         self.unsubscribe = self.ctx.bus.subscribe("heard", self.on_heard)
         self.task = asyncio.create_task(self.watch())
 
@@ -143,17 +153,28 @@ class TimersPlugin(BasePlugin):
             self.ringing = None
 
     async def ring(self):
-        await asyncio.sleep(RING_AFTER_SECS)
-        play_alarm(True)
+        keep_awake(True)
         try:
+            await asyncio.sleep(RING_AFTER_SECS)
+            play_alarm(True)
             await asyncio.sleep(RING_MAX_SECS)
         finally:
             play_alarm(False)
+            keep_awake(False)
 
     async def watch(self):
         while True:
             await asyncio.sleep(CHECK_EVERY_SECS)
             await self.announce_due(time.time())
+            await self.send_next_alarm()
+
+    async def send_next_alarm(self):
+        """Tells the morning plugin when the next alarm rings (None: no alarm), when it changed."""
+        row = self.ctx.store.execute("SELECT MIN(due) FROM alarms WHERE kind = 'alarm'").fetchone()
+        due = row[0] if row else None
+        if due != self.wake_sent:
+            self.wake_sent = due
+            await self.ctx.bus.publish("wake_at", due)
 
     async def announce_due(self, now: float):
         due = self.ctx.store.execute(

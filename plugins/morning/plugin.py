@@ -50,6 +50,8 @@ from plugins.morning.sounds import sound_file
 
 TASK_NAME = "Jarvis wake-up"
 EARLY_TASK_NAME = "Jarvis wake-up early"
+TIMER_TASK_NAME = "Jarvis wake-up timer"
+TIMER_WAKE_EARLY_SECS = 60
 TEST_TASK_NAME = "Jarvis wake-up test"
 CHECK_EVERY_SECS = 20
 ACTIVE_WITHIN_SECS = 60
@@ -313,7 +315,8 @@ class MorningPlugin(BasePlugin):
         self.going_to_sleep: asyncio.Task | None = None
         self.unsubscribe = [self.ctx.bus.subscribe("heard", self.on_heard),
                             self.ctx.bus.subscribe("snooze", self.on_snooze),
-                            self.ctx.bus.subscribe("phone_reply", self.on_phone_reply)]
+                            self.ctx.bus.subscribe("phone_reply", self.on_phone_reply),
+                            self.ctx.bus.subscribe("wake_at", self.on_wake_at)]
         self.scheduling = asyncio.create_task(self.schedule_windows_wake())
         self.task = asyncio.create_task(self.watch())
 
@@ -327,6 +330,34 @@ class MorningPlugin(BasePlugin):
             self.ringing.cancel()
             play_sound(False)
         stay_awake(None)
+
+    async def on_wake_at(self, due: float | None):
+        """The timers plugin's next alarm: Windows wakes the PC a minute before it, so a
+        "wake me in 2 hours" also rings when the PC was put to sleep."""
+        if due is None or due - time.time() < TIMER_WAKE_EARLY_SECS:
+            await self.run_windows(f"Unregister-ScheduledTask -TaskName '{TIMER_TASK_NAME}' "
+                                   "-Confirm:$false -ErrorAction SilentlyContinue")
+            return
+        at = datetime.fromtimestamp(due - TIMER_WAKE_EARLY_SECS).replace(microsecond=0)
+        await self.run_windows(windows_wake_script(at, "", TIMER_TASK_NAME, once=True))
+
+    def prompt_context(self) -> str:
+        """So Claude can answer "will the alarm ring if the PC sleeps?" and "what does good
+        night do?" correctly instead of guessing."""
+        if self.setting("wake_up"):
+            alarm = (f"The morning alarm is on: {self.setting('wake_time')} "
+                     f"{self.setting('days')}"
+                     + (", up to 20 minutes earlier at the end of a sleep cycle"
+                        if self.setting("smart_wake") else "") + ".")
+        else:
+            alarm = "The morning alarm is off (\"turn on the morning alarm\" turns it on)."
+        return (f"{alarm} Jarvis's alarms (the morning alarm and timer alarms) wake the PC from "
+                "sleep by themselves: Windows wake tasks start the PC, then Jarvis rings. They do "
+                "not work when the PC is shut down or hibernated, or when Jarvis was quit. "
+                "\"Good night\" says the alarm time, turns the screens off and puts the PC to "
+                "sleep after 30 seconds. \"Test the alarm\" puts the PC to sleep and rings two "
+                "minutes later, to check it works. Also: \"No alarm tomorrow\", \"I'm away until "
+                "Friday\", \"How did I sleep?\", \"Show my sleep\", \"Sleep report\".")
 
     async def on_settings_changed(self, key: str, value):
         if key in ("wake_up", "wake_time", "days", "smart_wake"):

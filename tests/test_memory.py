@@ -72,7 +72,16 @@ async def test_tools(jarvis):
     assert (await jarvis.manager.run_tool("memory__forget", {"id": fact_id})).is_error
 
 
-async def test_prompt_shows_newest_facts_as_data(jarvis):
+def only_memory_speaks(jarvis, monkeypatch):
+    """Other plugins (the morning alarm, protocols) add their own notes for Claude; these tests
+    are about memory's."""
+    for name, loaded in jarvis.manager.plugins.items():
+        if name != "memory":
+            monkeypatch.setattr(loaded.plugin, "prompt_context", lambda: "")
+
+
+async def test_prompt_shows_newest_facts_as_data(jarvis, monkeypatch):
+    only_memory_speaks(jarvis, monkeypatch)
     assert await jarvis.manager.prompt_context() == {}
     await jarvis.manager.update_setting("memory", "prompt_limit", 5)
     for number in range(7):
@@ -86,7 +95,8 @@ async def test_prompt_shows_newest_facts_as_data(jarvis):
     assert "3 older facts are not shown" in prompt
 
 
-async def test_system_prompt_refreshes_only_when_memory_changes(jarvis):
+async def test_system_prompt_refreshes_only_when_memory_changes(jarvis, monkeypatch):
+    only_memory_speaks(jarvis, monkeypatch)
     processor = RouterProcessor(jarvis.router, jarvis.gate, lambda text: None, "BASE")
     pushed = []
 

@@ -189,3 +189,52 @@ def test_windows_mcp_client_asks_the_server_for_listed_tools_only():
     client = make_client(WINDOWS)
     args = client._server_params.args
     assert args[args.index("--tools") + 1] == "Snapshot,Wait,App,Click,Type,Scroll,Shortcut"
+
+
+async def test_typing_names_the_window_and_stops_when_it_changes(db):
+    windows = {"now": "Untitled - Notepad (notepad.exe)"}
+
+    async def window(args):
+        return windows["now"] if args.get("loc") else ""
+
+    server = McpServer(name="desk", title="Desk", description="", command=sys.executable, args=[],
+                       tools={"Type": McpTool(confirm_prompt="Type this into {verified_target}?",
+                                              target=window, preview=lambda args: args["text"])},
+                       missing_command="")
+    mcp, client = mcp_manager(db, server=server)
+    await mcp.set_enabled("desk", True)
+    gate, said = ConfirmGate(), []
+    tool = mcp.tools()["desk__Type"][1]
+    handler = make_handler("desk__Type", tool, mcp, gate, said.append)
+
+    await handler(FakeParams({"text": "- Gym\n- Shave"}))
+    assert said == []
+    assert gate.take() is None
+
+    params = FakeParams({"text": "- Gym\n- Shave", "loc": [960, 540]})
+    await handler(params)
+    assert said == ["Type this into Untitled - Notepad (notepad.exe)? Say yes or no."]
+    pending = gate.take()
+    assert pending.preview == "- Gym\n- Shave"
+    windows["now"] = "Claude (claude.exe)"
+    assert "changed" in await pending.run()
+    assert client.calls == []
+
+
+def test_windows_type_and_click_need_a_named_window():
+    from brain.window_at import describe
+    import os
+
+    tools = WINDOWS.tools
+    assert tools["Type"].target and tools["Click"].target and "loc" in tools["Type"].required
+    assert "{verified_target}" in tools["Type"].confirm_prompt
+    assert describe(("Untitled - Notepad", "notepad.exe", 1)) == "Untitled - Notepad (notepad.exe)"
+    assert describe(("Jarvis", "Jarvis.exe", os.getpid())) == ""
+    assert describe(None) == ""
+
+
+def test_i_said_yes_is_a_yes():
+    from brain.confirm import is_yes
+
+    assert is_yes("Yeah, said yes.") and is_yes("I said yes") and is_yes("Okay, yes, yes.")
+    assert not is_yes("I said no") and not is_yes("said maybe")

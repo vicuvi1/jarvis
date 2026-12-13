@@ -10,7 +10,7 @@ shows its problem in Settings; the app keeps running.
 import asyncio
 import re
 import shutil
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -18,6 +18,7 @@ from loguru import logger
 from mcp import StdioServerParameters
 from pipecat.services.mcp_service import MCPClient
 
+from brain.window_at import target_window
 from core.db import log_tool_call
 from core.plugin import Risk, Tool, ToolResult
 
@@ -32,7 +33,10 @@ class McpTool:
     """One server tool Jarvis uses. Anything that isn't clearly read-only is "confirm".
     description: replaces the server's own text for Claude. required: arguments Claude must
     always give, because the spoken question uses them. refuse(args): returns why these
-    arguments must not run, or None; checked by our code right before the tool runs."""
+    arguments must not run, or None; checked by our code right before the tool runs.
+    target(args): names what the action will touch, for the yes card ({verified_target}); the
+    bridge checks it again right before running and does nothing when it changed or is empty.
+    preview(args): the long part (the text to type), shown on the card instead of spoken."""
 
     risk: Risk = "confirm"
     confirm_prompt: str | None = None
@@ -40,6 +44,8 @@ class McpTool:
     description: str | None = None
     required: list[str] = field(default_factory=list)
     refuse: Callable[[dict], str | None] | None = None
+    target: Callable[[dict], Awaitable[str]] | None = None
+    preview: Callable[[dict], str] | None = None
 
 
 @dataclass
@@ -60,8 +66,16 @@ WINDOWS_TOOLS = {
     "Snapshot": McpTool("safe", fixed_args={"use_vision": False, "save_path": None}),
     "Wait": McpTool("safe"),
     "App": McpTool(confirm_prompt="Open or switch to {name}?"),
-    "Click": McpTool(confirm_prompt="Click on the screen?"),
-    "Type": McpTool(confirm_prompt='Type "{text}"?'),
+    "Click": McpTool(confirm_prompt="Click in {verified_target}?", target=target_window,
+                     required=["loc"]),
+    "Type": McpTool(
+        confirm_prompt="Type this into {verified_target}?", target=target_window,
+        required=["loc"], preview=lambda args: str(args.get("text", "")),
+        description=(
+            "Click at loc, then type text there. loc must be a point inside the text field, "
+            "read from a Snapshot taken after the window opened; never guess (not the middle "
+            "of the screen). The user's yes card names the window at loc. A new line in text "
+            "presses Enter, which sends the message in chat apps.")),
     "Scroll": McpTool(confirm_prompt="Scroll {direction}?"),
     "Shortcut": McpTool(confirm_prompt="Press {shortcut}?"),
 }
@@ -322,4 +336,6 @@ class McpManager:
             handler=None,
             risk=spec.risk,
             confirm_prompt=spec.confirm_prompt or f"Run {function.name}?",
+            target=spec.target,
+            preview=spec.preview,
         )

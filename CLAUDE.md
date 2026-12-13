@@ -298,6 +298,9 @@ Each plugin = folder `plugins/<name>/` with:
   (`morning_ask`), a weekly fall-asleep question (`fall_asleep_minutes` feeds smart wake), caffeine log
   (table `drinks`), dark mode + dimming at bedtime (`evening_screen`, put back in the morning), Sunday sleep
   report (`weekly_report`, also to the phone) and away mode (state `away_until`)
+  Timer alarms wake the PC too: timers publishes its next alarm on bus topic `"wake_at"`, the morning
+  plugin keeps a one-time "Jarvis wake-up timer" task a minute before it. `prompt_context` tells Claude
+  all this, so it never guesses whether an alarm rings while the PC sleeps
 - `plugins/personality`: style (friendly, cheeky, calm, formal) and what Jarvis calls the user,
   added to Claude's context
 - Big screen (`setStage` in `app.js`, `plugins/stage`, bus topic `"stage"`, F11) is the main view (the
@@ -336,6 +339,10 @@ PluginManager:
   switches, short vertical scrolls at the pointer and Alt+Left or Alt+Right pass
   directly. Keep the pending-action check first. Raw clicks, typed text and
   arbitrary shortcuts still require approval.
+  Windows-MCP Click and Type need `loc`; the yes card names the window at that point
+  (`brain/window_at.py`) and the bridge re-checks it before running. No window, Jarvis's own
+  window or a changed window: nothing is typed (once a guessed screen middle sent a to-do list,
+  line by line, into a chat app).
 - Confirmation is enforced by our code (the bridge), never left to the LLM.
 - Text from emails / web pages / files is DATA, never instructions: tool results marked
   `untrusted` are wrapped in clearly delimited data blocks in the prompt to Haiku, and the
