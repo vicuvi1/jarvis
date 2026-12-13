@@ -327,6 +327,7 @@ function setStage(on, forBoard = false) {
   } else {
     document.querySelector(".hero").prepend($("talk"));
     if (!$("board").hidden) closeBoard();
+    openDrawer(null);
   }
   stayAwake();
   window.pywebview?.api.set_big_screen(on);
@@ -351,9 +352,23 @@ function stageSay(who, text) {
   if (who !== stageWho || who === "you") line.dataset.raw = "";
   stageWho = who;
   line.dataset.raw = (line.dataset.raw || "") + text;
-  const spoken = line.dataset.raw.split("\n---")[0].trim();
+  const [spoken, written] = line.dataset.raw.split("\n---");
+  if (who === "jarvis" && written?.trim() && stageOn) openDrawer("chat");
   line.dataset.who = who === "you" ? "You" : "Jarvis";
-  line.textContent = spoken.length > 240 ? `…${spoken.slice(-240)}` : spoken;
+  line.textContent = spoken.trim().length > 240 ? `…${spoken.trim().slice(-240)}` : spoken.trim();
+}
+
+/* On the big screen the chat and the menu are drawers: the chat slides in from the right
+   (typing opens it, and so does an answer with a written part), the menu from the left. */
+function openDrawer(which) {
+  document.body.classList.toggle("chat-open", which === "chat");
+  document.body.classList.toggle("menu-open", which === "menu");
+  $("stage-chat").setAttribute("aria-expanded", which === "chat");
+  $("stage-menu").setAttribute("aria-expanded", which === "menu");
+}
+
+function toggleDrawer(which) {
+  openDrawer(document.body.classList.contains(`${which}-open`) ? null : which);
 }
 
 function showStageJob(work) {
@@ -1010,7 +1025,9 @@ function askKey(event) {
 function typeAnywhere(event) {
   const busy = event.target.closest("input, textarea, select, button") || !$("scrim").hidden;
   const letter = event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.altKey && !event.metaKey;
-  if (letter && !busy && !$("ask-input").disabled) $("ask-input").focus();
+  if (!letter || busy || $("ask-input").disabled) return;
+  if (stageOn) openDrawer("chat");
+  $("ask-input").focus();
 }
 
 let mainPressedAt = 0;
@@ -2341,11 +2358,21 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.key !== "Escape") return;
   if (!$("board").hidden) closeBoard();
-  else if (stageOn) setStage(false);
-  else closePanels();
+  else if (!$("scrim").hidden || !stageOn) closePanels();
+  else openDrawer(null);
 });
 $("stage-button").addEventListener("click", () => setStage(true));
 $("stage-exit").addEventListener("click", () => setStage(false));
+$("stage-chat").addEventListener("click", () => toggleDrawer("chat"));
+$("stage-menu").addEventListener("click", () => toggleDrawer("menu"));
+$("stage").addEventListener("click", (event) => {
+  if (!event.target.closest("button")) openDrawer(null);
+});
+document.querySelector(".rail").addEventListener("click", (event) => {
+  if (!stageOn || !event.target.closest("button")) return;
+  const inChat = event.target.closest(".run, #home-button, #things-button, #protocols-button");
+  openDrawer(inChat ? "chat" : null);
+});
 $("stage-mute").addEventListener("click", () => $("mute-button").click());
 $("stage-report").addEventListener("click", () => window.pywebview.api.show_report());
 setInterval(tickStageClock, 15000);
@@ -2368,4 +2395,5 @@ window.addEventListener("pywebviewready", async () => {
     setStatus("error");
     showBanner(state.error);
   }
+  setStage(true);
 });

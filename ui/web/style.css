@@ -1386,6 +1386,22 @@ button.board-picture:hover .board-play { background: var(--job); color: var(--in
 body.stage-on .confirm-card:not([hidden]) { position: fixed; z-index: 9; left: 50%; bottom: 96px; width: min(520px, calc(100% - 40px)); transform: translateX(-50%); }
 body.stage-on .banner { position: fixed; z-index: 9; top: 58px; left: 50%; transform: translateX(-50%); }
 
+/* On the big screen the chat column and the menu become drawers over the stage. Closed, they
+   wait off screen (moved with right/left, not transform, so the yes card inside the chat can
+   still float over the stage), and the stage makes room for an open chat. */
+body.stage-on { --drawer: min(560px, 46vw); }
+body.stage-on .rail { position: fixed; z-index: 9; top: 0; bottom: 0; left: -290px; visibility: hidden; background: #080a0e; box-shadow: 20px 0 60px -30px #000; transition: left 0.35s var(--ease), visibility 0s 0.35s; }
+body.stage-on.menu-open .rail { left: 0; visibility: visible; transition: left 0.35s var(--ease); }
+body.stage-on .main { position: fixed; z-index: 9; top: 0; bottom: 0; right: calc(-20px - var(--drawer)); width: var(--drawer); padding-top: 12px; visibility: hidden; border-left: 1px solid rgba(92, 200, 255, 0.18); background: rgba(8, 10, 14, 0.96); transition: right 0.35s var(--ease), visibility 0s 0.35s; }
+body.stage-on.chat-open .main { right: 0; visibility: visible; transition: right 0.35s var(--ease); }
+body.stage-on .main > header, body.stage-on .hero { display: none; }
+body.stage-on :is(.confirm-card, .banner) { visibility: visible; }
+body.stage-on .chat { mask-image: none; }
+.stage { transition: right 0.35s var(--ease); }
+body.stage-on.chat-open .stage { right: var(--drawer); }
+body.stage-on.chat-open .holo { left: calc((100% - var(--drawer)) / 2); }
+body.stage-on.chat-open .stage-job { display: none; }
+
 /* The hologram: layers of rings round the eclipse, in 3D. At rest they lie flat, one inside
    the other, like a badge. While Jarvis thinks or works they come apart: the stack turns
    sideways, the layers slide apart along a beam of light and each one turns on its own.

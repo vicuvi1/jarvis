@@ -577,12 +577,14 @@
 
   <section id="stage" class="stage" hidden aria-label="Big screen">
     <header class="stage-top">
+      <button id="stage-menu" class="hud-button" type="button" aria-expanded="false">Menu</button>
       <span class="stage-name">Jarvis</span>
       <span id="stage-state" class="stage-state">Ready</span>
       <span id="stage-clock" class="stage-clock"></span>
       <span class="stage-buttons">
+        <button id="stage-chat" class="hud-button" type="button" aria-expanded="false">Chat</button>
         <button id="stage-report" class="hud-button" type="button">Report</button>
-        <button id="stage-exit" class="hud-button" type="button" title="Back to the normal window (Esc)">Exit</button>
+        <button id="stage-exit" class="hud-button" type="button" title="The normal window, not full screen (F11)">Window</button>
       </span>
     </header>
     <div id="stage-job" class="stage-job" hidden></div>

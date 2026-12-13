@@ -335,7 +335,7 @@ class JarvisApp:
         self.engine = None
         self.muted = False
         self.visible = True
-        self.big_screen = False
+        self.big_screen = True
         self.quitting = False
         self.told_about_tray = False
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
@@ -354,7 +354,7 @@ class JarvisApp:
     def run(self):
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
-            width=1180, height=800, min_size=(760, 560),
+            width=1180, height=800, min_size=(760, 560), fullscreen=True,
             screen=main_screen(), background_color="#0c0d10",
         )
         self.window.events.closing += self.on_closing

@@ -228,10 +228,13 @@ Each plugin = folder `plugins/<name>/` with:
   status and the user's words on bus topic `"engine"`, and the presenter stops when the user talks
 - `plugins/personality`: style (friendly, cheeky, calm, formal) and what Jarvis calls the user,
   added to Claude's context
-- Big screen (`setStage` in `app.js`, `plugins/stage`, bus topic `"stage"`, F11): the window goes full
-  screen, the eclipse moves into the hologram (`#holo`, 3D rings in CSS) with HUD bars, the spoken
-  line and the background job card. A report board opens it too and puts the hologram in the
-  corner. Its rings pause with the rest of the page when it rests
+- Big screen (`setStage` in `app.js`, `plugins/stage`, bus topic `"stage"`, F11) is the main view (the
+  user's decision, 2026-12-13): Jarvis opens full screen in it. The eclipse moves into the hologram
+  (`#holo`: six ring layers in CSS 3D that come apart along a beam while Jarvis thinks or a background
+  job runs) with HUD bars, the spoken line and the job card. The chat column and the menu become
+  drawers (`openDrawer`); typing or an answer with a written part opens the chat. "Window" or F11 goes
+  back to the normal layout. A report board puts the hologram in the corner. Never put a CSS `filter`
+  or `opacity` below 1 on `.holo-drift`/`.holo-turn`: it flattens the 3D. Rings pause when the page rests
 - Mini Jarvis (`ui/mini.py`, `mini.html`, setting `mini_window`): a second pywebview window, made with
   `focus=False` and shown with Windows' ShowWindow(SW_SHOWNOACTIVATE); pywebview's `show()` would take
   the keyboard. Never set `on_top` from a thread (it can freeze the app) and never make it
