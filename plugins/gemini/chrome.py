@@ -30,6 +30,7 @@ USER_DATA = Path(os.environ.get("LOCALAPPDATA", "")) / r"Google\Chrome\User Data
 GEMINI = "https://gemini.google.com/app"
 TOOLS_BUTTON = "Upload & tools"
 SEND_BUTTON = "Send message"
+RELOAD_BUTTON = "Reload"
 TOOL_NAMES = {"image": "Create image", "video": "Create video"}
 PROMPT_BOX = re.compile(r"prompt|describe", re.IGNORECASE)
 DOWNLOAD = re.compile(r"^Download", re.IGNORECASE)
@@ -40,6 +41,8 @@ WAIT_SECS = {"image": 240, "video": 900}
 OPEN_SECS = 30
 POLL_SECS = 2
 QUIET_BEFORE_GIVING_UP = 45
+FIRST_RELOAD_SECS = 90
+RELOAD_EVERY_SECS = 60
 SAVE_SECS = 120
 PLACE = (0, 0, 1280, 900)
 WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_CLOSE, VK_RETURN = 0x0102, 0x0100, 0x0101, 0x0010, 0x0D
@@ -172,6 +175,22 @@ class Page:
         raise GaveUp(f"Gemini's “{getattr(name, 'pattern', name)}” wasn't there. Are you signed "
                      "in to Gemini in Chrome?")
 
+    def chat_is_saved(self) -> bool:
+        """Gemini names a chat (the window title) once it is saved. Reloading before that
+        throws the request away."""
+        title = ctypes.create_unicode_buffer(512)
+        ctypes.windll.user32.GetWindowTextW(self.window, title, 512)
+        return " - Google Gemini" in title.value
+
+    def reload(self):
+        """Chrome's Reload button, only for a saved chat. In the hidden window a finished video
+        sometimes never shows on the page until it is loaded again (Gemini keeps making it)."""
+        for button in self.named(RELOAD_BUTTON, BUTTON)[:1]:
+            try:
+                self.press(button)
+            except GaveUp:
+                pass
+
     def press(self, element):
         """Press a button or menu item without the mouse (the window is invisible and lets clicks
         through, so a click would land on whatever is under it)."""
@@ -185,7 +204,11 @@ class Page:
                 return
             except Exception:  # noqa: BLE001, S112  (Chrome doesn't offer this way for the control)
                 continue
-        raise GaveUp(f"Couldn't press “{element.CurrentName}”.")
+        try:
+            name = element.CurrentName
+        except Exception:  # noqa: BLE001  (gone from the page meanwhile)
+            name = "a button"
+        raise GaveUp(f"Couldn't press “{name}”.")
 
     def type_prompt(self, prompt: str, user_window: int):
         """Only into Gemini's own prompt box: checked right before typing. Gemini's window has
@@ -282,13 +305,20 @@ def ask(page: Page, kind: str, prompt: str, profile: str, user_window: int) -> P
     before = len(page.named(DOWNLOAD, BUTTON))
     page.type_prompt(prompt, user_window)
     started = time.monotonic()
+    next_reload = started + FIRST_RELOAD_SECS
     while time.monotonic() - started < WAIT_SECS[kind]:
         time.sleep(POLL_SECS)
+        if time.monotonic() > next_reload and page.chat_is_saved():
+            page.reload()
+            next_reload = time.monotonic() + RELOAD_EVERY_SECS
         buttons = page.named(DOWNLOAD, BUTTON)
         if len(buttons) > before:
             folder = download_folder(profile)
             files = {path.name for path in folder.iterdir()}
-            page.press(buttons[-1])
+            try:
+                page.press(buttons[-1])
+            except GaveUp:
+                continue
             return new_file(folder, files)
         if time.monotonic() - started > QUIET_BEFORE_GIVING_UP:
             said = page.texts_after(prompt)
