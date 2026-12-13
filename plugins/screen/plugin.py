@@ -1,17 +1,15 @@
 """Lets Claude see the screen: a picture of the window the user is working in, or all screens."""
 import asyncio
 import ctypes
-import io
 import os
 import sys
 from ctypes import wintypes
 
-from PIL import Image, ImageGrab
+from PIL import ImageGrab
 
+from core.pictures import to_jpeg
 from core.plugin import BasePlugin, Tool, ToolResult
 
-MAX_SIDE = 1568
-JPEG_QUALITY = 80
 MIN_WINDOW_SIDE = 50
 PER_MONITOR_DPI = -4
 DWM_FRAME_BOUNDS = 9
@@ -43,15 +41,6 @@ def active_window_box() -> tuple[int, int, int, int] | None:
     if failed:
         return None
     return rect.left - left, rect.top - top, rect.right - left, rect.bottom - top
-
-
-def to_jpeg(picture: Image.Image) -> bytes:
-    """Shrink to the largest size Claude reads at full detail and encode as JPEG."""
-    picture = picture.convert("RGB")
-    picture.thumbnail((MAX_SIDE, MAX_SIDE))
-    buffer = io.BytesIO()
-    picture.save(buffer, format="JPEG", quality=JPEG_QUALITY)
-    return buffer.getvalue()
 
 
 def capture(area: str) -> tuple[bytes, str]:

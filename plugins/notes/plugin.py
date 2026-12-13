@@ -31,6 +31,17 @@ class NotesPlugin(BasePlugin):
         ).fetchall()
         return rows[::-1]
 
+    def everything(self) -> list[dict]:
+        """For the window, newest first."""
+        rows = self.ctx.store.execute("SELECT id, ts, text FROM notes ORDER BY id DESC").fetchall()
+        return [{"id": note_id, "ts": ts, "text": text} for note_id, ts, text in rows]
+
+    def update(self, note_id: int, text: str):
+        self.ctx.store.execute("UPDATE notes SET text = ? WHERE id = ?", (text, note_id))
+
+    def delete(self, note_id: int) -> bool:
+        return self.ctx.store.execute("DELETE FROM notes WHERE id = ?", (note_id,)).rowcount > 0
+
     def count(self) -> int:
         return self.ctx.store.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
 
@@ -55,7 +66,7 @@ class NotesPlugin(BasePlugin):
             ),
             Intent(
                 patterns=[r"(?:delete|remove) (?:the |my )?last note"],
-                handler=self.delete_last_intent,
+                handler=self.delete_last_intent, preview=self.last_preview,
                 risk="confirm",
                 confirm_prompt="Delete your last note?",
                 examples=["Delete the last note"],
@@ -65,7 +76,7 @@ class NotesPlugin(BasePlugin):
                     r"(?:delete|clear|remove) (?:all )?(?:of )?my notes",
                     r"(?:delete|clear|remove) all notes",
                 ],
-                handler=self.delete_all_intent,
+                handler=self.delete_all_intent, preview=self.all_preview,
                 risk="confirm",
                 confirm_prompt="Delete all your notes?",
                 examples=["Delete all my notes"],
@@ -100,9 +111,8 @@ class NotesPlugin(BasePlugin):
                 },
                 handler=self.delete_tool,
                 risk="confirm",
-                confirm_prompt="Delete that note?",
-                preview=lambda args: next(
-                    (text for note_id, _, text in self.newest(self.count()) if note_id == args["id"]), ""),
+                confirm_prompt="Delete {verified_target}?", target=self.note_target,
+                preview=lambda args: self.note_text(args["id"]),
             ),
         ]
 
@@ -120,14 +130,35 @@ class NotesPlugin(BasePlugin):
             intro += f". The newest {len(notes)}"
         return f"{intro}: " + "; ".join(notes) + "."
 
+    def note_text(self, number: int) -> str:
+        row = self.ctx.store.execute("SELECT text FROM notes WHERE id = ?", (number,)).fetchone()
+        return row[0] if row else ""
+
+    async def note_target(self, args: dict) -> str:
+        row = self.ctx.store.execute("SELECT ts, text FROM notes WHERE id = ?", (args["id"],)).fetchone()
+        return f"note from {datetime.fromtimestamp(row[0]).isoformat()} — {row[1]}" if row else ""
+
+    def last_preview(self, match: IntentMatch) -> str:
+        match.targets = tuple(self.newest(1))
+        return match.targets[0][2] if match.targets else "No notes."
+
+    def all_preview(self, match: IntentMatch) -> str:
+        match.targets = tuple(self.newest(self.count()))
+        return f"{len(match.targets)} notes"
+
     async def delete_last_intent(self, match: IntentMatch) -> str:
-        last = self.newest(1)
+        last = match.targets
         if not last:
             return "You have no notes."
-        self.ctx.store.execute("DELETE FROM notes WHERE id = ?", (last[0][0],))
+        deleted = self.ctx.store.execute(
+            "DELETE FROM notes WHERE id = ? AND ts = ? AND text = ?", last[0])
+        if not deleted.rowcount:
+            return "That note changed. Nothing was deleted."
         return f"Deleted: {last[0][2]}."
 
     async def delete_all_intent(self, match: IntentMatch) -> str:
+        if tuple(self.newest(self.count())) != match.targets:
+            return "The notes changed. Nothing was deleted."
         count = self.ctx.store.execute("DELETE FROM notes").rowcount
         return f"Deleted {count} notes." if count else "You have no notes."
 
@@ -142,5 +173,5 @@ class NotesPlugin(BasePlugin):
         return ToolResult("\n".join(lines) or "No notes.", untrusted=True)
 
     async def delete_tool(self, args: dict) -> ToolResult:
-        count = self.ctx.store.execute("DELETE FROM notes WHERE id = ?", (args["id"],)).rowcount
-        return ToolResult("Deleted." if count else "No note has that id.", is_error=not count)
+        deleted = self.delete(args["id"])
+        return ToolResult("Deleted." if deleted else "No note has that id.", is_error=not deleted)

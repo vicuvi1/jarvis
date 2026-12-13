@@ -185,7 +185,7 @@ async def test_confirm_intent_runs_only_after_yes(manager):
     await processor.handle("no")
     assert said[-1] == DECLINED_REPLY
     await processor.handle("shut down")
-    await processor.handle("yes")
+    await processor.handle("yes", local=True)
     assert said[-1] == "Shutting down."
 
 
@@ -195,7 +195,7 @@ async def test_confirmed_tool_result_goes_back_to_claude(manager):
     await make_handler("home__delete_files", tools["home__delete_files"][1], manager, gate,
                        said.append)(FakeParams({"folder": "Temp"}))
     processor = router_processor(manager, gate, said)
-    await processor.handle("Yes, do it")
+    await processor.handle("Yes, do it", local=True)
     frame = processor.pushed[-1]
     assert frame.run_llm is True
     assert "Result: Deleted." in frame.messages[0]["content"]
@@ -364,3 +364,53 @@ async def test_only_the_newest_tool_picture_stays_in_the_conversation(manager):
     assert params.context.messages == [
         question, words, {"role": "user", "content": [{"type": "text", "text": PICTURE_GONE}]}]
     assert isinstance(params.pushed[0], UserImageRawFrame)
+
+
+@pytest.mark.parametrize("origin", ["typed", "jarvis", "unknown", "mic", "button"])
+async def test_only_raw_local_approvals(manager, origin):
+    from pipecat.frames.frames import TranscriptionFrame
+    from pipecat.processors.frame_processor import FrameDirection
+
+    gate, said = ConfirmGate(), []
+    processor = router_processor(manager, gate, said)
+    await processor.handle("shut down")
+    first = gate.pending
+    assert not gate.ask(PendingAction("Wrong?", None, False))
+    assert gate.pending is first
+    frame = TranscriptionFrame(text="Yes", user_id="", timestamp="")
+    frame.metadata.update(origin=origin, raw="Yes")
+    await processor.process_frame(frame, FrameDirection.DOWNSTREAM)
+    assert (said[-1] == "Shutting down.") == (origin in ("mic", "button"))
+
+
+async def test_remote_verb_and_corrected_yes_cannot_approve(manager):
+    from pipecat.frames.frames import TranscriptionFrame
+    from pipecat.processors.frame_processor import FrameDirection
+
+    gate, said = ConfirmGate(), []
+    processor = router_processor(manager, gate, said)
+    gate.ask(PendingAction("Send a message?", None, False))
+    for origin, text in [("jarvis", "Yes, send it"), ("mic", "yes")]:
+        frame = TranscriptionFrame(text=text, user_id="", timestamp="")
+        frame.metadata.update(origin=origin, raw="not yet")
+        await processor.process_frame(frame, FrameDirection.DOWNSTREAM)
+        assert gate.pending is not None
+
+
+async def test_navigation_only_from_direct_input_and_cleared_on_reset(manager):
+    from unittest.mock import AsyncMock, Mock
+
+    gate, said = ConfirmGate(), []
+    processor = router_processor(manager, gate, said)
+    processor.navigation = Mock(handle=AsyncMock(return_value="Opened result 2."))
+    assert not await processor.handle("click the second one")
+    processor.navigation.handle.assert_not_awaited()
+    assert await processor.handle("click the second one", typed=True)
+    assert await processor.handle("click the second one", local=True)
+    assert processor.navigation.handle.await_count == 2
+    processor.reset_requested = True
+    await processor.start_fresh_after_a_break()
+    processor.navigation.reset.assert_called_once()
+    processor.private = True
+    assert not await processor.handle("click the second one", local=True)
+    assert processor.navigation.handle.await_count == 2

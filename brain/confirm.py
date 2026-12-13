@@ -34,6 +34,7 @@ FILLER = re.compile(
 STOP_PHRASE = (r"(stop(ped|s| it| that)?( talking| speaking)?|still|stove|"
                r"(wait|hold on|hang on)( a (second|sec|minute|moment))?|((be|go|keep|stay) )?quiet|silence|shush|"
                r"shut( up)?|never ?mind|cancel|(that's )?enough)")
+PROTOCOL_STOP = re.compile(r"(?:abort|halt|stop|cancel)(?: (?:the )?protocol)?")
 STOP = re.compile(rf"{STOP_PHRASE}( {STOP_PHRASE})*")
 NO_NO_NO = re.compile(r"no( no){2,}")
 # Said to show you heard the answer: a person says nothing back.
@@ -70,10 +71,13 @@ class ConfirmGate:
         self._pending: PendingAction | None = None
         self.on_change = on_change
 
-    def ask(self, action: PendingAction):
+    def ask(self, action: PendingAction) -> bool:
+        if self.pending:
+            return False
         self._pending = action
         if self.on_change:
             self.on_change(action.prompt, action.preview)
+        return True
 
     @property
     def pending(self) -> PendingAction | None:
@@ -118,8 +122,15 @@ def is_stop(text: str) -> bool:
     """A whole sentence that only asks Jarvis to be quiet: "stop the timer" is not. "Still" and
     "stove" alone count: that is how a short "stop" is often heard."""
     words = words_only(text)
-    return bool(STOP.fullmatch(" ".join(FILLER.sub(" ", words).split()))
+    command = " ".join(FILLER.sub(" ", words).split())
+    return bool(STOP.fullmatch(command) or PROTOCOL_STOP.fullmatch(command)
                 or NO_NO_NO.fullmatch(words))
+
+
+def interruption_stop(text: str) -> bool:
+    """A known Parakeet mistake, only for an interruption of actual speech."""
+    return words_only(text) in {"okay it's not", "ok it's not", "let me finish",
+                                "wait a sec", "hold that thought", "one moment", "hang on a sec"}
 
 
 def needs_no_answer(text: str, jarvis_asked: bool) -> bool:

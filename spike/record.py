@@ -16,7 +16,6 @@ import time
 
 import numpy as np
 import pyaudio
-
 from audio_utils import (
     PHRASES,
     SAMPLE_RATE,

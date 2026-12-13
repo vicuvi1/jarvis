@@ -45,7 +45,13 @@ const HOME_AFTER_MINUTES = 10;
 const REST_AFTER_SECS = 8;
 const BLINK_EVERY_SECS = 9;
 const PLAYER_EVERY_SECS = 3;
-const OFFERS_SHOWN = 4;
+const OFFERS_SHOWN = 3;
+const IDEAS_SHOWN = 5;
+const GO_ON_DAYS = 2;
+const SURE_SECS = 3;
+const PINS_SHOWN = 3;
+const TOO_SHORT_MS = 350;
+const VOICE_BARS = 56;
 const STATUS_NAMES = { loaded: "On", disabled: "Off", failed: "Failed", invalid: "Broken" };
 
 const $ = (id) => document.getElementById(id);
@@ -64,13 +70,30 @@ const jarvis = {
       if (lastStatus === "loading" && event.value === "idle") refreshDashboard();
       setStatus(event.value);
     }
-    else if (event.type === "user") addUserMessage(event.text, event.spoken);
-    else if (event.type === "assistant") addReplyText(event.text);
+    else if (event.type === "privacy") showPrivacy(event.enabled);
+    else if (event.type === "user") {
+      document.body.classList.remove("understanding");
+      if ($("confirm").hidden) $("stage-state").textContent = STATUS_TEXT[lastStatus] || lastStatus;
+      addUserMessage(event.text, event.spoken);
+      stageSay("you", event.text);
+    }
+    else if (event.type === "assistant") {
+      addReplyText(event.text);
+      stageSay("jarvis", event.text);
+    }
     else if (event.type === "assistant_end") {
+      stageWho = "";
       $("announcer").textContent = lastMessage("jarvis")?.raw || "";
       currentReply = null;
       placeUndo();
       refreshDashboard();
+      refreshConversations();
+      refreshProtocols();
+    }
+    else if (event.type === "sound_check") $("sound-check").textContent = event.message;
+    else if (event.type === "output_level" && lastStatus === "speaking" && stageOn) {
+      const amplitude = Math.min(1, Math.max(0, (event.value + 52) / 40));
+      $("holo").style.setProperty("--voice", amplitude.toFixed(2));
     }
     else if (event.type === "level") setLevel(event.value);
     else if (event.type === "error") showBanner(event.message);
@@ -78,8 +101,15 @@ const jarvis = {
     else if (event.type === "confirm") showConfirm(event.prompt, event.preview);
     else if (event.type === "undo") setUndo(event);
     else if (event.type === "work") showWork(event.work);
+    else if (event.type === "board") showBoard(event.board);
+    else if (event.type === "board_focus") focusCard(event.index);
+    else if (event.type === "stage") setStage(event.on);
     else if (event.type === "conversation") setTalkingFreely(event.value);
     else if (event.type === "overheard") markOverheard();
+    else if (event.type === "new_conversation") clearChat(event.id);
+    else if (event.type === "files") carry({ files: event.files });
+    else if (event.type === "project") carry({ project: event.name });
+    else if (event.type === "conversations") refreshConversations();
   },
 };
 
@@ -88,9 +118,15 @@ function setStatus(value) {
     happyUntil = Date.now() + HAPPY_SECS * 1000;
     setTimeout(showFace, HAPPY_SECS * 1000 + 50);
   }
+  if (value !== "speaking") $("holo").style.removeProperty("--voice");
+  const understanding = lastStatus === "listening" && value === "thinking";
+  document.body.classList.toggle("understanding", understanding);
   lastStatus = value;
   const shown = muted && value === "idle" ? "muted" : value;
+  if (document.body.dataset.state !== shown && stageOn && document.body.dataset.graphics === "full") flicker();
   document.body.dataset.state = shown;
+  $("stage-state").textContent = !$("confirm").hidden ? "Approval needed"
+    : understanding ? "Understanding" : STATUS_TEXT[shown] || shown;
   stayAwake();
   const wakeWord = state?.settings.listen_mode === "wake_word";
   const hint = shown === "idle" && talkingFreely ? FREE_TALK_HINT
@@ -98,8 +134,8 @@ function setStatus(value) {
       : shown === "listening" && !held ? "" : HINTS[shown] || "";
   if ($("hint").dataset.shown !== hint) $("hint").innerHTML = $("hint").dataset.shown = hint;
   $("talk").disabled = $("talk-freely").disabled = muted || cannotAsk();
-  $("ask-input").disabled = $("ask-send").disabled = cannotAsk();
-  document.querySelectorAll(".offer, .confirm-card button").forEach((button) => (button.disabled = cannotAsk()));
+  showAskBox();
+  document.querySelectorAll(".offer, .idea, .confirm-card button").forEach((button) => (button.disabled = cannotAsk()));
   showFace();
   showHeadline();
   if (value === "listening") hideBanner();
@@ -174,6 +210,7 @@ let confirmTimer = null;
 function showConfirm(prompt, preview = "") {
   clearTimeout(confirmTimer);
   $("confirm").hidden = !prompt;
+  $("stage-state").textContent = prompt ? "Approval needed" : STATUS_TEXT[document.body.dataset.state] || lastStatus;
   showFace();
   showHeadline();
   if (!prompt) return;
@@ -186,6 +223,7 @@ function showConfirm(prompt, preview = "") {
   currentReply = null;
   closePanels();
   addToChat($("confirm"));
+  if (stageOn) openDrawer("chat");
   confirmTimer = setTimeout(() => {
     showConfirm(null);
     if (works.now?.status === "asking") showWork({ ...works.now, status: "stopped", result: "You didn't answer, so I left it." });
@@ -198,7 +236,6 @@ function showConfirm(prompt, preview = "") {
 const STEP_STATE = { asking: "Waiting for your yes", stopped: "Not done", error: "Failed" };
 const works = {};
 const workCards = {};
-const workAsked = {};
 
 const isOpen = (work) => work?.status === "running" || work?.status === "asking";
 
@@ -216,50 +253,82 @@ function showWork(work) {
     addToChat(card, false);
   }
   workCards[work.id] = card;
-  if (work.kind === "now") {
-    workAsked[work.id] ??= lastMessage("user");
-    if (workAsked[work.id]) workAsked[work.id].work = work;
-  }
+  if (work.kind === "background") showStageJob(work);
   $("thinking").hidden = true;
   renderRuns();
   showHeadline();
 }
 
 function workCard(work) {
-  const card = element("section", `work-card ${work.kind} ${work.status}`);
+  const card = make("section", `work-card ${work.kind} ${work.status}`);
   if (work.kind === "background") {
-    card.append(element("p", "work-kind", "In the background"), element("p", "work-goal", work.goal));
+    card.append(make("p", "work-kind", "In the background"), make("p", "work-goal", work.goal));
+    if (work.counts?.steps) card.append(jobGauges(work));
   }
-  const steps = element("ol", "steps");
+  const steps = make("ol", "steps");
   steps.append(...work.steps.map(stepRow));
   if (work.status === "running" && !work.steps.some((step) => step.status === "running")) {
     steps.append(stepRow({ title: work.steps.length ? "Working out what's next" : "Planning the job", detail: "", status: "running" }));
   }
   card.append(steps);
   if (work.result && work.status !== "running") {
-    const result = element("div", "work-result bubble");
+    const result = make("div", "work-result bubble");
     renderReply(result, work.result);
     card.append(result);
   }
   if (work.status === "running" && (work.kind === "background" || work.steps.length > 1)) {
-    const stop = element("button", "secondary small", "Stop");
+    const stop = make("button", "secondary small", "Stop");
     stop.type = "button";
     stop.addEventListener("click", () => stopWork(work));
     card.append(stop);
   } else if (!isOpen(work) && work.steps.length > 1) {
-    card.append(element("p", "note", finishedNote(work)));
+    card.append(make("p", "note", finishedNote(work)));
+  }
+  if (!isOpen(work) && work.counts?.cards) {
+    card.append(smallButton("Show the report", () => window.pywebview.api.show_report()));
   }
   return card;
 }
 
+/* A background job's numbers: time so far, how far through its steps, cards and sources. */
+function jobGauges(work) {
+  const counts = work.counts;
+  const gauges = make("div", "job-gauges");
+  const head = make("div", "job-head");
+  const label = { running: "Active", asking: "Waiting", done: "Done", failed: "Failed", stopped: "Stopped" };
+  head.append(make("span", "job-state", `Research // ${label[work.status] || work.status}`));
+  const clock = make("span", "job-clock", clockText(isOpen(work) ? Date.now() / 1000 - work.started : work.secs));
+  if (isOpen(work)) clock.dataset.started = work.started;
+  head.append(clock);
+  const bar = make("div", "job-bar");
+  const fill = make("span");
+  fill.style.width = `${isOpen(work) ? Math.min(100, (100 * counts.step) / counts.steps) : 100}%`;
+  bar.append(fill);
+  const numbers = make("div", "job-numbers");
+  numbers.append(make("span", "", some(counts.cards, "card", "cards")), make("span", "", some(counts.sources, "source", "sources")));
+  gauges.append(head, bar, numbers);
+  return gauges;
+}
+
+function clockText(secs) {
+  const whole = Math.max(0, Math.floor(secs));
+  return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+function tickJobClocks() {
+  for (const clock of document.querySelectorAll(".job-clock[data-started]")) {
+    clock.textContent = clockText(Date.now() / 1000 - Number(clock.dataset.started));
+  }
+}
+
 function stepRow(step) {
-  const row = element("li", `step ${step.status}`);
-  const head = element("div", "step-head");
-  head.append(element("b", "", step.title));
-  if (step.secs != null) head.append(element("span", "step-time", `${step.secs.toFixed(1)} s`));
+  const row = make("li", `step ${step.status}`);
+  const head = make("div", "step-head");
+  head.append(make("b", "", step.title));
+  if (step.secs != null) head.append(make("span", "step-time", `${step.secs.toFixed(1)} s`));
   row.append(head);
   const detail = [STEP_STATE[step.status], step.detail].filter(Boolean).join(" · ");
-  if (detail) row.append(element("span", "step-detail", detail));
+  if (detail) row.append(make("span", "step-detail", detail));
   return row;
 }
 
@@ -277,32 +346,42 @@ function stopWork(work) {
 
 function answerConfirm(answer) {
   showConfirm(null);
-  window.pywebview.api.send_text(answer);
+  window.pywebview.api.answer_button(answer);
 }
 
-/* The list on the left: background work, then what you asked for, newest first. */
+/* The list on the left: background work, then your conversations, newest first. The one on
+   screen is the one you are in: opening an old one goes on with it. */
 
-const NO_REQUEST = /^(?:yes|yeah|yep|no|nope|ok|okay|sure|stop|thanks|thank you|go ahead)\b[^a-z]*$/i;
-const RUNS_SHOWN = 30;
+let conversations = [];
+let openId = null;
+
+async function refreshConversations() {
+  if (!window.pywebview?.api) return;
+  conversations = await window.pywebview.api.conversations();
+  renderRuns();
+}
 
 function renderRuns() {
   if ($("find").value.trim()) return;
   const rows = [];
   if (works.background) {
-    rows.push(element("p", "runs-label", "In the background"),
-      runRow(works.background.goal, works.background.status, () => workCards[works.background.id]));
+    const { goal, status, id } = works.background;
+    rows.push(make("p", "runs-label", "In the background"), runRow(goal, status, "", () => showBackgroundWork(id)));
   }
-  const asked = [...$("chat").querySelectorAll(".message.user:not(.overheard)")]
-    .filter((message) => message.raw && !NO_REQUEST.test(message.raw)).slice(-RUNS_SHOWN).reverse();
   let day = null;
-  for (const message of asked) {
-    if (dayLabel(message.date) !== day) {
-      day = dayLabel(message.date);
-      rows.push(element("p", "runs-label", day));
+  for (const item of conversations) {
+    const date = new Date(item.ts * 1000);
+    if (dayLabel(date) !== day) {
+      day = dayLabel(date);
+      rows.push(make("p", "runs-label", day));
     }
-    rows.push(runRow(message.raw, message.work?.status || "", () => message));
+    const live = item.id === openId;
+    const row = runRow(item.title, live ? works.now?.status || "" : "",
+      "", () => openConversation(item.id));
+    row.classList.toggle("live", live && !atHome());
+    rows.push(row);
   }
-  if (!rows.length) rows.push(element("p", "runs-label", "What you ask me shows up here."));
+  if (!rows.length) rows.push(make("p", "runs-label", "Your conversations show up here."));
   $("runs").replaceChildren(...rows);
 }
 
@@ -312,35 +391,54 @@ async function findRequests() {
   if (!query) return renderRuns();
   const found = await window.pywebview.api.find_requests(query);
   if (query !== $("find").value.trim()) return;
-  $("runs").replaceChildren(...found.map((item) => {
-    const row = element("button", "run");
-    row.type = "button";
-    row.title = item.text;
-    row.append(element("i"), element("span", "", item.text),
-      element("small", "", shortTimeLabel(new Date(item.ts * 1000))));
-    row.addEventListener("click", () => openPast(item));
-    return row;
-  }));
-  if (!found.length) $("runs").append(element("p", "runs-label", "Nothing found."));
+  $("runs").replaceChildren(...found.map((item) => runRow(item.text, "",
+    shortTimeLabel(new Date(item.ts * 1000)), () => openConversation(item.conversation, item.text))));
+  if (!found.length) $("runs").append(make("p", "runs-label", "Nothing found."));
 }
 
-/* An old request and what followed, without mixing it into today's conversation */
-async function openPast(item) {
-  const messages = await window.pywebview.api.conversation_from(item.id);
-  $("past-date").textContent = timeLabel(new Date(item.ts * 1000));
-  $("past-messages").replaceChildren(...messages.map((old) => {
-    const message = element("div", `message ${old.role === "user" ? "user" : "jarvis"}`);
-    const bubble = element("div", "bubble");
-    if (old.role === "user") bubble.textContent = old.text;
-    else renderReply(bubble, old.text);
-    message.append(bubble);
-    return message;
-  }));
-  $("past-again").onclick = () => {
-    closePanels();
-    ask(item.text)();
-  };
-  openPanel("past");
+function runRow(text, status, note, open) {
+  const row = make("button", `run ${status}`);
+  row.type = "button";
+  row.title = text;
+  row.append(make("i"), make("span", "", text), make("small", "", note));
+  row.addEventListener("click", open);
+  return row;
+}
+
+async function openConversation(id, sentence) {
+  if (isOpen(works.now) && id !== openId) return showBanner("Jarvis is still working. Say “stop”, or wait until it's done.");
+  if (id !== openId) {
+    const messages = await window.pywebview.api.open_conversation(id);
+    if (!messages.length) return;
+    clearChat(id);
+    for (const item of messages) addHistoryMessage(item);
+  } else {
+    window.pywebview.api.open_conversation(id);
+  }
+  showHome(false);
+  scrollDown();
+  renderRuns();
+  if (sentence) markFound([...$("chat").querySelectorAll(".message.user")].find((message) => message.raw === sentence));
+}
+
+function markFound(node) {
+  if (!node) return;
+  node.scrollIntoView({ block: "start" });
+  node.classList.add("found");
+}
+
+function showBackgroundWork(id) {
+  if (!workCards[id].isConnected) addToChat(workCards[id]);
+  showHome(false);
+  workCards[id].scrollIntoView({ block: "start" });
+}
+
+/* Empty the page for another conversation. The dots and the yes card live in the chat too. */
+function clearChat(id) {
+  openId = id;
+  currentReply = null;
+  delete works.now;
+  for (const node of [...$("chat").children]) if (!node.id) node.remove();
 }
 
 /* Now playing: what Windows plays, with its buttons and the speaker volume */
@@ -367,21 +465,6 @@ function renderPlayer(now) {
   }
 }
 
-function runRow(text, status, target) {
-  const row = element("button", `run ${status}`);
-  row.type = "button";
-  row.title = text;
-  row.append(element("i"), element("span", "", text));
-  row.addEventListener("click", () => {
-    showHome(false);
-    const node = target();
-    node.scrollIntoView({ block: "start" });
-    node.classList.remove("found");
-    requestAnimationFrame(() => node.classList.add("found"));
-  });
-  return row;
-}
-
 function dayLabel(date) {
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86400000);
   if (days === 0) return "Today";
@@ -395,35 +478,45 @@ let usedAt = Date.now();
 
 function showHome(on) {
   usedAt = Date.now();
-  if (atHome() === on) return;
+  if (atHome() === on && !atThings()) return;
+  document.body.classList.remove("at-things", "at-protocols");
   document.body.classList.toggle("at-home", on);
   showHeadline();
+  showAskBox();
+  renderRuns();
   if (on) refreshDashboard();
 }
 
 const atHome = () => document.body.classList.contains("at-home");
+const atThings = () => document.body.classList.contains("at-things");
 
 /* Nobody used the conversation for a while and nothing is going on: back to the start page. */
 function leaveOldConversation() {
   const quiet = lastStatus === "idle" && !talkingFreely && !isOpen(works.now) && $("confirm").hidden;
-  if (!atHome() && quiet && !document.hidden && Date.now() - usedAt > HOME_AFTER_MINUTES * 60000) showHome(true);
+  if (!atHome() && quiet && !document.hidden && Date.now() - usedAt > HOME_AFTER_MINUTES * 60000) goHome();
 }
 
 function setLevel(dbfs) {
   const level = dbfs === null ? 0 : Math.min(1, Math.max(0, (dbfs + 60) / 35));
   document.body.style.setProperty("--level", level.toFixed(2));
+  if (stageOn) $("stage-db").textContent = dbfs === null ? "– dB" : `${dbfs.toFixed(1)} dB`;
 }
 
 function setMuted(value) {
   muted = value;
   $("mute-button").classList.toggle("muted", muted);
   $("mute-button").title = muted ? "Unmute microphone" : "Mute microphone";
+  $("stage-mute").textContent = muted ? "Unmute" : "Mute";
+  $("stage-mute").classList.toggle("on", muted);
   setStatus(lastStatus);
 }
 
+let userName = "";
+
 function greeting() {
   const hour = new Date().getHours();
-  return hour < 5 ? "Up late?" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const hello = hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  return hello + (userName ? `, ${userName}` : "") + (hour < 5 ? "?" : "");
 }
 
 function showBanner(message) {
@@ -452,6 +545,16 @@ function scrollDown() {
   $("chat").scrollTop = $("chat").scrollHeight;
 }
 
+/* Goes down with a growing answer until the question is at the top, so a long one can be read
+   from its beginning. */
+function followReply() {
+  const chat = $("chat");
+  const question = [...chat.querySelectorAll(".message.user")].at(-1);
+  const above = question ? question.getBoundingClientRect().top - chat.getBoundingClientRect().top : Infinity;
+  const down = Math.min(chat.scrollHeight - chat.clientHeight - chat.scrollTop, above - 10);
+  if (down > 0) chat.scrollTop += down;
+}
+
 function timeLabel(date) {
   const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   if (date.toDateString() === new Date().toDateString()) return time;
@@ -468,16 +571,19 @@ function shortTimeLabel(date) {
 }
 
 function addMessage(kind, text, date = new Date(), open = true) {
-  const message = element("div", `message ${kind}`);
-  const bubble = element("div", "bubble");
+  const message = make("div", `message ${kind}`);
+  const bubble = make("div", "bubble");
   message.raw = text;
   message.date = date;
   if (kind === "jarvis") renderReply(bubble, text);
   else bubble.textContent = text;
-  const meta = element("div", "meta");
-  meta.append(element("span", "", timeLabel(date)));
-  if (kind === "jarvis") {
-    meta.append(copyButton(() => message.raw), metaButton("That was wrong", () => startTyping("No, I meant ")));
+  const meta = make("div", "meta");
+  meta.append(make("span", "", timeLabel(date)));
+  if (state?.private) {
+    meta.append(copyButton(() => message.raw));
+  } else if (kind === "jarvis") {
+    meta.append(copyButton(() => message.raw), keepButton(message, "Pin", "Pinned", "pin", "add"),
+      keepButton(message, "Keep in the project", "Kept", "project_item", "keep"), metaButton("That was wrong", () => startTyping("No, I meant ")));
   } else {
     meta.append(metaButton("Not what I said? Fix it", () => fixMessage(message)));
   }
@@ -487,7 +593,7 @@ function addMessage(kind, text, date = new Date(), open = true) {
 }
 
 function metaButton(text, action) {
-  const button = element("button", "wrong", text);
+  const button = make("button", "wrong", text);
   button.type = "button";
   button.addEventListener("click", action);
   return button;
@@ -501,6 +607,42 @@ function copyButton(text) {
   return button;
 }
 
+/* Keeps an answer on the start page or in the open project, under what you asked */
+function keepButton(message, text, done, kind, action) {
+  const button = metaButton(text, async () => {
+    let asked = message.previousElementSibling;
+    while (asked && !asked.matches(".message.user")) asked = asked.previousElementSibling;
+    button.disabled = true;
+    await window.pywebview.api.change_thing(kind, action, asked?.raw || "", message.raw);
+    button.textContent = done;
+  });
+  if (kind === "project_item") button.classList.add("keep");
+  return button;
+}
+
+function openPin(pin) {
+  openPanel("pin");
+  $("pin-title").textContent = pin.title;
+  renderReply($("pin-text"), pin.text);
+  $("pin-buttons").replaceChildren(
+    smallButton("Copy", () => window.pywebview.api.copy_text(pin.text)),
+    smallButton("Unpin", () => {
+      closePanels();
+      changeThing("pin", "delete", pin.id);
+    }));
+}
+
+function renderPins(pins) {
+  $("pins").replaceChildren(...pins.slice(0, PINS_SHOWN).map((pin) => {
+    const card = make("button", "pin-card");
+    card.type = "button";
+    const plain = pin.text.replace(/[*#`]+|^\s*- /gm, "").replace(/\s+/g, " ");
+    card.append(make("b", "", pin.title), make("small", "", plain));
+    card.addEventListener("click", () => openPin(pin));
+    return card;
+  }));
+}
+
 function addUserMessage(text, spoken) {
   if (!text) return;
   currentReply = null;
@@ -509,7 +651,7 @@ function addUserMessage(text, spoken) {
   const message = addMessage("user", text);
   message.spoken = spoken;
   message.classList.toggle("newest", Boolean(spoken));
-  renderRuns();
+  refreshConversations();
 }
 
 /* Correct a sentence: Jarvis does it again with the right words, and if it had heard them
@@ -517,12 +659,12 @@ function addUserMessage(text, spoken) {
 function fixMessage(message) {
   if (message.querySelector("form")) return;
   const bubble = message.querySelector(".bubble");
-  const form = element("form", "fix");
-  const input = element("input");
+  const form = make("form", "fix");
+  const input = make("input");
   input.type = "text";
   input.value = message.raw;
   input.setAttribute("aria-label", "What you really said");
-  const again = element("button", "primary small", "Ask again");
+  const again = make("button", "primary small", "Ask again");
   again.type = "submit";
   const close = () => {
     form.replaceWith(bubble);
@@ -551,7 +693,7 @@ async function askAgain(message, meant) {
   message.classList.add("overheard");
   const { learned } = await window.pywebview.api.fix_heard(message.raw, meant);
   if (!learned) return;
-  const note = element("span", "", `From now on “${learned.heard}” means “${learned.meant}”`);
+  const note = make("span", "", `From now on “${learned.heard}” means “${learned.meant}”`);
   const forget = metaButton("Forget that", async () => {
     await window.pywebview.api.forget_correction(learned.heard);
     note.remove();
@@ -584,7 +726,7 @@ function markOverheard() {
   const message = lastMessage("user");
   if (!message) return;
   message.classList.add("overheard");
-  message.querySelector(".meta").append(element("span", "", "Not for me, I think. I stayed quiet."));
+  message.querySelector(".meta").append(make("span", "", "Not for me, I think. I stayed quiet."));
   renderRuns();
 }
 
@@ -594,111 +736,159 @@ function addReplyText(text) {
   currentReply.raw += text;
   renderReply(currentReply.querySelector(".bubble"), currentReply.raw);
   $("thinking").hidden = true;
-  scrollDown();
+  followReply();
 }
 
-const TABLE_LINE = /^\s*\|.*\|\s*$/;
-const TABLE_RULE = /^\s*\|[\s:|-]+\|\s*$/;
-
-/* Claude writes Markdown: headings, lists, tables, code, links, bold. */
-function renderReply(box, text) {
-  box.replaceChildren();
-  let list = null;
-  const lines = text.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.trim().startsWith("```")) {
-      const code = [];
-      while (++i < lines.length && !lines[i].trim().startsWith("```")) code.push(lines[i]);
-      box.append(codeBlock(code.join("\n")));
-      list = null;
-      continue;
-    }
-    if (TABLE_LINE.test(line) && TABLE_RULE.test(lines[i + 1] || "")) {
-      const rows = [line];
-      for (i += 2; i < lines.length && TABLE_LINE.test(lines[i]); i++) rows.push(lines[i]);
-      i--;
-      box.append(table(rows));
-      list = null;
-      continue;
-    }
-    const item = line.match(/^\s*(?:[-*•]|(\d+)\.)\s+(.*)$/);
-    if (item) {
-      const tag = item[1] ? "ol" : "ul";
-      if (list?.localName !== tag) {
-        list = element(tag);
-        if (item[1]) list.start = Number(item[1]);
-        box.append(list);
-      }
-      list.append(addInline(element("li"), item[2]));
-      continue;
-    }
-    list = null;
-    const heading = line.match(/^#{1,6}\s+(.*)$/);
-    box.append(addInline(element("p", heading ? "heading" : ""), heading ? heading[1] : line));
-  }
+function addHistoryMessage(item) {
+  addMessage(item.role === "user" ? "user" : "jarvis", item.text, new Date(item.ts * 1000), false);
 }
 
-function codeBlock(code) {
-  const block = element("div", "code-block");
-  block.append(element("pre", "", code), copyButton(() => code));
-  return block;
-}
+/* Above the typing box: the open project, and the files you dropped on the window or chose
+   with +. The next questions are about them. */
+const carried = { project: null, files: [] };
 
-function table(rows) {
-  const node = element("table");
-  rows.forEach((row, index) => {
-    const tr = element("tr");
-    const cells = row.trim().slice(1, -1).split("|");
-    tr.append(...cells.map((cell) => addInline(element(index ? "td" : "th"), cell.trim())));
-    node.append(tr);
+function carry(change) {
+  const before = carried.files.length;
+  Object.assign(carried, change);
+  const { project, files } = carried;
+  $("carried").hidden = !files.length && !project;
+  showAskBox();
+  document.body.classList.toggle("in-project", Boolean(project));
+  const chips = files.map((file) => {
+    const chip = make("span", "file", file.name);
+    chip.title = file.path;
+    chip.append(crossButton(`Take ${file.name} away`, () => window.pywebview.api.take_back_file(file.path)));
+    return chip;
   });
-  const scroller = element("div", "table");
-  scroller.append(node);
-  return scroller;
-}
-
-/* Opens in the browser. The real address is in the tooltip. */
-function link(text, url) {
-  const node = element("a", "", text);
-  node.href = url;
-  node.title = url;
-  node.addEventListener("click", (event) => {
-    event.preventDefault();
-    window.pywebview.api.open_link(url);
-  });
-  return node;
-}
-
-const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]])/;
-
-function addInline(node, text) {
-  for (const part of text.split(INLINE)) {
-    const named = part.match(/^\[([^\]]+)\]\((https?:[^)]+)\)$/);
-    if (named) node.append(link(named[1], named[2]));
-    else if (/^https?:\/\//.test(part)) node.append(link(part, part));
-    else if (/^\*\*[^*]+\*\*$/.test(part)) node.append(addInline(element("strong"), part.slice(2, -2)));
-    else if (/^`[^`]+`$/.test(part)) node.append(element("code", "", part.slice(1, -1)));
-    else if (part) node.append(part);
+  if (project) {
+    const chip = make("span", "file open-project");
+    const name = make("button", "", project);
+    name.type = "button";
+    name.title = "See what is in this project";
+    name.addEventListener("click", () => openProject(project));
+    chip.append(name, crossButton(`Close ${project}`, () => changeThing("project", "close")));
+    chips.unshift(chip);
   }
-  return node;
+  const newest = files[files.length - 1];
+  const questions = !newest ? [] : newest.picture ? ["What is on this picture?", "Read the text on it"]
+    : ["Summarize this file", "What do I have to do here?"];
+  if (files.filter((file) => !file.picture).length > 1) questions.push("Compare these files");
+  $("carried").replaceChildren(...chips, ...questions.map((question) => {
+    const button = make("button", "idea", question);
+    button.type = "button";
+    button.addEventListener("click", ask(question));
+    return button;
+  }));
+  if (files.length > before) $("ask-input").focus();
 }
 
-function showHistory(history) {
-  for (const item of history) {
-    addMessage(item.role === "user" ? "user" : "jarvis", item.text, new Date(item.ts * 1000), false);
-  }
-  if (history.length) addToChat(element("div", "divider", "Since you opened Jarvis"), false);
-  renderRuns();
-}
-
-function sendTyped(event) {
+/* Python gets the drop itself (ui/app.py): only there the full path of the file is known. */
+let dropTimer = null;
+document.addEventListener("dragover", (event) => {
+  if (!event.dataTransfer.types.includes("Files")) return;
   event.preventDefault();
-  const text = $("ask-input").value.trim();
-  if (!text || $("ask-input").disabled) return;
-  $("ask-input").value = "";
+  $("drop-here").hidden = false;
+  clearTimeout(dropTimer);
+  dropTimer = setTimeout(() => ($("drop-here").hidden = true), 250);
+});
+
+/* The start page. What you ask from there is a new conversation, unless something still runs. */
+function goHome() {
+  showHome(true);
+  if (lastStatus !== "idle" || isOpen(works.now) || !$("confirm").hidden) return;
+  window.pywebview.api.leave_conversation();
+}
+
+/* The typing box. Its big button talks while the box is empty, sends what you typed, and
+   stops Jarvis while it is busy. */
+
+let lastTyped = "";
+let holdTipUntil = 0;
+
+const BUTTON_LABELS = { talk: "Hold to talk", send: "Send", stop: "Stop" };
+
+function showAskBox() {
+  const input = $("ask-input");
+  const shown = document.body.dataset.state;
+  const empty = !input.value.trim();
+  const job = !empty ? "send" : ["thinking", "speaking"].includes(shown) ? "stop" : "talk";
+  const button = $("ask-main");
+  $("ask").classList.toggle("empty", empty);
+  input.disabled = cannotAsk();
+  input.placeholder = askPlaceholder(shown);
+  button.dataset.job = job;
+  button.title = BUTTON_LABELS[job];
+  button.setAttribute("aria-label", BUTTON_LABELS[job]);
+  button.disabled = cannotAsk() || (job === "talk" && muted);
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight}px`;
+}
+
+function askPlaceholder(shown) {
+  if (shown === "listening") return "";
+  if (shown === "loading") return "Starting up…";
+  if (Date.now() < holdTipUntil) return "Keep the button down while you talk";
+  const file = carried.files[carried.files.length - 1];
+  if (file) return `Ask about ${file.name}`;
+  if (carried.project) return `Ask about ${carried.project}, or add something to it`;
+  return atHome() ? "Ask me anything, or drop a file here" : "Ask more, or something new";
+}
+
+function sendTyped() {
+  const input = $("ask-input");
+  const text = input.value.trim();
+  if (!text || input.disabled) return;
+  lastTyped = text;
+  input.value = "";
+  showAskBox();
   hideBanner();
   window.pywebview.api.send_text(text);
+}
+
+function askKey(event) {
+  const input = $("ask-input");
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    sendTyped();
+  } else if (event.key === "ArrowUp" && !input.value && lastTyped) {
+    event.preventDefault();
+    startTyping(lastTyped);
+  }
+}
+
+/* A letter typed anywhere on the page starts a request */
+function typeAnywhere(event) {
+  const busy = event.target.closest("input, textarea, select, button") || !$("scrim").hidden;
+  const letter = event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.altKey && !event.metaKey;
+  if (!letter || busy || $("ask-input").disabled) return;
+  if (stageOn) openDrawer("chat");
+  $("ask-input").focus();
+}
+
+let mainPressedAt = 0;
+
+function pressMain(event) {
+  if ($("ask-main").dataset.job !== "talk" || event.button) return;
+  $("ask-main").setPointerCapture(event.pointerId);
+  mainPressedAt = Date.now();
+  press();
+}
+
+function releaseMain() {
+  if (!held) return;
+  release();
+  if (Date.now() - mainPressedAt > TOO_SHORT_MS) return;
+  holdTipUntil = Date.now() + 2500;
+  showAskBox();
+  setTimeout(showAskBox, 2600);
+}
+
+/* Not for "talk": that one works while it is held down. detail is 0 when a key clicked it. */
+function clickMain(event) {
+  const job = $("ask-main").dataset.job;
+  if (job === "send") sendTyped();
+  else if (job === "stop" && Date.now() - mainPressedAt > TOO_SHORT_MS) window.pywebview.api.send_text("Stop");
+  else if (job === "talk" && event.detail === 0) startTyping("");
 }
 
 let timers = [];
@@ -713,10 +903,10 @@ function formatLeft(seconds) {
 }
 
 function glanceChip(icon, text) {
-  const chip = element("div", "glance-chip");
-  const mark = element("span", "glance-icon");
+  const chip = make("div", "glance-chip");
+  const mark = make("span", "glance-icon");
   mark.innerHTML = ICONS[icon];
-  chip.append(mark, element("span", "glance-text", text));
+  chip.append(mark, make("span", "glance-text", text));
   chip.title = text;
   return chip;
 }
@@ -737,8 +927,8 @@ function renderTimers() {
     row.style.setProperty("--left", Math.max(0, left / lengths[key]).toFixed(3));
     const when = timer.kind === "timer" || left < 3600
       ? formatLeft(left) : shortTimeLabel(new Date(timer.due * 1000));
-    row.append(element("span", "glance-time", when));
-    const cancel = element("button", "", "×");
+    row.append(make("span", "glance-time", when));
+    const cancel = make("button", "", "×");
     cancel.title = "Cancel";
     cancel.setAttribute("aria-label", `Cancel ${timer.label}`);
     cancel.addEventListener("click", async () => {
@@ -759,7 +949,7 @@ function renderWeather(weather) {
   box.title = `${weather.city}\nToday ${weather.high}° / ${weather.low}°${rain}\nTomorrow: ${weather.tomorrow}`;
   const icon = WEATHER_ICONS.find(([words]) => words.test(weather.now || ""))?.[1] || "cloud";
   box.innerHTML = ICONS[icon];
-  box.append(element("b", "", `${weather.temp}°`), element("span", "", weather.now));
+  box.append(make("b", "", `${weather.temp}°`), make("span", "", weather.now));
 }
 
 function tickClock() {
@@ -775,7 +965,10 @@ async function refreshDashboard() {
   timers = data.timers;
   renderTimers();
   renderWeather(data.weather);
+  userName = data.name;
+  showHeadline();
   renderOffers(data);
+  renderPins(data.pins);
   renderNumbers(data.today);
   renderSetup(data.setup);
 }
@@ -784,9 +977,7 @@ let dailyLimit = 0;
 
 function renderNumbers(today) {
   dailyLimit = today.limit;
-  const problems = today.problems;
-  $("bar-problems").textContent = problems ? `${problems} to check` : "";
-  $("bar-problems").classList.toggle("bad", problems > 0);
+  $("bar-questions").textContent = today.questions ? some(today.questions, "question", "questions") : "";
   const used = today.limit && today.spent ? today.spent.dollars / today.limit : 0;
   $("bar-spent").textContent = (today.spent ? groupCost(today.spent) : "$0") + (today.limit ? ` of ${money(today.limit)}` : "");
   $("bar-spent").classList.toggle("warn", used >= 0.8 && used < 1);
@@ -800,70 +991,103 @@ const ask = (text) => () => {
   window.pywebview.api.send_text(text);
 };
 const some = (count, one, many) => `${count} ${count === 1 ? one : many}`;
-const SETUP_NOTES = {
-  weather: ["Tell me your city", "Then I can answer “What's the weather?”", "Set it", "files"],
-  google: ["Connect Google", "So I can read your calendar and email, and answer “What's on today?”", "Show me how", "mail"],
-  todo: ["Connect your to-do list", "Then “Add call the bank tomorrow” goes straight into Todoist", "Connect", "today"],
-};
 
+/* Minutes until a time of today like "14:30"; negative when it is over. */
+function minutesUntil(time) {
+  const [hours, minutes] = time.split(":").map(Number);
+  return Math.round((new Date().setHours(hours, minutes, 0, 0) - Date.now()) / 60000);
+}
+
+function inWords(minutes) {
+  return minutes < 1 ? "now" : minutes < 60 ? `in ${some(minutes, "minute", "minutes")}`
+    : `in ${some(Math.round(minutes / 60), "hour", "hours")}`;
+}
+
+/* What matters now, the most important first. The first one gets the big card. */
 function offersFrom(data) {
   const offers = [];
   const offer = (colour, title, note, action, run) => offers.push({ colour, title, note, action, run });
   const { emails = [], events = [] } = data.google || {};
   const todos = data.todos || [];
-  if (data.noticed) {
-    offer("memory", `I noticed ${some(data.noticed, "thing", "things")} about you`,
-      "Tell me if it's right, then I'll remember it", "Look", openAbout);
-  }
+  const coming = events.filter((event) => minutesUntil(event.time) >= 0);
   if (data.task?.status === "done") {
     offer("job", "Your background job is done", data.task.goal, "Tell me", ask("What did the background task find?"));
   }
-  if (events.length) {
-    offer("today", `${events[0].time} ${events[0].title}`,
-      events.length > 1 ? `And ${events.length - 1} more today` : "The only thing in your calendar today", "Tell me more", ask("What's on my calendar today?"));
+  if (coming.length) {
+    offer("today", `${coming[0].title} ${inWords(minutesUntil(coming[0].time))}`,
+      [`At ${coming[0].time}`, coming.length > 1 ? `then ${coming.length - 1} more today` : "the last thing in your calendar today"].join(", "),
+      "Tell me more", ask("What's on my calendar today?"));
   }
   if (todos.length) {
     offer("today", `${some(todos.length, "task", "tasks")} for today`, todos.slice(0, 3).join(", "), "Go through them", ask("What do I have to do today?"));
   }
   if (emails.length) {
-    offer("mail", `${some(emails.length, "new email", "new emails")}`, emails.map((email) => email.sender).join(", "), "Read them to me", ask("Read me my new emails"));
+    offer("mail", some(emails.length, "new email", "new emails"), `From ${emails.map((email) => email.sender).join(", ")}`, "Read them to me", ask("Read me my new emails"));
   }
-  for (const item of data.setup.slice(0, 2)) {
-    const [title, note, action, colour] = SETUP_NOTES[item.plugin];
-    offer(colour, item.text.startsWith("Sign in") ? item.text : title, note, action, () => openConnect(item.plugin));
+  if (data.noticed) {
+    offer("memory", `I noticed ${some(data.noticed, "thing", "things")} about you`,
+      "Tell me if it's right, then I'll remember it", "Look", openAbout);
   }
-  for (const name of data.routines.slice(0, 2)) {
-    offer("notes", `Run “${name}”`, "One of your routines", "Start", ask(name));
+  if (data.today.questions) {
+    offer("notes", `I have ${some(data.today.questions, "question", "questions")} for you`,
+      "So I stop making the same mistake", "Answer", openTalkLog);
   }
-  if (!playing) offer("job", "Play some music", "I open it and check that it plays", "Play", ask("Play some music"));
-  offer("memory", "What's on my screen?", "I take a look and explain it", "Look", ask("Explain what is on my screen."));
-  offer("notes", "Research something", "I work on it in the background and tell you when it's done", "Give me a topic", () => startTyping("In the background, research "));
-  offer("files", "How was my day?", "What you asked, did and planned", "Tell me", ask("Give me a briefing"));
-  return offers.slice(0, OFFERS_SHOWN);
+  const last = conversations[0];
+  if (last && last.asked > 1 && Date.now() / 1000 - last.ts < GO_ON_DAYS * 86400) {
+    offer("job", "Go on where we stopped", last.title, "Open it", () => openConversation(last.id));
+  }
+  if (!offers.length) {
+    offer("notes", "Give me something to research", "I work on it in the background and tell you when it's done", "Give me a topic", () => startTyping("In the background, research "));
+  }
+  return offers;
+}
+
+/* Always there, as small buttons */
+function ideasFrom(data) {
+  return [
+    ...data.routines.slice(0, 3).map((name) => [`Run “${name}”`, ask(name)]),
+    ...(playing ? [] : [["Play some music", ask("Play some music")]]),
+    ["What's on my screen?", ask("Explain what is on my screen.")],
+    ["Research something", () => startTyping("In the background, research ")],
+    ["How was my day?", ask("What did I do today?")],
+  ].slice(0, IDEAS_SHOWN);
 }
 
 let offersShown = "";
 
 function renderOffers(data) {
-  const offers = offersFrom(data);
-  const key = JSON.stringify(offers);
+  const offers = offersFrom(data).slice(0, OFFERS_SHOWN);
+  const ideas = ideasFrom(data);
+  const key = JSON.stringify([offers, ideas]);
   if (key === offersShown) return;
   offersShown = key;
   $("offers").replaceChildren(...offers.map((offer, index) => {
-    const button = element("button", "offer");
+    const button = make("button", index ? "offer" : "offer main-offer");
     button.type = "button";
     button.style.setProperty("--c", `var(--${offer.colour})`);
     button.style.animationDelay = `${index * 0.06}s`;
     button.disabled = cannotAsk();
-    button.append(element("b", "", offer.title), element("small", "", offer.note), element("span", "", offer.action));
+    const text = make("div", "offer-text");
+    text.append(make("b", "", offer.title), make("small", "", offer.note));
+    button.append(text, make("span", "", offer.action));
     button.addEventListener("click", offer.run);
+    return button;
+  }));
+  $("ideas").replaceChildren(...ideas.map(([title, run]) => {
+    const button = make("button", "idea", title);
+    button.type = "button";
+    button.disabled = cannotAsk();
+    button.addEventListener("click", run);
     return button;
   }));
 }
 
 function startTyping(text) {
-  $("ask-input").value = text;
-  $("ask-input").focus();
+  const input = $("ask-input");
+  input.value = text;
+  showAskBox();
+  input.focus();
+  input.setSelectionRange(text.length, text.length);
 }
 
 /* About you: everything Jarvis keeps, to check and correct */
@@ -879,41 +1103,42 @@ async function changeAbout(action, id, text = "") {
 }
 
 function renderAbout(about) {
+  if (document.activeElement !== $("call-name")) $("call-name").value = about.name;
   $("noticed-card").hidden = !about.suggestions.length;
   fillList($("noticed"), about.suggestions, "", (item) => [
-    element("span", "memory-text", item.text),
+    make("span", "memory-text", item.text),
     smallButton("Yes", () => changeAbout("save", item.id)), smallButton("No", () => changeAbout("skip", item.id))]);
   fillList($("facts"), about.facts, "Nothing yet. Say “remember that…”, or type it below.", (fact) => [
-    editableFact(fact), crossButton(`Forget ${fact.text}`, () => changeAbout("forget", fact.id))]);
+    editableText(fact.text, 300, (text) => changeAbout("edit", fact.id, text)), crossButton(`Forget ${fact.text}`, () => changeAbout("forget", fact.id))]);
   $("tidied-card").hidden = !about.tidied.length;
   fillList($("tidied"), about.tidied, "", (change) => {
-    const text = element("span", "memory-text", change.text);
-    for (const old of change.was) text.append(element("span", "was", old));
+    const text = make("span", "memory-text", change.text);
+    for (const old of change.was) text.append(make("span", "was", old));
     return [text, smallButton("Put back", () => changeAbout("put_back", change.id))];
   });
   fillList($("lessons"), about.lessons, "No lessons yet.", (lesson) => [
-    element("span", "memory-text", lesson.text),
+    make("span", "memory-text", lesson.text),
     crossButton("Forget this lesson", () => changeAbout("forget_lesson", lesson.id))]);
 }
 
 function fillList(list, items, empty, parts) {
   list.replaceChildren(...items.map((item) => {
-    const row = element("li", "memory");
+    const row = make("li", "memory");
     row.append(...parts(item));
     return row;
   }));
-  if (!items.length && empty) list.append(element("li", "note", empty));
+  if (!items.length && empty) list.append(make("li", "note", empty));
 }
 
 function smallButton(text, action) {
-  const button = element("button", "secondary small", text);
+  const button = make("button", "secondary small", text);
   button.type = "button";
   button.addEventListener("click", action);
   return button;
 }
 
 function crossButton(label, action) {
-  const button = element("button", "memory-forget", "×");
+  const button = make("button", "memory-forget", "×");
   button.type = "button";
   button.title = label;
   button.setAttribute("aria-label", label);
@@ -921,23 +1146,23 @@ function crossButton(label, action) {
   return button;
 }
 
-/* Click a fact and it becomes a text box: Enter saves it, Escape leaves it as it was. */
-function editableFact(fact) {
-  const button = element("button", "memory-edit", fact.text);
+/* Click a text and it becomes a text box: Enter saves it, Escape leaves it as it was. */
+function editableText(text, maxLength, save) {
+  const button = make("button", "memory-edit", text);
   button.type = "button";
-  button.title = "Correct this";
+  button.title = "Change this";
   button.addEventListener("click", () => {
-    const input = element("input");
+    const input = make("input");
     input.type = "text";
-    input.maxLength = 300;
-    input.value = fact.text;
-    input.setAttribute("aria-label", "Correct this fact");
+    input.maxLength = maxLength;
+    input.value = text;
+    input.setAttribute("aria-label", "Change this");
     let done = false;
-    const finish = (save) => {
+    const finish = (keep) => {
       if (done) return;
       done = true;
-      const text = input.value.trim();
-      if (save && text && text !== fact.text) changeAbout("edit", fact.id, text);
+      const changed = input.value.trim();
+      if (keep && changed && changed !== text) save(changed);
       else input.replaceWith(button);
     };
     input.addEventListener("keydown", (event) => {
@@ -949,6 +1174,155 @@ function editableFact(fact) {
     input.focus();
   });
   return button;
+}
+
+/* My things: notes, to-dos, timers and routines on one page */
+
+/* The first click asks, the second one deletes */
+function deleteButton(label, action, text = "×") {
+  const button = crossButton(label, () => {
+    if (button.classList.contains("sure")) return action();
+    button.classList.add("sure");
+    button.textContent = "Delete?";
+    setTimeout(() => {
+      button.classList.remove("sure");
+      button.textContent = text;
+    }, SURE_SECS * 1000);
+  });
+  button.textContent = text;
+  button.classList.toggle("worded", text !== "×");
+  return button;
+}
+
+async function openThings() {
+  closePanels();
+  usedAt = Date.now();
+  document.body.classList.remove("at-home", "at-protocols");
+  document.body.classList.add("at-things");
+  renderRuns();
+  $("things-message").textContent = "";
+  renderThings(await window.pywebview.api.things());
+  loadTodos();
+}
+
+async function changeThing(kind, action, id = null, text = "") {
+  renderThings(await window.pywebview.api.change_thing(kind, action, id, text));
+  if (kind === "todo") loadTodos();
+  refreshDashboard();
+}
+
+function renderThings(things) {
+  $("things-message").textContent = things.message || "";
+  fillList($("notes"), things.notes, "None yet. Say “take a note…”, or write it above.", (note) => [
+    editableText(note.text, 2000, (text) => changeThing("note", "edit", note.id, text)),
+    make("small", "thing-when", shortTimeLabel(new Date(note.ts * 1000))),
+    deleteButton("Delete this note", () => changeThing("note", "delete", note.id))]);
+  $("todos-card").hidden = !things.has_todos;
+  $("pins-card").hidden = !things.pins.length;
+  fillList($("projects"), things.projects, "None yet. Keep notes, files and answers of one thing together.", (project) => {
+    const open = make("button", "memory-edit", project.name);
+    open.type = "button";
+    open.addEventListener("click", () => openProject(project.name));
+    return [open, make("small", "thing-when", project.open ? "open" : some(project.items.length, "thing", "things"))];
+  });
+  fillList($("pin-list"), things.pins, "", (pin) => {
+    const open = make("button", "memory-edit", pin.title);
+    open.type = "button";
+    open.addEventListener("click", () => openPin(pin));
+    return [open, deleteButton(`Unpin ${pin.title}`, () => changeThing("pin", "delete", pin.id))];
+  });
+  fillList($("alarm-list"), things.timers, "Nothing is running.", (timer) => [
+    make("span", "memory-text", timer.label),
+    make("small", "thing-when", shortTimeLabel(new Date(timer.due * 1000))),
+    deleteButton(`Cancel ${timer.label}`, () => changeThing("timer", "delete", timer.id))]);
+  fillList($("routines"), things.routines, "None yet. A routine does several things with one sentence.", (routine) => {
+    const text = make("div", "routine-text");
+    text.append(make("div", "routine-name", routine.name), make("div", "routine-steps", routine.steps.join(" → ")));
+    const run = smallButton("Run", () => {
+      run.disabled = true;
+      changeThing("routine", "run", routine.name);
+    });
+    return [text, run, deleteButton(`Delete routine ${routine.name}`, () => changeThing("routine", "delete", routine.name))];
+  });
+}
+
+/* One project: its tasks, notes, answers and files */
+let shownProject = null;
+
+async function openProject(name) {
+  const things = await window.pywebview.api.things();
+  const project = things.projects.find((item) => item.name === name);
+  if (!project) return;
+  openPanel("project");
+  renderProject(project);
+}
+
+async function changeProject(action, item, text = "") {
+  const things = await window.pywebview.api.change_thing("project_item", action, item, text);
+  const project = things.projects.find((each) => each.id === shownProject.id);
+  if (project) renderProject(project);
+  renderThings(things);
+}
+
+function renderProject(project) {
+  shownProject = project;
+  $("project-title").textContent = project.name;
+  const work = smallButton("Work on it", async () => {
+    closePanels();
+    await changeThing("project", "open", null, project.name);
+    showHome(false);
+    $("ask-input").focus();
+  });
+  $("project-buttons").replaceChildren(...(project.open ? [] : [work]),
+    deleteButton(`Delete ${project.name} and everything in it`, () => {
+      closePanels();
+      changeThing("project", "delete", project.id);
+    }, "Delete project"));
+  const kind = (wanted) => project.items.filter((item) => item.kind === wanted).reverse();
+  const remove = (item) => deleteButton("Take it out", () => changeProject("delete", item.id));
+  const tasks = kind("task").sort((one, other) => one.done - other.done);
+  fillList($("project-tasks"), tasks, "Nothing to do.", (task) => [
+    smallButton(task.done ? "Not done" : "Done", () => changeProject(task.done ? "not_done" : "done", task.id)),
+    make("span", `memory-text${task.done ? " done" : ""}`, task.text), remove(task)]);
+  fillList($("project-notes"), kind("note"), "No notes yet.", (note) => [
+    make("span", "memory-text", note.text), remove(note)]);
+  fillList($("project-answers"), kind("answer"), "Under an answer, click “Keep in the project”.", (answer) => {
+    const more = make("details", "memory-text");
+    const text = make("div", "bubble pin-text");
+    renderReply(text, answer.text);
+    more.append(make("summary", "", answer.title || "An answer"), text);
+    return [more, remove(answer)];
+  });
+  fillList($("project-files"), kind("file"), "Drop a file on the window while the project is open.", (file) => {
+    const name = make("span", "memory-text", file.title);
+    name.title = file.text;
+    return [name, remove(file)];
+  });
+}
+
+async function loadTodos() {
+  if ($("todos-card").hidden) return;
+  if (!$("todo-list").children.length) $("todo-list").append(make("li", "note", "Asking Todoist…"));
+  const { tasks, error } = await window.pywebview.api.todo_list();
+  fillList($("todo-list"), tasks, error || "All done.", (task) => [
+    smallButton("Done", () => changeThing("todo", "finish", task.id, task.text)),
+    make("span", "memory-text", task.text),
+    make("small", "thing-when", task.due ? dayOfTask(task.due) : "")]);
+}
+
+/* Todoist gives "2026-12-14" or "2026-12-14T09:00:00" */
+function dayOfTask(due) {
+  const date = new Date(due.includes("T") ? due : `${due}T00:00`);
+  return date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+}
+
+function addFromForm(form, input, kind) {
+  $(form).addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = $(input).value.trim();
+    $(input).value = "";
+    if (text) changeThing(kind, "add", null, text);
+  });
 }
 
 /* Connect: city, Todoist and Google, each with only the steps that are needed */
@@ -1035,566 +1409,6 @@ function release() {
   window.pywebview.api.release();
 }
 
-function fillSelect(select, options, selected) {
-  select.innerHTML = "";
-  for (const [value, label] of options) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
-    option.selected = String(value) === String(selected);
-    select.appendChild(option);
-  }
-}
-
-function fillSttOptions(language, selected) {
-  const options = Object.entries(state.stt_options).filter(
-    ([key]) => language === "en" || !state.english_only.includes(key)
-  );
-  if (!options.some(([key]) => key === selected)) selected = options[0][0];
-  fillSelect($("stt"), options, selected);
-}
-
-function fillTtsOptions(language, selected) {
-  const options = Object.entries(state.tts_options).filter(
-    ([key]) => language === "en" || !state.english_only_tts.includes(key)
-  );
-  if (!options.some(([key]) => key === selected)) selected = options[0][0];
-  fillSelect($("tts"), options, selected);
-  showKokoroVoice();
-}
-
-function showKokoroVoice() {
-  $("kokoro-voice-row").hidden = $("tts").value !== "kokoro";
-}
-
-function fillSettings() {
-  const devices = [["", "System default"], ...state.devices.map((d) => [d.index, d.name])];
-  fillSelect($("input-device"), devices, state.settings.input_device ?? "");
-  fillSelect($("language"), Object.entries(state.languages), state.settings.language);
-  fillSttOptions(state.settings.language, state.settings.stt);
-  fillTtsOptions(state.settings.language, state.settings.tts);
-  fillSelect($("kokoro-voice"), Object.entries(state.kokoro_voices), state.settings.kokoro_voice);
-  fillSelect($("gain"), Object.entries(state.gain_options), state.settings.gain);
-  $("custom-words").value = state.settings.custom_words;
-  fillSelect($("dictation-key"), Object.entries(state.dictation_keys), state.settings.dictation_key);
-  $("dictation-cleanup").checked = state.settings.dictation_cleanup;
-  fillSelect($("explain-key"), Object.entries(state.dictation_keys), state.settings.explain_key);
-  $("follow-up").checked = state.settings.follow_up;
-  $("barge-in").checked = state.settings.barge_in;
-  $("mini-window").checked = state.settings.mini_window;
-  $("quiet-music").checked = state.settings.quiet_music;
-  fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
-  $("start-with-windows").checked = state.start_with_windows;
-  fillBarPicks();
-}
-
-async function saveSettings() {
-  const device = $("input-device").value;
-  state.settings = await window.pywebview.api.save_settings({
-    input_device: device === "" ? null : Number(device),
-    language: $("language").value,
-    stt: $("stt").value,
-    tts: $("tts").value,
-    kokoro_voice: $("kokoro-voice").value,
-    gain: $("gain").value,
-    custom_words: $("custom-words").value,
-    dictation_key: $("dictation-key").value,
-    dictation_cleanup: $("dictation-cleanup").checked,
-    explain_key: $("explain-key").value,
-    follow_up: $("follow-up").checked,
-    barge_in: $("barge-in").checked,
-    quiet_music: $("quiet-music").checked,
-    listen_mode: $("listen-mode").value,
-  });
-  fillBarPicks();
-  setStatus(lastStatus);
-  closePanels();
-}
-
-function openPanel(id) {
-  document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = panel.id !== id));
-  $("scrim").hidden = false;
-}
-
-function closePanels() {
-  document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = true));
-  $("scrim").hidden = true;
-}
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-async function openSettings() {
-  openPanel("settings");
-  renderCorrections(await window.pywebview.api.corrections());
-  renderProviders(await window.pywebview.api.providers());
-  renderPlugins(await window.pywebview.api.plugins());
-  renderMcpServers(await window.pywebview.api.mcp_servers());
-}
-
-function renderMcpServers(servers) {
-  $("mcp-servers").innerHTML = "";
-  for (const server of servers) $("mcp-servers").appendChild(mcpCard(server));
-}
-
-function mcpCard(server) {
-  const card = element("div", "card plugin");
-  const top = element("div", "plugin-top");
-  const badge = element("span", `badge ${server.status}`, STATUS_NAMES[server.status] || server.status);
-  top.append(element("span", "plugin-name", server.title), badge);
-  const toggle = switchInput(server.enabled, async (checked) => {
-    badge.textContent = checked ? "Starting…" : "Stopping…";
-    const result = await window.pywebview.api.set_mcp_enabled(server.name, checked);
-    renderMcpServers(result.servers);
-  });
-  toggle.title = "Turn on or off";
-  top.append(toggle);
-  card.append(top, element("p", "plugin-description", server.description));
-  if (server.error) card.append(element("p", "plugin-problem", server.error));
-  if (server.tools.length) {
-    card.append(element("p", "plugin-description", `Tools: ${server.tools.join(", ")}`));
-  }
-  return card;
-}
-
-function renderPlugins(plugins) {
-  $("plugins").innerHTML = "";
-  for (const plugin of plugins) $("plugins").appendChild(pluginCard(plugin));
-}
-
-function switchInput(checked, onChange) {
-  const wrapper = element("span", "switch");
-  const input = element("input");
-  input.type = "checkbox";
-  input.checked = checked;
-  input.addEventListener("change", () => onChange(input.checked));
-  wrapper.append(input, element("span", "track"));
-  return wrapper;
-}
-
-function pluginCard(plugin) {
-  const card = element("div", "card plugin");
-  card.id = `plugin-${plugin.name}`;
-  const top = element("div", "plugin-top");
-  top.append(element("span", "plugin-name", plugin.name));
-  if (plugin.version) top.append(element("span", "plugin-version", `v${plugin.version}`));
-  top.append(element("span", `badge ${plugin.status}`, STATUS_NAMES[plugin.status] || plugin.status));
-  if (plugin.enabled !== undefined) {
-    const toggle = switchInput(plugin.enabled, async (checked) => {
-      const result = await window.pywebview.api.set_plugin_enabled(plugin.name, checked);
-      renderPlugins(result.plugins);
-    });
-    toggle.title = "Turn on or off";
-    top.append(toggle);
-  }
-  card.append(top);
-  if (plugin.description) card.append(element("p", "plugin-description", plugin.description));
-  if (plugin.error) card.append(element("p", "plugin-problem", plugin.error));
-  if (plugin.permissions?.length) {
-    card.append(element("p", "plugin-description", `Permissions: ${plugin.permissions.join(", ")}`));
-  }
-  for (const field of plugin.settings || []) card.append(settingField(plugin.name, field));
-  return card;
-}
-
-function settingField(pluginName, field) {
-  const label = element("label", field.type === "boolean" ? "checkbox" : "", field.title);
-  let input;
-  if (field.enum) {
-    input = element("select");
-    fillSelect(input, field.enum.map((value) => [value, value]), field.value);
-  } else {
-    input = element("input");
-    input.type = field.type === "boolean" ? "checkbox"
-      : field.secret ? "password"
-      : field.type === "string" ? "text" : "number";
-    if (field.type === "boolean") input.checked = field.value;
-    else if (field.secret) input.placeholder = field.value ? "Saved (type to replace)" : "Not set";
-    else input.value = field.value ?? "";
-    if (field.min !== undefined) input.min = field.min;
-    if (field.max !== undefined) input.max = field.max;
-    if (field.type === "number") input.step = "any";
-  }
-  if (field.type === "boolean") label.prepend(input);
-  else label.append(input);
-  if (field.description) label.title = field.description;
-  const error = element("span", "field-error");
-  label.append(error);
-  input.addEventListener("change", async () => {
-    let value = input.value;
-    if (field.type === "boolean") value = input.checked;
-    else if (field.type === "number" || field.type === "integer") value = Number(value);
-    const result = await window.pywebview.api.set_plugin_setting(pluginName, field.key, value);
-    error.textContent = result.error || "";
-    if (!result.error) refreshDashboard();
-    if (field.secret && !result.error) {
-      input.value = "";
-      input.placeholder = value ? "Saved (type to replace)" : "Not set";
-    }
-  });
-  return label;
-}
-
-const ms = (value) => (value == null ? "–" : `${Math.round(value)} ms`);
-const clock = (ts) => new Date(ts * 1000).toLocaleTimeString();
-
-function fillTable(body, rows) {
-  body.innerHTML = "";
-  if (!rows.length) {
-    const cell = element("td", "empty-row", "Nothing yet");
-    cell.colSpan = 5;
-    body.append(element("tr"));
-    body.lastChild.append(cell);
-  }
-  for (const cells of rows) {
-    const row = element("tr");
-    for (const [text, className] of cells) row.append(element("td", className, text));
-    body.append(row);
-  }
-}
-
-const TASK_STATUS = {
-  running: "Working on it…", done: "Done", failed: "Failed", cancelled: "Cancelled",
-  stopped: "Stopped",
-};
-
-function renderAutomation(data) {
-  const task = $("task");
-  task.innerHTML = "";
-  if (!data.task) {
-    task.append(element("p", "note", "None today. Say \"in the background, research…\" to start one."));
-  } else {
-    const head = element("div", "row");
-    head.append(element("span", `task-status ${data.task.status}`,
-      `${TASK_STATUS[data.task.status] || data.task.status} · started ${clock(data.task.started)}`));
-    if (data.task.status === "running") {
-      const cancel = element("button", "secondary small", "Cancel");
-      cancel.addEventListener("click", async () => {
-        renderAutomation(await window.pywebview.api.cancel_task());
-      });
-      head.append(cancel);
-    }
-    task.append(head, element("p", "task-goal", data.task.goal));
-    if (data.task.result) task.append(element("p", "note task-result", data.task.result));
-  }
-
-  $("quiet-card").hidden = !data.quiet.available;
-  $("quiet-switch").checked = data.quiet.on;
-  $("quiet-note").textContent = !data.quiet.on
-    ? "Jarvis may speak up about meetings, email and rain."
-    : data.quiet.until
-      ? `Quiet until ${clock(data.quiet.until)}. Timers still ring.`
-      : "Quiet until you turn it off. Timers still ring.";
-
-  $("routines").innerHTML = "";
-  $("routine-message").textContent = data.message || "";
-  if (!data.routines.length) {
-    $("routines").append(element("li", "note",
-      "None yet. Say \"when I say work mode, open VS Code and play music\"."));
-  }
-  for (const routine of data.routines) {
-    const item = element("li", "memory");
-    const text = element("div", "routine-text");
-    text.append(element("div", "routine-name", routine.name),
-      element("div", "routine-steps", routine.steps.join(" → ")));
-    const run = element("button", "secondary small", "Run");
-    run.addEventListener("click", async () => {
-      run.disabled = true;
-      renderAutomation(await window.pywebview.api.run_routine(routine.name));
-    });
-    const remove = element("button", "memory-forget", "×");
-    remove.title = "Delete";
-    remove.setAttribute("aria-label", `Delete routine ${routine.name}`);
-    remove.addEventListener("click", async () => {
-      renderAutomation(await window.pywebview.api.delete_routine(routine.name));
-    });
-    item.append(text, run, remove);
-    $("routines").append(item);
-  }
-}
-
-async function refreshAutomation() {
-  if (!$("activity").hidden) renderAutomation(await window.pywebview.api.automation());
-}
-
-async function openActivity() {
-  openPanel("activity");
-  renderAutomation(await window.pywebview.api.automation());
-  const data = await window.pywebview.api.activity();
-  const avg = data.average;
-  $("avg-stt").textContent = ms(avg.stt);
-  $("avg-llm").textContent = ms(avg.llm);
-  $("avg-audio").textContent = ms(avg.audio);
-  $("latency-average").textContent = avg.turns
-    ? `Averages over the last ${avg.turns} answers, counted from when you release the talk key.`
-    : "No answers yet. Ask something first.";
-  fillTable($("latency-rows"), data.latency.map((row) => [
-    [clock(row.ts)], [row.stt], [ms(row.stt_ms)],
-    [row.llm_ms == null ? "instant" : ms(row.llm_ms)], [ms(row.audio_ms)],
-  ]));
-  fillTable($("tool-rows"), data.tool_calls.map((row) => [
-    [clock(row.ts)], [`${row.plugin}__${row.tool}`],
-    [row.status, { ok: "ok", error: "bad" }[row.status] || ""],
-  ]));
-}
-
-const HOW = { key: "Talk key", voice: "Voice", typed: "Typed", jarvis: "Jarvis on its own" };
-const ACTION_STATUS = {
-  ok: "done", error: "failed", running: "didn't finish", "asked for a yes": "asked you first",
-};
-let turns = [];
-let shownKind = null;
-
-function handledBy(turn) {
-  const who = turn.answered_by;
-  if (!who) return "nobody";
-  if (who.startsWith("instant: ")) return `instant command (${who.slice(9)}), no AI`;
-  return { stop: "stopped talking", quiet: "stayed quiet", confirmed: "you said yes", declined: "you said no" }[who] || who;
-}
-
-function detailRow(label, value, className) {
-  const row = element("div", "turn-detail");
-  row.append(element("span", "turn-label", label), element("span", className || "", value));
-  return row;
-}
-
-function teachForm(turn) {
-  const form = element("form", "teach");
-  form.autocomplete = "off";
-  const line = element("div", "inline-form");
-  const input = element("input");
-  input.type = "text";
-  input.value = turn.text;
-  input.setAttribute("aria-label", "What you really said");
-  const button = element("button", "secondary small", "Teach");
-  button.type = "submit";
-  const note = element("p", "note", "Heard wrong? Change the words to what you really said.");
-  line.append(input, button);
-  form.append(line, note);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const { learned, error } = await window.pywebview.api.teach(turn.text, input.value);
-    note.classList.toggle("bad-text", Boolean(error));
-    note.textContent = error || `Learned. From now on: ${correctionText(learned)}`;
-  });
-  return form;
-}
-
-function correctionText(correction) {
-  return `“${correction.heard}” → “${correction.meant}”${correction.whole ? " (only as a whole sentence)" : ""}`;
-}
-
-function renderCorrections(corrections) {
-  $("corrections").replaceChildren(...corrections.map((correction) => {
-    const item = element("li", "memory");
-    const forget = element("button", "memory-forget", "×");
-    forget.title = "Forget";
-    forget.setAttribute("aria-label", `Forget ${correction.heard}`);
-    forget.addEventListener("click", async () => {
-      renderCorrections(await window.pywebview.api.forget_correction(correction.heard));
-    });
-    item.append(element("span", "memory-text", correctionText(correction)), forget);
-    return item;
-  }));
-  if (!corrections.length) $("corrections").append(element("li", "note", "Nothing yet."));
-}
-
-function turnCard(turn) {
-  const card = element("details", "turn");
-  card.classList.toggle("bad", turn.problems.length > 0);
-  const head = element("summary");
-  head.append(element("span", "turn-time", `${timeLabel(new Date(turn.ts * 1000))} · ${HOW[turn.how] || turn.how}`),
-    element("span", "turn-said", turn.text || "(no words understood)"),
-    element("span", "turn-reply", turn.reply || "(no answer)"));
-  if (turn.problems.length) {
-    const kinds = element("span", "turn-kinds");
-    for (const problem of turn.problems) kinds.append(element("span", "badge failed", problem.kind));
-    head.append(kinds);
-  }
-  card.append(head);
-
-  const body = element("div", "turn-body");
-  for (const problem of turn.problems) body.append(element("p", "plugin-problem", `${problem.kind}: ${problem.text}`));
-  const audio = element("div", "turn-audio");
-  body.append(audio);
-  if (turn.how === "key" || turn.how === "voice") {
-    body.append(detailRow("Heard", turn.heard || "nothing"));
-    if (turn.text && turn.text !== turn.heard) body.append(detailRow("Corrected to", turn.text));
-  }
-  body.append(detailRow("Answered by", handledBy(turn)));
-  for (const action of turn.actions) {
-    const args = Object.entries(action.args).map(([key, value]) => `${key}: ${typeof value === "object" ? JSON.stringify(value) : value}`).join(", ");
-    const name = action.name === "confirmed" ? "Confirmed" : action.name.replace("__", " → ").replaceAll("_", " ");
-    const detail = action.name === "confirmed" ? action.status === "ok" ? "" : action.detail : args;
-    body.append(detailRow("Action", `${name}${detail ? ` (${detail})` : ""}: ${ACTION_STATUS[action.status] || action.status}`,
-      action.status === "error" ? "bad-text" : ""));
-  }
-  body.append(detailRow("Said", turn.reply || "nothing"));
-  if (turn.audio_ms != null) {
-    body.append(detailRow("Speed", `words after ${ms(turn.stt_ms)}, ${turn.llm_ms == null ? "" : `answer after ${ms(turn.llm_ms)}, `}voice after ${ms(turn.audio_ms)}`));
-  }
-  if (turn.text && (turn.how === "key" || turn.how === "voice")) body.append(teachForm(turn));
-  card.append(body);
-  card.addEventListener("toggle", () => {
-    if (card.open && turn.recording && !audio.childNodes.length) showRecording(audio, turn.id);
-  });
-  return card;
-}
-
-async function showRecording(box, turnId) {
-  const recording = await window.pywebview.api.recording(turnId);
-  if (!recording || box.childNodes.length) return;
-  const player = new Audio(recording.src);
-  const button = element("button", "secondary small", "Play");
-  button.addEventListener("click", () => {
-    if (player.paused) player.play();
-    else player.pause();
-  });
-  player.addEventListener("play", () => (button.textContent = "Pause"));
-  player.addEventListener("pause", () => (button.textContent = "Play"));
-  const wave = element("div", "wave");
-  for (const peak of recording.peaks) {
-    const bar = element("i");
-    bar.style.height = `${Math.max(4, Math.round(peak * 100))}%`;
-    wave.append(bar);
-  }
-  player.addEventListener("timeupdate", () => {
-    const played = player.currentTime / player.duration * wave.children.length;
-    [...wave.children].forEach((bar, index) => bar.classList.toggle("played", index < played));
-  });
-  box.append(button, wave);
-}
-
-function filterButton(text, pressed, onClick) {
-  const button = element("button", "filter", text);
-  button.type = "button";
-  button.setAttribute("aria-pressed", pressed);
-  button.addEventListener("click", onClick);
-  return button;
-}
-
-function renderTurns() {
-  const counts = {};
-  for (const turn of turns) {
-    for (const kind of new Set(turn.problems.map((problem) => problem.kind))) counts[kind] = (counts[kind] || 0) + 1;
-  }
-  const bad = turns.filter((turn) => turn.problems.length).length;
-  $("problem-summary").textContent = !turns.length
-    ? "Nothing logged yet. Say something to Jarvis and it shows up here."
-    : bad ? `${bad} of the last ${turns.length} things you said may have gone wrong. Open one to see why.`
-      : `No problems in the last ${turns.length} things you said.`;
-  if (shownKind && !counts[shownKind]) shownKind = null;
-  const kinds = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  const show = (kind) => () => { shownKind = kind; renderTurns(); };
-  $("problem-kinds").replaceChildren(...(kinds.length ? [
-    filterButton(`Everything ${turns.length}`, shownKind === null, show(null)),
-    ...kinds.map(([kind, count]) => filterButton(`${kind} ${count}`, shownKind === kind, show(kind))),
-  ] : []));
-  $("turns").replaceChildren(...turns
-    .filter((turn) => !shownKind || turn.problems.some((problem) => problem.kind === shownKind))
-    .map(turnCard));
-}
-
-function showTalkLog(data) {
-  turns = data.turns;
-  $("keep-recordings").checked = data.keep_recordings;
-  renderSpeeds(data.speeds);
-  renderTurns();
-}
-
-function renderSpeeds(speeds) {
-  $("speed-card").hidden = !speeds.length;
-  const slowest = Math.max(...speeds.map((speed) => speed.ms));
-  $("speeds").replaceChildren(...speeds.map((speed) => barRow(speed.name, `${(speed.ms / 1000).toFixed(1)} s`,
-    speed.ms / slowest, `${speed.turns} ${speed.turns === 1 ? "answer" : "answers"}`)));
-}
-
-async function openTalkLog() {
-  $("mistakes-note").textContent = "";
-  openPanel("talk-log");
-  showTalkLog(await window.pywebview.api.talk_log());
-}
-
-const PERIODS = { today: "Today", week: "7 days", month: "This month", all: "All time" };
-let period = "month";
-
-function periodStart(name) {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  if (name === "all") return 0;
-  if (name === "week") start.setDate(start.getDate() - 6);
-  if (name === "month") start.setDate(1);
-  return start.getTime() / 1000;
-}
-
-function money(dollars) {
-  if (dollars == null) return "no price";
-  if (dollars === 0) return "$0";
-  if (dollars < 0.0001) return "<$0.0001";
-  return `$${dollars.toFixed(dollars < 0.01 ? 4 : dollars < 1 ? 3 : 2)}`;
-}
-
-const tokens = (count) => Intl.NumberFormat([], { notation: "compact", maximumFractionDigits: 1 }).format(count);
-
-function groupCost(group) {
-  return group.unpriced === group.calls ? "no price" : money(group.dollars);
-}
-
-function barRow(name, value, share, note) {
-  const row = element("div", "bar-row");
-  const top = element("div", "bar-top");
-  top.append(element("span", "bar-name", name), element("b", "", value));
-  const track = element("div", "bar-track");
-  const fill = element("i");
-  fill.style.width = `${share * 100}%`;
-  track.append(fill);
-  row.append(top, track, element("span", "note", note));
-  return row;
-}
-
-function renderBars(box, groups, name = (group) => group.name) {
-  const most = Math.max(...groups.map((group) => group.dollars), 0);
-  box.replaceChildren(...groups.map((group) => barRow(name(group), groupCost(group),
-    most ? group.dollars / most : 0,
-    `${group.calls} ${group.calls === 1 ? "call" : "calls"} · ${tokens(group.tokens_in)} tokens in, ${tokens(group.tokens_out)} out`)));
-  if (!groups.length) box.append(element("p", "note", "Nothing in this period."));
-}
-
-function showLimit(limit, error) {
-  dailyLimit = limit;
-  if (!error) $("limit").value = limit || "";
-  $("limit-note").classList.toggle("bad-text", Boolean(error));
-  $("limit-note").textContent = error || "In dollars. Jarvis tells you at 80 % and at 100 %, but keeps working. Empty means no limit.";
-}
-
-async function openSpending() {
-  openPanel("spending");
-  showLimit(dailyLimit);
-  $("spend-periods").replaceChildren(...Object.entries(PERIODS).map(([name, label]) =>
-    filterButton(label, name === period, () => { period = name; openSpending(); })));
-  const asked = period;
-  const data = await window.pywebview.api.spending(periodStart(period));
-  if (asked !== period) return;
-  const total = data.total || { dollars: 0, calls: 0, tokens_in: 0, tokens_out: 0, unpriced: 0 };
-  $("spend-total").textContent = total.calls ? groupCost(total) : "$0";
-  $("spend-calls").textContent = total.calls;
-  $("spend-tokens").textContent = tokens(total.tokens_in + total.tokens_out);
-  $("spend-note").textContent = "An estimate from the token counts. The exact bill is in your provider's console."
-    + (total.unpriced ? ` Not in the total: ${total.unpriced} ${total.unpriced === 1 ? "call" : "calls"} to a provider with no prices filled in.` : "");
-  renderBars($("spend-sources"), data.by_source);
-  renderBars($("spend-models"), data.by_model);
-  renderBars($("spend-days"), data.by_day.slice(-14), (group) =>
-    new Date(`${group.name}T00:00`).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }));
-  fillTable($("spend-rows"), data.recent.map((call) => [
-    [shortTimeLabel(new Date(call.ts * 1000))], [`${call.source} · ${call.model}`],
-    [tokens(call.tokens_in)], [tokens(call.tokens_out)], [money(call.dollars)],
-  ]));
-}
-
 const ADD_PROVIDER = "add";
 let presets = {};
 
@@ -1604,13 +1418,13 @@ function renderProviders(data) {
   fillSelect($("brain"), [["claude", "Claude Haiku (recommended)"], ...others], data.brain);
   fillSelect($("bar-brain"), [["claude", "Claude Haiku"], ...others, [ADD_PROVIDER, "Add another AI…"]], data.brain);
   $("providers").replaceChildren(...data.providers.map((provider) => {
-    const item = element("li", "memory");
-    const text = element("div", "routine-text");
-    const note = element("div", "routine-steps", provider.price_in == null
+    const item = make("li", "memory");
+    const text = make("div", "routine-text");
+    const note = make("div", "routine-steps", provider.price_in == null
       ? `${provider.model} · no price filled in`
       : `${provider.model} · $${provider.price_in} in, $${provider.price_out} out per 1M tokens`);
-    text.append(element("div", "provider-name", provider.name), note);
-    const test = element("button", "secondary small", "Test");
+    text.append(make("div", "provider-name", provider.name), note);
+    const test = make("button", "secondary small", "Test");
     test.addEventListener("click", async () => {
       test.disabled = true;
       note.textContent = "Asking it something…";
@@ -1619,7 +1433,7 @@ function renderProviders(data) {
       note.classList.toggle("bad-text", !result.ok);
       test.disabled = false;
     });
-    const remove = element("button", "memory-forget", "×");
+    const remove = make("button", "memory-forget", "×");
     remove.title = "Remove";
     remove.setAttribute("aria-label", `Remove ${provider.name}`);
     remove.addEventListener("click", async () => {
@@ -1661,6 +1475,32 @@ async function saveProvider(event) {
   renderProviders(result);
 }
 
+function showPrivacy(enabled) {
+  state.private = enabled;
+  lastTyped = "";
+  clearChat(null);
+  closePanels();
+  showHome(true);
+  stageWho = "";
+  $("stage-said").textContent = $("stage-said").dataset.raw = "";
+  $("ask-input").value = $("announcer").textContent = "";
+  $("stage-job").hidden = true;
+  $("stage-job").replaceChildren();
+  $("thinking").hidden = true;
+  $("privacy-banner").hidden = !enabled;
+  $("privacy-button").textContent = enabled ? "Exit private chat" : "Private chat";
+  for (const id of ["privacy-button", "stage-private"]) $(id).setAttribute("aria-pressed", enabled);
+}
+
+for (const id of ["privacy-button", "stage-private", "privacy-banner"]) {
+  $(id).addEventListener("click", () => window.pywebview.api.set_private(!state.private));
+}
+$("pause-jobs").addEventListener("change", async event => {
+  const enabled = event.target.checked;
+  await window.pywebview.api.pause_paid_jobs(enabled);
+  state.settings.pause_paid_jobs = enabled;
+});
+
 $("talk").addEventListener("pointerdown", (event) => {
   $("talk").setPointerCapture(event.pointerId);
   press();
@@ -1668,7 +1508,11 @@ $("talk").addEventListener("pointerdown", (event) => {
 $("talk").addEventListener("pointerup", release);
 $("talk").addEventListener("pointercancel", release);
 $("talk").addEventListener("pointerenter", wakeFace);
-$("settings-button").addEventListener("click", openSettings);
+$("performance-refresh").addEventListener("click", refreshPerformance);
+$("settings-button").addEventListener("click", () => openSettings());
+for (const tab of document.querySelectorAll(".settings-tabs [data-tab]")) {
+  tab.addEventListener("click", () => showSettingsTab(tab.dataset.tab));
+}
 $("activity-button").addEventListener("click", openActivity);
 $("activity-close").addEventListener("click", closePanels);
 $("talk-log-button").addEventListener("click", openTalkLog);
@@ -1702,12 +1546,51 @@ document.querySelectorAll("[data-page]").forEach((button) => {
 });
 $("about-button").addEventListener("click", openAbout);
 $("about-close").addEventListener("click", closePanels);
+$("pin-close").addEventListener("click", closePanels);
 $("fact-form").addEventListener("submit", (event) => {
   event.preventDefault();
   changeAbout("add", null, $("fact-new").value);
   $("fact-new").value = "";
 });
-$("home-button").addEventListener("click", () => showHome(true));
+$("name-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  changeAbout("name", null, $("call-name").value);
+  $("call-name").blur();
+});
+$("things-button").addEventListener("click", openThings);
+addFromForm("note-form", "new-note", "note");
+addFromForm("todo-form", "new-todo", "todo");
+$("project-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = $("new-project").value.trim();
+  $("new-project").value = "";
+  if (name) await changeThing("project", "open", null, name);
+});
+for (const kind of ["task", "note"]) {
+  $(`project-${kind}-form`).addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = $(`project-${kind}`).value.trim();
+    $(`project-${kind}`).value = "";
+    if (text) changeProject(kind, shownProject.id, text);
+  });
+}
+$("project-close").addEventListener("click", closePanels);
+$("new-reminder").addEventListener("click", () => startTyping("Remind me "));
+$("new-routine").addEventListener("click", () => startTyping("Make a routine called "));
+$("voice").append(...Array.from({ length: VOICE_BARS }, () => make("i")));
+$("ask-input").addEventListener("input", showAskBox);
+$("ask-input").addEventListener("keydown", askKey);
+$("ask-main").addEventListener("pointerdown", pressMain);
+$("ask-main").addEventListener("pointerup", releaseMain);
+$("ask-main").addEventListener("pointercancel", releaseMain);
+$("ask-main").addEventListener("click", clickMain);
+$("ask").addEventListener("click", (event) => {
+  if (!event.target.closest("button, select, label, .file")) $("ask-input").focus();
+});
+document.addEventListener("keydown", typeAnywhere);
+window.addEventListener("resize", showAskBox);
+$("pick-file").addEventListener("click", () => window.pywebview.api.pick_file());
+$("home-button").addEventListener("click", goHome);
 $("talk-freely").addEventListener("click", () => window.pywebview.api.set_conversation(!talkingFreely));
 $("bar-mode").addEventListener("change", (event) => quickSetting("listen_mode", event.target.value));
 $("bar-mic").addEventListener("change", (event) => {
@@ -1721,7 +1604,7 @@ async function chooseBrain(brain) {
 $("brain").addEventListener("change", (event) => chooseBrain(event.target.value));
 $("bar-brain").addEventListener("change", async (event) => {
   if (event.target.value !== ADD_PROVIDER) return chooseBrain(event.target.value);
-  await openSettings();
+  await openSettings("ai");
   openProviderForm();
   $("provider-form").scrollIntoView({ block: "center" });
 });
@@ -1740,7 +1623,6 @@ $("find").addEventListener("input", () => {
   clearTimeout(findTimer);
   findTimer = setTimeout(findRequests, 150);
 });
-$("past-close").addEventListener("click", closePanels);
 document.querySelectorAll("[data-play]").forEach((button) => {
   button.addEventListener("click", async () => renderPlayer(await window.pywebview.api.control_player(button.dataset.play)));
 });
@@ -1755,7 +1637,6 @@ $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mut
 $("settings-close").addEventListener("click", closePanels);
 $("scrim").addEventListener("click", closePanels);
 $("settings-save").addEventListener("click", saveSettings);
-$("ask").addEventListener("submit", sendTyped);
 $("start-with-windows").addEventListener("change", async (event) => {
   event.target.checked = await window.pywebview.api.set_start_with_windows(event.target.checked);
 });
@@ -1764,16 +1645,56 @@ $("language").addEventListener("change", () => {
   fillTtsOptions($("language").value, $("tts").value);
 });
 $("tts").addEventListener("change", showKokoroVoice);
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closePanels();
+$("reset-profile").addEventListener("click", async () => {
+  const cleared = await window.pywebview.api.reset_audio_profile($("reset-profile").dataset.pair);
+  $("sound-check").textContent = cleared ? "Using default levels." : "Wait until Jarvis is ready and retry.";
+  await showProfile();
 });
+$("cloud-sample").addEventListener("click", () => {
+  if (window.confirm("Play one paid Deepgram sample? Only a fixed English sentence is sent. Deepgram bills your account separately.")) {
+    soundCheck(false, true);
+  }
+});
+
+$("preview-voice").addEventListener("click", () => soundCheck(false));
+$("calibrate").addEventListener("click", () => soundCheck(true));
+$("stop-check").addEventListener("click", () => window.pywebview.api.stop_sound_check());
+document.addEventListener("keydown", (event) => {
+  if (event.key === "F11") {
+    event.preventDefault();
+    setStage(!stageOn);
+  }
+  if (event.key !== "Escape") return;
+  if (!$("board").hidden) closeBoard();
+  else if (!$("scrim").hidden || !stageOn) closePanels();
+  else openDrawer(null);
+});
+$("stage-button").addEventListener("click", () => setStage(true));
+$("stage-exit").addEventListener("click", () => setStage(false));
+$("stage-chat").addEventListener("click", () => toggleDrawer("chat"));
+$("stage-menu").addEventListener("click", () => toggleDrawer("menu"));
+$("stage").addEventListener("click", (event) => {
+  if (!event.target.closest("button")) openDrawer(null);
+});
+document.querySelector(".rail").addEventListener("click", (event) => {
+  if (!stageOn || !event.target.closest("button")) return;
+  const inChat = event.target.closest(".run, #home-button, #things-button, #protocols-button");
+  openDrawer(inChat ? "chat" : null);
+});
+$("stage-mute").addEventListener("click", () => $("mute-button").click());
+$("stage-report").addEventListener("click", () => window.pywebview.api.show_report());
+setInterval(tickStageClock, 15000);
+$("board-close").addEventListener("click", closeBoard);
 tickClock();
 setInterval(tickClock, 1000);
+setInterval(tickJobClocks, 1000);
 
 window.addEventListener("pywebviewready", async () => {
   state = await window.pywebview.api.ready();
-  showHistory(state.history);
-  scrollDown();
+  openId = state.conversation;
+  if (state.private) showPrivacy(true);
+  for (const item of state.history) addHistoryMessage(item);
+  await refreshConversations();
   fillSettings();
   renderProviders(await window.pywebview.api.providers());
   refreshDashboard();
@@ -1783,4 +1704,5 @@ window.addEventListener("pywebviewready", async () => {
     setStatus("error");
     showBanner(state.error);
   }
+  setStage(true);
 });

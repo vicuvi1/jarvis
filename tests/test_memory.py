@@ -165,3 +165,17 @@ def test_search_returns_the_best_matches_only(tmp_path):
 async def test_history_needs_the_permission(jarvis):
     assert jarvis.memory.ctx.search_history
     assert jarvis.manager.plugins["notes"].plugin.ctx.search_history is None
+
+
+async def test_what_to_call_the_user(jarvis):
+    memory = jarvis.manager.plugins["memory"].plugin
+    assert memory.call_name() == ""
+    memory.remember("call me when dinner is ready")
+    memory.remember("my name is Victor")
+    assert memory.call_name() == "Victor"
+    memory.remember("you can call me boss or Victor")
+    assert memory.call_name() == "boss"
+    memory.set_call_name("Vic")
+    memory.set_call_name("chief")
+    assert memory.call_name() == "chief"
+    assert [text for _, _, text in memory.facts()].count("call me Vic") == 0

@@ -5,11 +5,14 @@ Jarvis too, and would answer itself. WebRTC's echo canceller (the one browsers u
 from the livekit package, on the CPU) gets both sounds, what we play and what the mic hears,
 and subtracts the first from the second.
 """
+import time
+
 import numpy as np
 import pyaudio
 from livekit.rtc import AudioFrame
 from livekit.rtc.apm import AudioProcessingModule
 from pipecat.audio.filters.base_audio_filter import BaseAudioFilter
+from pipecat.frames.frames import TTSAudioRawFrame
 from pipecat.transports.local.audio import (
     LocalAudioOutputTransport,
     LocalAudioTransport,
@@ -41,6 +44,7 @@ class EchoCanceller(BaseAudioFilter):
         self.mic_rate = 16000
         self.speaker_rate = 24000
         self.waiting = bytearray()
+        self.measurements = None
         self.power_before = 1.0
         self.power_after = 1.0
 
@@ -54,7 +58,11 @@ class EchoCanceller(BaseAudioFilter):
         pass
 
     def played(self, audio: bytes, rate: int):
+        if rate != self.speaker_rate:
+            self.waiting.clear()
         self.speaker_rate = rate
+        # Bound any backlog from earlier writes without truncating this clip.
+        del self.waiting[:max(0, len(self.waiting) + len(audio) - rate // 2)]
         self.waiting += audio
 
     def next_played(self) -> bytes:
@@ -74,6 +82,8 @@ class EchoCanceller(BaseAudioFilter):
             cleaned += mic.data.tobytes()
         self.power_before = SMOOTHING * self.power_before + (1 - SMOOTHING) * power(audio)
         self.power_after = SMOOTHING * self.power_after + (1 - SMOOTHING) * power(cleaned)
+        if self.measurements is not None:
+            self.measurements.append(10 * float(np.log10(power(cleaned) / 32768**2)))
         return bytes(cleaned)
 
     def lost_db(self) -> float:
@@ -89,10 +99,41 @@ class EchoCancellingOutput(LocalAudioOutputTransport):
                  echo: EchoCanceller):
         super().__init__(py_audio, params)
         self.echo = echo
+        self.input_latency = lambda: 0.0
+        self.on_level = None
+        self.level_at = 0.0
+        self.on_first_write = None
+        self.on_gap = None
+        self.last_write = None
+
+    async def start(self, frame):
+        await super().start(frame)
+        if self._out_stream:
+            try:
+                delay = round((self._out_stream.get_output_latency() + self.input_latency()) * 1000)
+                self.echo.canceller.set_stream_delay_ms(max(0, min(500, delay)))
+            except (OSError, RuntimeError):
+                # Some drivers expose no latency. Keep WebRTC's own estimate.
+                pass
 
     async def write_audio_frame(self, frame) -> bool:
         self.echo.played(frame.audio, frame.sample_rate)
-        return await super().write_audio_frame(frame)
+        if not isinstance(frame, TTSAudioRawFrame):
+            return await super().write_audio_frame(frame)
+        callback = self.on_first_write
+        written = await super().write_audio_frame(frame)
+        if written:
+            now = time.perf_counter()
+            if self.last_write and now - self.last_write > 0.15 and self.on_gap:
+                self.on_gap()
+            self.last_write = now
+            if getattr(self, "on_level", None) and now - self.level_at >= 0.075:
+                self.level_at = now
+                self.on_level(10 * float(np.log10(power(frame.audio) / 32768**2)))
+        if written and callback and self.on_first_write is callback:
+            self.on_first_write = None
+            callback()
+        return written
 
 
 class EchoCancellingTransport(LocalAudioTransport):
@@ -103,7 +144,12 @@ class EchoCancellingTransport(LocalAudioTransport):
         params.audio_in_filter = self.echo
         super().__init__(params)
 
+    def input_latency(self) -> float:
+        stream = getattr(self._input, "_in_stream", None)
+        return stream.get_input_latency() if stream else 0.0
+
     def output(self) -> EchoCancellingOutput:
         if not self._output:
             self._output = EchoCancellingOutput(self._pyaudio, self._params, self.echo)
+            self._output.input_latency = self.input_latency
         return self._output

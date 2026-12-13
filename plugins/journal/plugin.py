@@ -82,6 +82,8 @@ class JournalPlugin(BasePlugin):
     async def watch_evenings(self):
         while True:
             await asyncio.sleep(CHECK_EVERY_SECS)
+            if self.ctx.pause_reason():
+                continue
             now = datetime.now()
             today = now.date().isoformat()
             done = self.ctx.store.execute("SELECT 1 FROM evenings WHERE day = ?", (today,))
@@ -92,6 +94,7 @@ class JournalPlugin(BasePlugin):
             try:
                 await self.write(now.date())
             except Exception:
+                self.ctx.service_error()
                 self.ctx.log.exception("The evening journal failed")
 
     def saved(self, day: date) -> str | None:
@@ -121,6 +124,8 @@ class JournalPlugin(BasePlugin):
         """Write the day's journal, save it, and add it to the notes the first time for that
         day. Returns its lines; [] when there was nothing to write about; None if Claude
         could not be asked."""
+        if self.ctx.pause_reason():
+            return None
         said, calendar, notes = await self.gather(day)
         if not (said or calendar or notes):
             return []

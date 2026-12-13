@@ -330,7 +330,7 @@ class MeetingsPlugin(BasePlugin):
     async def summarise(self, transcript: str, started: float) -> str:
         """One Claude call with the text only. Returns "" when there is no key or Claude
         declines."""
-        if not env_var("ANTHROPIC_API_KEY"):
+        if self.ctx.pause_reason() or not env_var("ANTHROPIC_API_KEY"):
             return ""
         heard = result_text(ToolResult(transcript, untrusted=True))
         response = await self.client.beta.messages.create(

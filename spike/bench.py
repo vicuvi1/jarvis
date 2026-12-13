@@ -20,7 +20,6 @@ import time
 from pathlib import Path
 
 import numpy as np
-
 import voice_common
 from pipecat.frames.frames import (
     EndFrame,

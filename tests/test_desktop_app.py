@@ -1,18 +1,23 @@
 import asyncio
 import contextlib
 import json
+import re
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import webview
 from pipecat.frames.frames import InputAudioRawFrame, TTSAudioRawFrame
 from pynput import keyboard
 
 from core.db import connect
+from core.paths import PROJECT_DIR
 from core.settings import DEFAULTS, Settings
 from ui.hotkey import DICTATE_KEY_VK, HoldHotkey
+from ui.things import Things
 from voice.audio import apply_gain, gain_db_for, peak_dbfs
 from voice.push_to_talk import PushToTalkGate
 
@@ -235,7 +240,7 @@ def test_the_bar_counts_only_today(tmp_path, monkeypatch):
     log_usage(app.db, "voice", "claude-haiku-5-5", 1_000_000, 0)
     app.db.execute("UPDATE usage SET ts = 1000 WHERE id = 1")
     today = app.today()
-    assert today["problems"] == 1
+    assert today["questions"] == 0
     assert today["spent"]["calls"] == 1 and today["spent"]["dollars"] == pytest.approx(0.10)
 
 
@@ -284,15 +289,14 @@ def test_mute_blocks_the_talk_key(tmp_path, monkeypatch):
     assert calls[-1] == "press"
 
 
-def test_window_starts_with_recent_history(tmp_path, monkeypatch):
-    from core.db import add_history
-
+def test_window_starts_with_the_conversation_that_goes_on(tmp_path, monkeypatch):
     app = make_app(tmp_path, monkeypatch)
-    for number in range(25):
-        add_history(app.db, "user", f"question {number}")
-    history = app.initial_state()["history"]
-    assert len(history) == 20
-    assert history[0]["text"] == "question 5" and history[-1]["text"] == "question 24"
+    app.remember({"type": "user", "text": "question"})
+    app.remember({"type": "assistant", "text": "answer"})
+    app.remember({"type": "assistant_end"})
+    assert [item["text"] for item in app.initial_state()["history"]] == ["question", "answer"]
+    app.conversations.leave()
+    assert app.initial_state()["history"] == []
 
 
 async def test_timers_strip_lists_and_cancels(tmp_path, monkeypatch):
@@ -334,7 +338,7 @@ async def test_dashboard_without_engine(tmp_path, monkeypatch):
     assert data["weather"] is None and data["timers"] == []
     assert data["google"] is None and data["todos"] is None and data["task"] is None
     assert data["noticed"] == 0 and data["routines"] == []
-    assert data["today"] == {"problems": 0, "spent": None, "limit": 0}
+    assert data["today"] == {"questions": 0, "spent": None, "limit": 0}
     await app.manager.teardown_all()
 
 
@@ -489,24 +493,26 @@ def test_window_shows_and_controls_routines_task_and_do_not_disturb(monkeypatch)
     plugins = {"routines": Routines(), "tasks": Tasks(), "watchers": Watchers()}
     app = SimpleNamespace(plugin=plugins.get, engine=SimpleNamespace(
         run=lambda coroutine, timeout=30: asyncio.run(coroutine)))
-    for name in ("automation", "run_routine", "delete_routine", "cancel_task",
-                 "set_do_not_disturb"):
+    for name in ("automation", "cancel_task", "set_do_not_disturb"):
         setattr(app, name, getattr(app_module.JarvisApp, name).__get__(app))
+    app.timers = list
+    things = Things(app)
+    things.pins = list
 
     state = app.automation()
-    assert state["routines"][0]["steps"] == ["open app", "set volume"]
+    assert things.all()["routines"][0]["steps"] == ["open app", "set volume"]
     assert state["task"]["status"] == "running"
     assert state["quiet"] == {"available": True, "on": False, "until": 0.0}
-    assert app.run_routine("work mode")["message"] == "Work mode: done."
+    assert things.change("routine", "run", "work mode")["message"] == "Work mode: done."
     assert app.cancel_task()["task"]["status"] == "cancelled"
     assert app.set_do_not_disturb(True)["quiet"] == {"available": True, "on": True, "until": None}
     assert json.dumps(app.automation())
     assert app.set_do_not_disturb(False)["quiet"]["on"] is False
-    assert app.delete_routine("work mode")["routines"] == []
-    assert app.run_routine("work mode")["message"] == "That routine is gone."
+    assert things.change("routine", "delete", "work mode")["routines"] == []
+    assert things.change("routine", "run", "work mode")["message"] == "That routine is gone."
 
     plugins.clear()
-    assert app.automation() == {"routines": [], "task": None,
+    assert app.automation() == {"task": None,
                                 "quiet": {"available": False, "on": False, "until": 0.0}}
 
 
@@ -537,3 +543,29 @@ def test_google_cards_show_meetings_and_unread_email(tmp_path, monkeypatch):
     app.google_cache = (0.0, None)
     results["google__gmail_search"] = ToolResult("Not signed in to Google.", is_error=True)
     assert app.google() is None
+
+
+def test_pywebview_does_not_overwrite_our_functions():
+    """Its scripts run in our page and set global names ("element"), which broke the page once."""
+    package = Path(webview.__file__).parent
+    scripts = "".join(file.read_text("utf-8") for file in
+                      [package / "window.py", *(package / "dom").glob("*.py")])
+    theirs = set(re.findall(r"\b(?:var|let|const) (\w+)", scripts))
+    ours = {name for page in (PROJECT_DIR / "ui" / "web").glob("*.js") for name in re.findall(
+        r"^(?:async )?(?:function|let|const|var) (\w+)", page.read_text("utf-8"), re.MULTILINE)}
+    assert "element" in theirs
+    assert "make" in ours
+    assert not ours & theirs
+
+
+def test_the_window_scripts_never_share_a_top_level_name():
+    """The window loads several scripts into one page: the last one wins a shared name
+    (protocols.js once replaced app.js's stepRow, and every work card broke)."""
+    page = (PROJECT_DIR / "ui" / "web" / "index.html").read_text("utf-8")
+    seen: dict[str, str] = {}
+    for script in re.findall(r'<script src="(\w+\.js)"', page):
+        text = (PROJECT_DIR / "ui" / "web" / script).read_text("utf-8")
+        for name in re.findall(r"^(?:async )?(?:function|let|const|var) (\w+)", text, re.MULTILINE):
+            assert name not in seen, f"{name} is in both {seen[name]} and {script}"
+            seen[name] = script
+    assert {"app.js", "protocols.js"} <= set(seen.values())

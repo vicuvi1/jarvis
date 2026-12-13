@@ -45,10 +45,13 @@ async def handle(manager: PluginManager, line: str):
             print("  (no intent matched: this would go to Claude)")
             return
         info, intent, match = found
-        if intent.risk == "confirm" and not await confirmed(
-                (intent.confirm_prompt or "Do that?").format(**match.groups)):
-            print("  (not run)")
-            return
+        if intent.risk == "confirm":
+            if intent.preview:
+                print(intent.preview(match))
+            prompt = (intent.confirm_prompt or "Do that?").format(**match.groups)
+            if not await confirmed(prompt):
+                print("  (not run)")
+                return
         print(f"  [{info.name}] {await manager.run_intent(info, intent, match)}")
 
 

@@ -12,7 +12,7 @@ PRICES = {
     "claude-opus": (4.00, 20.00, 0.20, 5.00),
 }
 CLAUDE = "Claude"
-SOURCE_NAMES = {"voice": "questions", "tasks": "background tasks", "dictation": "dictation",
+SOURCE_NAMES = {"voice": "questions", "titles": "conversation titles", "tasks": "background tasks", "dictation": "dictation",
                 "second_opinion": "second opinions", "memory": "memory suggestions",
                 "journal": "the journal", "meetings": "meeting notes",
                 "provider_test": "connection tests"}
@@ -88,3 +88,12 @@ def spend_since(db: sqlite3.Connection, since: float) -> dict[str, float]:
     """Dollars spent since that time, per source (as it is called in SOURCE_NAMES)."""
     return {group["name"]: group["dollars"]
             for group in add_up(calls_since(db, since), lambda call: call["source"])}
+
+
+def budget_reached(db, settings) -> bool:
+    """Stop before the next expensive job step, using today's priced calls."""
+    limit = settings.get("daily_limit")
+    if not limit or not settings.get("pause_paid_jobs"):
+        return False
+    midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    return sum(spend_since(db, midnight.timestamp()).values()) >= limit

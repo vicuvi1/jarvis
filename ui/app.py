@@ -13,23 +13,32 @@ from pathlib import Path
 
 import webview
 from loguru import logger
+from webview.dom import DOMEventHandler
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
+from brain.pipeline import IDLE_RESET_SECS
 from core import mistakes, providers
 from core.clipboard import set_clipboard_text
+from core.conversations import Conversations, write_titles
 from core.db import (
     add_history,
     connect,
-    conversation_from,
     find_requests,
-    recent_history,
     recent_tool_calls,
 )
-from core.latency import average_latency, recent_latency, record_latency
+from core.latency import (
+    average_latency,
+    performance,
+    recent_latency,
+    record_latency,
+    record_performance,
+    reliability,
+)
 from core.log import setup_logging
 from core.paths import PROJECT_DIR
 from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
+from core.questions import open_questions, settle
 from core.secrets import Secrets
 from core.settings import Settings, env_var
 from core.turns import delete_recordings, load_recording, recent_turns, speed_per_ai
@@ -40,9 +49,12 @@ from ui import STARTED_AT, autostart, single_instance
 from ui.explain import explain_request
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
 from ui.mini import MiniJarvis
+from ui.protocols import ProtocolPage
+from ui.things import Things
 from ui.tray import Tray
 from voice.audio import input_devices
 from voice.corrections import add_correction, learn
+from voice.profiles import check_sound
 from voice.speech import ENGLISH_ONLY_TTS, KOKORO_VOICES, LANGUAGES, TTS_OPTIONS
 from voice.stt import ENGLISH_ONLY, available_stt_options
 
@@ -59,8 +71,9 @@ LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)",
 WEATHER_EVERY_SECS = 600
 GOOGLE_EVERY_SECS = 300
 UNREAD_EMAIL = "in:inbox is:unread newer_than:2d"
-ROUTINE_TIMEOUT_SECS = 120
 SPEED_DAYS = 7
+QUESTIONS_EVERY_SECS = 300
+MAX_NAME_LENGTH = 30
 LIMIT_WARNINGS = (100, 80)
 GOODBYE_SECS = 2.5
 DICTATION_NOT_TYPED = "Nothing was typed: let go of Ctrl after dictating."
@@ -103,11 +116,44 @@ class Api:
     def send_text(self, text: str):
         self._app.send_text(text)
 
+    def answer_button(self, answer: str):
+        self._app.answer_button(answer)
+
     def timers(self) -> list[dict]:
         return self._app.timers()
 
     def cancel_timer(self, alarm_id: int) -> list[dict]:
         return self._app.cancel_timer(alarm_id)
+
+    def audio_profile(self):
+        pair = self._app.engine.pair if self._app.engine else ""
+        return {"pair": pair, "saved": pair in self._app.settings.get("audio_profiles")}
+
+    def reset_audio_profile(self, pair):
+        engine = self._app.engine
+        if engine and engine.pair == pair and not engine.checking and engine.status == "idle":
+            profiles = self._app.settings.get("audio_profiles")
+            profiles.pop(pair, None)
+            self._app.settings.set("audio_profiles", profiles)
+            self._app.restart_engine()
+            return True
+        return False
+
+    def sound_check(self, language, mode, voice, calibrate=False, names="", cloud=False):
+        engine = self._app.engine
+        if not engine or language not in LANGUAGES or mode not in TTS_OPTIONS or voice not in KOKORO_VOICES:
+            return {"error": "Select a voice and wait for Jarvis to start."}
+        try:
+            return engine.run(check_sound(engine, language, mode, voice, calibrate is True,
+                                          names, cloud is True), timeout=120)
+        except Exception:  # noqa: BLE001
+            engine.cancel_check = True
+            logger.exception("Sound check failed")
+            return {"error": "Check your microphone, speakers and voice model, then try again."}
+
+    def stop_sound_check(self):
+        if self._app.engine:
+            self._app.engine.cancel_check = True
 
     def save_settings(self, values: dict) -> dict:
         return self._app.save_settings(values)
@@ -144,8 +190,20 @@ class Api:
     def find_requests(self, query: str) -> list[dict]:
         return find_requests(self._app.db, query)
 
-    def conversation_from(self, message_id: int) -> list[dict]:
-        return conversation_from(self._app.db, message_id)
+    def conversations(self) -> list[dict]:
+        return self._app.conversations.newest()
+
+    def open_conversation(self, conversation: int) -> list[dict]:
+        return self._app.open_conversation(conversation)
+
+    def leave_conversation(self):
+        self._app.leave_conversation()
+
+    def pick_file(self):
+        self._app.pick_file()
+
+    def take_back_file(self, path: str):
+        self._app.take_back_files(path)
 
     def fix_heard(self, heard: str, meant: str) -> dict:
         return self._app.fix_heard(heard, meant)
@@ -181,20 +239,64 @@ class Api:
     def set_mcp_enabled(self, name: str, enabled: bool) -> dict:
         return self._app.set_mcp_enabled(name, enabled)
 
+    def performance(self) -> dict:
+        return {**performance(self._app.db), "weeks": reliability(self._app.db)}
+
+    def set_private(self, enabled: bool):
+        if self._app.engine and type(enabled) is bool:
+            self._app.engine.set_private(enabled)
+
+    def pause_paid_jobs(self, enabled: bool):
+        if type(enabled) is bool:
+            self._app.settings.set("pause_paid_jobs", enabled)
+
     def activity(self) -> dict:
         return self._app.activity()
 
     def automation(self) -> dict:
         return self._app.automation()
 
-    def run_routine(self, name: str) -> dict:
-        return self._app.run_routine(name)
+    def things(self) -> dict:
+        return self._app.things.all()
 
-    def delete_routine(self, name: str) -> dict:
-        return self._app.delete_routine(name)
+    def todo_list(self) -> dict:
+        return self._app.things.todos()
+
+    def change_thing(self, kind: str, action: str, item=None, text: str = "") -> dict:
+        return self._app.things.change(kind, action, item, text)
+
+    def protocols(self) -> dict:
+        return self._app.protocols.all()
+
+    def save_protocol(self, number: int | None, name: str, steps: list) -> dict:
+        return self._app.protocols.save(number, name, steps)
+
+    def delete_protocol(self, number: int) -> dict:
+        return self._app.protocols.delete(number)
+
+    def run_protocol(self, name: str) -> dict:
+        return self._app.protocols.run(name)
+
+    def try_protocol_step(self, step: dict) -> dict:
+        return self._app.protocols.try_step(step)
+
+    def pick_protocol_spot(self) -> dict:
+        return self._app.protocols.pick()
+
+    def record_protocol(self) -> dict:
+        return self._app.protocols.record()
 
     def cancel_task(self) -> dict:
         return self._app.cancel_task()
+
+    def show_report(self) -> bool:
+        return self._app.show_report()
+
+    def board_closed(self):
+        self._app.board_closed()
+
+    def set_big_screen(self, on: bool) -> bool:
+        return self._app.set_big_screen(on)
 
     def set_do_not_disturb(self, on: bool) -> dict:
         return self._app.set_do_not_disturb(on)
@@ -210,6 +312,12 @@ class Api:
 
     def set_keep_recordings(self, keep: bool) -> dict:
         return self._app.set_keep_recordings(keep)
+
+    def questions(self) -> list[dict]:
+        return self._app.questions()
+
+    def answer_question(self, key: str, answer: str) -> dict:
+        return self._app.answer_question(key, answer)
 
     def copy_mistakes(self) -> bool:
         return self._app.copy_mistakes()
@@ -257,12 +365,18 @@ class JarvisApp:
     def __init__(self):
         self.db = connect()
         self.settings = Settings(self.db)
+        self.conversations = Conversations(self.db)
+        self.claude_knows = self.conversations.current
         self.manager = PluginManager(self.settings, self.db)
         self.manager.discover()
         self.manager.bus.subscribe("announce", self.notify)
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
         self.manager.bus.subscribe("work", self.show_work)
+        self.manager.bus.subscribe("board", self.show_board)
+        self.manager.bus.subscribe("board_focus", self.focus_card)
+        self.manager.bus.subscribe("stage", self.show_stage)
         self.manager.bus.subscribe("can_undo", self.show_undo)
+        self.manager.bus.subscribe("project", self.on_project)
         self.mcp = McpManager(self.settings, self.db)
         self.reply = ""
         self.api_key = env_var("ANTHROPIC_API_KEY")
@@ -273,11 +387,16 @@ class JarvisApp:
         self.engine = None
         self.muted = False
         self.visible = True
+        self.big_screen = True
         self.quitting = False
         self.told_about_tray = False
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
         self.google_cache: tuple[float, dict | None] = (0.0, None)
         self.todo_cache: tuple[float, list[str] | None] = (0.0, None)
+        self.things = Things(self)
+        self.protocols = ProtocolPage(self)
+        self.project_files: list[str] = []
+        self.question_cache: tuple[float, list[dict]] = (0.0, [])
         self.limit_warned = ("", 0)
         self.hotkey = HoldHotkey(self.press, self.release)
         self.dictate_hotkey: HoldHotkey | None = None
@@ -287,11 +406,12 @@ class JarvisApp:
     def run(self):
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
-            width=1180, height=800, min_size=(760, 560),
+            width=1180, height=800, min_size=(760, 560), fullscreen=True,
             screen=main_screen(), background_color="#0c0d10",
         )
         self.window.events.closing += self.on_closing
-        self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.send_text, self.show_window)
+        self.window.events.loaded += self.accept_drops
+        self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.answer_button, self.show_window)
         self.mini.set_enabled(self.settings.get("mini_window"))
         self.tray.start()
         webview.start(icon=str(ICON))
@@ -316,6 +436,69 @@ class JarvisApp:
             self.tray.notify(STILL_RUNNING_MESSAGE)
         return False
 
+    def accept_drops(self):
+        """Only the drop event that pywebview handles itself knows the full path of a file."""
+        self.window.dom.document.events.drop += DOMEventHandler(
+            self.on_drop, prevent_default=True, stop_propagation=True)
+
+    def on_drop(self, event: dict):
+        files = event.get("dataTransfer", {}).get("files", [])
+        self.give_files([file["pywebviewFullPath"] for file in files if "pywebviewFullPath" in file])
+
+    def pick_file(self):
+        chosen = self.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True)
+        self.give_files(chosen or [])
+
+    def give_files(self, paths: list[str]):
+        """The user dropped or picked files: from now on "this file" means them."""
+        plugin = self.plugin("files")
+        if not plugin:
+            self.send({"type": "error", "message": "The files plugin is off. Turn it on in Settings."})
+            return
+        problems = [problem for problem in map(plugin.give, paths) if problem]
+        if problems:
+            self.send({"type": "error", "message": problems[0]})
+        self.keep_in_project(plugin)
+        self.show_files()
+
+    def keep_in_project(self, files):
+        """What was dropped belongs to the open project, if there is one."""
+        projects = self.plugin("projects")
+        if projects and projects.current:
+            for file in files.given_files():
+                if file["path"] not in self.project_files:
+                    projects.add(projects.current, "file", file["name"], file["path"])
+                    self.project_files.append(file["path"])
+
+    async def on_project(self, project: dict | None):
+        """A project was opened or closed. Its files may be read while it is open. Files dropped
+        just before ("this is for the trip") go into it."""
+        files = self.plugin("files")
+        if files:
+            for path in self.project_files:
+                files.take_back(path)
+            self.project_files = list(project["files"]) if project else []
+            just_dropped = [file["path"] for file in files.given_files()]
+            for path in [*self.project_files, *just_dropped]:
+                files.give(path)
+            self.keep_in_project(files)
+            self.show_files()
+        self.send({"type": "project", "name": project["name"] if project else None})
+
+    def close_project(self):
+        projects = self.plugin("projects")
+        if projects and projects.current and self.engine:
+            self.engine.run(projects.close())
+
+    def take_back_files(self, path: str | None = None):
+        plugin = self.plugin("files")
+        if plugin:
+            plugin.take_back(path)
+            self.show_files()
+
+    def show_files(self):
+        self.send({"type": "files", "files": self.plugin("files").given_files()})
+
     async def notify(self, text: str):
         """Also show plugin announcements (timers, reminders) as a Windows notification."""
         self.tray.notify(text)
@@ -323,6 +506,43 @@ class JarvisApp:
     async def show_work(self, work: dict):
         """The steps of a background task, for the window's work panel."""
         self.send({"type": "work", "work": work})
+
+    async def show_board(self, board: dict | None):
+        """A report board full screen in the window, or (None) away again."""
+        if board and not self.visible:
+            self.show_window()
+        self.send({"type": "board", "board": board})
+
+    async def focus_card(self, index: int | None):
+        """The card Jarvis is talking about while he presents the board."""
+        self.send({"type": "board_focus", "index": index})
+
+    async def show_stage(self, on: bool):
+        """ "Big screen" or "back to normal" by voice: the page switches and calls set_big_screen."""
+        if on and not self.visible:
+            self.show_window()
+        self.send({"type": "stage", "on": on})
+
+    def set_big_screen(self, on: bool) -> bool:
+        """The page went to the big screen (or back): the window fills the screen with it."""
+        if bool(on) != self.big_screen and self.window:
+            self.window.toggle_fullscreen()
+            self.big_screen = bool(on)
+        return self.big_screen
+
+    def board_closed(self):
+        """Esc or the cross took the board away: stop presenting it."""
+        plugin = self.plugin("tasks")
+        if plugin and self.engine:
+            self.engine.loop.call_soon_threadsafe(plugin.stop_presenting)
+
+    def show_report(self) -> bool:
+        """The window's "Show the report" button."""
+        plugin = self.plugin("tasks")
+        board = plugin.newest_board() if plugin else None
+        if board:
+            self.send({"type": "board", "board": board})
+        return bool(board)
 
     async def show_undo(self, undo: dict):
         """An action can be undone for a few minutes, or (what: None) no longer."""
@@ -378,6 +598,7 @@ class JarvisApp:
         self.hotkey.start()
         self.set_dictate_hotkey()
         self.set_explain_hotkey()
+        self.title_conversations()
 
     def set_dictate_hotkey(self):
         """(Re)make the dictation hotkey from the setting; "off" means there is none."""
@@ -412,10 +633,12 @@ class JarvisApp:
     def initial_state(self) -> dict:
         return {
             "settings": self.settings.all(),
+            "private": self.manager.private,
             "devices": input_devices(),
             "stt_options": available_stt_options(),
             "english_only": sorted(ENGLISH_ONLY),
             "languages": {code: name for code, (name, _) in LANGUAGES.items()},
+            "cloud_sample": bool(env_var("DEEPGRAM_API_KEY")),
             "tts_options": TTS_OPTIONS,
             "english_only_tts": sorted(ENGLISH_ONLY_TTS),
             "kokoro_voices": KOKORO_VOICES,
@@ -424,7 +647,8 @@ class JarvisApp:
             "dictation_keys": DICTATION_KEYS,
             "start_with_windows": autostart.is_enabled(),
             "muted": self.muted,
-            "history": recent_history(self.db),
+            "history": [] if self.manager.private else self.conversations.messages(self.conversations.current),
+            "conversation": self.conversations.current,
             "error": None if self.someone_can_answer() else MISSING_KEY_MESSAGE,
         }
 
@@ -433,9 +657,13 @@ class JarvisApp:
         if event["type"] == "dictation":
             threading.Thread(target=self.type_dictation, args=(event["text"],), daemon=True).start()
             return
+        if event["type"] == "privacy":
+            self.reply = ""
+            self.claude_knows = None
+            self.conversations.leave()
         self.remember(event)
         self.to_page.put(event)
-        if self.mini:
+        if self.mini and not event.get("private"):
             self.mini.on_event(event)
 
     def type_dictation(self, text: str):
@@ -454,15 +682,67 @@ class JarvisApp:
                 logger.exception("Couldn't send an event to the window")
 
     def remember(self, event: dict):
+        if self.manager.private or event.get("private"):
+            return
         if event["type"] == "user" and event["text"]:
-            add_history(self.db, "user", event["text"])
-        elif event["type"] == "assistant":
+            self.begin_conversation()
+            add_history(self.db, "user", event["text"], self.conversations.current)
+        elif event["type"] == "assistant" and not event.get("private"):
+            if not self.reply:
+                self.begin_conversation()
             self.reply += event["text"]
         elif event["type"] == "assistant_end" and self.reply:
-            add_history(self.db, "assistant", self.reply)
+            add_history(self.db, "assistant", self.reply, self.conversations.current)
             self.reply = ""
+        elif event["type"] == "audio_event":
+            self.db.execute("INSERT INTO audio_events VALUES (?, ?)", (time.time(), event["kind"]))
+        elif event["type"] == "performance":
+            record_performance(self.db, event)
         elif event["type"] == "latency":
             record_latency(self.db, self.settings.get("stt"), event)
+
+    def begin_conversation(self):
+        """Before a message: the page starts empty when the last conversation is over."""
+        if self.conversations.begin_if_needed():
+            self.to_page.put({"type": "new_conversation", "id": self.conversations.current})
+            self.title_conversations()
+        self.claude_knows = self.conversations.current
+
+    def open_conversation(self, conversation: int) -> list[dict]:
+        """Go on with an old conversation. Claude gets the end of it with the next question,
+        unless it is the one Claude still has in its context."""
+        if self.manager.private:
+            return []
+        if conversation != self.conversations.current:
+            self.close_project()
+            self.take_back_files()
+        forgotten = time.time() - self.conversations.last > IDLE_RESET_SECS
+        messages = self.conversations.open(conversation)
+        if messages and self.engine:
+            known = conversation == self.claude_knows and not forgotten
+            self.engine.recall("" if known else self.conversations.recall_note(conversation))
+        return messages
+
+    def leave_conversation(self):
+        """Back on the start page: what comes next has nothing to do with it, or its files."""
+        self.conversations.leave()
+        if self.engine and getattr(self.engine, "brain", None):
+            self.engine.brain.router.reset_requested = True
+            self.engine.brain.router.recalled = ""
+        self.close_project()
+        self.take_back_files()
+
+    def title_conversations(self):
+        """Only with Claude: another provider was chosen to keep conversations away from it."""
+        if self.api_key and self.engine and not self.manager.pause_reason() and not providers.chosen(self.settings.all()):
+            threading.Thread(target=self.write_titles, daemon=True).start()
+
+    def write_titles(self):
+        try:
+            if write_titles(self.conversations, self.api_key):
+                self.to_page.put({"type": "conversations"})
+        except Exception:  # noqa: BLE001
+            logger.exception("Couldn't write titles for the conversations")
 
     def press(self):
         if self.engine and not self.muted:
@@ -479,6 +759,12 @@ class JarvisApp:
     def send_text(self, text: str):
         if self.engine and text.strip():
             self.engine.send_text(text.strip())
+
+    def answer_button(self, answer: str):
+        if answer == "stop":
+            self.send_text(answer)
+        elif self.engine:
+            self.engine.answer_button(answer)
 
     def plugin(self, name: str):
         info = self.manager.plugins.get(name)
@@ -551,19 +837,20 @@ class JarvisApp:
             "weather": self.weather(),
             "google": self.google(),
             "todos": self.todos(),
+            "name": memory.call_name() if memory else "",
             "noticed": len(memory.suggestions()) if memory else 0,
             "routines": routines.names() if routines else [],
             "task": tasks.newest() if tasks else None,
+            "pins": self.things.pins(),
             "today": today,
             "setup": self.missing_setup(),
         }
 
     def today(self) -> dict:
-        """For the list on the left: turns that went wrong and what the AI cost today."""
+        """For the list on the left: questions about mistakes, and what the AI cost today."""
         midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         return {
-            "problems": sum(1 for turn in recent_turns(self.db)
-                            if turn["ts"] >= midnight and turn["problems"]),
+            "questions": len(self.questions()),
             "spent": spend_report(self.db, midnight)["total"],
             "limit": self.settings.get("daily_limit"),
         }
@@ -621,6 +908,7 @@ class JarvisApp:
         """Everything Jarvis keeps about the user, for them to check and correct."""
         memory, mistakes_plugin = self.plugin("memory"), self.plugin("mistakes")
         return {
+            "name": memory.call_name() if memory else "",
             "facts": self.memories(),
             "suggestions": [{"id": number, "text": text}
                             for number, text in (memory.suggestions() if memory else [])],
@@ -635,6 +923,8 @@ class JarvisApp:
         text = text.strip()[:MAX_FACT_LENGTH]
         if memory and action == "add" and text:
             memory.remember(text)
+        elif memory and action == "name":
+            memory.set_call_name(text[:MAX_NAME_LENGTH])
         elif memory and action == "edit" and text:
             memory.update(item, text)
         elif memory and action == "forget":
@@ -757,6 +1047,15 @@ class JarvisApp:
                 for fact_id, ts, text in reversed(plugin.facts())]
 
     def save_settings(self, values: dict) -> dict:
+        if values.get("intelligence") in ("standard", "adaptive"):
+            self.settings.set("intelligence", values["intelligence"])
+        if isinstance(values.get("pronunciations"), str):
+            self.settings.set("pronunciations", values["pronunciations"][:1000])
+        for key in ("trust_youtube", "trust_wikipedia"):
+            if type(values.get(key)) is bool:
+                self.settings.set(key, values[key])
+        if values.get("graphics") in ("full", "balanced", "minimal"):
+            self.settings.set("graphics", values["graphics"])
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",
                     "kokoro_voice", "custom_words", "dictation_key", "dictation_cleanup",
                     "follow_up", "barge_in", "quiet_music", "explain_key"):
@@ -829,28 +1128,14 @@ class JarvisApp:
         return {"servers": self.mcp_list()}
 
     def automation(self) -> dict:
-        """Routines, the newest background task and do-not-disturb, for the Activity panel."""
-        routines, tasks, watchers = (self.plugin(name) for name in ("routines", "tasks", "watchers"))
+        """The newest background task and do-not-disturb, for the Activity panel."""
+        tasks, watchers = self.plugin("tasks"), self.plugin("watchers")
         until = watchers.disturb_until() if watchers else 0.0
         return {
-            "routines": routines.overview() if routines else [],
             "task": tasks.newest() if tasks else None,
             "quiet": {"available": bool(watchers), "on": until > time.time(),
                       "until": None if until == float("inf") else until},
         }
-
-    def run_routine(self, name: str) -> dict:
-        """Run a routine from the window; the result line is shown under the list."""
-        plugin = self.plugin("routines")
-        message = self.engine.run(plugin.run_and_tell(name), timeout=ROUTINE_TIMEOUT_SECS) \
-            if plugin and self.engine else None
-        return self.automation() | {"message": message or "That routine is gone."}
-
-    def delete_routine(self, name: str) -> dict:
-        plugin = self.plugin("routines")
-        if plugin and self.engine:
-            self.engine.run(plugin.delete_tool({"name": name}))
-        return self.automation()
 
     def cancel_task(self) -> dict:
         plugin = self.plugin("tasks")
@@ -869,6 +1154,30 @@ class JarvisApp:
         return {"turns": recent_turns(self.db),
                 "speeds": speed_per_ai(self.db, time.time() - SPEED_DAYS * 86400),
                 "keep_recordings": self.settings.get("keep_recordings")}
+
+    def questions(self, fresh: bool = False) -> list[dict]:
+        """What only the user can answer about what went wrong, looked for every five minutes."""
+        found_at, questions = self.question_cache
+        if fresh or time.time() - found_at > QUESTIONS_EVERY_SECS:
+            questions = open_questions(self.db, learn, self.settings.get("corrections"))
+            self.question_cache = (time.time(), questions)
+        return questions
+
+    def answer_question(self, key: str, answer: str) -> dict:
+        """"" waves the question away. Otherwise a misheard sentence becomes a correction, and
+        what Jarvis should have done becomes a lesson."""
+        question = next((item for item in self.questions() if item["key"] == key), None)
+        plugin, problem = self.plugin("mistakes"), None
+        if question and answer and question["kind"] == "misheard":
+            problem = self.teach(question["heard"], question["meant"])["error"]
+        elif question and answer.strip():
+            problem = plugin.add_lesson(f'When the user says "{question["heard"]}": {answer}') \
+                if plugin else "The mistakes plugin is off."
+        if question and not problem:
+            settle(self.db, key)
+            if plugin:
+                plugin.dont_ask_about(question["heard"])
+        return {"questions": self.questions(fresh=True), "error": problem}
 
     def mistakes_report(self) -> str:
         """What went wrong since the last review, with the lessons already taught."""

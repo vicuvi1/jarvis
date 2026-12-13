@@ -18,6 +18,7 @@ SEARCH_TOOL = "web_search_20250305"
 MAX_RESUMES = 2
 TAVILY_URL = "https://api.tavily.com/search"
 TAVILY_RESULTS = 4
+SOURCES_LISTED = 5
 SYSTEM = (
     "Search the web and answer the question in at most three short spoken sentences, with "
     "the key facts, numbers and dates. No markdown, no links, no lists. If the results don't "
@@ -70,10 +71,12 @@ class WebPlugin(BasePlugin):
         response.raise_for_status()
         found = response.json()
         parts = [f"Answer: {found['answer']}"] if found.get("answer") else []
-        parts += [f"- {item['title']}: {item['content']}" for item in found.get("results", [])]
+        results = found.get("results", [])
+        parts += [f"- {item['title']}: {item['content']}" for item in results]
         if not parts:
             return ToolResult("The search found nothing useful.", is_error=True)
-        return ToolResult(f"(Searched {datetime.now():%d %B %Y}.)\n" + "\n".join(parts),
+        sources = sources_text([(item["title"], item.get("url", "")) for item in results])
+        return ToolResult(f"(Searched {datetime.now():%d %B %Y}.)\n" + "\n".join(parts) + sources,
                           untrusted=True)
 
     async def search_claude(self, args: dict) -> ToolResult:
@@ -92,4 +95,18 @@ class WebPlugin(BasePlugin):
         answer = " ".join(block.text for block in response.content if block.type == "text").strip()
         if not answer:
             return ToolResult("The search found nothing useful.", is_error=True)
-        return ToolResult(answer, untrusted=True)
+        found = [(page.title, page.url) for block in response.content
+                 if block.type == "web_search_tool_result" and isinstance(block.content, list)
+                 for page in block.content]
+        return ToolResult(answer + sources_text(found), untrusted=True)
+
+
+def sources_text(pages: list[tuple[str, str]]) -> str:
+    """The pages a search read, one "- title — url" line each. The tasks plugin counts these
+    lines for its report board."""
+    lines = []
+    for title, url in pages:
+        line = f"- {title.strip() or url} — {url}"
+        if url.startswith(("https://", "http://")) and line not in lines:
+            lines.append(line)
+    return "\nSources:\n" + "\n".join(lines[:SOURCES_LISTED]) if lines else ""

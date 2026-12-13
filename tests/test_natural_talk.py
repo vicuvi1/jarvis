@@ -83,7 +83,7 @@ async def test_yes_save_it_runs_the_action(manager):  # noqa: F811
 
     gate, said = ConfirmGate(), []
     gate.ask(PendingAction(prompt=SAVE, run=run, from_tool=False))
-    assert await router_processor(manager, gate, said).handle("Yes, save it.") is True
+    assert await router_processor(manager, gate, said).handle("Yes, save it.", local=True) is True
     assert said == ["Saved."]
 
 
@@ -201,3 +201,16 @@ def test_switched_off_it_changes_nothing(tmp_path):
     duck.follow("listening")
     duck.thread.submit(lambda: None).result()
     assert music.volume == 0.8
+
+
+def test_too_short_interruption_resumes_without_another_model_call(talking):
+    claude_wrote(talking, "Already said. Still to say.")
+    talking._on_spoken(TTSTextFrame("Already said.", "sentence"))
+
+    async def brief_noise():
+        talking._on_wake()
+        talking._after_turn(False)
+
+    talking.run(brief_noise())
+    talking.run(happens_later())
+    assert [frame.text for frame in talking.pushed] == ["Still to say."]

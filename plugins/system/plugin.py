@@ -187,6 +187,12 @@ def find_app(name: str, apps: dict) -> tuple[str, str] | None:
     return None
 
 
+# "Open/close the report" (the tasks plugin's board) and "open/close the big screen" (the stage
+# plugin) are not apps.
+REPORT = (r"(?:(?:the |my |that |your )?(?:research |new )?(?:report|board)"
+          r"|(?:the )?(?:big screen|full ?screen|hologram|hud))\b")
+
+
 class SystemPlugin(BasePlugin):
     """Volume up/down/mute/set, "open <app>", screenshots and locking the PC (asks first)."""
 
@@ -237,7 +243,7 @@ class SystemPlugin(BasePlugin):
                 examples=["Unmute"],
             ),
             Intent(
-                patterns=[r"what(?:'s| is) the volume", r"how loud is it"],
+                patterns=[r"what(?:'s| is) (?:the|my) volume(?: set to)?", r"how loud is it"],
                 handler=self.say_volume,
                 examples=["What's the volume?"],
             ),
@@ -263,14 +269,14 @@ class SystemPlugin(BasePlugin):
                 examples=["Close yourself", "Quit Jarvis"],
             ),
             Intent(
-                patterns=[r"(?:close|quit|exit) (?P<app>(?!this|that|it\b|the window).+)"],
+                patterns=[r"(?:close|quit|exit) (?P<app>(?!this|that|it\b|the window)(?!" + REPORT + r").+)"],
                 handler=self.close_intent,
                 risk="confirm",
                 confirm_prompt="Close {app}?",
                 examples=["Close Notepad"],
             ),
             Intent(
-                patterns=[r"(?:open|launch) (?P<app>.+)"],
+                patterns=[r"(?:open|launch) (?P<app>(?!" + REPORT + r").+)"],
                 handler=self.open_intent,
                 examples=["Open Spotify", "Launch Notepad"],
             ),

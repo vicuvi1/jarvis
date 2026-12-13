@@ -386,3 +386,42 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - Mini Jarvis: tested next to another app, which kept the keyboard every time; not yet tried on two
   screens with different scaling
 - Left out on purpose: spoken tips, pop-up suggestions, live words while speaking, more questions
+
+### Conversations, my day, files and projects — done 2026-12-12
+- `core/conversations.py`: every message belongs to a conversation (a pause of 10 minutes ends it),
+  Claude Haiku writes the titles, an old one can go on
+- Start page with one big card for what matters now; greeting by name
+- Files dropped on the window (`files.give`, `files__look` for pictures), pinned answers (table
+  `pins`), `ui/things.py` (My things), `plugins/projects`
+- `core/questions.py`: at most three questions about mistakes instead of a number to check
+- Tested with sample data and a real file dropped by the browser engine; not yet tried by hand
+
+### Organized answers — done 2026-12-12
+- A spoken and a written part for each answer (`core/replies.py`, `voice/written.py`,
+  `ui/web/answer.js`), diagrams drawn by our own code
+- Rules for Claude about being right: look it up first, never make up entries of lists or mail
+- Compared on 10 questions with real Claude, old against new, and on 9 talks with tools; the voice
+  checked with the real Piper and Kokoro. Not yet tried by voice in the app
+
+### Protocols — step 1 done 2026-12-12
+- `plugins/protocols`: steps in a row (apps, sites, windows, clicks, typing, keys, waiting, volume,
+  music), one yes to start, its own yes for send/delete/pay, stops when the user takes over
+- The Protocols page: add, order, try and run steps; point at a spot instead of typing coordinates
+- Tested with real clicks and typing in small test windows; not yet tried by hand in the app
+- Step 2 done 2026-12-12: "Record what I do" (`recorder.py`), and clicks that find the button by name
+- Looked at on GitHub first: Microsoft's Skill Recorder and OpenAdapt (ideas taken), Terminator,
+  workflow-use, Power Automate (not used)
+- "Run n8n workflow" step done 2026-12-12 (`n8n.py`)
+- Next, when the user says so: 3. computer settings and steps inside web pages, 4. making a protocol
+  by voice
+
+## December 2026 review roadmap, phases 8 through 10
+
+- Phase 8 adds short-lived local weather context, conversation resets, draft
+  follow-ups and specific Windows navigation exceptions. The model still
+  interprets references to people, apps and documents in the active conversation.
+- Phase 9 adds temporary private chat, duplicate and credential checks for
+  suggested memories, an optional spending pause and weekly reliability.
+- Phase 10 splits interface scripts and voice error handling, cleans experiment
+  imports, and tests these changes. Use python -m scripts.bench_voice for a
+  local synthesis comparison. Test live microphone and speaker latency separately.

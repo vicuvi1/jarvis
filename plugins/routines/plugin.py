@@ -238,6 +238,8 @@ class RoutinesPlugin(BasePlugin):
         """Offer one repeated group as a routine: only right after the user said it again
         (so they are there), at most one offer a day, and never the same group, or a part of
         one, twice."""
+        if self.ctx.pause_reason():
+            return
         offers = self.offers()
         if offers and now - offers[0][1] < OFFER_EVERY_SECS:
             return

@@ -1,0 +1,43 @@
+{
+  "name": "coding",
+  "version": "1.0.0",
+  "description": "Hands programming jobs to a coding agent, Claude Code or Codex (\"in the jarvis project, add a test for the timer plugin\"). It works by itself in one of the project folders you list here, changes files there, and Jarvis tells you when it is done. It never commits or pushes, and it may not run commands unless you allow it below. Each job needs a yes. Uses your own Claude Code or Codex login.",
+  "class": "CodingPlugin",
+  "enabled": true,
+  "permissions": ["files", "system"],
+  "settings": {
+    "agent": {
+      "type": "string",
+      "title": "Coding agent",
+      "description": "Which program does the work. It must be installed and signed in on this PC.",
+      "default": "claude",
+      "enum": ["claude", "codex"]
+    },
+    "folders": {
+      "type": "string",
+      "title": "Project folders",
+      "description": "The only folders the agent may work in, as name=folder, separated by commas: jarvis=C:\\Users\\you\\Projects\\jarvis, site=D:\\code\\site",
+      "default": ""
+    },
+    "model": {
+      "type": "string",
+      "title": "Model",
+      "description": "Leave empty for the agent's own default.",
+      "default": ""
+    },
+    "allow_commands": {
+      "type": "boolean",
+      "title": "Let Claude Code run commands",
+      "description": "Off: Claude Code can only read and change files in the folder. On: it may also run commands there (tests, installs), in its auto mode, which still blocks risky ones. Codex always runs commands, inside its sandbox that can only change the folder.",
+      "default": false
+    },
+    "max_minutes": {
+      "type": "integer",
+      "title": "Longest job (minutes)",
+      "description": "A job that takes longer is stopped.",
+      "default": 30,
+      "min": 5,
+      "max": 120
+    }
+  }
+}

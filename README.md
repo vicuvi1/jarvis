@@ -98,7 +98,23 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
   quiet minutes). "That was wrong" under an answer helps you correct it.
 - **Jarvis heard you wrong?** Click "Not what I said? Fix it" under your sentence, correct it and
   press "Ask again": Jarvis does it with the right words and remembers them for next time.
-- "Find a request" on the left searches everything you ever asked.
+- The left side lists your conversations by title. Click one to read it and go on with it. The
+  search box finds everything you ever asked.
+- The start page greets you by name (set it in "About you") and shows what matters most now: your
+  next event, a finished job, today's tasks. The small buttons below are always there.
+- Answers have two parts: Jarvis **says** the short answer, and the window **shows** the full one
+  when there is more to see: tables, numbered steps, code, links and diagrams.
+- The typing box grows with your text (Shift+Enter for a new line, ↑ for what you typed last). Its
+  round button talks while you hold it, sends what you typed, and stops Jarvis while it is busy.
+- **Drop a file** on the window, or click +: a PDF, Word or text file, or a picture. Then ask about
+  it. Jarvis can read it until you take it away or start a new conversation.
+- **My things** has your notes, to-dos, timers, routines, projects and pinned answers on one page, to
+  add, change and delete.
+- **Pin** under an answer keeps it on the start page.
+- **Projects** keep notes, files, answers and tasks together. Say "this is for the Rome project", or
+  start one in My things. While it is open, Jarvis knows what is in it and files you drop go into it.
+- When a sentence was probably heard wrong, or went wrong twice, Jarvis asks you about it in the
+  talk log: at most three questions, one click or one line each.
 - While music or a video plays, its title, buttons and the volume are above the typing box.
 - Answers show tables, links and code properly, with Copy under each. After something that can be
   reversed there is an Undo button for five minutes. Before an email is sent or an event is
@@ -120,7 +136,7 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 
 Closing the window hides Jarvis to the tray (bottom right of the taskbar); Ctrl+1 keeps
 working. Use the tray icon to show it again, mute the microphone, or quit. In the window:
-🎙 mutes the microphone. On the left are "About you", "Activity and routines" (also the speed of
+🎙 mutes the microphone. On the left are "About you", "Activity" (also the speed of
 recent answers and tool calls), the talk log, spending and the settings with every plugin.
 
 What you can ask (instant answers, no Claude needed):
@@ -130,6 +146,7 @@ What you can ask (instant answers, no Claude needed):
 | clock | "What time is it?", "What day is it?" |
 | timers | "Set a timer for 5 minutes", "Remind me at 6 pm to call mom", "How much time is left?" |
 | notes | "Note: buy milk", "What are my notes?", "Delete the last note" |
+| projects | "This is for the Rome project", "Start a project called Kitchen", "Close the project" |
 | weather | "What's the weather?", "Will it rain tomorrow?" ("My city is Chisinau" once) |
 | system | "Open Spotify", "Open Notepad and YouTube", "When I say my money app, I mean Excel", "Close Notepad" (asks first), "Volume up", "Set the volume to 30", "Take a screenshot", "Lock the computer" |
 | memory | "Remember that my sister is Ana", "What do you remember about me?", "Forget everything about me" |
@@ -170,6 +187,27 @@ mode") runs all of it at once, without Claude. Steps can be anything Jarvis does
 asking first (so not locking the PC or sending email). "What routines do I have?" lists them,
 "delete the routine work mode" removes one (asks first).
 
+**Protocols.** For what a routine can't do: click a spot, type, press keys and wait. Open
+**Protocols** on the left, add your steps, put them in order and press Try next to each one. For a
+click, choose "Choose the spot", point at it in the app and press Ctrl. Then say "start work
+protocol", or press Run.
+- Or press **Record what I do**: do the task once and come back to Jarvis's window. Your clicks,
+  typing, shortcuts and app switches become steps, which you check and change before saving. Scrolling
+  and dragging aren't recorded. What you type in a password field is left out, and so is text in an app
+  that doesn't say what kind of field it is.
+- A click looks for the button by its name, so it may have moved. Some apps don't give names; there
+  the spot is remembered inside the window, which must then have the same size.
+- By voice, one with clicks or typing shows its steps and asks for one yes.
+- Moving the mouse, pressing Esc or saying "stop" ends it. A step that fails ends it too.
+- Send, Delete, Pay and similar always ask for their own yes. Tick "Ask me first" to ask at any step.
+- **Run n8n workflow** starts something in [n8n](https://n8n.io), like adding a row to a sheet. n8n must
+  be running, on this PC or with an https address. In n8n, start the workflow with a **Webhook** node
+  set to POST, publish it, and copy its Production URL into the step. The text you add arrives as
+  `body.text`. If the node responds "Immediately", Jarvis only knows that the workflow started; choose
+  "When Last Node Finishes" to hear about errors. A key for n8n goes in ⚙ under the protocols plugin.
+- Don't write passwords in a step: steps are saved as plain text on this PC. Jarvis also refuses to
+  type into password fields it can recognize.
+
 **Routine suggestions.** When you say the same two to four commands together (within a few
 minutes) on three different days, Jarvis offers once: "You often say "open Spotify" and
 "volume 30" together. Want one command for all of it?" Say "make that a routine", give it a
@@ -205,12 +243,30 @@ bank tomorrow at 9 to my to-do list", "I finished the report". "Undo that" bring
 task back; deleting asks first. Connect it once: "Connect" on the left, then paste your Todoist API
 token.
 
+**Confirming an action.** In the desktop assistant, say yes into the PC microphone or use
+the Yes button in Jarvis or Mini Jarvis. Typed messages, phone messages, scheduled prompts and
+learned corrections cannot approve actions. Check the item on the card before you agree.
+Calendar events, Todoist tasks and notes are checked again when you approve a deletion.
+
+**Stopping Jarvis.** "Okay, stop" also stops a running protocol. "Stop the timer" still goes
+to timers. If speech recognition hears exactly "Okay, it's not" while you interrupt Jarvis,
+it counts as Stop. Longer sentences stay unchanged. Corrections to control phrases apply only
+to complete sentences.
+
+**Voice performance.** Open Settings and select Refresh measurements after speaking. The card
+shows averages for up to 20 new voice replies. The speech endpoint is an estimate based on the
+quiet end of the recording. The last milestone is the first completed audio write. Headphones
+can add extra delay. CPU is the Jarvis process share of logical CPU capacity from release to
+that write. Interruptions count microphone turns that cut into speech. Gaps over 150 ms can
+include natural pauses. Activity still shows cumulative times from release to generated audio.
+
 **Talk log.** "Talk log" on the left lists everything you said: the recording (Play), the words
 Jarvis heard, what they were corrected to, what it did, what it said and how long it took. Simple
 rules (`find_problems` in `core/turns.py`, no AI) mark what may have gone wrong: cut off, action
 failed, kept talking, you corrected it, slow. The last 50 recordings stay on this PC in
 `data/recordings`; the switch at the bottom turns that off and deletes them. Dictation is never
-logged.
+logged. New tool logs omit private arguments and failure details. Your own words and ordinary
+replies still appear in conversation history. Older logs are unchanged.
 
 **Mistakes database.** Every problem the talk log finds is kept in a database, and so is what could
 be better: things you asked for that Jarvis can't do, your wishes ("I wish you could...",
@@ -228,7 +284,11 @@ while "explain this code" stays as it is. ⚙ → "Corrections you taught" lists
 
 **Under the typing box** are the AI that answers, the microphone (with a level meter that moves
 while Jarvis listens) and how Jarvis listens. Spending has a daily limit: Jarvis tells you at
-80 % and at 100 %, and keeps working.
+80 % and at 100 %. In **Spent today**, you can also pause paid jobs. Jarvis checks
+priced usage since local midnight before new reports, each report model step,
+coding starts, second opinions, title generation, journals, meeting summaries and memory analysis.
+Chat stays available. In-flight requests, external agents and unpriced calls can
+exceed this estimate.
 
 **Other AI providers.** Pick the AI under the typing box; "Add another AI…" adds one: any service that speaks the
 OpenAI chat protocol (OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, xAI, or Ollama on this
@@ -263,18 +323,18 @@ takes several minutes (about 7 for 2,800 documents, about 100 MB on disk); after
 checks for new and changed files every half hour. Only the passages that match a question
 are sent to Claude. Turn it off in ⚙ under the files plugin ("Search inside files").
 
-**In the window.** "Activity and routines" shows the newest background task
-with a Cancel button while it runs, a Do not disturb switch, and your routines with their
-steps, a Run button and × to delete one. To change a routine, say it again with the new
+**In the window.** "Activity" shows the newest background task with a Cancel button while it
+runs, and a Do not disturb switch. "My things" has your routines with their steps, a Run button
+and × to delete one. To change a routine, say it again with the new
 steps; the new version replaces the old one.
 
 **Background tasks.** "In the background, compare the three best robot vacuums under 400
-euros and put the result in my notes." Jarvis says it's on it and stays free for other
+euros and make a report." Jarvis says it's on it and stays free for other
 questions; a more capable Claude model (Opus, or Sonnet if you choose it in ⚙) works alone
 with Jarvis's tools and Jarvis announces a short result when it is done. "Tell me the
 details" gives the rest, "cancel the background task" stops it. One task at a time, at most
-12 steps (change it in ⚙). The worker can only do what Jarvis does without asking, so it
-never sends, deletes or buys. Each task costs Claude credit: a few cents for a small one,
+12 steps (change it in ⚙). The worker has a limited list of research tools. It can read notes and
+create report cards. Ask Jarvis directly to write a note or change a task. Each task costs Claude credit: a few cents for a small one,
 more for long research.
 
 **Screen.** Ask about what you are looking at: "what's this error?", "summarize this page",
@@ -408,9 +468,9 @@ English.
 what's on your screen, open, switch and resize windows, and click, type, scroll and press
 shortcuts in your apps ("open Notepad and type hello", "put Spotify on the left"). It is
 off by default. It needs [uv](https://docs.astral.sh/uv/) (`winget install astral-sh.uv`):
-Jarvis starts the server with `uvx windows-mcp` (the first start downloads it). Only looking
-at the screen runs straight away; every click, keypress or window change asks for a spoken
-yes first. Each call shows under ≡ activity. If the server can't start, the card in ⚙ says
+Jarvis starts the server with `uvx windows-mcp` (the first start downloads it). Reading the screen, waiting, switching to an open app, scrolling vertically
+at the pointer up to five ticks, and Back or Forward (Alt+Left or Alt+Right) can run
+directly. Clicks, typing, launches, resizing and all other shortcuts ask first. Each call shows under ≡ activity. If the server can't start, the card in ⚙ says
 why and Jarvis carries on without it.
 
 Press the talk key while Jarvis is speaking to cut it off. Saying only "stop" or "never mind"
@@ -510,3 +570,127 @@ Claude Haiku, which can call plugin tools; risky tools ask for a yes first):
 ```powershell
 .\.venv\Scripts\python -m brain.repl
 ```
+
+## Voice and hologram settings
+
+In Settings, preview Fast (Piper), Balanced (Kokoro int8), or Natural (full Kokoro)
+before saving. Both Kokoro choices are for English. The first use may download a
+model. Previews use a fixed local sample and pause voice commands.
+
+Save a microphone selection first. With your usual output selected in Windows,
+choose **Calibrate microphone**. Follow the prompts for quiet, speech, short commands,
+listening and interrupting. Commands are suspended during this check. Only the
+device names, noise thresholds and starting gain are saved. Repeat with headphones
+and speakers separately. Jarvis checks for device changes when idle and restores
+saved levels for the active pair. **Reset calibration** clears the current pair.
+
+In full screen, the WebGL sphere reacts to your microphone, Jarvis's voice
+and the current task. Balanced targets 30 frames per second. Full targets 60.
+Both reduce detail when frames fall behind. Minimal and reduced motion keep
+a still image with status colors. If WebGL is unavailable the CSS rings return.
+
+## Choosing results and controlling permissions
+
+Enable **Browser control (Playwright MCP)** under **Tool servers (MCP)**.
+Try "Search YouTube for relaxing music", then "play the second one",
+"no, the one below it", and "back to results". Jarvis checks the destination.
+A video opening does not guarantee playback if Edge blocks autoplay.
+The list counts distinct recognized video links or English Wikipedia articles
+in the browser snapshot, in page order. The browser has its own Edge window.
+Sign-in screens, cookie prompts and redirects can prevent verification.
+
+One local yes covers that search and its verified links for five minutes.
+To skip this question for future direct searches, check the site in Settings
+and save. "End navigation" forgets the current list. Uncheck the site and
+save to remove lasting trust. This permission never covers typing or form
+submission. Tool calls are logged with search arguments redacted.
+
+With **Windows control** enabled, try "scroll down" or "click the second one"
+in a focused window with one vertical list. Check the label on the confirmation
+card. Jarvis checks the list again before clicking. If the window changes,
+start again. A changed screen alone cannot establish what an app did.
+
+"Next tab" and "previous tab" use the Windows plugin and a focused browser.
+Edit the trusted browser list in that plugin's settings to restrict shortcuts.
+The opposite shortcut usually returns to the previous tab.
+
+## Follow-ups, private chat and reliability
+
+Try "What's the weather in London?", "And tomorrow?", then "What about here?"
+A local weather answer keeps its city and day for up to two minutes, until the
+topic changes. "Here" uses your saved city. Other follow-ups use the current
+conversation, including the written part of a draft. Starting a new chat clears
+the previous context. Editing a draft gives no permission to send it.
+
+Click **Private** or say **Enter private mode**. Wait for the banner and Ready
+before saying anything private. The command itself is part of the previous chat.
+Private chat starts with a fresh model context and no plugin tools or saved
+memories. Jarvis skips chat history, talk-log entries, new voice recordings,
+automatic learning and diagnostic logging during this session. It keeps usage
+counts and estimated costs. The active chat stays visible until you exit.
+
+**Cloud processing can still apply.** Your chosen chat and speech providers can
+receive input. Their retention policies still apply. Private chat does not erase
+old history, stop external programs, or cancel ongoing calls. Separate features
+such as dictation, meeting capture and explicit actions outside chat have their
+own storage. Exit with the banner or Private button to start another fresh chat.
+Private mode ends on quit.
+
+Under **Settings > Voice performance**, Reliability compares the last seven days
+with the previous seven. Missed speech counts empty voice transcripts. False
+interruptions count recoveries after a noise. Tool success uses completed calls.
+Missing averages and rates appear as n/a. Earlier builds did not count recoveries.
+
+## Group B (phases 14 through 16)
+
+### Conversation
+
+Try "Open Spotify, actually no, YouTube", "Put something energetic" and
+"A little quieter". Music uses the existing YouTube plugin, which can make
+a paid search for a new song. "Mai tare", "abre Chrome" and "deschide
+Spotify" are examples of short mixed-language commands. Recognition still
+depends on the selected speech recognizer. Jarvis answers in the selected
+language.
+
+An unfinished "open" can take a common app name within six seconds.
+"Weather in" waits up to eight seconds for a location. Use your normal mic
+key again if the mic has closed. "Let me think" stays quiet. "Let me finish"
+interrupts speech. A pending confirmation is handled before speech repairs.
+
+### Voices
+
+Choose **Personality** under Plugins. Try Friendly, Professional, Cinematic
+or Minimal. The local voices adjust their speed to the style and slow down
+for numbers. The language model receives the style for new replies.
+Existing Cheeky, Calm and Formal choices remain available.
+
+Compare Piper, Balanced Kokoro and Natural Kokoro with **Preview voice**.
+In Pronunciation, try "Ana=Ah nah, Chisinau=Kee shee now". Local preview
+reads up to three examples. Names affect speech only. Check the original
+spelling on the confirmation card.
+
+If DEEPGRAM_API_KEY is configured, **Compare Deepgram** offers a paid,
+English-only sample after a separate confirmation. This sends the same
+fixed demo text each time. The cloud sample cannot become your live voice.
+It is disabled in private mode. The Spending panel records it as unpriced
+because Deepgram bills it separately.
+
+### Intelligence
+
+The default keeps your current model. To opt in, set a positive daily limit
+in Spending, select Claude, then save **Adaptive Claude** in Settings.
+Local commands still run first. Comparisons can use Sonnet and deeper
+analysis can use Opus. Try "Use maximum intelligence, analyze this idea"
+to request Opus for one turn. The next ordinary question returns to Haiku.
+Other providers and private sessions keep their selected model.
+
+Explicit research requests can start the existing background worker when
+available. It is asked to compare independent sources and flag gaps.
+Implementation requests are directed to the coding tool when available,
+with the existing project and approval checks. Review sources and changes
+before relying on them. Model selection is based on wording.
+
+The limit checks estimated spending before upgrading a turn or starting
+adaptive research. An in-flight call can exceed it. Enable the separate
+paid jobs pause in Spending to stop later worker steps at the threshold.
+Regular chat, manual tools and unpriced services can still incur charges.

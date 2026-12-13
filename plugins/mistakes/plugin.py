@@ -39,6 +39,8 @@ class MistakesPlugin(BasePlugin):
     async def watch(self):
         while True:
             await asyncio.sleep(CHECK_EVERY_SECS)
+            if self.ctx.pause_reason():
+                continue
             if self.ctx.settings.get("ask") and seconds_since_input() < ACTIVE_WITHIN_SECS:
                 await self.ask_about_repeated(time.time())
 
@@ -169,16 +171,25 @@ class MistakesPlugin(BasePlugin):
         more = f" And {len(lessons) - 3} more." if len(lessons) > 3 else ""
         return f"{newest}.{more}"
 
-    async def learn(self, args: dict) -> ToolResult:
-        lesson = " ".join(args["lesson"].split())
+    def add_lesson(self, text: str) -> str | None:
+        """Save a lesson. Returns what is wrong with it, or None."""
+        lesson = " ".join(text.split())
         if not lesson or len(lesson) > MAX_LENGTH:
-            return ToolResult("A lesson is one short sentence.", is_error=True)
+            return "A lesson is one short sentence."
         if len(self.lessons()) >= MAX_LESSONS:
-            return ToolResult(f"There are already {MAX_LESSONS} lessons. Ask the user which one "
-                              "can go.", is_error=True)
+            return f"There are already {MAX_LESSONS} lessons. One has to go first."
         self.ctx.store.execute("INSERT INTO lessons (ts, text) VALUES (?, ?)",
                                (time.time(), lesson))
-        return ToolResult("Saved. You see it from the next question on.")
+        return None
+
+    def dont_ask_about(self, said: str):
+        """The user answered in the window: Jarvis need not ask it out loud."""
+        self.ctx.store.execute("INSERT OR IGNORE INTO asked VALUES (?, 0)", (said,))
+
+    async def learn(self, args: dict) -> ToolResult:
+        problem = self.add_lesson(args["lesson"])
+        return ToolResult(problem or "Saved. You see it from the next question on.",
+                          is_error=bool(problem))
 
     def forget(self, lesson_id: int) -> bool:
         return self.ctx.store.execute(

@@ -184,8 +184,8 @@ class TodoPlugin(BasePlugin):
                  input_schema=TASK_ID, handler=self.reopen_tool),
             Tool(name="delete",
                  description="Delete a task, by its id. To mark it as done use todo__finish.",
-                 input_schema=TASK_ID, handler=self.delete_tool, risk="confirm",
-                 confirm_prompt="Delete the task {name}?"),
+                 input_schema=TASK_ID, handler=self.delete_tool, risk="confirm", target=self.task_target,
+                 confirm_prompt="Delete {verified_target}?"),
         ]
 
     async def list_tool(self, args: dict) -> ToolResult:
@@ -207,6 +207,15 @@ class TodoPlugin(BasePlugin):
 
     async def reopen_tool(self, args: dict) -> ToolResult:
         return await self.change(self.call("POST", f"tasks/{args['id']}/reopen"), "Back on the list.")
+
+    async def task_target(self, args: dict) -> str:
+        task_id = args["id"]
+        if not isinstance(task_id, str) or not task_id.isalnum():
+            return ""
+        task = await self.call("GET", f"tasks/{task_id}")
+        if task["id"] != task_id:
+            return ""
+        return f"task {task['content']} (ID {task_id})"
 
     async def delete_tool(self, args: dict) -> ToolResult:
         return await self.change(self.call("DELETE", f"tasks/{args['id']}"), "Deleted.")

@@ -1,6 +1,7 @@
 """Turns plugin tools and MCP server tools into Pipecat function calls for Claude:
 `<plugin>__<tool>` / `<server>__<tool>`. A tool source is anything with tools() and
 run_tool(): the PluginManager or the McpManager."""
+import asyncio
 from collections.abc import Callable
 
 from loguru import logger
@@ -108,11 +109,37 @@ def register_tools(
             llm.register_function(full_name, make_handler(full_name, tool, source, confirm, on_say))
 
 
+def routine_navigation(name: str, args: dict) -> bool:
+    """Allow only these exact Windows navigation calls. No arbitrary keys or launches."""
+    if name == "windows_mcp__App":
+        return (set(args) == {"mode", "name"} and args["mode"] == "switch"
+                and isinstance(args["name"], str) and 0 < len(args["name"].strip()) <= 100)
+    if name == "windows_mcp__Shortcut":
+        return (set(args) == {"shortcut"} and isinstance(args["shortcut"], str)
+                and args["shortcut"].lower() in ("alt+left", "alt+right"))
+    if name == "windows_mcp__Scroll":
+        count = args.get("wheel_times", 1)
+        return (set(args) <= {"type", "direction", "wheel_times"}
+                and args.get("type", "vertical") == "vertical"
+                and args.get("direction") in ("up", "down")
+                and type(count) is int and 1 <= count <= 5)
+    return False
+
+
 def make_handler(full_name, tool, source, confirm, on_say):
     async def handler(params: FunctionCallParams):
         args = dict(params.arguments or {})
 
+        async def resolve() -> str:
+            try:
+                return await asyncio.wait_for(tool.target(args), timeout=10)
+            except Exception:  # noqa: BLE001
+                return ""
+
         async def run() -> str:
+            if tool.target and await resolve() != target:
+                log_tool_call(source.db, source_name, tool_name, args, "refused: target changed")
+                return "Error: The item changed or could not be verified. Nothing was done."
             return result_text(await source.run_tool(full_name, args))
 
         if tool.risk == "confirm":
@@ -121,10 +148,32 @@ def make_handler(full_name, tool, source, confirm, on_say):
                 log_tool_call(source.db, source_name, tool_name, args, "refused: another waits")
                 await params.result_callback(ANOTHER_ACTION_WAITING)
                 return
+            if not tool.target and routine_navigation(full_name, args):
+                await params.result_callback(result_text(await source.run_tool(full_name, args)))
+                return
+            target = await resolve() if tool.target else ""
+            if tool.target and not target:
+                log_tool_call(source.db, source_name, tool_name, args, "refused: unverified item")
+                await params.result_callback("Error: I couldn't verify that item. Nothing was done.")
+                return
+            if confirm.pending:
+                log_tool_call(source.db, source_name, tool_name, args, "refused: another waits")
+                await params.result_callback(ANOTHER_ACTION_WAITING)
+                return
             log_tool_call(source.db, source_name, tool_name, args, "asked for a yes")
-            prompt = confirm_prompt(tool, args)
-            confirm.ask(PendingAction(prompt=prompt, run=run, from_tool=True,
-                                      preview=preview(tool, args)))
+            prompt = confirm_prompt(tool, args | {"verified_target": target})
+            details = preview(tool, args)
+            if not details and source_name in ("windows_mcp", "browser"):
+                details = {
+                    "Click": "A screen coordinate cannot prove what will be activated.",
+                    "Type": "This will enter text in the focused application.",
+                    "Shortcut": "This key combination could change the focused application.",
+                    "browser_click": "This control can run page code or submit a form.",
+                    "browser_type": "The website may read the text as soon as it is entered.",
+                    "browser_press_key": "This key can change a field or submit a form.",
+                    "browser_navigate": "This address is outside a verified search task.",
+                }.get(tool_name, "This action is outside routine navigation.")
+            confirm.ask(PendingAction(prompt=prompt, run=run, from_tool=True, preview=details))
             await params.result_callback(
                 WAITING_FOR_CONFIRMATION.format(prompt=prompt),
                 properties=FunctionCallResultProperties(run_llm=False),

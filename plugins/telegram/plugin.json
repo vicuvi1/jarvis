@@ -1,10 +1,13 @@
 {
   "name": "telegram",
-  "version": "1.0.0",
-  "description": "Sends and reads Telegram messages through your own bot (\"tell Ana I'm ten minutes late\"). Off until you enter a bot token. A bot can only write to people who opened a chat with it first, and Jarvis only writes to the contacts you list here. Every message is read back to you and needs a yes.",
+  "version": "1.1.0",
+  "description": "Sends and reads Telegram messages through your own bot (\"tell Ana I'm ten minutes late\"), and lets you talk to Jarvis from your phone, wherever you are: write to your bot and Jarvis answers in the chat. Off until you enter a bot token. A bot can only write to people who opened a chat with it first, and Jarvis only writes to the contacts you list here. Every message is read back to you and needs a yes.",
   "class": "TelegramPlugin",
   "enabled": true,
-  "permissions": ["network", "secrets"],
+  "permissions": [
+    "network",
+    "secrets"
+  ],
   "settings": {
     "bot_token": {
       "type": "string",
@@ -17,6 +20,12 @@
       "type": "string",
       "title": "Contacts",
       "description": "Who Jarvis may write to, as name=chat id, separated by commas: Ana=123456789, Mom=987654321. Ask the person to open your bot and press Start, then ask Jarvis \"any Telegram messages?\" to hear their chat id.",
+      "default": ""
+    },
+    "owner_chat_id": {
+      "type": "string",
+      "title": "Your chat id (talk to Jarvis from your phone)",
+      "description": "Write anything to your bot from your own Telegram, then ask Jarvis \"any Telegram messages?\" to hear your chat id, and enter it here. From then on, what you write to the bot is a question to Jarvis, answered in the chat (Jarvis also says it out loud at the PC). Only this chat can ask. Anything that needs a yes must still be confirmed at the PC.",
       "default": ""
     }
   }

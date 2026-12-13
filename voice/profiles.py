@@ -1,0 +1,190 @@
+"""Local sound checks. Only level estimates survive a calibration."""
+import asyncio
+from dataclasses import dataclass
+
+import aiohttp
+import numpy as np
+from pipecat.frames.frames import OutputAudioRawFrame, TTSAudioRawFrame
+
+from core.settings import env_var
+from core.usage import log_usage
+from voice.audio import input_devices
+from voice.delivery import dictionary, speak_names
+from voice.speech import make_tts
+
+
+def device_pair(index):
+    """Windows endpoint changes can leave the old PortAudio stream alive."""
+    import comtypes
+    from pycaw.pycaw import AudioUtilities
+
+    comtypes.CoInitialize()
+    try:
+        mic = None
+        if index is not None:
+            mic = next((d["name"] for d in input_devices() if d["index"] == index), None)
+        if not mic:
+            mic = AudioUtilities.CreateDevice(AudioUtilities.GetMicrophone()).FriendlyName
+        return f"{mic} / {AudioUtilities.GetSpeakers().FriendlyName}"
+    except (OSError, comtypes.COMError, AttributeError):
+        return ""
+    finally:
+        comtypes.CoUninitialize()
+
+
+@dataclass
+class SoundCheck:
+    quiet: list
+    speech: list
+    short: list
+    playback: list
+    interrupt: list
+
+    def profile(self):
+        if not all((self.quiet, self.speech, self.short, self.playback, self.interrupt)):
+            raise ValueError("Missing microphone audio. Check your input and try again.")
+        noise = float(np.median(self.quiet))
+        voice = min(float(np.percentile(part, 95)) for part in (self.speech, self.short))
+        echo = float(np.percentile(self.playback, 95))
+        overlap = float(np.percentile(self.interrupt, 95))
+        if voice < max(-72, noise + 8):
+            raise ValueError("Speech was too close to the background noise. Move closer and retry.")
+        if overlap < max(noise + 6, echo + 3):
+            raise ValueError("I missed the interruption. Speak over the last sample and retry.")
+        # Keep a margin for quieter words, even when the speakers are loud.
+        return {"floor": round(min(noise + 6, voice - 10), 1),
+                "barge_floor": round(min(max(noise + 6, echo + 3), voice - 7, overlap - 6), 1),
+                "gain": round(max(0, min(30, -16 - voice)), 1)}
+
+
+SAMPLE = "Good morning. Your next meeting is at ten. Do you want to hear the details?"
+
+
+async def cloud_sample(engine):
+    """One fixed, opt-in comparison. Never use chat, pronunciation data or mic input."""
+    key = env_var("DEEPGRAM_API_KEY")
+    if not key:
+        raise ValueError("A Deepgram key is required for this preview.")
+    if engine.private or engine.manager.pause_reason():
+        raise ValueError("Cloud comparison is paused in private mode or at your spending limit.")
+    params = {"model": "aura-2-helena-en", "encoding": "linear16",
+              "sample_rate": "24000", "container": "none"}
+    async with (
+        aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as session,
+        session.post("https://api.deepgram.com/v1/speak", params=params,
+                     headers={"Authorization": "Token " + key},
+                     json={"text": SAMPLE}, allow_redirects=False) as reply,
+    ):
+        if reply.status != 200:
+            raise ValueError("Deepgram could not play the preview. Check your account.")
+        pcm = await reply.read()
+    log_usage(engine.manager.db, "voice_preview", params["model"], 0, 0, provider="Deepgram")
+    if not pcm or len(pcm) % 2:
+        raise ValueError("The preview audio was incomplete.")
+    return pcm, 24000
+
+
+async def render(language, mode, voice, style="friendly", names=""):
+    tts = make_tts(language, mode, voice)
+    text = (SAMPLE
+            if language == "en" else "Jarvis. 1, 2, 3, 4, 5. 10, 20, 30.")
+    tts.style = lambda: style
+    if names:
+        sample_names = list(dictionary(names))[:3]
+        if sample_names:
+            text += " " + ", ".join(sample_names) + "."
+        text = await speak_names(names)(text, "sentence")
+    frames = [f async for f in tts.run_tts(text, "preview")]
+    if not frames or not all(isinstance(f, TTSAudioRawFrame) for f in frames):
+        raise ValueError("Voice preview unavailable. Check the installed voice model.")
+    return b"".join(f.audio for f in frames), frames[0].sample_rate
+
+
+async def check_sound(engine, language, mode, voice, calibrate, names="", cloud=False):
+    """Play through the active output, with the command gate closed throughout."""
+    gate, output = engine.gate, engine.output
+    if not gate or not output or engine.status != "idle" or engine.checking or gate.held:
+        return {"error": "Wait until Jarvis is ready."}
+    if calibrate and (engine.muted or not engine.pair):
+        return {"error": "Unmute and check your Windows audio devices first."}
+    engine.checking = True
+    engine.cancel_check = False
+    gate.muted = True
+    gate.talking_secs = None
+    pair = engine.pair
+    levels = SoundCheck([], [], [], [], [])
+
+    def active():
+        if (engine.cancel_check or engine.gate is not gate or engine.status != "idle"
+                or (calibrate and engine.muted)):
+            raise ValueError("Sound check stopped.")
+
+    def step(message, readings):
+        active()
+        output.echo.measurements = readings
+        engine.on_event({"type": "sound_check", "message": message})
+
+    async def wait(seconds):
+        for _ in range(round(seconds * 10)):
+            active()
+            await asyncio.sleep(0.1)
+
+    async def play():
+        rate = output.sample_rate
+        samples = np.frombuffer(pcm, dtype=np.int16)
+        if source_rate != rate:
+            samples = np.interp(np.arange(0, len(samples), source_rate / rate),
+                                np.arange(len(samples)), samples).astype(np.int16)
+        size = rate // 25
+        for i in range(0, len(samples), size):
+            active()
+            frame = OutputAudioRawFrame(audio=samples[i:i+size].tobytes(),
+                                        sample_rate=rate, num_channels=1)
+            if not await output.write_audio_frame(frame):
+                raise ValueError("Check your speakers and try again.")
+        await wait(0.4)
+
+    try:
+        style = engine.manager.app_settings.get("plugin.personality.style") or "friendly"
+
+        def prepare():
+            return asyncio.run(render(language, mode, voice, style, names))
+
+        if cloud:
+            if calibrate or language != "en":
+                raise ValueError("Choose English to compare this voice.")
+            pcm, source_rate = await cloud_sample(engine)
+            await play()
+            return {"message": "Deepgram preview finished. Your local voice is unchanged."}
+        pcm, source_rate = await asyncio.to_thread(prepare)
+        if not calibrate:
+            await play()
+            return {"message": "Preview finished. Save to use this voice."}
+        step("1/5   Stay quiet for five seconds.", levels.quiet)
+        await wait(5)
+        step("2/5   Say two sentences in your normal voice.", levels.speech)
+        await wait(8)
+        step("3/5   Say Stop, Next song, and Pause.", levels.short)
+        await wait(5)
+        step("4/5   Listen to Jarvis without speaking.", levels.playback)
+        await play()
+        step("5/5   Talk over Jarvis now. Say Stop twice.", levels.interrupt)
+        await play()
+        active()
+        current_pair = await asyncio.to_thread(device_pair, engine.device_index)
+        active()
+        if pair != current_pair:
+            raise ValueError("Audio devices changed. Please retry.")
+        profile = levels.profile()
+        settings = engine.manager.app_settings
+        profiles = {**settings.get("audio_profiles"), pair: profile}
+        settings.set("audio_profiles", profiles)
+        gate.apply_profile(profile)
+        return {"message": f"Calibrated {pair}. Saved levels only."}
+    except ValueError as exc:
+        return {"error": str(exc)}
+    finally:
+        output.echo.measurements = None
+        gate.recent = gate.recent[:0]
+        gate.muted = engine.muted
+        engine.checking = False

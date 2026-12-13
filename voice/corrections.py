@@ -6,6 +6,7 @@ changed plus the word before them (and the one after, when only small words chan
 """
 import re
 
+from brain.confirm import is_no, is_stop, is_yes
 from voice.name import without_name
 
 MAX_LENGTH = 300
@@ -16,6 +17,10 @@ SMALL_WORDS = {"a", "an", "the", "this", "that", "these", "those", "it", "them",
 def split_words(text: str) -> list[str]:
     """The words without the punctuation around them."""
     return [word for word in (part.strip(".,!?;:\"“”") for part in text.split()) if word]
+
+
+def control_phrase(text: str) -> bool:
+    return is_stop(text) or is_yes(text) or is_no(text)
 
 
 def learn(heard: str, meant: str) -> dict:
@@ -37,7 +42,8 @@ def learn(heard: str, meant: str) -> dict:
         end += 1
     old_part, new_part = old[start:len(old) - end], new[start:len(new) - end]
     only_small = all(word.lower() in SMALL_WORDS for word in old_part)
-    if not start or not old_part or not new_part or (only_small and not end):
+    if (control_phrase(meant) or not start or not old_part or not new_part
+            or (only_small and not end)):
         return {"heard": " ".join(old), "meant": " ".join(new), "whole": True}
     if only_small:
         end -= 1
@@ -54,7 +60,7 @@ def add_correction(corrections: list[dict], new: dict) -> list[dict]:
 def apply_corrections(text: str, corrections: list[dict]) -> str:
     for correction in corrections:
         meant = correction["meant"]
-        if correction["whole"]:
+        if correction["whole"] or control_phrase(meant):
             said = split_words(without_name(text))
             if [word.lower() for word in said] == correction["heard"].lower().split():
                 return meant

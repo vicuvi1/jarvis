@@ -12,6 +12,9 @@ memories", then "save all", "save the first", "skip the second", "skip all").
 Tidying: on the same daily round, if there are new facts, one more Haiku call finds facts that
 say the same or contradict each other. They become one fact (the newest wins), and the old
 ones are kept aside, so the window can show what changed and put it back.
+
+Folder: when the user picks one (their Obsidian vault or a Google Drive folder), the facts are
+also kept there as "About me.md", and the user's edits of that file come back (folder.py).
 """
 import asyncio
 import re
@@ -23,6 +26,7 @@ import anthropic
 from core.idle import seconds_since_input
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.settings import env_var
+from plugins.memory import folder
 
 MAX_FACT_LENGTH = 300
 MAX_MESSAGE_LENGTH = 500
@@ -67,6 +71,9 @@ TIDY_SYSTEM = (
     "still true, and add nothing. Facts that are only about the same topic do not belong "
     "together. A fact may be in one group only. If there is nothing to tidy, answer only NONE."
 )
+# "call me boss", "my name is Victor": how the window greets the user.
+CALL_ME = re.compile(r"\bcall me (?!when|if|at|on|back|later)([\w'-]+)", re.IGNORECASE)
+NAME_IS = re.compile(r"\bname is ([\w'-]+)", re.IGNORECASE)
 GROUP_LINE = re.compile(r"\s*\[?(\d+\]?(?:\s*,\s*\[?\d+\]?)+)\s*:\s*(.+)")
 
 
@@ -106,6 +113,24 @@ def suggest_due(today: str, last_day: str | None, idle_secs: float) -> bool:
     return last_day != today and idle_secs < ACTIVE_WITHIN_SECS
 
 
+def fresh_suggestions(candidates, saved):
+    """Avoid duplicates and keep credentials out of proposed memories."""
+    def key(text):
+        return " ".join(text.casefold().split()).rstrip(".!?")
+
+    seen = {key(text) for text in saved}
+    found = []
+    for text in candidates:
+        normal = key(text)
+        if not normal or normal in seen or re.search(
+                r"\b(password|passcode|api[ _-]?key|access token|secret key|pin code|otp)\b|"
+                r"sk-[\w-]{12,}|(?:\d[ -]?){13,19}", normal):
+            continue
+        seen.add(normal)
+        found.append(text.strip())
+    return found
+
+
 class MemoryPlugin(BasePlugin):
     """Remembers, lists, updates, searches and forgets facts about the user, and searches
     old conversations."""
@@ -122,6 +147,9 @@ class MemoryPlugin(BasePlugin):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS old_facts (id INTEGER, ts REAL, text TEXT, "
             "became INTEGER, tidied REAL)")
+        self.ctx.store.execute(
+            "CREATE TABLE IF NOT EXISTS folder_state (path TEXT, written REAL, mtime REAL)")
+        self.folder_problem = ""
         self.client = anthropic.AsyncAnthropic(api_key=env_var("ANTHROPIC_API_KEY"), timeout=60)
         self.task = asyncio.create_task(self.watch_days())
 
@@ -132,19 +160,66 @@ class MemoryPlugin(BasePlugin):
     async def watch_days(self):
         while True:
             await asyncio.sleep(SUGGEST_CHECK_SECS)
+            self.sync_folder()
+            if self.ctx.pause_reason():
+                continue
             last = self.last_run()
             if self.ctx.settings.get("suggest") and suggest_due(
                     date.today().isoformat(), last[0], seconds_since_input()):
                 try:
                     await self.suggest(time.time())
                 except Exception:
+                    self.ctx.service_error()
                     self.ctx.log.exception("Memory suggestions failed")
             if self.ctx.settings.get("tidy") and suggest_due(
                     date.today().isoformat(), self.last_tidy()[0], seconds_since_input()):
                 try:
                     await self.tidy(time.time())
                 except Exception:
+                    self.ctx.service_error()
                     self.ctx.log.exception("Tidying the memory failed")
+
+    async def on_settings_changed(self, key, value):
+        if key == "folder":
+            self.sync_folder()
+
+    def sync_folder(self):
+        """Keep "About me.md" in the chosen folder and the saved facts the same. The user's
+        edits of the file win, except over facts saved after Jarvis last wrote it."""
+        try:
+            path = folder.memory_file(self.ctx.settings.get("folder") or "")
+            if path is None:
+                return
+            row = self.ctx.store.execute("SELECT written, mtime FROM folder_state WHERE path = ?",
+                                         (str(path),)).fetchone()
+            written, mtime = row or (0.0, 0.0)
+            current = path.read_text(encoding="utf-8") if path.exists() else None
+            if current is not None and path.stat().st_mtime != mtime:
+                self.take_edits(folder.facts_in(current, MAX_FACT_LENGTH), written)
+            shown = [text for _, _, text in self.facts() if not folder.looks_secret(text)]
+            if current is None or folder.facts_in(current, MAX_FACT_LENGTH) != shown:
+                written = time.time()
+                mtime = folder.write(path, folder.as_markdown(shown, written))
+            else:
+                mtime = path.stat().st_mtime
+            self.ctx.store.execute("DELETE FROM folder_state")
+            self.ctx.store.execute("INSERT INTO folder_state VALUES (?, ?, ?)",
+                                   (str(path), written, mtime))
+            self.folder_problem = ""
+        except OSError as error:
+            if str(error) != self.folder_problem:
+                self.ctx.log.warning(f"Memory folder: {error}")
+            self.folder_problem = str(error)
+
+    def take_edits(self, file_facts: list[str], written: float):
+        """Make the saved facts what the file says. Kept anyway: facts saved since the file was
+        last written, and facts that never go into the file (they look like a password)."""
+        wanted = {fact.lower() for fact in file_facts}
+        for fact_id, ts, text in self.facts():
+            if text.lower() not in wanted and ts <= written and not folder.looks_secret(text):
+                self.forget(fact_id)
+        for fact in file_facts:
+            self.remember(fact)
 
     def last_tidy(self) -> tuple[str | None, float]:
         row = self.ctx.store.execute(
@@ -154,6 +229,8 @@ class MemoryPlugin(BasePlugin):
     async def tidy(self, now: float):
         """Merge facts that say the same or contradict each other. Does nothing when no fact is
         new since the last time."""
+        if self.ctx.pause_reason():
+            return
         last = self.last_tidy()[1]
         facts = self.facts()
         self.ctx.store.execute("INSERT INTO tidy_runs VALUES (?, ?)",
@@ -164,6 +241,8 @@ class MemoryPlugin(BasePlugin):
         listed = "\n".join(f"[{fact_id}] ({date.fromtimestamp(ts)}) {text}"
                            for fact_id, ts, text in facts)
         reply = await self.ask_haiku(TIDY_SYSTEM, listed)
+        if self.ctx.pause_reason():
+            return
         for ids, fact in groups_in_reply(reply, {fact_id for fact_id, _, _ in facts}):
             self.merge(ids, fact, now)
 
@@ -212,6 +291,8 @@ class MemoryPlugin(BasePlugin):
         """Ask Claude for lasting facts in what the user said since the last run, keep the new
         ones as suggestions and tell the user. Suggestions nobody reviewed in three days are
         dropped; while some are still waiting, no new ones are looked for."""
+        if self.ctx.pause_reason():
+            return
         self.ctx.store.execute("DELETE FROM suggestions WHERE ts < ?",
                                (now - SUGGESTIONS_KEPT_SECS,))
         if self.suggestions() or not env_var("ANTHROPIC_API_KEY"):
@@ -222,9 +303,12 @@ class MemoryPlugin(BasePlugin):
         said = [text[:MAX_MESSAGE_LENGTH] for _, text in self.ctx.user_messages(since)]
         if len(said) < SUGGEST_MIN_SENTENCES:
             return
-        known = {text.lower() for _, _, text in self.facts()}
-        found = [fact for fact in await self.ask_for_facts(said[-MAX_SENTENCES:])
-                 if fact.lower() not in known]
+        if self.ctx.pause_reason():
+            return
+        candidates = await self.ask_for_facts(said[-MAX_SENTENCES:])
+        if self.ctx.pause_reason():
+            return
+        found = fresh_suggestions(candidates, [text for _, _, text in self.facts()])
         for number, fact in enumerate(found, start=1):
             self.ctx.store.execute("INSERT INTO suggestions VALUES (?, ?, ?)", (number, now, fact))
         if found:
@@ -270,6 +354,23 @@ class MemoryPlugin(BasePlugin):
         """All facts, oldest first, as (id, timestamp, text)."""
         return self.ctx.store.execute("SELECT id, ts, text FROM facts ORDER BY id").fetchall()
 
+    def call_name(self) -> str:
+        """What to call the user: the newest "call me ..." fact, or else their name."""
+        facts = [text for _, _, text in reversed(self.facts())]
+        for pattern in (CALL_ME, NAME_IS):
+            found = next((match for match in map(pattern.search, facts) if match), None)
+            if found:
+                return found[1]
+        return ""
+
+    def set_call_name(self, name: str):
+        """Typed on the About you page. It is an ordinary fact, so Claude knows it too."""
+        for fact_id, _, text in self.facts():
+            if re.fullmatch(r"call me .+", text, re.IGNORECASE):
+                self.forget(fact_id)
+        if name:
+            self.remember(f"call me {name}")
+
     def forget(self, fact_id: int) -> bool:
         return self.ctx.store.execute("DELETE FROM facts WHERE id = ?", (fact_id,)).rowcount > 0
 
@@ -286,6 +387,7 @@ class MemoryPlugin(BasePlugin):
         return [row for row in self.facts() if any(word in row[2].lower() for word in words)]
 
     def prompt_context(self) -> str:
+        self.sync_folder()
         facts = self.facts()
         if not facts:
             return "\n".join(self.suggestion_lines())

@@ -6,7 +6,7 @@ import pytest
 
 from brain.confirm import ConfirmGate
 from brain.tool_bridge import preview
-from core.db import add_history, connect, conversation_from, find_requests
+from core.db import add_history, connect, find_requests
 from tests.test_desktop_app import make_app
 from tests.test_first_plugins import FakeSpeakers, jarvis, say  # noqa: F401
 from tests.test_plugins_more import FakeMediaSession, use_media_session
@@ -18,12 +18,11 @@ def test_search_finds_every_old_request_with_all_the_words(tmp_path):
     db = connect(tmp_path / "jarvis.db")
     for role, text in [("user", "Find a restaurant in Cluj"), ("assistant", "Try Casa in Cluj"),
                        ("user", "A 100% sure restaurant_name"), ("user", "Play jazz")]:
-        add_history(db, role, text)
+        add_history(db, role, text, 7)
     assert [found["text"] for found in find_requests(db, "CLUJ rest")] == ["Find a restaurant in Cluj"]
-    assert [found["id"] for found in find_requests(db, "restaurant")] == [3, 1]
-    assert [found["id"] for found in find_requests(db, "0%")] == [3]
+    assert [found["text"][:6] for found in find_requests(db, "restaurant")] == ["A 100%", "Find a"]
+    assert [found["conversation"] for found in find_requests(db, "0%")] == [7]
     assert find_requests(db, "  ") == []
-    assert [old["role"] for old in conversation_from(db, 1, limit=2)] == ["user", "assistant"]
 
 
 def test_a_fixed_sentence_is_learned_and_asked_again(tmp_path, monkeypatch):

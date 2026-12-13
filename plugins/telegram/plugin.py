@@ -3,19 +3,48 @@
 A bot can only write to people who started a chat with it. Jarvis writes only to the contacts
 the user listed in settings (name=chat id), so a stranger who messages the bot and calls
 himself "Ana" never becomes "Ana". Incoming messages are data from outside: always untrusted.
+
+Talking to Jarvis from the phone: when the user enters their own chat id, what that one chat
+writes to the bot is a question to Jarvis (bus topic "ask"), and the answer (bus topic "reply")
+is sent back to it. Telegram tells the bot who wrote, so nobody else can ask. A "yes" is never
+taken from the phone: actions that need one are still confirmed at the PC.
 """
 import asyncio
 import time
 
 import httpx
 
+from brain.confirm import is_yes
 from core.plugin import BasePlugin, Tool, ToolResult
+from core.replies import split_reply
 
 API = "https://api.telegram.org"
 POLL_SECS = 300
 KEEP_MESSAGES = 200
 MAX_TEXT = 1000
 NO_TOKEN = "Telegram isn't set up: enter the bot token in Jarvis settings."
+WAIT_FOR_MESSAGES_SECS = 25
+WAIT_FOR_REPLY_SECS = 120
+RETRY_SECS = 15
+TELEGRAM_LIMIT = 4000
+NO_REPLY = "Jarvis didn't answer in time. Is it running and not busy?"
+YES_AT_PC = "A yes only counts at the PC: say it or press Yes there."
+
+
+def parse_chat_id(text) -> int | None:
+    text = str(text or "").strip()
+    return int(text) if text.lstrip("-").isdigit() else None
+
+
+def for_the_chat(reply: str) -> str:
+    """The spoken and the written part together, without the --- line between them."""
+    spoken, written = split_reply(reply)
+    return "\n\n".join(part.strip() for part in (spoken, written or "") if part.strip())
+
+
+def pieces(text: str) -> list[str]:
+    """Telegram takes at most 4096 characters per message."""
+    return [text[i:i + TELEGRAM_LIMIT] for i in range(0, len(text), TELEGRAM_LIMIT)] or [""]
 
 
 def parse_contacts(text: str) -> dict[str, int]:
@@ -31,17 +60,29 @@ def parse_contacts(text: str) -> dict[str, int]:
 
 
 class TelegramPlugin(BasePlugin):
-    """Sends a message to a listed contact (after a yes) and reads what people wrote."""
+    """Sends a message to a listed contact (after a yes), reads what people wrote, and lets
+    the user talk to Jarvis from their own Telegram."""
 
     async def setup(self):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS messages (update_id INTEGER PRIMARY KEY, "
             "chat_id INTEGER, sender TEXT, text TEXT, ts REAL, unread INTEGER DEFAULT 1)")
+        self.waiting: asyncio.Future | None = None
+        self.unsubscribe = self.ctx.bus.subscribe("reply", self.on_reply)
         self.task = asyncio.create_task(self.poll()) if self.token() else None
 
     async def teardown(self):
+        self.unsubscribe()
         if self.task:
             self.task.cancel()
+
+    async def on_settings_changed(self, key: str, value):
+        if key == "owner_chat_id" and self.task:
+            self.task.cancel()
+            self.task = asyncio.create_task(self.poll())
+
+    def owner(self) -> int | None:
+        return parse_chat_id(self.ctx.settings.get("owner_chat_id"))
 
     def token(self) -> str:
         return (self.ctx.settings.get("bot_token") or "").strip()
@@ -73,7 +114,7 @@ class TelegramPlugin(BasePlugin):
     async def call(self, method: str, body: dict) -> dict:
         """One Bot API call. The token is part of the address, so errors raised here never
         include the address (they end up in the log and in Claude's context)."""
-        async with httpx.AsyncClient(timeout=15) as client:
+        async with httpx.AsyncClient(timeout=15 + body.get("timeout", 0)) as client:
             try:
                 response = await client.post(f"{API}/bot{self.token()}/{method}", json=body)
             except httpx.TransportError as error:
@@ -105,10 +146,11 @@ class TelegramPlugin(BasePlugin):
     async def read(self, args: dict) -> ToolResult:
         if not self.token():
             return ToolResult(NO_TOKEN, is_error=True)
-        try:
-            await self.fetch()
-        except RuntimeError as error:
-            return ToolResult(f"Couldn't check Telegram. {error}", is_error=True)
+        if not self.owner():
+            try:
+                await self.fetch()
+            except RuntimeError as error:
+                return ToolResult(f"Couldn't check Telegram. {error}", is_error=True)
         rows = self.ctx.store.execute(
             "SELECT chat_id, sender, text, ts FROM messages WHERE unread = 1 ORDER BY update_id"
         ).fetchall()
@@ -123,31 +165,78 @@ class TelegramPlugin(BasePlugin):
             lines.append(f"[{time.strftime('%a %H:%M', time.localtime(ts))}] {who}: {text}")
         return ToolResult("\n".join(lines), untrusted=True)
 
-    async def fetch(self):
-        """Get new messages from Telegram and save them. Only text from one-to-one chats."""
+    async def fetch(self, wait: int = 0) -> list[str]:
+        """Get new messages from Telegram and save them. Only text from one-to-one chats.
+        Returns what the user wrote from their own chat: questions for Jarvis, not messages
+        to read (saved as already read). wait: how long Telegram may hold the call open
+        until something arrives."""
         newest = self.ctx.store.execute("SELECT MAX(update_id) FROM messages").fetchone()[0]
-        body = {"timeout": 0, "allowed_updates": ["message"]}
+        body = {"timeout": wait, "allowed_updates": ["message"]}
         if newest is not None:
             body["offset"] = newest + 1
+        owner, questions = self.owner(), []
         for update in (await self.call("getUpdates", body))["result"]:
             message = update.get("message") or {}
             chat, sender = message.get("chat", {}), message.get("from", {})
             private = chat.get("type") == "private"
+            text = (message.get("text") or "")[:MAX_TEXT] if private else ""
+            from_owner = owner is not None and private and chat.get("id") == owner
+            if from_owner and text:
+                questions.append(text)
             name = " ".join(filter(None, [sender.get("first_name"), sender.get("last_name")]))
             self.ctx.store.execute(
                 "INSERT OR IGNORE INTO messages VALUES (?, ?, ?, ?, ?, ?)",
-                (update["update_id"], chat.get("id"), name[:60],
-                 (message.get("text") or "")[:MAX_TEXT] if private else "",
-                 message.get("date", time.time()), int(private and bool(message.get("text")))))
+                (update["update_id"], chat.get("id"), name[:60], text,
+                 message.get("date", time.time()), int(bool(text) and not from_owner)))
         self.ctx.store.execute(
             "DELETE FROM messages WHERE update_id <= "
             "(SELECT MAX(update_id) FROM messages) - ?", (KEEP_MESSAGES,))
+        return questions
 
     async def poll(self):
-        """Telegram keeps messages for a bot only 24 hours, so collect them now and then."""
+        """Telegram keeps messages for a bot only 24 hours, so collect them now and then.
+        With the user's own chat id set, wait for messages all the time, so a question from
+        the phone is answered at once."""
         while True:
-            await asyncio.sleep(POLL_SECS)
+            if not self.owner():
+                await asyncio.sleep(POLL_SECS)
             try:
-                await self.fetch()
+                questions = await self.fetch(WAIT_FOR_MESSAGES_SECS if self.owner() else 0)
             except Exception as error:  # noqa: BLE001
                 self.ctx.log.warning(f"Telegram check failed: {type(error).__name__}")
+                await asyncio.sleep(RETRY_SECS)
+                continue
+            for question in questions:
+                await self.answer(question)
+
+    async def answer(self, question: str):
+        """One question from the user's phone: Jarvis answers it as if it were typed, and the
+        reply goes back to the chat."""
+        owner = self.owner()
+        if is_yes(question):
+            await self.tell(owner, YES_AT_PC)
+            return
+        self.waiting = asyncio.get_running_loop().create_future()
+        try:
+            await self.call("sendChatAction", {"chat_id": owner, "action": "typing"})
+            await self.ctx.bus.publish("ask", question)
+            reply = await asyncio.wait_for(self.waiting, WAIT_FOR_REPLY_SECS)
+        except TimeoutError:
+            reply = NO_REPLY
+        except RuntimeError as error:
+            self.ctx.log.warning(f"Telegram question failed: {error}")
+            return
+        finally:
+            self.waiting = None
+        await self.tell(owner, for_the_chat(reply) or NO_REPLY)
+
+    async def on_reply(self, text: str):
+        if self.waiting and not self.waiting.done():
+            self.waiting.set_result(text)
+
+    async def tell(self, chat_id: int, text: str):
+        try:
+            for piece in pieces(text):
+                await self.call("sendMessage", {"chat_id": chat_id, "text": piece})
+        except Exception as error:  # noqa: BLE001
+            self.ctx.log.warning(f"Telegram reply not sent: {type(error).__name__}")

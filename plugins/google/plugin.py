@@ -204,15 +204,15 @@ class GooglePlugin(BasePlugin):
                      "end": {"type": "string", "default": ""},
                      "location": {"type": "string", "default": ""}},
                      "required": ["event_id", "title"]},
-                 handler=self.calendar_update_event, risk="confirm",
-                 confirm_prompt="Change {title} in your calendar?", preview=event_preview),
+                 handler=self.calendar_update_event, risk="confirm", target=self.event_target,
+                 confirm_prompt="Change {verified_target} to {title}?", preview=event_preview),
             Tool(name="calendar_delete_event",
                  description="Delete an event. event_id is the [id ...] from the event lists.",
                  input_schema={"type": "object", "properties": {
                      "event_id": {"type": "string"}, "title": {"type": "string"}},
                      "required": ["event_id", "title"]},
-                 handler=self.calendar_delete_event, risk="confirm",
-                 confirm_prompt="Delete {title} from your calendar?"),
+                 handler=self.calendar_delete_event, risk="confirm", target=self.event_target,
+                 confirm_prompt="Delete {verified_target}?"),
             Tool(name="gmail_search",
                  description="The user's latest emails (sender, subject, short preview). query uses "
                              "Gmail search syntax, e.g. 'is:unread' or 'from:anna'.",
@@ -261,7 +261,8 @@ class GooglePlugin(BasePlugin):
     async def calendar_events(self, args: dict) -> ToolResult:
         today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         end = today + timedelta(days=args.get("days", 7) + 1)
-        return await self.call(lambda api: self.list_events(api, today, end), "calendar", "v3")
+        return await self.call(lambda api: self.list_events(api, today, end), "calendar", "v3",
+                               sign_in=not args.get("background"))
 
     async def calendar_add_event(self, args: dict) -> ToolResult:
         def add(api):
@@ -286,6 +287,17 @@ class GooglePlugin(BasePlugin):
             api.events().patch(calendarId="primary", eventId=args["event_id"], body=change).execute()
             return ToolResult(f"Changed {args['title']}.")
         return await self.call(update, "calendar", "v3")
+
+    async def event_target(self, args: dict) -> str:
+        api = await self.service("calendar", "v3", sign_in=False)
+        if not api:
+            return ""
+        request = api.events().get(calendarId="primary", eventId=args["event_id"])
+        event = await asyncio.to_thread(request.execute)
+        if event["id"] != args["event_id"] or event.get("status") == "cancelled":
+            return ""
+        start = event["start"]
+        return f"calendar event {event.get('summary', '(untitled)')} on {start.get('dateTime') or start['date']}"
 
     async def calendar_delete_event(self, args: dict) -> ToolResult:
         def delete(api):
@@ -318,7 +330,7 @@ class GooglePlugin(BasePlugin):
             return ToolResult(f"From: {header(message, 'From')}\nSubject: {header(message, 'Subject')}\n"
                               f"Date: {header(message, 'Date')}\n\n{body[:MAX_EMAIL_CHARS]}",
                               untrusted=True)
-        return await self.call(read, "gmail", "v1")
+        return await self.call(read, "gmail", "v1", sign_in=not args.get("background"))
 
     async def gmail_send(self, args: dict) -> ToolResult:
         def send(api):

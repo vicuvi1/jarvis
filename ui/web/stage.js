@@ -1,0 +1,189 @@
+/* The big screen: the window goes full screen, the eclipse moves into the middle of a
+   hologram (rings of light that turn with what Jarvis does) and the chat makes way for one
+   line of what was said. A report board puts the hologram in the corner. Esc, Exit, F11 or
+   "back to normal" leave it. The rings stop turning when the page rests, like the eclipse. */
+let stageOn = false;
+let stageForBoard = false;
+let stageWho = "";
+
+function setStage(on, forBoard = false) {
+  if (on === stageOn) return;
+  stageOn = on;
+  stageForBoard = on && forBoard;
+  document.body.classList.toggle("stage-on", on);
+  $("stage").hidden = !on;
+  if (on) {
+    $("holo-core").append($("talk"));
+    if (!$("confirm").hidden) openDrawer("chat");
+    unfold();
+    tickStageClock();
+  } else {
+    document.querySelector(".hero").prepend($("talk"));
+    if (!$("board").hidden) closeBoard();
+    openDrawer(null);
+  }
+  stayAwake();
+  window.pywebview?.api.set_big_screen(on);
+}
+
+/* Arriving: the hologram starts in pieces and folds into the badge. */
+function unfold() {
+  $("holo").classList.add("apart");
+  setTimeout(() => $("holo").classList.remove("apart"), 1300);
+}
+
+function flicker() {
+  const holo = $("holo");
+  holo.classList.remove("flicker");
+  void holo.offsetWidth;
+  holo.classList.add("flicker");
+}
+
+/* One line under the hologram: what you said, then what Jarvis says (the spoken part only). */
+function stageSay(who, text) {
+  const line = $("stage-said");
+  if (who !== stageWho || who === "you") {
+    line.dataset.raw = "";
+    line.dataset.opened = "";
+  }
+  stageWho = who;
+  line.dataset.raw = (line.dataset.raw || "") + text;
+  const [spoken, written] = line.dataset.raw.split("\n---");
+  if (who === "jarvis" && written?.trim() && stageOn && !line.dataset.opened) {
+    line.dataset.opened = "yes";
+    if (!document.body.classList.contains("menu-open")) openDrawer("chat");
+  }
+  line.dataset.who = who === "you" ? "You" : "Jarvis";
+  line.textContent = spoken.trim().length > 240 ? `…${spoken.trim().slice(-240)}` : spoken.trim();
+}
+
+/* On the big screen the chat and the menu are drawers: the chat slides in from the right
+   (typing opens it, and so does an answer with a written part), the menu from the left. */
+function openDrawer(which) {
+  if (which !== "chat" && stageWho === "jarvis") $("stage-said").dataset.opened = "yes";
+  document.body.classList.toggle("chat-open", which === "chat");
+  document.body.classList.toggle("menu-open", which === "menu");
+  $("stage-chat").setAttribute("aria-expanded", which === "chat");
+  $("stage-menu").setAttribute("aria-expanded", which === "menu");
+}
+
+function toggleDrawer(which) {
+  openDrawer(document.body.classList.contains(`${which}-open`) ? null : which);
+}
+
+function showStageJob(work) {
+  const box = $("stage-job");
+  box.hidden = false;
+  document.body.classList.toggle("job-running", isOpen(work));
+  const running = work.steps.find((step) => step.status === "running");
+  box.replaceChildren(
+    make("h3", "", work.goal),
+    make("p", "stage-job-step", running ? running.title : isOpen(work) ? "Working out what's next" : "Done"),
+  );
+  if (work.counts?.steps) box.append(jobGauges(work));
+}
+
+function tickStageClock() {
+  if (stageOn) $("stage-clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/* The report board: a background job's cards full screen. Esc, the cross or "close the
+   report" takes it away. Its text comes from web pages: only ever set as textContent. */
+function showBoard(board) {
+  const shown = $("board");
+  if (board && !stageOn) setStage(true, true);
+  else if (!board && stageForBoard) setStage(false);
+  shown.hidden = !board;
+  document.body.classList.toggle("board-open", Boolean(board));
+  focusCard(null);
+  if (!board) return;
+  $("board-title").textContent = board.title;
+  $("board-count").textContent = `${some(board.cards.length, "card", "cards")} · ${some(board.sources.length, "source", "sources")}`;
+  const grid = $("board-cards");
+  grid.replaceChildren(...board.cards.map(boardCard));
+  if (board.sources.length) grid.append(sourcesCard(board.sources));
+  [...grid.children].forEach((card, index) => { card.style.animationDelay = `${index * 70}ms`; });
+  shown.scrollTop = 0;
+}
+
+function closeBoard() {
+  showBoard(null);
+  window.pywebview.api.board_closed();
+}
+
+/* While Jarvis presents the board, the card he talks about lights up and the rest dim. */
+function focusCard(index) {
+  const cards = [...$("board-cards").children];
+  $("board").classList.toggle("presenting", index != null);
+  cards.forEach((card, at) => card.classList.toggle("focus", at === index));
+  if (index != null) cards[index]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function boardCard(card) {
+  const node = make("article", `board-card ${card.kind}`);
+  if (card.kind === "picture" || card.kind === "video") return pictureCard(node, card);
+  if (card.kind === "number") {
+    node.append(make("p", "board-value", card.value), make("h3", "", card.title));
+    if (card.text) node.append(make("p", "board-text", card.text));
+    return node;
+  }
+  node.append(make("h3", "", card.title));
+  if (card.kind === "bars") node.append(boardBars(card.bars));
+  if (card.kind === "list") {
+    const list = make("ul", "board-points");
+    list.append(...card.points.map((point) => make("li", "", point)));
+    node.append(list);
+  }
+  if (card.text) node.append(make("p", "board-text", card.text));
+  return node;
+}
+
+/* A picture comes as a small data: URL the app fetched, never straight from the web. */
+function pictureCard(node, card) {
+  const frame = make(card.kind === "video" ? "button" : "div", "board-picture");
+  if (card.picture?.startsWith("data:image/")) {
+    const picture = make("img");
+    picture.src = card.picture;
+    picture.alt = card.title;
+    frame.append(picture);
+  }
+  if (card.kind === "video") {
+    frame.type = "button";
+    frame.title = "Play on YouTube";
+    frame.append(make("span", "board-play", "▶"));
+    frame.addEventListener("click", () => window.pywebview.api.open_link(card.page));
+  }
+  node.append(frame, make("h3", "", card.title));
+  if (card.text) node.append(make("p", "board-text", card.text));
+  return node;
+}
+
+function boardBars(bars) {
+  const top = Math.max(...bars.map((bar) => Math.abs(bar.value))) || 1;
+  const chart = make("div", "board-bars");
+  for (const bar of bars) {
+    const column = make("div", "board-bar");
+    const fill = make("span", "board-fill");
+    fill.style.height = `${Math.max(3, (100 * Math.abs(bar.value)) / top)}%`;
+    column.append(make("b", "", bar.value.toLocaleString()), fill, make("small", "", bar.label));
+    chart.append(column);
+  }
+  return chart;
+}
+
+function sourcesCard(sources) {
+  const node = make("article", "board-card sources");
+  node.append(make("h3", "", "Sources"));
+  const list = make("ol", "board-sources");
+  for (const source of sources) {
+    const item = make("li");
+    const link = make("button", "link", source.title);
+    link.type = "button";
+    link.title = source.url;
+    link.addEventListener("click", () => window.pywebview.api.open_link(source.url));
+    item.append(link, make("span", "board-site", new URL(source.url).hostname.replace(/^www\./, "")));
+    list.append(item);
+  }
+  node.append(list);
+  return node;
+}

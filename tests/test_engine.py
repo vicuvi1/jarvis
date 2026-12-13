@@ -110,11 +110,10 @@ def test_other_errors_are_shown_but_not_spoken(engine, monkeypatch):
     assert engine.events == [{"type": "error", "message": "STT broke"}]
 
 
-def test_no_transcript_after_a_turn_says_didnt_catch_that(engine, monkeypatch):
-    monkeypatch.setattr(engine_module, "NO_TRANSCRIPT_TIMEOUT_SECS", 0)
+def test_no_transcript_after_a_turn_says_didnt_catch_that(engine):
     turn = {"released": time.perf_counter()}
     engine.turn = turn
-    engine.run(engine._watch_for_transcript(turn))
+    engine._transcript_missing(turn)
     assert engine.events[-1] == {"type": "error", "message": "Didn't catch that. Try again."}
 
 
@@ -343,3 +342,19 @@ def test_dictation_goes_through_the_clean_up_when_it_is_on(engine, monkeypatch):
             break
         time.sleep(0.01)
     assert engine.events[0] == {"type": "dictation", "text": "Hello\nthere. [key, ['Ana']]"}
+
+
+@pytest.mark.parametrize("during, phrase, expected", [
+    (True, "Okay, it's not", "Stop."),
+    (False, "Okay, it's not", "Okay, it's not"),
+    (True, "Okay, it's not ready", "Okay, it's not ready"),
+])
+def test_known_stop_mishearing_only_during_speech(engine, during, phrase, expected):
+    engine.gate = SimpleNamespace(held=True)
+    engine.dictation = DictationSwitch(engine._on_dictated)
+    engine.speaking = during
+    engine._on_wake()
+    frame = TranscriptionFrame(text=phrase, user_id="", timestamp="")
+    engine._on_heard(frame)
+    engine._on_transcript(frame)
+    assert frame.text == expected

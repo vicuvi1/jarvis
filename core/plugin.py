@@ -26,6 +26,7 @@ class IntentMatch:
 
     text: str
     groups: dict[str, str]
+    targets: tuple = ()
 
 
 @dataclass
@@ -33,6 +34,7 @@ class Intent:
     """Regex patterns (matched against the whole sentence, case-insensitive) and the handler
     that returns the spoken reply, or None to pass the sentence on to Claude. risk "confirm" makes Jarvis ask before running it, with
     confirm_prompt (it may use the pattern's named groups, like "Set the volume to {level}?").
+    preview(match): for a "confirm" intent, what exactly will happen, shown on the yes card.
     quick: may be one of several in a sentence ("next song and volume down")."""
 
     patterns: list[str]
@@ -41,6 +43,7 @@ class Intent:
     examples: list[str] = field(default_factory=list)
     confirm_prompt: str | None = None
     quick: bool = False
+    preview: Callable[[IntentMatch], str] | None = None
     compiled: list[re.Pattern] = field(default_factory=list, init=False, repr=False)
 
 
@@ -80,6 +83,8 @@ class Tool:
     risk: Risk = "safe"
     confirm_prompt: str | None = None
     preview: Callable[[dict], str] | None = None
+    # Resolve the actual item before asking and check it again before acting.
+    target: Callable[[dict], Awaitable[str]] | None = None
 
 
 class PluginSettings:
@@ -134,6 +139,8 @@ class PluginContext:
     mistakes: Callable[[], list[tuple[str, int]]] | None = None
     add_idea: Callable[[str, str], None] | None = None
     repeated_mistakes: Callable[[float], list[str]] | None = None
+    pause_reason: Callable[[], str] = lambda: ""
+    service_error: Callable[[], None] = lambda: None
 
 
 class BasePlugin:

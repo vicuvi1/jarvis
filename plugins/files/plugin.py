@@ -8,6 +8,9 @@ it reads files that are new or changed and forgets files that are gone.
 Asking about a long document ("what does the contract say about the notice period?") reads
 the whole file, cuts it into passages and returns the ones that match the question best,
 each with its page or part, ranked by the same FTS5 search in a throwaway in-memory table.
+
+Files the user dropped on the window (give) may be read wherever they are, until the window lets
+go of them: Claude sees their paths, and "this file" means the newest one.
 """
 import asyncio
 import os
@@ -19,6 +22,9 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
+from PIL import Image
+
+from core.pictures import to_jpeg
 from core.plugin import BasePlugin, Tool, ToolResult
 
 HOME_FOLDERS = ("Documents", "Downloads", "Desktop")
@@ -34,6 +40,9 @@ OPEN_TYPES = TEXT_TYPES - {".py", ".js", ".ts", ".html"} | {
     ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".odt", ".epub",
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".mp3", ".wav", ".flac", ".m4a",
     ".mp4", ".mkv", ".mov", ".avi", ".zip"}
+PICTURE_TYPES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+MAX_GIVEN = 5
+CANT_READ = "I can read PDF, Word and text files, and look at pictures. Not {kind} files."
 WORD_XML = "word/document.xml"
 INDEX_TYPES = {".pdf", ".docx", ".txt", ".md", ".rtf", ".tex"}
 INDEX_MAX_BYTES = 30 * 1024 * 1024
@@ -192,13 +201,22 @@ def best_passages(passages: list[tuple[str, str]], question: str,
     return [passages[number] for number in sorted(chosen)]
 
 
-def update_index(store: sqlite3.Connection, folders: list[Path], stop: threading.Event) -> int:
+def update_index(store: sqlite3.Connection, folders: list[Path], stop: threading.Event,
+                 voice_busy: threading.Event | None = None) -> int:
     """Bring the text index in line with the disk: forget files that are gone, read files
     that are new or changed. Returns how many files it read. Runs in a thread; a short pause
     after each file leaves the processor to the voice."""
+    def stopping() -> bool:
+        while voice_busy and voice_busy.is_set():
+            if stop.wait(0.1):
+                return True
+        return stop.is_set()
+
     on_disk = {}
     for folder in folders:
         for entry in walk(folder, float("inf")):
+            if stopping():
+                return 0
             if os.path.splitext(entry.name)[1].lower() not in INDEX_TYPES:
                 continue
             try:
@@ -207,13 +225,17 @@ def update_index(store: sqlite3.Connection, folders: list[Path], stop: threading
                 continue
             if info.st_size <= INDEX_MAX_BYTES:
                 on_disk[entry.path] = info.st_mtime
+    if stopping():
+        return 0
     known = dict(store.execute("SELECT path, changed FROM indexed").fetchall())
     for path in known.keys() - on_disk.keys():
+        if stopping():
+            return 0
         store.execute("DELETE FROM indexed WHERE path = ?", (path,))
         store.execute("DELETE FROM texts WHERE path = ?", (path,))
     read = 0
     for path, changed in on_disk.items():
-        if stop.is_set():
+        if stopping():
             break
         if known.get(path) == changed:
             continue
@@ -249,22 +271,45 @@ def search_index(store: sqlite3.Connection, query: str,
     return []
 
 
+def jpeg_of(path: Path) -> bytes:
+    with Image.open(path) as picture:
+        return to_jpeg(picture)
+
+
 class FilesPlugin(BasePlugin):
-    """Read-only tools: find, search_text, read, open. All stay inside the user's chosen
-    folders."""
+    """Read-only tools: find, search_text, read, look, open. All stay inside the user's chosen
+    folders, and the files they gave to Jarvis themselves."""
 
     async def setup(self):
+        self.given: list[Path] = []
         self.ctx.store.executescript(INDEX_TABLES)
         self.stop = threading.Event()
+        self.voice_busy = threading.Event()
+        self.unsubscribe = self.ctx.bus.subscribe("engine", self.on_engine)
         self.index_ready = bool(self.ctx.store.execute("SELECT 1 FROM indexed LIMIT 1").fetchone())
         self.indexer: asyncio.Task | None = None
         if self.ctx.settings.get("search_inside"):
             self.indexer = asyncio.create_task(self.keep_index())
 
+    async def on_engine(self, event: dict):
+        if event.get("type") == "status":
+            if event["value"] in ("listening", "thinking", "speaking"):
+                self.voice_busy.set()
+            else:
+                self.voice_busy.clear()
+
     async def teardown(self):
+        if self.unsubscribe:
+            self.unsubscribe()
+            self.unsubscribe = None
+        await self.stop_index()
+
+    async def stop_index(self):
         self.stop.set()
         if self.indexer:
             self.indexer.cancel()
+            await asyncio.gather(self.indexer, return_exceptions=True)
+            self.indexer = None
 
     async def on_settings_changed(self, key: str, value):
         if key != "search_inside":
@@ -273,9 +318,7 @@ class FilesPlugin(BasePlugin):
             self.stop.clear()
             self.indexer = asyncio.create_task(self.keep_index())
         elif not value and self.indexer:
-            self.stop.set()
-            self.indexer.cancel()
-            self.indexer = None
+            await self.stop_index()
 
     async def keep_index(self):
         """Background loop: update the index a minute after start, then every half hour."""
@@ -289,7 +332,15 @@ class FilesPlugin(BasePlugin):
             await asyncio.sleep(INDEX_EVERY_SECS)
 
     async def refresh_index(self) -> int:
-        read = await asyncio.to_thread(update_index, self.ctx.store, self.folders(), self.stop)
+        worker = asyncio.create_task(
+            asyncio.to_thread(update_index, self.ctx.store, self.folders(), self.stop, self.voice_busy))
+        try:
+            read = await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            # Cancelling an asyncio task cannot stop a thread using the plugin database.
+            self.stop.set()
+            await worker
+            raise
         self.index_ready = not self.stop.is_set()
         return read
 
@@ -297,6 +348,37 @@ class FilesPlugin(BasePlugin):
         """The indexed files changed last, as (path, modified time), for the window."""
         return self.ctx.store.execute(
             "SELECT path, changed FROM indexed ORDER BY changed DESC LIMIT ?", (count,)).fetchall()
+
+    def give(self, path: str) -> str | None:
+        """The user dropped this file on the window: it may be read now. Returns what is wrong
+        with it, or None."""
+        try:
+            real = Path(path).resolve(strict=True)
+        except OSError:
+            return "I can't find that file."
+        if not real.is_file():
+            return "Drop a file, not a folder."
+        kind = real.suffix.lower()
+        if kind not in TEXT_TYPES | PICTURE_TYPES | {".pdf", ".docx"}:
+            return CANT_READ.format(kind=kind or "such")
+        self.given = [*(old for old in self.given if old != real), real][-MAX_GIVEN:]
+        return None
+
+    def take_back(self, path: str | None = None):
+        """Let go of one given file, or of all."""
+        self.given = [old for old in self.given if path and str(old) != path]
+
+    def given_files(self) -> list[dict]:
+        return [{"path": str(path), "name": path.name,
+                 "picture": path.suffix.lower() in PICTURE_TYPES} for path in self.given]
+
+    def prompt_context(self) -> str:
+        if not self.given:
+            return ""
+        return "\n".join([
+            ("Files the user just dropped on the window. \"This\", \"this file\" or \"it\" means the "
+            "last one. Read a document with files__read, look at a picture with files__look, before "
+            "you answer about it:"), *(str(path) for path in self.given)])
 
     def folders(self) -> list[Path]:
         extra = [Path(part.strip()) for part in self.ctx.settings.get("extra_folders").split(";")
@@ -309,7 +391,7 @@ class FilesPlugin(BasePlugin):
             real = Path(path).resolve(strict=True)
         except OSError:
             return None
-        inside = any(real.is_relative_to(folder.resolve()) for folder in self.folders())
+        inside = real in self.given or any(real.is_relative_to(folder.resolve()) for folder in self.folders())
         return real if inside and real.is_file() else None
 
     def tools(self) -> list[Tool]:
@@ -349,6 +431,11 @@ class FilesPlugin(BasePlugin):
                                   "description": "What to look for, in the document's words: "
                                                  "\"notice period termination\""}}},
                  handler=self.read),
+            Tool(name="look",
+                 description="Look at a picture file (photo, screenshot, scanned page) found with "
+                             "find or dropped by the user, to say what is on it or read it.",
+                 input_schema=path_schema,
+                 handler=self.look),
             Tool(name="open",
                  description="Open a file found with find in its usual app, for the user to "
                              "look at (documents, pictures, audio, video; not programs).",
@@ -426,6 +513,16 @@ class FilesPlugin(BasePlugin):
                 note = "[No passage matches those words; this is the beginning. Try other words.]"
         lines = [f"{path.name}, {note}"] + [f"--- {where} ---\n{text}" for where, text in chosen]
         return ToolResult("\n".join(lines), untrusted=True)
+
+    async def look(self, args: dict) -> ToolResult:
+        path = self.allowed(args["path"])
+        if not path or path.suffix.lower() not in PICTURE_TYPES:
+            return ToolResult("No such picture in the folders Jarvis may search.", is_error=True)
+        try:
+            jpeg = await asyncio.to_thread(jpeg_of, path)
+        except Exception as error:  # noqa: BLE001
+            return ToolResult(f"Couldn't open {path.name}: {error}", is_error=True)
+        return ToolResult(f"The picture {path.name} follows.", image=jpeg)
 
     async def open(self, args: dict) -> ToolResult:
         path = self.allowed(args["path"])

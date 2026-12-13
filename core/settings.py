@@ -10,12 +10,18 @@ except ImportError:
 
 DEFAULTS = {
     "input_device": None,
+    "audio_profiles": {},
+    "trust_youtube": False,
+    "trust_wikipedia": False,
+    "graphics": "balanced",
     "stt": "parakeet",
     "gain": "auto",
     "language": "en",
     "listen_mode": "push_to_talk",
     "tts": "kokoro",
     "kokoro_voice": "af_heart",
+    "pronunciations": "",
+    "intelligence": "standard",
     "custom_words": "",
     "dictation_key": "2",
     "dictation_cleanup": False,
@@ -29,6 +35,7 @@ DEFAULTS = {
     "keep_recordings": True,
     "corrections": [],
     "daily_limit": 0,
+    "pause_paid_jobs": False,
 }
 
 

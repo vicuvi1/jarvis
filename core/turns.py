@@ -18,6 +18,8 @@ from pathlib import Path
 import numpy as np
 
 from core.paths import DATA_DIR
+from core.privacy import logged_args
+from core.replies import spoken_part
 
 RECORDINGS_DIR = DATA_DIR / "recordings"
 KEEP_RECORDINGS = 50
@@ -80,7 +82,7 @@ class TurnLog:
 
     def action(self, call_id: str, name: str, args: dict, status: str = "running"):
         if self.turn:
-            self.turn["actions"].append({"id": call_id, "name": name, "args": args,
+            self.turn["actions"].append({"id": call_id, "name": name, "args": logged_args(name, args),
                                          "status": status})
             self.save()
 
@@ -88,6 +90,8 @@ class TurnLog:
         """detail is kept for failures only: results can hold emails or file contents."""
         for action in self.turn["actions"] if self.turn else []:
             if action["id"] == call_id:
+                if detail:
+                    detail = "Tool failed. Private details omitted."
                 action |= {"status": status, "detail": detail}
         self.save()
 
@@ -152,7 +156,8 @@ def recent_turns(db: sqlite3.Connection, limit: int = 100, folder: Path = RECORD
         turn["actions"] = json.loads(turn["actions"] or "[]")
         turn["recording"] = (folder / f"{turn['id']}.wav").exists()
         turn["problems"] = find_problems(turn, newer, now or time.time())
-        newer = turn
+        if turn["how"] != "jarvis":
+            newer = turn
     return turns
 
 
@@ -173,7 +178,7 @@ def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
     def add(kind: str, text: str):
         problems.append({"kind": kind, "text": text})
 
-    text, reply = turn["text"] or "", (turn["reply"] or "").replace("’", "'")
+    text, reply = turn["text"] or "", spoken_part(turn["reply"] or "").replace("’", "'")
     said_next = (newer["text"] or "") if newer and newer["ts"] - turn["ts"] < REACTION_SECS else ""
     over = newer is not None or now - turn["ts"] > STILL_RUNNING_SECS
 
@@ -185,7 +190,7 @@ def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
     if not text and over:
         add("Nothing understood",
             f"Speech recognition got no words out of {turn['secs'] or 0:.1f} s of sound.")
-    elif not reply and not turn["error"] and turn["answered_by"] not in ("stop", "quiet") and over:
+    elif not turn["reply"] and not turn["error"] and turn["answered_by"] not in ("stop", "quiet") and over:
         if SHORT_ANSWER.fullmatch(text):
             pass
         elif said_next:

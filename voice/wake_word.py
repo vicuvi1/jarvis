@@ -84,6 +84,7 @@ class WakeWordGate(PushToTalkGate):
         self.on_wake = on_wake
         self.on_end = on_end
         self.echo_lost_db = echo_lost_db
+        self.profile = {}
         self.vad = SileroVADAnalyzer(params=NORMAL_VAD)
         self.vad.set_sample_rate(SAMPLE_RATE)
         self.turn_model.set_sample_rate(SAMPLE_RATE)
@@ -98,6 +99,11 @@ class WakeWordGate(PushToTalkGate):
         self.turn_task: asyncio.Task | None = None
         self.follow_up_until = 0.0
         self.always_open = False
+
+    def apply_profile(self, profile: dict):
+        self.profile = profile
+        if self.gain == "auto":
+            self.turn_gain_db = profile.get("gain", FIRST_GAIN_DB)
 
     def listen(self, seconds: float, vad_params: VADParams):
         """For this long, the user's voice opens a turn without the key or wake word."""
@@ -171,7 +177,13 @@ class WakeWordGate(PushToTalkGate):
         """The mic is open without the key: True when VAD hears the user, not leftover echo."""
         audio = apply_gain(np.frombuffer(frame.audio, dtype=np.int16), self.turn_gain_db)
         state = await self.vad.analyze_audio(audio.tobytes())
-        return state == VADState.SPEAKING and self.echo_lost_db() <= MAX_LOST_DB
+        if state != VADState.SPEAKING or self.echo_lost_db() > MAX_LOST_DB:
+            return False
+        if not self.profile:
+            return True
+        samples = np.frombuffer(frame.audio, dtype=np.int16).astype(float)
+        key = "barge_floor" if self.vad.params == BARGE_IN_VAD else "floor"
+        return bool(len(samples) and np.mean(samples ** 2) >= 32768**2 * 10 ** (self.profile[key] / 10))
 
     async def start_turn_with(self, said: np.ndarray):
         """A turn that begins with audio from just before it opened."""

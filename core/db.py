@@ -6,18 +6,27 @@ import sqlite3
 import time
 from pathlib import Path
 
+from core.conversations import add_conversations
 from core.paths import DATA_DIR
+from core.privacy import logged_args
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS history (
     id INTEGER PRIMARY KEY, ts REAL, role TEXT, text TEXT
 );
+CREATE TABLE IF NOT EXISTS conversations (id INTEGER PRIMARY KEY, title TEXT);
 CREATE TABLE IF NOT EXISTS tool_calls (
     id INTEGER PRIMARY KEY, ts REAL, plugin TEXT, tool TEXT, args TEXT, status TEXT
 );
 CREATE TABLE IF NOT EXISTS latency (
     id INTEGER PRIMARY KEY, ts REAL, stt TEXT, stt_ms INTEGER, llm_ms INTEGER, audio_ms INTEGER
+);
+CREATE TABLE IF NOT EXISTS service_errors (ts REAL, service TEXT);
+CREATE TABLE IF NOT EXISTS audio_events (ts REAL, kind TEXT);
+CREATE TABLE IF NOT EXISTS performance (
+    id INTEGER PRIMARY KEY, ts REAL, endpoint_ms INTEGER, stt_ms INTEGER, model_ms INTEGER,
+    tts_ms INTEGER, output_ms INTEGER, total_ms INTEGER, cpu REAL
 );
 CREATE TABLE IF NOT EXISTS usage (
     id INTEGER PRIMARY KEY, ts REAL, source TEXT, model TEXT, tokens_in INTEGER,
@@ -34,6 +43,8 @@ CREATE TABLE IF NOT EXISTS mistakes (
     UNIQUE (turn_id, kind, detail)
 );
 CREATE TABLE IF NOT EXISTS mistakes_seen (turn_id INTEGER);
+CREATE TABLE IF NOT EXISTS question_answers (key TEXT PRIMARY KEY, ts REAL);
+CREATE TABLE IF NOT EXISTS pins (id INTEGER PRIMARY KEY, ts REAL, title TEXT, text TEXT UNIQUE);
 """
 # A full-text index (SQLite FTS5) over history.text. "porter" also matches word endings
 # ("restaurants" finds "restaurant"). The trigger indexes every new message.
@@ -56,6 +67,7 @@ def connect(path: Path = DATA_DIR / "jarvis.db") -> sqlite3.Connection:
     db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
     db.executescript(SCHEMA)
     add_missing_usage_columns(db)
+    add_conversations(db)
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'history_index'").fetchone():
         db.executescript(f"BEGIN; {HISTORY_INDEX} COMMIT;")
     return db
@@ -70,16 +82,9 @@ def add_missing_usage_columns(db: sqlite3.Connection):
         db.execute("ALTER TABLE usage ADD COLUMN dollars REAL")
 
 
-def add_history(db: sqlite3.Connection, role: str, text: str):
-    db.execute("INSERT INTO history (ts, role, text) VALUES (?, ?, ?)", (time.time(), role, text))
-
-
-def recent_history(db: sqlite3.Connection, limit: int = 20) -> list[dict]:
-    """The last `limit` chat messages, oldest first."""
-    rows = db.execute(
-        "SELECT ts, role, text FROM history ORDER BY id DESC LIMIT ?", (limit,)
-    ).fetchall()
-    return [dict(zip(("ts", "role", "text"), row, strict=True)) for row in reversed(rows)]
+def add_history(db: sqlite3.Connection, role: str, text: str, conversation: int | None = None):
+    db.execute("INSERT INTO history (ts, role, text, conversation) VALUES (?, ?, ?, ?)",
+               (time.time(), role, text, conversation))
 
 
 def find_requests(db: sqlite3.Connection, query: str, limit: int = 30) -> list[dict]:
@@ -88,17 +93,10 @@ def find_requests(db: sqlite3.Connection, query: str, limit: int = 30) -> list[d
     if not words:
         return []
     rows = db.execute(
-        "SELECT id, ts, text FROM history WHERE role = 'user' "
+        "SELECT conversation, ts, text FROM history WHERE role = 'user' "
         + "AND instr(lower(text), lower(?)) " * len(words)
         + "ORDER BY id DESC LIMIT ?", (*words, limit)).fetchall()
-    return [dict(zip(("id", "ts", "text"), row, strict=True)) for row in rows]
-
-
-def conversation_from(db: sqlite3.Connection, message_id: int, limit: int = 12) -> list[dict]:
-    """An old request and what came after it, oldest first."""
-    rows = db.execute("SELECT ts, role, text FROM history WHERE id >= ? ORDER BY id LIMIT ?",
-                      (message_id, limit)).fetchall()
-    return [dict(zip(("ts", "role", "text"), row, strict=True)) for row in rows]
+    return [dict(zip(("conversation", "ts", "text"), row, strict=True)) for row in rows]
 
 
 def search_history(db: sqlite3.Connection, query: str, limit: int = 5) -> list[dict]:
@@ -139,5 +137,5 @@ def recent_tool_calls(db: sqlite3.Connection, limit: int = 50) -> list[dict]:
 def log_tool_call(db: sqlite3.Connection, plugin: str, tool: str, args: dict, status: str):
     db.execute(
         "INSERT INTO tool_calls (ts, plugin, tool, args, status) VALUES (?, ?, ?, ?, ?)",
-        (time.time(), plugin, tool, json.dumps(args), status),
+        (time.time(), plugin, tool, json.dumps(logged_args(f'{plugin}__{tool}', args)), status),
     )

@@ -30,12 +30,16 @@ from pipecat.turns.user_stop.external_user_turn_stop_strategy import ExternalUse
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
 from brain.confirm import ConfirmGate, PendingAction, is_no, is_stop, is_yes, needs_no_answer
+from brain.conversation import Conversation
+from brain.intelligence import FAST, available, choose, classify
+from brain.navigation import Navigation
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
 from core import providers
 from core.plugin_manager import PluginManager
+from core.replies import spoken_part
 from core.usage import log_usage
-from voice.speech import LLM_MODEL, make_llm, make_other_llm, voice_prompt
+from voice.speech import LLM_MODEL, CountingLLM, make_llm, make_other_llm, voice_prompt
 
 DECLINED_REPLY = "Okay, I won't."
 DECLINED_NOTE = "[The user said no. The action did not run.]"
@@ -77,6 +81,10 @@ class RouterProcessor(FrameProcessor):
       (the exchange is still written to Claude's context, so follow-ups make sense)
     - otherwise the transcript goes on to Claude, with the current date and time added
 
+    recalled: an old conversation the user opened; Claude gets it before the next transcript.
+    written: what Claude only showed in the window. The voice never had it, so Claude gets it
+    back the same way, also when it was interrupted.
+
     Before Claude answers, the system prompt is refreshed when plugin data (memories) changed.
     """
 
@@ -108,24 +116,67 @@ class RouterProcessor(FrameProcessor):
         self.base_prompt = base_prompt
         self.sent_prompt = base_prompt
         self.last_turn = time.monotonic()
+        self.recalled = ""
+        self.written = ""
+        self.reset_requested = False
+        self.private = False
+        self.change_privacy = None
+        self.navigation = None
+        self.conversation = Conversation()
+        self.claude = False
+        self.selection = FAST
+        self.request = ""
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
         is_transcript = isinstance(frame, TranscriptionFrame) and frame.text.strip()
         downstream = direction == FrameDirection.DOWNSTREAM
         if downstream and is_transcript:
-            if await self.handle(frame.text.strip()):
+            origin = frame.metadata.get("origin")
+            local = origin == "button" or (
+                origin == "mic" and frame.metadata.get("raw") == frame.text.strip())
+            request = frame.text.lower().strip().rstrip(".!?")
+            if self.change_privacy and (local or origin == "typed") and request in (
+                    "enter private mode", "turn on private mode", "go private"):
+                self.change_privacy(True)
                 return
-            frame.text = with_time_note(frame.text.strip())
+            if await self.handle(frame.text.strip(), local=local, typed=origin == "typed"):
+                return
+            frame.text = with_time_note(self.request or frame.text.strip())
             if self.open_microphone():
                 frame.text += f"\n{OPEN_MICROPHONE_NOTE}"
         await self.push_frame(frame, direction)
 
-    async def handle(self, text: str) -> bool:
+    async def handle(self, text: str, *, local: bool = False, typed: bool = False) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
+        self.request = ""
         await self.start_fresh_after_a_break()
+        if self.written:
+            await self.push_frame(LLMMessagesAppendFrame(run_llm=False, messages=[
+                {"role": "assistant", "content": f"---\n{self.written}"}]))
+            self.written = ""
+        if self.recalled:
+            self.conversation.reset()
+            if self.navigation:
+                self.navigation.reset()
+            self.confirm.take()
+            await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
+            self.router.forecast = None
+            await self.add_to_context(self.recalled)
+            self.recalled = ""
+        if self.private:
+            if is_stop(text):
+                self.on_handled("stop", "")
+                return True
+            return False
         if self.on_heard:
             await self.on_heard(text)
+        pending = self.confirm.pending
+        if pending or not (local or typed):
+            self.conversation.reset()
+        if pending and not local and is_yes(text, pending.prompt):
+            await self.say(text, "Please confirm at the PC using your voice or the Yes button.")
+            return True
         action = self.confirm.take()
         if action and (is_yes(text, action.prompt) or is_no(text)):
             await self.answer_confirmation(text, action)
@@ -133,26 +184,78 @@ class RouterProcessor(FrameProcessor):
         if action and action.from_tool:
             await self.add_to_context(CANCELLED_NOTE)
         if is_stop(text):
+            self.conversation.reset()
+            if self.navigation:
+                self.navigation.reset()
             self.on_handled("stop", "")
             return True
+        if (local or typed) and not action:
+            text = self.conversation.repair(text)
+            if not text:
+                self.on_handled("quiet", "")
+                return True
         if needs_no_answer(text, self.jarvis_asked()):
             self.on_handled("quiet", "")
             await self.add_to_context(text)
             return True
+        if self.navigation and (local or typed):
+            answer = await self.navigation.handle(text)
+            if answer:
+                self.on_handled("instant", "navigation")
+                await self.say(text, answer)
+                return True
         reply = await self.router.answer(text)
         if reply is None:
+            self.request = text
+            kind = classify(text) if local or typed else "fast"
+            choice = choose(self.router.manager, kind) if self.claude else FAST
+            await self.select_model(choice)
+            if kind == "maximum" and choice == FAST:
+                await self.say(text, "Maximum intelligence needs Adaptive Claude and an "
+                               "unspent daily limit. Check Intelligence and Spending.")
+                return True
+            if (kind == "research" and self.claude
+                    and self.router.manager.app_settings.get("intelligence") == "adaptive"):
+                manager = self.router.manager
+                if not available(manager):
+                    await self.say(text, "Set an available daily limit before starting research.")
+                    return True
+                worker = manager.tools().get("tasks__start")
+                if worker and worker[1].risk == "safe":
+                    goal = text + "\nCheck independent sources and flag disagreements or missing evidence."
+                    result = await manager.run_tool("tasks__start", {"goal": goal})
+                    self.on_handled("instant", "tasks")
+                    await self.say(text, result.content)
+                    return True
+            if kind == "coding":
+                self.request += ("\n[Use coding__start for implementation if available. Ask for "
+                                 "the project when unclear. Wait for its confirmation.]")
             await self.refresh_system_prompt()
             return False
         self.on_handled("instant", reply.plugin)
         await self.say(text, reply.text)
         return True
 
+    async def select_model(self, choice):
+        if self.selection != choice:
+            model, effort = choice
+            delta = CountingLLM.Settings(model=model, effort=effort)
+            await self.push_frame(LLMUpdateSettingsFrame(delta=delta))
+            self.selection = choice
+
     async def start_fresh_after_a_break(self):
         """After IDLE_RESET_SECS without talking, Claude starts with an empty conversation:
         old turns would be re-sent (and re-cached) with every question for the rest of the day."""
         now = time.monotonic()
-        if now - self.last_turn > IDLE_RESET_SECS:
+        if self.reset_requested or now - self.last_turn > IDLE_RESET_SECS:
+            self.reset_requested = False
+            self.conversation.reset()
+            if self.navigation:
+                self.navigation.reset()
+            self.router.forecast = None
+            self.confirm.take()
             await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
+            self.written = ""
         self.last_turn = now
 
     async def answer_confirmation(self, text: str, action: PendingAction):
@@ -165,6 +268,7 @@ class RouterProcessor(FrameProcessor):
         result = await action.run()
         self.on_handled("ran", result)
         if action.from_tool:
+            await self.select_model(FAST)
             message = with_time_note(f"{text}\n[The user confirmed. The action ran. Result: {result}]")
             await self.refresh_system_prompt()
             await self.push_frame(
@@ -200,8 +304,8 @@ def ends_with_question(messages: list) -> bool:
     for message in reversed(messages):
         if isinstance(message, dict) and message.get("role") == "assistant":
             text = message.get("content")
-            if isinstance(text, str) and text.strip():
-                return text.strip().endswith("?")
+            if isinstance(text, str) and spoken_part(text).strip():
+                return spoken_part(text).strip().endswith("?")
     return False
 
 
@@ -213,7 +317,7 @@ class Brain:
     assistant_aggregator: FrameProcessor
 
 
-def usage_logger(db, provider: dict | None) -> Callable[[LLMTokenUsage], None]:
+def usage_logger(db, provider: dict | None, current_model=lambda: LLM_MODEL) -> Callable[[LLMTokenUsage], None]:
     """Logs the tokens of each spoken or typed question. OpenAI-style APIs count cached tokens
     inside the prompt tokens; Claude counts them apart."""
     def log(tokens: LLMTokenUsage):
@@ -223,7 +327,7 @@ def usage_logger(db, provider: dict | None) -> Callable[[LLMTokenUsage], None]:
             log_usage(db, "voice", provider["model"], prompt - cached, reply, cached,
                       provider=provider["name"], dollars=providers.dollars(provider, prompt, reply))
         else:
-            log_usage(db, "voice", LLM_MODEL, prompt, reply, cached, written)
+            log_usage(db, "voice", current_model(), prompt, reply, cached, written)
     return log
 
 
@@ -247,11 +351,19 @@ def build_brain(
     provider: the AI that answers instead of Claude (core/providers.py).
     on_handled, open_microphone: see RouterProcessor."""
     confirm = ConfirmGate(on_confirm)
-    tools = tools_schema(manager, mcp)
+    private = getattr(manager, "private", False)
+    tools = None if private else tools_schema(manager, mcp)
     context = LLMContext(tools=tools) if tools else LLMContext()
     llm = make_other_llm(provider, language) if provider else make_llm(api_key, language)
-    llm.on_usage = usage_logger(manager.db, provider)
-    register_tools(llm, manager, confirm, on_say, mcp)
+    llm.on_usage = usage_logger(manager.db, provider, lambda: llm._settings.model)
+    if private:
+        llm._settings.system_instruction = (
+            f"You are Jarvis in private chat. Reply in {language}. You have no access to "
+            "tools, saved memories, apps, or current online facts. Never claim to perform "
+            "actions. Answer briefly in natural spoken language. The user can leave private "
+            "mode with the Private button. Cloud processing is still active.")
+    else:
+        register_tools(llm, manager, confirm, on_say, mcp)
     aggregators = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
@@ -262,7 +374,7 @@ def build_brain(
             empty_user_turn=None,
         ),
     )
-    return Brain(
+    brain = Brain(
         router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language),
                                on_heard=lambda text: manager.bus.publish("heard", text),
                                on_handled=on_handled,
@@ -272,3 +384,8 @@ def build_brain(
         llm=llm,
         assistant_aggregator=aggregators.assistant(),
     )
+    brain.router.private = private
+    brain.router.claude = not private and not provider
+    if mcp and not private:
+        brain.router.navigation = Navigation(mcp, confirm)
+    return brain

@@ -1,0 +1,69 @@
+"""The memory as a Markdown file in a folder the user picks: their Obsidian vault or a Google
+Drive folder. Jarvis writes "About me.md" there; the user can edit it in Obsidian, and Jarvis
+takes their edits back the next time it looks (each question and once a minute).
+
+Facts that look like a password, key or card number stay only on this PC: they are never
+written to the file, and an edit of the file never removes them.
+"""
+import os
+import re
+from datetime import datetime
+from pathlib import Path
+
+FILE_NAME = "About me.md"
+MAX_FACTS = 500
+SECRET = re.compile(
+    r"\b(password|passcode|api[ _-]?key|access token|secret key|pin code|otp)\b|"
+    r"sk-[\w-]{12,}|(?:\d[ -]?){13,19}", re.IGNORECASE)
+HEADER = (
+    "# About me\n\n"
+    "What Jarvis remembers about you, one fact per line. You can add, change or delete lines "
+    "that start with \"- \": Jarvis reads them back within a minute. Passwords, keys and card "
+    "numbers are never written here.\n\n"
+)
+
+
+def looks_secret(text: str) -> bool:
+    return bool(SECRET.search(text))
+
+
+def memory_file(folder: str) -> Path | None:
+    """The file in the chosen folder, or None when no folder is set or it can't be reached
+    (Google Drive not running). The folder itself is made when its parent exists."""
+    if not folder or not os.path.isabs(folder):
+        return None
+    path = Path(folder)
+    if not path.is_dir():
+        if not path.parent.is_dir():
+            return None
+        path.mkdir()
+    return path / FILE_NAME
+
+
+def as_markdown(facts: list[str], now: float) -> str:
+    stamp = datetime.fromtimestamp(now).strftime("%Y-%m-%d %H:%M")
+    lines = [f"- {fact}" for fact in facts if not looks_secret(fact)]
+    return f"---\nupdated: {stamp}\n---\n{HEADER}" + "\n".join(lines) + "\n"
+
+
+def facts_in(markdown: str, max_length: int) -> list[str]:
+    """The "- " lines of the file, cleaned, without duplicates."""
+    found, seen = [], set()
+    for line in markdown.splitlines():
+        match = re.fullmatch(r"\s*[-*]\s+(?:\[[ x]\]\s+)?(.+?)\s*", line)
+        if not match:
+            continue
+        fact = match[1].rstrip(".")
+        if fact and len(fact) <= max_length and fact.lower() not in seen:
+            seen.add(fact.lower())
+            found.append(fact)
+    return found[:MAX_FACTS]
+
+
+def write(path: Path, text: str) -> float:
+    """Write the whole file at once (a half-written file is never synced) and return its
+    modification time."""
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(text, encoding="utf-8")
+    os.replace(temp, path)
+    return path.stat().st_mtime
