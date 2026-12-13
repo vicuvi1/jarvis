@@ -271,7 +271,12 @@ Each plugin = folder `plugins/<name>/` with:
   (SetThreadExecutionState, plus a one-pixel mouse nudge, the one move outside `hands.py`), shows the
   sunrise on the big screen and rings louder every 20 s until a touch, "I'm up" or any words. Then it
   logs the night and asks for the briefing. "Good night" puts the PC to sleep after 30 s. The sleep
-  log needs no "good night": bedtime is the last touch before a 3-hour pause. Timers hands it "snooze"
+  log needs no "good night": bedtime is the last touch before a 3-hour pause. Timers hands it "snooze".
+  Also: smart wake (the task fires 20 min early; it rings at the end of a 90-min cycle from bedtime),
+  a spoken greeting with the weather, the user's music via `media__play_song`, "Still up?" 5 min
+  later, a bedtime reminder, "Test the alarm" (a one-time wake task in 2 min), "Show my sleep" (a
+  board), and bus topic `"phone"`: after 5 min without a touch Telegram writes to the owner's own chat.
+  In the built app the wake task starts Jarvis.exe (a second start only shows the running one)
 - `plugins/personality`: style (friendly, cheeky, calm, formal) and what Jarvis calls the user,
   added to Claude's context
 - Big screen (`setStage` in `app.js`, `plugins/stage`, bus topic `"stage"`, F11) is the main view (the

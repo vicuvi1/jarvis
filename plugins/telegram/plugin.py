@@ -69,10 +69,12 @@ class TelegramPlugin(BasePlugin):
             "chat_id INTEGER, sender TEXT, text TEXT, ts REAL, unread INTEGER DEFAULT 1)")
         self.waiting: asyncio.Future | None = None
         self.unsubscribe = self.ctx.bus.subscribe("reply", self.on_reply)
+        self.unsubscribe_phone = self.ctx.bus.subscribe("phone", self.to_my_phone)
         self.task = asyncio.create_task(self.poll()) if self.token() else None
 
     async def teardown(self):
         self.unsubscribe()
+        self.unsubscribe_phone()
         if self.task:
             self.task.cancel()
 
@@ -233,6 +235,12 @@ class TelegramPlugin(BasePlugin):
     async def on_reply(self, text: str):
         if self.waiting and not self.waiting.done():
             self.waiting.set_result(text)
+
+    async def to_my_phone(self, text: str):
+        """Bus topic "phone": a note from Jarvis to the user's own chat (the wake-up alarm
+        nobody answered). Only ever the owner's chat, so it needs no yes."""
+        if self.token() and self.owner() is not None:
+            await self.tell(self.owner(), text)
 
     async def tell(self, chat_id: int, text: str):
         try:
