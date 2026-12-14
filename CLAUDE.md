@@ -287,7 +287,10 @@ Each plugin = folder `plugins/<name>/` with:
   Tool steps run with `"background": true` (a plugin not set up fails at once and is skipped and reported);
   a test run performs only tools whose name says they read (`only_reads`), and every run has `{now}`. The page
   (`ui/protocols.py`, `protocols.js` for steps, `protocol_parts.js` for triggers, value chips, History,
-  Versions and template buttons) edits every v2 kind, "if"/parallel indented; Test run saves first. Saved routines
+  Versions and template buttons) edits every v2 kind, "if"/parallel indented; Test run saves first. By voice:
+  `protocols__draft` (safe) makes one Haiku call (`drafts.py`), our code checks the draft like a save (no
+  clicks/typing/keys/n8n, only real tools), one retry with the problem; `protocols__save_draft` ("confirm")
+  shows it on the yes card and saves only with a yes. Saved routines
   became protocols (bus topic `"import_routine"`); `plugins/routines` keeps habits and scheduled
   jobs/questions
 - `n8n.py` starts an n8n workflow through its webhook: https or this PC only, sent once (never repeated), and
