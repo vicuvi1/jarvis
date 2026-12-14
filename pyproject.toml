@@ -7,6 +7,7 @@ dependencies = [
     "pipecat-ai[silero,whisper,moonshine,deepgram,anthropic,piper,kokoro,local,mcp]>=1.18,<2",
     "keyring>=25",
     "pynput>=1.7",
+    "scipy>=1.13",
     "pywebview>=5",
     "pystray>=0.19",
     "pillow>=10",
