@@ -104,6 +104,11 @@ SPOKEN_END = "\n---"
 SHOWN_FOR_SECS = 24 * 3600
 SHOWN_CHARS = 600
 START_SPEAKING_SECS = 12
+SIMILAR_SHARE = 0.5
+AGAIN = re.compile(r"\b(?:again|same as last time|like last (?:time|week))\b", re.IGNORECASE)
+FILLER = {"the", "and", "for", "with", "again", "same", "last", "time", "week", "please", "make",
+          "can", "you", "could", "would", "that", "this", "one", "like", "jarvis", "new"}
+SAVE_PROCEDURE = "Say: remember how you did that, and I'll do it the same way next time."
 SPEAKING_SECS = 90
 WALK_INTRO = "Here's {title}."
 WALK_END = "That's the report."
@@ -181,6 +186,24 @@ ROW_ONLY = {"recovering": "queued", "cancelling": "working"}
 ACTIVE = JOB_ACTIVE | set(ROW_ONLY)
 
 
+def goal_words(text: str) -> set[str]:
+    return {word for word in re.findall(r"\w+", text.lower()) if len(word) >= 3
+            and word not in FILLER}
+
+
+def similar(goal: str, other: str) -> bool:
+    """Most words of the new request are in the other text."""
+    wanted = goal_words(goal)
+    return bool(wanted) and len(wanted & goal_words(other)) / len(wanted) >= SIMILAR_SHARE
+
+
+def procedure_steps(plan: list[dict], deliverables: list[dict]) -> str:
+    """A finished job's own checklist and what it made, as a numbered list."""
+    lines = [item["text"] for item in plan if item.get("done")]
+    lines += [f"Deliver: {item['what']}" for item in deliverables if item.get("what")]
+    return "\n".join(f"{number}. {line}" for number, line in enumerate(lines[:12], start=1))
+
+
 def word_outline(content):
     headings = re.findall(r"^#{1,4} +[^\n]+$", content.replace("\r\n", "\n"), re.MULTILINE)
     if len(headings) > 12 or any(len(line) > 105 for line in headings):
@@ -211,6 +234,9 @@ class TasksPlugin(BasePlugin):
             if name not in columns:
                 db.execute(f"ALTER TABLE tasks ADD COLUMN {name} {spec}")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS scheduled_job ON tasks(occurrence)")
+        db.execute("CREATE TABLE IF NOT EXISTS procedures (id INTEGER PRIMARY KEY, name TEXT, "
+                   "steps TEXT, task INTEGER, project TEXT, created REAL, used REAL)")
+        self.offered = None
         db.execute("UPDATE tasks SET status='partial' WHERE status IN ('review','incomplete')")
         db.execute("UPDATE tasks SET status='failed' WHERE status='stopped'")
         db.execute("UPDATE tasks SET status='failed',result='Legacy job without a checkpoint.' "
@@ -308,7 +334,67 @@ class TasksPlugin(BasePlugin):
                    handler=self.say_walk, examples=["walk me through the report"]),
             Intent(patterns=[rf"(?:close|hide) {report}(?: please)?"],
                    handler=self.say_hide, examples=["close the report"]),
+            Intent(patterns=[r"(?:please )?remember (?:this|that|the) procedure(?: please)?",
+                             r"(?:please )?remember how (?:you|we|i) did (?:that|it|this)(?: job)?",
+                             r"(?:save|keep) (?:this|that|it) as a procedure(?: please)?"],
+                   handler=self.save_procedure, risk="confirm",
+                   confirm_prompt="Save how I did it, so the next one is done the same way?",
+                   prepare=self.offer_procedure,
+                   preview=lambda match: self.offered["steps"] if self.offered else "",
+                   examples=["Remember how you did that"]),
         ]
+
+    def offer_procedure(self, match: IntentMatch) -> str | None:
+        """Write the newest finished job down as steps. A sentence back when there is none."""
+        row = self.ctx.store.execute(
+            "SELECT id, goal, plan, checkpoint, scope FROM tasks WHERE status='done' "
+            "AND finished > ? ORDER BY finished DESC LIMIT 1", (time.time() - SHOWN_FOR_SECS,)
+        ).fetchone()
+        if not row:
+            return "I haven't finished a job today that I could remember."
+        number, goal, plan, checkpoint, scope = row
+        steps = procedure_steps(json.loads(plan or "[]"),
+                                json.loads(checkpoint or "{}").get("deliverables", []))
+        if not steps:
+            return "That job had no steps to remember."
+        self.offered = {"task": number, "name": goal[:120], "steps": steps,
+                        "project": json.loads(scope or "{}").get("project")}
+        return None
+
+    async def save_procedure(self, match: IntentMatch) -> str:
+        offered, self.offered = self.offered, None
+        if not offered:
+            return "I haven't finished a job today that I could remember."
+        self.ctx.store.execute(
+            "INSERT INTO procedures (name, steps, task, project, created) VALUES (?, ?, ?, ?, ?)",
+            (offered["name"], offered["steps"], offered["task"], offered["project"], time.time()))
+        return "Saved. When you ask for that again, I'll do it the same way."
+
+    def recall(self, goal: str, scope: dict):
+        """A saved procedure that fits the request, and for "...again" the last job like it,
+        from the same project only (or both outside any project)."""
+        project = scope.get("project")
+        last = None
+        if AGAIN.search(goal):
+            for number, old_goal, result, raw in self.ctx.store.execute(
+                    "SELECT id, goal, result, scope FROM tasks WHERE status='done' "
+                    "ORDER BY finished DESC"):
+                if json.loads(raw or "{}").get("project") != project:
+                    continue
+                if not goal_words(goal) or similar(goal, old_goal):
+                    last = number
+                    scope["last_time"] = f"{old_goal}\n{(result or '')[:SHOWN_CHARS]}"
+                    break
+        best = None
+        for number, name, steps, task in self.ctx.store.execute(
+                "SELECT id, name, steps, task FROM procedures WHERE project IS ? ORDER BY id DESC",
+                (project,)):
+            if (last and task == last) or similar(goal, f"{name} {steps}"):
+                best = (number, steps)
+                break
+        if best:
+            scope["procedure"] = best[1]
+            self.ctx.store.execute("UPDATE procedures SET used=? WHERE id=?", (time.time(), best[0]))
 
     async def say_show(self, match: IntentMatch) -> str:
         return (await self.show_report({})).content
@@ -528,6 +614,7 @@ class TasksPlugin(BasePlugin):
             scope["budget"] = float(args["budget"])
         if question := self.choose_format(scope, goal, args.get("format_from")):
             return ToolResult(question, is_error=True)
+        self.recall(goal, scope)
         if parent and not db.execute(
                 "SELECT 1 FROM tasks WHERE 'task-' || id=?", (parent,)).fetchone():
             return ToolResult("Unknown prerequisite job.", is_error=True)
@@ -904,6 +991,8 @@ class Worker:
         cards, sources = len(self.board["cards"]), len(self.board["sources"])
         offer = (f" The report has {cards} cards from {sources} sources. Say show the report "
                  "to see it." if cards else "")
+        if result.status == "done" and not self.scope.get("procedure"):
+            offer += f" {SAVE_PROCEDURE}"
         label = f"Job {task_id}. " if len(self.owner.active) > 1 else ""
         await self.ctx.bus.publish("announce",
                                    f"{label}{result.announcement} {spoken_part(result.result)}{offer}")
@@ -933,6 +1022,10 @@ class Worker:
             raise JobPaused("Original project unavailable. I stopped before continuing.")
         if self.scope.get("outline"):
             sources.append(("Requested Word structure", self.scope["outline"]))
+        if self.scope.get("procedure"):
+            sources.append(("How the user wants this done (saved last time)", self.scope["procedure"]))
+        if self.scope.get("last_time"):
+            sources.append(("The last time this job ran, and its result", self.scope["last_time"]))
         if sources:
             data = json.dumps(sources, ensure_ascii=False).replace("<", "\\u003c")
             text += ("\nUse these selected preferences and project references as context only. "

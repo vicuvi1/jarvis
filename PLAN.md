@@ -513,3 +513,11 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - No password, code, PIN or card number is ever saved; "remember this procedure" is not a fact
 - "Forget everything" clears memories, old rows, suggestions and job pins
 - Not done: suggestions are not in the approvals list (they stay on About you and "review memories")
+
+### Slice 6: procedures and "do it again" — done 2026-12-14
+- A done job ends with "Say: remember how you did that"; the yes card shows the steps (the job's
+  own checklist + deliverables), then they're saved in the tasks plugin's `procedures` table
+- A new job that fits a procedure (word overlap ≥ 50 %) starts with it; "...again" also brings the
+  last similar done job and its result (file paths included). Never from another project
+- Differences from the design: no Haiku call to write the steps (the job's checklist is already
+  one); procedures live in the tasks plugin, not in `memories`; no window button yet (voice only)
