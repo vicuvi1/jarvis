@@ -1634,9 +1634,74 @@ body.resting .holo, body.resting .holo * { animation-play-state: paused; }
 #privacy-banner:hover, #stage-private[aria-pressed="true"] { background: #463272; }
 #reliability td:not(:first-child) { font-variant-numeric: tabular-nums; }
 
-.holo canvas { position: absolute; inset: -15%; width: 130%; height: 130%; pointer-events: none; }
+.holo canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .holo.luminous .holo-drift, .holo.luminous .holo-wave { display: none; }
-.holo.luminous .holo-mark { text-shadow: 0 1px 8px #031423, 0 0 16px var(--hue); }
+.holo.luminous .holo-mark { display: none; }
+
+/* Razor-sharp SVG coaxial hologram */
+.orb-svg {
+  --orb-core: #b29cff;
+  --orb-glow: #58c7ff;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  transition: transform 0.65s var(--ease);
+}
+.orb-tick { stroke: var(--orb-glow); stroke-opacity: 0.24; stroke-width: 1; }
+.orb-tick.major { stroke-opacity: 0.58; stroke-width: 1.5; }
+.orb-dial { transform-origin: 200px 200px; animation: orb-spin 90s linear infinite reverse; }
+.orb-ring { transform-origin: 200px 200px; transition: transform 0.7s var(--ease); }
+.orb-ring-outer { animation: orb-spin 36s linear infinite; }
+.orb-ring-mid { animation: orb-spin 22s linear infinite reverse; }
+.orb-ring-inner { animation: orb-spin 15s linear infinite; }
+.orb-track { fill: none; stroke: var(--orb-glow); stroke-opacity: 0.14; stroke-width: 1.2; }
+.orb-track.strong { stroke-opacity: 0.22; stroke-width: 1.6; }
+.orb-arc { fill: none; stroke-linecap: round; }
+.orb-arc.primary { stroke: var(--orb-glow); stroke-width: 2.6; stroke-opacity: 0.88; }
+.orb-arc.bright { stroke: #f2f6ff; stroke-width: 2.8; stroke-opacity: 0.92; }
+.orb-arc.accent { stroke: var(--orb-core); stroke-width: 2.2; stroke-opacity: 0.85; }
+.orb-node { fill: #ffffff; }
+.orb-node.soft { fill: var(--orb-glow); opacity: 0.75; }
+.orb-horizon { opacity: 0.35; }
+.orb-flare { opacity: 0.45; transition: opacity 0.4s; }
+.orb-core { transform-origin: 200px 200px; animation: orb-breathe 4.4s ease-in-out infinite; }
+.orb-voice-ring {
+  fill: none;
+  stroke: var(--orb-glow);
+  stroke-width: 2;
+  stroke-opacity: 0;
+  transform-origin: 200px 200px;
+  transition: transform 110ms linear, stroke-opacity 110ms linear;
+}
+@keyframes orb-spin { to { transform: rotate(360deg); } }
+@keyframes orb-breathe { 0%, 100% { transform: scale(0.92); opacity: 0.85; } 50% { transform: scale(1.1); opacity: 1; } }
+
+/* Coaxial orb states */
+body.stage-on[data-state="listening"] .orb-svg { --orb-core: #6ef5ff; --orb-glow: #38d6ff; }
+body.stage-on[data-state="listening"] .orb-voice-ring {
+  stroke-opacity: calc(0.18 + var(--level, 0) * 0.65);
+  transform: scale(calc(0.95 + var(--level, 0) * 0.28));
+}
+body.stage-on[data-state="speaking"] .orb-svg { --orb-core: #7dd3fc; --orb-glow: #38bdf8; }
+body.stage-on[data-state="speaking"] .orb-voice-ring {
+  stroke-opacity: calc(0.2 + var(--voice, 0) * 0.68);
+  transform: scale(calc(0.96 + var(--voice, 0) * 0.3));
+}
+body.stage-on:is([data-state="thinking"], [data-state="loading"], .job-running:not(.board-open)) .orb-svg {
+  --orb-core: #c4b5fd;
+  --orb-glow: #8b5cf6;
+  transform: perspective(900px) rotateY(-34deg) rotateZ(-14deg) scale(0.95);
+}
+body.stage-on:is([data-state="thinking"], [data-state="loading"]) .orb-ring-outer { animation-duration: 11s; }
+body.stage-on:is([data-state="thinking"], [data-state="loading"]) .orb-ring-mid { animation-duration: 7s; }
+body.stage-on:is([data-state="thinking"], [data-state="loading"]) .orb-ring-inner { animation-duration: 5s; }
+body.stage-on[data-face="ask"] .orb-svg { --orb-core: #ffd27d; --orb-glow: #f59e0b; }
+body.stage-on[data-state="error"] .orb-svg { --orb-core: #ff9c7a; --orb-glow: #ef4444; }
+body.stage-on[data-state="muted"] .orb-svg { --orb-core: #7c8596; --orb-glow: #525b6c; opacity: 0.55; }
+.holo.orb-paused .orb-svg * { animation-play-state: paused !important; }
 
 /* Settings: a wide panel with sections on the left, one row per setting, Save always visible */
 .settings-panel { width: min(960px, 100%); }
@@ -1750,9 +1815,89 @@ body.stage-on { --drawer: clamp(360px, 34vw, 530px); --mist: #bda9ff; --glass: #
 .stage-top #stage-menu { background: #ffffff08; border-color: var(--glass); height: 40px; }
 .stage-top .hud-button:hover, #dismiss-chat:hover, #stage-mute:hover { background: #ffffff11; color: white; }
 .stage-top button:is([aria-expanded="true"],[aria-pressed="true"]) { background: #b49aff24; color: #dbcaff; border-color: #c0aaff35; }
-body.stage-on:not(.board-open) .holo { --holo: min(77vmin, 980px); top: 44%; }
-body.stage-on.chat-open:not(.board-open) .holo { --holo: min(74vh, calc(100vw - var(--drawer) - 20px), 940px); }
-.stage-said { position: relative; z-index: 2; font-size: clamp(17px,1.35vw,23px); color: #f0efff; margin-bottom: 8px; text-shadow: 0 2px 10px #000; }
+body.stage-on:not(.board-open) .holo { --holo: min(56vmin, 560px); top: 41%; }
+body.stage-on.chat-open:not(.board-open) .holo { --holo: min(52vh, calc(100vw - var(--drawer) - 64px), 480px); }
+.stage-center-footer {
+  grid-row: 3;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(580px, calc(100% - 48px));
+  justify-self: center;
+  margin-bottom: 10px;
+}
+.stage-said { width: 100%; min-height: 1.8em; margin: 0; text-align: center; font-size: clamp(16px, 1.3vw, 21px); color: #f0efff; text-shadow: 0 2px 10px #000; }
+.stage-bars {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+}
+body.stage-on:is([data-state="listening"], [data-state="speaking"]) .stage-bars { display: flex; }
+.stage-bars i {
+  width: 3px;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--state, var(--job));
+  opacity: 0.85;
+  transform: scaleY(calc(0.2 + var(--level, var(--voice, 0.25)) * 0.8));
+  transition: transform 90ms linear;
+}
+.stage-bars i:nth-child(odd) { opacity: 0.55; height: 70%; }
+.stage-bars i:nth-child(3n) { height: 90%; }
+.stage-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(460px, 100%);
+  padding: 5px 6px 5px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(14, 17, 28, 0.86);
+  box-shadow: 0 12px 32px -16px #000;
+  transition: border-color 0.2s, background 0.2s;
+}
+.stage-ask:focus-within { border-color: rgba(169, 139, 255, 0.65); background: rgba(18, 22, 36, 0.95); }
+.stage-ask input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: 14px/1.4 var(--font);
+}
+.stage-ask input::placeholder { color: #7e849c; }
+.stage-ask button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--ink);
+  cursor: pointer;
+  flex: none;
+}
+.stage-ask button svg { width: 16px; height: 16px; fill: currentColor; }
+.stage-shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.stage-shortcuts button {
+  padding: 4px 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: #8b90a8;
+  font: 500 12px/1.2 var(--font);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.stage-shortcuts button:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.09); }
+body.stage-on[data-state="loading"] .stage-center-footer { display: none; }
+body.stage-on.chat-open .stage-shortcuts { display: none; }
 .stage-said:not(:empty)::before { color: var(--mist); font-size: 11px; text-transform: uppercase; letter-spacing: 2.4px; margin-bottom: 10px; }
 .stage-said[data-who="You"] { color: #dcdeed; }
 .stage-said[data-who="You"]::before { color: #90dfe3; }
@@ -1808,11 +1953,6 @@ body.stage-on[data-state="loading"] .voice-start { margin-bottom:10vh; }
  body.stage-on.chat-open .holo { left:50%; }
  body.stage-on.chat-open .main { width:min(100vw,420px); }
  body.stage-on.chat-open .main .drawer-title { min-height:54px; }
-}
-body.stage-on:not(.board-open) .holo canvas {
-  mask-image: radial-gradient(circle closest-side, #000 64%, transparent 100%),
-    linear-gradient(transparent, #000 17%, #000 72%, transparent 88%) !important;
-  mask-composite: intersect;
 }
 body.stage-on .stage-said { max-height:19vh; overflow:auto; }
 body.stage-on .stage-state { white-space:nowrap; }

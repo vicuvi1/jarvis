@@ -432,7 +432,7 @@ def make_llm(api_key: str, language: str = "en") -> CountingLLM:
             system_instruction=voice_prompt(language),
             enable_prompt_caching=True,
             system_prompt_cache_ttl="1h",
-            effort="low",
+            effort=None,
             extra=thinking_extra(False),
         ),
     )

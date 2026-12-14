@@ -355,9 +355,11 @@ class RouterProcessor(FrameProcessor):
 
     async def select_model(self, choice):
         if self.selection.settings != choice.settings:
+            use_thinking = choice.model != LLM_MODEL
             delta = CountingLLM.Settings(
-                model=choice.model, effort=choice.effort,
-                extra=thinking_extra(choice.model != LLM_MODEL))
+                model=choice.model,
+                effort=choice.effort if use_thinking else None,
+                extra=thinking_extra(use_thinking))
             await self.push_frame(LLMUpdateSettingsFrame(delta=delta))
         self.selection = choice
 

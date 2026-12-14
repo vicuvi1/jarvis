@@ -1813,6 +1813,23 @@ $("dismiss-chat").addEventListener("click", () => {
   openDrawer(null);
   $("stage-chat").focus();
 });
+$("stage-ask")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = $("stage-ask-input");
+  const text = input.value.trim();
+  if (!text || cannotAsk()) return;
+  input.value = "";
+  window.pywebview?.api?.send_text(text);
+});
+document.querySelectorAll("[data-stage-open]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const target = button.dataset.stageOpen;
+    if (target === "about") $("about-button")?.click();
+    else if (target === "settings") $("settings-button")?.click();
+    else if (target === "things") { setStage(false); $("things-button")?.click(); }
+    else if (target === "protocols") { setStage(false); $("protocols-button")?.click(); }
+  });
+});
 $("backup-data")?.addEventListener("click", async () => {
   const status = $("backup-status");
   if (!window.pywebview?.api?.backup_data) return;

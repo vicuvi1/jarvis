@@ -21,7 +21,7 @@
     <div class="places">
       <button id="setup-button" type="button" class="place" hidden><span class="place-dot"></span>Connect<b id="bar-setup"></b></button>
       <button id="everything-button" type="button" class="place">Everything I can do</button>
-      <button id="offline-brief" type="button" class="place">Inbox briefing · Sample</button>
+      <button id="offline-brief" type="button" class="place" hidden>Inbox briefing · Sample</button>
       <button id="things-button" type="button" class="place">My things</button>
       <button id="protocols-button" type="button" class="place">Protocols</button>
       <button id="about-button" type="button" class="place">About you<b id="about-count"></b></button>
@@ -795,7 +795,20 @@
       </div>
     </div>
     <div class="voice-start" role="status"><i></i>Starting voice engine</div>
-    <p id="stage-said" class="stage-said" aria-live="polite"></p>
+    <div class="stage-center-footer">
+      <p id="stage-said" class="stage-said" aria-live="polite"></p>
+      <div id="stage-bars" class="stage-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <form id="stage-ask" class="stage-ask" autocomplete="off">
+        <input id="stage-ask-input" type="text" maxlength="2000" placeholder="Ask anything, or hold Ctrl+1…" aria-label="Ask Jarvis">
+        <button id="stage-ask-send" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 20V7.8l-5.3 5.3-1.4-1.4L12 4l7.7 7.7-1.4 1.4L13 7.8V20z"/></svg></button>
+      </form>
+      <div class="stage-shortcuts" aria-label="Quick places">
+        <button type="button" data-stage-open="about">About you</button>
+        <button type="button" data-stage-open="things">My things</button>
+        <button type="button" data-stage-open="protocols">Protocols</button>
+        <button type="button" data-stage-open="settings">Settings</button>
+      </div>
+    </div>
     <footer class="stage-bottom">
       <div class="mic-strip"><span class="stage-label">Mic</span>
       <span class="stage-meter"><i></i></span>

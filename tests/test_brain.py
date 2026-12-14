@@ -273,10 +273,10 @@ def test_claude_drops_outdated_thinking_instead_of_failing():
 
     llm = make_llm("test-key")
     assert llm._settings.extra["thinking"] == {"type": "disabled"}
+    assert llm._settings.effort is None
     upgraded = thinking_extra(True)
     assert upgraded["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block"
     assert "thinking-binding-controls-2026-08-01" in BETA_HEADER
-    assert llm._settings.effort == "low"
 
 
 def test_sound_alikes_are_fixed_only_for_instant_commands():
