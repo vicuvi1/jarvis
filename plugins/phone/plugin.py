@@ -27,6 +27,9 @@ class PhonePlugin(BasePlugin):
         topic = (self.ctx.settings.get("topic") or "").strip()
         return topic if TOPIC.match(topic) else ""
 
+    def not_ready(self) -> str | None:
+        return None if self.topic() else NO_TOPIC
+
     async def push(self, text: str):
         async with httpx.AsyncClient(timeout=10) as client:
             response = await client.post(f"{SERVER}/{self.topic()}", content=text.encode(),

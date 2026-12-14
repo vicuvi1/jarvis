@@ -6,6 +6,7 @@ Jarvis speaks with Piper (like Moonshine for speech recognition).
 """
 import re
 from collections.abc import Callable
+from pathlib import Path
 
 from pipecat.metrics.metrics import LLMTokenUsage
 from pipecat.services.anthropic.llm import AnthropicLLMService
@@ -442,3 +443,29 @@ async def warm_up(tts: TTSService):
     to load (Kokoro's first sentence takes ~1.8 s, later ones ~0.4 s)."""
     async for _ in tts.run_tts(WARM_UP_TEXT, "warm-up"):
         pass
+
+
+HUGGING_FACE_MODELS = Path.home() / ".cache" / "huggingface" / "hub"
+SPEECH_CACHE_DIR = Path.home() / ".cache" / "pipecat"
+PARAKEET_FOLDER = "models--istupakov--parakeet-tdt-0.6b-v2-onnx"
+KOKORO_MODEL_FILES = {"kokoro": KOKORO_MODEL_FILE, "natural": "kokoro-v1.0.onnx"}
+
+
+def stt_model_folder(stt: str, language: str,
+                     hf_root: Path = HUGGING_FACE_MODELS) -> Path | None:
+    """Where the chosen speech recognition keeps its downloaded model."""
+    if language != "en":
+        stt = "whisper-small" if stt in ("parakeet", "moonshine-base") else stt.removesuffix(".en")
+    if stt == "parakeet":
+        return hf_root / PARAKEET_FOLDER
+    if stt.startswith("whisper-"):
+        return hf_root / f"models--Systran--faster-{stt}"
+    return None
+
+
+def voice_model_files(tts: str, language: str,
+                      cache_root: Path = SPEECH_CACHE_DIR) -> list[Path]:
+    """Downloaded voice model files for the chosen voice and language."""
+    if tts in KOKORO_MODEL_FILES and language == "en":
+        return list((cache_root / "kokoro-onnx").glob(KOKORO_MODEL_FILES[tts]))
+    return list((cache_root / "piper").glob(f"{language}_*.onnx"))
