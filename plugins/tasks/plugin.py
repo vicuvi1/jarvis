@@ -26,6 +26,7 @@ import hashlib
 import json
 import re
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
 import anthropic
@@ -35,6 +36,7 @@ from core.actions import action_key
 from core.continuity import same_scope, worker_scope
 from core.loops import keep_running
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
+from core.resources import busy, hold, holder, resource_for
 from core.settings import env_var
 from core.work import ACTIVE as JOB_ACTIVE
 from core.work import Outcome, Work, step_title
@@ -217,7 +219,6 @@ class TasksPlugin(BasePlugin):
                    "WHERE status IN ('running','working') AND checkpoint IS NULL")
         db.execute("UPDATE tasks SET status='recovering' WHERE status IN ('running','working')")
         self.client = anthropic.AsyncAnthropic(api_key=env_var("ANTHROPIC_API_KEY"))
-        self.resources = asyncio.Lock()
         self.active = {}
         self.latest = None
         self.notices = set()
@@ -713,7 +714,6 @@ class Worker:
         self.task_id = number
         raw = self.ctx.store.execute("SELECT scope FROM tasks WHERE id=?", (number,)).fetchone()[0]
         self.scope = json.loads(raw or "{}")
-        self.exclusive = False
         self.computer = Computer(WindowsDesktop(), self.ask_for_computer, self.hands_taken)
         self.computer_step = ""
         self.begin(goal, [], [])
@@ -723,28 +723,28 @@ class Worker:
         return self.owner.closing
 
     async def execute(self, goal, state, plan, log, saved):
-        try:
-            if state == "recovering":
-                self.progress.status = "queued"
-                await self.show()
-                await self.resume(self.task_id, goal, plan, log, saved)
-            else:
-                await self.work(self.task_id, goal)
-        finally:
-            if self.exclusive:
-                self.owner.resources.release()
-
-    async def reserve(self):
-        if not self.exclusive:
-            if self.owner.resources.locked():
-                self.progress.status = "waiting"
-                await self.show()
-            await self.owner.resources.acquire()
-            self.exclusive = True
-            self.progress.status = "working"
-            if reason := self.ctx.pause_reason():
-                raise JobPaused(reason)
+        if state == "recovering":
+            self.progress.status = "queued"
             await self.show()
+            await self.resume(self.task_id, goal, plan, log, saved)
+        else:
+            await self.work(self.task_id, goal)
+
+    @asynccontextmanager
+    async def using(self, name: str | None):
+        """Hold a shared resource (core/resources.py) around one call; show waiting meanwhile."""
+        if name and busy(name):
+            self.progress.status = "waiting"
+            self.progress.counts["waiting_for"] = f"{name}, used by {holder(name)}"
+            await self.show()
+        async with hold(name, f"job {self.task_id}"):
+            if self.progress.status == "waiting":
+                self.progress.status = "working"
+                self.progress.counts.pop("waiting_for", None)
+                if reason := self.ctx.pause_reason():
+                    raise JobPaused(reason)
+                await self.show()
+            yield
 
     def begin(self, goal: str, plan: list[dict], done_log: list[str], saved=None):
         saved = saved or {}
@@ -1022,8 +1022,6 @@ class Worker:
         for block in blocks:
             if block.type != "tool_use":
                 continue
-            if block.name not in READS | {"add_card", "update_plan"}:
-                await self.reserve()
             if getattr(block, "toolset_name", None) != TOOLSET_NAME:
                 results.append(await self.run_call(block, goal))
             elif failed:
@@ -1049,7 +1047,8 @@ class Worker:
         action = self.record(call.id, f"computer__{call.name}")
         action["state"] = "uncertain"
         self.save_progress()
-        content, is_error = await self.computer.run(call.name, args)
+        async with self.using("hands"):
+            content, is_error = await self.computer.run(call.name, args)
         action["state"] = "error" if is_error else "ok"
         self.save_progress()
         self.progress.counts["hands"] = self.computer.active
@@ -1185,7 +1184,8 @@ class Worker:
             self.save_progress()
             token = worker_scope.set(self.scope)
             try:
-                result = await self.ctx.run_agent_tool(name, args)
+                async with self.using(resource_for(name, f"task-{self.task_id}")):
+                    result = await self.ctx.run_agent_tool(name, args)
             finally:
                 worker_scope.reset(token)
             if not result.transient or name not in READS:

@@ -982,11 +982,9 @@ async def test_background_queue_approval_ownership(jarvis, monkeypatch):
     await plugin.start({"goal": "1 delete first"})
     q1 = await asyncio.wait_for(questions.get(), 2)
     await plugin.start({"goal": "2 delete second"})
-    await asyncio.sleep(0)
-    assert [j["status"] for j in plugin.overview()] == ["waiting", "needs_you"]
-    assert questions.empty()
-    await plugin.cancel({"id": "task-1"})
     q2 = await asyncio.wait_for(questions.get(), 2)
+    assert [j["status"] for j in plugin.overview()] == ["needs_you", "needs_you"]
+    await plugin.cancel({"id": "task-1"})
     assert "Job 2" in q2["prompt"] and "no longer active" in await q1["run"]()
     await q2["run"]()
     await plugin.latest.running

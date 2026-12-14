@@ -459,3 +459,8 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - Background loops survive errors; a hung worker call fails the job after two tries of 3 min
 - Not done: save_progress via a thread (the same SQLite connection is shared by the loop; it now
   only writes when something changed)
+
+### Slice 7: resource coordinator — done 2026-12-14
+- The job-long lock is gone: two jobs really run at the same time and both can wait for a yes
+- The mouse/keyboard, a job's browser and calendar writes are held only around one call
+- A job waiting for the mouse shows "waiting" and who has it; protocols take the mouse per step

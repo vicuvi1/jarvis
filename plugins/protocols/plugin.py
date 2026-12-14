@@ -12,6 +12,7 @@ import time
 
 from brain.confirm import is_stop
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.resources import hold
 from plugins.protocols import hands, n8n
 from plugins.protocols.hands import CantDo, NotYet
 from plugins.windows.plugin import find_window, open_windows, window_in_front
@@ -479,7 +480,8 @@ class ProtocolsPlugin(BasePlugin):
         elif kind == "click":
             spot = await self.find_spot(step["spot"], guard)
             guard.check()
-            await asyncio.to_thread(hands.click, *spot, step["button"])
+            async with hold("hands", "a protocol"):
+                await asyncio.to_thread(hands.click, *spot, step["button"])
             guard.mouse = spot
         else:
             await self.use_keyboard(step, guard)
@@ -496,7 +498,8 @@ class ProtocolsPlugin(BasePlugin):
         if not front:
             raise CantDo("No app is in front. Open an app or click in one first.")
         if step["do"] == "keys":
-            await asyncio.to_thread(hands.press, step["keys"])
+            async with hold("hands", "a protocol"):
+                await asyncio.to_thread(hands.press, step["keys"])
             await asyncio.sleep(KEY_UP_SECS)  # an Esc of our own is not the user stopping us
             return
         if await asyncio.to_thread(hands.in_password_field):
@@ -505,7 +508,8 @@ class ProtocolsPlugin(BasePlugin):
             guard.check()
             if (window_in_front() or (0, ""))[0] != front[0]:
                 raise CantDo("Another window came to the front while I was typing.")
-            await asyncio.to_thread(hands.type_piece, step["text"][start:start + TYPE_AT_ONCE])
+            async with hold("hands", "a protocol"):
+                await asyncio.to_thread(hands.type_piece, step["text"][start:start + TYPE_AT_ONCE])
 
     async def try_step(self, step: dict) -> str | None:
         """Do one step from the editor. The click on Try is the yes. Returns what went wrong."""
