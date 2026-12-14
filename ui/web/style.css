@@ -1750,8 +1750,8 @@ body.stage-on { --drawer: clamp(360px, 34vw, 530px); --mist: #bda9ff; --glass: #
 .stage-top #stage-menu { background: #ffffff08; border-color: var(--glass); height: 40px; }
 .stage-top .hud-button:hover, #dismiss-chat:hover, #stage-mute:hover { background: #ffffff11; color: white; }
 .stage-top button:is([aria-expanded="true"],[aria-pressed="true"]) { background: #b49aff24; color: #dbcaff; border-color: #c0aaff35; }
-body.stage-on:not(.board-open) .holo { --holo: min(56vmin, 560px); top: 41%; }
-body.stage-on.chat-open:not(.board-open) .holo { --holo: min(52vh, calc(100vw - var(--drawer) - 64px), 480px); }
+body.stage-on:not(.board-open) .holo { --holo: min(74vmin, 920px); top: 42%; }
+body.stage-on.chat-open:not(.board-open) .holo { --holo: min(70vh, calc(100vw - var(--drawer) - 24px), 860px); }
 .stage-center-footer {
   grid-row: 3;
   position: relative;
@@ -1888,6 +1888,11 @@ body.stage-on[data-state="loading"] .voice-start { margin-bottom:10vh; }
  body.stage-on.chat-open .holo { left:50%; }
  body.stage-on.chat-open .main { width:min(100vw,420px); }
  body.stage-on.chat-open .main .drawer-title { min-height:54px; }
+}
+body.stage-on:not(.board-open) .holo canvas {
+  mask-image: radial-gradient(circle closest-side, #000 64%, transparent 100%),
+    linear-gradient(transparent, #000 17%, #000 72%, transparent 88%) !important;
+  mask-composite: intersect;
 }
 body.stage-on .stage-said { max-height:19vh; overflow:auto; }
 body.stage-on .stage-state { white-space:nowrap; }

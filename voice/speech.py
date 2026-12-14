@@ -189,6 +189,42 @@ CUT_BEFORE = {"and", "but", "so", "or", "the", "because", "which", "that", "when
 KOKORO_FIRST_CHUNK_CAP = 10
 WARM_UP_TEXT = "Done."
 FIRST_CHUNK_BREAKS = ",;:.!?—"
+EDGE_CHUNK_MIN_WORDS = 40
+
+
+class WholeReplyAggregator(SimpleTextAggregator):
+    """Keeps short edge-tts replies in one piece so Microsoft's server speaks every sentence
+    continuously without a reconnect pause between sentences."""
+
+    def __init__(self, min_words: int = EDGE_CHUNK_MIN_WORDS, **kwargs):
+        super().__init__(**kwargs)
+        self.min_words = min_words
+        self._held = ""
+
+    async def aggregate(self, text: str):
+        if self._aggregation_type == TextType.TOKEN:
+            async for aggregation in super().aggregate(text):
+                yield aggregation
+            return
+        async for aggregation in super().aggregate(text):
+            self._held = (self._held + " " + aggregation.text).strip()
+            if len(self._held.split()) >= self.min_words:
+                yield Aggregation(text=self._held, type=TextType.SENTENCE)
+                self._held = ""
+
+    async def flush(self):
+        held, self._held = self._held, ""
+        tail = await super().flush()
+        combined = (held + " " + (tail.text if tail else "")).strip()
+        return Aggregation(text=combined, type=TextType.SENTENCE) if combined else None
+
+    async def handle_interruption(self):
+        self._held = ""
+        await super().handle_interruption()
+
+    async def reset(self):
+        self._held = ""
+        await super().reset()
 
 
 class FirstClauseAggregator(SimpleTextAggregator):
@@ -330,6 +366,10 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
     tts = _local_tts(language, name, voice, chunk_first_clause=edge is None)
     if edge:
         tts.edge, tts.edge_mode, tts.online = edge, edge_mode, Online()
+        tts._text_aggregator = WholeReplyAggregator(
+            aggregation_type=tts._text_aggregation_mode,
+            language=tts._text_aggregator.language,
+        )
     tts.cache_dir = DATA_DIR / "tts_cache"
     return tts
 
