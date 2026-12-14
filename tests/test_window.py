@@ -140,3 +140,17 @@ def test_mini_jarvis_can_be_turned_off(mini):
     mini.hide()
     mini.on_event({"type": "status", "value": "listening"})
     assert not mini.shown and mini.events.empty()
+
+
+def test_mini_dismiss_and_approval_preference(mini):
+    mini.show_or_hide({"type": "status", "value": "listening"})
+    mini.api.dismiss()
+    mini.show_or_hide({"type": "status", "value": "speaking"})
+    assert not mini.shown
+    mini.approvals_only = True
+    mini.show_or_hide({"type": "status", "value": "listening"})
+    assert not mini.shown
+    mini.show_or_hide({"type": "confirm", "prompt": "Send?"})
+    assert mini.shown
+    mini.show_or_hide({"type": "confirm", "prompt": None})
+    assert not mini.shown

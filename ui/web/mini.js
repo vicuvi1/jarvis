@@ -1,13 +1,16 @@
 /* The small window: the newest sentence and its answer. Nothing is kept here. */
 const $ = (id) => document.getElementById(id);
-const FACES = { idle: "idle", listening: "listen", thinking: "think", speaking: "speak", error: "deaf" };
+const STATES = { idle: "Ready", listening: "Listening", thinking: "Thinking", speaking: "Speaking", error: "Offline" };
 const WORDS = { listening: "I'm listening…", thinking: "Thinking…" };
 let answer = "";
 let asking = false;
 
 const mini = {
   onEvent(event) {
-    if (event.type === "status") setStatus(event.value);
+    if (event.type === "reset") {
+      $("heard").textContent = "";
+      ask(null);
+    } else if (event.type === "status") setStatus(event.value);
     else if (event.type === "user") {
       $("heard").textContent = `“${event.text}”`;
       newAnswer();
@@ -17,7 +20,7 @@ const mini = {
       if (!asking) say(splitReply(answer).spoken.trim() || "It's in the window.");
     }
     else if (event.type === "assistant_end") answer += " ";
-    else if (event.type === "overheard") say("Not for me, I think.");
+    else if (event.type === "overheard" && !asking) say("Not for me, I think.");
     else if (event.type === "confirm") ask(event.prompt, event.preview);
     else if (event.type === "work" && event.work.kind === "now") showStep(event.work);
   },
@@ -25,7 +28,7 @@ const mini = {
 
 function setStatus(value) {
   document.body.dataset.state = value;
-  if (!asking) document.body.dataset.face = FACES[value] || "idle";
+  if (!asking) $("status").textContent = STATES[value] || "Ready";
   $("stop").hidden = asking || !["thinking", "speaking"].includes(value);
   if (value === "listening") {
     $("heard").textContent = "";
@@ -44,6 +47,7 @@ function say(text) {
   const line = document.createElement("span");
   line.textContent = text.replace(/\*\*|`|^#+ /gm, "").trim();
   $("said").replaceChildren(line);
+  $("said").scrollTop = asking ? 0 : $("said").scrollHeight;
 }
 
 function showStep(work) {
@@ -59,10 +63,16 @@ function ask(prompt, preview) {
   $("yes").hidden = Boolean(preview);
   $("look").hidden = !preview;
   if (asking) {
-    document.body.dataset.face = "ask";
+    $("status").textContent = "Approval needed";
     $("stop").hidden = true;
     say(prompt.replace(/ Say yes or no\.$/, ""));
+    if ($("said").scrollHeight > $("said").clientHeight) {
+      $("yes").hidden = true;
+      $("look").hidden = false;
+      $("said").textContent = "Open Jarvis to review the full request before deciding.";
+    }
   } else {
+    say("");
     answer = "";
     setStatus(document.body.dataset.state);
   }
@@ -71,4 +81,5 @@ function ask(prompt, preview) {
 $("yes").addEventListener("click", () => window.pywebview.api.answer(true));
 $("no").addEventListener("click", () => window.pywebview.api.answer(false));
 $("stop").addEventListener("click", () => window.pywebview.api.stop());
-for (const id of ["open", "look"]) $(id).addEventListener("click", () => window.pywebview.api.open());
+for (const id of ["open", "look", "expand"]) $(id).addEventListener("click", () => window.pywebview.api.open());
+$("dismiss").addEventListener("click", () => window.pywebview.api.dismiss());

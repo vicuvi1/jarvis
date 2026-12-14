@@ -255,8 +255,8 @@ h3 {
 .run:hover, .run.live { background: var(--card-hover); color: var(--text); }
 .run span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #4a505c; }
-.run.running i { background: var(--job); box-shadow: 0 0 12px var(--job); animation: blink 1.2s infinite; }
-.run.asking i { background: var(--lime); box-shadow: 0 0 12px var(--lime); }
+.run.working i { background: var(--job); box-shadow: 0 0 12px var(--job); animation: blink 1.2s infinite; }
+.run.needs_you i { background: var(--lime); box-shadow: 0 0 12px var(--lime); }
 .run.done i { background: var(--today); }
 .run.failed i { background: var(--error); }
 
@@ -1220,22 +1220,22 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 .secondary.small { min-height: 28px; padding: 4px 12px; font-size: 12px; flex: none; }
 .task { display: flex; flex-direction: column; gap: 6px; }
 .task-status { font-size: 12px; font-weight: 600; color: var(--muted); }
-.task-status.running { color: var(--accent); }
+.task-status.working { color: var(--accent); }
 .task-status.failed, .work-card.failed .job-state { color: var(--error); }
-.run:is(.failed,.partial,.incomplete,.asking) i { background: #ffbc82; }
-.task-status:is(.partial,.incomplete), .work-card:is(.partial,.incomplete) .job-state { color: #ffbc82; }
+.run:is(.failed,.partial,.uncertain,.needs_you) i { background: #ffbc82; }
+.task-status:is(.partial,.uncertain), .work-card:is(.partial,.uncertain) .job-state { color: #ffbc82; }
 .task-goal { margin: 0; font-size: 14px; overflow-wrap: anywhere; user-select: text; }
 .task-result { user-select: text; }
 #activity .panel-body > .card:first-child { background: transparent; padding: 0; border: none; gap: 9px; }
 #activity #job-summary { font-size: 14px; margin: 0 0 8px; }
 #activity .task { gap: 12px; }
 .queue-job { padding: 15px 17px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; display: grid; gap: 9px; }
-.queue-job.asking { border-color: #ffbf754d; background: linear-gradient(110deg,#f7b96112,var(--card)); }
+.queue-job.needs_you { border-color: #ffbf754d; background: linear-gradient(110deg,#f7b96112,var(--card)); }
 .queue-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .queue-time { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .queue-job .task-status::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 7px; }
 .queue-job .job-actions button { min-height: 34px; padding: 6px 13px; }
-.queue-job.asking .job-actions button:first-child { background: #ffcf95; color: #291c0e; }
+.queue-job.needs_you .job-actions button:first-child { background: #ffcf95; color: #291c0e; }
 .memory .job-pin { min-height: 34px; white-space: nowrap; flex-shrink: 0; }
 .memory .job-pin[aria-pressed="true"] { background: #b899ff1a; border-color: #af90f966; color: #d2bbff; }
 .memory .job-pin[aria-pressed="true"]::before { content: "✓ "; }
@@ -1244,7 +1244,7 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 .queue-job .task-result { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .queue-job .job-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .queue-job .task-status { font-size: 13px; }
-.queue-job .task-status.asking { color: #ffcc94; }
+.queue-job .task-status.needs_you { color: #ffcc94; }
 .queue-job .task-status.queued, .queue-job .task-status.waiting { color: #baa7ff; }
 .run:is(.queued,.waiting) i { background: #baa7ff; }
 .queue-job button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -1786,4 +1786,39 @@ body.stage-on .stage-state { white-space:nowrap; }
  .stage-top { gap:6px; }
  .stage-top button.hud-button { padding:0 6px; }
  .stage-state { font-size:12px; }
+}
+
+/* Keep the escape route readable even when the other stage labels collapse. */
+#stage-exit.hud-button { background:#30294b; border:1px solid #716391; color:#faf7ff; white-space:nowrap; padding:0 12px }
+#stage-exit.hud-button:hover { background:#46396a }
+#stage-exit span { display:inline }
+.stage-top .stage-buttons { flex-shrink:0 }
+.alerts-shortcut.paused { color:#ffcd8d; background:#ffc26820 }
+.alerts-shortcut.paused svg { transform:rotate(-20deg) }
+.quiet-controls { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; margin:8px 0; border-radius:12px; background:#a296ff10 }
+.quiet-controls strong { font-size:14px; font-weight:600 }
+.quiet-controls div { display:flex; flex-wrap:wrap; gap:6px }
+.quiet-controls button { font:inherit; font-size:13px; color:var(--text); border:1px solid var(--line-strong); border-radius:9px; background:var(--card); cursor:pointer; padding:7px 12px }
+.quiet-controls button:hover { background:var(--card-hover) }
+.quiet-controls button:focus-visible { outline:2px solid var(--accent) }
+.alert-card select { width:100%; min-width:0 }
+.alert-card select:disabled { opacity:.5 }
+#alert-feedback { padding-bottom:8px }
+
+.settings-footer[hidden] { display:none }
+.holo-core { pointer-events:none }
+.holo-core #talk { pointer-events:auto }
+
+.rail { overflow-y:auto; scrollbar-width:thin }
+@media (max-height:680px) {
+  .rail { padding:12px }
+  .rail .brand { padding-bottom:10px }
+  .rail .talk-freely { padding:9px 12px; border-radius:12px }
+  .rail .talk-freely small { display:none }
+  .rail .find { margin-top:10px }
+  .rail .runs { margin:6px 0; min-height:44px }
+  .rail .place { min-height:30px }
+}
+@media (max-width:1060px) {
+  body.chat-open .stage-top :is(.stage-state,.stage-name,#stage-report,#stage-private) { display:none }
 }

@@ -7,18 +7,28 @@ import itertools
 import time
 from dataclasses import dataclass
 
+# Every job and work status, the one list (ui/web/activity.js TASK_STATUS mirrors it; a test
+# compares). waiting: blocked on a resource, a time or another job. needs_you: an approval or a
+# question is open. verifying: the worker finished and our code checks the deliverables.
+# done: every deliverable has a verified receipt. partial: some do. uncertain: an action's
+# outcome is unknown and our code could not find out.
+STATUSES = ("queued", "working", "waiting", "needs_you", "verifying", "done", "partial",
+            "failed", "cancelled", "uncertain")
+ACTIVE = {"queued", "working", "waiting", "needs_you", "verifying"}
+ANNOUNCEMENTS = {"done": "Background task done.", "partial": "Some steps need attention.",
+                 "failed": "Task failed.", "cancelled": "Task cancelled.",
+                 "uncertain": "I'm not sure everything went through."}
+
 
 @dataclass(frozen=True)
 class Outcome:
-    """Reserve done for workflows with checked deliverables."""
+    """How a background job ended: one of STATUSES and its result text."""
     status: str
     result: str
 
     @property
     def announcement(self):
-        return {"review": "Result ready for review.", "incomplete": "Task incomplete.",
-                "partial": "Some steps need attention.", "failed": "Task failed.",
-                "done": "Background task done."}[self.status]
+        return ANNOUNCEMENTS.get(self.status, "Background task finished.")
 
 
 STEP_NAMES = {
@@ -93,7 +103,7 @@ def step_detail(args: dict) -> str:
 
 class Work:
     """One request and its steps.
-    status: running, asking (waits for the user's yes), done, failed or stopped.
+    status: one of STATUSES (working, needs_you while it waits for the user's yes...).
     A step's status: running, asking, ok, error or stopped.
     counts: numbers the window shows on a background card (cards, sources, step, steps).
     plan: the background worker's own checklist, as {"text", "done"}."""
@@ -103,7 +113,7 @@ class Work:
         self.id = next(numbers)
         self.kind = kind
         self.goal = goal
-        self.status = "running"
+        self.status = "working"
         self.steps: list[dict] = []
         self.result = ""
         self.started = time.time()
@@ -121,14 +131,14 @@ class Work:
                 step |= {"status": status, "secs": time.time() - step["started"]}
                 step["detail"] = problem or step["detail"]
                 if status == "asking":
-                    self.status = "asking"
+                    self.status = "needs_you"
 
     def answered(self, yes: bool):
         """The user answered the question a step was waiting for."""
         for step in self.steps:
             if step["status"] == "asking":
                 step |= {"status": "running" if yes else "stopped", "started": time.time()}
-        self.status = "running"
+        self.status = "working"
 
     def end_running_step(self, status: str, problem: str = ""):
         for step in self.steps:
@@ -145,7 +155,7 @@ class Work:
 
     @property
     def open(self) -> bool:
-        return self.status in ("running", "asking")
+        return self.status in ACTIVE
 
     def snapshot(self) -> dict:
         return {"id": self.id, "kind": self.kind, "goal": self.goal, "status": self.status,

@@ -27,7 +27,7 @@ from voice.push_to_talk import PushToTalkGate
 @pytest.fixture
 def engine():
     events = []
-    manager = SimpleNamespace(bus=EventBus(), db=None)
+    manager = SimpleNamespace(bus=EventBus(), db=None, app_settings={})
     voice = VoiceEngine(events.append, manager, mcp=None)
     voice.events = events
     yield voice
