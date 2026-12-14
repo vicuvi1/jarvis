@@ -618,3 +618,19 @@ English + Romanian, one language per conversation; "mm-hmm" while Jarvis talks i
   it could be either of two; 7 tests for routing (by ID, by words, ambiguous, finished, an
   instant question in between). They test our side; Claude's choice itself is not scripted
   through the voice pipeline
+
+### Slice 6: Romanian — done 2026-12-14
+- Yes ("da", "sigur", "de acord", "da, trimite"), no ("nu", "las-o", "anulează"), stop ("gata",
+  "oprește-te", "taci", "stai") in `brain/confirm.py`; backchannels "da", "aha", "bine"
+- `brain/romanian.py`: Romanian instant commands become the English ones the plugins know
+  (timer, volume up/down/to N, pause, resume, next, previous, mute/unmute, open X, time left) and
+  are answered in Romanian; time and date are answered in Romanian directly. If the plugin
+  couldn't do it, its own (English) words are said. Weather and the rest go to Claude, which
+  answers in Romanian. Tests both ways: no English sentence is caught, no Romanian one is a yes
+- "Speak Romanian" / "vorbește în engleză": saves the language setting, restarts the engine once
+  (Whisper small for Romanian, Piper voice) and Claude gets the open conversation back
+- Wake name in Romanian mode: Parakeet keeps listening for "Jarvis" (it's a name, the same in both)
+- Not done: the Whisper small vs medium spike for Romanian. The 50 kept recordings are English;
+  it needs ~20 Romanian recordings first (say a few things in Romanian mode with recordings on)
+- The "Most-used instant intents" from the `turns` table were too few to rank (14 instant turns:
+  weather, system, clock, todo, memory, media), so the list follows the design document

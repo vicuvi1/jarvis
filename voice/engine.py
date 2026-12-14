@@ -85,6 +85,7 @@ WRITE_AGAIN_NOTE = ("[A noise cut off your answer before the written part was co
                     "the written part again, from its start: a line with --- and then the text.]")
 SPOKEN_ERROR_EVERY_SECS = 20
 OWN_WORK = "tasks__"
+LANGUAGE_CHANGED = {"ro": "Bine, vorbim în română.", "en": "Okay, English it is."}
 FALSE_CUTS_ALLOWED = 2
 SAME_CLICK_SECS = 10
 CONVERSATION_ENDS_AFTER_SECS = 180
@@ -297,6 +298,24 @@ class VoiceEngine:
             self.brain.router.recalled = note
             self.brain.router.router.forecast = None
 
+    def set_language(self, language: str):
+        """ "Speak Romanian": saved as the language setting, then the engine starts again with
+        it (speech recognition, voice, Claude's reply language); the conversation is recalled."""
+        asyncio.run_coroutine_threadsafe(self._change_language(language), self.loop)
+
+    async def _change_language(self, language: str):
+        if not self.started_with:
+            return
+        settings, api_key = self.started_with
+        said = LANGUAGE_CHANGED[language]
+        if settings["language"] == language:
+            await self._announce(said)
+            return
+        self.manager.app_settings.set("language", language)
+        self._on_say(said)
+        self.unspoken.append(said)
+        await self._restart({**settings, "language": language}, api_key)
+
     def set_private(self, enabled: bool):
         asyncio.run_coroutine_threadsafe(self._change_privacy(enabled), self.loop)
 
@@ -423,6 +442,7 @@ class VoiceEngine:
         )
         brain.router.change_privacy = self.set_private
         brain.router.take_rest = self.take_rest
+        brain.router.change_language = self.set_language
         self.dictation = DictationSwitch(self._on_dictated)
         self.clean_dictation = settings["dictation_cleanup"] and not self.private
         self.transcript_tap = EventTap((TranscriptionFrame,), self._on_transcript)

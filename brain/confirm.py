@@ -4,10 +4,12 @@ from collections.abc import Callable
 
 from core.approvals import Approvals, PendingAction
 
+# Romanian too: "da", "sigur", "de acord", "da, trimite".
 YES_WORD = (r"(yes|yeah|yep|yup|sure|ok|okay|of course|absolutely|definitely|do it|do that|go ahead|"
-            r"confirm|confirmed|please do|correct)")
+            r"confirm|confirmed|please do|correct|da|sigur|desigur|de acord|fă-o|fa-o|fă asta|fa asta)")
 YES = re.compile(
-    rf"{YES_WORD}(,? (please|thanks|thank you|do it|go ahead|that's right|{YES_WORD}))*",
+    rf"{YES_WORD}(,? (please|thanks|thank you|do it|go ahead|that's right|te rog|mersi|trimite|"
+    rf"trimite-l|trimite-o|șterge|sterge|salvează|salveaza|{YES_WORD}))*",
     re.IGNORECASE,
 )
 # "Yeah, I said yes": the user repeating their answer.
@@ -25,17 +27,19 @@ SAME_ACTION = [
     {"open", "start", "run", "launch"},
 ]
 NO = re.compile(
-    r"^(no|nope|nah|don't|do not|cancel|stop|never ?mind|not now)\b", re.IGNORECASE
+    r"^(no|nope|nah|don't|do not|cancel|stop|never ?mind|not now|nu|las-o|lasă|lasa|anulează|anuleaza|"
+    r"renunță|renunta)(\b|$)", re.IGNORECASE
 )
 # Words around a stop command that don't change it: "Okay, just stop talking and listen."
 FILLER = re.compile(
     r"\b(oh|uh|um|ah|okay|ok|yeah|no|hey|jarvis|just|please|now|already|can you|could you|"
     r"would you|will you|i said|i mean|yourself|my god|the fuck|fucking|and listen( to me)?|"
-    r"for a (second|minute|moment|bit))\b"
+    r"for a (second|minute|moment|bit)|te rog|acum|hai)\b"
 )
 STOP_PHRASE = (r"(stop(ped|s| it| that)?( talking| speaking)?|still|stove|"
                r"(wait|hold on|hang on)( a (second|sec|minute|moment))?|((be|go|keep|stay) )?quiet|silence|shush|"
-               r"shut( up)?|never ?mind|cancel|(that's )?enough)")
+               r"shut( up)?|never ?mind|cancel|(that's )?enough|"
+               r"gata|opre[sș]te( te)?|taci|stai|destul|ajunge)")
 PROTOCOL_STOP = re.compile(r"(?:abort|halt|stop|cancel)(?: (?:the )?protocol)?")
 STOP = re.compile(rf"{STOP_PHRASE}( {STOP_PHRASE})*")
 NO_NO_NO = re.compile(r"no( no){2,}")
