@@ -24,6 +24,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from core.continuity import worker_scope
 from core.pictures import to_jpeg
 from core.plugin import BasePlugin, Tool, ToolResult
 
@@ -391,7 +392,8 @@ class FilesPlugin(BasePlugin):
             real = Path(path).resolve(strict=True)
         except OSError:
             return None
-        inside = real in self.given or any(real.is_relative_to(folder.resolve()) for folder in self.folders())
+        temporary = worker_scope.get() is None and real in self.given
+        inside = temporary or any(real.is_relative_to(folder.resolve()) for folder in self.folders())
         return real if inside and real.is_file() else None
 
     def tools(self) -> list[Tool]:

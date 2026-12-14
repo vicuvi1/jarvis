@@ -178,6 +178,12 @@ class RoutinesPlugin(BasePlugin):
             "what TEXT, minutes INTEGER, days TEXT, last_run TEXT)"
         )
         self.by_name = Intent(patterns=[self.name_pattern()], handler=self.run_intent)
+        db = self.ctx.store
+        if "token" not in {r[1] for r in db.execute("PRAGMA table_info(schedules)")}:
+            db.execute("ALTER TABLE schedules ADD COLUMN token TEXT")
+        db.execute("UPDATE schedules SET token=hex(randomblob(16)) WHERE token IS NULL")
+        db.execute("CREATE TABLE IF NOT EXISTS due_jobs (occurrence TEXT PRIMARY KEY, "
+                   "schedule TEXT, goal TEXT, attempts INTEGER DEFAULT 0)")
         self.habits = asyncio.create_task(self.watch_habits())
         self.clock = asyncio.create_task(self.watch_schedules())
 
@@ -194,13 +200,17 @@ class RoutinesPlugin(BasePlugin):
                 self.ctx.log.exception("A scheduled run failed")
 
     async def run_due(self, now: datetime):
-        """Run every schedule whose time has come. It is marked as run first, so a failing
-        one isn't tried again every 30 seconds."""
+        """Persist each due job before delivery. Repeat handoffs carry the same ID."""
         rows = self.ctx.store.execute(
-            "SELECT id, kind, what, minutes, days, last_run FROM schedules").fetchall()
-        for schedule_id, kind, what, minutes, days, last_run in rows:
+            "SELECT id, kind, what, minutes, days, last_run, token FROM schedules").fetchall()
+        for schedule_id, kind, what, minutes, days, last_run, token in rows:
             if not schedule_due(now, minutes, json.loads(days), last_run):
                 continue
+            if kind == "task":
+                key = f"{token}/{now.date().isoformat()}"
+                self.ctx.store.execute(
+                    "INSERT OR IGNORE INTO due_jobs (occurrence,schedule,goal) VALUES (?,?,?)",
+                    (key, token, what))
             self.ctx.store.execute("UPDATE schedules SET last_run = ? WHERE id = ?",
                                    (now.date().isoformat(), schedule_id))
             if kind == "ask":
@@ -208,11 +218,18 @@ class RoutinesPlugin(BasePlugin):
             elif kind == "routine":
                 said = await self.run_and_tell(what)
                 await self.ctx.bus.publish("announce", f"Scheduled: {said}")
+        pending = self.ctx.store.execute(
+            "SELECT occurrence,goal,attempts FROM due_jobs ORDER BY rowid").fetchall()
+        for key, goal, attempts in pending:
+            result = await self.ctx.run_tool("tasks__start", {"goal": goal, "_occurrence": key})
+            if result.is_error:
+                self.ctx.store.execute("UPDATE due_jobs SET attempts=attempts+1 WHERE occurrence=?",
+                                       (key,))
+                if not attempts:
+                    await self.ctx.bus.publish("announce",
+                        f"Scheduled job waiting. I'll retry. {result.content}")
             else:
-                result = await self.ctx.run_tool("tasks__start", {"goal": what})
-                if result.is_error:
-                    await self.ctx.bus.publish(
-                        "announce", f"I couldn't start the scheduled task. {result.content}")
+                self.ctx.store.execute("DELETE FROM due_jobs WHERE occurrence=?", (key,))
 
     def schedule_lines(self) -> list[str]:
         rows = self.ctx.store.execute(
@@ -488,12 +505,15 @@ class RoutinesPlugin(BasePlugin):
                               is_error=True)
         minutes = int(clock[1]) * 60 + int(clock[2])
         self.ctx.store.execute(
-            "INSERT INTO schedules (kind, what, minutes, days) VALUES (?, ?, ?, ?)",
+            "INSERT INTO schedules (kind, what, minutes, days, token) "
+            "VALUES (?, ?, ?, ?, hex(randomblob(16)))",
             (kind, what, minutes, json.dumps(days)))
         return ToolResult(f"Scheduled for {clock[0]} {days_text(days)}. It only runs while "
                           "Jarvis is open.")
 
     async def unschedule_tool(self, args: dict) -> ToolResult:
+        self.ctx.store.execute("DELETE FROM due_jobs WHERE schedule IN "
+                               "(SELECT token FROM schedules WHERE id=?)", (args["id"],))
         count = self.ctx.store.execute(
             "DELETE FROM schedules WHERE id = ?", (args["id"],)).rowcount
         return ToolResult("Removed." if count else "No schedule has that number.",

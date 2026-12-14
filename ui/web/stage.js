@@ -71,16 +71,21 @@ function toggleDrawer(which) {
   openDrawer(document.body.classList.contains(`${which}-open`) ? null : which);
 }
 
-function showStageJob(work) {
+function showStageJob(work, active = []) {
   const box = $("stage-job");
   box.hidden = false;
   document.body.classList.toggle("job-running", isOpen(work));
   const running = work.steps.find((step) => step.status === "running");
   box.replaceChildren(
     make("h3", "", work.goal),
-    make("p", "stage-job-step", running ? running.title : isOpen(work) ? "Working out what's next" : "Done"),
+    make("p", "stage-job-step", work.status === "running"
+      ? running?.title || "Planning next step" : TASK_STATUS[work.status] || work.status),
   );
-  if (work.counts?.steps) box.append(jobGauges(work));
+  if (work.counts?.steps && work.status === "running") box.append(jobGauges(work));
+  if (active.length > 1) {
+    const queued = active.filter(job => job.status === "queued").length;
+    box.append(make("p", "stage-job-step", `${active.length - queued} active · ${queued} queued`));
+  }
 }
 
 /* The morning alarm: while it rings, a sunrise rises behind the hologram (warm light, once,

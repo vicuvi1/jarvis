@@ -21,6 +21,7 @@
     <div class="places">
       <button id="setup-button" type="button" class="place" hidden><span class="place-dot"></span>Connect<b id="bar-setup"></b></button>
       <button id="everything-button" type="button" class="place">Everything I can do</button>
+      <button id="offline-brief" type="button" class="place">Inbox briefing · Sample</button>
       <button id="things-button" type="button" class="place">My things</button>
       <button id="protocols-button" type="button" class="place">Protocols</button>
       <button id="about-button" type="button" class="place">About you<b id="about-count"></b></button>
@@ -454,6 +455,7 @@
       </section>
       <section class="card">
         <h3>Notes</h3>
+        <p class="note">Choose which notes to share with background jobs started in this project. The latest eight selected notes are included, up to 600 characters each.</p>
         <ul id="project-notes" class="memories"></ul>
         <form id="project-note-form" class="inline-form" autocomplete="off">
           <input id="project-note" type="text" maxlength="2000" placeholder="Write a note" aria-label="New note">
@@ -505,7 +507,7 @@
       </section>
       <section class="card">
         <h3>Facts</h3>
-        <p class="note">Claude sees these with every question. Click one to correct it.</p>
+        <p class="note">Jarvis can use saved facts in chat. Click a fact to correct it. “Use in jobs” also shares it across projects with background jobs. Jobs use up to eight of your newest selected facts. Scheduled jobs skip facts and project notes.</p>
         <ul id="facts" class="memories"></ul>
         <form id="fact-form" class="inline-form" autocomplete="off">
           <input id="fact-new" type="text" maxlength="300" placeholder="my sister is Ana" aria-label="Something to remember">
@@ -658,7 +660,8 @@
     </div>
     <div class="panel-body">
       <section class="card">
-        <h3>Background task</h3>
+        <h3>Background tasks</h3>
+        <p id="job-summary" class="note" role="status"></p>
         <div id="task" class="task"></div>
       </section>
       <section id="quiet-card" class="card">

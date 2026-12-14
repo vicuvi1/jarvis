@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis · Inbox briefing</title>
+<link rel="stylesheet" href="brief.css">
+</head>
+<body class="stage-on" data-state="idle">
+<header><strong>Jarvis</strong><span>Workspace</span><small>Offline · Sample data</small></header>
+<main>
+<section class="intro">
+  <div id="holo" aria-hidden="true"><span class="holo-mark"></span></div>
+  <div><div class="eyebrow">Personal assistant</div><h1>Inbox briefing</h1>
+  <p>Review my inbox, prepare a one-page brief and remind me at 4 PM.</p></div>
+</section>
+<div class="columns">
+<section class="card">
+  <div class="row"><h2>Progress</h2><span id="badge">Ready</span></div>
+  <p id="note" role="status">Connecting to the offline workspace…</p>
+  <ol><li>Review sample inbox<span id="count">0 / 18</span></li>
+      <li>Group threads and flag priorities</li>
+      <li>Write and verify the Word document</li>
+      <li>Queue a mock reminder<span id="due">16:00</span></li></ol>
+  <div class="actions"><button id="primary" disabled>Start briefing</button>
+    <button id="scope" hidden>Exclude university</button>
+    <button id="open" hidden>Open document</button>
+    <button id="stop" hidden>Stop</button></div>
+  <label id="option"><input type="checkbox" id="fail"> Simulate a reminder failure</label>
+</section>
+<section class="card" aria-labelledby="preview">
+  <div class="row"><h2 id="preview">Brief preview</h2><span class="type">DOCX</span></div>
+  <div id="items"></div>
+  <p id="empty">Your priorities will appear here with the source message for each one.</p>
+  <p id="receipt"></p>
+</section>
+</div>
+<div id="chat" role="log" aria-label="Conversation"></div>
+<form><input id="ask" aria-label="Ask Jarvis" placeholder="Ask about progress or change the scope…" maxlength="400" required autocomplete="off"><button>Ask Jarvis</button></form>
+<footer>Try “Include university messages” or “What time is it?” · No email or real reminder will be sent.</footer>
+</main>
+<script src="orb.js"></script><script src="brief.js"></script>
+</body></html>

@@ -125,6 +125,7 @@ class VoiceEngine:
         self.mcp = mcp
         self.manager.bus.subscribe("announce", self._announce)
         self.manager.bus.subscribe("ask_yes", self._ask_yes)
+        self.manager.bus.subscribe("withdraw_yes", self._withdraw_yes)
         self.manager.bus.subscribe("conversation", self._on_conversation)
         self.conversation = False
         self.conversation_timer: asyncio.TimerHandle | None = None
@@ -812,6 +813,13 @@ class VoiceEngine:
             await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
         else:
             self.unspoken.append(text)
+
+    async def _withdraw_yes(self, callback):
+        """Only dismiss a question still owned by this worker."""
+        if self.brain:
+            gate = self.brain.router.confirm
+            if gate.pending and gate.pending.run is callback:
+                gate.take()
 
     async def _ask_yes(self, question: dict):
         """A plugin that is already at work needs a yes for its next step (a protocol that is

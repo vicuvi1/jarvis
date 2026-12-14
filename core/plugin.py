@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from core.bus import EventBus
+from core.continuity import Continuity
 from core.secrets import Secrets
 
 Risk = Literal["safe", "confirm"]
@@ -44,6 +45,7 @@ class Intent:
     confirm_prompt: str | None = None
     quick: bool = False
     preview: Callable[[IntentMatch], str] | None = None
+    prepare: Callable[[IntentMatch], str | None] | None = None
     compiled: list[re.Pattern] = field(default_factory=list, init=False, repr=False)
 
 
@@ -57,6 +59,8 @@ class ToolResult:
     is_error: bool = False
     untrusted: bool = False
     image: bytes | None = None
+    transient: bool = False
+    receipt: str = ""
 
 
 def result_text(result: ToolResult) -> str:
@@ -149,6 +153,7 @@ class PluginContext:
     repeated_mistakes: Callable[[float], list[str]] | None = None
     pause_reason: Callable[[], str] = lambda: ""
     service_error: Callable[[], None] = lambda: None
+    continuity: Continuity | None = None
 
 
 class BasePlugin:

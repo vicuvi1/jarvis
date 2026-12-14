@@ -23,6 +23,7 @@ from datetime import date, datetime
 
 import anthropic
 
+from core.continuity import prepare_pins
 from core.idle import seconds_since_input
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.settings import env_var
@@ -142,6 +143,7 @@ class MemoryPlugin(BasePlugin):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS suggestions (number INTEGER, ts REAL, text TEXT)"
         )
+        prepare_pins(self.ctx.store, "facts")
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS suggest_runs (day TEXT, ts REAL)")
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS tidy_runs (day TEXT, ts REAL)")
         self.ctx.store.execute(

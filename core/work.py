@@ -5,6 +5,21 @@ job. Whoever changes it sends snapshot() to the window, which draws the whole li
 """
 import itertools
 import time
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """Reserve done for workflows with checked deliverables."""
+    status: str
+    result: str
+
+    @property
+    def announcement(self):
+        return {"review": "Result ready for review.", "incomplete": "Task incomplete.",
+                "partial": "Some steps need attention.", "failed": "Task failed.",
+                "done": "Background task done."}[self.status]
+
 
 STEP_NAMES = {
     "computer__double_click": "Double-click",
