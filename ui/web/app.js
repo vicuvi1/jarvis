@@ -73,7 +73,7 @@ const jarvis = {
     else if (event.type === "user") {
       document.body.classList.remove("understanding");
       if ($("confirm").hidden) $("stage-state").textContent = STATUS_TEXT[lastStatus] || lastStatus;
-      addUserMessage(event.text, event.spoken);
+      addUserMessage(event.text, event.spoken, event.channel);
       stageSay("you", event.text);
     }
     else if (event.type === "assistant") {
@@ -632,7 +632,9 @@ function shortTimeLabel(date) {
   return date.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
-function addMessage(kind, text, date = new Date(), open = true) {
+const FROM_PHONE = {telegram: "📱 From Telegram", phone: "📱 From your phone"};
+
+function addMessage(kind, text, date = new Date(), open = true, channel = "") {
   const message = make("div", `message ${kind}`);
   const bubble = make("div", "bubble");
   message.raw = text;
@@ -641,6 +643,7 @@ function addMessage(kind, text, date = new Date(), open = true) {
   else bubble.textContent = text;
   const meta = make("div", "meta");
   meta.append(make("span", "", timeLabel(date)));
+  if (FROM_PHONE[channel]) meta.append(make("span", "from-phone", FROM_PHONE[channel]));
   if (state?.private) {
     meta.append(copyButton(() => message.raw));
   } else if (kind === "jarvis") {
@@ -705,12 +708,12 @@ function renderPins(pins) {
   }));
 }
 
-function addUserMessage(text, spoken) {
+function addUserMessage(text, spoken, channel) {
   if (!text) return;
   currentReply = null;
   delete works.now;
   lastMessage("user")?.classList.remove("newest");
-  const message = addMessage("user", text);
+  const message = addMessage("user", text, new Date(), true, channel);
   message.spoken = spoken;
   message.classList.toggle("newest", Boolean(spoken));
   refreshConversations();
@@ -802,7 +805,8 @@ function addReplyText(text) {
 }
 
 function addHistoryMessage(item) {
-  addMessage(item.role === "user" ? "user" : "jarvis", item.text, new Date(item.ts * 1000), false);
+  addMessage(item.role === "user" ? "user" : "jarvis", item.text, new Date(item.ts * 1000), false,
+             item.channel);
 }
 
 /* Above the typing box: the open project, and the files you dropped on the window or chose

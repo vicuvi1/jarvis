@@ -13,6 +13,7 @@ from PIL import Image
 
 from brain.confirm import ConfirmGate
 from brain.router import Router
+from core.alerts import TimerAlert
 from core.db import connect
 from core.numbers import spoken_number
 from core.paths import PLUGINS_DIR
@@ -78,9 +79,9 @@ async def confirm(jarvis) -> str:
 
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
-    names = ["briefing", "capture", "clipboard", "clock", "coding", "conversation", "documents", "files", "focus", "gemini", "google", "hidden_browser",
+    names = ["briefing", "capture", "clipboard", "clock", "coding", "companion", "conversation", "documents", "files", "focus", "gemini", "google", "hidden_browser",
              "inbox", "journal", "media", "meetings", "memory", "mistakes", "morning", "notes", "people",
-             "personality", "phone", "projects", "protocols", "remote", "routines", "screen",
+             "personality", "phone", "projects", "protocols", "routines", "screen",
              "second_opinion", "selection",
              "selfcheck", "spend", "stage", "system", "tasks", "telegram", "timers", "todo", "undo",
              "updates", "watchers", "weather", "web", "windows"]
@@ -377,14 +378,21 @@ async def test_phone_gets_announcements_only_when_away_and_set_up(jarvis, monkey
 
     monkeypatch.setattr(info.plugin, "push", fake_push)
     monkeypatch.setattr(phone, "seconds_since_input", lambda: 600)
-    await jarvis.manager.bus.publish("announce", "Reminder: call mom.")
+
+    async def announce(text):
+        await jarvis.manager.bus.publish("announce", text)
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+    await announce(TimerAlert("Reminder: call mom.", "reminder"))
     assert pushed == []
     assert (await jarvis.manager.run_tool("phone__send", {"text": "hi"})).is_error
     saved["topic"] = "victor-jarvis-8f3k2"
-    await jarvis.manager.bus.publish("announce", "Reminder: call mom.")
+    await announce(TimerAlert("Reminder: call mom.", "reminder"))
+    await announce("Second opinion: unmarked text stays on the PC")
     assert pushed == ["Reminder: call mom."]
     monkeypatch.setattr(phone, "seconds_since_input", lambda: 5)
-    await jarvis.manager.bus.publish("announce", "Your timer is done.")
+    await announce(TimerAlert("Your timer is done."))
     assert pushed == ["Reminder: call mom."]
     assert info.tools[0].risk == "confirm"
     saved["topic"] = "bad topic/with spaces"

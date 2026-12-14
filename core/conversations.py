@@ -37,8 +37,12 @@ RECALL_NOTE = (
 
 
 def add_conversations(db: sqlite3.Connection):
-    """Databases from before conversations: add the column and split the old messages."""
-    if "conversation" in {row[1] for row in db.execute("PRAGMA table_info(history)")}:
+    """Databases from before conversations: add the column and split the old messages. Also
+    the channel column: where a question came from ("telegram", "phone"; empty at the PC)."""
+    have = {row[1] for row in db.execute("PRAGMA table_info(history)")}
+    if "channel" not in have:
+        db.execute("ALTER TABLE history ADD COLUMN channel TEXT DEFAULT ''")
+    if "conversation" in have:
         return
     db.execute("BEGIN")
     db.execute("ALTER TABLE history ADD COLUMN conversation INTEGER")
@@ -82,9 +86,9 @@ class Conversations:
         return messages
 
     def messages(self, conversation: int | None) -> list[dict]:
-        rows = self.db.execute("SELECT ts, role, text FROM history WHERE conversation = ? ORDER BY id",
-                               (conversation,)).fetchall()
-        return [dict(zip(("ts", "role", "text"), row, strict=True)) for row in rows]
+        rows = self.db.execute("SELECT ts, role, text, channel FROM history WHERE conversation = ? "
+                               "ORDER BY id", (conversation,)).fetchall()
+        return [dict(zip(("ts", "role", "text", "channel"), row, strict=True)) for row in rows]
 
     def newest(self, limit: int = 40) -> list[dict]:
         """The conversations the user said something in, newest first."""

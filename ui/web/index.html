@@ -286,8 +286,22 @@
             <select id="alerts_desktop" data-alert="alerts_desktop"><option value="all">All announcements</option><option value="timers">Timers & reminders only</option><option value="off">Off</option></select></label>
           <label class="setting"><span class="setting-text"><span class="setting-title">Spoken announcements</span></span>
             <select id="alerts_voice" data-alert="alerts_voice"><option value="all">All announcements</option><option value="timers">Timers & reminders only</option><option value="off">Off</option></select></label>
-          <label class="setting"><span class="setting-text"><span class="setting-title">Phone notifications</span><span class="note">Applies to ntfy when configured in Plugins.</span></span>
-            <select id="alerts_phone" data-alert="alerts_phone"><option value="all">All announcements</option><option value="timers">Timers & reminders only</option><option value="off">Off</option></select></label>
+          <div class="setting phone-alerts"><span class="setting-text"><span class="setting-title">Phone notifications</span><span class="note">Ticked kinds arrive with their full text (ntfy, set up in Plugins). The others arrive as one line without details, like “a new email arrived”. Nothing is sent in private mode.</span></span>
+            <div id="alerts_phone" class="alert-kinds">
+              <label><input type="checkbox" value="timer"> Timers</label>
+              <label><input type="checkbox" value="reminder"> Reminders</label>
+              <label><input type="checkbox" value="alarm"> Alarms</label>
+              <label><input type="checkbox" value="job_done"> Finished jobs</label>
+              <label><input type="checkbox" value="approval"> Waiting for a yes</label>
+              <label><input type="checkbox" value="email"> Emails</label>
+              <label><input type="checkbox" value="calendar"> Calendar</label>
+              <label><input type="checkbox" value="error"> Errors</label>
+              <label><input type="checkbox" value="other"> Everything else</label>
+            </div></div>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Say phone questions out loud</span><span class="note">Questions from Telegram or the companion app are answered on the phone; on, Jarvis also speaks the answer at the PC.</span></span>
+            <span class="switch"><input id="speak-phone" type="checkbox"><span class="track"></span></span>
+          </label>
           <p id="alert-feedback" class="note" role="status">Changes save automatically.</p>
         </section>
         <section class="card alert-card" data-tab="alerts" hidden>

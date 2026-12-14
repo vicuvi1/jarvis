@@ -222,7 +222,11 @@ Each plugin = folder `plugins/<name>/` with:
   (intents and tools can set `confirm_prompt`, formatted with the regex groups / tool args)
 - A plugin makes Jarvis speak on its own (timer done) with
   `await self.ctx.bus.publish("announce", text)`, or asks Claude something as if the user
-  had said it (morning greeting) with `await self.ctx.bus.publish("ask", text)`
+  had said it (morning greeting) with `await self.ctx.bus.publish("ask", text)`. Announcements carry
+  a category: `Alert(text, "email")` (`core/alerts.py`: timer, reminder, alarm, job_done, approval,
+  email, calendar, error, other; a plain string is "other"). Never classify by the text
+- Bus handlers run in order and `publish` waits for them (some topics fill in the dict they get).
+  A handler that talks to the network subscribes with `background=True` (its own task)
 - `"plugins"` permission: `self.ctx.run_tool(full_name, args)` calls another plugin's
   `"safe"` tool (the briefing gathers weather, calendar, timers and notes this way)
   `self.ctx.safe_tools()` gives those tools by full name (the protocols plugin checks steps
@@ -310,11 +314,27 @@ Each plugin = folder `plugins/<name>/` with:
   such a protocol always needs a yes to start by voice, because the workflow can do anything
 - `recorder.py` turns what the user does once into steps: pynput's listener threads only fill a queue,
   `run()` makes the steps. Typed text is kept only when Windows says it is a normal text field
-- Bus topic `"reply"`: the engine publishes the whole answer to each question once it is complete
-  (`_reply_done` in `voice/engine.py`). `plugins/telegram` uses it to talk to Jarvis from the phone: what
-  the user's own chat id writes to the bot goes to `"ask"`, the reply goes back to that chat. A picture or
-  video made (bus topic `"show_media"`) goes there too when the user asked from the phone in the last 30 minutes. A "yes" is
-  never taken from the phone (same rule as `plugins/remote`)
+- Bus topic `"reply"`: the engine publishes the whole answer to each question once it is complete,
+  as `{"text", "request_id", "channel"}` (`_reply_done` in `voice/engine.py`). Every turn has a request id
+  (frame metadata, the confirm gate, `ctx.current_request()`). Phone questions are `"ask"` dicts
+  `{"text", "request_id", "channel": "telegram"|"phone"}`: the engine queues them (`remote_queue`), asks
+  one when Jarvis is idle, doesn't speak the answer (`output.silent`, setting `speak_phone_questions`), and a
+  turn at the PC goes first (the phone question is asked again after it). Private mode answers the phone at
+  once. Telegram and the companion send only replies with their own request ids; `"show_media"` carries
+  the request id too (Gemini captures it), so media goes only to the device that asked
+- `plugins/telegram`: the user's own chat asks (text and voice notes, transcribed by `voice/voice_note.py`),
+  /tasks and /waiting; late answers come labelled; a refused token stops polling after 3 tries and shows
+  in the self-check (`BasePlugin.problem()`). A "yes" is never taken from Telegram
+- `plugins/companion` (replaced `plugins/remote`, 2026-12-14): an aiohttp HTTPS server on the Tailscale
+  address only (`bindable`), cert from `tailscale cert`, Host check, rate limits. "Pair my phone" gives a
+  one-time 6-digit code; devices (`devices.py`) keep only token and PIN hashes; 5 wrong PINs lock one.
+  API: state, ask, SSE events, voice, files (only files directly in Documents\Jarvis, by id), approvals,
+  job cancel. Phone approvals (the user's decision, 2026-12-14): only job/protocol/schedule ones, never
+  payments, deleting or calls (`phone_may_answer`), with the PIN; the engine takes them on bus topic
+  `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js` as is
+- ntfy (`plugins/phone`): full text only for the categories ticked in setting `alerts_phone` (default
+  timer, reminder, alarm, job_done, approval); the others get one line without details (`REDACTED`),
+  "other" gets nothing; nothing in private mode; errors log only the status, never the topic
 - `plugins/coding` runs Claude Code (`claude -p`) or Codex (`codex exec`) in a folder the user listed,
   one job at a time, the job on stdin, never commit/push. Claude Code gets no `ANTHROPIC_API_KEY` (it uses
   the user's own login) and runs commands only with `allow_commands` (then in its auto mode)

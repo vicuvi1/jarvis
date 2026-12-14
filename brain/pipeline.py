@@ -29,6 +29,7 @@ from pipecat.turns.user_start.external_user_turn_start_strategy import (
 from pipecat.turns.user_stop.external_user_turn_stop_strategy import ExternalUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
+from brain import romanian
 from brain.confirm import (
     CANCEL_JOB,
     NAMED_NO,
@@ -55,7 +56,6 @@ from brain.intelligence import (
     cost_line,
     spent_today,
 )
-from brain import romanian
 from brain.navigation import Navigation
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
@@ -154,6 +154,7 @@ class RouterProcessor(FrameProcessor):
         self.last_question = ""
         self.spent: float | None = 0.0
         self.request = ""
+        self.incoming_request_id = ""
         self.take_rest: Callable[[], str] = lambda: ""
         self.change_language: Callable[[str], None] | None = None
 
@@ -170,6 +171,7 @@ class RouterProcessor(FrameProcessor):
                     "enter private mode", "turn on private mode", "go private"):
                 self.change_privacy(True)
                 return
+            self.incoming_request_id = frame.metadata.get("request_id", "")
             if await self.handle(frame.text.strip(), local=local, typed=origin == "typed"):
                 return
             frame.text = with_time_note(self.request or frame.text.strip())
@@ -181,7 +183,8 @@ class RouterProcessor(FrameProcessor):
         """True if the transcript was handled here and must not go to Claude."""
         self.request = ""
         self.spent = 0.0
-        self.confirm.request_id = new_id()
+        self.confirm.request_id = self.incoming_request_id or new_id()
+        self.incoming_request_id = ""
         await self.start_fresh_after_a_break()
         if self.written:
             await self.push_frame(LLMMessagesAppendFrame(run_llm=False, messages=[

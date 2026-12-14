@@ -1,3 +1,6 @@
+import asyncio
+import sys
+
 import httpx
 import pytest
 
@@ -131,10 +134,16 @@ async def test_errors_never_carry_the_token(keys, jarvis, monkeypatch):  # noqa:
     assert str(refused.value) == "Telegram said: Unauthorized"
 
 
+async def settle():
+    """Let the background handlers (Telegram, ntfy) run."""
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
 @pytest.fixture
 async def owner(telegram, jarvis):  # noqa: F811
     """The user's own chat (id 555) is set; the background poll is stopped so the test drives
-    fetch() itself. Jarvis "answers" every question it is asked on the bus."""
+    fetch() itself. Jarvis "answers" every question it is asked on the bus, with its id."""
     telegram.task.cancel()
     telegram.task = None
     await jarvis.manager.update_setting("telegram", "owner_chat_id", " 555 ")
@@ -142,7 +151,8 @@ async def owner(telegram, jarvis):  # noqa: F811
 
     async def answer(question):
         telegram.asked.append(question)
-        await jarvis.manager.bus.publish("reply", telegram.reply)
+        await jarvis.manager.bus.publish("reply", {"text": telegram.reply, "channel": "telegram",
+                                                   "request_id": question["request_id"]})
 
     jarvis.manager.bus.subscribe("ask", answer)
     telegram.reply = "Sunny, 21 degrees.\n---\n| Hour | °C |\n|---|---|\n| 12 | 21 |"
@@ -152,12 +162,21 @@ async def owner(telegram, jarvis):  # noqa: F811
     return telegram
 
 
+def telegram_manager(plugin):
+    return plugin.manager
+
+
+def sent(plugin) -> list[str]:
+    return [body["text"] for method, body in plugin.calls if method == "sendMessage"]
+
+
 async def test_the_owner_asks_from_the_phone_and_gets_the_answer_in_the_chat(owner):
     questions = await owner.fetch(25)
     assert questions == ["What's the weather?"]
     assert owner.calls[-1][1]["timeout"] == 25
     await owner.answer(questions[0])
-    assert owner.asked == ["What's the weather?"]
+    assert [q["text"] for q in owner.asked] == ["What's the weather?"]
+    assert owner.asked[0]["channel"] == "telegram" and len(owner.asked[0]["request_id"]) == 12
     assert owner.calls[-1] == ("sendMessage", {
         "chat_id": 555, "text": "Sunny, 21 degrees.\n\n| Hour | °C |\n|---|---|\n| 12 | 21 |"})
     assert ("sendChatAction", {"chat_id": 555, "action": "typing"}) in owner.calls
@@ -181,22 +200,102 @@ async def test_only_the_owners_chat_can_ask(owner):
 async def test_a_yes_from_the_phone_never_confirms_anything(owner):
     await owner.answer("yes")
     assert owner.asked == []
-    assert owner.calls[-1] == ("sendMessage", {"chat_id": 555, "text": "A yes only counts at "
-                                               "the PC: say it or press Yes there."})
+    assert "A yes only counts at the PC" in owner.calls[-1][1]["text"]
 
 
-async def test_no_answer_in_time_says_so(owner, jarvis, monkeypatch):  # noqa: F811
+async def test_a_desktop_answer_never_goes_to_the_phone(owner, jarvis):  # noqa: F811
+    jarvis.manager.bus._handlers["ask"].clear()
+    waiting = asyncio.ensure_future(owner.answer("What's the weather?"))
+    await settle()
+    await jarvis.manager.bus.publish("reply", {"text": "Desktop answer", "request_id": "pc0000000001",
+                                               "channel": "typed"})
+    await jarvis.manager.bus.publish("reply", "An old-style reply")
+    await settle()
+    assert not waiting.done()
+    mine = next(iter(owner.questions))
+    await jarvis.manager.bus.publish("reply", {"text": "Phone answer", "request_id": mine})
+    await waiting
+    assert "Desktop answer" not in " ".join(sent(owner))
+    assert sent(owner)[-1] == "Phone answer"
+
+
+async def test_a_late_answer_is_sent_and_labelled(owner, jarvis, monkeypatch):  # noqa: F811
     monkeypatch.setattr("jarvis_plugin_telegram.WAIT_FOR_REPLY_SECS", 0.01)
     jarvis.manager.bus._handlers["ask"].clear()
-    await owner.answer("Hello?")
-    assert "didn't answer in time" in owner.calls[-1][1]["text"]
+    await owner.answer("Plan my whole week please")
+    assert "still busy" in sent(owner)[-1]
+    request_id = next(iter(owner.questions))
+    await jarvis.manager.bus.publish("reply", {"text": "Here is the plan.", "request_id": request_id})
+    await settle()
+    assert sent(owner)[-1].startswith("(late answer to: Plan my whole week please)")
+    assert sent(owner)[-1].endswith("Here is the plan.")
+    await jarvis.manager.bus.publish("reply", {"text": "Again", "request_id": request_id})
+    await settle()
+    assert "Again" not in sent(owner)[-1]
+
+
+async def test_two_messages_are_both_answered(owner, jarvis):  # noqa: F811
+    await asyncio.gather(owner.answer("first"), owner.answer("second"))
+    assert [q["text"] for q in owner.asked] == ["first", "second"]
+    assert sent(owner).count(sys.modules["jarvis_plugin_telegram"].for_the_chat(owner.reply)) == 2
+
+
+async def test_the_same_text_twice_is_asked_twice(owner):
+    await owner.answer("Flip a coin")
+    await owner.answer("Flip a coin")
+    assert len(owner.asked) == 2
 
 
 async def test_a_long_answer_is_sent_in_pieces(owner):
     owner.reply = "word " * 1000
     await owner.answer("Tell me a story")
-    sent = [body["text"] for method, body in owner.calls if method == "sendMessage"]
-    assert len(sent) == 2 and "".join(sent) == ("word " * 1000).strip()
+    pieces = [body["text"] for method, body in owner.calls if method == "sendMessage"]
+    assert len(pieces) == 2 and "".join(pieces) == ("word " * 1000).strip()
+
+
+async def test_commands_list_jobs_and_approvals(owner, jarvis):  # noqa: F811
+    await owner.answer("/waiting")
+    assert sent(owner)[-1] == "Nothing waits for your yes."
+    await owner.on_approvals([{"id": "a1", "summary": "Send the report to Dana", "source": "job"}])
+    await owner.answer("/waiting")
+    assert "Send the report to Dana" in sent(owner)[-1]
+    await owner.answer("/tasks")
+    assert "No recent jobs" in sent(owner)[-1] or "task-" in sent(owner)[-1]
+    assert owner.asked == []
+
+
+async def test_a_voice_note_is_transcribed_and_asked(owner, monkeypatch):
+    async def call(method, body):
+        owner.calls.append((method, body))
+        return {"ok": True, "result": {"file_path": "voice/1.oga"}}
+
+    monkeypatch.setattr(owner, "call", call)
+
+    def reply(request):
+        return httpx.Response(200, content=b"ogg bytes")
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(reply), **kw))
+    monkeypatch.setattr("jarvis_plugin_telegram.words", lambda data, language: "what time is it")
+    await owner.answer({"voice": {"file_id": "F1", "file_size": 9}})
+    assert [q["text"] for q in owner.asked] == ["what time is it"]
+    assert "🎙 what time is it" in sent(owner)
+
+
+async def test_a_refused_token_stops_polling_after_three_tries(telegram, jarvis, monkeypatch):  # noqa: F811
+    telegram.task.cancel()
+    telegram.manager = jarvis.manager
+
+    async def refuse(method, body):
+        raise RuntimeError("Telegram said: Unauthorized")
+
+    monkeypatch.setattr(telegram, "call", refuse)
+    monkeypatch.setattr("jarvis_plugin_telegram.RETRY_SECS", 0)
+    telegram.ctx.settings.app_settings.set("plugin.telegram.owner_chat_id", "555")
+    await asyncio.wait_for(telegram.poll(), 2)
+    assert "refused the bot token" in telegram.not_ready()
+    assert ("telegram", telegram.problem()) in telegram_manager(telegram).problems()
 
 
 @pytest.fixture
@@ -215,11 +314,18 @@ def uploads(owner, monkeypatch):
     return sent
 
 
+async def ask_for_media(owner) -> str:
+    await owner.answer("Make a picture of a red fox")
+    return next(iter(owner.questions))
+
+
 async def test_a_picture_asked_from_the_phone_arrives_in_the_chat(owner, uploads, tmp_path):
     picture = tmp_path / "Red fox.jpeg"
     picture.write_bytes(b"jpeg")
-    await owner.answer("Make a picture of a red fox")
-    await owner.ctx.bus.publish("show_media", {"path": str(picture), "kind": "picture"})
+    request_id = await ask_for_media(owner)
+    await owner.ctx.bus.publish("show_media", {"path": str(picture), "kind": "picture",
+                                               "request_id": request_id})
+    await settle()
     assert uploads == [("sendPhoto", "photo", "Red fox.jpeg",
                         {"chat_id": "555", "caption": "Your picture is ready: Red fox.jpeg"})]
 
@@ -227,19 +333,22 @@ async def test_a_picture_asked_from_the_phone_arrives_in_the_chat(owner, uploads
 async def test_a_video_goes_as_a_video_and_falls_back_to_a_file(owner, uploads, tmp_path):
     video = tmp_path / "Fox.mp4"
     video.write_bytes(b"mp4")
-    await owner.answer("Make a video of a fox")
+    request_id = await ask_for_media(owner)
     owner.refuse = {"sendVideo"}
-    await owner.ctx.bus.publish("show_media", {"path": str(video), "kind": "video"})
+    await owner.ctx.bus.publish("show_media", {"path": str(video), "kind": "video",
+                                               "request_id": request_id})
+    await settle()
     assert [(method, name) for method, _, name, _ in uploads] == [("sendDocument", "Fox.mp4")]
 
 
-async def test_media_made_at_the_pc_stays_on_the_pc(owner, uploads, tmp_path, monkeypatch):
+async def test_media_made_at_the_pc_stays_on_the_pc(owner, uploads, tmp_path):
     picture = tmp_path / "Fox.jpeg"
     picture.write_bytes(b"jpeg")
+    await ask_for_media(owner)
     await owner.ctx.bus.publish("show_media", {"path": str(picture), "kind": "picture"})
-    await owner.answer("Make a picture of a fox")
-    monkeypatch.setattr("jarvis_plugin_telegram.MEDIA_AFTER_PHONE_SECS", -1)
-    await owner.ctx.bus.publish("show_media", {"path": str(picture), "kind": "picture"})
+    await owner.ctx.bus.publish("show_media", {"path": str(picture), "kind": "picture",
+                                               "request_id": "pc0000000001"})
+    await settle()
     assert uploads == []
 
 
@@ -248,8 +357,10 @@ async def test_a_file_too_big_for_telegram_is_only_mentioned(owner, uploads, tmp
     video = tmp_path / "Long.mp4"
     video.write_bytes(b"x" * 20)
     monkeypatch.setattr("jarvis_plugin_telegram.UPLOAD_LIMIT", 10)
-    await owner.answer("Make a long video")
-    await owner.ctx.bus.publish("show_media", {"path": str(video), "kind": "video"})
+    request_id = await ask_for_media(owner)
+    await owner.ctx.bus.publish("show_media", {"path": str(video), "kind": "video",
+                                               "request_id": request_id})
+    await settle()
     assert uploads == []
     assert "too big for Telegram" in owner.calls[-1][1]["text"]
 

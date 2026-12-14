@@ -4,25 +4,36 @@ from collections.abc import Awaitable, Callable
 
 from loguru import logger
 
+from core.loops import spawn
+
 Handler = Callable[[object], Awaitable[None]]
 
 
 class EventBus:
     """publish("timer.done", data) calls every async handler subscribed to "timer.done".
 
-    A failing handler is logged and skipped; the others still run.
+    Handlers run one after another and publish waits for them, because some topics need
+    it: "phone_reply" and "ask_yes" handlers fill in or act on the dict they get before the
+    publisher goes on, and many tests check what a handler did right after publish. A
+    handler that talks to the network (ntfy, Telegram) subscribes with background=True: it
+    runs as its own task, so a slow server never holds up whoever published. A failing
+    handler is logged and skipped.
     """
 
     def __init__(self):
-        self._handlers: dict[str, list[Handler]] = defaultdict(list)
+        self._handlers: dict[str, list[tuple[Handler, bool]]] = defaultdict(list)
 
-    def subscribe(self, topic: str, handler: Handler) -> Callable[[], None]:
+    def subscribe(self, topic: str, handler: Handler, background: bool = False) -> Callable[[], None]:
         """Returns a function that unsubscribes the handler."""
-        self._handlers[topic].append(handler)
-        return lambda: self._handlers[topic].remove(handler)
+        entry = (handler, background)
+        self._handlers[topic].append(entry)
+        return lambda: self._handlers[topic].remove(entry)
 
     async def publish(self, topic: str, data: object = None):
-        for handler in list(self._handlers[topic]):
+        for handler, background in list(self._handlers[topic]):
+            if background:
+                spawn(handler(data), f"{topic} handler")
+                continue
             try:
                 await handler(data)
             except Exception:  # noqa: BLE001

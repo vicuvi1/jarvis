@@ -95,9 +95,11 @@ def add_missing_turn_columns(db: sqlite3.Connection):
             db.execute(f"ALTER TABLE turns ADD COLUMN {column} INTEGER")
 
 
-def add_history(db: sqlite3.Connection, role: str, text: str, conversation: int | None = None):
-    db.execute("INSERT INTO history (ts, role, text, conversation) VALUES (?, ?, ?, ?)",
-               (time.time(), role, text, conversation))
+def add_history(db: sqlite3.Connection, role: str, text: str, conversation: int | None = None,
+                channel: str = ""):
+    """channel: where a question came from when it wasn't the PC ("telegram", "phone")."""
+    db.execute("INSERT INTO history (ts, role, text, conversation, channel) VALUES (?, ?, ?, ?, ?)",
+               (time.time(), role, text, conversation, channel or ""))
 
 
 def find_requests(db: sqlite3.Connection, query: str, limit: int = 30) -> list[dict]:

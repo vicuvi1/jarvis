@@ -11,6 +11,7 @@ import asyncio
 import os
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from functools import partial
 
@@ -48,7 +49,7 @@ from brain.pipeline import build_brain
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
 from core import log, providers
 from core.alerts import allowed
-from core.approvals import Approvals
+from core.approvals import Approvals, new_id
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
 from core.turns import TurnLog
@@ -77,6 +78,10 @@ WATCH_EVERY_SECS = 4
 RESTART_DELAY_SECS = 3
 RETRY_AFTER_FAILURE_SECS = 30
 QUICK_RESTARTS_BEFORE_SLOWING_DOWN = 3
+PRIVATE_ON_PC = "Jarvis is in private mode on the PC, so it can't answer the phone now."
+NOTHING_TO_SAY = "(Nothing to answer.)"
+REMOTE_CHANNELS = ("telegram", "phone")
+CHANNEL_OF = {"typed": "typed", "button": "window", "jarvis": "jarvis", "key": "voice", "voice": "voice"}
 NO_MICROPHONE = "No microphone found. Plug one in: Jarvis tries again every 30 seconds."
 KEEPS_STOPPING = "The voice engine keeps stopping. Trying again every 30 seconds; see logs\\jarvis.log."
 GO_ON_NOTE = ("[The user only said \"{said}\" to show they're listening. Go on from where you "
@@ -134,11 +139,15 @@ class VoiceEngine:
             manager.approvals = Approvals()
         self.approvals = manager.approvals
         self.manager.bus.subscribe("ask_yes", self._ask_yes)
+        self.manager.bus.subscribe("answer_approval", self._approval_from_phone)
         self.manager.bus.subscribe("withdraw_yes", self._withdraw_yes)
         self.manager.bus.subscribe("conversation", self._on_conversation)
         self.conversation = False
         self.conversation_timer: asyncio.TimerHandle | None = None
-        self.manager.bus.subscribe("ask", partial(self._send_text, how="jarvis"))
+        self.manager.bus.subscribe("ask", self._on_ask)
+        self.remote_queue: deque[dict] = deque()
+        self.remote_turn: dict | None = None
+        self.request: dict = {}
         self.work: Work | None = None
         self.turns = TurnLog(manager.db, lambda: manager.app_settings.get("keep_recordings"))
         self.private = False
@@ -197,6 +206,8 @@ class VoiceEngine:
         if event["type"] == "status":
             self.status = event["value"]
             self.ducker.follow("listening" if self.conversation else event["value"])
+            if event["value"] == "idle" and (self.remote_turn or self.remote_queue):
+                self.loop.call_soon_threadsafe(self._remote_idle)
         if self.private and event["type"] in ("user", "assistant", "assistant_end", "work"):
             event = {**event, "private": True}
         if event["type"] == "status" or (event["type"] == "user" and not self.private):
@@ -591,16 +602,81 @@ class VoiceEngine:
         self.on_event({"type": "dictation", "text": text})
         self.on_event({"type": "status", "value": "idle"})
 
-    async def _send_text(self, text: str, how: str = "typed"):
+    async def _on_ask(self, data):
+        """Bus topic "ask": a plugin asks as if the user had said it (a plain string), or a
+        question from the phone ({"text", "request_id", "channel"}). Phone questions wait in
+        line: one at a time, never over a conversation at the PC."""
+        if isinstance(data, str):
+            await self._send_text(data, how="jarvis")
+            return
+        request = {"text": str(data.get("text", "")).strip(),
+                   "request_id": data.get("request_id") or new_id(),
+                   "channel": data.get("channel") if data.get("channel") in REMOTE_CHANNELS else "phone"}
+        if not request["text"]:
+            return
+        if self.private or self.switching_privacy:
+            await self._publish_reply(PRIVATE_ON_PC, request)
+            return
+        self.remote_queue.append(request)
+        self._next_remote()
+
+    def _next_remote(self):
+        """Ask the next phone question if Jarvis is free."""
+        if self.private and self.remote_queue:
+            for request in list(self.remote_queue):
+                asyncio.ensure_future(self._publish_reply(PRIVATE_ON_PC, request))
+            self.remote_queue.clear()
+            return
+        if (self.remote_turn or not self.remote_queue or not self.transcript_tap
+                or self.status != "idle" or self.claude_busy or self.switching_privacy
+                or (self.gate and self.gate.held)):
+            return
+        request = self.remote_queue.popleft()
+        asyncio.ensure_future(self._send_text(request["text"], how="phone", request=request))
+
+    def _remote_idle(self):
+        """Jarvis is idle: a phone turn that ended without a reply (stop, nothing to say)
+        is answered with that, then the next one may go."""
+        if self.remote_turn and not self.claude_busy and self.status == "idle":
+            asyncio.ensure_future(self._publish_reply(self.reply_text.strip() or NOTHING_TO_SAY,
+                                                      self.remote_turn))
+            self._end_remote_turn()
+        self._next_remote()
+
+    def _remote_waits(self):
+        """The user talks or types at the PC during a phone turn: the PC goes first and the
+        phone question is asked again after it."""
+        if self.remote_turn:
+            self.remote_queue.appendleft(self.remote_turn)
+            self._end_remote_turn()
+
+    def _end_remote_turn(self):
+        self.remote_turn = None
+        if self.output:
+            self.output.silent = False
+
+    async def _publish_reply(self, text: str, request: dict):
+        await self.manager.bus.publish("reply", {"text": text, "request_id": request.get("request_id", ""),
+                                                 "channel": request.get("channel", "")})
+
+    async def _send_text(self, text: str, how: str = "typed", request: dict | None = None):
         if self.switching_privacy or (self.private and how not in ("typed", "button")):
             return
         if not self.transcript_tap:
             self.on_event({"type": "error", "message": "Jarvis is still starting. Try again."})
             return
         now = time.monotonic()
-        if ((how, text) == self.last_sent and not self.reply_given
+        if (how != "phone" and (how, text) == self.last_sent and not self.reply_given
                 and now - self.last_sent_at < SAME_CLICK_SECS):
             return
+        if how == "phone":
+            self.remote_turn = request
+            if self.output:
+                self.output.silent = not self.manager.app_settings.get("speak_phone_questions")
+        else:
+            self._remote_waits()
+            request = {"request_id": new_id(), "channel": CHANNEL_OF.get(how, how)}
+        self._set_request(request)
         self._cancel_transcript_timeout()
         self.last_sent, self.last_sent_at = (how, text), now
         self.turn = {"released": time.perf_counter(), "typed": True}
@@ -609,16 +685,26 @@ class VoiceEngine:
         self.turns.set(text=text)
         self._stop_work()
         self._begin_work(text)
-        self.on_event({"type": "user", "text": text})
+        user = {"type": "user", "text": text}
+        if how == "phone":
+            user["channel"] = request["channel"]
+        self.on_event(user)
         self.on_event({"type": "status", "value": "thinking"})
         self._listen_while_thinking()
         frame = TranscriptionFrame(text=text, user_id="", timestamp=str(time.time()),
                                    finalized=True)
         frame.metadata["origin"] = how
+        frame.metadata["request_id"] = request["request_id"]
+        frame.metadata["channel"] = request["channel"]
         await self.transcript_tap.broadcast_interruption()
         await self.transcript_tap.push_frame(ProposedUserStartedSpeakingFrame())
         await self.transcript_tap.push_frame(frame)
         await self.transcript_tap.push_frame(ProposedUserStoppedSpeakingFrame())
+
+    def _set_request(self, request: dict):
+        """The turn being answered; plugins see it (ctx.current_request)."""
+        self.request = {"request_id": request["request_id"], "channel": request["channel"]}
+        self.manager.current_request = dict(self.request)
 
     def _after_turn(self, had_speech: bool):
         if not had_speech:
@@ -646,6 +732,8 @@ class VoiceEngine:
     def _begin_input(self, dictate: bool, lead_secs: float = 0.0):
         """lead_secs: how long the user had been talking before the gate noticed it."""
         self._cancel_transcript_timeout()
+        if not dictate:
+            self._remote_waits()
         self.interrupted_speech = self.speaking and not dictate
         if self.speaking:
             self.on_event({"type": "audio_event", "kind": "cut"})
@@ -889,6 +977,9 @@ class VoiceEngine:
                 frame.text = "Stop."
         self.interrupted_speech = False
         self.restarts_in_a_row = 0
+        if frame.metadata.get("origin") == "mic":
+            self._set_request({"request_id": new_id(), "channel": "voice"})
+            frame.metadata["request_id"] = self.request["request_id"]
         self._conversation_goes_on()
         self._new_reply()
         if self.turn and "stt" not in self.turn:
@@ -944,11 +1035,16 @@ class VoiceEngine:
         """A Yes or No button on one row of the window's approval list."""
         asyncio.run_coroutine_threadsafe(self._answer_approval(approval_id, yes), self.loop)
 
-    async def _answer_approval(self, approval_id: str, yes: bool):
+    async def _approval_from_phone(self, answer: dict):
+        """Bus topic "answer_approval": the companion app checked the device, its PIN and the
+        user's rules for phone approvals; logged with answered_via "phone"."""
+        await self._answer_approval(answer["id"], answer["yes"], "phone")
+
+    async def _answer_approval(self, approval_id: str, yes: bool, via: str = "window"):
         if self.brain:
-            await self.brain.router.answer_by_id(approval_id, yes)
+            await self.brain.router.answer_by_id(approval_id, yes, via)
             return
-        action = self.approvals.take(approval_id, "yes" if yes else "no", "window")
+        action = self.approvals.take(approval_id, "yes" if yes else "no", via)
         if action and yes and not action.from_tool:
             await self._announce(await action.run())
 
@@ -991,14 +1087,19 @@ class VoiceEngine:
             self._reply_done()
 
     def _reply_done(self):
-        """Bus topic "reply": the whole answer to the last question, once it is complete (the
-        Telegram plugin sends it to the phone that asked)."""
+        """Bus topic "reply": the whole answer to the last question, once it is complete, as
+        {"text", "request_id", "channel"} (Telegram and the companion send only the replies
+        to their own questions)."""
         if not self.private:
             self.loop.call_soon_threadsafe(self._tell_reply, self.reply_text.strip())
 
     def _tell_reply(self, text: str):
-        if not self.private:
-            asyncio.ensure_future(self.manager.bus.publish("reply", text))
+        if self.private:
+            return
+        request = self.remote_turn or self.request
+        if self.remote_turn:
+            self._end_remote_turn()
+        asyncio.ensure_future(self._publish_reply(text, request))
 
     def _on_llm(self, frame):
         """Shows Claude's reply as it streams, and keeps track of whether Claude is done:

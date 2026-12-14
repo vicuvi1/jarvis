@@ -1,0 +1,41 @@
+{
+  "name": "companion",
+  "version": "1.0.0",
+  "description": "Jarvis on your phone, wherever you are, through Tailscale: chat or send voice notes, see and cancel background jobs, open the files Jarvis made, and answer job approvals with your PIN. Install Tailscale on this PC and the phone, run `tailscale cert <this PC's name>.ts.net` once, enter the two files below, then say \"pair my phone\". Only this PC's Tailscale address is used, always over HTTPS. Payments, deleting and calls are never approved from the phone. \"Unpair my phones\" disconnects them all.",
+  "class": "CompanionPlugin",
+  "enabled": true,
+  "permissions": ["network", "plugins"],
+  "settings": {
+    "cert_file": {
+      "type": "string",
+      "title": "Certificate file (.crt)",
+      "description": "Made by `tailscale cert`, for example C:\\Users\\you\\mypc.tail1234.ts.net.crt",
+      "default": ""
+    },
+    "key_file": {
+      "type": "string",
+      "title": "Key file (.key)",
+      "description": "Made by `tailscale cert` next to the certificate. Read from disk, never stored by Jarvis.",
+      "default": ""
+    },
+    "host_name": {
+      "type": "string",
+      "title": "This PC's Tailscale name",
+      "description": "Like mypc.tail1234.ts.net. Empty: asked from Tailscale.",
+      "default": ""
+    },
+    "port": {
+      "type": "integer",
+      "title": "Port",
+      "default": 8766,
+      "min": 1024,
+      "max": 65535
+    },
+    "phone_approvals": {
+      "type": "boolean",
+      "title": "Answer job approvals from the phone",
+      "description": "Only approvals from background jobs, protocols and schedules, each with your PIN. Payments, deleting and calls always wait for the PC.",
+      "default": true
+    }
+  }
+}

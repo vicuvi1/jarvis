@@ -7,9 +7,12 @@ himself "Ana" never becomes "Ana". Incoming messages are data from outside: alwa
 Talking to Jarvis from the phone: when the user enters their own chat id, what that one chat
 writes to the bot is a question to Jarvis (bus topic "ask"), and the answer (bus topic "reply")
 is sent back to it. Telegram tells the bot who wrote, so nobody else can ask. A "yes" is never
-taken from the phone: actions that need one are still confirmed at the PC.
-A picture or video Jarvis makes (bus topic "show_media") goes to the same chat when the user
-asked from the phone shortly before.
+taken from Telegram: actions that need one are confirmed at the PC (or in the companion app).
+Every question gets its own request id; only the reply with that id goes back to the chat, so
+a question asked at the PC meanwhile never ends up on the phone. A picture or video Jarvis
+makes (bus topic "show_media") goes to the chat only when the phone asked for it. Voice notes
+are transcribed on the PC. /tasks and /waiting list jobs and approvals. Telegram is not
+end-to-end encrypted.
 """
 import asyncio
 import time
@@ -18,8 +21,11 @@ from pathlib import Path
 import httpx
 
 from brain.confirm import is_yes
+from core.approvals import new_id
+from core.loops import spawn
 from core.plugin import BasePlugin, Tool, ToolResult
 from core.replies import split_reply
+from voice.voice_note import words
 
 API = "https://api.telegram.org"
 POLL_SECS = 300
@@ -30,9 +36,15 @@ WAIT_FOR_MESSAGES_SECS = 25
 WAIT_FOR_REPLY_SECS = 120
 RETRY_SECS = 15
 TELEGRAM_LIMIT = 4000
-NO_REPLY = "Jarvis didn't answer in time. Is it running and not busy?"
-YES_AT_PC = "A yes only counts at the PC: say it or press Yes there."
-MEDIA_AFTER_PHONE_SECS = 30 * 60
+NO_REPLY = "Jarvis didn't answer."
+STILL_WORKING = "Jarvis is still busy with it; the answer will come here when it's ready."
+YES_AT_PC = "A yes only counts at the PC (or in the companion app): say it or press Yes there."
+KEEP_ASKED_SECS = 30 * 60
+REFUSED_TIMES = 3
+TOKEN_REFUSED = ("Telegram refused the bot token three times in a row. Check it in Jarvis "
+                 "settings (from @BotFather), then turn the plugin off and on.")
+VOICE_LIMIT = 10_000_000
+NOT_HEARD = "I couldn't make out any words in that voice message."
 PHOTO_LIMIT = 10_000_000
 UPLOAD_LIMIT = 50_000_000
 UPLOAD_SECS = 180
@@ -43,6 +55,17 @@ def checked(response: httpx.Response) -> dict:
     if not answer.get("ok"):
         raise RuntimeError(f"Telegram said: {answer.get('description', response.status_code)}")
     return answer
+
+
+def first_words(text: str, count: int = 6) -> str:
+    said = text.split()
+    return " ".join(said[:count]) + ("…" if len(said) > count else "")
+
+
+def refused(error: Exception) -> bool:
+    """The token is wrong or revoked (not a network problem)."""
+    text = str(error)
+    return "Unauthorized" in text or "Not Found" in text
 
 
 def parse_chat_id(text) -> int | None:
@@ -81,24 +104,39 @@ class TelegramPlugin(BasePlugin):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS messages (update_id INTEGER PRIMARY KEY, "
             "chat_id INTEGER, sender TEXT, text TEXT, ts REAL, unread INTEGER DEFAULT 1)")
-        self.waiting: asyncio.Future | None = None
-        self.unsubscribe = self.ctx.bus.subscribe("reply", self.on_reply)
-        self.unsubscribe_phone = self.ctx.bus.subscribe("phone", self.to_my_phone)
-        self.unsubscribe_media = self.ctx.bus.subscribe("show_media", self.media_to_my_phone)
-        self.phone_asked = None
+        # request id -> {"question", "future", "at", "late"}: questions this chat asked.
+        self.questions: dict[str, dict] = {}
+        self.approvals: list[dict] = []
+        self.refused = ""
+        self.unsubscribe = [
+            self.ctx.bus.subscribe("reply", self.on_reply, background=True),
+            self.ctx.bus.subscribe("phone", self.to_my_phone, background=True),
+            self.ctx.bus.subscribe("show_media", self.media_to_my_phone, background=True),
+            self.ctx.bus.subscribe("approvals", self.on_approvals),
+        ]
         self.task = asyncio.create_task(self.poll()) if self.token() else None
 
     async def teardown(self):
-        self.unsubscribe()
-        self.unsubscribe_phone()
-        self.unsubscribe_media()
+        for unsubscribe in self.unsubscribe:
+            unsubscribe()
         if self.task:
             self.task.cancel()
 
+    def not_ready(self) -> str | None:
+        return self.refused or None
+
+    def problem(self) -> str | None:
+        return self.refused or None
+
+    async def on_approvals(self, approvals: list[dict]):
+        self.approvals = approvals
+
     async def on_settings_changed(self, key: str, value):
-        if key == "owner_chat_id" and self.task:
-            self.task.cancel()
-            self.task = asyncio.create_task(self.poll())
+        if key == "bot_token" or (key == "owner_chat_id" and self.task):
+            self.refused = ""
+            if self.task:
+                self.task.cancel()
+            self.task = asyncio.create_task(self.poll()) if self.token() else None
 
     def owner(self) -> int | None:
         return parse_chat_id(self.ctx.settings.get("owner_chat_id"))
@@ -192,7 +230,7 @@ class TelegramPlugin(BasePlugin):
             lines.append(f"[{time.strftime('%a %H:%M', time.localtime(ts))}] {who}: {text}")
         return ToolResult("\n".join(lines), untrusted=True)
 
-    async def fetch(self, wait: int = 0) -> list[str]:
+    async def fetch(self, wait: int = 0) -> list:
         """Get new messages from Telegram and save them. Only text from one-to-one chats.
         Returns what the user wrote from their own chat: questions for Jarvis, not messages
         to read (saved as already read). wait: how long Telegram may hold the call open
@@ -210,6 +248,8 @@ class TelegramPlugin(BasePlugin):
             from_owner = owner is not None and private and chat.get("id") == owner
             if from_owner and text:
                 questions.append(text)
+            elif from_owner and (message.get("voice") or {}).get("file_id"):
+                questions.append({"voice": message["voice"]})
             name = " ".join(filter(None, [sender.get("first_name"), sender.get("last_name")]))
             self.ctx.store.execute(
                 "INSERT OR IGNORE INTO messages VALUES (?, ?, ?, ?, ?, ?)",
@@ -224,23 +264,39 @@ class TelegramPlugin(BasePlugin):
         """Telegram keeps messages for a bot only 24 hours, so collect them now and then.
         With the user's own chat id set, wait for messages all the time, so a question from
         the phone is answered at once."""
+        refusals = 0
         while True:
             if not self.owner():
                 await asyncio.sleep(POLL_SECS)
             try:
                 questions = await self.fetch(WAIT_FOR_MESSAGES_SECS if self.owner() else 0)
             except Exception as error:  # noqa: BLE001
+                refusals = refusals + 1 if refused(error) else 0
                 self.ctx.log.warning(f"Telegram check failed: {type(error).__name__}")
+                if refusals >= REFUSED_TIMES:
+                    self.refused = TOKEN_REFUSED
+                    self.ctx.log.warning(TOKEN_REFUSED)
+                    return
                 await asyncio.sleep(RETRY_SECS)
                 continue
+            refusals = 0
             for question in questions:
-                await self.answer(question)
+                spawn(self.answer(question), "telegram question")
 
-    async def answer(self, question: str):
-        """One question from the user's phone: Jarvis answers it as if it were typed, and the
-        reply goes back to the chat."""
+    async def answer(self, question):
+        """One question from the user's phone (text, or a voice note): Jarvis answers it as if
+        it were typed, without saying it out loud at the PC, and the reply goes back to the
+        chat. A reply that comes after the wait is still sent, marked as late."""
         owner = self.owner()
-        self.phone_asked = time.monotonic()
+        if isinstance(question, dict):
+            question = await self.hear(question["voice"])
+            if not question:
+                await self.tell(owner, NOT_HEARD)
+                return
+            await self.tell(owner, f"🎙 {question}")
+        if question.strip().lower() in ("/tasks", "/waiting"):
+            await self.tell(owner, await self.command(question.strip().lower()))
+            return
         request = {"text": question, "reply": None}
         await self.ctx.bus.publish("phone_reply", request)
         if request["reply"]:
@@ -249,23 +305,75 @@ class TelegramPlugin(BasePlugin):
         if is_yes(question):
             await self.tell(owner, YES_AT_PC)
             return
-        self.waiting = asyncio.get_running_loop().create_future()
+        request_id = new_id()
+        future = asyncio.get_running_loop().create_future()
+        self.forget_old()
+        self.questions[request_id] = {"question": question, "future": future,
+                                  "at": time.monotonic(), "late": False}
         try:
             await self.call("sendChatAction", {"chat_id": owner, "action": "typing"})
-            await self.ctx.bus.publish("ask", question)
-            reply = await asyncio.wait_for(self.waiting, WAIT_FOR_REPLY_SECS)
+        except Exception as error:  # noqa: BLE001
+            self.ctx.log.warning(f"Telegram typing sign failed: {type(error).__name__}")
+        await self.ctx.bus.publish("ask", {"text": question, "request_id": request_id,
+                                           "channel": "telegram"})
+        try:
+            reply = await asyncio.wait_for(asyncio.shield(future), WAIT_FOR_REPLY_SECS)
         except TimeoutError:
-            reply = NO_REPLY
-        except RuntimeError as error:
-            self.ctx.log.warning(f"Telegram question failed: {error}")
+            self.questions[request_id]["late"] = True
+            await self.tell(owner, STILL_WORKING)
             return
-        finally:
-            self.waiting = None
         await self.tell(owner, for_the_chat(reply) or NO_REPLY)
 
-    async def on_reply(self, text: str):
-        if self.waiting and not self.waiting.done():
-            self.waiting.set_result(text)
+    def forget_old(self):
+        now = time.monotonic()
+        for request_id in [r for r, a in self.questions.items() if now - a["at"] > KEEP_ASKED_SECS]:
+            del self.questions[request_id]
+
+    async def on_reply(self, event):
+        """Bus topic "reply": only the answers to this chat's own questions."""
+        if not isinstance(event, dict):
+            return
+        asked = self.questions.get(event.get("request_id") or "")
+        if not asked:
+            return
+        if asked["late"]:
+            asked["late"] = False
+            await self.tell(self.owner(), f"(late answer to: {first_words(asked['question'])})\n\n"
+                                          f"{for_the_chat(event.get('text', '')) or NO_REPLY}")
+        elif not asked["future"].done():
+            asked["future"].set_result(event.get("text", ""))
+
+    async def hear(self, voice: dict) -> str:
+        """Download a voice note and transcribe it on the PC."""
+        if voice.get("file_size", 0) > VOICE_LIMIT:
+            return ""
+        try:
+            path = (await self.call("getFile", {"file_id": voice["file_id"]}))["result"]["file_path"]
+            async with httpx.AsyncClient(timeout=60) as client:
+                try:
+                    response = await client.get(f"{API}/file/bot{self.token()}/{path}")
+                except httpx.TransportError as error:
+                    raise httpx.TransportError(type(error).__name__) from None
+            if response.status_code != 200 or len(response.content) > VOICE_LIMIT:
+                return ""
+            language = self.ctx.settings.app_settings.get("language", "en")
+            return await asyncio.to_thread(words, response.content, language)
+        except Exception as error:  # noqa: BLE001
+            self.ctx.log.warning(f"Telegram voice note failed: {type(error).__name__}")
+            return ""
+
+    async def command(self, command: str) -> str:
+        """/tasks: the background jobs. /waiting: what waits for a yes (answer it at the PC
+        or in the companion app)."""
+        if command == "/waiting":
+            if not self.approvals:
+                return "Nothing waits for your yes."
+            return "Waiting for your yes (answer at the PC or in the companion app):\n" + "\n".join(
+                f"• {a['summary']}" for a in self.approvals)
+        if not self.ctx.run_tool:
+            return "Jobs can't be listed."
+        result = await self.ctx.run_tool("tasks__list", {})
+        return result.content if not result.is_error else "Jobs can't be listed right now."
 
     async def to_my_phone(self, text: str):
         """Bus topic "phone": a note from Jarvis to the user's own chat (the wake-up alarm
@@ -275,11 +383,9 @@ class TelegramPlugin(BasePlugin):
 
     async def media_to_my_phone(self, media: dict):
         """Bus topic "show_media": a picture or video Jarvis made goes to the user's own chat
-        when they asked from the phone in the last half hour."""
+        only when this chat asked for it (its request id)."""
         owner = self.owner()
-        if not self.token() or owner is None or self.phone_asked is None:
-            return
-        if time.monotonic() - self.phone_asked > MEDIA_AFTER_PHONE_SECS:
+        if not self.token() or owner is None or media.get("request_id") not in self.questions:
             return
         path = Path(media.get("path") or "")
         if not path.is_file():
