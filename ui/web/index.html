@@ -149,12 +149,24 @@
           <button id="new-protocol" type="button" class="primary">New protocol</button>
           <button id="protocol-example" type="button" class="secondary">Start from an example</button>
         </div>
+        <p class="note">Or add a ready-made one, and change it as you like:</p>
+        <div id="protocol-templates" class="protocol-templates" aria-label="Ready-made protocols"></div>
       </div>
       <div id="protocol-editor" class="protocol-editor" hidden>
         <label class="protocol-name">Name
           <input id="protocol-name" type="text" maxlength="40" placeholder="work" autocomplete="off">
         </label>
         <p id="protocol-say" class="note"></p>
+        <div id="protocol-tabs" class="protocol-tabs" role="tablist" aria-label="Protocol">
+          <button id="protocol-tab-steps" type="button" role="tab" class="on">Steps</button>
+          <button id="protocol-tab-history" type="button" role="tab">History</button>
+          <button id="protocol-tab-versions" type="button" role="tab">Versions</button>
+        </div>
+        <div id="protocol-history" class="protocol-history" hidden></div>
+        <div id="protocol-versions" class="protocol-history" hidden></div>
+        <div id="protocol-steps-tab" class="protocol-steps-tab">
+        <section id="protocol-triggers" class="protocol-triggers" aria-label="What starts it"></section>
+        <div id="protocol-chips" class="protocol-chips" aria-label="Values you can use in a step"></div>
         <ul id="protocol-notes" class="protocol-notes"></ul>
         <ol id="protocol-edit-steps" class="steps-edit"></ol>
         <div class="protocol-record">
@@ -163,8 +175,10 @@
         </div>
         <p class="note">Or add a step yourself:</p>
         <div id="protocol-add" class="ideas" aria-label="Add a step"></div>
+        </div>
         <div class="protocol-end">
           <button id="protocol-save" type="button" class="primary">Save</button>
+          <button id="protocol-test" type="button" class="secondary" title="Saves it, then runs it: reads run for real, everything outward is only written down in History.">Test run</button>
           <button id="protocol-cancel" type="button" class="secondary">Cancel</button>
         </div>
       </div>
@@ -809,6 +823,7 @@
   <script src="spending.js"></script>
   <script src="orb.js"></script>
   <script src="app.js"></script>
+  <script src="protocol_parts.js"></script>
   <script src="protocols.js"></script>
   <script src="everything.js"></script>
 </body>

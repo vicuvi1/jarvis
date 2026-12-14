@@ -330,8 +330,24 @@ class Api:
     def protocols(self) -> dict:
         return self._app.protocols.all()
 
-    def save_protocol(self, number: int | None, name: str, steps: list) -> dict:
-        return self._app.protocols.save(number, name, steps)
+    def save_protocol(self, number: int | None, name: str, steps: list,
+                      triggers: list | None = None) -> dict:
+        return self._app.protocols.save(number, name, steps, triggers)
+
+    def test_protocol(self, name: str) -> dict:
+        return self._app.protocols.test_run(name)
+
+    def protocol_history(self, number: int) -> dict:
+        return self._app.protocols.history(number)
+
+    def protocol_versions(self, number: int) -> dict:
+        return self._app.protocols.versions(number)
+
+    def restore_protocol(self, number: int, version: int) -> dict:
+        return self._app.protocols.restore(number, version)
+
+    def add_protocol_template(self, key: str) -> dict:
+        return self._app.protocols.add_template(key)
 
     def delete_protocol(self, number: int) -> dict:
         return self._app.protocols.delete(number)
