@@ -84,24 +84,24 @@ async def test_a_new_timer_offers_its_cancel_which_asks(jarvis):  # noqa: F811
     assert jarvis.manager.tools()["timers__cancel"][1].risk == "confirm"
 
 
-async def test_routine_saved_replaced_and_deleted_offer_the_opposite(jarvis):  # noqa: F811
+async def test_protocol_saved_replaced_and_deleted_offer_the_opposite(jarvis):  # noqa: F811
     run, undo = jarvis.manager.run_tool, undo_plugin(jarvis)
-    await run("routines__save", {"name": "Work mode", "steps": STEPS})
-    assert undo.step["tool"] == "routines__delete" and undo.step["args"] == {"name": "work mode"}
+    await run("protocols__save", {"name": "Work mode", "steps": STEPS})
+    assert undo.step["tool"] == "protocols__delete" and undo.step["args"] == {"name": "work mode"}
 
     louder = [{"tool": "system__set_volume", "args": {"level": 90}}]
-    await run("routines__save", {"name": "work mode", "steps": louder})
-    assert undo.step["tool"] == "routines__save"
+    await run("protocols__save", {"name": "work mode", "steps": louder})
+    assert undo.step["tool"] == "protocols__save"
     assert undo.step["args"] == {"name": "work mode", "steps": STEPS}
 
-    await run("routines__delete", {"name": "work mode"})
+    await run("protocols__delete", {"name": "work mode"})
     assert undo.step["args"] == {"name": "work mode", "steps": louder}
     assert await say(jarvis, "Undo that") is None
     told = await run("undo__last", {})
-    assert "call routines__save with" in told.content
+    assert "call protocols__save with" in told.content
     tools = jarvis.manager.tools()
-    assert tools["routines__save"][1].risk == tools["routines__delete"][1].risk == "confirm"
-    await run("routines__delete", {"name": "nothing here"})
+    assert tools["protocols__save"][1].risk == tools["protocols__delete"][1].risk == "confirm"
+    await run("protocols__delete", {"name": "nothing here"})
     assert undo.step is None
 
 

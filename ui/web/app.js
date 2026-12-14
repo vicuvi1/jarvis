@@ -1313,14 +1313,14 @@ function renderThings(things) {
     make("span", "memory-text", timer.label),
     make("small", "thing-when", shortTimeLabel(new Date(timer.due * 1000))),
     deleteButton(`Cancel ${timer.label}`, () => changeThing("timer", "delete", timer.id))]);
-  fillList($("routines"), things.routines, "None yet. A routine does several things with one sentence.", (routine) => {
+  fillList($("routines"), things.routines, "None yet. A protocol does several things with one sentence.", (routine) => {
     const text = make("div", "routine-text");
     text.append(make("div", "routine-name", routine.name), make("div", "routine-steps", routine.steps.join(" → ")));
     const run = smallButton("Run", () => {
       run.disabled = true;
       changeThing("routine", "run", routine.name);
     });
-    return [text, run, deleteButton(`Delete routine ${routine.name}`, () => changeThing("routine", "delete", routine.name))];
+    return [text, run, deleteButton(`Delete protocol ${routine.name}`, () => changeThing("routine", "delete", routine.name))];
   });
 }
 

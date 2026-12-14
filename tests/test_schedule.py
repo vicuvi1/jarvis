@@ -64,7 +64,7 @@ async def test_spawn_logs_instead_of_losing_errors():
     assert task not in loops.running
 
 
-async def test_a_routine_missed_while_asleep_runs_late_and_says_so(tmp_path):
+async def test_a_job_missed_while_asleep_runs_late_and_says_so(tmp_path):
     from types import SimpleNamespace
 
     from core.db import connect
@@ -85,15 +85,18 @@ async def test_a_routine_missed_while_asleep_runs_late_and_says_so(tmp_path):
     db.execute("CREATE TABLE due_jobs (occurrence TEXT PRIMARY KEY, schedule TEXT, goal TEXT, "
                "attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0)")
     db.execute("INSERT INTO schedules (kind, what, minutes, days, last_run, token) VALUES "
-               "('routine', 'work mode', 540, '[0,1,2,3,4]', '2026-12-11T09:00', 't1'), "
+               "('task', 'Summarize', 540, '[0,1,2,3,4]', '2026-12-11T09:00', 't1'), "
                "('ask', 'News?', 540, '[0,1,2,3,4]', '2026-12-11T09:00', 't2')")
 
-    async def run_and_tell(name):
-        return f"{name}: done."
+    started = []
 
-    plugin.run_and_tell = run_and_tell
+    async def run_tool(name, args):
+        started.append(args["goal"])
+        return SimpleNamespace(is_error=False, content="ok")
+
+    plugin.ctx.run_tool = run_tool
     await plugin.run_due(datetime(2026, 12, 14, 10, 30))
-    assert told == ["Scheduled (late: Jarvis was asleep or closed): work mode: done.",
-                    'While Jarvis was asleep or closed I skipped 1: "News?" at Mon 09:00.']
+    assert told == ['While Jarvis was asleep or closed I skipped 1: "News?" at Mon 09:00.']
+    assert started == ["Summarize (late: Jarvis was asleep or closed)"]
     await plugin.run_due(datetime(2026, 12, 14, 10, 31))
-    assert len(told) == 2
+    assert len(told) == 1 and len(started) == 1

@@ -212,10 +212,10 @@ Each plugin = folder `plugins/<name>/` with:
   had said it (morning greeting) with `await self.ctx.bus.publish("ask", text)`
 - `"plugins"` permission: `self.ctx.run_tool(full_name, args)` calls another plugin's
   `"safe"` tool (the briefing gathers weather, calendar, timers and notes this way)
-  `self.ctx.safe_tools()` gives those tools by full name (the routines plugin checks a new
-  routine's steps against it; the tasks plugin hands them to its background worker)
+  `self.ctx.safe_tools()` gives those tools by full name (the protocols plugin checks steps
+  Claude saves against it; the tasks plugin hands them to its background worker)
 - `"history"` permission: `self.ctx.user_messages(since)` gives what the user said since a
-  time (the routines plugin finds commands said together on several days and offers a routine);
+  time (the routines plugin finds commands said together on several days and offers a protocol);
   `self.ctx.search_history(query)` finds old chat messages (SQLite
   FTS5 index in `core/db.py`). They can quote emails or web pages: always return as `untrusted`
 - `self.ctx`: `bus`, `settings`, `store` (own SQLite file), `secrets` (keyring, needs
@@ -276,7 +276,10 @@ Each plugin = folder `plugins/<name>/` with:
   `start_job`, with `save_as`, `{name}` and `on_error`. Conditions: `conditions.py` (ast walk, never
   `eval`). `runner.py` `Run` walks the steps: a yes is awaited inside the run (approval inbox), "confirm"
   tools and n8n go through `run_once`, test runs only write down outward steps. Each save is a version
-  (`protocol_versions`), each run is recorded (`protocol_runs`, `protocol_run_steps`)
+  (`protocol_versions`), each run is recorded (`protocol_runs`, `protocol_run_steps`). Triggers
+  (`triggers.py`): the name and other phrases, schedules (`run_due`, catch-up rules). Saved routines
+  became protocols (bus topic `"import_routine"`); `plugins/routines` keeps habits and scheduled
+  jobs/questions
 - `n8n.py` starts an n8n workflow through its webhook: https or this PC only, sent once (never repeated), and
   such a protocol always needs a yes to start by voice, because the workflow can do anything
 - `recorder.py` turns what the user does once into steps: pynput's listener threads only fill a queue,
@@ -310,7 +313,7 @@ Each plugin = folder `plugins/<name>/` with:
   repeated. "confirm" tools are not cut off at the 25 s tool timeout: after 25 s Jarvis says "Still
   working on it" and announces the outcome later; never "try again" for an outward action.
   Routine navigation (window switches, short scrolls) skips the journal.
-- Schedules (`core/schedule.py`, pure functions; routines `run_due`): a routine or job missed while the
+- Schedules (`core/schedule.py`, pure functions; routines and protocols `run_due`): a protocol or job missed while the
   PC slept runs late, up to 3 h, and says so; a scheduled question only on time; older ones are skipped
   and told in one message. `last_run` moves only after delivery; failures retry after 30 s, 2 min,
   10 min, then give up and say so. Timers keep their own "Missed while Jarvis was off" message.

@@ -99,7 +99,10 @@ class Run:
     steps and keeps the records). trigger: voice, window, schedule, event or protocol."""
 
     def __init__(self, plugin, protocol: dict, trigger: str = "voice", test: bool = False,
-                 values: dict | None = None, guard: Guard | None = None, depth: int = 0):
+                 values: dict | None = None, guard: Guard | None = None, depth: int = 0,
+                 ask_first: bool = False, announce: bool = True):
+        """ask_first: the user says yes before step 1 (a protocol a schedule or an event starts
+        that uses the mouse). announce: say the report (False: the caller says it)."""
         self.plugin = plugin
         self.ctx = plugin.ctx
         self.protocol = protocol
@@ -111,6 +114,9 @@ class Run:
         self.would_do: list[str] = []
         self.guard = guard
         self.current: tuple[str, dict] | None = None
+        self.ask_first = ask_first
+        self.announce = announce
+        self.report = ""
         self.run_id = plugin.record_start(protocol, trigger, test)
         self.work = Work("background", f"{'Test of' if test else 'Protocol'} {self.name}")
         self.work.id = f"protocol-{self.run_id}"
@@ -126,6 +132,9 @@ class Run:
         try:
             await self.guard.wait_until_still()
             await self.show()
+            if self.ask_first and not self.test and not await self.ask(
+                    f"It's time for the {self.protocol['name']} protocol. Start it?"):
+                raise Cancelled(f"{self.name} didn't start: you didn't say yes.")
             await self.walk(self.protocol["steps"], "")
             status = "partial" if self.problems else "done"
             report = self.done_text()
@@ -137,7 +146,7 @@ class Run:
             self.finish(status, report)
             if self.depth:
                 raise
-            if say:
+            if say and self.announce:
                 await self.ctx.bus.publish("announce", f"Stopped. {reason}")
             return status
         except CantDo as problem:
@@ -152,11 +161,12 @@ class Run:
             if own_guard:
                 self.plugin.guard = None
         self.finish(status, report)
-        if self.depth == 0:
+        if self.depth == 0 and self.announce:
             await self.ctx.bus.publish("announce", report)
         return status
 
     def finish(self, status: str, report: str):
+        self.report = report
         self.work.finish(status, report)
         if self.depth == 0:
             asyncio.ensure_future(self.show())

@@ -547,3 +547,15 @@ The user's decision (2026-12-14): merge routines into protocols (one system).
 - Differences from the design: steps keep the `"do"` field (`{"do": "tool", "tool": …}`), so the
   editor and the recorder work unchanged; `ask_user` is a yes/no question (answer `yes`/`no`);
   `wait_until` waits for a time (events come with slice 4); no "offline test" with cached results
+
+### Slice 3: voice and schedule triggers, routines merged — done 2026-12-14
+- `plugins/protocols/triggers.py`: other phrases ("start my day", two words or more), schedules
+  (`at`, days, `catch_up`: run_late:N up to 180 min, skip_and_tell, skip_silently), checked on save
+- Schedules are checked every 30 s (`run_due`, table `protocol_schedule_runs`); a protocol already
+  running makes the schedule wait; a scheduled one with mouse/keyboard/n8n steps asks first
+- A protocol of only safe tools and words runs at once and its report is the answer ("Work mode:
+  done."); the others start in the background as before. "…routine" after a name still works
+- Routines became protocols: at start the routines plugin hands each saved routine (with its
+  schedules) to protocols (bus topic `"import_routine"`); Claude's tools are now `protocols__save`,
+  `delete`, `list`, `schedule`, `unschedule` (all but list ask first). Habit offers propose a protocol
+- The routines plugin keeps habits and the scheduled background jobs and questions

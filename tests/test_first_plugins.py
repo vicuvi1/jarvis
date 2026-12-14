@@ -448,34 +448,34 @@ async def test_routine_is_saved_and_runs_by_name_without_claude(jarvis, monkeypa
                         raising=False)
     assert await say(jarvis, "Work mode") is None
     tools = jarvis.manager.tools()
-    assert tools["routines__save"][1].risk == "confirm"
-    result = await jarvis.manager.run_tool("routines__save", WORK_MODE)
+    assert tools["protocols__save"][1].risk == "confirm"
+    result = await jarvis.manager.run_tool("protocols__save", WORK_MODE)
     assert not result.is_error and "work mode" in result.content
 
     assert await say(jarvis, "Work mode.") == "Work mode: done."
     assert await say(jarvis, "Start the work mode routine") == "Work mode: done."
     assert len(opened) == 2
     assert await jarvis.manager.run_tool("system__get_volume", {}) == ToolResult("30")
-    assert "work mode" in (await jarvis.manager.prompt_context())["routines"]
+    assert "work mode" in (await jarvis.manager.prompt_context())["protocols"]
 
-    result = await jarvis.manager.run_tool("routines__delete", {"name": "work mode"})
+    result = await jarvis.manager.run_tool("protocols__delete", {"name": "work mode"})
     assert not result.is_error
     assert await say(jarvis, "Work mode") is None
 
 
 async def test_routine_steps_must_be_safe_tools_and_failures_are_said(jarvis):
-    for bad in ("system__lock_pc", "nothing__here", "routines__run"):
+    for bad in ("system__lock_pc", "nothing__here", "protocols__run"):
         result = await jarvis.manager.run_tool(
-            "routines__save", {"name": "bad", "steps": [{"tool": bad}]})
+            "protocols__save", {"name": "bad", "steps": [{"tool": bad}]})
         assert result.is_error
     assert await say(jarvis, "bad") is None
 
     steps = [{"tool": "system__set_volume", "args": {"level": 10}},
              {"tool": "system__open_app", "args": {"name": "no such app"}}]
-    await jarvis.manager.run_tool("routines__save", {"name": "movie night", "steps": steps})
-    assert await say(jarvis, "Movie night") == (
-        "Movie night: 1 of 2 steps worked. Failed: open app.")
-    result = await jarvis.manager.run_tool("routines__run", {"name": "cinema"})
+    await jarvis.manager.run_tool("protocols__save", {"name": "movie night", "steps": steps})
+    assert (await say(jarvis, "Movie night")).startswith(
+        "Movie night: done, but 1 step didn't work: Open an app (")
+    result = await jarvis.manager.run_tool("protocols__run", {"name": "cinema"})
     assert result.is_error and "movie night" in result.content
 
 
@@ -1286,7 +1286,7 @@ def test_commands_said_together_on_several_days_are_found():
     assert three[0][0] == ("open spotify", "play music", "volume 30") and len(three) == 4
 
 
-async def test_a_habit_is_offered_once_as_a_routine(jarvis):
+async def test_a_habit_is_offered_once_as_a_protocol(jarvis):
     plugin = jarvis.manager.plugins["routines"].plugin
     said = mornings(3, "Open Spotify.", "Volume 30", "Play music")
     plugin.ctx.user_messages = lambda since: [row for row in said if row[0] > since]
@@ -1297,18 +1297,18 @@ async def test_a_habit_is_offered_once_as_a_routine(jarvis):
     await plugin.offer_habit(now)
     assert jarvis.announced == [('You often say "open spotify", "play music" and "volume 30" '
                                  "together. Want one command for all of it? Just say: make "
-                                 "that a routine.")]
+                                 "that a protocol.")]
     plugin.ctx.store.execute("UPDATE offered SET ts = ?", (time.time(),))
-    assert "routines__save" in plugin.prompt_context()
+    assert "protocols__save" in plugin.prompt_context()
     await plugin.offer_habit(now + 2 * 86400)
     said += [(now + 2 * 86400 - 30, "open spotify"), (now + 2 * 86400 - 10, "volume 30")]
     await plugin.offer_habit(now + 2 * 86400)
     assert len(jarvis.announced) == 1
     plugin.ctx.store.execute("UPDATE offered SET ts = 0")
-    assert "routines__save" not in plugin.prompt_context()
+    assert "protocols__save" not in plugin.prompt_context()
 
 
-async def test_a_scheduled_routine_and_task_run_once_at_their_time(jarvis):
+async def test_a_scheduled_task_runs_once_at_its_time(jarvis):
     from plugins.routines.plugin import days_text, schedule_due
 
     monday_9 = datetime(2026, 12, 14, 9, 0)
@@ -1321,17 +1321,15 @@ async def test_a_scheduled_routine_and_task_run_once_at_their_time(jarvis):
     assert days_text([0, 1, 2, 3, 4]) == "on weekdays" and days_text([4]) == "on Friday"
 
     run = jarvis.manager.run_tool
-    steps = [{"tool": "system__set_volume", "args": {"level": 30}}]
-    await run("routines__save", {"name": "work mode", "steps": steps})
-    missing = await run("routines__schedule", {"kind": "routine", "what": "cinema", "time": "9:00"})
+    routine = await run("routines__schedule", {"kind": "routine", "what": "cinema", "time": "9:00"})
     bad_time = await run("routines__schedule", {"kind": "task", "what": "x", "time": "25:00"})
-    assert missing.is_error and bad_time.is_error
-    saved = await run("routines__schedule", {"kind": "routine", "what": "Work mode",
-                                             "time": "09:00", "days": ["mon", "tue"]})
+    assert "protocols__schedule" in routine.content and bad_time.is_error
+    saved = await run("routines__schedule", {"kind": "ask", "what": "News?", "time": "09:00",
+                                             "days": ["mon", "tue"]})
     assert saved.content.startswith("Scheduled for 09:00 on Monday, Tuesday.")
     await run("routines__schedule", {"kind": "task", "what": "Summarize my week", "time": "9:05"})
     listed = (await run("routines__list", {})).content
-    assert "[1] 09:00 on Monday, Tuesday: routine work mode" in listed
+    assert "[1] 09:00 on Monday, Tuesday: Jarvis answers: News?" in listed
     assert "[2] 09:05 every day: background task: Summarize my week" in listed
 
     plugin = jarvis.manager.plugins["routines"].plugin
@@ -1341,21 +1339,26 @@ async def test_a_scheduled_routine_and_task_run_once_at_their_time(jarvis):
         started.append((name, args))
         return ToolResult("ok")
 
+    asked = []
+
+    async def on_ask(text):
+        asked.append(text)
+
+    jarvis.manager.bus.subscribe("ask", on_ask)
     real_run_tool, plugin.ctx.run_tool = plugin.ctx.run_tool, run_tool
     await plugin.run_due(datetime(2026, 12, 13, 9, 1))
-    assert started == [] and jarvis.announced == []
+    assert started == asked == [] and jarvis.announced == []
     await plugin.run_due(monday_9.replace(minute=1))
     await plugin.run_due(monday_9.replace(minute=2))
-    assert jarvis.announced == ["Scheduled: Work mode: done."]
+    assert asked == ["News?"]
     await plugin.run_due(monday_9.replace(minute=6))
-    assert started[1][1].pop("_occurrence").endswith("/2026-12-14")
-    assert started == [("system__set_volume", {"level": 30}),
-                       ("tasks__start", {"goal": "Summarize my week"})]
+    assert started[0][1].pop("_occurrence").endswith("/2026-12-14")
+    assert started == [("tasks__start", {"goal": "Summarize my week"})]
 
     plugin.ctx.run_tool = real_run_tool
     assert (await run("routines__unschedule", {"id": 2})).content == "Removed."
-    await run("routines__delete", {"name": "work mode"})
-    assert "Schedules" not in (await run("routines__list", {})).content
+    assert (await run("routines__unschedule", {"id": 1})).content == "Removed."
+    assert (await run("routines__list", {})).content == "Nothing is scheduled."
 
 
 async def test_claude_calls_are_logged_and_the_spend_is_said_per_source(jarvis):

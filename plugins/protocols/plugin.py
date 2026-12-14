@@ -12,12 +12,14 @@ import json
 import re
 import time
 import uuid
+from datetime import datetime
 
 from brain.confirm import is_stop
 from core import llm
+from core.loops import keep_running
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.resources import hold
-from plugins.protocols import hands, n8n, runner
+from plugins.protocols import hands, n8n, runner, triggers
 from plugins.protocols.hands import CantDo, NotYet
 from plugins.protocols.steps import (
     HANDS,
@@ -41,6 +43,17 @@ LOOK_AGAIN_SECS = 0.3
 TYPE_AT_ONCE = 15
 KEY_UP_SECS = 0.05
 KEEP_RUNS = 50
+SCHEDULE_CHECK_SECS = 30
+QUICK_WAIT_SECS = 15
+QUICK_KINDS = {*TOOL_STEPS, "tool", "say"}
+DAYS_SCHEMA = {"type": "array", "items": {"type": "string", "enum": triggers.DAYS}}
+STEPS_SCHEMA = {
+    "type": "array", "minItems": 1, "maxItems": 10,
+    "items": {"type": "object", "properties": {
+        "tool": {"type": "string", "description": "Full tool name, e.g. system__set_volume"},
+        "args": {"type": "object", "description": "That tool's arguments"}},
+        "required": ["tool"]}}
+NAME_SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
 NEVER_MATCHES = r"(?!)"
 VERB = r"(?:run|start|activate|begin|launch|do)"
 
@@ -51,17 +64,19 @@ def clean_name(name: str) -> str:
     return " ".join(word for word in words if word != "protocol")
 
 
-def name_patterns(names: list[str]) -> list[str]:
+def name_patterns(names: list[str], phrases: list[str] = ()) -> list[str]:
     """ "work protocol", "start work", "run the work protocol". A name of several words may be said
-    alone; one like "work" may not, because it can be an answer to something else."""
+    alone; one like "work" may not, because it can be an answer to something else. phrases: the
+    other sentences that start one ("start my day"), said alone."""
     if not names:
         return [NEVER_MATCHES]
     any_name = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
     long_name = "|".join(re.escape(name) for name in names if " " in name) or NEVER_MATCHES
-    return [rf"(?:{VERB} )?(?:(?:the|my) )?(?P<name>{any_name}) protocol(?: please)?",
+    return [rf"(?:{VERB} )?(?:(?:the|my) )?(?P<name>{any_name}) (?:protocol|routine)(?: please)?",
             rf"(?:{VERB} )?(?:(?:the|my) )?protocol (?P<name>{any_name})(?: please)?",
             rf"{VERB} (?:(?:the|my) )?(?P<name>{any_name})(?: please)?",
-            rf"(?P<name>{long_name})"]
+            rf"(?P<name>{long_name})",
+            rf"(?P<name>{'|'.join(re.escape(phrase) for phrase in phrases) or NEVER_MATCHES})"]
 
 
 class ProtocolsPlugin(BasePlugin):
@@ -92,10 +107,18 @@ class ProtocolsPlugin(BasePlugin):
             confirm_prompt="Start the {name} protocol?",
             preview=lambda match: self.steps_text(match.groups["name"]))
         self.without_yes = Intent(patterns=[NEVER_MATCHES], handler=self.start_intent)
-        self.unsubscribe = self.ctx.bus.subscribe("heard", self.on_heard)
+        self.phrases: dict[str, str] = {}
+        db.execute("CREATE TABLE IF NOT EXISTS protocol_schedule_runs (key TEXT PRIMARY KEY, "
+                   "last_run TEXT)")
+        self.unsubscribe = [self.ctx.bus.subscribe("heard", self.on_heard),
+                            self.ctx.bus.subscribe("import_routine", self.import_routine)]
+        self.clock = asyncio.create_task(keep_running(
+            "protocol schedules", lambda: self.run_due(datetime.now()), SCHEDULE_CHECK_SECS))
 
     async def teardown(self):
-        self.unsubscribe()
+        for unsubscribe in self.unsubscribe:
+            unsubscribe()
+        self.clock.cancel()
         if self.running:
             self.running.cancel()
         if self.client:
@@ -167,11 +190,11 @@ class ProtocolsPlugin(BasePlugin):
         body = self.v2(name, clean) | {key: before[key] for key in ("triggers", "inputs",
                                                                        "on_error") if before}
         body |= self.clean_extra(extra or {})
-        if before and before["name"] != name:
-            body["triggers"] = [trigger if trigger.get("kind") != "voice" else
-                                trigger | {"phrases": [name if phrase == before["name"] else phrase
-                                                       for phrase in trigger["phrases"]]}
+        if before and "triggers" not in (extra or {}):
+            body["triggers"] = [trigger if trigger["kind"] != "voice" else trigger | {
+                "phrases": [one for one in trigger["phrases"] if one != before["name"]]}
                                 for trigger in body["triggers"]]
+        body["triggers"] = triggers.clean_triggers(body["triggers"], name)
         check_names(clean, set(body["inputs"]) | {"event"})
         self.hide_private_text(clean)
         if number is None:
@@ -214,7 +237,7 @@ class ProtocolsPlugin(BasePlugin):
                 raise CantDo("The protocol's values aren't valid.")
             clean["inputs"] = {str(key): value for key, value in inputs.items()}
         if "triggers" in extra:
-            clean["triggers"] = list(extra["triggers"] or [])
+            clean["triggers"] = extra["triggers"] or []
         return clean
 
     def delete(self, number: int):
@@ -300,9 +323,15 @@ class ProtocolsPlugin(BasePlugin):
     def refresh_names(self):
         """The router matches compiled patterns, which hold the saved names."""
         protocols = self.all()
+        self.phrases = {phrase: one["name"] for one in protocols for trigger in one["triggers"]
+                        if trigger["kind"] == "voice" for phrase in trigger["phrases"]
+                        if phrase != one["name"]}
         for intent, asking in ((self.with_yes, True), (self.without_yes, False)):
+            chosen = [one for one in protocols if asks_first(one["steps"]) is asking]
             intent.patterns = name_patterns(
-                [one["name"] for one in protocols if asks_first(one["steps"]) is asking])
+                [one["name"] for one in chosen],
+                [phrase for phrase, name in self.phrases.items()
+                 if any(one["name"] == name for one in chosen)])
             intent.compiled = [re.compile(pattern, re.IGNORECASE) for pattern in intent.patterns]
 
     def intents(self) -> list[Intent]:
@@ -310,24 +339,184 @@ class ProtocolsPlugin(BasePlugin):
         return [self.with_yes, self.without_yes]
 
     def tools(self) -> list[Tool]:
-        return [Tool(
-            name="run",
-            description="Start one of the user's saved protocols by name. Use it when they ask "
-                        "for one in other words than its exact name.",
-            input_schema={"type": "object", "properties": {"name": {"type": "string"}},
-                          "required": ["name"]},
-            handler=self.run_tool,
-            risk="confirm",
-            confirm_prompt="Start the {name} protocol?",
-            preview=lambda args: self.steps_text(args.get("name", "")))]
+        return [
+            Tool(name="run",
+                 description="Start one of the user's saved protocols by name. Use it when they "
+                             "ask for one in other words than its exact name.",
+                 input_schema=NAME_SCHEMA, handler=self.run_tool, risk="confirm",
+                 confirm_prompt="Start the {name} protocol?",
+                 preview=lambda args: self.steps_text(args.get("name", ""))),
+            Tool(name="save",
+                 description="Save a protocol of your tools: a short name the user will say "
+                             "(\"work mode\") and the steps to run in order. Each step is one of "
+                             "your other tools by its full name with its arguments, e.g. "
+                             "{\"tool\": \"system__set_volume\", \"args\": {\"level\": 30}}. "
+                             "Only tools that run without asking the user can be steps; every "
+                             "step runs even if one fails. Saving under the name of one you saved "
+                             "before replaces it.",
+                 input_schema={"type": "object", "properties": {
+                     "name": {"type": "string"}, "steps": STEPS_SCHEMA},
+                     "required": ["name", "steps"]},
+                 handler=self.save_tool, risk="confirm",
+                 confirm_prompt="Save the protocol {name}?"),
+            Tool(name="delete", description="Delete a saved protocol by name.",
+                 input_schema=NAME_SCHEMA, handler=self.delete_tool, risk="confirm",
+                 confirm_prompt="Delete the protocol {name}?"),
+            Tool(name="list", description="All saved protocols with their steps and schedules.",
+                 input_schema={"type": "object", "properties": {}}, handler=self.list_tool),
+            Tool(name="schedule",
+                 description="Make a saved protocol run by itself at a time of day (\"every "
+                             "weekday at 9, run work mode\"). time is 24-hour HH:MM. days: leave "
+                             "it out for every day.",
+                 input_schema={"type": "object", "properties": {
+                     "name": {"type": "string"}, "time": {"type": "string"}, "days": DAYS_SCHEMA},
+                     "required": ["name", "time"]},
+                 handler=self.schedule_tool, risk="confirm",
+                 confirm_prompt="Schedule the {name} protocol for {time}?"),
+            Tool(name="unschedule",
+                 description="Stop a protocol from running by itself. time: only that schedule; "
+                             "leave it out for all of them.",
+                 input_schema={"type": "object", "properties": {
+                     "name": {"type": "string"}, "time": {"type": "string"}},
+                     "required": ["name"]},
+                 handler=self.unschedule_tool, risk="confirm",
+                 confirm_prompt="Stop the {name} protocol's schedule?"),
+        ]
 
     def prompt_context(self) -> str:
-        names = [one["name"] for one in self.all()]
-        if not names:
+        protocols = self.all()
+        if not protocols:
             return ("The user has no saved protocols yet. They make them on the Protocols page "
-                    "(Menu, Protocols), or by showing Jarvis once with the recorder there.")
+                    "(Menu, Protocols), by showing Jarvis once with the recorder there, or you "
+                    "save one of your tools with protocols__save.")
+        lines = []
+        for one in protocols:
+            when = [triggers.schedule_text(t) for t in one["triggers"] if t["kind"] == "schedule"]
+            lines.append(one["name"] + (f" (runs by itself {', '.join(when)})" if when else ""))
         return ("Protocols the user saved (their own lists of steps on this PC): "
-                f"{', '.join(names)}. They make and change them on the Protocols page.")
+                f"{'; '.join(lines)}. Saying a name runs it without you; a short one answers "
+                "\"<Name>: done.\" in your place, so that reply means the steps really ran.")
+
+    @staticmethod
+    def tool_steps(protocol: dict) -> list[dict] | None:
+        """The steps as [{tool, args}] when it is only tools (one Claude can change), else None."""
+        if all(step["do"] == "tool" for step in protocol["steps"]):
+            return [{"tool": step["tool"], "args": step["args"]} for step in protocol["steps"]]
+        return None
+
+    def problem_with(self, steps: list) -> str | None:
+        allowed = self.ctx.safe_tools() if self.ctx.safe_tools else {}
+        for step in steps:
+            tool = step.get("tool", "") if isinstance(step, dict) else ""
+            if tool.startswith(("protocols__", "routines__")):
+                return "A protocol can't run or change protocols this way."
+            if tool not in allowed:
+                return (f"{tool!r} can't be a step: it doesn't exist or it needs the user's "
+                        "confirmation each time.")
+        return None
+
+    async def save_tool(self, args: dict) -> ToolResult:
+        name, steps = clean_name(args["name"]), args.get("steps") or []
+        problem = self.problem_with(steps)
+        if problem:
+            return ToolResult(problem, is_error=True)
+        before = self.find(name)
+        old_steps = self.tool_steps(before) if before else None
+        if before and old_steps is None:
+            return ToolResult(f"The {name} protocol was made on the Protocols page; change it "
+                              "there, or choose another name.", is_error=True)
+        try:
+            self.save(name, [{"do": "tool", "tool": step["tool"], "args": step.get("args") or {}}
+                             for step in steps], before and before["id"], {"on_error": "skip"},
+                      note="saved by Jarvis")
+        except CantDo as problem:
+            return ToolResult(str(problem), is_error=True)
+        if before:
+            await self.offer_old(name, old_steps)
+        else:
+            await self.ctx.bus.publish("undoable", {
+                "what": f"the protocol {name} is deleted", "tool": "protocols__delete",
+                "args": {"name": name}})
+        return ToolResult(f"Saved. It runs when the user says \"{name}\".")
+
+    async def offer_old(self, name: str, steps: list[dict] | None):
+        """ "Undo that" saves it again as it was (after a yes, like every save)."""
+        if steps:
+            await self.ctx.bus.publish("undoable", {
+                "what": f"the protocol {name} is as it was", "tool": "protocols__save",
+                "args": {"name": name, "steps": steps}})
+
+    async def delete_tool(self, args: dict) -> ToolResult:
+        protocol = self.find(args["name"])
+        if not protocol:
+            return ToolResult("No protocol has that name.", is_error=True)
+        self.delete(protocol["id"])
+        await self.offer_old(protocol["name"], self.tool_steps(protocol))
+        return ToolResult("Deleted.")
+
+    def delete_named(self, name: str):
+        protocol = self.find(name)
+        if protocol:
+            self.delete(protocol["id"])
+
+    async def list_tool(self, args: dict) -> ToolResult:
+        lines = []
+        for one in self.all():
+            when = [triggers.schedule_text(t) for t in one["triggers"] if t["kind"] == "schedule"]
+            lines.append(f"{one['name']}: " + "; ".join(one["words"])
+                         + (f" (runs {', '.join(when)})" if when else ""))
+        return ToolResult("\n".join(lines) or "No protocols saved.", untrusted=True)
+
+    async def schedule_tool(self, args: dict) -> ToolResult:
+        protocol = self.find(args["name"])
+        if not protocol:
+            names = ", ".join(one["name"] for one in self.all()) or "none"
+            return ToolResult(f"No protocol is called {clean_name(args['name'])!r}. Saved: "
+                              f"{names}.", is_error=True)
+        trigger = {"kind": "schedule", "at": args["time"].strip(), "days": args.get("days")}
+        try:
+            self.save(protocol["name"], protocol["steps"], protocol["id"],
+                      {"triggers": [*protocol["triggers"], trigger]}, note="schedule added")
+        except CantDo as problem:
+            return ToolResult(str(problem), is_error=True)
+        added = self.find(protocol["name"])["triggers"][-1]
+        return ToolResult(f"Scheduled {protocol['name']} for {triggers.schedule_text(added)}. "
+                          "It only runs while Jarvis is open.")
+
+    async def unschedule_tool(self, args: dict) -> ToolResult:
+        protocol = self.find(args["name"])
+        if not protocol:
+            return ToolResult("No protocol has that name.", is_error=True)
+        wanted = triggers.CLOCK.fullmatch(str(args.get("time") or "").strip())
+        clock = f"{int(wanted[1]):02d}:{wanted[2]}" if wanted else None
+        kept = [t for t in protocol["triggers"] if t["kind"] != "schedule"
+                or (clock and t["at"] != clock)]
+        if len(kept) == len(protocol["triggers"]):
+            return ToolResult("It has no such schedule.", is_error=True)
+        self.save(protocol["name"], protocol["steps"], protocol["id"], {"triggers": kept},
+                  note="schedule removed")
+        return ToolResult("Removed.")
+
+    def overview(self) -> list[dict]:
+        """Every protocol with its steps in plain words, for the My things page."""
+        return [{"name": one["name"], "steps": one["words"]} for one in self.all()]
+
+    async def import_routine(self, routine: dict):
+        """A routine from the routines plugin becomes a protocol of tool steps (once, at start).
+        Its schedules become schedule triggers. Sets routine["taken"] when it is saved."""
+        name = clean_name(routine["name"])
+        if self.find(name):
+            name = f"{name} routine"
+        schedules = [{"kind": "schedule", "at": f"{minutes // 60:02d}:{minutes % 60:02d}",
+                      "days": days} for minutes, days in routine.get("schedules", [])]
+        try:
+            self.save(name, [{"do": "tool", "tool": step["tool"], "args": step.get("args") or {}}
+                             for step in routine["steps"]], None,
+                      {"on_error": "skip", "triggers": schedules}, note="was a routine")
+        except CantDo as problem:
+            self.ctx.log.warning(f"Routine {name} couldn't become a protocol: {problem}")
+            return
+        routine["taken"] = True
 
     def steps_text(self, name: str) -> str:
         protocol = self.find(name)
@@ -336,7 +525,33 @@ class ProtocolsPlugin(BasePlugin):
         return "\n".join(f"{number}. {words}" for number, words in enumerate(protocol["words"], 1))
 
     async def start_intent(self, match: IntentMatch) -> str:
-        return self.start(match.groups["name"])
+        said = triggers.phrase_of(match.groups["name"])
+        return await self.run_and_tell(self.phrases.get(said, said), "voice")
+
+    def quick(self, protocol: dict) -> bool:
+        """Only tools that need no yes and words: it runs at once and its report is the answer."""
+        safe = self.ctx.safe_tools() if self.ctx.safe_tools else {}
+        return all(step["do"] in QUICK_KINDS and not step.get("ask")
+                   and (step["do"] != "tool" or step["tool"] in safe)
+                   for step in protocol["steps"])
+
+    async def run_and_tell(self, name: str, trigger: str = "window") -> str | None:
+        """Start it; a quick one is waited for (a little) and its report is returned, so the
+        answer says what really happened. None when there is no such protocol."""
+        protocol = self.find(name)
+        if not protocol:
+            return None
+        if not self.quick(protocol):
+            return self.start(name, trigger)
+        if self.is_running():
+            return "A protocol is already running."
+        run = runner.Run(self, protocol, trigger, announce=False)
+        self.running = asyncio.create_task(run.go())
+        done, _ = await asyncio.wait({self.running}, timeout=QUICK_WAIT_SECS)
+        if not done:
+            run.announce = True
+            return f"Still working on {protocol['name']}."
+        return run.report
 
     async def run_tool(self, args: dict) -> ToolResult:
         if not self.find(args["name"]):
@@ -345,7 +560,7 @@ class ProtocolsPlugin(BasePlugin):
         return ToolResult(f"{self.start(args['name'])} The app says it when it is done.")
 
     def start(self, name: str, trigger: str = "voice", test: bool = False,
-              values: dict | None = None) -> str:
+              values: dict | None = None, ask_first: bool = False) -> str:
         """Begin in the background, so Jarvis can still be talked to. Returns what to say.
         test: only write down what the outward steps would do."""
         protocol = self.find(name)
@@ -353,16 +568,46 @@ class ProtocolsPlugin(BasePlugin):
             return "That protocol is gone."
         if self.is_running():
             return "A protocol is already running."
-        self.running = asyncio.create_task(self.run(protocol, trigger, test, values))
+        self.running = asyncio.create_task(self.run(protocol, trigger, test, values, ask_first))
         return f"{'Testing' if test else 'Starting'} {protocol['name']}."
 
     def is_running(self) -> bool:
         return bool(self.running and not self.running.done())
 
     async def run(self, protocol: dict, trigger: str = "voice", test: bool = False,
-                  values: dict | None = None) -> str:
+                  values: dict | None = None, ask_first: bool = False) -> str:
         """Run it now; returns done, partial, failed or cancelled."""
-        return await runner.Run(self, protocol, trigger, test, values).go()
+        return await runner.Run(self, protocol, trigger, test, values, ask_first=ask_first).go()
+
+    async def run_due(self, now: datetime):
+        """Start what a schedule says is due, late ones as their catch-up rule allows, and tell
+        once what was skipped. A protocol that is already running makes the schedule wait."""
+        db = self.ctx.store
+        skipped = []
+        for protocol in self.all():
+            for trigger in protocol["triggers"]:
+                if trigger["kind"] != "schedule":
+                    continue
+                key = triggers.schedule_key(protocol["id"], trigger)
+                row = db.execute("SELECT last_run FROM protocol_schedule_runs WHERE key=?",
+                                 (key,)).fetchone()
+                what, moment, older = triggers.due(trigger, row[0] if row else None, now)
+                if what == "wait" or (what != "skip" and self.is_running()):
+                    continue
+                missed = older + ([moment] if what == "skip" else [])
+                if triggers.tells(trigger):
+                    skipped += [f"{protocol['name']} at {when:%a %H:%M}" for when in missed]
+                if what == "late":
+                    await self.ctx.bus.publish("announce", "Late (Jarvis was asleep or closed): "
+                                                           f"starting {protocol['name']}.")
+                if what != "skip":
+                    self.start(protocol["name"], "schedule",
+                               ask_first=asks_first(protocol["steps"]))
+                db.execute("INSERT OR REPLACE INTO protocol_schedule_runs VALUES (?, ?)",
+                           (key, moment.isoformat(timespec="minutes")))
+        if skipped:
+            await self.ctx.bus.publish("announce", "While Jarvis was asleep or closed I skipped: "
+                                                   + ", ".join(skipped[-5:]) + ".")
 
     def remember(self, protocol: dict, result: str):
         """How it went, for the page. What was typed is not logged."""

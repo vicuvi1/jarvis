@@ -6,7 +6,7 @@ const EVERYTHING_PLACES = [
   ["talk-freely", "Let's talk", "Talk freely, no key and no “Jarvis”"],
   ["stage-button", "Big screen", "The hologram, full screen (F11)"],
   ["mute-button", "Mute", "Turn the microphone off or on"],
-  ["things-button", "My things", "Notes, to-dos, projects, timers, routines"],
+  ["things-button", "My things", "Notes, to-dos, projects, timers, protocols"],
   ["protocols-button", "Protocols", "Your own lists of steps, run with one sentence"],
   ["about-button", "About you", "What Jarvis remembers about you"],
   ["activity-button", "Activity", "Background jobs and what they did"],

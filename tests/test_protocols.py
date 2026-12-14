@@ -94,8 +94,7 @@ async def test_a_protocol_with_clicks_asks_once_by_voice_and_shows_its_steps(pc)
 async def test_without_clicks_it_starts_at_once(pc):
     pc.plugin.save("movie night", [{"do": "volume", "level": 60}])
     for words in ("movie night protocol", "start movie night", "Movie night.", "protocol movie night"):
-        assert await say(pc.jarvis, words) == "Starting movie night."
-        await pc.plugin.running
+        assert await say(pc.jarvis, words) == "Movie night: done."
 
 
 async def test_a_short_name_alone_or_a_deleted_one_starts_nothing(pc):
@@ -199,7 +198,7 @@ def test_names_are_unique_and_a_change_keeps_the_rest(pc):
 
 
 async def test_claude_can_start_one_but_only_after_a_yes(pc):
-    [tool] = pc.plugin.tools()
+    [tool] = [tool for tool in pc.plugin.tools() if tool.name == "run"]
     assert tool.risk == "confirm"
     assert (await tool.handler({"name": "party"})).is_error
 

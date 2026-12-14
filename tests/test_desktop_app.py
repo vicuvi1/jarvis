@@ -461,7 +461,7 @@ def test_dictated_text_is_typed_only_after_ctrl_is_let_go(monkeypatch):
 def test_window_shows_and_controls_routines_task_and_do_not_disturb(monkeypatch):
     import ui.app as app_module
 
-    class Routines:
+    class Protocols:
         saved = ({"name": "work mode", "steps": ["open app", "set volume"]},)
 
         def overview(self):
@@ -470,7 +470,7 @@ def test_window_shows_and_controls_routines_task_and_do_not_disturb(monkeypatch)
         async def run_and_tell(self, name):
             return f"{name.capitalize()}: done." if self.saved else None
 
-        async def delete_tool(self, args):
+        def delete_named(self, name):
             self.saved = ()
 
     class Tasks:
@@ -491,7 +491,7 @@ def test_window_shows_and_controls_routines_task_and_do_not_disturb(monkeypatch)
         def set_do_not_disturb(self, seconds):
             self.until = 0.0 if seconds is None else time.time() + seconds
 
-    plugins = {"routines": Routines(), "tasks": Tasks(), "watchers": Watchers()}
+    plugins = {"protocols": Protocols(), "tasks": Tasks(), "watchers": Watchers()}
     app = SimpleNamespace(plugin=plugins.get, engine=SimpleNamespace(
         run=lambda coroutine, timeout=30: asyncio.run(coroutine), submit=asyncio.run))
     for name in ("automation", "cancel_task", "set_do_not_disturb"):
@@ -510,7 +510,7 @@ def test_window_shows_and_controls_routines_task_and_do_not_disturb(monkeypatch)
     assert json.dumps(app.automation())
     assert app.set_do_not_disturb(False)["quiet"]["on"] is False
     assert things.change("routine", "delete", "work mode")["routines"] == []
-    assert things.change("routine", "run", "work mode")["message"] == "That routine is gone."
+    assert things.change("routine", "run", "work mode")["message"] == "That protocol is gone."
 
     plugins.clear()
     assert app.automation() == {"task": None,

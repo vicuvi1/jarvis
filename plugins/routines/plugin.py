@@ -1,14 +1,15 @@
-"""Routines: a name the user says ("work mode") runs a saved list of other plugins' tools.
+"""Habits and scheduled jobs. Saved routines became protocols (roadmap phase 4): at start the
+old ones move to the protocols plugin (bus topic "import_routine"), with their schedules.
 
-Habits: the plugin also looks through what the user said in the last weeks. Commands said
-together (within a few minutes) on several different days are offered once as a routine;
-if the user agrees, Claude saves it with the normal save tool, which asks for a yes. One
-request made at about the same time on several days is offered as a schedule.
+Habits: the plugin looks through what the user said in the last weeks. Commands said together
+(within a few minutes) on several different days are offered once as a protocol; if the user
+agrees, Claude saves it with protocols__save, which asks for a yes. One request made at about the
+same time on several days is offered as a schedule.
 
-Schedules: a routine, or a job for the background worker (the tasks plugin), can run by
-itself at a time of day on chosen weekdays (core/schedule.py). A routine or job missed while
-the PC slept runs late, up to 3 hours, and says so; a scheduled question is only asked on
-time. What was skipped is told once.
+Schedules: a job for the background worker (the tasks plugin), or a question Jarvis answers as if
+the user asked it, can run by itself at a time of day on chosen weekdays (core/schedule.py). A
+job missed while the PC slept runs late, up to 3 hours, and says so; a scheduled question is only
+asked on time. What was skipped is told once.
 """
 import asyncio
 import json
@@ -18,24 +19,9 @@ from datetime import date, datetime, timedelta
 from itertools import combinations
 
 from core.loops import keep_running
-from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.plugin import BasePlugin, Tool, ToolResult
 from core.schedule import ON_TIME, at, decide, missed, retry_after
 
-MAX_STEPS = 10
-NEVER_MATCHES = r"(?!)"
-STEPS_SCHEMA = {
-    "type": "array",
-    "minItems": 1,
-    "maxItems": MAX_STEPS,
-    "items": {
-        "type": "object",
-        "properties": {
-            "tool": {"type": "string", "description": "Full tool name, e.g. system__set_volume"},
-            "args": {"type": "object", "description": "That tool's arguments"},
-        },
-        "required": ["tool"],
-    },
-}
 HABIT_CHECK_SECS = 10 * 60
 HABIT_DAYS = 30
 HABIT_MIN_DAYS = 3
@@ -58,14 +44,6 @@ SCHEDULE_LATE_MINUTES = 10
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 CLOCK_TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
-NAME_SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
-
-
-def clean_name(name: str) -> str:
-    """ "The Work Mode routine." -> "work mode": how names are stored and compared."""
-    name = re.sub(r"[^\w\s']", "", name.lower()).strip()
-    name = re.sub(r"^(?:the|my) ", "", name)
-    return re.sub(r" routine$", "", name).strip()
 
 
 def as_command(text: str) -> str | None:
@@ -171,16 +149,11 @@ def last_time(last_run: str | None, minutes: int, now: datetime) -> datetime:
 
 
 def label(kind: str, what: str) -> str:
-    return {"routine": f"routine {what}", "task": f"job: {what}"}.get(kind, f'"{what}"')
-
-
-def step_label(tool: str) -> str:
-    """ "system__open_app" -> "open app", for the spoken reply."""
-    return tool.split("__", 1)[-1].replace("_", " ")
+    return {"task": f"job: {what}"}.get(kind, f'"{what}"')
 
 
 class RoutinesPlugin(BasePlugin):
-    """Saves routines and runs them, by name without Claude or as a tool for Claude."""
+    """Offers habits as protocols and schedules, and runs scheduled jobs and questions."""
 
     async def setup(self):
         self.ctx.store.execute(
@@ -193,7 +166,6 @@ class RoutinesPlugin(BasePlugin):
             "CREATE TABLE IF NOT EXISTS schedules (id INTEGER PRIMARY KEY, kind TEXT, "
             "what TEXT, minutes INTEGER, days TEXT, last_run TEXT)"
         )
-        self.by_name = Intent(patterns=[self.name_pattern()], handler=self.run_intent)
         db = self.ctx.store
         if "token" not in {r[1] for r in db.execute("PRAGMA table_info(schedules)")}:
             db.execute("ALTER TABLE schedules ADD COLUMN token TEXT")
@@ -203,6 +175,7 @@ class RoutinesPlugin(BasePlugin):
         if "next_try" not in {r[1] for r in db.execute("PRAGMA table_info(due_jobs)")}:
             db.execute("ALTER TABLE due_jobs ADD COLUMN next_try REAL DEFAULT 0")
         self.failures = {}
+        await self.move_routines()
         self.habits = asyncio.create_task(self.watch_habits())
         self.clock = asyncio.create_task(
             keep_running("schedules", lambda: self.run_due(datetime.now()), SCHEDULE_CHECK_SECS))
@@ -211,13 +184,27 @@ class RoutinesPlugin(BasePlugin):
         self.habits.cancel()
         self.clock.cancel()
 
+    async def move_routines(self):
+        """Every saved routine becomes a protocol (the protocols plugin saves it); its schedules
+        go with it. A routine stays here until the protocols plugin took it."""
+        db = self.ctx.store
+        for name, steps in db.execute("SELECT name, steps FROM routines").fetchall():
+            schedules = [(minutes, json.loads(days)) for minutes, days in db.execute(
+                "SELECT minutes, days FROM schedules WHERE kind='routine' AND what=?", (name,))]
+            routine = {"name": name, "steps": json.loads(steps), "schedules": schedules,
+                       "taken": False}
+            await self.ctx.bus.publish("import_routine", routine)
+            if routine["taken"]:
+                db.execute("DELETE FROM routines WHERE name=?", (name,))
+                db.execute("DELETE FROM schedules WHERE kind='routine' AND what=?", (name,))
+
     async def run_due(self, now: datetime):
         """Run what is due, catch up on what the PC slept through, and tell once what was
         skipped. last_run moves only after a run was delivered."""
         db = self.ctx.store
         skipped = []
-        rows = db.execute(
-            "SELECT id, kind, what, minutes, days, last_run, token FROM schedules").fetchall()
+        rows = db.execute("SELECT id, kind, what, minutes, days, last_run, token FROM schedules "
+                          "WHERE kind != 'routine'").fetchall()
         for schedule_id, kind, what, minutes, days, last_run, token in rows:
             times = missed(minutes, json.loads(days), last_time(last_run, minutes, now), now)
             if not times:
@@ -251,9 +238,6 @@ class RoutinesPlugin(BasePlugin):
                     (f"{token}/{due.date().isoformat()}", token, what + note))
             elif kind == "ask":
                 await self.ctx.bus.publish("ask", what)
-            elif kind == "routine":
-                said = await self.run_and_tell(what)
-                await self.ctx.bus.publish("announce", f"Scheduled{note}: {said}")
             return True
         except Exception:
             self.ctx.log.exception(f"Scheduled {kind} {what!r} failed")
@@ -290,11 +274,11 @@ class RoutinesPlugin(BasePlugin):
                     f"Scheduled job waiting. I'll retry. {result.content}")
 
     def schedule_lines(self) -> list[str]:
-        rows = self.ctx.store.execute(
-            "SELECT id, kind, what, minutes, days FROM schedules ORDER BY minutes").fetchall()
+        rows = self.ctx.store.execute("SELECT id, kind, what, minutes, days FROM schedules "
+                                      "WHERE kind != 'routine' ORDER BY minutes").fetchall()
         return [f"[{schedule_id}] {divmod(minutes, 60)[0]:02d}:{minutes % 60:02d} "
                 f"{days_text(json.loads(days))}: "
-                + {"routine": f"routine {what}", "ask": f"Jarvis answers: {what}"}.get(
+                + {"ask": f"Jarvis answers: {what}"}.get(
                     kind, f"background task: {what}")
                 for schedule_id, kind, what, minutes, days in rows]
 
@@ -327,7 +311,7 @@ class RoutinesPlugin(BasePlugin):
             self.ctx.store.execute("INSERT INTO offered VALUES (?, ?)", (json.dumps(group), now))
             await self.ctx.bus.publish(
                 "announce", f"You often say {spoken_list(group)} together. Want one command "
-                            "for all of it? Just say: make that a routine.")
+                            "for all of it? Just say: make that a protocol.")
             return
         for request, last_said in repeated_requests(messages):
             if now - last_said > JUST_NOW_SECS or any(request in offered for offered, _ in offers):
@@ -339,68 +323,21 @@ class RoutinesPlugin(BasePlugin):
                             "to do it by myself every day? Just say: yes, every day.")
             return
 
-    def names(self) -> list[str]:
-        rows = self.ctx.store.execute("SELECT name FROM routines ORDER BY name").fetchall()
-        return [name for (name,) in rows]
-
-    def steps(self, name: str) -> list[dict] | None:
-        row = self.ctx.store.execute(
-            "SELECT steps FROM routines WHERE name = ?", (clean_name(name),)
-        ).fetchone()
-        return json.loads(row[0]) if row else None
-
-    def name_pattern(self) -> str:
-        """Matches "work mode", "start work mode", "run the work mode routine"... for every
-        saved name. With no routines it matches nothing."""
-        names = "|".join(re.escape(name) for name in self.names())
-        if not names:
-            return NEVER_MATCHES
-        return (rf"(?:(?:run|start|activate|do) )?(?:(?:the|my) )?(?P<name>{names})"
-                r"(?: routine)?(?: please)?")
-
-    def refresh_names(self):
-        """The router matches the intent's compiled pattern, which holds the saved names:
-        rebuild it after a routine is saved or deleted."""
-        self.by_name.patterns = [self.name_pattern()]
-        self.by_name.compiled = [re.compile(self.by_name.patterns[0], re.IGNORECASE)]
-
-    def intents(self) -> list[Intent]:
-        return [self.by_name]
-
     def tools(self) -> list[Tool]:
         return [
-            Tool(name="save",
-                 description="Save a routine: a short name the user will say (e.g. \"work "
-                             "mode\") and the steps to run in order. Each step is one of your "
-                             "other tools by its full name with its arguments, e.g. "
-                             "{\"tool\": \"system__set_volume\", \"args\": {\"level\": 30}}. "
-                             "Only tools that run without asking the user can be steps. "
-                             "Saving under an existing name replaces that routine.",
-                 input_schema={"type": "object",
-                               "properties": {"name": {"type": "string"}, "steps": STEPS_SCHEMA},
-                               "required": ["name", "steps"]},
-                 handler=self.save_tool,
-                 risk="confirm",
-                 confirm_prompt="Save the routine {name}?"),
-            Tool(name="run",
-                 description="Run a saved routine by name. Use it when the user asks for one "
-                             "in other words than its exact name.",
-                 input_schema=NAME_SCHEMA,
-                 handler=self.run_tool),
             Tool(name="schedule",
-                 description="Make a routine, or a job for the background worker, run by "
-                             "itself at a time of day (\"every weekday at 9, run work mode\", "
-                             "\"every Friday at 17:00, summarize my week's email in the "
-                             "background\"). kind \"routine\": what is the routine's name. "
-                             "kind \"task\": what is the complete job description for the "
-                             "worker, which sees nothing else. kind \"ask\": what is a "
-                             "question or command, answered out loud then as if the user "
-                             "said it (\"every morning at 8, tell me the weather\"). time is 24-hour HH:MM. days: "
-                             "leave it out for every day.",
+                 description="Make a job for the background worker, or a question, run by "
+                             "itself at a time of day (\"every Friday at 17:00, summarize my "
+                             "week's email in the background\"). For a saved protocol use "
+                             "protocols__schedule instead. kind \"task\": what is the complete "
+                             "job description for the worker, which sees nothing else. kind "
+                             "\"ask\": what is a question or command, answered out loud then as "
+                             "if the user said it (\"every morning at 8, tell me the weather\"). "
+                             "time is 24-hour HH:MM. days: leave it out for every day.",
                  input_schema={
                      "type": "object",
                      "properties": {
-                         "kind": {"type": "string", "enum": ["routine", "task", "ask"]},
+                         "kind": {"type": "string", "enum": ["task", "ask"]},
                          "what": {"type": "string"},
                          "time": {"type": "string", "description": "HH:MM, 24-hour"},
                          "days": {"type": "array", "items": {"type": "string", "enum": DAYS}},
@@ -418,133 +355,29 @@ class RoutinesPlugin(BasePlugin):
                  risk="confirm",
                  confirm_prompt="Remove schedule number {id}?"),
             Tool(name="list",
-                 description="All saved routines with their steps, and all schedules.",
+                 description="All scheduled background jobs and questions (protocols have "
+                             "protocols__list).",
                  input_schema={"type": "object", "properties": {}},
                  handler=self.list_tool),
-            Tool(name="delete",
-                 description="Delete a saved routine by name.",
-                 input_schema=NAME_SCHEMA,
-                 handler=self.delete_tool,
-                 risk="confirm",
-                 confirm_prompt="Delete the routine {name}?"),
         ]
 
     def prompt_context(self) -> str:
-        parts = []
-        names = self.names()
-        if names:
-            parts.append(
-                "Routines the user saved: " + ", ".join(names) + ". Saying a name runs its "
-                "steps at once, without you; the app then answers \"<Name>: done.\" in your "
-                "place, so that reply means the steps really ran.")
         offers = self.offers()
-        open_offer = offers and time.time() - offers[0][1] < OFFER_OPEN_SECS
-        if open_offer and len(offers[0][0]) == 1:
-            parts.append(
-                f'You just offered to do "{offers[0][0][0]}" by yourself every day at '
-                f"{clock_text(offers[0][1])}, because the user says it around then. If they "
-                "accept, call routines__schedule with kind \"ask\", their sentence as what, and "
-                "that time, or the time and days they say.")
-        elif open_offer:
-            parts.append(
-                f"You just offered the user a routine for commands they often say together: "
-                f"{spoken_list(offers[0][0])}. If they accept (\"make that a routine\", "
-                "\"yes, do that\"), ask what to call it unless they said a name, then call "
-                "routines__save with steps that do what those commands do.")
-        return "\n".join(parts)
-
-    def problem_with(self, name: str, steps: list) -> str | None:
-        """Why this routine can't be saved, or None when it is fine."""
-        if not name:
-            return "The routine needs a name."
-        if not steps or len(steps) > MAX_STEPS:
-            return f"A routine has 1 to {MAX_STEPS} steps."
-        allowed = self.ctx.safe_tools()
-        for step in steps:
-            tool = step.get("tool", "") if isinstance(step, dict) else ""
-            if tool.startswith("routines__"):
-                return "A routine can't run or change routines."
-            if tool not in allowed:
-                return (f"{tool!r} can't be a step: it doesn't exist or it needs the user's "
-                        "confirmation each time.")
-        return None
-
-    async def run(self, name: str) -> tuple[int, list[str]] | None:
-        """Run every step in order. Returns how many worked and what failed
-        ("open app: No Start menu app matches..."), or None if there is no such routine."""
-        steps = self.steps(name)
-        if steps is None:
-            return None
-        failed = []
-        for step in steps:
-            result = await self.ctx.run_tool(step["tool"], step.get("args") or {})
-            if result.is_error:
-                failed.append(f"{step_label(step['tool'])}: {result.content}")
-        return len(steps) - len(failed), failed
-
-    def overview(self) -> list[dict]:
-        """Every routine with its steps in plain words, for the window."""
-        rows = self.ctx.store.execute("SELECT name, steps FROM routines ORDER BY name").fetchall()
-        return [{"name": name, "steps": [step_label(step["tool"]) for step in json.loads(steps)]}
-                for name, steps in rows]
-
-    async def run_intent(self, match: IntentMatch) -> str | None:
-        return await self.run_and_tell(match.groups["name"])
-
-    async def run_and_tell(self, name: str) -> str | None:
-        """Run the routine and say how it went; None if there is no such routine."""
-        name = clean_name(name)
-        outcome = await self.run(name)
-        if outcome is None:
-            return None
-        worked, failed = outcome
-        title = name.capitalize()
-        if not failed:
-            return f"{title}: done."
-        labels = ", ".join(line.split(":", 1)[0] for line in failed)
-        return f"{title}: {worked} of {worked + len(failed)} steps worked. Failed: {labels}."
-
-    async def save_tool(self, args: dict) -> ToolResult:
-        name, steps = clean_name(args["name"]), args["steps"]
-        problem = self.problem_with(name, steps)
-        if problem:
-            return ToolResult(problem, is_error=True)
-        steps = [{"tool": step["tool"], "args": step.get("args") or {}} for step in steps]
-        before = self.steps(name)
-        self.ctx.store.execute("INSERT OR REPLACE INTO routines (name, steps) VALUES (?, ?)",
-                               (name, json.dumps(steps)))
-        self.refresh_names()
-        if before is None:
-            await self.ctx.bus.publish("undoable", {
-                "what": f"the routine {name} is deleted",
-                "tool": "routines__delete", "args": {"name": name}})
-        else:
-            await self.offer_old_routine(name, before)
-        return ToolResult(f"Saved. It runs when the user says \"{name}\".")
-
-    async def offer_old_routine(self, name: str, steps: list[dict]):
-        """ "Undo that" saves the routine again as it was (after a yes, like every save).
-        Its schedules are not brought back."""
-        await self.ctx.bus.publish("undoable", {
-            "what": f"the routine {name} is as it was",
-            "tool": "routines__save", "args": {"name": name, "steps": steps}})
-
-    async def run_tool(self, args: dict) -> ToolResult:
-        outcome = await self.run(args["name"])
-        if outcome is None:
-            return ToolResult(f"No routine is called {clean_name(args['name'])!r}. "
-                              f"Saved: {', '.join(self.names()) or 'none'}.", is_error=True)
-        worked, failed = outcome
-        if failed:
-            return ToolResult(f"{worked} steps worked. Failed:\n" + "\n".join(failed),
-                              is_error=True, untrusted=True)
-        return ToolResult(f"All {worked} steps ran.")
+        if not offers or time.time() - offers[0][1] >= OFFER_OPEN_SECS:
+            return ""
+        if len(offers[0][0]) == 1:
+            return (f'You just offered to do "{offers[0][0][0]}" by yourself every day at '
+                    f"{clock_text(offers[0][1])}, because the user says it around then. If they "
+                    "accept, call routines__schedule with kind \"ask\", their sentence as what, "
+                    "and that time, or the time and days they say.")
+        return (f"You just offered the user one command for things they often say together: "
+                f"{spoken_list(offers[0][0])}. If they accept (\"make that a protocol\", \"yes, "
+                "do that\"), ask what to call it unless they said a name, then call "
+                "protocols__save with steps that do what those commands do.")
 
     async def list_tool(self, args: dict) -> ToolResult:
-        rows = self.ctx.store.execute("SELECT name, steps FROM routines ORDER BY name").fetchall()
-        lines = [f"{name}: {steps}" for name, steps in rows] or ["No routines saved."]
-        lines += ["Schedules:", *self.schedule_lines()] if self.schedule_lines() else []
-        return ToolResult("\n".join(lines), untrusted=True)
+        lines = self.schedule_lines()
+        return ToolResult("\n".join(lines) if lines else "Nothing is scheduled.", untrusted=True)
 
     async def schedule_tool(self, args: dict) -> ToolResult:
         kind, what = args["kind"], args["what"].strip()
@@ -553,12 +386,9 @@ class RoutinesPlugin(BasePlugin):
         if not clock or not days or not what:
             return ToolResult("It needs what to run, a time as HH:MM and valid days.",
                               is_error=True)
-        if kind == "routine":
-            what = clean_name(what)
-            if self.steps(what) is None:
-                return ToolResult(f"No routine is called {what!r}. Saved: "
-                                  f"{', '.join(self.names()) or 'none'}.", is_error=True)
-        elif kind == "task" and "tasks__start" not in self.ctx.safe_tools():
+        if kind not in ("task", "ask"):
+            return ToolResult("For a protocol use protocols__schedule.", is_error=True)
+        if kind == "task" and "tasks__start" not in self.ctx.safe_tools():
             return ToolResult("The tasks plugin is off, so background tasks can't be scheduled.",
                               is_error=True)
         minutes = int(clock[1]) * 60 + int(clock[2])
@@ -576,14 +406,3 @@ class RoutinesPlugin(BasePlugin):
             "DELETE FROM schedules WHERE id = ?", (args["id"],)).rowcount
         return ToolResult("Removed." if count else "No schedule has that number.",
                           is_error=not count)
-
-    async def delete_tool(self, args: dict) -> ToolResult:
-        name = clean_name(args["name"])
-        before = self.steps(name)
-        count = self.ctx.store.execute("DELETE FROM routines WHERE name = ?", (name,)).rowcount
-        self.ctx.store.execute(
-            "DELETE FROM schedules WHERE kind = 'routine' AND what = ?", (name,))
-        self.refresh_names()
-        if before is not None:
-            await self.offer_old_routine(name, before)
-        return ToolResult("Deleted." if count else "No routine has that name.", is_error=not count)
