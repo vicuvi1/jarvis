@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.plugin import ToolResult
-from plugins.protocols import hands, recorder
+from plugins.protocols import hands, recorder, steps
 from plugins.protocols.hands import CantDo, NotYet
 from tests.test_first_plugins import confirm, jarvis, say  # noqa: F401
 from ui.protocols import ProtocolPage
@@ -51,8 +51,8 @@ def pc(jarvis, monkeypatch):  # noqa: F811
     }.items():
         monkeypatch.setattr(hands, name, fake)
     monkeypatch.setattr(module, "window_in_front", lambda: pc.front)
-    monkeypatch.setattr(module, "MOUSE_STILL_SECS", 0)
-    monkeypatch.setattr(module, "BETWEEN_STEPS_SECS", 0)
+    monkeypatch.setattr(steps, "MOUSE_STILL_SECS", 0)
+    monkeypatch.setattr(steps, "BETWEEN_STEPS_SECS", 0)
     monkeypatch.setattr(plugin.ctx, "run_tool", run_tool)
     jarvis.manager.bus.subscribe("ask_yes", on_ask)
     return pc
@@ -61,7 +61,14 @@ def pc(jarvis, monkeypatch):  # noqa: F811
 async def run(pc, *steps):
     pc.plugin.save("work", list(steps))
     pc.plugin.start("work")
-    await pc.plugin.running
+    await settle(pc)
+
+
+async def settle(pc):
+    """Until the protocol ends, or waits for the user's yes."""
+    asked = len(pc.asked)
+    while not pc.plugin.running.done() and len(pc.asked) == asked:
+        await pc.module.asyncio.sleep(0)
 
 
 async def test_steps_run_in_order(pc):
@@ -154,7 +161,7 @@ async def test_enter_in_a_chat_window_asks(pc):
     assert pc.did == ["press enter"]
     pc.front = (2, "WhatsApp")
     pc.plugin.start("work")
-    await pc.plugin.running
+    await settle(pc)
     assert len(pc.asked) == 1
 
 
@@ -242,6 +249,8 @@ async def test_a_click_waits_for_a_button_that_is_still_loading(pc, monkeypatch)
     monkeypatch.setattr(hands, "go_to", go_to)
     monkeypatch.setattr(pc.module, "LOOK_AGAIN_SECS", 0)
     await run(pc, click("Send"), click("New note"))
+    pc.asked[0]["declined"]()
+    await pc.plugin.running
     assert await pc.plugin.try_step(click("New note")) is None
     assert tries == [False, False, False]
 

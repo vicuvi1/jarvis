@@ -528,3 +528,22 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - "Let's go with the blue design" → a decision for the open project
 - "What am I forgetting?" / "What did I promise?" lists open promises, overdue ones first, no Claude
 - Not done (phase 4): the briefing and end-of-day reading commitments; decisions in the project view
+
+## Roadmap phase 4 — Smart protocols (`documentation/04-smart-protocols.md`)
+
+The user's decision (2026-12-14): merge routines into protocols (one system).
+
+### Slices 1-2: v2 format, runner, history, approvals, test runs — done 2026-12-14
+- `plugins/protocols/steps.py` (what a step is), `conditions.py` (`len()`, `contains()`, compare,
+  and/or/not; read with `ast`, never `eval`), `runner.py` (one run)
+- New steps: `tool`, `say`, `ai` (Haiku, no tools, cost cap, data wrapped), `if/then/else`,
+  `parallel` (tools and AI only), `check`, `wait_until` (a time), `ask_user`, `run_protocol`,
+  `start_job`; `save_as`, `{name}` in text, `on_error` (stop, skip, ask, retry:N)
+- Every save is a version (`protocol_versions`, restore); every run and step is recorded
+  (`protocol_runs`, `protocol_run_steps`, last 50 runs); ends done, partial, failed or cancelled
+- A yes is now waited for inside the run (approval inbox, other questions can be open); a no ends it
+  `cancelled`; "confirm" tools and n8n go through the action journal; test runs write down what
+  they would do. Private typed text lives in the keyring
+- Differences from the design: steps keep the `"do"` field (`{"do": "tool", "tool": …}`), so the
+  editor and the recorder work unchanged; `ask_user` is a yes/no question (answer `yes`/`no`);
+  `wait_until` waits for a time (events come with slice 4); no "offline test" with cached results
