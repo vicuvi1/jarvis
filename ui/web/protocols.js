@@ -16,7 +16,23 @@ const STEP_KINDS = {
     play: "Play", pause: "Pause", next: "Next song", previous: "Previous song" } },
   n8n: { name: "Run n8n workflow" },
   song: { name: "Play a song", field: "query", hint: "lofi beats" },
+  tool: { name: "Use a Jarvis tool" },
+  say: { name: "Say", field: "text", hint: "Good morning. {plan}", long: true },
+  ai: { name: "Ask Claude", field: "prompt", hint: "Make a short plan for today from {events}", long: true },
+  if: { name: "If…" },
+  parallel: { name: "At the same time" },
+  check: { name: "Check", field: "test", hint: "plan != ''" },
+  wait_until: { name: "Wait until", field: "time", hint: "17:30" },
+  ask_user: { name: "Ask me", field: "question", hint: "Close the apps now?" },
+  run_protocol: { name: "Run a protocol", field: "name", hint: "work" },
+  start_job: { name: "Start a background job", field: "goal", hint: "Find flights to Rome under 100 euro", long: true },
 };
+/* Steps the Try button can do on its own; the others need the run around them. */
+const TRYABLE = new Set(["open_app", "open_site", "switch", "arrange", "click", "type", "keys", "wait_window",
+  "wait", "volume", "music", "n8n", "song"]);
+const KEEPS_ANSWER = new Set(["tool", "ai", "ask_user", "run_protocol", "start_job"]);
+const IF_IT_FAILS = { "": "If it fails: as the protocol says", stop: "If it fails: stop",
+  skip: "If it fails: skip it and tell me", ask: "If it fails: ask me", "retry:1": "If it fails: try once more" };
 const BUTTONS = { left: "Click", double: "Double-click", right: "Right-click" };
 
 /* The protocol being made or changed: { id, name, steps }, or null while the list shows. */
@@ -43,7 +59,10 @@ function tellProtocols(text, wrong = false) {
   $("protocol-message").classList.toggle("bad", wrong);
 }
 
-function showProtocols({ protocols, error, message, running }) {
+function showProtocols(answer) {
+  const { protocols, error, message, running } = answer;
+  rememberProtocolInfo(answer);
+  drawTemplates();
   editing = null;
   $("protocol-editor").hidden = true;
   $("protocol-home").hidden = false;
@@ -57,7 +76,8 @@ function protocolCard(protocol) {
   const card = make("article", "protocol-card");
   const head = make("div", "protocol-head");
   const title = make("div", "protocol-title");
-  title.append(make("h3", "", protocol.name), make("small", "", `Say “start ${protocol.name} protocol”`));
+  title.append(make("h3", "", protocol.name), make("small", "", [`Say “start ${protocol.name} protocol”`,
+    ...(protocol.when || [])].join(" · ")));
   const run = make("button", "primary small", "Run");
   run.type = "button";
   run.addEventListener("click", async () => {
@@ -79,13 +99,18 @@ function protocolCard(protocol) {
 /* Editor */
 
 function editProtocol(protocol) {
-  editing = { id: protocol?.id ?? null, name: protocol?.name || "", steps: structuredClone(protocol?.steps || []) };
+  editing = { id: protocol?.id ?? null, name: protocol?.name || "", steps: structuredClone(protocol?.steps || []),
+    triggers: protocolTriggersFrom(protocol), inputs: protocol?.inputs || {} };
   $("protocol-home").hidden = true;
   $("protocol-editor").hidden = false;
   $("protocol-name").value = editing.name;
+  $("protocol-tab-history").disabled = $("protocol-tab-versions").disabled = editing.id === null;
+  $("protocol-test").disabled = false;
   tellProtocols("");
   showNotes([]);
   showSayIt();
+  protocolTab("steps");
+  drawTriggers();
   renderSteps();
   if (!editing.name) $("protocol-name").focus();
 }
@@ -95,45 +120,73 @@ function showSayIt() {
   $("protocol-say").textContent = name ? `You start it with “start ${name} protocol”.` : "One or two words, like work or movie night.";
 }
 
-function addStep(kind) {
+function newStep(kind) {
   const { field, choices } = STEP_KINDS[kind];
   const step = { do: kind };
   if (field) step[field] = choices ? Object.keys(choices)[0] : "";
   if (kind === "click") Object.assign(step, { spot: null, label: "", button: "left" });
   if (kind === "n8n") Object.assign(step, { name: "", url: "", text: "" });
-  editing.steps.push(step);
+  if (kind === "tool") Object.assign(step, { tool: Object.keys(protocolInfo.tools)[0] || "", args: {} });
+  if (kind === "ai") step.max_cost = 0.05;
+  if (kind === "if") Object.assign(step, { test: "", then: [], else: [] });
+  if (kind === "parallel") step.steps = [];
+  if (kind === "check") step.else = "stop";
+  return step;
+}
+
+function addStep(kind, list = editing.steps) {
+  const step = newStep(kind);
+  list.push(step);
   renderSteps();
-  const row = $("protocol-edit-steps").lastElementChild;
-  row.scrollIntoView({ block: "nearest" });
-  row.querySelector("input, textarea, .step-pick")?.focus();
+  const row = [...document.querySelectorAll(".protocol-step")].find((one) => one.stepData === step);
+  row?.scrollIntoView({ block: "nearest" });
+  row?.querySelector("input, textarea, .step-pick")?.focus();
 }
 
 function renderSteps() {
-  const { steps } = editing;
-  $("protocol-edit-steps").replaceChildren(...steps.map(protocolStepRow));
+  $("protocol-edit-steps").replaceChildren(...editing.steps.map((step, index) => protocolStepRow(step, index, editing.steps, "")));
+  drawChips();
 }
 
-function moveStep(index, by) {
-  const { steps } = editing;
-  [steps[index], steps[index + by]] = [steps[index + by], steps[index]];
+function moveStep(list, index, by) {
+  [list[index], list[index + by]] = [list[index + by], list[index]];
   renderSteps();
-  $("protocol-edit-steps").children[index + by].querySelector(by < 0 ? ".step-up" : ".step-down").focus();
 }
 
-function arrowButton(index, by, className, label) {
-  const button = crossButton(label, () => moveStep(index, by));
+function arrowButton(list, index, by, className, label) {
+  const button = crossButton(label, () => moveStep(list, index, by));
   button.textContent = by < 0 ? "↑" : "↓";
   button.classList.add(className);
-  button.disabled = !editing.steps[index + by];
+  button.disabled = !list[index + by];
   return button;
 }
 
-function protocolStepRow(step, index) {
-  const kind = STEP_KINDS[step.do];
+/* The steps inside an "if" or a parallel block, indented, with their own way to add one. */
+function innerSteps(title, list, prefix, kinds) {
+  const holder = make("div", "step-branch");
+  const rows = make("ol", "steps-edit nested");
+  rows.append(...list.map((step, index) => protocolStepRow(step, index, list, prefix)));
+  const add = choice({ "": "Add a step here…", ...Object.fromEntries(kinds.map((kind) => [kind, STEP_KINDS[kind].name])) },
+    "", `Add a step to ${title}`, (kind) => kind && addStep(kind, list));
+  holder.append(make("b", "step-branch-title", title), rows, add);
+  return holder;
+}
+
+function protocolStepRow(step, index, list, prefix) {
+  const kind = STEP_KINDS[step.do] || { name: step.do };
+  const label = `${prefix}${index + 1}`;
   const row = make("li", "protocol-step");
+  row.stepData = step;
   const body = make("div", "step-body");
   const result = make("small", "step-result");
   body.append(make("b", "step-kind", kind.name), stepFields(step, kind, result), result);
+  if (step.do === "if") {
+    const inside = Object.keys(STEP_KINDS).filter((one) => one !== "parallel" || prefix.split(".").length < 3);
+    body.append(innerSteps("Then", step.then, `${label}.`, inside),
+      innerSteps("Otherwise", step.else || (step.else = []), `${label}.`, inside));
+  }
+  if (step.do === "parallel") body.append(innerSteps("At the same time", step.steps, `${label}.`, ["tool", "ai"]));
+  if (step.do !== "if" && step.do !== "parallel") body.append(stepExtras(step));
 
   const ask = make("label", "step-ask");
   const box = make("input");
@@ -152,14 +205,39 @@ function protocolStepRow(step, index) {
     result.textContent = error || "Worked.";
     test.disabled = false;
   });
+  test.hidden = !TRYABLE.has(step.do);
   const tools = make("div", "step-tools");
-  tools.append(ask, test, arrowButton(index, -1, "step-up", "Move up"), arrowButton(index, 1, "step-down", "Move down"),
+  tools.append(ask, test, arrowButton(list, index, -1, "step-up", "Move up"), arrowButton(list, index, 1, "step-down", "Move down"),
     crossButton("Take this step out", () => {
-      editing.steps.splice(index, 1);
+      list.splice(index, 1);
       renderSteps();
     }));
-  row.append(make("span", "step-number", index + 1), body, tools);
+  row.append(make("span", "step-number", label), body, tools);
   return row;
+}
+
+/* Under each step: a name to keep its answer under, and what to do when it fails. */
+function stepExtras(step) {
+  const holder = make("div", "step-fields step-extras");
+  if (KEEPS_ANSWER.has(step.do)) {
+    const keep = make("input");
+    keep.type = "text";
+    keep.value = step.save_as || "";
+    keep.placeholder = "Keep the answer as, like: plan";
+    keep.maxLength = 30;
+    keep.setAttribute("aria-label", "Keep the answer as");
+    keep.addEventListener("input", () => {
+      if (keep.value.trim()) step.save_as = keep.value.trim();
+      else delete step.save_as;
+    });
+    keep.addEventListener("change", drawChips);
+    holder.append(keep);
+  }
+  holder.append(choice(IF_IT_FAILS, step.on_error || "", "If it fails", (value) => {
+    if (value) step.on_error = value;
+    else delete step.on_error;
+  }));
+  return holder;
 }
 
 function choice(choices, value, label, change) {
@@ -172,7 +250,48 @@ function choice(choices, value, label, change) {
 
 function stepFields(step, kind, result) {
   if (step.do === "click") return clickFields(step, result);
-  return step.do === "n8n" ? n8nFields(step) : stepField(step, kind);
+  if (step.do === "tool") return toolFields(step);
+  if (step.do === "if") return stepField(step, { name: "If", field: "test", hint: "contains(mail, 'exam')" });
+  if (step.do === "parallel") return make("span", "note", "Only tools and Claude can do things at the same time.");
+  const fields = step.do === "n8n" ? n8nFields(step) : stepField(step, kind);
+  if (step.do === "ai") {
+    const cost = make("input");
+    cost.type = "number";
+    cost.step = "0.01";
+    cost.value = step.max_cost ?? 0.05;
+    cost.classList.add("step-number-field");
+    cost.setAttribute("aria-label", "At most this many dollars");
+    cost.addEventListener("input", () => (step.max_cost = Number(cost.value)));
+    fields.append(make("span", "note", "at most $"), cost);
+  }
+  if (step.do === "check") {
+    fields.append(choice({ stop: "If not: stop", tell: "If not: go on and tell me" }, step.else, "If the check fails",
+      (value) => (step.else = value)));
+  }
+  return fields;
+}
+
+function toolFields(step) {
+  const holder = make("div", "step-fields stacked");
+  const names = { ...protocolInfo.tools };
+  if (step.tool && !names[step.tool]) names[step.tool] = `${step.tool} (not loaded now)`;
+  const args = make("textarea");
+  args.rows = 2;
+  args.value = JSON.stringify(step.args || {});
+  args.setAttribute("aria-label", "The tool's details, as JSON");
+  const wrong = make("small", "step-result bad");
+  args.addEventListener("input", () => {
+    try {
+      const parsed = JSON.parse(args.value || "{}");
+      if (typeof parsed !== "object" || Array.isArray(parsed) || parsed === null) throw new Error();
+      step.args = parsed;
+      wrong.textContent = "";
+    } catch {
+      wrong.textContent = "Not valid JSON yet; the last valid details are kept.";
+    }
+  });
+  holder.append(choice(names, step.tool, "Which tool", (value) => (step.tool = value)), args, wrong);
+  return holder;
 }
 
 function n8nFields(step) {
@@ -272,9 +391,23 @@ async function recordSteps() {
 }
 
 async function saveProtocol() {
-  const answer = await window.pywebview.api.save_protocol(editing.id, $("protocol-name").value, editing.steps);
+  const answer = await window.pywebview.api.save_protocol(editing.id, $("protocol-name").value, editing.steps, editing.triggers);
   if (answer.error) return tellProtocols(answer.error, true);
   showProtocols({ ...answer, message: "Saved." });
+}
+
+/* Save, then run it with only the reads for real. Its History shows what it would do. */
+async function testProtocol() {
+  const saved = await window.pywebview.api.save_protocol(editing.id, $("protocol-name").value, editing.steps, editing.triggers);
+  if (saved.error) return tellProtocols(saved.error, true);
+  const name = $("protocol-name").value;
+  const protocol = saved.protocols.find((one) => one.id === editing.id)
+    || saved.protocols.find((one) => one.name === name.trim().toLowerCase().replace(/\s*protocol\s*/g, " ").trim());
+  if (!protocol) return tellProtocols("Saved, but I can't find it to test.", true);
+  editProtocol(protocol);
+  const answer = await window.pywebview.api.test_protocol(protocol.name);
+  tellProtocols(answer.error || `${answer.message} Nothing outward happens; History shows what it would do.`, Boolean(answer.error));
+  setTimeout(() => editing?.id === protocol.id && protocolTab("history"), 1500);
 }
 
 async function leaveEditor() {
@@ -290,6 +423,13 @@ $("protocol-example").addEventListener("click", () => editProtocol({ name: "work
 $("protocol-name").addEventListener("input", showSayIt);
 $("protocol-record").addEventListener("click", recordSteps);
 $("protocol-save").addEventListener("click", saveProtocol);
+$("protocol-test").addEventListener("click", testProtocol);
+$("protocol-tab-steps").addEventListener("click", () => protocolTab("steps"));
+$("protocol-tab-history").addEventListener("click", () => protocolTab("history"));
+$("protocol-tab-versions").addEventListener("click", () => protocolTab("versions"));
+$("protocol-editor").addEventListener("focusin", (event) => {
+  if (event.target.matches("input[type=text], textarea")) protocolField = event.target;
+});
 $("protocol-cancel").addEventListener("click", leaveEditor);
 $("protocol-add").append(...Object.entries(STEP_KINDS).map(([kind, { name }]) => {
   const button = make("button", "idea", name);

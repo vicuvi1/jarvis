@@ -7,8 +7,11 @@ import time
 
 from loguru import logger
 
+from core.work import step_title
+from plugins.protocols import templates, triggers
 from plugins.protocols.hands import CantDo, pick_spot
 from plugins.protocols.recorder import Recorder
+from plugins.protocols.steps import NOT_A_STEP, STEP_ANYWAY
 
 NOT_READY = "Jarvis is still starting, or the protocols plugin is off."
 POINT_AT_IT = "Point at the spot and press Control."
@@ -28,12 +31,65 @@ class ProtocolPage:
     def all(self, error: str = "", message: str = "") -> dict:
         plugin = self.plugin
         if not plugin:
-            return {"protocols": [], "running": False, "error": NOT_READY, "message": ""}
-        return {"protocols": plugin.all(), "running": plugin.is_running(), "error": error,
-                "message": message}
+            return {"protocols": [], "running": False, "error": NOT_READY, "message": "",
+                    "tools": {}, "sources": {}, "templates": []}
+        return {"protocols": [one | {"when": self.when(one)} for one in plugin.all()],
+                "running": plugin.is_running(), "error": error, "message": message,
+                "tools": self.step_tools(), "sources": triggers.SOURCES,
+                "templates": [{"key": key, "title": one["title"],
+                               "description": one["description"]}
+                              for key, one in templates.all_templates().items()]}
 
-    def save(self, number: int | None, name: str, steps: list[dict]) -> dict:
-        return self.change(lambda plugin: plugin.save(name, steps, number))
+    @staticmethod
+    def when(protocol: dict) -> list[str]:
+        """What starts it besides its name, in plain words, for its card."""
+        said = [f"“{phrase}”" for trigger in protocol["triggers"] if trigger["kind"] == "voice"
+                for phrase in trigger["phrases"][1:]]
+        return said + [triggers.schedule_text(trigger) if trigger["kind"] == "schedule"
+                       else triggers.event_text(trigger)
+                       for trigger in protocol["triggers"] if trigger["kind"] != "voice"]
+
+    def step_tools(self) -> dict[str, str]:
+        """The tools a "Use a Jarvis tool" step can choose, full name -> plain words."""
+        tools = self.plugin.ctx.agent_tools() if self.plugin.ctx.agent_tools else {}
+        return {name: f"{step_title(name)} ({'asks you first' if tool.risk != 'safe' else name})"
+                for name, tool in sorted(tools.items())
+                if not name.startswith(NOT_A_STEP) or name in STEP_ANYWAY}
+
+    def save(self, number: int | None, name: str, steps: list[dict],
+             triggers_: list[dict] | None = None) -> dict:
+        extra = {"triggers": triggers_} if triggers_ is not None else None
+        return self.change(lambda plugin: plugin.save(name, steps, number, extra,
+                                                      note="changed on the page"))
+
+    def test_run(self, name: str) -> dict:
+        """Only reads run for real; what it would do outward is written down (History)."""
+        async def start(plugin):
+            return plugin.start(name, "window", test=True)
+
+        return self.change(lambda plugin: self.app.engine.run(start(plugin)))
+
+    def history(self, number: int) -> dict:
+        plugin = self.plugin
+        return {"runs": plugin.runs(number) if plugin else [], "error": "" if plugin else NOT_READY}
+
+    def versions(self, number: int) -> dict:
+        plugin = self.plugin
+        return {"versions": plugin.versions(number) if plugin else [],
+                "error": "" if plugin else NOT_READY}
+
+    def restore(self, number: int, version: int) -> dict:
+        return self.change(lambda plugin: plugin.restore(number, version)
+                           or f"Version {version} is back.")
+
+    def add_template(self, key: str) -> dict:
+        """The click is the yes the voice tool asks for."""
+        plugin = self.plugin
+        if not plugin:
+            return self.all()
+        result = self.app.engine.run(plugin.add_template_tool({"template": key}))
+        return self.all(error=result.content if result.is_error else "",
+                        message="" if result.is_error else result.content)
 
     def delete(self, number: int) -> dict:
         return self.change(lambda plugin: plugin.delete(number))

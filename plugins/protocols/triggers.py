@@ -135,7 +135,7 @@ def clean_event(trigger: dict) -> dict:
         raise CantDo("What the event must match isn't valid.")
     for field, wanted in match.items():
         if field not in SOURCES[source]:
-            raise CantDo(f"A {source} event has no {field}.")
+            raise CantDo(f"{'An' if source[0] in 'aeiou' else 'A'} {source} event has no {field}.")
         if not isinstance(wanted, str | int | float | bool) or len(str(wanted)) > 100:
             raise CantDo(f"What {field} must be isn't valid.")
         if field in AT_MOST and (isinstance(wanted, bool) or not isinstance(wanted, int)

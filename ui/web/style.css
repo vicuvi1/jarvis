@@ -441,7 +441,7 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 .step-fields .step-number-field { flex: 0 0 90px; width: 90px; }
 .step-fields select { flex: none; }
 .step-fields.stacked { flex-direction: column; align-items: stretch; }
-.step-fields.stacked input[type="text"] { flex: none; }
+.step-fields.stacked :is(input[type="text"], textarea) { flex: none; }
 .step-result { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .step-result:empty { display: none; }
 .step-result.good { color: var(--today); }
@@ -458,6 +458,42 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 .protocol-notes { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .protocol-notes:empty { display: none; }
 .protocol-end { display: flex; gap: 8px; margin-top: 8px; }
+.protocol-steps-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; width: 100%; }
+.protocol-steps-tab[hidden], .protocol-history[hidden] { display: none; }
+.protocol-tabs { display: flex; gap: 6px; }
+.protocol-tabs button { padding: 5px 14px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.protocol-tabs button.on { border-color: var(--job); color: var(--text); }
+.protocol-tabs button:disabled { opacity: 0.35; cursor: default; }
+.protocol-triggers { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: 100%; padding: 13px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.protocol-triggers > input { margin: 0; }
+.trigger-head { display: flex; align-items: center; gap: 8px; }
+.trigger-head b { flex: 1; font-size: 14px; }
+.trigger-rows { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.trigger-rows:empty { display: none; }
+.trigger-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.trigger-row :is(input, select) { width: auto; min-width: 0; margin: 0; }
+.trigger-row .trigger-match { flex: 1 1 120px; }
+.trigger-kind { color: var(--muted); font-size: 13px; }
+.trigger-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.trigger-day { display: flex; flex-direction: row; align-items: center; gap: 3px; width: auto; color: var(--muted); font-size: 12.5px; }
+.trigger-day input { width: 14px; height: 14px; margin: 0; accent-color: var(--job); }
+.protocol-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.protocol-chips .note { margin: 0 4px 0 0; }
+.protocol-chip { padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-3); color: var(--job); font: 12.5px/1.6 var(--font); cursor: pointer; }
+.step-branch { display: flex; flex-direction: column; gap: 8px; padding-left: 14px; border-left: 2px solid var(--line); }
+.step-branch-title { color: var(--muted); font-size: 12.5px; }
+.steps-edit.nested:empty { display: none; }
+.step-branch > select { align-self: flex-start; width: auto; margin: 0; }
+.step-number { width: auto; min-width: 24px; padding: 0 5px; box-sizing: border-box; border-radius: 12px; }
+.protocol-history { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.protocol-history > button { align-self: flex-start; }
+.protocol-run { padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 13.5px; line-height: 1.6; }
+.protocol-run summary { cursor: pointer; }
+.protocol-run.failed summary b { color: var(--error); }
+.protocol-run.done summary b { color: var(--today); }
+.run-steps { margin: 6px 0; padding-left: 20px; color: var(--muted); }
+.run-steps .error { color: var(--error); }
+.protocol-templates { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .chat > * { width: var(--column); flex: none; }
 .message { display: flex; flex-direction: column; animation: rise 0.3s var(--ease); }

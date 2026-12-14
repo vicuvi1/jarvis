@@ -205,6 +205,11 @@ protocol", or press Run.
   set to POST, publish it, and copy its Production URL into the step. The text you add arrives as
   `body.text`. If the node responds "Immediately", Jarvis only knows that the workflow started; choose
   "When Last Node Finishes" to hear about errors. A key for n8n goes in ⚙ under the protocols plugin.
+- **The editor** also has: "What starts it" (other sentences, times of day with what to do if Jarvis was
+  asleep, events), steps that use any Jarvis tool, ask Claude, say something, check a condition or branch
+  ("If…", with the steps under it indented), and chips with the values a step can use (`{plan}`,
+  `{event_subject}`). **Test run** saves it and runs it with only reads for real; **History** shows each run
+  step by step and what a test run would have done; **Versions** puts an older version back.
 - **On its own when something happens:** ask Jarvis, e.g. "start the university protocol when an
   email from university.ro arrives" (also: a meeting in 15 minutes, an app opened or closed, being away
   for 10 minutes or back, a background job ending, rain). It runs at most once in 10 minutes, never

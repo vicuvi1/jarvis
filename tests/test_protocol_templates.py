@@ -173,3 +173,49 @@ def test_only_tools_that_read_run_in_a_test_run():
                  "memory__remember", "system__set_volume"):
         assert not runner.only_reads(name), name
     assert json.loads(json.dumps(templates.all_templates()))
+
+
+def at_once(coroutine, **options):
+    """The engine's run() for coroutines that never wait: done in one step, here."""
+    try:
+        coroutine.send(None)
+    except StopIteration as done:
+        return done.value
+    raise AssertionError("it waited")
+
+
+async def test_the_page_edits_triggers_tests_and_restores(pc, pretend):  # noqa: F811
+    from ui.protocols import ProtocolPage
+    app = SimpleNamespace(plugin=lambda name: pc.plugin, engine=SimpleNamespace(run=at_once))
+    page = ProtocolPage(app)
+    first = page.all()
+    assert [one["key"] for one in first["templates"]] == [
+        "end_of_day", "meeting_prep", "morning", "university_email"]
+    assert first["sources"]["email"][1] == "from_domain"
+    assert "google__gmail_send" in first["tools"] and "tasks__list" in first["tools"]
+    assert "asks you first" in first["tools"]["google__gmail_send"]
+    added = page.add_template("morning")
+    assert added["message"].startswith("Added morning")
+    [morning] = added["protocols"]
+    assert morning["when"] == ["“start my morning”"]
+    changed = page.save(morning["id"], "morning", morning["steps"], [
+        {"kind": "voice", "phrases": ["good morning jarvis"]},
+        {"kind": "schedule", "at": "07:30", "days": [0, 1, 2, 3, 4], "catch_up": "skip_and_tell"},
+        {"kind": "event", "source": "idle", "match": {"state": "back"}}])
+    assert changed["error"] == ""
+    assert changed["protocols"][0]["when"] == [
+        "“good morning jarvis”", "07:30 on weekdays", "on idle events where state is back"]
+    bad = page.save(morning["id"], "morning", morning["steps"], [
+        {"kind": "event", "source": "idle", "match": {"mood": "x"}}])
+    assert bad["error"] == "An idle event has no mood."
+    assert page.test_run("morning")["message"] == "Testing morning."
+    await settle(pc)
+    [run] = page.history(morning["id"])["runs"]
+    assert run["test"] and run["trigger"] == "window"
+    versions = page.versions(morning["id"])["versions"]
+    assert [one["version"] for one in versions] == [2, 1]
+    assert versions[1]["note"] == "from the Morning template"
+    restored = page.restore(morning["id"], 1)
+    assert restored["message"] == "Version 1 is back."
+    assert restored["protocols"][0]["when"] == ["“start my morning”"]
+    assert page.add_template("morning")["error"] == "There is already a protocol called morning."
