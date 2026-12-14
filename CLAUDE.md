@@ -248,6 +248,10 @@ Each plugin = folder `plugins/<name>/` with:
   saves its own checklist and deliverables as numbered steps (yes card shows them; no Claude call).
   A new job whose words fit (`similar`, 50 %) gets them in its first message; "...again" also gets
   the last similar done job's goal and result. Only from the same project, or both outside one
+- Commitments and decisions are `memories` rows (`kind`): `memory__add_commitment` (who, `due`
+  YYYY-MM-DD) and `memory__add_decision` (kept for the open project) save only the user's own
+  words; `memory__commitment_done` removes one. "What am I forgetting?" lists the open ones
+  without Claude
 - Mistakes: `core/mistakes.py` copies each problem from the talk log into table `mistakes` once (the
   turn must be 2 minutes old), until somebody reviews them, next to what could be better (kinds in `IMPROVEMENTS`:
   ideas from the user or Claude, and commands that could be instant). Before improving Jarvis, read
