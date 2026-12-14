@@ -3,6 +3,7 @@ the talk log."""
 import json
 import re
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -61,10 +62,58 @@ INSERT INTO history_index (history_index) VALUES ('rebuild');
 SEARCH_SKIPS_LAST_SECS = 60
 
 
+class Rows:
+    """The result of one query, read in full while the connection was locked."""
+
+    def __init__(self, cursor: sqlite3.Cursor):
+        self.rows = cursor.fetchall()
+        self.lastrowid = cursor.lastrowid
+        self.rowcount = cursor.rowcount
+
+    def fetchone(self):
+        return self.rows.pop(0) if self.rows else None
+
+    def fetchall(self) -> list:
+        rows, self.rows = self.rows, []
+        return rows
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+
+class SharedConnection(sqlite3.Connection):
+    """A connection the window, the voice engine and plugin threads use at the same time.
+    sqlite3 reuses one prepared statement for the same SQL, so two threads running the same
+    query at once break each other ("bad parameter or other API misuse", or one gets the
+    other's row). Each call runs whole, rows included, while it holds the lock."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.lock = threading.Lock()
+
+    def execute(self, sql: str, parameters=()) -> Rows:
+        with self.lock:
+            return Rows(super().execute(sql, parameters))
+
+    def executemany(self, sql: str, parameters) -> Rows:
+        with self.lock:
+            return Rows(super().executemany(sql, parameters))
+
+    def executescript(self, script: str) -> Rows:
+        with self.lock:
+            return Rows(super().executescript(script))
+
+
+def open_shared(path: Path) -> SharedConnection:
+    """One connection for every thread (autocommit, like the rest of the app expects)."""
+    return sqlite3.connect(path, check_same_thread=False, isolation_level=None,
+                           factory=SharedConnection)
+
+
 def connect(path: Path = DATA_DIR / "jarvis.db") -> sqlite3.Connection:
     """Open the database (creating it and its tables if needed). Safe to share between threads."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+    db = open_shared(path)
     db.executescript(SCHEMA)
     add_missing_usage_columns(db)
     add_missing_turn_columns(db)

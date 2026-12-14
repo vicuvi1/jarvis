@@ -21,7 +21,7 @@ from core.actions import Actions
 from core.approvals import Approvals
 from core.bus import EventBus
 from core.continuity import Continuity
-from core.db import log_tool_call, search_history, user_messages
+from core.db import log_tool_call, open_shared, search_history, user_messages
 from core.llm import LLMUnavailable
 from core.manifest import ManifestError, load_manifest, value_problems
 from core.mistakes import add_idea, counts, repeated
@@ -305,9 +305,7 @@ class PluginManager:
         if not (isinstance(plugin_class, type) and issubclass(plugin_class, BasePlugin)):
             raise TypeError(f'class {manifest["class"]} in plugin.py must extend BasePlugin')
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        info.store = sqlite3.connect(
-            self.data_dir / f"{info.name}.db", check_same_thread=False, isolation_level=None
-        )
+        info.store = open_shared(self.data_dir / f"{info.name}.db")
         context = PluginContext(
             name=info.name,
             bus=self.bus,
