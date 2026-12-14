@@ -599,3 +599,10 @@ English + Romanian, one language per conversation; "mm-hmm" while Jarvis talks i
   waits (then "yeah" is an answer). Not shown in the chat; talk log marks it `backchannel`
 - "Go on", "continue", "what were you saying", "continuă": the cut-off rest, instantly, once
   (until another answer is given); with nothing to resume it goes to Claude as before
+
+### Slice 4: turn length and hesitations — done 2026-12-14
+- Hands-free turns may last 45 s (was 20). Push-to-talk unchanged (key release)
+- At the long silence (1.5 s, when Smart Turn keeps saying "not finished"), Parakeet hears the
+  last 3 s once: "hmm", "um", "let me think", "stai să mă gândesc" or a sentence ending in "and",
+  "the"… waits 1.5 s more (3 s in all); speaking again carries on as usual. Only where Parakeet
+  is loaded (English); VAD settings unchanged, so the echo simulation still holds

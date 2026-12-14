@@ -8,7 +8,8 @@ for the question.
 
 In a turn, VAD notices short pauses and Pipecat's Smart Turn model (local, CPU, ONNX) listens
 to the whole question to decide whether you have finished or are only pausing mid-sentence.
-If Smart Turn keeps saying "not finished", a longer silence ends the turn anyway. Both hear
+If Smart Turn keeps saying "not finished", a longer silence ends the turn anyway, unless the
+last words were a hesitation ("hmm, let me think", "...and"): then it waits once more. Both hear
 the audio with the mic gain applied: with "auto", the gain that suits how you said the name.
 
 After Jarvis finishes speaking an answer, a follow-up needs no name for FOLLOW_UP_SECS:
@@ -26,6 +27,7 @@ Push-to-talk mode uses the same gate without listening for the name: the key ope
 always, and only a follow-up or talking over Jarvis is heard without it.
 """
 import asyncio
+import re
 import time
 from collections.abc import Callable
 
@@ -36,6 +38,7 @@ from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams, VADState
 from pipecat.frames.frames import InputAudioRawFrame, ProposedUserStoppedSpeakingFrame
 
+from brain.confirm import CUT_SHORT, words_only
 from voice.audio import apply_gain, gain_db_for
 from voice.name import after_name
 from voice.push_to_talk import PushToTalkGate
@@ -44,7 +47,12 @@ SAMPLE_RATE = 16000
 SHORT_PAUSE_SECS = 0.2
 FALLBACK_PAUSE_SECS = 1.5
 NO_SPEECH_TIMEOUT_SECS = 5
-MAX_TURN_SECS = 20
+MAX_TURN_SECS = 45
+HESITATION_EXTRA_SECS = 1.5
+HESITATION_HEARD_SECS = 3
+# Said while thinking of the rest; Romanian "stai să mă gândesc" ("let me think") too.
+HESITATION = re.compile(r".*\b(hmm+|um+|uh+|erm|let me think|let me see|let me check|i'm thinking|"
+                        r"how do i say|what's the word|stai s[aă] m[aă] g[aâ]ndesc|stai putin|stai puțin)")
 RECENT_SECS = 4
 CHECK_NAME_AFTER_SECS = (0.8, 1.6)
 FIRST_GAIN_DB = 20.0
@@ -76,8 +84,10 @@ class WakeWordGate(PushToTalkGate):
 
     def __init__(self, gain, transcribe: Callable[[np.ndarray], str] | None, turn_model, on_wake: Callable,
                  on_end: Callable[[bool], None], on_level=None,
-                 echo_lost_db: Callable[[], float] = lambda: 0.0):
-        """echo_lost_db(): how much quieter echo cancelling just made the mic audio."""
+                 echo_lost_db: Callable[[], float] = lambda: 0.0,
+                 hear: Callable[[np.ndarray], str] | None = None):
+        """echo_lost_db(): how much quieter echo cancelling just made the mic audio.
+        hear(samples): speech recognition for the last words of a turn (None: no hesitation check)."""
         super().__init__(gain=gain, on_level=on_level)
         self.transcribe = transcribe
         self.turn_model = turn_model
@@ -99,6 +109,9 @@ class WakeWordGate(PushToTalkGate):
         self.turn_task: asyncio.Task | None = None
         self.follow_up_until = 0.0
         self.always_open = False
+        self.hear = hear
+        self.extended = False
+        self.extra_left = 0.0
 
     def apply_profile(self, profile: dict):
         self.profile = profile
@@ -195,6 +208,8 @@ class WakeWordGate(PushToTalkGate):
         self.turn_model.append_audio(apply_gain(said, self.turn_gain_db).tobytes(), True)
 
     async def start_wake_turn(self):
+        self.extended = False
+        self.extra_left = 0.0
         self.follow_up_until = 0.0
         self.recent = np.zeros(0, dtype=np.int16)
         self.by_wake = True
@@ -238,12 +253,31 @@ class WakeWordGate(PushToTalkGate):
             self.speaking = True
         elif paused:
             self.speaking = False
+        if self.extra_left > 0:
+            if self.speaking:
+                self.extra_left = 0.0
+            else:
+                self.extra_left -= len(audio) / 2 / SAMPLE_RATE
+                return self.extra_left <= 0
         if self.turn_model.append_audio(audio, self.speaking) == EndOfTurnState.COMPLETE:
+            if await self.hesitated():
+                self.extra_left = HESITATION_EXTRA_SECS
+                return False
             return True
         if paused:
             verdict, _ = await self.turn_model.analyze_end_of_turn()
             return verdict == EndOfTurnState.COMPLETE
         return False
+
+    async def hesitated(self) -> bool:
+        """Once per turn, at the long silence: did the last words trail off ("hmm", "and")?"""
+        if self.extended or not self.hear or not self.chunks:
+            return False
+        self.extended = True
+        samples = np.frombuffer(b"".join(chunk.audio for chunk in self.chunks), dtype=np.int16)
+        said = await asyncio.to_thread(self.hear, samples[-HESITATION_HEARD_SECS * SAMPLE_RATE:])
+        words = words_only(said)
+        return bool(words and (HESITATION.fullmatch(words) or CUT_SHORT.fullmatch(words)))
 
     async def process_frame(self, frame, direction):
         if isinstance(frame, InputAudioRawFrame):

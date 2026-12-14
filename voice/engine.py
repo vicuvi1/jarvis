@@ -373,9 +373,11 @@ class VoiceEngine:
         if wake_word:
             await asyncio.to_thread(load_parakeet)
         turn_model = await asyncio.to_thread(load_turn_model)
+        parakeet = wake_word or (settings["stt"] == "parakeet" and settings["language"] == "en")
         self.gate = WakeWordGate(settings["gain"], transcribe if wake_word else None, turn_model,
                                  self._on_wake, self._after_turn, on_level=self._on_level,
-                                 echo_lost_db=transport.echo.lost_db)
+                                 echo_lost_db=transport.echo.lost_db,
+                                 hear=transcribe if parakeet else None)
         self.gate.apply_profile(self.manager.app_settings.get("audio_profiles").get(self.pair, {}))
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
