@@ -47,11 +47,10 @@ async def test_facts_go_to_the_folder(memory, tmp_path):
 async def test_edits_in_obsidian_come_back(memory, tmp_path):
     memory.ctx.settings.set("folder", str(tmp_path))
     memory.remember("my sister is Ana")
-    memory.remember("my api key is sk-abcdefghijklmnop")
     await memory.sync_folder()
     edit(tmp_path / folder.FILE_NAME, "# About me\n\n- I live in Chișinău\n- I like 21 degrees.\n")
     await memory.sync_folder()
-    assert texts(memory) == ["my api key is sk-abcdefghijklmnop", "I live in Chișinău",
+    assert texts(memory) == ["I live in Chișinău",
                              "I like 21 degrees"]
 
 
