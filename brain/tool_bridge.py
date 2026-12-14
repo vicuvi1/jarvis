@@ -144,7 +144,7 @@ def make_handler(full_name, tool, source, confirm, on_say):
 
         if tool.risk == "confirm":
             source_name, tool_name = full_name.split("__", 1)
-            if confirm.pending:
+            if confirm.voice_waiting:
                 log_tool_call(source.db, source_name, tool_name, args, "refused: another waits")
                 await params.result_callback(ANOTHER_ACTION_WAITING)
                 return
@@ -156,7 +156,7 @@ def make_handler(full_name, tool, source, confirm, on_say):
                 log_tool_call(source.db, source_name, tool_name, args, "refused: unverified item")
                 await params.result_callback("Error: I couldn't verify that item. Nothing was done.")
                 return
-            if confirm.pending:
+            if confirm.voice_waiting:
                 log_tool_call(source.db, source_name, tool_name, args, "refused: another waits")
                 await params.result_callback(ANOTHER_ACTION_WAITING)
                 return
@@ -173,7 +173,8 @@ def make_handler(full_name, tool, source, confirm, on_say):
                     "browser_press_key": "This key can change a field or submit a form.",
                     "browser_navigate": "This address is outside a verified search task.",
                 }.get(tool_name, "This action is outside routine navigation.")
-            confirm.ask(PendingAction(prompt=prompt, run=run, from_tool=True, preview=details))
+            confirm.ask(PendingAction(prompt=prompt, run=run, from_tool=True, preview=details,
+                                      tool=full_name, target=target))
             await params.result_callback(
                 WAITING_FOR_CONFIRMATION.format(prompt=prompt),
                 properties=FunctionCallResultProperties(run_llm=False),

@@ -1,8 +1,8 @@
 """Confirm gate: risky actions run only after the user says yes. Enforced here, not by the LLM."""
 import re
-import time
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable
+
+from core.approvals import Approvals, PendingAction
 
 YES_WORD = (r"(yes|yeah|yep|yup|sure|ok|okay|of course|absolutely|definitely|do it|do that|go ahead|"
             r"confirm|confirmed|please do|correct)")
@@ -48,55 +48,87 @@ UNFINISHED = re.compile(r"(okay|ok|and|but|so|well|um|uh|then|i mean|because|wou
                         r"could you| )+")
 # "Now search for lofi beats and": these words never end a sentence.
 CUT_SHORT = re.compile(r".+ (and|or|but|the|a|an|my|your|because|if|put it|set it to)")
-EXPIRES_AFTER_SECS = 60
-
-
-@dataclass
-class PendingAction:
-    """An action waiting for a yes. run() does it and returns the result text.
-    from_tool: True when Claude asked for it (the result goes back to Claude).
-    preview: what exactly will happen, for the window only (the whole email).
-    declined: called when the user says no or talks about something else instead (a background
-    job waiting for this answer goes on without it)."""
-
-    prompt: str
-    run: Callable[[], Awaitable[str]]
-    from_tool: bool
-    preview: str = ""
-    created: float = field(default_factory=time.monotonic)
-    declined: Callable[[], None] | None = None
+# "Cancel the job" while a yes waits: the user means the job, not "no" (goes on to Claude).
+CANCEL_JOB = re.compile(r"\b(cancel|stop|abort|kill)\b.*\b(job|task|research|briefing|background|"
+                        r"report|work)\b", re.IGNORECASE)
+# "Yes to the email", "approve the dentist one", "no to the file cleanup".
+NAMED_YES = re.compile(r"^(?:yes|yeah|ok|okay|approve|go ahead with|do)(?:,)? (?:to |with |for )?"
+                       r"(?P<words>.+?)(?: one)?[.!]?$", re.IGNORECASE)
+NAMED_NO = re.compile(r"^(?:no|decline|reject|refuse|don't do)(?:,)? (?:to |for )?"
+                      r"(?P<words>.+?)(?: one)?[.!]?$", re.IGNORECASE)
+WHATS_WAITING = re.compile(r"^(?:what(?:'s| is| are)|which (?:things|approvals) are) "
+                           r"(?:waiting|pending|open)(?: for (?:me|my (?:yes|approval)))?\??$|"
+                           r"^what needs my (?:yes|approval)\??$", re.IGNORECASE)
 
 
 class ConfirmGate:
-    """Holds at most one action waiting for the user's yes or no.
-    on_change(prompt, preview) is called with the question when one is asked, and with None when it
-    is answered or dropped (the window shows Yes / No buttons meanwhile)."""
+    """The voice side of the approval inbox (core/approvals.py): many actions can wait at once.
+    A bare yes or no answers pending: the newest from this conversation, or the only one open.
+    on_change(prompt, preview) is called with the newest open question, and with None when
+    nothing waits any more (the window shows Yes / No buttons meanwhile)."""
 
-    def __init__(self, on_change: Callable[[str | None, str], None] | None = None):
-        self._pending: PendingAction | None = None
+    def __init__(self, on_change: Callable[[str | None, str], None] | None = None,
+                 approvals: Approvals | None = None):
+        self.approvals = approvals if approvals is not None else Approvals()
         self.on_change = on_change
+        self.shown = None
+        self.approvals.listeners.append(self.refresh)
+
+    def detach(self):
+        """This gate's pipeline is gone: stop telling the window."""
+        if self.refresh in self.approvals.listeners:
+            self.approvals.listeners.remove(self.refresh)
+
+    def refresh(self):
+        newest = self.approvals.newest()
+        if (newest.id if newest else None) == self.shown:
+            return
+        self.shown = newest.id if newest else None
+        if self.on_change:
+            self.on_change(newest.prompt if newest else None, newest.preview if newest else "")
 
     def ask(self, action: PendingAction) -> bool:
-        if self.pending:
+        """Open an approval. One spoken question at a time: a second voice one is refused."""
+        if action.source == "voice" and self.voice_waiting:
             return False
-        self._pending = action
-        if self.on_change:
-            self.on_change(action.prompt, action.preview)
+        self.approvals.add(action)
         return True
 
     @property
     def pending(self) -> PendingAction | None:
-        if self._pending and time.monotonic() - self._pending.created > EXPIRES_AFTER_SECS:
-            self._pending = None
-        return self._pending
+        """What a bare yes or no answers; None when nothing or several background ones wait."""
+        voice = self.approvals.newest("voice")
+        if voice:
+            return voice
+        return self.approvals.open[0] if len(self.approvals.open) == 1 else None
 
-    def take(self) -> PendingAction | None:
-        """Return the pending action and forget it."""
-        had_one = self._pending is not None
-        action, self._pending = self.pending, None
-        if had_one and self.on_change:
-            self.on_change(None, "")
-        return action
+    @property
+    def voice_waiting(self) -> PendingAction | None:
+        return self.approvals.newest("voice")
+
+    def waiting(self) -> list[PendingAction]:
+        self.approvals.expire_due()
+        return list(self.approvals.open)
+
+    def take(self, action: PendingAction | None = None, state: str = "yes",
+             via: str = "voice") -> PendingAction | None:
+        """Close an approval (pending when none is given) and return it; the caller runs it on
+        a yes. Other states tell whoever waits that it won't run."""
+        action = action or self.pending
+        return self.approvals.take(action.id, state, via) if action else None
+
+    def drop_conversation(self):
+        """A fresh conversation: the questions from the old one can't be answered any more."""
+        self.approvals.cancel(lambda action: action.source == "voice")
+
+
+def waiting_list(actions: list[PendingAction]) -> str:
+    """ "Two things are waiting: the email to Alex and moving 12 files. Which one?" """
+    names = [action.summary.rstrip("?") for action in actions]
+    count = {2: "Two", 3: "Three"}.get(len(names), str(len(names)))
+    joined = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+    return f"{count} things are waiting: {joined}. Which one?" if len(names) > 1 else (
+        f"One thing is waiting: {joined}.")
 
 
 def is_yes(text: str, question: str = "") -> bool:

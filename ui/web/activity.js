@@ -102,6 +102,34 @@ function renderAutomation(data) {
       : "Quiet until you turn it off. Timers still ring.";
 }
 
+/* Every action waiting for a yes (core/approvals.py), newest first, each with Yes and No. */
+let approvalList = [];
+
+function showApprovals(list) {
+  approvalList = list || [];
+  const box = $("approvals");
+  box.replaceChildren();
+  box.hidden = !approvalList.length;
+  if (approvalList.length) box.append(make("h3", "", "Waiting for your yes"));
+  for (const item of [...approvalList].reverse()) {
+    const row = make("article", "queue-job needs_you");
+    row.append(make("p", "task-goal", item.summary));
+    if (item.preview) row.append(make("p", "note task-result", item.preview));
+    const buttons = make("div", "job-actions");
+    buttons.append(smallButton("Yes", () => answerApproval(item.id, true)),
+      smallButton("No", () => answerApproval(item.id, false)));
+    row.append(buttons);
+    box.append(row);
+  }
+  const more = approvalList.length - 1;
+  $("confirm-more").hidden = more < 1;
+  $("confirm-more").textContent = more === 1 ? "1 more waiting" : more + " more waiting";
+}
+
+function answerApproval(id, yes) {
+  window.pywebview.api.answer_approval(id, yes);
+}
+
 async function refreshAutomation() {
   if (!$("activity").hidden) renderAutomation(await window.pywebview.api.automation());
 }

@@ -66,7 +66,6 @@ async def test_pending_action_is_never_approved_by_a_correction(manager):  # noq
     gate.ask(PendingAction("Send?", run, False))
     await proc.handle("actually yes", local=True)
     run.assert_not_awaited()
-    assert not gate.pending
 
 
 def test_local_voice_pacing():

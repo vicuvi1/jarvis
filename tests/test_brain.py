@@ -5,11 +5,11 @@ import pytest
 from pipecat.frames.frames import LLMMessagesAppendFrame, TTSSpeakFrame, UserImageRawFrame
 from pipecat.processors.aggregators.llm_context import LLMContext
 
-from brain import confirm as confirm_module
 from brain.confirm import ConfirmGate, PendingAction, is_no, is_yes
 from brain.pipeline import DECLINED_REPLY, RouterProcessor
 from brain.router import CONFIRM_INTENT_PROMPT, Router
 from brain.tool_bridge import PICTURE_GONE, make_handler, tools_schema, without_pictures
+from core import approvals as approvals_module
 from core.db import connect, recent_tool_calls
 from core.plugin import ToolResult, result_text
 from core.plugin_manager import PluginManager
@@ -108,8 +108,9 @@ def test_yes_and_no():
 
 def test_pending_action_expires(monkeypatch):
     gate = ConfirmGate()
-    gate.ask(PendingAction(prompt="?", run=None, from_tool=False, created=0))
-    monkeypatch.setattr(confirm_module.time, "monotonic", lambda: 1000)
+    gate.ask(PendingAction(prompt="?", run=None, from_tool=False))
+    later = approvals_module.time.monotonic() + 61
+    monkeypatch.setattr(approvals_module.time, "monotonic", lambda: later)
     assert gate.pending is None
 
 
@@ -202,15 +203,14 @@ async def test_confirmed_tool_result_goes_back_to_claude(manager):
     assert type(manager.plugins["home"].plugin).deleted is True
 
 
-async def test_new_request_cancels_pending_confirmation(manager):
+async def test_a_new_request_leaves_the_question_open(manager):
     gate, said = ConfirmGate(), []
     tools = manager.tools()
     await make_handler("home__delete_files", tools["home__delete_files"][1], manager, gate,
                        said.append)(FakeParams({"folder": "Temp"}))
     processor = router_processor(manager, gate, said)
     assert await processor.handle("What's the weather?") is False
-    assert gate.pending is None
-    assert "cancelled" in processor.pushed[0].messages[0]["content"]
+    assert gate.pending is not None and not type(manager.plugins["home"].plugin).deleted
 
 
 def test_stop_phrases():
