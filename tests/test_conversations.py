@@ -3,7 +3,7 @@ import sqlite3
 import time
 from types import SimpleNamespace
 
-from core import conversations as module
+from core import llm
 from core.conversations import GAP_SECS, Conversations, titles_in_reply, write_titles
 from core.db import add_history, connect
 from tests.test_desktop_app import make_app
@@ -80,20 +80,17 @@ def test_titles_are_written_once_after_the_conversation(tmp_path, monkeypatch):
         def __init__(self, **_):
             self.messages = self
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_):
+        async def close(self):
             pass
 
-        def create(self, **request):
+        async def create(self, **request):
             asked.append(request["messages"][0]["content"])
             usage = SimpleNamespace(input_tokens=1, output_tokens=1, cache_read_input_tokens=0,
                                     cache_creation_input_tokens=0)
-            return SimpleNamespace(model="claude-haiku-5-5", usage=usage, content=[
+            return SimpleNamespace(model="claude-haiku-5-5", usage=usage, stop_reason="end_turn", content=[
                 SimpleNamespace(type="text", text="1: Getting to know you")])
 
-    monkeypatch.setattr(module.anthropic, "Anthropic", FakeClaude)
+    monkeypatch.setattr(llm.anthropic, "AsyncAnthropic", FakeClaude)
     assert not write_titles(conversations, "key")
     conversations.leave()
     assert write_titles(conversations, "key") and not write_titles(conversations, "key")

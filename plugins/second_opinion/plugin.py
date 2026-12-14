@@ -11,15 +11,12 @@ import re
 import time
 from datetime import datetime
 
-import anthropic
-
+from core import llm
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.settings import env_var
-from core.usage import cost
 
 MAX_TOKENS = 16000
 TIMEOUT_SECS = 180
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
 LOOK_BACK_SECS = 30 * 60
 EARLIER_MESSAGES = 3
 KEPT_SECS = 3600
@@ -63,8 +60,7 @@ class SecondOpinionPlugin(BasePlugin):
     async def setup(self):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS opinions (ts REAL, question TEXT, answer TEXT)")
-        self.client = anthropic.AsyncAnthropic(api_key=env_var("ANTHROPIC_API_KEY"),
-                                               timeout=TIMEOUT_SECS)
+        self.client = llm.claude_client(timeout=TIMEOUT_SECS)
         self.running: asyncio.Task | None = None
 
     async def teardown(self):
@@ -138,7 +134,7 @@ class SecondOpinionPlugin(BasePlugin):
         """Ask, then announce the answer (and its cost when it is a cent or more)."""
         try:
             answer, dollars = await self.ask_claude(question)
-        except anthropic.APIError as error:
+        except llm.LLMError as error:
             self.ctx.service_error()
             self.ctx.log.error(f"Second opinion failed: {error!r}")
             await self.ctx.bus.publish("announce", "Sorry, I couldn't reach the stronger model.")
@@ -152,19 +148,15 @@ class SecondOpinionPlugin(BasePlugin):
 
     async def ask_claude(self, question: str) -> tuple[str, float]:
         """One careful answer and what it cost in dollars."""
-        response = await self.client.beta.messages.create(
-            model=self.ctx.settings.get("model"), max_tokens=MAX_TOKENS, system=SYSTEM,
-            messages=[{"role": "user", "content": question}],
-            thinking={"type": "adaptive"}, output_config={"effort": "high"},
-            betas=[FALLBACK_BETA], fallbacks="default",
-        )
+        response = await llm.complete(
+            [{"role": "user", "content": question}], system=SYSTEM,
+            model=self.ctx.settings.get("model"), max_tokens=MAX_TOKENS,
+            thinking={"type": "adaptive"}, effort="high", fallbacks=True, client=self.client,
+            log_usage=self.ctx.log_usage)
         usage = response.usage
-        counts = (usage.input_tokens, usage.output_tokens, usage.cache_read_input_tokens or 0,
-                  usage.cache_creation_input_tokens or 0)
-        self.ctx.log_usage(response.model, *counts)
-        self.ctx.log.info(f"Second opinion: {response.stop_reason}, {counts[0]} in, "
-                          f"{counts[1]} out")
+        self.ctx.log.info(f"Second opinion: {response.stop_reason}, {usage.input_tokens} in, "
+                          f"{usage.output_tokens} out")
         if response.stop_reason == "refusal":
-            return "The stronger model declined to answer that.", cost(response.model, *counts)
+            return "The stronger model declined to answer that.", response.dollars
         answer = " ".join(b.text for b in response.content if b.type == "text").strip()
-        return answer or "The stronger model gave no answer.", cost(response.model, *counts)
+        return answer or "The stronger model gave no answer.", response.dollars

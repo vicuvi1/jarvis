@@ -21,8 +21,7 @@ import re
 import time
 from datetime import date, datetime
 
-import anthropic
-
+from core import llm
 from core.continuity import prepare_pins
 from core.idle import seconds_since_input
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
@@ -152,7 +151,7 @@ class MemoryPlugin(BasePlugin):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS folder_state (path TEXT, written REAL, mtime REAL)")
         self.folder_problem = ""
-        self.client = anthropic.AsyncAnthropic(api_key=env_var("ANTHROPIC_API_KEY"), timeout=60)
+        self.client = llm.claude_client(timeout=60)
         self.task = asyncio.create_task(self.watch_days())
 
     async def teardown(self):
@@ -329,17 +328,13 @@ class MemoryPlugin(BasePlugin):
 
     async def ask_haiku(self, system: str, content: str) -> str:
         """One call without tools. "" when the answer was cut off or refused."""
-        response = await self.client.messages.create(
-            model=SUGGEST_MODEL, max_tokens=1024, system=system,
-            thinking={"type": "disabled"}, output_config={"effort": "low"},
-            messages=[{"role": "user", "content": content}],
-        )
-        usage = response.usage
-        self.ctx.log_usage(response.model, usage.input_tokens, usage.output_tokens,
-                           usage.cache_read_input_tokens, usage.cache_creation_input_tokens)
+        response = await llm.complete(
+            [{"role": "user", "content": content}], system=system, model=SUGGEST_MODEL,
+            max_tokens=1024, thinking={"type": "disabled"}, effort="low",
+            client=self.client, log_usage=self.ctx.log_usage)
         if response.stop_reason != "end_turn":
             return ""
-        return "".join(b.text for b in response.content if b.type == "text")
+        return response.text
 
     def remember(self, fact: str) -> bool:
         """Save a fact. False if the same fact is already saved."""

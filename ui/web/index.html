@@ -391,8 +391,12 @@
         <section class="card" data-tab="ai">
           <h3>AI that answers</h3>
           <label class="setting">
-            <span class="setting-text"><span class="setting-title">Who answers your questions</span><span class="note">Background tasks, second opinions and dictation clean-up always use Claude.</span></span>
+            <span class="setting-text"><span class="setting-title">Who answers your questions</span><span class="note">Second opinions and dictation clean-up always use Claude.</span></span>
             <select id="brain"></select>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Who does background jobs</span><span class="note">Only Claude can use the screen, mouse and keyboard in a job.</span></span>
+            <select id="jobs-brain"></select>
           </label>
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Intelligence</span><span class="note">Automatic answers with Haiku and uses Sonnet or Opus when a question needs careful thinking, only while today's spending is under the daily limit (Spending). "Think harder" always uses Opus.</span></span>

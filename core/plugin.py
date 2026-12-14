@@ -156,6 +156,8 @@ class PluginContext:
     log_call: Callable[[str, str], None] | None = None
     repeated_mistakes: Callable[[float], list[str]] | None = None
     pause_reason: Callable[[], str] = lambda: ""
+    # "agent" permission: the provider the user picked for background jobs, None for Claude.
+    jobs_provider: Callable[[], dict | None] = lambda: None
     # The action journal (core/actions.py): run_once for every outward action.
     actions: Any = None
     service_error: Callable[[], None] = lambda: None

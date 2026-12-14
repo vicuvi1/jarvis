@@ -29,16 +29,14 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
-import anthropic
-
-from core import receipts
+from core import llm, receipts
 from core.actions import action_key
 from core.continuity import same_scope, worker_scope
 from core.loops import keep_running
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
 from core.resources import busy, hold, holder, resource_for
 from core.settings import env_var
-from core.usage import LIMIT_REACHED, cost
+from core.usage import LIMIT_REACHED
 from core.work import ACTIVE as JOB_ACTIVE
 from core.work import Outcome, Work, step_title
 from plugins.tasks import pictures
@@ -46,7 +44,6 @@ from plugins.tasks.board import ADD_CARD, MAX_CARDS, SOURCE_LINE, make_card, spo
 from plugins.tasks.computer import NOT_RUN, TOOLSET, TOOLSET_NAME, Computer, WindowsDesktop
 
 MAX_TOKENS = 16000
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # Tools that act on the screen in front of the user, or on this conversation: not for a worker
 # that runs while the user does something else.
 NOT_FOR_WORKER = ("tasks__", "selection__", "windows__", "protocols__", "screen__", "system__",
@@ -219,7 +216,7 @@ class TasksPlugin(BasePlugin):
         db.execute("UPDATE tasks SET status='failed',result='Legacy job without a checkpoint.' "
                    "WHERE status IN ('running','working') AND checkpoint IS NULL")
         db.execute("UPDATE tasks SET status='recovering' WHERE status IN ('running','working')")
-        self.client = anthropic.AsyncAnthropic(api_key=env_var("ANTHROPIC_API_KEY"))
+        self.client = llm.claude_client()
         self.active = {}
         self.latest = None
         self.notices = set()
@@ -720,6 +717,7 @@ class Worker:
         raw = self.ctx.store.execute("SELECT scope FROM tasks WHERE id=?", (number,)).fetchone()[0]
         self.scope = json.loads(raw or "{}")
         self.computer = Computer(WindowsDesktop(), self.ask_for_computer, self.hands_taken)
+        self.provider = self.ctx.jobs_provider()
         self.computer_step = ""
         self.begin(goal, [], [])
 
@@ -892,12 +890,12 @@ class Worker:
             await self.finish(task_id, "failed", str(error))
             await self.ctx.bus.publish("announce", f"The background task failed: {error}")
             return
-        except anthropic.APIError as error:
+        except llm.LLMError as error:
             self.ctx.service_error()
             self.ctx.log.error(f"Background task failed: {error!r}")
-            await self.finish(task_id, "failed", f"Claude couldn't be reached: {error}")
+            await self.finish(task_id, "failed", f"{self.brain_name} couldn't be reached: {error}")
             await self.ctx.bus.publish(
-                "announce", "The background task failed: I couldn't reach Claude.")
+                "announce", f"The background task failed: I couldn't reach {self.brain_name}.")
             return
         except Exception:
             self.ctx.log.exception("Unexpected background worker failure")
@@ -958,7 +956,7 @@ class Worker:
         had_errors = any(a["state"] == "error" for a in self.journal)
         setting = self.ctx.settings.get
         tools = self.worker_tools() + [ADD_CARD, UPDATE_PLAN, SET_DELIVERABLES]
-        if setting("use_computer"):
+        if setting("use_computer") and not self.provider:
             tools += [USE_COMPUTER, TOOLSET]
         messages = [{"role": "user", "content": self.first_message(goal)}]
         steps = setting("max_steps")
@@ -971,13 +969,9 @@ class Worker:
             self.ctx.log.info(f"Background task step {step + 1}: {response.stop_reason}, "
                               f"{response.usage.input_tokens} in, "
                               f"{response.usage.output_tokens} out")
-            usage = response.usage
-            self.ctx.log_usage(response.model, usage.input_tokens, usage.output_tokens,
-                               usage.cache_read_input_tokens, usage.cache_creation_input_tokens)
-            self.spent += cost(response.model, usage.input_tokens, usage.output_tokens,
-                               usage.cache_read_input_tokens or 0, usage.cache_creation_input_tokens or 0)
+            self.spent += response.dollars or 0.0
             if response.stop_reason == "refusal":
-                return Outcome("failed", "Claude declined to work on this job.")
+                return Outcome("failed", f"{self.brain_name} declined to work on this job.")
             answer = "\n".join(b.text for b in response.content if b.type == "text").strip()
             if response.stop_reason != "tool_use":
                 if response.stop_reason != "end_turn":
@@ -1024,21 +1018,26 @@ class Worker:
             return
         raise JobPaused(reason)
 
+    @property
+    def brain_name(self) -> str:
+        return self.provider["name"] if self.provider else "Claude"
+
     async def ask_claude(self, tools, messages):
-        """One worker step. A call that hangs is tried once more after CLAUDE_WAIT_SECS."""
+        """One worker step, by Claude or the provider the user picked for jobs (setting
+        jobs_brain; that one gets no screen tools: they are Claude's). A call that hangs is tried once more
+        after CLAUDE_WAIT_SECS."""
         setting = self.ctx.settings.get
         for attempt in (1, 2):
             try:
-                return await asyncio.wait_for(self.owner.client.beta.messages.create(
-                    model=setting("model"), max_tokens=MAX_TOKENS, system=SYSTEM, tools=tools,
-                    messages=messages, output_config={"effort": "medium"},
-                    cache_control={"type": "ephemeral"},
-                    betas=[FALLBACK_BETA], fallbacks="default",
-                ), CLAUDE_WAIT_SECS)
+                return await asyncio.wait_for(llm.complete(
+                    messages, system=SYSTEM, model=setting("model"), max_tokens=MAX_TOKENS,
+                    tools=tools, effort="medium", cache=True, fallbacks=True,
+                    provider=self.provider, client=None if self.provider else self.owner.client,
+                    log_usage=self.ctx.log_usage), CLAUDE_WAIT_SECS)
             except TimeoutError:
-                self.ctx.log.warning(f"Background task {self.task_id}: Claude didn't answer "
-                                     f"(try {attempt})")
-        raise ClaudeTimeout("Claude didn't answer for 3 minutes, twice.")
+                self.ctx.log.warning(f"Background task {self.task_id}: {self.brain_name} didn't "
+                                     f"answer (try {attempt})")
+        raise ClaudeTimeout(f"{self.brain_name} didn't answer for 3 minutes, twice.")
 
     async def run_calls(self, blocks: list, goal: str) -> list[dict]:
         """One tool_result for each call, in order. Once a screen action fails, the screen

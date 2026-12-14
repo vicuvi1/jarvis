@@ -4,12 +4,13 @@ anything for ten minutes, or the user goes back to the start page.
 Each one has a title. Until it is over that is the first thing the user asked; then Claude Haiku
 writes a short one (write_titles), for several conversations in one call.
 """
+import asyncio
 import re
 import sqlite3
 import time
+from functools import partial
 
-import anthropic
-
+from core import llm
 from core.turns import SHORT_ANSWER
 from core.usage import log_usage
 
@@ -140,15 +141,11 @@ def write_titles(conversations: Conversations, api_key: str) -> bool:
         text = conversations.as_text(conversations.messages(number)[:TITLE_MESSAGES])
         text = text.replace("</conversation>", "</ conversation>")
         parts.append(f'<conversation id="{number}">\n{text}\n</conversation>')
-    with anthropic.Anthropic(api_key=api_key, timeout=60) as client:
-        response = client.messages.create(
-            model=TITLE_MODEL, max_tokens=600, system=TITLE_SYSTEM, thinking={"type": "disabled"},
-            output_config={"effort": "low"}, messages=[{"role": "user", "content": "\n".join(parts)}])
-    usage = response.usage
-    log_usage(conversations.db, "titles", response.model, usage.input_tokens, usage.output_tokens,
-              usage.cache_read_input_tokens or 0, usage.cache_creation_input_tokens or 0)
-    reply = "".join(block.text for block in response.content if block.type == "text")
-    titles = titles_in_reply(reply, waiting)
+    response = asyncio.run(llm.complete(
+        [{"role": "user", "content": "\n".join(parts)}], system=TITLE_SYSTEM, model=TITLE_MODEL,
+        max_tokens=600, thinking={"type": "disabled"}, effort="low", api_key=api_key,
+        log_usage=partial(log_usage, conversations.db, "titles")))
+    titles = titles_in_reply(response.text, waiting)
     for number in waiting:
         conversations.set_title(number, titles.get(number) or conversations.first_request(number))
     return True

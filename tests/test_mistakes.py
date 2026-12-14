@@ -130,7 +130,8 @@ def use_youtube(jarvis, monkeypatch, sessions, urls=("https://www.youtube.com/wa
     async def create(**request):
         searches.append(request["messages"][0]["content"])
         results = [SimpleNamespace(url=url, title="Get Lucky (Official) - YouTube") for url in urls]
-        return SimpleNamespace(usage=SimpleNamespace(input_tokens=1, output_tokens=1), content=[
+        return SimpleNamespace(model="claude-haiku-5-5", stop_reason="end_turn",
+                               usage=SimpleNamespace(input_tokens=1, output_tokens=1), content=[
             SimpleNamespace(type="text"),
             SimpleNamespace(type="web_search_tool_result", content=results)])
 

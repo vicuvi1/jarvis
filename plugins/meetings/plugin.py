@@ -13,10 +13,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-import anthropic
 import numpy as np
 import pyaudio
 
+from core import llm
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
 from core.settings import env_var
 from voice.audio import existing_input_device
@@ -28,7 +28,6 @@ CHUNK_SAMPLES = 30 * SAMPLE_RATE
 CUT_SEARCH_SAMPLES = 5 * SAMPLE_RATE
 CUT_FRAME_SAMPLES = SAMPLE_RATE // 10
 MAX_TOKENS = 8000
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
 SPOKEN_END = "\n---"
 SYSTEM = (
     "You write the notes of a meeting for Jarvis, a voice assistant on the user's Windows PC. "
@@ -137,7 +136,7 @@ class MeetingsPlugin(BasePlugin):
             "CREATE TABLE IF NOT EXISTS meetings (id INTEGER PRIMARY KEY, started REAL, "
             "transcript TEXT, summary TEXT)"
         )
-        self.client = anthropic.AsyncAnthropic(api_key=env_var("ANTHROPIC_API_KEY"))
+        self.client = llm.claude_client()
         self.recorder: Recorder | None = None
         self.limit: asyncio.Task | None = None
         self.working: asyncio.Task | None = None
@@ -300,7 +299,7 @@ class MeetingsPlugin(BasePlugin):
             (started, transcript)).lastrowid
         try:
             summary = await self.summarise(transcript, started)
-        except anthropic.APIError as error:
+        except llm.LLMError as error:
             self.ctx.log.error(f"Meeting notes: the summary failed: {error!r}")
             summary = ""
         if not summary:
@@ -333,19 +332,15 @@ class MeetingsPlugin(BasePlugin):
         if self.ctx.pause_reason() or not env_var("ANTHROPIC_API_KEY"):
             return ""
         heard = result_text(ToolResult(transcript, untrusted=True))
-        response = await self.client.beta.messages.create(
-            model=self.ctx.settings.get("model"), max_tokens=MAX_TOKENS, system=SYSTEM,
-            messages=[{"role": "user", "content":
-                       f"The meeting started on {datetime.fromtimestamp(started):%A %d %B %Y} "
-                       f"at {datetime.fromtimestamp(started):%H:%M}.\n{heard}"}],
-            output_config={"effort": "medium"},
-            betas=[FALLBACK_BETA], fallbacks="default",
-        )
+        response = await llm.complete(
+            [{"role": "user", "content":
+              f"The meeting started on {datetime.fromtimestamp(started):%A %d %B %Y} "
+              f"at {datetime.fromtimestamp(started):%H:%M}.\n{heard}"}],
+            system=SYSTEM, model=self.ctx.settings.get("model"), max_tokens=MAX_TOKENS,
+            effort="medium", fallbacks=True, client=self.client, log_usage=self.ctx.log_usage)
         usage = response.usage
         self.ctx.log.info(f"Meeting notes: summary {response.stop_reason}, "
                           f"{usage.input_tokens} in, {usage.output_tokens} out")
-        self.ctx.log_usage(response.model, usage.input_tokens, usage.output_tokens,
-                           usage.cache_read_input_tokens, usage.cache_creation_input_tokens)
         if response.stop_reason == "refusal":
             return ""
-        return "\n".join(b.text for b in response.content if b.type == "text").strip()
+        return response.text

@@ -9,7 +9,6 @@ import asyncio
 import re
 import webbrowser
 
-import anthropic
 from pynput.keyboard import Controller, Key
 from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,
@@ -18,8 +17,8 @@ from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 )
 
+from core import llm
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
-from core.settings import env_var
 
 NOTHING_PLAYING = "Nothing is playing right now."
 ACTIONS = {
@@ -49,8 +48,7 @@ class MediaPlugin(BasePlugin):
     """Controls the app that is currently playing media, and plays songs on YouTube."""
 
     async def setup(self):
-        self.client = anthropic.AsyncAnthropic(api_key=env_var("ANTHROPIC_API_KEY"), timeout=8,
-                                               max_retries=0)
+        self.client = llm.claude_client(timeout=8, retries=0)
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS songs (query TEXT PRIMARY KEY, video TEXT, title TEXT)")
 
@@ -67,13 +65,11 @@ class MediaPlugin(BasePlugin):
             return saved
         if self.ctx.pause_reason():
             return None
-        response = await self.client.messages.create(
-            model=SEARCH_MODEL, max_tokens=300, system=SEARCH_SYSTEM,
-            output_config={"effort": "low"},
+        response = await llm.complete(
+            [{"role": "user", "content": f"youtube video: {query}"}], system=SEARCH_SYSTEM,
+            model=SEARCH_MODEL, max_tokens=300, effort="low", client=self.client,
             tools=[{"type": "web_search_20250305", "name": "web_search", "max_uses": 1,
-                    "allowed_domains": ["youtube.com"]}],
-            messages=[{"role": "user", "content": f"youtube video: {query}"}])
-        self.ctx.log_usage(SEARCH_MODEL, response.usage.input_tokens, response.usage.output_tokens)
+                    "allowed_domains": ["youtube.com"]}], log_usage=self.ctx.log_usage)
         for block in response.content:
             results = block.content if block.type == "web_search_tool_result" else []
             for result in results if isinstance(results, list) else []:

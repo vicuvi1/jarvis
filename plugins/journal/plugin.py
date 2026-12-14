@@ -11,8 +11,7 @@ import re
 import time
 from datetime import date, datetime, timedelta
 
-import anthropic
-
+from core import llm
 from core.plugin import BasePlugin, Intent, IntentMatch
 from core.settings import env_var
 
@@ -72,7 +71,7 @@ class JournalPlugin(BasePlugin):
             "CREATE TABLE IF NOT EXISTS journal (day TEXT PRIMARY KEY, text TEXT, written REAL)"
         )
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS evenings (day TEXT)")
-        self.client = anthropic.AsyncAnthropic(api_key=env_var("ANTHROPIC_API_KEY"), timeout=20)
+        self.client = llm.claude_client(timeout=20)
         self.task = asyncio.create_task(self.watch_evenings())
 
     async def teardown(self):
@@ -138,20 +137,16 @@ class JournalPlugin(BasePlugin):
             as_data("notes", "\n".join(notes) or "(nothing)"),
         ])
         try:
-            response = await self.client.messages.create(
-                model=MODEL, max_tokens=1024, system=SYSTEM,
-                thinking={"type": "disabled"}, output_config={"effort": "low"},
-                messages=[{"role": "user", "content": content}],
-            )
-        except anthropic.APIError as error:
+            response = await llm.complete(
+                [{"role": "user", "content": content}], system=SYSTEM, model=MODEL,
+                max_tokens=1024, thinking={"type": "disabled"}, effort="low",
+                client=self.client, log_usage=self.ctx.log_usage)
+        except llm.LLMError as error:
             self.ctx.log.warning(f"Journal: Claude failed: {error!r}")
             return None
-        usage = response.usage
-        self.ctx.log_usage(response.model, usage.input_tokens, usage.output_tokens,
-                           usage.cache_read_input_tokens, usage.cache_creation_input_tokens)
         if response.stop_reason != "end_turn":
             return None
-        lines = journal_lines("".join(b.text for b in response.content if b.type == "text"))
+        lines = journal_lines(response.text)
         if not lines:
             return []
         text = ". ".join(lines) + "."

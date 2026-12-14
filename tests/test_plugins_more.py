@@ -34,7 +34,10 @@ class FakeClaude:
 
     async def create(self, **request):
         self.requests.append({**request, "messages": list(request["messages"])})
-        return self.responses.pop(0)
+        response = self.responses.pop(0)
+        response.model = request["model"]
+        response.usage = SimpleNamespace(input_tokens=100, output_tokens=20)
+        return response
 
     async def close(self):
         pass
