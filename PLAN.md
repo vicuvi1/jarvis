@@ -737,3 +737,18 @@ the free way to call Jarvis is the companion's 📞 call mode.
    after 3, not Wednesday" → the yes card shows the plan; with provider off Jarvis explains Telnyx
 3. "Call 112" → refused
 
+## Roadmap phase 8 — Production hardening (`documentation/08-production-hardening.md`)
+
+Built: CI (`.github/workflows/tests.yml`, Linux: the repo is private and Windows minutes cost
+double; quick set on push/PR, everything weekly), test markers and the `no_internet` guard, ruff
+clean, `requirements.lock` + pinned PyInstaller + release on `v*` tags, WAL + busy timeout,
+`core/migrations.py` schema versions, GetTickCount64 idle time, `core/loops.py` loop health,
+`core/backup.py` (backup, trim, VACUUM, restore) run by `plugins/housekeeping`, `core/health.py`
+report, self-check database/disk/loop checks, `scripts/restore.py`, `tests/soak/test_week.py`
+(a simulated week of approvals, crashes and restarts), `documentation/privacy.md`, CLAUDE.md drift fixed.
+
+Different from the spec: one shared connection with a lock is kept (another session made it so,
+`SharedConnection`) instead of one connection per thread; the health view and backup settings
+live in a plugin (report in the chat, settings page generated) because another session is editing
+the window's UI files; no code signing (spec default).
+

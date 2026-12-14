@@ -81,3 +81,53 @@ class MemoryKeyring(keyring.backend.KeyringBackend):
 @pytest.fixture(autouse=True)
 def isolated_keyring():
     keyring.set_keyring(MemoryKeyring())
+
+
+LOCAL_HOSTS = ("127.", "::1", "localhost", "0.0.0.0")
+
+
+def local_address(address) -> bool:
+    if isinstance(address, (str, bytes)):
+        return True
+    host = str(address[0]) if address else ""
+    return host.startswith(LOCAL_HOSTS) or host == ""
+
+
+class NetworkUsed(RuntimeError):
+    """A test tried to reach the internet. Use a stand-in, or mark the test `network`."""
+
+
+@pytest.fixture(autouse=True)
+def no_internet(request, monkeypatch):
+    """Tests never reach the internet: only this PC's own addresses. A test that really needs
+    the network is marked `network` (and doesn't run in CI)."""
+    if "network" in request.keywords:
+        return
+    import socket
+
+    real_connect, real_connect_ex = socket.socket.connect, socket.socket.connect_ex
+
+    def refuse(address):
+        if not local_address(address):
+            raise NetworkUsed(f"{request.node.nodeid} tried to reach {address}")
+
+    def connect(sock, address):
+        refuse(address)
+        return real_connect(sock, address)
+
+    def connect_ex(sock, address):
+        refuse(address)
+        return real_connect_ex(sock, address)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
+    if sys.platform == "win32":
+        from asyncio import windows_events
+
+        real_proactor = windows_events.IocpProactor.connect
+
+        def proactor_connect(proactor, conn, address):
+            refuse(address)
+            return real_proactor(proactor, conn, address)
+
+        monkeypatch.setattr(windows_events.IocpProactor, "connect", proactor_connect)

@@ -593,6 +593,24 @@ sound almost like an instant command ("What chime is it?"), with the words that 
 Add a pair like `"chime": "time"` to `SOUND_ALIKES` in `brain/router.py` to fix one.
 `--db data\jarvis.db` checks the source version's history instead.
 
+### Backups, health and privacy
+
+- **Backups**: every day, while you're away from the PC, Jarvis zips all its databases into
+  `Documents\Jarvis backups` (the last 14 are kept; a second folder such as Google Drive can be
+  set in the housekeeping plugin's settings). "Back up now" makes one at once. Passwords and keys
+  stay in Windows and are never in a backup.
+- **Restore**: close Jarvis, then run
+  `.venv\Scripts\python scripts\restore.py "<the backup zip>" --data "%LOCALAPPDATA%\Jarvis\data"`.
+  The replaced files are kept in `data\replaced-<time>`.
+- **How is Jarvis doing?** One report: background loops, approvals waiting, actions that may not
+  have gone through, plugins with problems, speed, spending, disk, last backup, errors in the log.
+  "Run a check" now also checks the database, disk space and the loops.
+- **What is kept and what leaves the PC**: `documentation/privacy.md`. The talk log is trimmed
+  after 90 days, the cost log after a year; the conversation history is kept.
+- **Tests**: `pytest -m "not slow"` is the quick set; tests can't reach the internet
+  (`tests/conftest.py`). GitHub runs them on every push; a `v*` tag builds the installer from
+  `requirements.lock`.
+
 ## Project layout
 
 ```

@@ -218,6 +218,7 @@ async def test_warm_up_speaks_one_word_into_nothing():
 
 def test_a_blended_voice_mixes_kokoro_voices_and_speaks_with_it():
     from types import SimpleNamespace
+
     import numpy as np
 
     tts = SimpleNamespace(

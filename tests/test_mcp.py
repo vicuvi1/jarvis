@@ -222,8 +222,9 @@ async def test_typing_names_the_window_and_stops_when_it_changes(db):
 
 
 def test_windows_type_and_click_need_a_named_window():
-    from brain.window_at import describe
     import os
+
+    from brain.window_at import describe
 
     tools = WINDOWS.tools
     assert tools["Type"].target and tools["Click"].target and "loc" in tools["Type"].required

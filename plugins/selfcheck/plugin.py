@@ -2,9 +2,11 @@
 broken. Nothing here costs money: Claude's server is only connected to, never asked anything.
 """
 import asyncio
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.loops import loop_health
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.settings import env_var
 from voice.audio import input_devices
@@ -15,6 +17,9 @@ HUGGING_FACE_MODELS = Path.home() / ".cache" / "huggingface" / "hub"
 PIPECAT_MODELS = Path.home() / ".cache" / "pipecat"
 PARAKEET_FOLDER = "models--istupakov--parakeet-tdt-0.6b-v2-onnx"
 KOKORO_FILES = {"kokoro": "kokoro-v1.0.int8.onnx", "natural": "kokoro-v1.0.onnx"}
+
+
+LOW_DISK_GB = 5
 
 
 @dataclass
@@ -167,6 +172,24 @@ class SelfCheckPlugin(BasePlugin):
         checks.append(await asyncio.to_thread(microphone_check))
         checks += speech_checks(self.app_setting("stt"), self.app_setting("tts"),
                                 self.app_setting("language"))
+        checks += await asyncio.to_thread(self.upkeep_checks)
+        return checks
+
+    def upkeep_checks(self) -> list[Check]:
+        """The database is whole, the disk has room, the background loops run."""
+        checks = []
+        db = self.ctx.main_db
+        if db is not None:
+            state = db.execute("PRAGMA quick_check").fetchone()[0]
+            checks.append(Check(True, "the database is fine") if state == "ok"
+                          else Check(False, "the database is damaged", state))
+            folder = Path(db.execute("PRAGMA database_list").fetchone()[2] or ".").parent
+            free = shutil.disk_usage(folder).free / 1e9
+            checks.append(Check(True, f"{free:.0f} GB free on the disk") if free >= LOW_DISK_GB
+                          else Check(False, f"only {free:.1f} GB free on the disk"))
+        stopped = [loop["name"] for loop in loop_health() if not loop["alive"]]
+        checks.append(Check(False, "some background loops stopped", ", ".join(stopped)) if stopped
+                      else Check(True, "the background loops are running"))
         return checks
 
     async def check_intent(self, match: IntentMatch) -> str:

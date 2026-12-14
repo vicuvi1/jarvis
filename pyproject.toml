@@ -10,9 +10,9 @@ dependencies = [
     "pywebview>=5",
     "pystray>=0.19",
     "pillow>=10",
-    "pycaw>=20240210",
-    "winrt-Windows.Media.Control>=3.2",
-    "winrt-Windows.Foundation>=3.2",
+    "pycaw>=20240210; sys_platform == 'win32'",
+    "winrt-Windows.Media.Control>=3.2; sys_platform == 'win32'",
+    "winrt-Windows.Foundation>=3.2; sys_platform == 'win32'",
     "google-api-python-client>=2.150",
     "google-auth-oauthlib>=1.2",
     "onnx-asr[hub]>=0.13",
@@ -47,8 +47,19 @@ testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-markers = ["windows_only: needs the Windows API; skipped on other systems"]
+markers = [
+    "windows_only: needs the Windows API; skipped on other systems",
+    "needs_models: loads a speech or voice model file (Parakeet, Kokoro, Silero...); not in CI",
+    "needs_hardware: uses the real microphone, speakers or screen; not in CI",
+    "network: really reaches the internet; not in CI",
+    "slow: takes more than 5 s; left out of the fast suite (pytest -m \"not slow\")",
+]
 
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["spike"]
+
+[tool.ruff.lint]
+# Long sentences split over lines inside a list are how this code writes them.
+ignore = ["ISC004"]

@@ -16,7 +16,7 @@ def read_from_threads(settings: Settings, threads: int = 8, reads: int = 2000) -
                 if settings.get(f"key{number}") != number:
                     problems.append("wrong value")
                     return
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - any error in a thread is a failure here
             problems.append(repr(error))
 
     workers = [threading.Thread(target=work, args=(number,)) for number in range(threads)]

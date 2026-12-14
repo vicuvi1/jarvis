@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from core.conversations import add_conversations
+from core.migrations import migrate
 from core.paths import DATA_DIR
 from core.privacy import logged_args
 
@@ -105,9 +106,14 @@ class SharedConnection(sqlite3.Connection):
 
 
 def open_shared(path: Path) -> SharedConnection:
-    """One connection for every thread (autocommit, like the rest of the app expects)."""
-    return sqlite3.connect(path, check_same_thread=False, isolation_level=None,
-                           factory=SharedConnection)
+    """One connection for every thread (autocommit, like the rest of the app expects). WAL lets
+    a backup or another reader run while Jarvis writes; busy_timeout waits instead of failing."""
+    db = sqlite3.connect(path, check_same_thread=False, isolation_level=None,
+                         factory=SharedConnection)
+    if str(path) != ":memory:":
+        db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA busy_timeout=5000")
+    return db
 
 
 def connect(path: Path = DATA_DIR / "jarvis.db") -> sqlite3.Connection:
@@ -115,12 +121,13 @@ def connect(path: Path = DATA_DIR / "jarvis.db") -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     db = open_shared(path)
     db.executescript(SCHEMA)
-    add_missing_usage_columns(db)
-    add_missing_turn_columns(db)
-    add_conversations(db)
+    migrate(db, "core", CORE_STEPS)
+    return db
+
+
+def add_history_index(db):
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'history_index'").fetchone():
         db.executescript(f"BEGIN; {HISTORY_INDEX} COMMIT;")
-    return db
 
 
 def add_missing_usage_columns(db: sqlite3.Connection):
@@ -203,3 +210,7 @@ def log_tool_call(db: sqlite3.Connection, plugin: str, tool: str, args: dict, st
         "INSERT INTO tool_calls (ts, plugin, tool, args, status) VALUES (?, ?, ?, ?, ?)",
         (time.time(), plugin, tool, json.dumps(logged_args(f'{plugin}__{tool}', args)), status),
     )
+
+
+# The core database's changes, in order (core/migrations.py). Add new ones at the end.
+CORE_STEPS = [add_missing_usage_columns, add_missing_turn_columns, add_conversations, add_history_index]

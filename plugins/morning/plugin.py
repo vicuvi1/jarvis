@@ -41,12 +41,25 @@ from datetime import date, datetime, timedelta
 
 from core.idle import seconds_since_input
 from core.loops import keep_running
-from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.paths import DATA_DIR
-from plugins.morning.sleep import (FALL_ASLEEP_MINUTES, SMART_WINDOW_MINUTES, calendar_plan,
-                                   insights, is_answer, math_question, minutes_said, nap_time,
-                                   say_hours, say_length, sleep_debt, smart_moment, until_day,
-                                   weekend_drift, weekly_report)
+from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from plugins.morning.sleep import (
+    FALL_ASLEEP_MINUTES,
+    SMART_WINDOW_MINUTES,
+    calendar_plan,
+    insights,
+    is_answer,
+    math_question,
+    minutes_said,
+    nap_time,
+    say_hours,
+    say_length,
+    sleep_debt,
+    smart_moment,
+    until_day,
+    weekend_drift,
+    weekly_report,
+)
 from plugins.morning.sounds import sound_file
 
 TASK_NAME = "Jarvis wake-up"
@@ -240,7 +253,7 @@ def screen_brightness(level: int) -> int | None:
               " | Out-Null; $old")
     try:
         result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                                capture_output=True, text=True, timeout=20,
+                                check=False, capture_output=True, text=True, timeout=20,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return int(result.stdout.strip()) if result.returncode == 0 and result.stdout.strip() else None
     except (OSError, subprocess.SubprocessError, ValueError):

@@ -42,8 +42,8 @@ from core.work import ACTIVE as JOB_ACTIVE
 from core.work import Outcome, Work, step_title
 from plugins.tasks import pictures
 from plugins.tasks.board import ADD_CARD, MAX_CARDS, SOURCE_LINE, make_card, spoken_card
-from plugins.tasks.narration import Narrator
 from plugins.tasks.computer import NOT_RUN, TOOLSET, TOOLSET_NAME, Computer, WindowsDesktop
+from plugins.tasks.narration import Narrator
 
 MAX_TOKENS = 16000
 # Tools that act on the screen in front of the user, or on this conversation: not for a worker

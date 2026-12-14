@@ -73,9 +73,9 @@ Haiku, easy to add many plugins over time.
 - Corrections (`voice/corrections.py`, setting `corrections`): taught by the user in the talk log,
   applied right after the custom words, read for every transcript (no restart). Learned with the
   neighbouring words, or for the whole sentence only, so common words are never replaced alone.
-- VAD: Silero (Pipecat `SileroVADAnalyzer`). VAD stop time = longest pause allowed inside a
-  sentence: 0.2 s splits questions at 250 ms pauses, so default is 0.3 s. With push-to-talk,
-  key release ends the turn (no VAD wait).
+- VAD: Silero (Pipecat `SileroVADAnalyzer`) stops at a 0.2 s pause (`SHORT_PAUSE_SECS` in
+  `voice/wake_word.py`), then Pipecat's Smart Turn v3 decides whether the sentence is over
+  (1.5 s of silence ends it anyway). With push-to-talk, key release ends the turn (no VAD wait).
 - Talking over Jarvis (setting `barge_in`, on by default): `voice/echo.py` wraps Pipecat's local
   transport with WebRTC echo cancelling (`livekit` package, CPU), fed with everything we play.
   `WakeWordGate` listens while Jarvis thinks and speaks; speech opens a turn, which interrupts.
@@ -110,6 +110,9 @@ Haiku, easy to add many plugins over time.
   itself, before anything else. Pipecat's turn strategy must not do it: it skips it while the
   last turn still counts as open (up to 5 s after an instant reply), and it comes late enough
   to cancel a typed question the router is already working on.
+- Online voice first (`voice/edge.py`, setting `tts_engine`, default `"auto"`): edge-tts (Microsoft
+  Edge's online voices, `edge_voice`, `edge_voice_ro`) speaks; Kokoro/Piper take over when it fails or
+  the PC is offline. The spoken text goes to Microsoft (documentation/privacy.md).
 - TTS: Kokoro (`KokoroTTSService`, default because it sounds human, English only,
   full model by default since 2026-12-14: measured as fast as int8 on this PC, 0.35 x real time, and it sounds cleaner; other languages use Piper) or Piper (`PiperTTSService`), while the LLM streams. First chunk of each reply goes
   to Piper at the first clause break or after 8 words (`FirstClauseAggregator`; for Kokoro,
@@ -137,7 +140,7 @@ Haiku, easy to add many plugins over time.
   (`NOT_FOR_WORKER`), its own `update_plan` checklist (shown on the job card), two jobs at a time,
   a step limit (default 40, up to 150), effort medium, and the server-side refusal fallback
   (`fallbacks="default"`). A "confirm" tool runs only after our code gets a yes on bus topic
-  `"ask_yes"` (`declined` tells the worker no; 70 s without an answer is a no). Plan and a short
+  `"ask_yes"` (`declined` tells the worker no; 30 minutes without an answer is a no, `ASK_WAIT_SECS`). Plan and a short
   log of what ran are saved after each step; a job Jarvis closed in the middle of resumes 20 s
   after the next start, told never to repeat what already ran. Job statuses: `core/work.py` `STATUSES`
   (queued, working, waiting, needs_you, verifying, done, partial, failed, cancelled, uncertain),
@@ -497,6 +500,16 @@ PluginManager:
   public methods are fine.
 - Don't start the next phase or add features that weren't asked for.
 
+- Upkeep (roadmap phase 8): `plugins/housekeeping` (permission `"maintenance"`: `ctx.main_db`,
+  `ctx.plugin_store_dir`) backs up every database daily while the PC is idle (`core/backup.py`, zip in
+  Documents\Jarvis backups, 14 kept; restore: `scripts/restore.py`), trims the talk log (90 days) and
+  cost log (1 year; history kept forever) and answers "how is Jarvis doing?" (`core/health.py`).
+  `core/loops.py` `ticks`/`loop_health` show dead loops. Databases use WAL; schema changes go in order
+  through `core/migrations.py` (`CORE_STEPS` in `core/db.py`). Tests: `no_internet` in
+  `tests/conftest.py` refuses non-local connections (marker `network` to allow), markers `slow`,
+  `needs_models`, `needs_hardware`; CI (`.github/workflows/tests.yml`) runs on Linux; a `v*` tag builds
+  the installer from `requirements.lock`
+
 ## Conversation and privacy boundaries
 
 Private chat rebuilds the pipeline with an empty context, no tools and a disabled
@@ -507,7 +520,7 @@ Background jobs should check PluginContext.pause_reason before costly requests.
 The daily limit is $3 and paid jobs pause at it (the user's decision, 2026-12-14): a running job
 asks once whether it may go on (`check_pause` in `plugins/tasks/plugin.py`). See README for the covered operations.
 
-The desktop loads stage.js, settings.js, activity.js and spending.js before app.js.
+The desktop loads answer.js, stage.js, settings.js, activity.js, spending.js and orb.js before app.js.
 These are shared scripts. Keep event bindings that use app.js helpers in app.js.
 Voice error mapping lives in voice/errors.py. Use the tests for privacy, follow-ups
 and navigation in tests/test_final_phases.py when modifying the bridge.

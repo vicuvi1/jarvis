@@ -166,7 +166,7 @@ def weekly_report(nights: list[tuple[str, float, float, int | None]], goal_hours
     hours = [(up - bed) / 3600 for _, bed, up, _ in nights]
     best = max(range(len(nights)), key=lambda i: hours[i])
     worst = min(range(len(nights)), key=lambda i: hours[i])
-    day = lambda i: date.fromisoformat(nights[i][0]).strftime("%A")  # noqa: E731
+    day = lambda i: date.fromisoformat(nights[i][0]).strftime("%A")
     spread = spread_minutes([bed for _, bed, _, _ in nights])
     average = sum(hours) / len(hours)
     said = [f"Your sleep this week: {say_length(average * 3600)} a night on average over "

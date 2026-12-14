@@ -391,6 +391,7 @@ def test_kokoro_settings_have_good_defaults():
     assert DEFAULTS["kokoro_voice"] in KOKORO_VOICES
 
 
+@pytest.mark.needs_models
 async def test_kokoro_speaks_the_first_clause_first():
     from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR
 
