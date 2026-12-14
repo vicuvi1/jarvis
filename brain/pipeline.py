@@ -43,7 +43,7 @@ from brain.confirm import (
     waiting_list,
     wants_the_rest,
 )
-from brain.conversation import Conversation
+from brain.conversation import Conversation, without_repair
 from brain.intelligence import (
     CHEAPEST,
     EVERYDAY,
@@ -246,6 +246,8 @@ class RouterProcessor(FrameProcessor):
                     return True
                 text = f"Think harder about this: {self.last_question}"
         reply = await self.router.answer(text)
+        if reply is None and (local or typed) and (fresh := without_repair(text)) != text and fresh:
+            reply = await self.router.answer(fresh)
         if reply is None:
             self.request = text
             if not THINK_HARDER.match(text):

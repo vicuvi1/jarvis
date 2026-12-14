@@ -540,7 +540,9 @@ class TasksPlugin(BasePlugin):
                 lines.append(f"{job['id']} [{job['status']}] {job['goal']} "
                              f"{job['result'][:SHOWN_CHARS]}")
         data = "\n".join(lines).replace("</untrusted_data>", "</ untrusted_data>")
-        return ("Background jobs. Use the matching task ID for results and cancellation.\n"
+        return ("Background jobs. Use the matching task ID for results and cancellation. When "
+                "the user changes or corrects a running or queued one (\"actually make it Cluj\"), "
+                "call tasks__change with its task ID; if it could be either of two, ask which.\n"
                 f"<untrusted_data>\n{data}\n</untrusted_data>")
 
     def briefing_suggestion(self):

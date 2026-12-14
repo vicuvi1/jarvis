@@ -606,3 +606,15 @@ English + Romanian, one language per conversation; "mm-hmm" while Jarvis talks i
   last 3 s once: "hmm", "um", "let me think", "stai să mă gândesc" or a sentence ending in "and",
   "the"… waits 1.5 s more (3 s in all); speaking again carries on as usual. Only where Parakeet
   is loaded (English); VAD settings unchanged, so the echo simulation still holds
+
+### Slice 5: corrections — done 2026-12-14
+- From the real talk log (310 turns, 11 with correction words): mostly a leading "I mean…" /
+  "No, I meant (I said)…". That prefix is now dropped to try the rest as an instant command
+  (Claude still gets the whole sentence otherwise); a bare "No, I mean" waits for the rest
+- In one sentence: "timer for five minutes, no, ten minutes" and "weather in Bucharest,
+  actually Cluj" keep the last value; the existing "open X actually Y" stays
+- "No, the other window" within 60 s of "switch to Firefox": the app's next window
+- Running/queued jobs: Claude is told to use `tasks__change` with the job's ID and to ask when
+  it could be either of two; 7 tests for routing (by ID, by words, ambiguous, finished, an
+  instant question in between). They test our side; Claude's choice itself is not scripted
+  through the voice pipeline
