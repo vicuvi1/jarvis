@@ -6,7 +6,7 @@ worker_scope = ContextVar("worker_scope", default=None)
 
 
 def prepare_pins(db, table):
-    if table not in {"items", "facts"}:
+    if table not in {"items", "memories"}:
         raise ValueError("Invalid memory source")
     db.execute("CREATE TABLE IF NOT EXISTS job_pins (item INTEGER PRIMARY KEY, token TEXT UNIQUE)")
     db.execute(f"CREATE TRIGGER IF NOT EXISTS forget_pin AFTER DELETE ON {table} "
@@ -74,7 +74,7 @@ class Continuity:
         memory = self.loaded("memory")
         if memory:
             for token in scope.get("facts", []):
-                row = memory.ctx.store.execute("SELECT text FROM facts JOIN job_pins ON item=id "
+                row = memory.ctx.store.execute("SELECT text FROM memories JOIN job_pins ON item=id "
                                                "WHERE token=?", (token,)).fetchone()
                 if row:
                     rows.append(("Preference", row[0][:300]))

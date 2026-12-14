@@ -38,7 +38,7 @@ async def test_facts_go_to_the_folder(memory, tmp_path):
     memory.remember("my sister is Ana")
     memory.remember("my bank password is hunter2")
     memory.ctx.settings.set("folder", str(vault))
-    memory.sync_folder()
+    await memory.sync_folder()
     written = (vault / folder.FILE_NAME).read_text(encoding="utf-8")
     assert "- my sister is Ana" in written
     assert "hunter2" not in written
@@ -48,9 +48,9 @@ async def test_edits_in_obsidian_come_back(memory, tmp_path):
     memory.ctx.settings.set("folder", str(tmp_path))
     memory.remember("my sister is Ana")
     memory.remember("my api key is sk-abcdefghijklmnop")
-    memory.sync_folder()
+    await memory.sync_folder()
     edit(tmp_path / folder.FILE_NAME, "# About me\n\n- I live in Chișinău\n- I like 21 degrees.\n")
-    memory.sync_folder()
+    await memory.sync_folder()
     assert texts(memory) == ["my api key is sk-abcdefghijklmnop", "I live in Chișinău",
                              "I like 21 degrees"]
 
@@ -58,13 +58,13 @@ async def test_edits_in_obsidian_come_back(memory, tmp_path):
 async def test_a_new_fact_survives_an_older_file(memory, tmp_path):
     memory.ctx.settings.set("folder", str(tmp_path))
     memory.remember("my sister is Ana")
-    memory.sync_folder()
+    await memory.sync_folder()
     path = tmp_path / folder.FILE_NAME
     edit(path, "- my sister is Ana\n- my brother is Ion\n")
     await asyncio.sleep(0.01)
     memory.remember("I play chess")
-    memory.sync_folder()
-    assert texts(memory) == ["my sister is Ana", "I play chess", "my brother is Ion"]
+    await memory.sync_folder()
+    assert sorted(texts(memory)) == ["I play chess", "my brother is Ion", "my sister is Ana"]
     assert "- I play chess" in path.read_text(encoding="utf-8")
 
 
@@ -72,14 +72,14 @@ async def test_an_existing_file_is_merged_on_first_connect(memory, tmp_path):
     (tmp_path / folder.FILE_NAME).write_text("- I study cybersecurity\n", encoding="utf-8")
     memory.remember("my sister is Ana")
     memory.ctx.settings.set("folder", str(tmp_path))
-    memory.sync_folder()
+    await memory.sync_folder()
     assert sorted(texts(memory)) == ["I study cybersecurity", "my sister is Ana"]
 
 
 async def test_unreachable_folder_does_nothing(memory, tmp_path):
     memory.ctx.settings.set("folder", str(tmp_path / "no" / "such" / "drive"))
     memory.remember("my sister is Ana")
-    memory.sync_folder()
+    await memory.sync_folder()
     assert memory.prompt_context()
     assert not (tmp_path / "no").exists()
 

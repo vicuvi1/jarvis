@@ -1,6 +1,6 @@
 """The memory as a Markdown file in a folder the user picks: their Obsidian vault or a Google
 Drive folder. Jarvis writes "About me.md" there; the user can edit it in Obsidian, and Jarvis
-takes their edits back the next time it looks (each question and once a minute).
+takes their edits back the next time it looks (once a minute and after each change).
 
 Facts that look like a password, key or card number stay only on this PC: they are never
 written to the file, and an edit of the file never removes them.
@@ -58,6 +58,13 @@ def facts_in(markdown: str, max_length: int) -> list[str]:
             seen.add(fact.lower())
             found.append(fact)
     return found[:MAX_FACTS]
+
+
+def read(path: Path) -> tuple[str | None, float]:
+    """The file's text and modification time; (None, 0.0) when it isn't there yet."""
+    if not path.exists():
+        return None, 0.0
+    return path.read_text(encoding="utf-8"), path.stat().st_mtime
 
 
 def write(path: Path, text: str) -> float:

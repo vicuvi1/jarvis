@@ -1087,7 +1087,7 @@ class JarvisApp:
         memory, mistakes_plugin = self.plugin("memory"), self.plugin("mistakes")
         text = text.strip()[:MAX_FACT_LENGTH]
         if memory and action == "add" and text:
-            memory.remember(text)
+            memory.remember(text, why="Added on the About you page")
         elif memory and action == "name":
             memory.set_call_name(text[:MAX_NAME_LENGTH])
         elif memory and action == "edit" and text:
