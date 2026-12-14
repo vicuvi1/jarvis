@@ -77,7 +77,7 @@ def only_memory_speaks(jarvis, monkeypatch):
     """Other plugins (the morning alarm, protocols) add their own notes for Claude; these tests
     are about memory's."""
     for name, loaded in jarvis.manager.plugins.items():
-        if name != "memory":
+        if name != "memory" and loaded.plugin is not None:
             monkeypatch.setattr(loaded.plugin, "prompt_context", lambda: "")
 
 

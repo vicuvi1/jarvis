@@ -104,6 +104,7 @@ async def test_slides(documents, tmp_path):
     assert "Nobel prize 1921" in deck.slides[1].placeholders[1].text_frame.text
 
 
+@pytest.mark.windows_only
 async def test_charts(documents, tmp_path):
     for kind in ("bar", "line", "pie"):
         result = await documents.make_chart({

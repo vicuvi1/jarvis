@@ -168,6 +168,7 @@ async def test_a_lost_calendar_event_is_not_verified(google, monkeypatch):
     assert added.receipt["verified"] is False
 
 
+@pytest.mark.windows_only
 @pytest.mark.parametrize("tool,args,suffix", [
     ("make_pdf", {"title": "Morning briefing", "content": "Three emails need you."}, ".pdf"),
     ("make_word", {"title": "Morning briefing", "content": "Text"}, ".docx"),

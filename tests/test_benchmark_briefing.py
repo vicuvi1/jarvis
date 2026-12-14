@@ -18,6 +18,9 @@ from tests.test_first_plugins import claude_says, jarvis, tasks_with, text, tool
 from tests.test_plugins_more import sign_in_with
 from tests.test_receipts import FakeGmail, google, request  # noqa: F401
 
+# The briefing PDF is drawn with Windows' Segoe UI font.
+pytestmark = pytest.mark.windows_only
+
 TOMORROW_9 = (datetime.now() + timedelta(days=1)).replace(hour=9, minute=0, second=0,
                                                           microsecond=0)
 DELIVERABLES = {"deliverables": [
