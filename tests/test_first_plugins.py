@@ -1037,8 +1037,10 @@ async def test_background_schedule_survives_busy_queue(jarvis, monkeypatch):
     monkeypatch.setattr(routines.ctx, "run_tool", down)
     await routines.run_due(now)
     db = routines.ctx.store
-    key = db.execute("SELECT occurrence FROM due_jobs").fetchone()[0]
+    key, next_try = db.execute("SELECT occurrence, next_try FROM due_jobs").fetchone()
+    assert next_try > time.time() + 20
     monkeypatch.setattr(routines.ctx, "run_tool", real)
+    db.execute("UPDATE due_jobs SET next_try=0")
     await routines.run_due(now)
     assert not db.execute("SELECT * FROM due_jobs").fetchall()
     assert plugin.newest()["goal"] == "Brief" and plugin.newest()["status"] == "queued"

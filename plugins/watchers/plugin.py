@@ -18,6 +18,7 @@ import time
 from datetime import datetime, timedelta
 
 from core.idle import seconds_since_input
+from core.loops import keep_running
 from core.numbers import spoken_number
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
@@ -188,12 +189,7 @@ class WatchersPlugin(BasePlugin):
         self.task.cancel()
 
     async def watch(self):
-        while True:
-            await asyncio.sleep(CHECK_EVERY_SECS)
-            try:
-                await self.check(datetime.now())
-            except Exception:
-                self.ctx.log.exception("A watcher check failed")
+        await keep_running("watchers", lambda: self.check(datetime.now()), CHECK_EVERY_SECS)
 
     async def check(self, now: datetime):
         """One round: fetch what is due for a refresh, then announce what is new."""

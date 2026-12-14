@@ -274,6 +274,13 @@ Each plugin = folder `plugins/<name>/` with:
   repeated. "confirm" tools are not cut off at the 25 s tool timeout: after 25 s Jarvis says "Still
   working on it" and announces the outcome later; never "try again" for an outward action.
   Routine navigation (window switches, short scrolls) skips the journal.
+- Schedules (`core/schedule.py`, pure functions; routines `run_due`): a routine or job missed while the
+  PC slept runs late, up to 3 h, and says so; a scheduled question only on time; older ones are skipped
+  and told in one message. `last_run` moves only after delivery; failures retry after 30 s, 2 min,
+  10 min, then give up and say so. Timers keep their own "Missed while Jarvis was off" message.
+- Loops: `core/loops.py` `keep_running` (morning, timers, watchers, routines, tasks queue) logs an error
+  and goes on; `spawn` for tasks nobody waits for. A worker's Claude call waits at most 180 s, once more,
+  then the job fails with that reason.
 - Approval inbox (`core/approvals.py`, table `approvals`): many approvals can wait at once, each ends
   exactly once (yes, no, expired, cancelled) and `declined` is always called without a yes. Voice ones
   expire after 60 s, job/protocol/schedule ones after 30 min. `ConfirmGate` sits on top: one spoken

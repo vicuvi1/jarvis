@@ -40,6 +40,7 @@ import time
 from datetime import date, datetime, timedelta
 
 from core.idle import seconds_since_input
+from core.loops import keep_running
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.paths import DATA_DIR
 from plugins.morning.sleep import (FALL_ASLEEP_MINUTES, SMART_WINDOW_MINUTES, calendar_plan,
@@ -409,9 +410,7 @@ class MorningPlugin(BasePlugin):
         return alarm - timedelta(minutes=SMART_WINDOW_MINUTES) if self.setting("smart_wake") else alarm
 
     async def watch(self):
-        while True:
-            await asyncio.sleep(CHECK_EVERY_SECS)
-            await self.check(datetime.now())
+        await keep_running("morning", lambda: self.check(datetime.now()), CHECK_EVERY_SECS)
 
     def bedtime(self) -> datetime | None:
         last = float(self.get("last_active", "0"))

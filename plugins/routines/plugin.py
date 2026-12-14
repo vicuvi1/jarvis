@@ -6,17 +6,20 @@ if the user agrees, Claude saves it with the normal save tool, which asks for a 
 request made at about the same time on several days is offered as a schedule.
 
 Schedules: a routine, or a job for the background worker (the tasks plugin), can run by
-itself at a time of day on chosen weekdays. A schedule that was due while Jarvis was not
-running is skipped, not run late.
+itself at a time of day on chosen weekdays (core/schedule.py). A routine or job missed while
+the PC slept runs late, up to 3 hours, and says so; a scheduled question is only asked on
+time. What was skipped is told once.
 """
 import asyncio
 import json
 import re
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from itertools import combinations
 
+from core.loops import keep_running
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.schedule import ON_TIME, at, decide, missed, retry_after
 
 MAX_STEPS = 10
 NEVER_MATCHES = r"(?!)"
@@ -153,9 +156,22 @@ def days_text(days: list[int]) -> str:
 
 def schedule_due(now: datetime, minutes: int, days: list[int], last_run: str | None) -> bool:
     """True from the scheduled minute until SCHEDULE_LATE_MINUTES later, once per day."""
-    late = now.hour * 60 + now.minute - minutes
-    return (now.weekday() in days and 0 <= late <= SCHEDULE_LATE_MINUTES
-            and last_run != now.date().isoformat())
+    return any(decide("ask", due, now) == "run"
+               for due in missed(minutes, days, last_time(last_run, minutes, now), now))
+
+
+def last_time(last_run: str | None, minutes: int, now: datetime) -> datetime:
+    """When the schedule last ran. Old rows keep a date; a new schedule looks back only
+    as far as one that is on time."""
+    if not last_run:
+        return now - ON_TIME - timedelta(seconds=1)
+    if len(last_run) == 10:
+        return at(datetime.fromisoformat(last_run), minutes)
+    return datetime.fromisoformat(last_run)
+
+
+def label(kind: str, what: str) -> str:
+    return {"routine": f"routine {what}", "task": f"job: {what}"}.get(kind, f'"{what}"')
 
 
 def step_label(tool: str) -> str:
@@ -184,52 +200,94 @@ class RoutinesPlugin(BasePlugin):
         db.execute("UPDATE schedules SET token=hex(randomblob(16)) WHERE token IS NULL")
         db.execute("CREATE TABLE IF NOT EXISTS due_jobs (occurrence TEXT PRIMARY KEY, "
                    "schedule TEXT, goal TEXT, attempts INTEGER DEFAULT 0)")
+        if "next_try" not in {r[1] for r in db.execute("PRAGMA table_info(due_jobs)")}:
+            db.execute("ALTER TABLE due_jobs ADD COLUMN next_try REAL DEFAULT 0")
+        self.failures = {}
         self.habits = asyncio.create_task(self.watch_habits())
-        self.clock = asyncio.create_task(self.watch_schedules())
+        self.clock = asyncio.create_task(
+            keep_running("schedules", lambda: self.run_due(datetime.now()), SCHEDULE_CHECK_SECS))
 
     async def teardown(self):
         self.habits.cancel()
         self.clock.cancel()
 
-    async def watch_schedules(self):
-        while True:
-            await asyncio.sleep(SCHEDULE_CHECK_SECS)
-            try:
-                await self.run_due(datetime.now())
-            except Exception:
-                self.ctx.log.exception("A scheduled run failed")
-
     async def run_due(self, now: datetime):
-        """Persist each due job before delivery. Repeat handoffs carry the same ID."""
-        rows = self.ctx.store.execute(
+        """Run what is due, catch up on what the PC slept through, and tell once what was
+        skipped. last_run moves only after a run was delivered."""
+        db = self.ctx.store
+        skipped = []
+        rows = db.execute(
             "SELECT id, kind, what, minutes, days, last_run, token FROM schedules").fetchall()
         for schedule_id, kind, what, minutes, days, last_run, token in rows:
-            if not schedule_due(now, minutes, json.loads(days), last_run):
+            times = missed(minutes, json.loads(days), last_time(last_run, minutes, now), now)
+            if not times:
                 continue
+            due = times[-1]
+            skipped += [f"{label(kind, what)} at {moment:%a %H:%M}" for moment in times[:-1]]
+            choice = decide(kind, due, now)
+            if choice == "skip":
+                skipped.append(f"{label(kind, what)} at {due:%a %H:%M}")
+            elif not await self.deliver(schedule_id, kind, what, token, due, choice == "late"):
+                continue
+            self.failures.pop(schedule_id, None)
+            db.execute("UPDATE schedules SET last_run = ? WHERE id = ?",
+                       (due.isoformat(timespec="minutes"), schedule_id))
+        if skipped:
+            await self.ctx.bus.publish("announce", "While Jarvis was asleep or closed I skipped "
+                                                   f"{len(skipped)}: " + "; ".join(skipped[-5:]) + ".")
+        await self.start_due_jobs()
+
+    async def deliver(self, schedule_id, kind, what, token, due: datetime, late: bool) -> bool:
+        """Run one scheduled item. False: it failed and is tried again later (30 s, 2 min,
+        10 min), then given up and told."""
+        attempts, next_try = self.failures.get(schedule_id, (0, 0.0))
+        if time.monotonic() < next_try:
+            return False
+        note = " (late: Jarvis was asleep or closed)" if late else ""
+        try:
             if kind == "task":
-                key = f"{token}/{now.date().isoformat()}"
                 self.ctx.store.execute(
                     "INSERT OR IGNORE INTO due_jobs (occurrence,schedule,goal) VALUES (?,?,?)",
-                    (key, token, what))
-            self.ctx.store.execute("UPDATE schedules SET last_run = ? WHERE id = ?",
-                                   (now.date().isoformat(), schedule_id))
-            if kind == "ask":
+                    (f"{token}/{due.date().isoformat()}", token, what + note))
+            elif kind == "ask":
                 await self.ctx.bus.publish("ask", what)
             elif kind == "routine":
                 said = await self.run_and_tell(what)
-                await self.ctx.bus.publish("announce", f"Scheduled: {said}")
-        pending = self.ctx.store.execute(
-            "SELECT occurrence,goal,attempts FROM due_jobs ORDER BY rowid").fetchall()
-        for key, goal, attempts in pending:
+                await self.ctx.bus.publish("announce", f"Scheduled{note}: {said}")
+            return True
+        except Exception:
+            self.ctx.log.exception(f"Scheduled {kind} {what!r} failed")
+            wait = retry_after(attempts + 1)
+            if wait is None:
+                await self.ctx.bus.publish("announce", f"The scheduled {label(kind, what)} failed "
+                                                       "three times, so I gave up for today.")
+                return True
+            self.failures[schedule_id] = (attempts + 1, time.monotonic() + wait)
+            return False
+
+    async def start_due_jobs(self):
+        """Hand saved scheduled jobs to the tasks plugin; the same ID never starts twice."""
+        db = self.ctx.store
+        pending = db.execute("SELECT occurrence,goal,attempts,next_try FROM due_jobs "
+                             "ORDER BY rowid").fetchall()
+        for key, goal, attempts, next_try in pending:
+            if time.time() < (next_try or 0):
+                continue
             result = await self.ctx.run_tool("tasks__start", {"goal": goal, "_occurrence": key})
-            if result.is_error:
-                self.ctx.store.execute("UPDATE due_jobs SET attempts=attempts+1 WHERE occurrence=?",
-                                       (key,))
-                if not attempts:
-                    await self.ctx.bus.publish("announce",
-                        f"Scheduled job waiting. I'll retry. {result.content}")
-            else:
-                self.ctx.store.execute("DELETE FROM due_jobs WHERE occurrence=?", (key,))
+            if not result.is_error:
+                db.execute("DELETE FROM due_jobs WHERE occurrence=?", (key,))
+                continue
+            wait = retry_after(attempts + 1)
+            if wait is None:
+                db.execute("DELETE FROM due_jobs WHERE occurrence=?", (key,))
+                await self.ctx.bus.publish("announce", f"The scheduled job {goal!r} couldn't "
+                                                       f"start, so I gave up. {result.content}")
+                continue
+            db.execute("UPDATE due_jobs SET attempts=attempts+1, next_try=? WHERE occurrence=?",
+                       (time.time() + wait, key))
+            if not attempts:
+                await self.ctx.bus.publish("announce",
+                    f"Scheduled job waiting. I'll retry. {result.content}")
 
     def schedule_lines(self) -> list[str]:
         rows = self.ctx.store.execute(
