@@ -60,6 +60,7 @@ from voice.delivery import speak_names
 from voice.dictation import DictationSwitch, clean_up, spoken_commands
 from voice.ducking import MusicDucker
 from voice.echo import EchoCancellingTransport
+from voice.edge import edge_for
 from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
 from voice.name import without_name
 from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe
@@ -402,8 +403,10 @@ class VoiceEngine:
         self.gate.muted = self.muted
         language = settings["language"]
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
+        edge, edge_mode = edge_for(settings)
+        logger.info(f"Voice: {f'{edge.voice} via edge-tts ({edge_mode})' if edge else 'local only'}")
         tts = await asyncio.to_thread(
-            make_tts, language, settings["tts"], voice_for(settings)
+            make_tts, language, settings["tts"], voice_for(settings), edge, edge_mode
         )
         if isinstance(stt, ParakeetSTTService):
             stt.on_nothing_heard = self._on_nothing_heard

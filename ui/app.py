@@ -60,6 +60,9 @@ from ui.things import Things
 from ui.tray import Tray
 from voice.audio import input_devices
 from voice.corrections import add_correction, learn
+from voice.edge import EDGE_VOICES, EDGE_VOICES_RO, TTS_ENGINES
+from voice.edge import PITCH as EDGE_PITCH
+from voice.edge import RATE as EDGE_RATE
 from voice.profiles import check_sound
 from voice.speech import ENGLISH_ONLY_TTS, KOKORO_VOICES, LANGUAGES, PIPER_VOICES, TTS_OPTIONS
 from voice.stt import ENGLISH_ONLY, available_stt_options
@@ -803,6 +806,9 @@ class JarvisApp:
             "english_only_tts": sorted(ENGLISH_ONLY_TTS),
             "kokoro_voices": KOKORO_VOICES,
             "piper_voices": PIPER_VOICES,
+            "tts_engines": TTS_ENGINES,
+            "edge_voices": EDGE_VOICES,
+            "edge_voices_ro": EDGE_VOICES_RO,
             "gain_options": GAIN_OPTIONS,
             "listen_modes": LISTEN_MODES,
             "dictation_keys": DICTATION_KEYS,
@@ -1250,6 +1256,13 @@ class JarvisApp:
                 self.settings.set(key, values[key])
         if values.get("graphics") in ("full", "balanced", "minimal"):
             self.settings.set("graphics", values["graphics"])
+        for key, allowed in (("tts_engine", TTS_ENGINES), ("edge_voice", EDGE_VOICES),
+                             ("edge_voice_ro", EDGE_VOICES_RO)):
+            if values.get(key) in allowed:
+                self.settings.set(key, values[key])
+        for key, form in (("edge_rate", EDGE_RATE), ("edge_pitch", EDGE_PITCH)):
+            if isinstance(values.get(key), str) and form.fullmatch(values[key].strip()):
+                self.settings.set(key, values[key].strip())
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",
                     "kokoro_voice", "piper_voice", "custom_words", "dictation_key", "dictation_cleanup",
                     "follow_up", "barge_in", "quiet_music", "explain_key"):

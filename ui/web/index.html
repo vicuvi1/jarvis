@@ -364,7 +364,18 @@
         <section class="card" data-tab="voice">
           <h3>Jarvis's voice</h3>
           <label class="setting">
-            <span class="setting-text"><span class="setting-title">Voice engine</span></span>
+            <span class="setting-text"><span class="setting-title">Online voice</span><span class="note">edge-tts: Microsoft's voices, sent over the internet. The local voice below speaks when it is offline or slow.</span></span>
+            <select id="tts-engine"></select>
+          </label>
+          <label class="setting" id="edge-voice-row">
+            <span class="setting-text"><span class="setting-title">Online voice</span><span class="note">Speed like +10% and pitch like -5Hz.</span></span>
+            <select id="edge-voice"></select>
+            <select id="edge-voice-ro"></select>
+            <input id="edge-rate" type="text" maxlength="5" size="5" placeholder="+0%">
+            <input id="edge-pitch" type="text" maxlength="6" size="6" placeholder="+0Hz">
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Local voice</span></span>
             <select id="tts"></select>
           </label>
           <label class="setting" id="voice-row">
