@@ -49,7 +49,10 @@ class FakeGmail:
 
     def send(self, userId, body):
         self.sent.append(body)
-        return SimpleNamespace(execute=dict)
+        number = f"sent-{len(self.sent)}"
+        self.emails[number] = {"id": number, "labelIds": ["SENT"], "payload": {"headers": [
+            {"name": "To", "value": "ana@example.com"}]}}
+        return SimpleNamespace(execute=lambda: {"id": number})
 
 
 async def test_triage_gives_the_unread_emails_as_one_untrusted_block(jarvis, google, monkeypatch):

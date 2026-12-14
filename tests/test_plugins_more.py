@@ -297,7 +297,11 @@ class FakeCalendar:
 
     def insert(self, calendarId, body):
         self.inserted.append(body)
-        return request({})
+        return request({"id": f"e{len(self.inserted)}"})
+
+    def get(self, calendarId, eventId):
+        number = int(eventId[1:]) - 1
+        return request(dict(self.inserted[number], id=eventId, status="confirmed"))
 
 
 class FakeGmail:
@@ -316,12 +320,16 @@ class FakeGmail:
         self.asked = query
         return request({"messages": [{"id": id} for id in self.emails]})
 
-    def get(self, userId, id, format, metadataHeaders):
+    def get(self, userId, id, format, metadataHeaders=()):
         return request(self.emails[id])
 
     def send(self, userId, body):
-        self.sent.append(message_from_bytes(base64.urlsafe_b64decode(body["raw"])))
-        return request({})
+        email = message_from_bytes(base64.urlsafe_b64decode(body["raw"]))
+        self.sent.append(email)
+        number = f"s{len(self.sent)}"
+        self.emails[number] = {"id": number, "labelIds": ["SENT"], "payload": {"headers": [
+            {"name": "To", "value": email["To"]}]}}
+        return request({"id": number})
 
 
 class FakeSecrets:
@@ -381,7 +389,7 @@ def test_google_tools_that_add_or_send_need_a_yes(jarvis):
     assert risks == {"calendar_today": "safe", "calendar_events": "safe",
                      "calendar_add_event": "confirm", "calendar_update_event": "confirm",
                      "calendar_delete_event": "confirm", "gmail_search": "safe",
-                     "gmail_read": "safe", "gmail_send": "confirm"}
+                     "gmail_read": "safe", "gmail_send": "confirm", "gmail_draft": "safe"}
     assert tools["google__gmail_send"].confirm_prompt.format(to="anna@x.com", subject="Hi") == (
         "Send the email to anna@x.com with the subject Hi?")
     assert tools["google__calendar_add_event"].confirm_prompt.format(

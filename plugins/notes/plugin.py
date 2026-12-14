@@ -3,6 +3,7 @@ import time
 from datetime import datetime
 
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.receipts import receipt
 
 
 class NotesPlugin(BasePlugin):
@@ -18,12 +19,13 @@ class NotesPlugin(BasePlugin):
             "INSERT INTO notes (ts, text) VALUES (?, ?)", (time.time(), text))
         return cursor.lastrowid
 
-    async def add_undoable(self, text: str):
+    async def add_undoable(self, text: str) -> int:
         """Save the note; "undo that" deletes it again (after a yes, like every delete)."""
         note_id = self.add(text)
         await self.ctx.bus.publish("undoable", {
             "what": "the note is deleted",
             "tool": "notes__delete_note", "args": {"id": note_id}})
+        return note_id
 
     def newest(self, count: int) -> list[tuple]:
         rows = self.ctx.store.execute(
@@ -163,8 +165,10 @@ class NotesPlugin(BasePlugin):
         return f"Deleted {count} notes." if count else "You have no notes."
 
     async def add_tool(self, args: dict) -> ToolResult:
-        await self.add_undoable(args["text"])
-        return ToolResult("Saved.")
+        note_id = await self.add_undoable(args["text"])
+        row = self.ctx.store.execute("SELECT text FROM notes WHERE id = ?", (note_id,)).fetchone()
+        ok = bool(row) and row[0] == args["text"]
+        return ToolResult("Saved.", receipt=receipt("note_saved", str(note_id), args["text"][:80], ok))
 
     async def list_tool(self, args: dict) -> ToolResult:
         rows = self.ctx.store.execute("SELECT id, ts, text FROM notes ORDER BY id").fetchall()
