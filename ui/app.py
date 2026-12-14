@@ -130,7 +130,7 @@ def preview_url(path: Path, longest: int = 1400) -> str:
 # handed to the running engine. Any other change restarts it (Claude then gets the open
 # conversation again, as after any restart).
 NO_RESTART = {"dictation_key", "explain_key", "graphics", "intelligence", "trust_youtube",
-              "trust_wikipedia"}
+              "trust_wikipedia", "speak_phone_questions", "alerts_phone"}
 LIVE = {"follow_up", "barge_in", "quiet_music"}
 
 class Api:
@@ -280,6 +280,12 @@ class Api:
         elif key == "mini_window" and isinstance(value, bool):
             app.set_mini_window(value)
             return value
+        elif key == "alerts_phone":
+            if not (isinstance(value, list) and set(value) <= set(alerts.CATEGORIES)):
+                raise ValueError("Unknown alert option")
+            value = [c for c in alerts.CATEGORIES if c in value]
+        elif key == "speak_phone_questions" and isinstance(value, bool):
+            pass
         elif value not in alerts.OPTIONS.get(key, ()):
             raise ValueError("Unknown alert option")
         app.settings.set(key, value)
@@ -861,7 +867,8 @@ class JarvisApp:
             return
         if event["type"] == "user" and event["text"]:
             self.begin_conversation()
-            add_history(self.db, "user", event["text"], self.conversations.current)
+            add_history(self.db, "user", event["text"], self.conversations.current,
+                        event.get("channel", ""))
         elif event["type"] == "assistant" and not event.get("private"):
             if not self.reply:
                 self.begin_conversation()

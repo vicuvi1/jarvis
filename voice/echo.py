@@ -105,6 +105,8 @@ class EchoCancellingOutput(LocalAudioOutputTransport):
         self.on_first_write = None
         self.on_gap = None
         self.last_write = None
+        # A question from the phone: its answer is written there, not spoken at the PC.
+        self.silent = False
 
     async def start(self, frame):
         await super().start(frame)
@@ -117,6 +119,8 @@ class EchoCancellingOutput(LocalAudioOutputTransport):
                 pass
 
     async def write_audio_frame(self, frame) -> bool:
+        if getattr(self, "silent", False) and isinstance(frame, TTSAudioRawFrame):
+            return True
         self.echo.played(frame.audio, frame.sample_rate)
         if not isinstance(frame, TTSAudioRawFrame):
             return await super().write_audio_frame(frame)

@@ -136,6 +136,8 @@ class SelfCheckPlugin(BasePlugin):
                 checks.append(Check(True, f"the {name} plugin is switched off"))
             elif status != "loaded":
                 checks.append(Check(False, f"the {name} plugin is broken", f"{status}: {error}"))
+        for name, problem in self.ctx.plugin_problems():
+            checks.append(Check(False, f"the {name} plugin has a problem", problem))
         return checks
 
     async def google_check(self) -> Check:

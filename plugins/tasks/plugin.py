@@ -31,6 +31,7 @@ from datetime import datetime, timedelta
 
 from core import llm, receipts
 from core.actions import action_key
+from core.alerts import Alert
 from core.continuity import same_scope, worker_scope
 from core.loops import keep_running
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
@@ -990,14 +991,14 @@ class Worker:
             raise
         except ClaudeTimeout as error:
             await self.finish(task_id, "failed", str(error))
-            await self.ctx.bus.publish("announce", f"The background task failed: {error}")
+            await self.ctx.bus.publish("announce", Alert(f"The background task failed: {error}", "error"))
             return
         except llm.LLMError as error:
             self.ctx.service_error()
             self.ctx.log.error(f"Background task failed: {error!r}")
             await self.finish(task_id, "failed", f"{self.brain_name} couldn't be reached: {error}")
-            await self.ctx.bus.publish(
-                "announce", f"The background task failed: I couldn't reach {self.brain_name}.")
+            await self.ctx.bus.publish("announce", Alert(
+                f"The background task failed: I couldn't reach {self.brain_name}.", "error"))
             return
         except Exception:
             self.ctx.log.exception("Unexpected background worker failure")
@@ -1009,8 +1010,9 @@ class Worker:
         if result.status == "done" and not self.scope.get("procedure"):
             offer += f" {SAVE_PROCEDURE}"
         label = f"Job {task_id}. " if len(self.owner.active) > 1 else ""
-        await self.ctx.bus.publish("announce",
-                                   f"{label}{result.announcement} {spoken_part(result.result)}{offer}")
+        await self.ctx.bus.publish("announce", Alert(
+            f"{label}{result.announcement} {spoken_part(result.result)}{offer}",
+            "error" if result.status == "failed" else "job_done"))
 
     def allowed(self) -> dict:
         """The tools the worker may use, by full name."""

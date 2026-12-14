@@ -21,6 +21,7 @@ import re
 import time
 from datetime import datetime, timedelta
 
+from core.alerts import Alert
 from core.idle import seconds_since_input
 from core.loops import keep_running
 from core.numbers import spoken_number
@@ -221,7 +222,7 @@ class WatchersPlugin(BasePlugin):
             for meeting in self.meetings_starting(now, setting("meeting_minutes")):
                 minutes = max(1, round((meeting[0] - now).total_seconds() / 60))
                 unit = "minute" if minutes == 1 else "minutes"
-                await self.say(now, sentence(f"In {minutes} {unit}: {meeting[1]}"),
+                await self.say(now, Alert(sentence(f"In {minutes} {unit}: {meeting[1]}"), "calendar"),
                                later=sentence(f"{meeting[1]} started at {meeting[0]:%H:%M}"))
         if (setting("email") or setting("travel") or events) and fetch:
             new = await self.new_emails(setting("email_query"))
@@ -275,11 +276,12 @@ class WatchersPlugin(BasePlugin):
         for email_id, sender, subject in new:
             news = travel_news(sender, subject) if self.ctx.settings.get("travel") else None
             if news:
-                await self.say(now, news, later=news)
+                await self.say(now, Alert(news, "email"), later=news)
             else:
                 plain.append((email_id, sender_name(sender), subject))
         if plain and self.ctx.settings.get("email"):
-            await self.say(now, email_announcement(plain), later=email_announcement(plain))
+            await self.say(now, Alert(email_announcement(plain), "email"),
+                           later=email_announcement(plain))
 
     async def new_emails(self, query: str) -> list[tuple[str, str, str]]:
         """Emails not seen before, as (id, From header, subject). Seen ones are kept in SQLite,
@@ -357,7 +359,7 @@ class WatchersPlugin(BasePlugin):
         if self.present_checks >= PRESENT_CHECKS:
             missed = self.take_missed()
             if missed:
-                await self.ctx.bus.publish("announce", catch_up_text(missed))
+                await self.ctx.bus.publish("announce", Alert(catch_up_text(missed), "email"))
 
     def intents(self) -> list[Intent]:
         return [

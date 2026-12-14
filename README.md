@@ -460,12 +460,27 @@ more.
 
 **Telegram** (off until you enter a bot token from @BotFather). "Tell Ana I'm ten minutes late"
 reads back the recipient and text and sends only after your yes, only to contacts you listed
-in settings as name=chat id. "Any Telegram messages?" reads what people wrote to the bot.
+in settings as name=chat id. "Any Telegram messages?" reads what people wrote to the bot. With
+your own chat id set, what you write or say (voice notes) to the bot is a question to Jarvis,
+answered in the chat and not out loud at the PC; /tasks and /waiting list jobs and approvals.
+Only the answer to your own question goes back, never something asked at the PC meanwhile. A
+"yes" is never taken from Telegram. Telegram is not end-to-end encrypted.
 
-**Phone remote** (off by default). Jarvis shows a secret link once; open it on your phone on
-the same Wi-Fi to type to Jarvis, which answers on the PC. A "yes" is never accepted from the
-phone. The link is not encrypted, so use it only on a Wi-Fi you trust. "New phone remote link"
-replaces it.
+**Companion app on the phone** (replaces the old Wi-Fi "phone remote"). Install Tailscale on the
+PC and the phone, run `tailscale cert <your PC's name>.ts.net` once and enter the two files in
+⚙ → Plugins → companion. Then say "pair my phone": open the address Jarvis shows on the phone,
+enter the 6-digit code (5 minutes, one use) and choose a PIN. From then on: chat or send voice
+notes, see and cancel background jobs, open the files Jarvis made, and answer approvals of
+background jobs, protocols and schedules with the PIN. Payments, deleting and calls always wait
+for the PC. "Unpair my phones" disconnects every phone. In the chat, questions from the phone
+show a 📱 and belong to the same conversation as the PC's.
+
+*Threat note.* The companion server listens only on this PC's Tailscale address (never 0.0.0.0
+or a public address), only over HTTPS, checks the Host name, limits requests per device and
+address, and serves only files directly in Documents\Jarvis (never a path the phone names).
+The phone keeps its device token in the browser's storage, so anyone with your unlocked phone
+can chat with Jarvis; approvals also need the PIN, and 5 wrong PINs lock the phone out until
+you pair it again. Jarvis stores only a hash of the token and of the PIN.
 
 **Browser control** (⚙ → Tool servers → Browser control, needs Node.js). Jarvis gets its own
 Edge window, not signed in anywhere. Reading a page is immediate; opening, clicking, typing and
@@ -537,10 +552,12 @@ card) and paste it in ⚙ → Plugins → web → Tavily API key.
 alarm sound until you say or type anything; "Snooze" (or "Snooze for 5 minutes") brings it
 back.
 
-To also get timers, reminders and alarms on your phone when you're away from the PC:
-install the free **ntfy** app, subscribe to a long, random topic name (anyone who knows
-the name can read it), and enter the same name in ⚙ → Plugins → phone. "Send this to my
-phone" works too and asks for a yes first.
+To also get notifications on your phone when you're away from the PC: install the free
+**ntfy** app, subscribe to a long, random topic name (anyone who knows the name can read it),
+and enter the same name in ⚙ → Plugins → phone. In ⚙ → Notifications you tick which kinds
+arrive with their full text (timers, reminders, alarms, finished jobs and approvals at first);
+the others arrive as one line without details ("a new email arrived"). Nothing is sent in
+private mode. "Send this to my phone" works too and asks for a yes first.
 
 ### Fixing words Jarvis keeps mishearing
 

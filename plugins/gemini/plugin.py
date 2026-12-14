@@ -76,7 +76,7 @@ class GeminiPlugin(BasePlugin):
         if not prompt:
             return ToolResult("Say what to make.", is_error=True)
         title = str(args.get("title") or prompt[:60]).strip()
-        self.job = asyncio.create_task(self.run(kind, prompt, title))
+        self.job = asyncio.create_task(self.run(kind, prompt, title, self.ctx.current_request()))
         wait = "a few minutes" if kind == "video" else "about a minute"
         return ToolResult(f"Gemini is making the {WORDS[kind]} in a hidden Chrome window. It takes "
                           f"{wait}; Jarvis will say when it's ready and open it. Tell the user "
@@ -92,8 +92,9 @@ class GeminiPlugin(BasePlugin):
         await asyncio.to_thread(shutil.move, downloaded, path)
         return path
 
-    async def run(self, kind: str, prompt: str, title: str):
-        """The background job: make it, open it, say so."""
+    async def run(self, kind: str, prompt: str, title: str, request: dict | None = None):
+        """The background job: make it, open it, say so. request: the turn that asked, so the
+        result goes only to the device that asked for it."""
         try:
             path = await self.make(kind, prompt, title)
         except GaveUp as answer:
@@ -106,6 +107,7 @@ class GeminiPlugin(BasePlugin):
                 await asyncio.to_thread(os.startfile, path)
             except OSError:
                 pass
-            await self.ctx.bus.publish("show_media", {"path": str(path), "kind": kind})
+            await self.ctx.bus.publish("show_media", {"path": str(path), "kind": kind,
+                                                      "request_id": (request or {}).get("request_id", "")})
             text = f"Your {WORDS[kind]} is ready: {path.name}, in Documents, Jarvis."
         await self.ctx.bus.publish("announce", text)

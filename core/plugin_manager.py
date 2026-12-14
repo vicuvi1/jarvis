@@ -82,6 +82,8 @@ class PluginManager:
     ):
         self.app_settings = app_settings
         self.private = False
+        # The turn being answered: {"request_id", "channel"} (set by the voice engine).
+        self.current_request: dict = {}
         self.conversation_id = lambda: None
         self.db = db
         self.bus = bus or EventBus()
@@ -245,6 +247,14 @@ class PluginManager:
         "invalid", with the reason for the last two."""
         return [(info.name, info.status, info.error) for info in self.plugins.values()]
 
+    def problems(self) -> list[tuple[str, str]]:
+        """(name, problem) for each loaded plugin whose problem() says something."""
+        found = []
+        for info in self.plugins.values():
+            if info.status == "loaded" and (text := info.plugin.problem()):
+                found.append((info.name, text))
+        return found
+
     async def prompt_context(self) -> dict[str, str]:
         """Each loaded plugin's prompt_context() text, by plugin name (empty ones left out)."""
         if self.private:
@@ -323,6 +333,11 @@ class PluginManager:
             spend=partial(spend_since, self.db) if "history" in manifest["permissions"] else None,
             log_usage=partial(log_usage, self.db, info.name),
             pause_reason=self.pause_reason,
+            is_private=lambda: self.private,
+            current_request=lambda: dict(self.current_request),
+            open_approvals=(self.approvals.open_list if "plugins" in manifest["permissions"]
+                            else list),
+            plugin_problems=self.problems if "plugins" in manifest["permissions"] else list,
             actions=self.actions,
             service_error=partial(self.service_error, info.name),
             mistakes=partial(counts, self.db) if "history" in manifest["permissions"] else None,

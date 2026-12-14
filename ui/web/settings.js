@@ -304,6 +304,12 @@ function settingField(pluginName, field) {
 }
 
 let quietTimer;
+const ALL_ALERT_KINDS = ["timer", "reminder", "alarm", "job_done", "approval", "email", "calendar", "error", "other"];
+function phoneAlertKinds(value) {
+  if (Array.isArray(value)) return value;
+  return {all: ALL_ALERT_KINDS, timers: ["timer", "reminder", "alarm"], off: []}[value] || [];
+}
+
 function fillAlerts() {
   const prefs = state.settings;
   $("mini-window").checked = prefs.mini_window;
@@ -311,6 +317,9 @@ function fillAlerts() {
     input.value = prefs[input.dataset.alert];
     input.disabled = input.dataset.alert.startsWith("mini_") && !prefs.mini_window;
   }
+  const phoneKinds = phoneAlertKinds(prefs.alerts_phone);
+  for (const box of document.querySelectorAll("#alerts_phone input")) box.checked = phoneKinds.includes(box.value);
+  $("speak-phone").checked = !!prefs.speak_phone_questions;
   clearTimeout(quietTimer);
   const until = prefs.alerts_until * 1000;
   const paused = until > Date.now();
@@ -346,5 +355,8 @@ for (const b of document.querySelectorAll(".alerts-shortcut")) b.onclick = () =>
   fillAlerts();
 };
 for (const b of document.querySelectorAll("[data-pause]")) b.onclick = () => saveAlert("alerts_until", Number(b.dataset.pause));
+for (const box of document.querySelectorAll("#alerts_phone input")) box.onchange = () =>
+  saveAlert("alerts_phone", [...document.querySelectorAll("#alerts_phone input:checked")].map(b => b.value));
+$("speak-phone").onchange = () => saveAlert("speak_phone_questions", $("speak-phone").checked);
 for (const c of document.querySelectorAll("[data-alert]")) c.onchange = () =>
   saveAlert(c.dataset.alert, c.id === "mini_seconds" ? Number(c.value) : c.value);

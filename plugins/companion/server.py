@@ -1,0 +1,168 @@
+"""The companion's HTTPS server (aiohttp, on Jarvis's own event loop).
+
+Everything under /api/ except /api/pair needs "Authorization: Bearer <device token>". The page
+itself (one HTML, one CSS, one JS, the manifest and a service worker for the shell) needs no
+token: it holds no data. Every request must name this PC in its Host header, and each device
+and address gets only a few requests a minute. What the phone sends is untrusted text.
+"""
+import asyncio
+import json
+import time
+from collections import defaultdict, deque
+from pathlib import Path
+
+from aiohttp import web
+
+WEB = Path(__file__).with_name("web")
+ANSWER_JS = Path(__file__).parents[2] / "ui" / "web" / "answer.js"
+STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/app.css": ("app.css", "text/css"), "/manifest.json": ("manifest.json", "application/manifest+json"),
+          "/sw.js": ("sw.js", "text/javascript"), "/icon.svg": ("icon.svg", "image/svg+xml")}
+HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
+                               "style-src 'self'; script-src 'self'; connect-src 'self'; "
+                               "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+PER_MINUTE = 60
+PAIR_PER_MINUTE = 5
+MAX_TEXT = 1000
+MAX_AUDIO = 5_000_000
+
+
+class RateLimit:
+    """At most `limit` requests a minute per key."""
+
+    def __init__(self, limit: int):
+        self.limit = limit
+        self.times: dict[str, deque] = defaultdict(deque)
+
+    def allows(self, key: str, now: float | None = None) -> bool:
+        now = now or time.monotonic()
+        times = self.times[key]
+        while times and now - times[0] > 60:
+            times.popleft()
+        if len(times) >= self.limit:
+            return False
+        times.append(now)
+        return True
+
+
+def problem(status: int, text: str) -> web.Response:
+    return web.json_response({"error": text}, status=status, headers=HEADERS)
+
+
+def make_app(companion) -> web.Application:
+    """companion: the plugin (devices, ask, state, events, approve, cancel, files)."""
+    limit, pair_limit = RateLimit(PER_MINUTE), RateLimit(PAIR_PER_MINUTE)
+
+    @web.middleware
+    async def guard(request: web.Request, handler):
+        if not companion.host_allowed(request.host):
+            return problem(421, "Unknown host")
+        if not limit.allows(request.remote or "?"):
+            return problem(429, "Too many requests")
+        if request.path.startswith("/api/") and request.path != "/api/pair":
+            token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+            device = companion.devices.find(token)
+            if not device:
+                return problem(401, "Not paired")
+            if not limit.allows(f"device {device['id']}"):
+                return problem(429, "Too many requests")
+            request["device"] = device
+        response = await handler(request)
+        response.headers.update({k: v for k, v in HEADERS.items() if k not in response.headers})
+        return response
+
+    async def static(request: web.Request):
+        if request.path == "/answer.js":
+            return web.FileResponse(ANSWER_JS, headers={"Content-Type": "text/javascript"})
+        name, kind = STATIC[request.path]
+        return web.FileResponse(WEB / name, headers={"Content-Type": kind})
+
+    async def body(request: web.Request) -> dict:
+        try:
+            data = await request.json()
+        except (ValueError, UnicodeDecodeError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    async def pair(request: web.Request):
+        if not pair_limit.allows(request.remote or "?"):
+            return problem(429, "Too many tries")
+        data = await body(request)
+        token = companion.devices.pair(str(data.get("code", "")), str(data.get("pin", "")),
+                                       str(data.get("name", "Phone")))
+        if not token:
+            return problem(403, "Wrong or expired code, or the PIN isn't 4 to 6 digits")
+        return web.json_response({"token": token})
+
+    async def state(request: web.Request):
+        return web.json_response(await companion.state(request["device"]))
+
+    async def ask(request: web.Request):
+        text = str((await body(request)).get("text", "")).strip()
+        if not text or len(text) > MAX_TEXT:
+            return problem(400, f"Write 1 to {MAX_TEXT} characters")
+        return web.json_response({"request_id": await companion.ask(request["device"], text)})
+
+    async def voice(request: web.Request):
+        audio = await request.content.read(MAX_AUDIO + 1)
+        if not audio or len(audio) > MAX_AUDIO:
+            return problem(400, "The recording is empty or too long")
+        text = await companion.hear(audio)
+        if not text:
+            return problem(422, "I couldn't make out any words")
+        return web.json_response({"text": text, "request_id": await companion.ask(request["device"], text)})
+
+    async def events(request: web.Request):
+        response = web.StreamResponse(headers={"Content-Type": "text/event-stream", **HEADERS})
+        await response.prepare(request)
+        queue = companion.listen(request["device"])
+        try:
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), 20)
+                    await response.write(f"data: {json.dumps(event)}\n\n".encode())
+                except TimeoutError:
+                    await response.write(b": still here\n\n")
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass
+        finally:
+            companion.stop_listening(queue)
+        return response
+
+    async def file_list(request: web.Request):
+        return web.json_response(companion.files())
+
+    async def file(request: web.Request):
+        path = companion.file(request.match_info["file_id"])
+        if not path:
+            return problem(404, "No such file")
+        return web.FileResponse(path, headers={
+            "Content-Disposition": f'inline; filename="{path.name.replace(chr(34), "")}"'})
+
+    async def approve(request: web.Request):
+        data = await body(request)
+        status, text = await companion.approve(request["device"], request.match_info["approval_id"],
+                                               data.get("yes") is True, str(data.get("pin", "")))
+        return problem(status, text) if status != 200 else web.json_response({"ok": True, "said": text})
+
+    async def cancel(request: web.Request):
+        return web.json_response({"said": await companion.cancel(request.match_info["job_id"])})
+
+    app = web.Application(middlewares=[guard], client_max_size=MAX_AUDIO + 1024)
+    for path in [*STATIC, "/answer.js"]:
+        app.router.add_get(path, static)
+    app.router.add_post("/api/pair", pair)
+    app.router.add_get("/api/state", state)
+    app.router.add_post("/api/ask", ask)
+    app.router.add_post("/api/voice", voice)
+    app.router.add_get("/api/events", events)
+    app.router.add_get("/api/files", file_list)
+    app.router.add_get("/api/files/{file_id}", file)
+    app.router.add_post("/api/approvals/{approval_id}", approve)
+    app.router.add_post("/api/jobs/{job_id}/cancel", cancel)
+    return app

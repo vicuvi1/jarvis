@@ -645,3 +645,52 @@ English + Romanian, one language per conversation; "mm-hmm" while Jarvis talks i
   Expected from slice 2: Claude's first sound ~1 s earlier than the 1961 ms baseline (the first
   chunk no longer waits for up to 16 words); Claude's own first word (1374 ms p50) stays the floor,
   so the < 1 s p50 goal needs a faster first token (shorter prompt, the prompt cache) as well
+
+## Roadmap phase 6 — Mobile companion and remote continuity (`documentation/06-mobile-companion.md`)
+
+The user's answers (2026-12-14): phone approvals for jobs/protocols/schedules except payments,
+deleting and calls; Tailscale; keep Telegram; keep ntfy with redaction.
+
+### Slice 1: leak fixes — done 2026-12-14
+- Bus: network handlers (ntfy, Telegram) subscribe with `background=True` and never block the
+  publisher. The others stay in order: "phone_reply"/"ask_yes" handlers fill in the dict they get
+  and many tests check a handler's effect right after `publish`
+- Announcement categories (`Alert`), ntfy gets full text only for ticked kinds, a one-line
+  redacted text for the others, nothing in private mode; ntfy errors never carry the topic;
+  a job/protocol/schedule waiting for a yes is pushed once
+- Request ids on every turn; Telegram gets only its own replies, late ones labelled, media only for
+  its own requests, private mode answered at once; phone turns are queued, silent at the PC
+  (setting "Say phone questions out loud"), and give way to the PC
+- Not done: Host check and token rotation for `plugins/remote` — it was removed in slice 7
+
+### Slice 2: continuity — done 2026-12-14
+- Phone turns run through the engine, so they join the current conversation (10-minute rule); the
+  history has a `channel` column and the chat shows "📱 From Telegram / From your phone"
+- "Send this to my phone" / "continue on the phone": `companion__send_to_phone` (companion + own
+  Telegram chat, no yes: only the user's own devices); the ntfy `phone__send` still asks first
+
+### Slices 3-5: companion server, page, phone approvals — done 2026-12-14
+- `plugins/companion`: see CLAUDE.md. Pairing shows the address and a 6-digit code in the reply,
+  not a QR code (no QR library is installed; adding `segno` was not done)
+- Devices are listed and removed by voice ("which phones are paired", "unpair my phones"): the
+  auto-generated settings page has no per-device Revoke button
+- Files: the phone sees files directly in Documents\Jarvis (what Jarvis made), not only job receipts
+- Push: ntfy and Telegram stay the push channel; no Web Push
+
+### Slice 6: Telegram — done 2026-12-14
+- Voice notes (OGG/Opus decoded with `av`, Parakeet for English, Whisper small otherwise),
+  /tasks and /waiting, stop after 3 refused tokens (self-check line)
+
+### Slice 7: `plugins/remote` removed — done 2026-12-14
+- Migration: its settings (`plugin.remote.on`, `port`) and keyring token are simply unused now.
+  Pair the phone with the companion instead
+
+### Manual test (to do with the phone)
+1. Install Tailscale on PC and phone; `tailscale cert <pc>.<tailnet>.ts.net`; enter both files in
+   ⚙ → Plugins → companion; say "pair my phone"; open the address on the phone, enter code + PIN
+2. Start a background job on the PC ("research flights to Cluj in the background"); watch it in
+   Tasks on the phone; when it made a PDF, open it under Files
+3. Ask a follow-up from the phone; then ask one at the PC: same conversation, the phone's question
+   marked 📱, its answer not spoken at the PC
+4. Telegram: send a voice note; ask something, then ask at the PC while it thinks: each gets its own answer
+

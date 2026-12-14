@@ -162,6 +162,15 @@ class PluginContext:
     actions: Any = None
     service_error: Callable[[], None] = lambda: None
     continuity: Continuity | None = None
+    # Private mode is on: nothing may leave the PC (notifications, phone replies).
+    is_private: Callable[[], bool] = lambda: False
+    # The turn being answered: {"request_id", "channel"}, so a result made later (a picture)
+    # goes back only to the device that asked.
+    current_request: Callable[[], dict] = dict
+    # "plugins" permission: the approvals waiting for a yes, as the window shows them.
+    open_approvals: Callable[[], list[dict]] = list
+    # "plugins" permission: (plugin, problem) for loaded plugins that report one.
+    plugin_problems: Callable[[], list[tuple[str, str]]] = list
 
 
 class BasePlugin:
@@ -175,6 +184,11 @@ class BasePlugin:
 
     async def teardown(self):
         pass
+
+    def problem(self) -> str | None:
+        """Something the self-check should report although the plugin loaded (Telegram
+        refused the bot token). None when all is well."""
+        return None
 
     def not_ready(self) -> str | None:
         """Why this plugin can't work yet (not signed in, no city set). While it returns a
