@@ -24,7 +24,7 @@ DEFAULTS = {
     "tts_engine": "auto",
     "edge_voice": "en-GB-RyanNeural",
     "edge_voice_ro": "ro-RO-EmilNeural",
-    "edge_rate": "+0%",
+    "edge_rate": "+6%",
     "edge_pitch": "+0Hz",
     "pronunciations": "",
     "intelligence": "adaptive",

@@ -406,7 +406,9 @@ class VoiceEngine:
         language = settings["language"]
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
         edge, edge_mode = edge_for(settings)
-        logger.info(f"Voice: {f'{edge.voice} via edge-tts ({edge_mode})' if edge else 'local only'}")
+        label = (f"{edge.voice} via edge-tts ({edge_mode})" if edge
+                 else ("OpenAI gpt-4o-mini-tts" if edge_mode == "openai" else "local only"))
+        logger.info(f"Voice: {label}")
         tts = await asyncio.to_thread(
             make_tts, language, settings["tts"], voice_for(settings), edge, edge_mode
         )

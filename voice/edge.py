@@ -16,9 +16,12 @@ import edge_tts
 from loguru import logger
 from pipecat.frames.frames import ErrorFrame, TTSAudioRawFrame
 
+from core.settings import env_var
+
 TTS_ENGINES = {
     "auto": "Online voice, Kokoro when offline",
     "edge": "Online voice only (edge-tts)",
+    "openai": "Fast natural voice (OpenAI gpt-4o-mini-tts)",
     "kokoro": "Local voice only",
 }
 EDGE_VOICES = {
@@ -49,8 +52,15 @@ HOST = "speech.platform.bing.com"
 CHECK_EVERY = 30
 
 
+def available_tts_engines() -> dict:
+    """TTS engines to show in settings: OpenAI only when OPENAI_API_KEY is set."""
+    if env_var("OPENAI_API_KEY"):
+        return dict(TTS_ENGINES)
+    return {key: label for key, label in TTS_ENGINES.items() if key != "openai"}
+
+
 def engine_choice(setting: str) -> str:
-    """auto, edge or kokoro: the environment variable TTS_ENGINE wins over the setting."""
+    """auto, edge, openai or kokoro: the environment variable TTS_ENGINE wins over the setting."""
     forced = (os.environ.get("TTS_ENGINE") or "").strip().lower()
     if forced in TTS_ENGINES:
         return forced
@@ -67,8 +77,12 @@ def edge_voice_for(settings: dict) -> str | None:
 
 
 def edge_for(settings: dict) -> tuple["EdgeVoice | None", str]:
-    """The edge-tts voice to speak with first (None: only the local voice) and the mode."""
+    """The edge-tts voice to speak with first (None: local or OpenAI) and the mode."""
     mode = engine_choice(settings["tts_engine"])
+    if mode == "openai":
+        if env_var("OPENAI_API_KEY"):
+            return None, "openai"
+        mode = "auto"
     voice = edge_voice_for(settings)
     if mode == "kokoro" or voice is None:
         return None, mode

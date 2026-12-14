@@ -18,6 +18,7 @@ from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
 
 from core.paths import DATA_DIR
 from core.providers import api_key
+from core.settings import env_var
 from voice.edge import EdgeFirst, EdgeVoice, Online
 from voice.reply_cache import ReplyCache
 
@@ -54,8 +55,10 @@ VOICE_SYSTEM_PROMPT = (
     "- For spoken delivery, let the situation guide the rhythm. Give good news a little lift, "
     "give difficult news space, and keep routine answers matter of fact. Use punctuation "
     "and contractions naturally. Never read stage directions or emotion labels aloud.\n"
-    "- Lead with the answer in a short, natural sentence under 8 words. Say one to three short "
-    "sentences in total. What needs more belongs in the written part.\n"
+    "- Lead with the answer in a short, natural sentence under 8 words. For simple checks, "
+    "greetings, confirmations or single facts, stop after ONE short sentence (under 10 words) — "
+    "no extra commentary, time-of-day remarks, or offers. Otherwise say at most two to three "
+    "short sentences; what needs more belongs in the written part.\n"
     "- Match their mood and energy. Light humor is welcome, gushing is not. Have opinions "
     "when asked for one.\n"
     "- Don't end every reply with a question or an offer. Ask only when you really want to "
@@ -363,6 +366,19 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
 
     Both Kokoro models wait for a natural phrase, with a bounded first chunk.
     """
+    if edge_mode == "openai" and (key := env_var("OPENAI_API_KEY")):
+        from pipecat.services.openai.tts import OpenAITTSService
+
+        tts = OpenAITTSService(
+            api_key=key,
+            settings=OpenAITTSService.Settings(
+                model="gpt-4o-mini-tts",
+                voice="ash",
+                instructions="Speak warmly, naturally and concisely like a sharp friend.",
+            ),
+        )
+        tts.skip_warm_up = True
+        return use_first_clause_chunks(tts)
     tts = _local_tts(language, name, voice, chunk_first_clause=edge is None)
     if edge:
         tts.edge, tts.edge_mode, tts.online = edge, edge_mode, Online()
@@ -482,6 +498,8 @@ def make_llm(api_key: str, language: str = "en") -> CountingLLM:
 async def warm_up(tts: TTSService):
     """Speak a word into nothing, so the first real answer doesn't wait for the voice model
     to load (Kokoro's first sentence takes ~1.8 s, later ones ~0.4 s)."""
+    if getattr(tts, "skip_warm_up", False):
+        return
     async for _ in tts.run_tts(WARM_UP_TEXT, "warm-up"):
         pass
 

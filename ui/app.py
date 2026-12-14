@@ -60,7 +60,7 @@ from ui.things import Things
 from ui.tray import Tray
 from voice.audio import input_devices
 from voice.corrections import add_correction, learn
-from voice.edge import EDGE_VOICES, EDGE_VOICES_RO, TTS_ENGINES
+from voice.edge import EDGE_VOICES, EDGE_VOICES_RO, TTS_ENGINES, available_tts_engines
 from voice.edge import PITCH as EDGE_PITCH
 from voice.edge import RATE as EDGE_RATE
 from voice.profiles import check_sound
@@ -835,7 +835,7 @@ class JarvisApp:
             "english_only_tts": sorted(ENGLISH_ONLY_TTS),
             "kokoro_voices": KOKORO_VOICES,
             "piper_voices": PIPER_VOICES,
-            "tts_engines": TTS_ENGINES,
+            "tts_engines": available_tts_engines(),
             "edge_voices": EDGE_VOICES,
             "edge_voices_ro": EDGE_VOICES_RO,
             "gain_options": GAIN_OPTIONS,
