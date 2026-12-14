@@ -281,7 +281,11 @@ Each plugin = folder `plugins/<name>/` with:
   `"event"` `{"source", "data"}`: watchers sends email (seen ids in SQLite), calendar and rain; the plugin
   itself app and idle every 10 s; finished jobs from `"work"`). Once per trigger in 10 min and once per
   thing (`data.key`); one that acts outward asks first; fields become `event_<field>` variables, never
-  steps; while another protocol runs, the event waits. Claude adds them with `protocols__react`. Saved routines
+  steps; while another protocol runs, the event waits. Claude adds them with `protocols__react`. Templates
+  (`templates.py`, JSON in `templates/`: Morning, End of day, Meeting prep, Important university email) are
+  added as the user's own with `protocols__add_template`; steps whose plugin is off are left out and said.
+  Tool steps run with `"background": true` (a plugin not set up fails at once and is skipped and reported);
+  a test run performs only tools whose name says they read (`only_reads`), and every run has `{now}`. Saved routines
   became protocols (bus topic `"import_routine"`); `plugins/routines` keeps habits and scheduled
   jobs/questions
 - `n8n.py` starts an n8n workflow through its webhook: https or this PC only, sent once (never repeated), and

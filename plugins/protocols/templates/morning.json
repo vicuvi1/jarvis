@@ -1,0 +1,18 @@
+{
+  "title": "Morning",
+  "name": "morning",
+  "description": "Reads today's calendar, important new email, your open promises and the weather, asks Claude for a short plan for the day and says it. Add your own apps to open at the end.",
+  "triggers": [{"kind": "voice", "phrases": ["start my morning"]}],
+  "on_error": "skip_and_report",
+  "steps": [
+    {"do": "parallel", "steps": [
+      {"do": "tool", "tool": "google__calendar_today", "args": {}, "save_as": "events"},
+      {"do": "tool", "tool": "google__gmail_search", "args": {"query": "is:unread is:important newer_than:1d", "count": 5}, "save_as": "mail"},
+      {"do": "tool", "tool": "memory__commitments", "args": {}, "save_as": "promises"},
+      {"do": "tool", "tool": "weather__forecast", "args": {}, "save_as": "weather"}
+    ]},
+    {"do": "ai", "save_as": "plan", "max_cost": 0.05,
+     "prompt": "It is {now}. Make a short, realistic plan for my day in at most four spoken sentences: what is on the calendar and when, the email that needs me, a promise that is due soon, and what to wear for the weather. Say nothing about what isn't available.\n\nCalendar: {events}\n\nImportant email: {mail}\n\nOpen promises: {promises}\n\nWeather: {weather}"},
+    {"do": "say", "text": "{plan}"}
+  ]
+}

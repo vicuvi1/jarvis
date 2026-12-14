@@ -3,7 +3,11 @@ variables, asks for the user's yes where needed, records every step and says how
 
 A run ends done, partial (some steps were skipped after an error), failed or cancelled (the user
 said no or took over). In a test run every outward step (a "confirm" tool, n8n, a click, typing,
-keys, a background job) is only written down as what it would do; reads and AI steps are real.
+keys, a background job, and a "safe" tool that writes: a draft, a note, a reminder) is only
+written down as what it would do; reads and AI steps are real.
+
+Every run has a variable {now}: the local day, date and time. A step skipped after an error
+leaves "(not available: why)" in its variable, so the next steps can say so.
 """
 import asyncio
 import json
@@ -31,6 +35,14 @@ ASK_WAIT_SECS = 31 * 60
 MAX_DEPTH = 3
 SHORT = 200
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
+# A "safe" tool whose name says it only reads ("calendar_today", "gmail_search") runs in a test
+# run; any other one (a draft, a note, a reminder) is only written down.
+READS = re.compile(r"(?:^|_)(?:get|list|search|read|today|forecast|events|last|now|playing|"
+                   r"result|missed|commitments|status|find|show)(?:_|$)")
+
+
+def only_reads(name: str) -> bool:
+    return bool(READS.search(name.partition("__")[2]))
 OUTWARD = {"click", "type", "keys", "n8n", "start_job"}
 CLASSIC = set(TOOL_STEPS) | {"n8n", "wait", "wait_window", "click", "type", "keys"}
 
@@ -110,7 +122,8 @@ class Run:
         self.name = protocol["name"].capitalize()
         self.test = test
         self.depth = depth
-        self.values = dict(protocol.get("inputs") or {}) | (values or {})
+        self.values = ({"now": f"{datetime.now():%A %Y-%m-%d %H:%M}"}
+                       | dict(protocol.get("inputs") or {}) | (values or {}))
         self.problems: list[str] = []
         self.would_do: list[str] = []
         self.guard = guard
@@ -250,6 +263,8 @@ class Run:
         elif rule not in ("skip", "skip_and_report"):
             raise problem
         self.problems.append(f"{describe(step)} ({problem})")
+        if step.get("save_as"):
+            self.values[step["save_as"]] = f"(not available: {problem})"
 
     def condition(self, test: str, label: str, step: dict) -> bool:
         self.current = (label, step)
@@ -337,9 +352,12 @@ class Run:
                                    preview_for(tool, args), name)
             result = await self.outward(name, args, tool)
         else:
+            if self.test and not only_reads(name):
+                self.would_do.append(f"{step_title(name)}: {short(json.dumps(args, ensure_ascii=False))}")
+                return self.keep(step, "test run")
             if step.get("ask") and not self.test:
                 await self.yes_or_stop(f"{self.name}, step {label}: {step_title(name)}?", label)
-            result = await self.ctx.run_tool(name, args)
+            result = await self.ctx.run_tool(name, args | {"background": True})
         if result.is_error:
             raise CantDo(short(result.content))
         return self.keep(step, result.content)

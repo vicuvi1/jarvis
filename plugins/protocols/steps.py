@@ -43,6 +43,8 @@ PARALLEL_KINDS = {"tool", "ai"}
 # Tools a protocol step can't call: they have their own step kinds, or need a job or the screen.
 NOT_A_STEP = ("protocols__", "routines__", "tasks__", "computer__", "hidden_browser__", "screen__",
               "selection__", "windows-mcp__")
+# ...except these, which only read what background jobs did.
+STEP_ANYWAY = {"tasks__list", "tasks__result"}
 TOOL_NAME = re.compile(r"[a-z0-9_-]+__[A-Za-z0-9_-]+")
 VARIABLE = re.compile(r"[A-Za-z]\w{0,29}")
 SECRET = re.compile(r"[0-9a-f]{32}")
@@ -177,7 +179,8 @@ def clean_step(step: dict, depth: int = 0) -> dict:
         clean["seconds"] = number_of(step, "seconds", "The waiting time", MAX_WAIT_SECS)
     elif kind == "tool":
         name = text_of(step, "tool", "The tool", 80)
-        if not TOOL_NAME.fullmatch(name) or name.startswith(NOT_A_STEP):
+        if not TOOL_NAME.fullmatch(name) or (name.startswith(NOT_A_STEP)
+                                             and name not in STEP_ANYWAY):
             raise CantDo(f"{name} can't be a step.")
         args = step.get("args") or {}
         if not isinstance(args, dict) or len(str(args)) > MAX_TYPED:
