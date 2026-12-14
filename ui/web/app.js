@@ -95,6 +95,14 @@ const jarvis = {
       const amplitude = Math.min(1, Math.max(0, (event.value + 52) / 40));
       $("holo").style.setProperty("--voice", amplitude.toFixed(2));
     }
+    else if (event.type === "audio_profile") {
+      const badge = $("stage-audio");
+      if (badge) {
+        badge.textContent = event.speakers ? "Speakers" : "Headphones";
+        badge.title = event.pair || "";
+        badge.hidden = !event.pair;
+      }
+    }
     else if (event.type === "level") setLevel(event.value);
     else if (event.type === "error") showBanner(event.message);
     else if (event.type === "muted") setMuted(event.value);

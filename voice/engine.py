@@ -400,6 +400,7 @@ class VoiceEngine:
                                  hear=transcribe if parakeet else None)
         self.gate.apply_profile(self.manager.app_settings.get("audio_profiles").get(self.pair, {}))
         self.gate.on_speakers = is_speaker_output(self.pair)
+        self.on_event({"type": "audio_profile", "speakers": self.gate.on_speakers, "pair": self.pair})
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
         language = settings["language"]
