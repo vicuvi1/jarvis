@@ -21,7 +21,7 @@ DEFAULTS = {
     "tts": "natural",
     "kokoro_voice": "bm_george_fable",
     "piper_voice": "en_US-ryan-medium",
-    "tts_engine": "auto",
+    "tts_engine": "kokoro",
     "edge_voice": "en-GB-RyanNeural",
     "edge_voice_ro": "ro-RO-EmilNeural",
     "edge_rate": "+0%",

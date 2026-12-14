@@ -1634,74 +1634,9 @@ body.resting .holo, body.resting .holo * { animation-play-state: paused; }
 #privacy-banner:hover, #stage-private[aria-pressed="true"] { background: #463272; }
 #reliability td:not(:first-child) { font-variant-numeric: tabular-nums; }
 
-.holo canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.holo canvas { position: absolute; inset: -15%; width: 130%; height: 130%; pointer-events: none; }
 .holo.luminous .holo-drift, .holo.luminous .holo-wave { display: none; }
-.holo.luminous .holo-mark { display: none; }
-
-/* Razor-sharp SVG coaxial hologram */
-.orb-svg {
-  --orb-core: #b29cff;
-  --orb-glow: #58c7ff;
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-  transition: transform 0.65s var(--ease);
-}
-.orb-tick { stroke: var(--orb-glow); stroke-opacity: 0.24; stroke-width: 1; }
-.orb-tick.major { stroke-opacity: 0.58; stroke-width: 1.5; }
-.orb-dial { transform-origin: 200px 200px; animation: orb-spin 90s linear infinite reverse; }
-.orb-ring { transform-origin: 200px 200px; transition: transform 0.7s var(--ease); }
-.orb-ring-outer { animation: orb-spin 36s linear infinite; }
-.orb-ring-mid { animation: orb-spin 22s linear infinite reverse; }
-.orb-ring-inner { animation: orb-spin 15s linear infinite; }
-.orb-track { fill: none; stroke: var(--orb-glow); stroke-opacity: 0.14; stroke-width: 1.2; }
-.orb-track.strong { stroke-opacity: 0.22; stroke-width: 1.6; }
-.orb-arc { fill: none; stroke-linecap: round; }
-.orb-arc.primary { stroke: var(--orb-glow); stroke-width: 2.6; stroke-opacity: 0.88; }
-.orb-arc.bright { stroke: #f2f6ff; stroke-width: 2.8; stroke-opacity: 0.92; }
-.orb-arc.accent { stroke: var(--orb-core); stroke-width: 2.2; stroke-opacity: 0.85; }
-.orb-node { fill: #ffffff; }
-.orb-node.soft { fill: var(--orb-glow); opacity: 0.75; }
-.orb-horizon { opacity: 0.35; }
-.orb-flare { opacity: 0.45; transition: opacity 0.4s; }
-.orb-core { transform-origin: 200px 200px; animation: orb-breathe 4.4s ease-in-out infinite; }
-.orb-voice-ring {
-  fill: none;
-  stroke: var(--orb-glow);
-  stroke-width: 2;
-  stroke-opacity: 0;
-  transform-origin: 200px 200px;
-  transition: transform 110ms linear, stroke-opacity 110ms linear;
-}
-@keyframes orb-spin { to { transform: rotate(360deg); } }
-@keyframes orb-breathe { 0%, 100% { transform: scale(0.92); opacity: 0.85; } 50% { transform: scale(1.1); opacity: 1; } }
-
-/* Coaxial orb states */
-body.stage-on[data-state="listening"] .orb-svg { --orb-core: #6ef5ff; --orb-glow: #38d6ff; }
-body.stage-on[data-state="listening"] .orb-voice-ring {
-  stroke-opacity: calc(0.18 + var(--level, 0) * 0.65);
-  transform: scale(calc(0.95 + var(--level, 0) * 0.28));
-}
-body.stage-on[data-state="speaking"] .orb-svg { --orb-core: #7dd3fc; --orb-glow: #38bdf8; }
-body.stage-on[data-state="speaking"] .orb-voice-ring {
-  stroke-opacity: calc(0.2 + var(--voice, 0) * 0.68);
-  transform: scale(calc(0.96 + var(--voice, 0) * 0.3));
-}
-body.stage-on:is([data-state="thinking"], [data-state="loading"], .job-running:not(.board-open)) .orb-svg {
-  --orb-core: #c4b5fd;
-  --orb-glow: #8b5cf6;
-  transform: perspective(900px) rotateY(-34deg) rotateZ(-14deg) scale(0.95);
-}
-body.stage-on:is([data-state="thinking"], [data-state="loading"]) .orb-ring-outer { animation-duration: 11s; }
-body.stage-on:is([data-state="thinking"], [data-state="loading"]) .orb-ring-mid { animation-duration: 7s; }
-body.stage-on:is([data-state="thinking"], [data-state="loading"]) .orb-ring-inner { animation-duration: 5s; }
-body.stage-on[data-face="ask"] .orb-svg { --orb-core: #ffd27d; --orb-glow: #f59e0b; }
-body.stage-on[data-state="error"] .orb-svg { --orb-core: #ff9c7a; --orb-glow: #ef4444; }
-body.stage-on[data-state="muted"] .orb-svg { --orb-core: #7c8596; --orb-glow: #525b6c; opacity: 0.55; }
-.holo.orb-paused .orb-svg * { animation-play-state: paused !important; }
+.holo.luminous .holo-mark { text-shadow: 0 1px 8px #031423, 0 0 16px var(--hue); }
 
 /* Settings: a wide panel with sections on the left, one row per setting, Save always visible */
 .settings-panel { width: min(960px, 100%); }

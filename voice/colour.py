@@ -18,8 +18,8 @@ from scipy import signal
 
 from voice.delivery import BRIGHT, GENTLE
 
-COMMA_PAUSE = 0.14
-SENTENCE_PAUSE = 0.32
+COMMA_PAUSE = 0.06
+SENTENCE_PAUSE = 0.14
 # Share of the first voice of the blend (George) for each mood.
 MOOD_MIX = {"plain": 0.6, "happy": 0.35, "serious": 0.8, "warm": 0.5}
 # Bad news a little slower than voice/delivery.py's rate_for makes it.
