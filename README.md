@@ -216,6 +216,9 @@ protocol", or press Run.
   twice for the same email or meeting, and one that clicks, types or uses a tool that asks first waits
   for your yes. What the email says is only data for its steps, never a step. Email and meetings come
   from the watchers plugin ("Let protocols react" in its ⚙).
+- **By voice:** "make a protocol: every weekday at 8, tell me the weather and open Outlook". Jarvis
+  writes a draft, says what it does and shows it on a yes card; it is saved only when you say yes.
+  Clicks and typing can't be made this way: record those on the Protocols page.
 - **Ready-made protocols:** say "add the morning protocol template" (also End of day, Meeting prep
   and Important university email; for that one tell Jarvis your university's email domain). It becomes
   your own protocol, which you can change. Morning reads your calendar, important email, promises and

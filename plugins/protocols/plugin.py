@@ -27,7 +27,7 @@ from core.idle import seconds_since_input
 from core.loops import keep_running
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.resources import hold
-from plugins.protocols import hands, n8n, runner, templates, triggers
+from plugins.protocols import drafts, hands, n8n, runner, templates, triggers
 from plugins.protocols.hands import CantDo, NotYet
 from plugins.protocols.steps import (
     HANDS,
@@ -123,6 +123,7 @@ class ProtocolsPlugin(BasePlugin):
             preview=lambda match: self.steps_text(match.groups["name"]))
         self.without_yes = Intent(patterns=[NEVER_MATCHES], handler=self.start_intent)
         self.phrases: dict[str, str] = {}
+        self.draft: dict | None = None
         db.execute("CREATE TABLE IF NOT EXISTS protocol_schedule_runs (key TEXT PRIMARY KEY, "
                    "last_run TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS protocol_event_runs (key TEXT PRIMARY KEY, at REAL)")
@@ -400,6 +401,21 @@ class ProtocolsPlugin(BasePlugin):
                      "required": ["name", "time"]},
                  handler=self.schedule_tool, risk="confirm",
                  confirm_prompt="Schedule the {name} protocol for {time}?"),
+            Tool(name="draft",
+                 description="Make a protocol from the user's own sentence (\"make a protocol: "
+                             "every weekday at 8, tell me the weather and open Outlook\"). "
+                             "request: what the user asked, in their words. Our code checks the "
+                             "draft; nothing is saved. Then tell the user in one sentence what "
+                             "it does and call protocols__save_draft, which shows it and asks.",
+                 input_schema={"type": "object", "properties": {"request": {"type": "string"}},
+                               "required": ["request"]},
+                 handler=self.draft_tool),
+            Tool(name="save_draft",
+                 description="Save the protocol protocols__draft made, after the user saw it. "
+                             "name: leave it out to keep the draft's name.",
+                 input_schema={"type": "object", "properties": {"name": {"type": "string"}}},
+                 handler=self.save_draft_tool, risk="confirm",
+                 confirm_prompt="Save this protocol?", preview=self.draft_preview),
             Tool(name="templates",
                  description="The ready-made protocols the user can add: Morning, End of day, "
                              "Meeting prep, Important university email, with what each does.",
@@ -548,6 +564,73 @@ class ProtocolsPlugin(BasePlugin):
             f"Scheduled {protocol['name']} for "
             f"{triggers.schedule_text(self.find(protocol['name'])['triggers'][-1])}. "
             "It only runs while Jarvis is open.")
+
+    async def draft_tool(self, args: dict) -> ToolResult:
+        """One Claude call writes it; our code checks it; a second call may fix what was wrong."""
+        request = " ".join(str(args.get("request") or "").split())[:1000]
+        if not request:
+            return ToolResult("Say what the protocol should do.", is_error=True)
+        reason = self.ctx.pause_reason()
+        if reason:
+            return ToolResult(reason, is_error=True)
+        tools = drafts.step_tools(self.ctx.agent_tools() if self.ctx.agent_tools else {})
+        messages = [{"role": "user", "content": drafts.prompt_for(
+            request, tools, [one["name"] for one in self.all()])}]
+        problem = None
+        for _ in range(2):
+            try:
+                reply = await llm.complete(
+                    messages, system=drafts.SYSTEM, model=drafts.MODEL,
+                    max_tokens=drafts.MAX_TOKENS, thinking={"type": "disabled"}, effort="low",
+                    client=self.claude(), log_usage=self.ctx.log_usage)
+            except llm.LLMError as error:
+                return ToolResult(f"Claude didn't answer ({error.kind}).", is_error=True)
+            try:
+                self.draft = drafts.check(drafts.parse(reply.text), set(tools))
+                break
+            except CantDo as wrong:
+                problem = str(wrong)
+                messages += [{"role": "assistant", "content": reply.text or "(nothing)"},
+                             {"role": "user", "content": f"That draft can't be saved: {problem} "
+                                                         "Send the whole JSON again, fixed."}]
+        else:
+            self.draft = None
+            return ToolResult(f"I couldn't make a protocol that works: {problem}", is_error=True)
+        words = "; ".join(f"{number}. {describe(step)}"
+                          for number, step in enumerate(self.draft["steps"], 1))
+        starts = [triggers.schedule_text(t) if t["kind"] == "schedule" else triggers.event_text(t)
+                  for t in self.draft["triggers"] if t["kind"] != "voice"]
+        taken = " A protocol with this name exists: give another name when saving." \
+            if self.find(self.draft["name"]) else ""
+        return ToolResult(f"Draft {self.draft['name']!r}: {words}."
+                          + (f" Runs by itself {', '.join(starts)}." if starts else "")
+                          + (f" Note: {self.draft['note']}" if self.draft["note"] else "")
+                          + taken + " Not saved yet.")
+
+    def draft_preview(self, args: dict) -> str:
+        if not self.draft:
+            return ""
+        lines = [f"{number}. {describe(step)}" for number, step in enumerate(self.draft["steps"], 1)]
+        starts = [triggers.schedule_text(t) if t["kind"] == "schedule" else triggers.event_text(t)
+                  for t in self.draft["triggers"] if t["kind"] != "voice"]
+        return "\n".join([f"{args.get('name') or self.draft['name']}"
+                          + (f" (runs {', '.join(starts)})" if starts else ""), *lines])
+
+    async def save_draft_tool(self, args: dict) -> ToolResult:
+        draft = self.draft
+        if not draft:
+            return ToolResult("There is no draft: make one with protocols__draft first.",
+                              is_error=True)
+        name = args.get("name") or draft["name"]
+        try:
+            self.save(name, draft["steps"], extra={"triggers": [
+                trigger if trigger["kind"] != "voice" else trigger | {"phrases": trigger["phrases"][1:]}
+                for trigger in draft["triggers"]], "on_error": draft["on_error"]},
+                note="made from your words")
+        except CantDo as problem:
+            return ToolResult(str(problem), is_error=True)
+        self.draft = None
+        return ToolResult(f"Saved {clean_name(name)}. Change it any time on the Protocols page.")
 
     async def templates_tool(self, args: dict) -> ToolResult:
         return ToolResult("\n".join(f"{one['title']}: {one['description']}"
