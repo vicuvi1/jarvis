@@ -1,7 +1,7 @@
 {
   "name": "watchers",
   "version": "1.0.0",
-  "description": "Jarvis speaks up on its own: a meeting is about to start, a new important email arrived, a package is out for delivery (off by default), rain is coming. Say \"do not disturb\" to silence it (\"do not disturb off\" to undo). Meetings and email need the google plugin set up, rain needs your city in the weather plugin.",
+  "description": "Jarvis speaks up on its own: a meeting is about to start, a new important email arrived, a package is out for delivery (off by default), rain is coming. Say \"do not disturb\" to silence it (\"do not disturb off\" to undo). Meetings and email need the google plugin set up, rain needs your city in the weather plugin. It also tells protocols with an event trigger what it saw.",
   "class": "WatchersPlugin",
   "enabled": true,
   "permissions": ["plugins"],
@@ -64,6 +64,12 @@
       "default": 7,
       "min": 0,
       "max": 23
+    },
+    "events": {
+      "type": "boolean",
+      "title": "Let protocols react",
+      "description": "Protocols with an event trigger start when a new email, a meeting soon or rain is seen here. Email and calendar are then checked even when their announcements are off.",
+      "default": true
     }
   }
 }

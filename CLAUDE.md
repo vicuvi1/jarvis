@@ -277,7 +277,11 @@ Each plugin = folder `plugins/<name>/` with:
   `eval`). `runner.py` `Run` walks the steps: a yes is awaited inside the run (approval inbox), "confirm"
   tools and n8n go through `run_once`, test runs only write down outward steps. Each save is a version
   (`protocol_versions`), each run is recorded (`protocol_runs`, `protocol_run_steps`). Triggers
-  (`triggers.py`): the name and other phrases, schedules (`run_due`, catch-up rules). Saved routines
+  (`triggers.py`): the name and other phrases, schedules (`run_due`, catch-up rules), events (bus topic
+  `"event"` `{"source", "data"}`: watchers sends email (seen ids in SQLite), calendar and rain; the plugin
+  itself app and idle every 10 s; finished jobs from `"work"`). Once per trigger in 10 min and once per
+  thing (`data.key`); one that acts outward asks first; fields become `event_<field>` variables, never
+  steps; while another protocol runs, the event waits. Claude adds them with `protocols__react`. Saved routines
   became protocols (bus topic `"import_routine"`); `plugins/routines` keeps habits and scheduled
   jobs/questions
 - `n8n.py` starts an n8n workflow through its webhook: https or this PC only, sent once (never repeated), and

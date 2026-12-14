@@ -205,6 +205,12 @@ protocol", or press Run.
   set to POST, publish it, and copy its Production URL into the step. The text you add arrives as
   `body.text`. If the node responds "Immediately", Jarvis only knows that the workflow started; choose
   "When Last Node Finishes" to hear about errors. A key for n8n goes in ⚙ under the protocols plugin.
+- **On its own when something happens:** ask Jarvis, e.g. "start the university protocol when an
+  email from university.ro arrives" (also: a meeting in 15 minutes, an app opened or closed, being away
+  for 10 minutes or back, a background job ending, rain). It runs at most once in 10 minutes, never
+  twice for the same email or meeting, and one that clicks, types or uses a tool that asks first waits
+  for your yes. What the email says is only data for its steps, never a step. Email and meetings come
+  from the watchers plugin ("Let protocols react" in its ⚙).
 - Don't write passwords in a step: steps are saved as plain text on this PC. Jarvis also refuses to
   type into password fields it can recognize.
 
