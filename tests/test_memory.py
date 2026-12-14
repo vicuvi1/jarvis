@@ -63,6 +63,7 @@ async def test_tools(jarvis):
     tools = jarvis.manager.tools()
     assert tools["memory__forget"][1].risk == "confirm"
     assert tools["memory__remember"][1].risk == "safe"
+    await jarvis.manager.bus.publish("heard", "my dog is Rex")
     result = await jarvis.manager.run_tool("memory__remember", {"fact": "my dog is Rex"})
     assert result.content == "Saved."
     fact_id = jarvis.memory.facts()[0][0]

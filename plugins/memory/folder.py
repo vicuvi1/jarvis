@@ -14,7 +14,7 @@ FILE_NAME = "About me.md"
 MAX_FACTS = 500
 SECRET = re.compile(
     r"\b(password|passcode|api[ _-]?key|access token|secret key|pin code|otp)\b|"
-    r"sk-[\w-]{12,}|(?:\d[ -]?){13,19}", re.IGNORECASE)
+    r"\b(?:pin|code)\b\D{0,15}\d{4,}|sk-[\w-]{12,}|(?:\d[ -]?){13,19}", re.IGNORECASE)
 HEADER = (
     "# About me\n\n"
     "What Jarvis remembers about you, one fact per line. You can add, change or delete lines "

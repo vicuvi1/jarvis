@@ -240,6 +240,10 @@ Each plugin = folder `plugins/<name>/` with:
   Up to `prompt_limit` all are sent (same text each time, for the prompt cache); past it the
   pinned ones, the open project's and the ones sharing most words with the question
   (`pick_relevant`). Tidying keeps the pin and the whole old row for "Put back"
+- Memory safety (the user's decision, 2026-12-14): `memory__remember` saves only a fact in the user's
+  own words of this turn (`in_own_words`, 60 % of its words); anything else, and anything from a
+  background job, becomes a suggestion for their yes. Passwords, codes, PINs and card numbers are
+  never kept (`folder.looks_secret`). "Forget everything" also clears old rows, suggestions and pins
 - Mistakes: `core/mistakes.py` copies each problem from the talk log into table `mistakes` once (the
   turn must be 2 minutes old), until somebody reviews them, next to what could be better (kinds in `IMPROVEMENTS`:
   ideas from the user or Claude, and commands that could be instant). Before improving Jarvis, read

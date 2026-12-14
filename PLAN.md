@@ -506,3 +506,10 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - "About me.md" sync runs in a thread, once a minute and after each change, never per question
 - Differences from the design: `old_facts` keeps the old rows (no `memories_history`); pins stay
   in `job_pins`; restart keeping the open project is not done yet
+
+### Slice 5: memory safety — done 2026-12-14
+- The user's decision: their own words are saved at once; a fact Claude found elsewhere (an email,
+  a page, a background job) waits as a suggestion ("review memories")
+- No password, code, PIN or card number is ever saved; "remember this procedure" is not a fact
+- "Forget everything" clears memories, old rows, suggestions and job pins
+- Not done: suggestions are not in the approvals list (they stay on About you and "review memories")

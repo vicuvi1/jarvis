@@ -45,6 +45,7 @@ async def jarvis(tmp_path):
 
 
 async def say(jarvis, text):
+    await jarvis.manager.bus.publish("heard", text)
     reply = await jarvis.router.answer(text)
     return reply.text if reply else None
 
