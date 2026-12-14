@@ -77,5 +77,11 @@ class CustomWords(FrameProcessor):
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
         if isinstance(frame, TranscriptionFrame):
-            frame.text = apply_corrections(fix_words(frame.text, self.custom), self.corrections())
+            fixed = fix_words(frame.text, self.custom)
+            if fixed != frame.text:
+                frame.metadata["custom_fixed"] = True
+            corrected = apply_corrections(fixed, self.corrections())
+            if corrected != fixed:
+                frame.metadata["corrected"] = True
+            frame.text = corrected
         await self.push_frame(frame, direction)

@@ -9,8 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core.db import connect  # noqa: E402
-from core.latency import turn_report  # noqa: E402
+from core.db import connect
+from core.latency import turn_report
 
 
 def ms(value) -> str:

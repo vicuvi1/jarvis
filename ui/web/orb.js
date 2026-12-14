@@ -748,9 +748,11 @@ let frame=0,pressure=0,failed=false;
 function update(now){
  frame=0;
  const quality=body.dataset.graphics, small=body.classList.contains("board-open");
- paused=reduced.matches || quality==="minimal" || body.dataset.state==="muted";
- const busy=pressure>8 || small || (body.dataset.state==="idle" && body.classList.contains("resting"));
- const period=1000/(busy ? 18 : quality==="full" ? 60 : 30);
+ const resting=body.dataset.state==="idle" && body.classList.contains("resting");
+ paused=reduced.matches || quality==="minimal" || body.dataset.state==="muted" || resting;
+ const activeVoice=body.dataset.state==="thinking" || body.dataset.state==="speaking";
+ const busy=pressure>8 || small || activeVoice;
+ const period=1000/(busy ? (quality==="full" ? 24 : 18) : quality==="full" ? 30 : 24);
  if(!paused)frame=requestAnimationFrame(update);
  if(!paused && last && now-last<period-1)return;
  const elapsed=last ? now-last : period;
@@ -773,7 +775,7 @@ function update(now){
  }
  const audio=mode===3 ? host.style.getPropertyValue("--voice") :
    mode===1 ? body.style.getPropertyValue("--level") : 0;
- const size=min(small ? 256 : busy ? 720 : quality==="full" ? 1440 : 1050,
+ const size=min(small ? 256 : busy ? 480 : quality==="full" ? 720 : 560,
    Math.round(host.clientWidth*1.3*devicePixelRatio));
  if(!size)return;
  if(width!==size){

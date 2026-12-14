@@ -24,10 +24,10 @@ MOOD_MIX = {"plain": 0.6, "happy": 0.35, "serious": 0.8, "warm": 0.5}
 # Bad news a little slower than voice/delivery.py's rate_for makes it.
 MOOD_PACE = {"serious": 0.95}
 SERIOUS = re.compile(r"\b(?:afraid|unfortunately|sorry|failed|couldn't|can't|problem|error|"
-                     r"cancelled|missed|bad news)\b", re.I)
+                     r"cancelled|missed|bad news)\b", re.IGNORECASE)
 WARM = re.compile(r"\b(?:don't worry|no worries|no problem|it's okay|easy fix|take your time|"
-                  r"here for you|shall i|want me to)\b", re.I)
-HAPPY = re.compile(r"\b(?:brilliant|awesome|amazing|wonderful|nice one|great news)\b", re.I)
+                  r"here for you|shall i|want me to)\b", re.IGNORECASE)
+HAPPY = re.compile(r"\b(?:brilliant|awesome|amazing|wonderful|nice one|great news)\b", re.IGNORECASE)
 PIECE_END = re.compile(r"(?<=[,;:.!?])\s+")
 
 

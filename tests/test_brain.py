@@ -399,6 +399,42 @@ async def test_remote_verb_and_corrected_yes_cannot_approve(manager):
         assert gate.pending is not None
 
 
+async def test_custom_words_keep_local_voice_trust(manager):
+    from pipecat.frames.frames import TranscriptionFrame
+    from pipecat.processors.frame_processor import FrameDirection
+
+    from voice.custom_words import CustomWords
+
+    gate, said = ConfirmGate(), []
+    processor = router_processor(manager, gate, said)
+    words = CustomWords(["Spotify"])
+    pushed = []
+
+    async def forward(frame, direction):
+        pushed.append(frame)
+
+    words.push_frame = forward
+
+    await processor.handle("shut down")
+    frame = TranscriptionFrame(text="yes to Spotifi", user_id="", timestamp="")
+    frame.metadata.update(origin="mic", raw="yes to Spotifi")
+    await words.process_frame(frame, FrameDirection.DOWNSTREAM)
+    assert pushed[-1].text == "yes to Spotify"
+    assert pushed[-1].metadata.get("custom_fixed") is True
+    assert not pushed[-1].metadata.get("corrected")
+
+    # Learned corrections still cannot approve.
+    learned = CustomWords([], lambda: [{"heard": "not yet", "meant": "yes", "whole": True}])
+    learned.push_frame = forward
+    bad = TranscriptionFrame(text="not yet", user_id="", timestamp="")
+    bad.metadata.update(origin="mic", raw="not yet")
+    await learned.process_frame(bad, FrameDirection.DOWNSTREAM)
+    assert pushed[-1].text == "yes"
+    assert pushed[-1].metadata.get("corrected") is True
+    await processor.process_frame(pushed[-1], FrameDirection.DOWNSTREAM)
+    assert gate.pending is not None
+
+
 async def test_navigation_only_from_direct_input_and_cleared_on_reset(manager):
     from unittest.mock import AsyncMock, Mock
 

@@ -29,6 +29,7 @@ from pipecat.turns.user_start.external_user_turn_start_strategy import (
 from pipecat.turns.user_stop.external_user_turn_stop_strategy import ExternalUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
+from brain import romanian
 from brain.confirm import (
     CANCEL_JOB,
     NAMED_NO,
@@ -55,7 +56,6 @@ from brain.intelligence import (
     cost_line,
     spent_today,
 )
-from brain import romanian
 from brain.navigation import Navigation
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
@@ -163,22 +163,29 @@ class RouterProcessor(FrameProcessor):
         downstream = direction == FrameDirection.DOWNSTREAM
         if downstream and is_transcript:
             origin = frame.metadata.get("origin")
-            local = origin == "button" or (
-                origin == "mic" and frame.metadata.get("raw") == frame.text.strip())
+            raw = frame.metadata.get("raw")
+            local = origin in ("mic", "button")
+            can_approve = origin == "button" or (
+                origin == "mic" and not frame.metadata.get("corrected")
+                and (raw == frame.text.strip() or bool(frame.metadata.get("custom_fixed"))))
             request = frame.text.lower().strip().rstrip(".!?")
             if self.change_privacy and (local or origin == "typed") and request in (
                     "enter private mode", "turn on private mode", "go private"):
                 self.change_privacy(True)
                 return
-            if await self.handle(frame.text.strip(), local=local, typed=origin == "typed"):
+            if await self.handle(frame.text.strip(), local=local, typed=origin == "typed",
+                                 can_approve=can_approve):
                 return
             frame.text = with_time_note(self.request or frame.text.strip())
             if self.open_microphone():
                 frame.text += f"\n{OPEN_MICROPHONE_NOTE}"
         await self.push_frame(frame, direction)
 
-    async def handle(self, text: str, *, local: bool = False, typed: bool = False) -> bool:
+    async def handle(self, text: str, *, local: bool = False, typed: bool = False,
+                     can_approve: bool | None = None) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
+        if can_approve is None:
+            can_approve = local
         self.request = ""
         self.spent = 0.0
         self.confirm.request_id = new_id()
@@ -207,7 +214,7 @@ class RouterProcessor(FrameProcessor):
         waiting = self.confirm.waiting()
         if waiting or not (local or typed):
             self.conversation.reset()
-        if waiting and await self.answer_waiting(text, waiting, local):
+        if waiting and await self.answer_waiting(text, waiting, can_approve):
             return True
         if is_stop(text):
             self.conversation.reset()

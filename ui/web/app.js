@@ -476,9 +476,16 @@ function clearChat(id) {
 /* Now playing: what Windows plays, with its buttons and the speaker volume */
 let playing = null;
 
+let playerBusy = false;
+
 async function refreshPlayer() {
-  if (document.hidden || cannotAsk() || !window.pywebview?.api) return;
-  renderPlayer(await window.pywebview.api.player());
+  if (playerBusy || document.hidden || cannotAsk() || !window.pywebview?.api) return;
+  playerBusy = true;
+  try {
+    renderPlayer(await window.pywebview.api.player());
+  } finally {
+    playerBusy = false;
+  }
 }
 
 function renderPlayer(now) {

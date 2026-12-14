@@ -2,7 +2,7 @@
 import pytest
 
 from voice.delivery import delivery, rate_for, speak_names, spoken_english
-from voice.speech import FirstClauseAggregator, KOKORO_FIRST_CHUNK_MAX_WORDS
+from voice.speech import KOKORO_FIRST_CHUNK_MAX_WORDS, FirstClauseAggregator
 
 
 @pytest.mark.parametrize(("text", "expected"), [

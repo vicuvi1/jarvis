@@ -41,12 +41,25 @@ from datetime import date, datetime, timedelta
 
 from core.idle import seconds_since_input
 from core.loops import keep_running
-from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.paths import DATA_DIR
-from plugins.morning.sleep import (FALL_ASLEEP_MINUTES, SMART_WINDOW_MINUTES, calendar_plan,
-                                   insights, is_answer, math_question, minutes_said, nap_time,
-                                   say_hours, say_length, sleep_debt, smart_moment, until_day,
-                                   weekend_drift, weekly_report)
+from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from plugins.morning.sleep import (
+    FALL_ASLEEP_MINUTES,
+    SMART_WINDOW_MINUTES,
+    calendar_plan,
+    insights,
+    is_answer,
+    math_question,
+    minutes_said,
+    nap_time,
+    say_hours,
+    say_length,
+    sleep_debt,
+    smart_moment,
+    until_day,
+    weekend_drift,
+    weekly_report,
+)
 from plugins.morning.sounds import sound_file
 
 TASK_NAME = "Jarvis wake-up"
@@ -240,7 +253,7 @@ def screen_brightness(level: int) -> int | None:
               " | Out-Null; $old")
     try:
         result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                                capture_output=True, text=True, timeout=20,
+                                check=False, capture_output=True, text=True, timeout=20,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return int(result.stdout.strip()) if result.returncode == 0 and result.stdout.strip() else None
     except (OSError, subprocess.SubprocessError, ValueError):
@@ -564,8 +577,8 @@ class MorningPlugin(BasePlugin):
         night = alarm.date().isoformat()
         if remind <= now < nudge and self.get("reminded") != night:
             self.put("reminded", night)
-            said = [f"It's {now:%H:%M}. To sleep {say_hours(self.goal_hours())} before your "
-                    f"{alarm:%H:%M} alarm, go to bed by {bed:%H:%M}."]
+            said = [(f"It's {now:%H:%M}. To sleep {say_hours(self.goal_hours())} before your "
+                    f"{alarm:%H:%M} alarm, go to bed by {bed:%H:%M}.")]
             if alarm.date() == now.date() + timedelta(days=1) or now.hour < PLAN_HOURS[1]:
                 said.append(self.plan_words(alarm.date()))
             drink = self.late_caffeine(bed)
@@ -1129,18 +1142,18 @@ class MorningPlugin(BasePlugin):
                    handler=self.good_night, examples=["Good night"]),
             Intent(patterns=[r"(?:just )?(?:five|5|ten|10|a few|some) more minutes(?: please)?"],
                    handler=self.more_minutes, examples=["Five more minutes"]),
-            Intent(patterns=[rf"(?P<asked>rate|rating)(?: (?:my|last night'?s?) sleep| last night)?"
-                             rf"(?: (?:a|as|at))? {RATING}(?: out of (?:5|five))?",
-                             rf"(?:i'?d say |about |maybe |a |it was a )?{RATING}"
-                             rf"(?: out of (?:5|five))?(?: please)?"],
+            Intent(patterns=[(rf"(?P<asked>rate|rating)(?: (?:my|last night'?s?) sleep| last night)?"
+                             rf"(?: (?:a|as|at))? {RATING}(?: out of (?:5|five))?"),
+                             (rf"(?:i'?d say |about |maybe |a |it was a )?{RATING}"
+                             rf"(?: out of (?:5|five))?(?: please)?")],
                    handler=self.rate_intent, examples=["Rate my sleep 4"]),
             Intent(patterns=[CAFFEINE], handler=self.caffeine, examples=["I just had a coffee"]),
             Intent(patterns=[r"(?P<asked>it took(?: me)?|took me) (?P<amount>.+?)(?: to fall asleep)?",
-                             r"(?P<amount>(?:about |around |maybe )?(?:\w+|\d+) minutes?|"
-                             r"(?:about |around )?(?:half an|an|one) hour)"],
+                             (r"(?P<amount>(?:about |around |maybe )?(?:\w+|\d+) minutes?|"
+                             r"(?:about |around )?(?:half an|an|one) hour)")],
                    handler=self.latency_intent, examples=["It took me 10 minutes to fall asleep"]),
-            Intent(patterns=[r"i'?m (?:away|travell?ing|on (?:a )?trip|on holiday|on vacation|"
-                             r"not (?:at )?home|out of town)(?: \w+)? (?:until|till|through) (?P<until>.+)",
+            Intent(patterns=[(r"i'?m (?:away|travell?ing|on (?:a )?trip|on holiday|on vacation|"
+                             r"not (?:at )?home|out of town)(?: \w+)? (?:until|till|through) (?P<until>.+)"),
                              r"i'?m (?:away|travell?ing|on holiday|on vacation) (?P<until>for .+)",
                              r"(?:pause|stop) (?:the |my )?(?:morning )?alarm (?:until|till) (?P<until>.+)"],
                    handler=self.away_intent, examples=["I'm away until Friday"]),
@@ -1157,10 +1170,10 @@ class MorningPlugin(BasePlugin):
             Intent(patterns=[rf"(?:turn|switch) (?P<switch>on|off) {ALARM}",
                              rf"(?:turn|switch) {ALARM} (?P<switch>on|off)"],
                    handler=self.alarm_on_off, examples=["Turn off the morning alarm"]),
-            Intent(patterns=[rf"(?:set|change|move|put) {ALARM} (?:to|for|at) {CLOCK}"
-                             rf"(?: (?P<days>every day|on weekdays|every weekday))?",
-                             rf"wake me(?: up)? (?:at )?{CLOCK} (?P<days>every (?:morning|day)|each morning|"
-                             rf"daily|on weekdays|every weekday)"],
+            Intent(patterns=[(rf"(?:set|change|move|put) {ALARM} (?:to|for|at) {CLOCK}"
+                             rf"(?: (?P<days>every day|on weekdays|every weekday))?"),
+                             (rf"wake me(?: up)? (?:at )?{CLOCK} (?P<days>every (?:morning|day)|each morning|"
+                             rf"daily|on weekdays|every weekday)")],
                    handler=self.set_time,
                    examples=["Wake me up at 6 every morning", "Set my wake-up time to 6:30"]),
             Intent(patterns=[rf"(?:skip|cancel) {ALARM} (?:for )?tomorrow",

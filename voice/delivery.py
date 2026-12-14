@@ -42,11 +42,11 @@ SOUNDS = {
     "PDF": "P D F", "SSD": "S S D", "HTML": "H T M L", "URL": "U R L",
 }
 TERMS = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, sorted(SOUNDS, key=len, reverse=True))) + r")(?!\w)")
-MONTHS = "January February March April May June July August September October November December".split()
-SMALL = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
-TENS = "zero ten twenty thirty forty fifty sixty seventy eighty ninety".split()
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+SMALL = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+TENS = ["zero", "ten", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
 DATE = re.compile(r"(?<![\w./-])(\d{4})-(\d{2})-(\d{2})(?![\w/-])")
-CLOCK = re.compile(r"(?<![\w:.])([01]?\d|2[0-3]):([0-5]\d)(?![:\w])(?:\s*([ap]m)\b)?", re.I)
+CLOCK = re.compile(r"(?<![\w:.])([01]?\d|2[0-3]):([0-5]\d)(?![:\w])(?:\s*([ap]m)\b)?", re.IGNORECASE)
 NUMBER = re.compile(r"(?<![\w./:+-])(\d{1,3}(?:,\d{3})+|\d{1,6})(?:\.(\d+))?(%|°C|°F|GB|MB|km)?(?!\w|[.:/]\d)")
 
 
@@ -105,13 +105,13 @@ def spoken_english(text):
     return NUMBER.sub(_quantity, text)
 
 
-GENTLE = re.compile(r"\b(?:sorry|tough|rough|worried|exhausted|that hurts|take your time|here for you|no rush|it's okay)\b", re.I)
-BRIGHT = re.compile(r"\b(?:good news|well done|great job|congratulations|you did it|fantastic|that's great)\b", re.I)
+GENTLE = re.compile(r"\b(?:sorry|tough|rough|worried|exhausted|that hurts|take your time|here for you|no rush|it's okay)\b", re.IGNORECASE)
+BRIGHT = re.compile(r"\b(?:good news|well done|great job|congratulations|you did it|fantastic|that's great)\b", re.IGNORECASE)
 
 
 def rate_for(text, style):
     rate = RATES.get(style, 1.0)
-    if re.search(r"\d|say yes or no|is that right|confirm|delete|permission|are you sure", text, re.I):
+    if re.search(r"\d|say yes or no|is that right|confirm|delete|permission|are you sure", text, re.IGNORECASE):
         return min(rate, .94)
     if GENTLE.search(text):
         return max(.87, min(.94, round(rate * .92, 3)))
@@ -126,5 +126,5 @@ def delivery(text, style):
     """Shape pauses and emphasis without inserting stage directions."""
     text = re.sub(r"\s+[—–]\s+", ", ", text)
     if style in ("friendly", "cheeky", "cinematic") and BRIGHT.search(text) and not GENTLE.search(text):
-        text = re.sub(r"^(Good news|Well done|Congratulations|Fantastic)\.", r"\1!", text, flags=re.I)
+        text = re.sub(r"^(Good news|Well done|Congratulations|Fantastic)\.", r"\1!", text, flags=re.IGNORECASE)
     return text

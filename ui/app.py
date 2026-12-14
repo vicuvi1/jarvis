@@ -1202,12 +1202,20 @@ class JarvisApp:
         media, system = self.plugin("media"), self.plugin("system")
         if not media or not self.engine:
             return None
+        if time.monotonic() < getattr(self, "_player_retry_at", 0.0):
+            return None
         try:
-            now = self.engine.run(media.playing(), timeout=5)
+            now = self.engine.run(media.playing(), timeout=4)
             if now and system:
-                now["volume"] = self.engine.run(system.volume(), timeout=5)
+                now["volume"] = self.engine.run(system.volume(), timeout=4)
+            self._player_retry_at = 0.0
             return now
+        except TimeoutError:
+            self._player_retry_at = time.monotonic() + 30.0
+            logger.warning("Timed out reading what is playing; pausing player checks for 30 s")
+            return None
         except Exception:  # noqa: BLE001
+            self._player_retry_at = time.monotonic() + 30.0
             logger.exception("Couldn't read what is playing")
             return None
 

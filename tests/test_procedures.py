@@ -22,7 +22,7 @@ def weekly_report_job():
 
 
 async def finish_first_job(jarvis, monkeypatch):
-    plugin, sent = tasks_with(jarvis, monkeypatch, weekly_report_job())
+    plugin, _sent = tasks_with(jarvis, monkeypatch, weekly_report_job())
     await plugin.start({"goal": "Weekly business report, concise, with a financial summary"})
     await plugin.latest.running
     assert plugin.latest.progress.status == "done"

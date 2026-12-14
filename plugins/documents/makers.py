@@ -284,14 +284,8 @@ def clean_svg(svg: str) -> str:
         for name in list(element.attrib):
             value = element.attrib[name].strip().lower()
             plain = name.split("}")[-1].lower()
-            if plain.startswith("on"):
-                del element.attrib[name]
-            elif (name == XLINK or plain == "href") and not (
-                    value.startswith("#") or value.startswith("data:image/")):
-                del element.attrib[name]
-            elif "url(" in value and "url(#" not in value.replace(" ", ""):
-                del element.attrib[name]
-            elif "javascript:" in value:
+            if plain.startswith("on") or (name == XLINK or plain == "href") and not (
+                    value.startswith(("#", "data:image/"))) or "url(" in value and "url(#" not in value.replace(" ", "") or "javascript:" in value:
                 del element.attrib[name]
     for parent in list(root.iter()):
         for child in list(parent):
