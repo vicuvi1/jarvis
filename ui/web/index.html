@@ -395,10 +395,10 @@
             <select id="brain"></select>
           </label>
           <label class="setting">
-            <span class="setting-text"><span class="setting-title">Intelligence</span><span class="note">Adaptive uses Sonnet for comparisons and Opus for deep analysis. Set a daily limit in Spending.</span></span>
+            <span class="setting-text"><span class="setting-title">Intelligence</span><span class="note">Automatic answers with Haiku and uses Sonnet or Opus when a question needs careful thinking, only while today's spending is under the daily limit (Spending). "Think harder" always uses Opus.</span></span>
             <select id="intelligence">
-              <option value="standard">Current model</option>
-              <option value="adaptive">Adaptive Claude (higher cost)</option>
+              <option value="adaptive">Automatic</option>
+              <option value="standard">Haiku unless I ask</option>
             </select>
           </label>
           <ul id="providers" class="memories"></ul>

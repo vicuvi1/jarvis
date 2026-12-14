@@ -35,7 +35,7 @@ from core.plugin import (
     ToolResult,
 )
 from core.secrets import Secrets
-from core.usage import budget_reached, log_usage, spend_since
+from core.usage import LIMIT_REACHED, budget_reached, log_usage, spend_since
 
 MAX_FAILURES = 3
 TOOL_NAME = re.compile(r"^[a-zA-Z0-9_]+$")
@@ -122,7 +122,7 @@ class PluginManager:
         if self.private:
             return "Background analysis is paused in private mode."
         if budget_reached(self.db, self.app_settings):
-            return "Daily spending limit reached. Paid jobs are paused."
+            return LIMIT_REACHED
         return ""
 
     def is_enabled(self, name: str) -> bool:

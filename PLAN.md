@@ -472,3 +472,16 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - Left out of the benchmark: reading the inbox (the worker's reads have their own tests)
 - Manual check still to do: Save settings with a voice change in the middle of a conversation, then ask
   "what did I just say?"; approve one of two waiting jobs in the Activity panel
+
+## Roadmap phase 3 — Adaptive intelligence and memory (`documentation/03-intelligence-memory.md`)
+
+### Slice 1: modes, commands, cost line, budgets — done 2026-12-14
+- The user's answers: Automatic on by default, $3 a day, paid jobs pause at the limit and ask
+  (old defaults move once; a value the user chose stays)
+- `brain/intelligence.py` `choose()`: own command → limit → research → careful reasoning (Sonnet) →
+  Haiku. "In detail", "versus" and bare "analyze" no longer upgrade (40 sentences in `tests/test_choose.py`)
+- "Think harder" asks the last question again with Opus (second opinion keeps "second opinion");
+  "use the cheapest model" holds for the conversation; "why did you use Opus?"; "spend up to $N on
+  this" gives the background job a budget it stops at
+- Each answer shows "Haiku · $0.002" (and why, when upgraded) in the window
+- Not done: an "agent" pattern; Haiku already hands multi-step jobs to the tasks plugin itself

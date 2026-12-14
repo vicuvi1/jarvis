@@ -111,6 +111,7 @@ async def test_private_chat_skips_history_plugins_and_actions(tmp_path, monkeypa
 async def test_optional_budget_blocks_new_paid_jobs_and_memory(jarvis):  # noqa: F811
     manager = jarvis.manager
     manager.app_settings.set("daily_limit", 0.01)
+    manager.app_settings.set("pause_paid_jobs", False)
     log_usage(manager.db, "tasks", "claude-opus", 100000, 1000)
     assert not manager.pause_reason()
     manager.app_settings.set("pause_paid_jobs", True)

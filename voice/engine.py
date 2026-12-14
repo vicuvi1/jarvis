@@ -913,8 +913,9 @@ class VoiceEngine:
             self.writing = False
             self.tools_running = False
             self.reply_text += " "
-            model = getattr(getattr(self.brain, "router", None), "selection", ("",))[0]
+            choice = getattr(getattr(self.brain, "router", None), "selection", None)
             label = {"claude-sonnet-5-5": "Claude Sonnet", "claude-opus-5-5": "Claude Opus"}
+            model = choice.model if choice else ""
             self.turns.answered_by(self.provider["name"] if self.provider else label.get(model, "Claude"))
             self.turns.next_part()
         elif isinstance(frame, FunctionCallsStartedFrame):
@@ -933,9 +934,13 @@ class VoiceEngine:
             if self.work and self.work.status == "working" and not self.claude_busy:
                 self.work.finish("done")
                 self._show_work()
+            end = {"type": "assistant_end"}
             if not self.claude_busy:
                 self._reply_done()
-            self.on_event({"type": "assistant_end"})
+                cost_line = getattr(getattr(self.brain, "router", None), "cost_line", None)
+                if cost_line and not self.private:
+                    end["cost"] = cost_line()
+            self.on_event(end)
             if self.writing:
                 self.writing = False
                 if not self.speaking and not self._unspoken():

@@ -81,6 +81,7 @@ const jarvis = {
       stageSay("jarvis", event.text);
     }
     else if (event.type === "assistant_end") {
+      if (event.cost && currentReply) currentReply.querySelector(".meta > span").textContent += ` · ${event.cost}`;
       stageWho = "";
       $("announcer").textContent = lastMessage("jarvis")?.raw || "";
       currentReply = null;

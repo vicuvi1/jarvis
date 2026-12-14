@@ -15,7 +15,8 @@ CLAUDE = "Claude"
 SOURCE_NAMES = {"voice": "questions", "titles": "conversation titles", "tasks": "background tasks", "dictation": "dictation",
                 "second_opinion": "second opinions", "memory": "memory suggestions",
                 "journal": "the journal", "meetings": "meeting notes",
-                "provider_test": "connection tests"}
+                "provider_test": "connection tests", "web": "web searches", "media": "media"}
+LIMIT_REACHED = "Daily spending limit reached. Paid jobs are paused."
 UNKNOWN_MODEL_PRICE = PRICES["claude-opus"]
 
 

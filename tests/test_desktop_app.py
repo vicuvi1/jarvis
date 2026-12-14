@@ -198,6 +198,7 @@ def test_the_daily_limit_is_announced_once_per_step(tmp_path, monkeypatch):
     said = []
     monkeypatch.setattr("ui.app.asyncio.run_coroutine_threadsafe", lambda coroutine, loop: None)
     app.engine = SimpleNamespace(loop=None)
+    app.settings.set("daily_limit", 0)
     app.warn_about_spending({"dollars": 5.0})
     assert said == []
     assert app.set_daily_limit("cheap")["error"] and app.set_daily_limit("nan")["error"]
@@ -338,7 +339,7 @@ async def test_dashboard_without_engine(tmp_path, monkeypatch):
     assert data["weather"] is None and data["timers"] == []
     assert data["google"] is None and data["todos"] is None and data["task"] is None
     assert data["noticed"] == 0 and data["routines"] == []
-    assert data["today"] == {"questions": 0, "spent": None, "limit": 0}
+    assert data["today"] == {"questions": 0, "spent": None, "limit": 3}
     await app.manager.teardown_all()
 
 

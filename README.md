@@ -677,20 +677,24 @@ because Deepgram bills it separately.
 
 ### Intelligence
 
-The default keeps your current model. To opt in, set a positive daily limit
-in Spending, select Claude, then save **Adaptive Claude** in Settings.
-Local commands still run first. Comparisons can use Sonnet and deeper
-analysis can use Opus. Try "Use maximum intelligence, analyze this idea"
-to request Opus for one turn. The next ordinary question returns to Haiku.
-Other providers and private sessions keep their selected model.
+**Automatic** (the default) answers with Haiku and picks a stronger model only when the
+question needs it: Sonnet for comparisons, trade-offs and careful reasoning; a background
+research job for "research …", "investigate …" or "fact-check …". Upgrades happen only while
+today's spending is under the daily limit ($3 by default, in Spending). Each answer shows what
+answered it and what it cost, like "Haiku · $0.002". Settings → **Haiku unless I ask** turns
+the automatic upgrades off.
 
-Explicit research requests can start the existing background worker when
-available. It is asked to compare independent sources and flag gaps.
-Implementation requests are directed to the coding tool when available,
-with the existing project and approval checks. Review sources and changes
-before relying on them. Model selection is based on wording.
+Say:
+- "Think harder" — the last question again, with Opus. "Think harder about renting or buying"
+  works too. "Get a second opinion" still asks Opus on the side.
+- "Use maximum intelligence: …" — Opus for that question.
+- "Use the cheapest model" — Haiku for the rest of the conversation.
+- "Why did you use Opus?" — the reason.
+- "… spend up to $2 on this" — a background job for it stops when it has spent that much.
 
-The limit checks estimated spending before upgrading a turn or starting
-adaptive research. An in-flight call can exceed it. Enable the separate
-paid jobs pause in Spending to stop later worker steps at the threshold.
+Local commands still run first. Other providers and private sessions keep their selected model.
+Implementation requests are directed to the coding tool when available.
+
+At the daily limit, a running background job asks once whether it may go on; new jobs don't
+start. An in-flight call can still go over the limit a little.
 Regular chat, manual tools and unpriced services can still incur charges.

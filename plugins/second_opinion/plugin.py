@@ -1,4 +1,4 @@
-"""Second opinion: "think harder about that" sends the question to a stronger Claude model
+"""Second opinion: "get a second opinion on that" sends the question to a stronger Claude model
 for one careful answer, which Jarvis reads out.
 
 One plain Messages API call (no Pipecat, no tools): adaptive thinking at effort high. That
@@ -24,9 +24,9 @@ LOOK_BACK_SECS = 30 * 60
 EARLIER_MESSAGES = 3
 KEPT_SECS = 3600
 SAY_COST_FROM = 0.01
+THINK_HARDER = (r"(?:can you |could you |please )?think (?:harder|more carefully|deeper|longer|"
+                r"it through)(?: (?:about|on) .+?)?(?: please)?")
 TRIGGERS = [
-    (r"(?:can you |could you |please )?think (?:harder|more carefully|deeper|longer|it through)"
-     r"(?: (?:about|on) (?P<question>.+?))?(?: please)?"),
     (r"(?:can i |could i |let's )?(?:get|have|give me|i want|i'd like) (?:me )?a second opinion"
      r"(?: (?:on|about) (?P<question>.+?))?(?: please)?"),
     (r"(?:ask|check with) (?:a |the )?(?:smarter|stronger|bigger|better) (?:model|claude)"
@@ -41,13 +41,13 @@ SYSTEM = (
     "markdown, no lists, no links. Say how sure you are when it matters. You cannot look "
     "anything up: if the answer depends on recent facts, say so."
 )
-NO_QUESTION = ("I don't know which question to think about. Say it again, like: think harder "
-               "about whether I should rent or buy.")
+NO_QUESTION = ("I don't know which question to ask about. Say it again, like: get a second "
+               "opinion on whether I should rent or buy.")
 
 
 def is_trigger(text: str) -> bool:
     cleaned = text.strip().rstrip(".!?,").strip()
-    return any(re.fullmatch(pattern, cleaned, re.IGNORECASE) for pattern in TRIGGERS)
+    return any(re.fullmatch(pattern, cleaned, re.IGNORECASE) for pattern in TRIGGERS + [THINK_HARDER])
 
 
 def money(dollars: float) -> str:
@@ -74,15 +74,15 @@ class SecondOpinionPlugin(BasePlugin):
 
     def intents(self) -> list[Intent]:
         return [Intent(patterns=TRIGGERS, handler=self.think_intent,
-                       examples=["Think harder about that", "Get a second opinion on this",
-                                 "Think harder about whether I should rent or buy",
+                       examples=["Get a second opinion on this",
+                                 "Get a second opinion on whether I should rent or buy",
                                  "Ask a smarter model"])]
 
     def tools(self) -> list[Tool]:
         return [Tool(name="ask",
                      description="A second opinion from a stronger, slower model that thinks "
                                  "carefully (no tools, no web). Only when the user asks you to "
-                                 "think harder, double-check or get a second opinion. Put the "
+                                 "double-check or get a second opinion. Put the "
                                  "whole question and the context it needs in question: it "
                                  "doesn't see this conversation. Its answer is read aloud on "
                                  "its own within about a minute, so just say you're asking.",
@@ -101,7 +101,7 @@ class SecondOpinionPlugin(BasePlugin):
                 f"Question: {question}\nAnswer: {answer}")
 
     def last_question(self) -> str | None:
-        """The user's newest message that isn't "think harder" itself, with the few before
+        """The user's newest message that isn't a request for a second opinion itself, with the few before
         it as context."""
         said = [text for _, text in self.ctx.user_messages(time.time() - LOOK_BACK_SECS)
                 if not is_trigger(text)]
@@ -132,7 +132,7 @@ class SecondOpinionPlugin(BasePlugin):
         if not env_var("ANTHROPIC_API_KEY"):
             return "I can't: ANTHROPIC_API_KEY is not set."
         self.running = asyncio.create_task(self.think(question))
-        return "Let me think harder about that. One moment."
+        return "Let me get a second opinion. One moment."
 
     async def think(self, question: str):
         """Ask, then announce the answer (and its cost when it is a cent or more)."""
