@@ -569,3 +569,48 @@ def test_the_window_scripts_never_share_a_top_level_name():
             assert name not in seen, f"{name} is in both {seen[name]} and {script}"
             seen[name] = script
     assert {"app.js", "protocols.js"} <= set(seen.values())
+
+
+def test_a_restarted_engine_gets_the_open_conversation_back():
+    import queue
+
+    import ui.app as app_module
+
+    recalled = []
+    app = SimpleNamespace(
+        claude_knows=7, engine=SimpleNamespace(recall=recalled.append),
+        manager=SimpleNamespace(private=False), to_page=queue.Queue(),
+        conversations=SimpleNamespace(current=7, last=time.time(),
+                                      recall_note=lambda number: f"conversation {number}"),
+        remember=lambda event: None, mini=None, hotkey=None)
+    for name in ("send", "recall_after_restart"):
+        setattr(app, name, getattr(app_module.JarvisApp, name).__get__(app))
+    app.send({"type": "status", "value": "loading"})
+    assert app.claude_knows is None and recalled == []
+    app.send({"type": "status", "value": "idle"})
+    assert recalled == ["conversation 7"] and app.claude_knows == 7
+    app.send({"type": "status", "value": "idle"})
+    assert recalled == ["conversation 7"]
+
+
+def test_saving_settings_restarts_the_engine_only_when_needed():
+    import ui.app as app_module
+
+    started = []
+    values = {"intelligence": "standard", "pronunciations": "", "trust_youtube": False,
+              "trust_wikipedia": False, "graphics": "full", "input_device": None, "language": "en",
+              "stt": "parakeet", "gain": 1.0, "listen_mode": "push", "tts": "kokoro",
+              "kokoro_voice": "a", "piper_voice": "b", "custom_words": "", "dictation_key": "2",
+              "dictation_cleanup": False, "follow_up": True, "barge_in": True,
+              "quiet_music": True, "explain_key": "3"}
+    stored = dict(values)
+    app = SimpleNamespace(
+        settings=SimpleNamespace(all=lambda: dict(stored), set=stored.__setitem__),
+        engine=SimpleNamespace(start=lambda settings, key: started.append(settings)),
+        api_key="k", claude_knows=1, set_dictate_hotkey=lambda: None,
+        set_explain_hotkey=lambda: None)
+    save = app_module.JarvisApp.save_settings.__get__(app)
+    save(values | {"dictation_key": "4", "graphics": "minimal"})
+    assert started == [] and app.claude_knows == 1
+    save(values | {"stt": "whisper"})
+    assert len(started) == 1 and app.claude_knows is None

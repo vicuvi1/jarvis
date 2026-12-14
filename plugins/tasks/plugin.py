@@ -1348,7 +1348,8 @@ class Worker:
         """What a cancelled job already did and what it didn't, for the user."""
         did = [receipts.detail(a.get("receipt")) or step_title(a["name"]).lower()
                for a in self.journal if a["name"] not in READS and a["state"] == "ok"]
-        open_items = [item["what"] for item in self.deliverables if not self.proof(item, "")]
+        open_items = [item["what"] for item in self.deliverables
+                      if item["kind"] != "answer" and not self.proof(item, "")]
         unsure = [step_title(a["name"]).lower() for a in self.journal
                   if a["name"] not in READS and a["state"] == "uncertain"]
         parts = []
