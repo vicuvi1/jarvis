@@ -1,0 +1,16 @@
+{
+  "name": "housekeeping",
+  "version": "1.0.0",
+  "description": "Keeps Jarvis healthy for weeks: a daily backup of all its databases while you're away from the PC (never your passwords, they stay in Windows), old talk-log and cost rows trimmed, and \"how is Jarvis doing?\" for one report of everything that may need a look. \"Back up now\" makes a backup at once. Restore with scripts/restore.py.",
+  "class": "HousekeepingPlugin",
+  "enabled": true,
+  "permissions": ["maintenance", "plugins"],
+  "settings": {
+    "backups_on": {"type": "boolean", "title": "Daily backup", "default": true},
+    "backup_folder": {"type": "string", "title": "Backup folder", "description": "Empty: Documents\\Jarvis backups", "default": ""},
+    "backup_second_folder": {"type": "string", "title": "Second backup folder (optional)", "description": "For example a Google Drive folder", "default": ""},
+    "backup_keep": {"type": "integer", "title": "Backups to keep", "default": 14, "min": 1, "max": 365},
+    "keep_talk_log_days": {"type": "integer", "title": "Keep the talk log (days)", "description": "What was heard and timings. The conversation history itself is kept forever. 0: forever", "default": 90, "min": 0, "max": 3650},
+    "keep_usage_days": {"type": "integer", "title": "Keep the cost log (days)", "description": "0: forever", "default": 365, "min": 0, "max": 3650}
+  }
+}

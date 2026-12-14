@@ -163,6 +163,10 @@ class PluginContext:
     service_error: Callable[[], None] = lambda: None
     continuity: Continuity | None = None
     # Private mode is on: nothing may leave the PC (notifications, phone replies).
+    # "maintenance" permission (the housekeeping plugin): the main database and the folder of
+    # the plugins' own databases, for backups, trimming and the health report.
+    main_db: sqlite3.Connection | None = None
+    plugin_store_dir: Any = None
     is_private: Callable[[], bool] = lambda: False
     # The turn being answered: {"request_id", "channel"}, so a result made later (a picture)
     # goes back only to the device that asked.

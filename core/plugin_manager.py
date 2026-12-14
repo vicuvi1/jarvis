@@ -351,6 +351,8 @@ class PluginManager:
                            if "agent" in manifest["permissions"] else lambda: None),
             log_call=(lambda tool, status, name=info.name: log_tool_call(self.db, name, tool, {}, status))
             if "agent" in manifest["permissions"] else None,
+            main_db=self.db if "maintenance" in manifest["permissions"] else None,
+            plugin_store_dir=self.data_dir if "maintenance" in manifest["permissions"] else None,
         )
         return plugin_class(context)
 

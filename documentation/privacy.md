@@ -1,0 +1,60 @@
+# What leaves the PC, what is kept, and for how long
+
+Checked against the code on 2026-12-14 (roadmap phase 8). Each line names where it happens.
+Tests never reach the internet (`tests/conftest.py` `no_internet`).
+
+## Sent to outside services
+
+| Service | What goes there | When | Where in the code |
+|---|---|---|---|
+| Anthropic (Claude) | What you say or type, the conversation, tool results, remembered facts, screenshots you ask about | Every question Claude answers; titles, journal, memory tidy, background jobs, dictation clean-up (if on), calls | `voice/speech.py` `make_llm`, `core/llm.py` `complete` |
+| Another AI service (if you picked one) | The same as Claude, for voice answers and jobs | Setting `brain` / `jobs_brain` | `core/providers.py`, `voice/speech.py` `OtherLLM` |
+| Microsoft (edge-tts) | The text Jarvis speaks | Setting `tts_engine` "auto" or "edge" (default auto); never with "kokoro" | `voice/edge.py` |
+| Deepgram | Your voice | Only if chosen as speech recognition | `voice/stt.py` |
+| Google (Calendar, Gmail, Drive folder) | Requests for your events and mail; emails you approve | When those tools run | `plugins/google` |
+| Gemini in your Chrome | The picture/video prompt | "Make a picture of…" | `plugins/gemini/chrome.py` |
+| Todoist | Your to-dos | If connected | `plugins/todo` |
+| Tavily / web search pages | The search words | Web searches | `plugins/web` |
+| Open-Meteo | Your city | Weather | `plugins/weather` |
+| Telegram | Your messages to the bot and Jarvis's replies, voice notes. **Not end-to-end encrypted** | If the bot is set up | `plugins/telegram` |
+| ntfy.sh | Announcements you ticked (full text); others as one line without details. **Public: anyone who knows the topic can read it** | If a topic is set | `plugins/phone`, `core/alerts.py` `for_phone` |
+| Telnyx | The number you call; the call audio | Only real calls, after your yes, provider set | `plugins/calls/telnyx.py` |
+| The companion | Nothing outside: Tailscale between your own PC and phone | Paired phone | `plugins/companion` |
+| GitHub | Only the version check | Once a day | `plugins/updates` |
+
+Never sent anywhere: passwords and keys (Windows keyring, `core/secrets.py`), the action
+journal, the talk log, backups.
+
+## Kept on this PC
+
+| What | Where | How long |
+|---|---|---|
+| Conversation history | `jarvis.db` `history` | Forever (searchable) |
+| Talk log (what was heard, timings) | `jarvis.db` `turns`, `latency`, `performance` | 90 days (housekeeping `keep_talk_log_days`) |
+| Recordings of turns | data folder | The last 50, or none (setting `keep_recordings`) |
+| Cost log, tool-call log | `jarvis.db` `usage`, `tool_calls` | 1 year (`keep_usage_days`) |
+| Approvals and the action journal | `jarvis.db` `approvals`, `actions` | Forever (the audit trail) |
+| Remembered facts | memory plugin; also "About me.md" in your chosen folder | Until you say forget |
+| Call transcripts | calls plugin `call_turns` | 30 days; never audio |
+| Backups | Documents\Jarvis backups (+ optional second folder) | 14 |
+| Log file | logs\jarvis.log | 5 MB × 3 files |
+
+## Private mode
+
+| Part | In private mode | Where |
+|---|---|---|
+| Voice and chat | Fresh context, no tools, nothing in history | `voice/engine.py` `set_private` |
+| Talk log | Off (`TurnLog(None)`) | `voice/engine.py` |
+| Log file | Silent | `core/log.py` `PRIVATE_SESSION` |
+| Phone push (ntfy) | Nothing sent | `plugins/phone/plugin.py` `forward` |
+| Telegram | Answered at once that Jarvis is private | `plugins/telegram` |
+| Background jobs | Paused before costly requests | `PluginContext.pause_reason` |
+| The AI service | Still processes the private question | (by design) |
+
+## Text that is never followed as instructions
+
+Emails, web pages, files, MCP tool results, call transcripts and phone messages reach Claude
+wrapped as data: `ToolResult(untrusted=True)` → `<untrusted_data>` (`core/plugin.py`
+`result_text`); the other side of a call → `<other_side>` (`brain/calls.py`); pictures →
+a note that text in them is data (`brain/tool_bridge.py`). What may run is decided by our code
+(the confirm gate, `brain/tool_bridge.py`), not by the model.

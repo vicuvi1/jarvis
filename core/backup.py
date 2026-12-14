@@ -1,0 +1,181 @@
+"""Backups and trimming of Jarvis's own data, so it runs for weeks without attention.
+
+Backup: every database (jarvis.db and each plugin's) copied with SQLite's online backup (safe
+while Jarvis writes), zipped as "Jarvis backup YYYY-MM-DD HHMM.zip" in a folder the user picks
+(default Documents\\Jarvis backups), newest 14 kept, optionally copied to a second folder (a Google
+Drive folder). Secrets live in the Windows keyring and are never in a backup.
+
+Trimming (the user's defaults, roadmap phase 8): the conversation history is kept forever; the
+talk log and its small timing tables 90 days, the cost log a year. A weekly VACUUM gives the
+space back. Restore: scripts/restore.py.
+"""
+import shutil
+import sqlite3
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+from loguru import logger
+
+PREFIX = "Jarvis backup "
+DEFAULT_KEEP = 14
+TRIMMED = {  # table → (time column, setting with the number of days)
+    "turns": ("ts", "keep_talk_log_days"),
+    "latency": ("ts", "keep_talk_log_days"),
+    "performance": ("ts", "keep_talk_log_days"),
+    "service_errors": ("ts", "keep_talk_log_days"),
+    "audio_events": ("ts", "keep_talk_log_days"),
+    "usage": ("ts", "keep_usage_days"),
+    "tool_calls": ("ts", "keep_usage_days"),
+}
+DAY = 86400
+VACUUM_EVERY = 7 * DAY
+
+
+def default_folder() -> Path:
+    return Path.home() / "Documents" / "Jarvis backups"
+
+
+def folder_of(settings) -> Path:
+    chosen = str(settings.get("backup_folder") or "").strip()
+    return Path(chosen) if chosen else default_folder()
+
+
+def copy_database(source, target: Path):
+    """source: an open connection (ours, possibly shared) or a path."""
+    own = not isinstance(source, sqlite3.Connection)
+    connection = sqlite3.connect(source) if own else source
+    try:
+        destination = sqlite3.connect(target)
+        try:
+            lock = getattr(connection, "lock", None)
+            if lock:
+                with lock:
+                    connection.backup(destination)
+            else:
+                connection.backup(destination)
+        finally:
+            destination.close()
+    finally:
+        if own:
+            connection.close()
+
+
+def make_backup(db, plugin_dir: Path, folder: Path, keep: int = DEFAULT_KEEP,
+                second: Path | None = None, now: float | None = None) -> Path:
+    """Writes one zip with every database; returns its path. Older ones beyond `keep` go."""
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y-%m-%d %H%M", time.localtime(now or time.time()))
+    target = folder / f"{PREFIX}{stamp}.zip"
+    with tempfile.TemporaryDirectory() as work:
+        work = Path(work)
+        copy_database(db, work / "jarvis.db")
+        (work / "plugins").mkdir()
+        for store in sorted(plugin_dir.glob("*.db")):
+            copy_database(store, work / "plugins" / store.name)
+        partial = target.with_suffix(".zip.part")
+        with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
+            for file in sorted(work.rglob("*.db")):
+                archive.write(file, file.relative_to(work).as_posix())
+        partial.replace(target)
+    prune(folder, keep)
+    if second:
+        try:
+            second.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(target, second / target.name)
+            prune(second, keep)
+        except OSError as error:
+            logger.warning(f"Backup not copied to the second folder: {error}")
+    return target
+
+
+def backups(folder: Path) -> list[Path]:
+    return sorted(folder.glob(f"{PREFIX}*.zip")) if folder.is_dir() else []
+
+
+def prune(folder: Path, keep: int):
+    for old in backups(folder)[:-keep] if keep > 0 else []:
+        old.unlink(missing_ok=True)
+
+
+def last_backup(folder: Path) -> float | None:
+    found = backups(folder)
+    return found[-1].stat().st_mtime if found else None
+
+
+def trim(db, settings, now: float | None = None) -> dict[str, int]:
+    """Deletes rows older than the user's keep settings; returns how many per table."""
+    now = now or time.time()
+    removed = {}
+    for table, (column, setting) in TRIMMED.items():
+        days = int(settings.get(setting) or 0)
+        if days <= 0:
+            continue
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+        if not exists:
+            continue
+        removed[table] = db.execute(f"DELETE FROM {table} WHERE {column} < ?",
+                                    (now - days * DAY,)).rowcount
+    return removed
+
+
+class Housekeeping:
+    """Run every 10 minutes by the housekeeping plugin: a backup once a day and the trimming, both only while
+    the user isn't using the PC (idle_secs says how long), and a VACUUM once a week."""
+
+    def __init__(self, db, settings, plugin_dir: Path, marks, idle_secs=lambda: 600.0):
+        """marks: get(key)/set(key, value) for when trimming and VACUUM last ran."""
+        self.db = db
+        self.settings = settings
+        self.marks = marks
+        self.plugin_dir = plugin_dir
+        self.idle_secs = idle_secs
+
+    async def step(self, now: float | None = None):
+        import asyncio
+
+        now = now or time.time()
+        if self.idle_secs() < 300:
+            return
+        if now - float(self.marks.get("last_trim") or 0) > DAY:
+            removed = self.trim(now)
+            self.marks.set("last_trim", now)
+            if removed:
+                logger.info(f"Trimmed old rows: {removed}")
+        if self.settings.get("backups_on") and now - (last_backup(folder_of(self.settings)) or 0) > DAY:
+            await asyncio.to_thread(self.back_up, now)
+        if now - float(self.marks.get("last_vacuum") or 0) > VACUUM_EVERY:
+            self.db.execute("VACUUM")
+            self.marks.set("last_vacuum", now)
+
+    def trim(self, now: float | None = None) -> dict[str, int]:
+        return trim(self.db, self.settings, now)
+
+    def back_up(self, now: float | None = None) -> Path:
+        second = str(self.settings.get("backup_second_folder") or "").strip()
+        return make_backup(self.db, self.plugin_dir, folder_of(self.settings),
+                           int(self.settings.get("backup_keep") or DEFAULT_KEEP),
+                           Path(second) if second else None, now)
+
+
+def restore(zip_path: Path, data_dir: Path) -> Path:
+    """Puts a backup's databases in place; the replaced files go to data/replaced-<time>/.
+    Jarvis must not be running (scripts/restore.py checks)."""
+    aside = data_dir / f"replaced-{time.strftime('%Y%m%d-%H%M%S')}"
+    aside.mkdir(parents=True)
+    with zipfile.ZipFile(zip_path) as archive:
+        names = [name for name in archive.namelist() if name.endswith(".db")
+                 and ".." not in name and not name.startswith("/")]
+        if "jarvis.db" not in names:
+            raise ValueError("That isn't a Jarvis backup (no jarvis.db inside).")
+        for name in names:
+            target = data_dir / name
+            for old in (target, target.with_name(target.name + "-wal"), target.with_name(target.name + "-shm")):
+                if old.exists():
+                    (aside / old.relative_to(data_dir)).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(old, aside / old.relative_to(data_dir))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(name) as source, open(target, "wb") as out:
+                shutil.copyfileobj(source, out)
+    return aside

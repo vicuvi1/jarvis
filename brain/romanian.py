@@ -55,12 +55,12 @@ COMMANDS = [
             rf"urmatoarea melodie|următorul cântec|urmatorul cantec){PLEASE}", "next song", "Următoarea."),
     Command(rf"(?:pune )?(?:melodia|cântecul|cantecul) (?:anterioară|anterioara|anterior|de dinainte)"
             rf"{PLEASE}", "previous song", "Cea de dinainte."),
-    Command(rf"(?:oprește|opreste|închide|inchide) sunetul|(?:fă|fa) liniște|(?:fa|fă) liniste",
+    Command(r"(?:oprește|opreste|închide|inchide) sunetul|(?:fă|fa) liniște|(?:fa|fă) liniste",
             "mute", "Am oprit sunetul."),
     Command(rf"(?:pornește|porneste|dă|da) sunetul(?: înapoi| inapoi)?{PLEASE}", "unmute", "Am pornit sunetul."),
     Command(rf"(?:deschide|pornește|porneste)(?: ?mi)? (?P<name>(?!sunetul|muzica|melodia)[\w .+-]{{2,30}}){PLEASE}",
             "open {name}", "Deschid {name}."),
-    Command(rf"(?:cât|cat) (?:timp )?(?:a mai rămas|a mai ramas|mai e|mai este)(?: din cronometru)?",
+    Command(r"(?:cât|cat) (?:timp )?(?:a mai rămas|a mai ramas|mai e|mai este)(?: din cronometru)?",
             "how much time is left", ""),
 ]
 TIME = re.compile(r"(?:cât|cat|ce) (?:e|este) (?:ora|ceasul)|ce oră e|ce ora e|ce oră este|ce ora este|"

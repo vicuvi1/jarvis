@@ -1,0 +1,40 @@
+# Tests on every push and pull request. The repository is private and GitHub counts Windows
+# minutes double, so CI runs on Linux (tests/conftest.py stands in for the Windows-only
+# packages) and pushes get the fast suite; the whole suite runs weekly and on demand.
+# Never in CI: tests that load speech/voice models, use the real mic/speakers/screen, or reach
+# the internet (markers needs_models, needs_hardware, network).
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y portaudio19-dev libgl1
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Lint
+        run: python -m ruff check .
+      - name: Fast tests
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: python -m pytest -q -p no:cacheprovider -m "not slow and not needs_models and not needs_hardware and not network"
+      - name: All tests
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: python -m pytest -q -p no:cacheprovider -m "not needs_models and not needs_hardware and not network"

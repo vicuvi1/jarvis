@@ -7,6 +7,8 @@ from plugins.gemini.chrome import GAVE_UP, GaveUp
 from plugins.gemini.plugin import first_sentences
 from tests.test_first_plugins import jarvis  # noqa: F401
 
+pytestmark = pytest.mark.windows_only
+
 
 @pytest.fixture
 def gemini(jarvis, tmp_path, monkeypatch):  # noqa: F811

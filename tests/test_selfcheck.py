@@ -1,9 +1,12 @@
 import sys
+from collections import namedtuple
 
 import pytest
 
 from core.plugin import ToolResult
 from tests.test_first_plugins import jarvis, say  # noqa: F401
+
+shutil_usage = namedtuple("usage", "total used free")
 
 
 @pytest.fixture
@@ -23,6 +26,8 @@ def checked(jarvis, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(module, "input_devices", lambda: [{"index": 1, "name": "Webcam"}])
     monkeypatch.setattr(module, "HUGGING_FACE_MODELS", tmp_path / "hf")
     monkeypatch.setattr(module, "PIPECAT_MODELS", tmp_path / "pipecat")
+    monkeypatch.setattr(module.shutil, "disk_usage", lambda folder: shutil_usage(total=1e12, used=0, free=100e9))
+    monkeypatch.setattr(module, "loop_health", list)
     (tmp_path / "hf" / module.PARAKEET_FOLDER).mkdir(parents=True)
     (tmp_path / "pipecat" / "kokoro-onnx").mkdir(parents=True)
     (tmp_path / "pipecat" / "kokoro-onnx" / "kokoro-v1.0.onnx").write_bytes(b"")
@@ -35,10 +40,11 @@ async def test_all_fine_is_said_in_two_sentences(checked):
     app, _, _ = checked
     loaded = len(app.manager.plugins)
     assert await say(app, "Run a check.") == (
-        f"Everything is fine. I checked 8 things: the internet works, the Claude key is set, "
+        f"Everything is fine. I checked 11 things: the internet works, the Claude key is set, "
         f"{loaded} plugins are loaded, Google is connected, a weather city is set, "
         "a microphone is there, the speech recognition model is here, "
-        "and the voice model is here.")
+        "the voice model is here, the database is fine, 100 GB free on the disk, "
+        "and the background loops are running.")
     assert (await say(app, "Check yourself")).startswith("Everything is fine.")
 
 

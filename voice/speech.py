@@ -245,14 +245,7 @@ class FirstClauseAggregator(SimpleTextAggregator):
             if len(words) < KOKORO_FIRST_CHUNK_CAP:
                 return False
             # Prefer a complete phrase to a hard cut after a determiner, verb or number.
-            if len(words) < KOKORO_FIRST_CHUNK_CAP + 4 and (
-                last in {"a", "an", "the", "to", "your", "my", "and", "or", "at", "in",
-                         "on", "for", "with", "of", "but", "is", "are", "will", "have",
-                         "can", "might", "would", "should", "from", "that", "by", "not"}
-                or last[0].isdigit() or words[-1].istitle()
-            ):
-                return False
-            return True
+            return not (len(words) < KOKORO_FIRST_CHUNK_CAP + 4 and (last in {"a", "an", "the", "to", "your", "my", "and", "or", "at", "in", "on", "for", "with", "of", "but", "is", "are", "will", "have", "can", "might", "would", "should", "from", "that", "by", "not"} or last[0].isdigit() or words[-1].istitle()))
         if last[-1] in FIRST_CHUNK_BREAKS:
             return True
         # Give a short phrase one or two more words to finish a name or noun.

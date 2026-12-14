@@ -5,13 +5,20 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from tests.test_first_plugins import FakeSpeakers, jarvis, say  # noqa: F401
-
 from core.plugin import ToolResult
-from plugins.morning.plugin import (greeting, next_wake, parse_time, plain_lines, say_length,
-                                    sleep_debt, smart_moment, weather_words, windows_wake_script)
-from plugins.morning.sleep import (calendar_plan, insights, is_answer, math_question,
-                                   weekend_drift)
+from plugins.morning.plugin import (
+    greeting,
+    next_wake,
+    parse_time,
+    plain_lines,
+    say_length,
+    sleep_debt,
+    smart_moment,
+    weather_words,
+    windows_wake_script,
+)
+from plugins.morning.sleep import calendar_plan, insights, is_answer, math_question, weekend_drift
+from tests.test_first_plugins import FakeSpeakers, jarvis, say  # noqa: F401
 
 
 def test_times_and_days():
@@ -115,7 +122,7 @@ async def test_rings_louder_snoozes_and_logs_the_night(jarvis, morning):  # noqa
 
 
 async def test_still_up_rings_again_without_a_second_briefing(jarvis, morning):  # noqa: F811
-    plugin, _, played, events, asked, *_ = morning
+    plugin, _, _played, _events, asked, *_ = morning
     plugin.start_ringing()
     await asyncio.sleep(0.05)
     await plugin.woke_up()
@@ -157,7 +164,7 @@ async def test_writes_to_the_phone_when_nobody_gets_up(jarvis, morning, monkeypa
 
 
 async def test_test_alarm_sleeps_wakes_and_rings(jarvis, morning):  # noqa: F811
-    plugin, module, played, events, asked, slept, scripts, _ = morning
+    plugin, module, played, _events, asked, slept, scripts, _ = morning
     module.TEST_SLEEP_AFTER_SECS = 0
     reply = await say(jarvis, "Test the alarm")
     module.TEST_SLEEP_AFTER_SECS = 10
@@ -389,7 +396,7 @@ def test_report_nap_away_dates_and_minutes(tmp_path):
 
 
 async def test_caffeine_latency_and_away(jarvis, morning):  # noqa: F811
-    plugin, module, *_ = morning
+    plugin, _module, *_ = morning
     plugin.ctx.settings.set("wake_time", "06:00")
     reply = await say(jarvis, "I just had a coffee")
     assert reply.startswith("Noted")
@@ -408,7 +415,7 @@ async def test_caffeine_latency_and_away(jarvis, morning):  # noqa: F811
 
 
 async def test_adaptive_morning_and_weekly_report(jarvis, morning, monkeypatch):  # noqa: F811
-    plugin, module, *_ = morning
+    plugin, _module, *_ = morning
     short = plugin.morning_ask(5 * 3600)
     assert "two short spoken sentences" in short and "nap at" in short
     assert "fall asleep" in short and plugin.latency_until
@@ -447,7 +454,7 @@ async def test_wake_sound_and_fade(jarvis, morning, monkeypatch, tmp_path):  # n
 
 
 async def test_timer_alarms_wake_the_pc_and_claude_knows(jarvis, morning):  # noqa: F811
-    plugin, module, *_, scripts, _ = morning
+    plugin, _module, *_, scripts, _ = morning
     timers = jarvis.manager.plugins["timers"].plugin
     await timers.send_next_alarm()
     reply = await say(jarvis, "Set an alarm for 6:30 every weekday")

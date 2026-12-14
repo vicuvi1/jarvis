@@ -62,7 +62,8 @@ def main():
             break
         pcm = call(f"/text-to-speech/{voice_id}?output_format=pcm_24000",
                    {"text": line, "model_id": "eleven_multilingual_v2"}, key)
-        import numpy as np, soundfile as sf
+        import numpy as np
+        import soundfile as sf
         sf.write(OUT / f"{number:02}.wav", np.frombuffer(pcm, np.int16), 24000)
         used += len(line)
         print(f"{number:02}: {line}")

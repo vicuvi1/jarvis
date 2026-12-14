@@ -120,7 +120,7 @@ async def test_speak_romanian_switches_the_language(jarvis):
     assert asked == ["ro"] and said == []
 
 
-def test_the_engine_saves_the_language_and_starts_again(engine):  # noqa: F811
+def test_the_engine_saves_the_language_and_starts_again(engine):
     stored, restarted = {}, []
     engine.manager.app_settings = SimpleNamespace(set=stored.__setitem__, get=lambda key, default=None: default)
 
