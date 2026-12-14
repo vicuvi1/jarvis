@@ -208,6 +208,21 @@ class VoiceEngine:
     def stop(self):
         asyncio.run_coroutine_threadsafe(self.shutdown(), self.loop).result(timeout=10)
 
+    def apply_live(self, settings: dict):
+        """Settings the running engine takes without a restart (ui/app.py LIVE)."""
+        asyncio.run_coroutine_threadsafe(self._apply_live(settings), self.loop)
+
+    async def _apply_live(self, settings: dict):
+        self.follow_up = settings["follow_up"]
+        self.barge_in = settings["barge_in"]
+        self.ducker.enabled = settings["quiet_music"]
+        if not self.ducker.enabled:
+            self.ducker.restore()
+        if self.started_with:
+            self.started_with = ({**self.started_with[0], "follow_up": self.follow_up,
+                                  "barge_in": self.barge_in,
+                                  "quiet_music": settings["quiet_music"]}, self.started_with[1])
+
     def run(self, coroutine, timeout: float = 30):
         """Run a coroutine on the engine's loop (where the plugins live) and return its result."""
         return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout=timeout)

@@ -597,7 +597,7 @@ def test_a_restarted_engine_gets_the_open_conversation_back():
 def test_saving_settings_restarts_the_engine_only_when_needed():
     import ui.app as app_module
 
-    started = []
+    started, live = [], []
     values = {"intelligence": "standard", "pronunciations": "", "trust_youtube": False,
               "trust_wikipedia": False, "graphics": "full", "input_device": None, "language": "en",
               "stt": "parakeet", "gain": 1.0, "listen_mode": "push", "tts": "kokoro",
@@ -607,11 +607,14 @@ def test_saving_settings_restarts_the_engine_only_when_needed():
     stored = dict(values)
     app = SimpleNamespace(
         settings=SimpleNamespace(all=lambda: dict(stored), set=stored.__setitem__),
-        engine=SimpleNamespace(start=lambda settings, key: started.append(settings)),
+        engine=SimpleNamespace(start=lambda settings, key: started.append(settings),
+                               apply_live=lambda settings: live.append(settings)),
         api_key="k", claude_knows=1, set_dictate_hotkey=lambda: None,
         set_explain_hotkey=lambda: None)
     save = app_module.JarvisApp.save_settings.__get__(app)
     save(values | {"dictation_key": "4", "graphics": "minimal"})
     assert started == [] and app.claude_knows == 1
+    save(values | {"intelligence": "adaptive", "trust_youtube": True, "barge_in": False})
+    assert started == [] and len(live) == 1 and app.claude_knows == 1
     save(values | {"stt": "whisper"})
     assert len(started) == 1 and app.claude_knows is None

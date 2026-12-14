@@ -41,3 +41,26 @@ def test_pacing():
     assert pace("Are you sure?") < pace("Okay.")
     assert delivery("Good news.", "friendly") == "Good news!"
     assert delivery("Good news.", "formal") == "Good news."
+
+
+async def first_chunk(*pieces):
+    agg = FirstClauseAggregator(max_first_words=KOKORO_FIRST_CHUNK_MAX_WORDS)
+    chunks = []
+    for piece in pieces:
+        chunks += [x.text async for x in agg.aggregate(piece)]
+    return chunks, agg._text
+
+
+async def test_kokoro_first_chunk_is_four_to_six_words():
+    chunks, rest = await first_chunk("Looks like rain all day today and ", "tomorrow too. ")
+    assert chunks[0] == "Looks like rain all day today"
+    assert chunks[1:] == ["and tomorrow too."] or rest.strip() == "and tomorrow too."
+    chunks, _ = await first_chunk("Sure thing, Victor, ", "I'll set it.")
+    assert chunks[0] == "Sure thing, Victor,"
+    chunks, _ = await first_chunk("Oh nice. ")
+    assert chunks == ["Oh nice."]
+
+
+async def test_kokoro_first_chunk_has_a_hard_limit():
+    chunks, _ = await first_chunk("One two three four five six seven eight nine ten eleven ")
+    assert len(chunks[0].split()) == 10

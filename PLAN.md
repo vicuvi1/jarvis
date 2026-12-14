@@ -583,3 +583,11 @@ English + Romanian, one language per conversation; "mm-hmm" while Jarvis talks i
 
   Claude's first word alone is above the 1 s goal at p50; the voice adds ~0.6 s on top (Kokoro's
   first chunk waited for up to 16 words: slice 2).
+
+### Slice 2: first word faster, fewer restarts — done 2026-12-14
+- Kokoro's first chunk: a sentence end, a comma after 3+ words, or a cut before "and", "but",
+  "the"… once it has 6 words; at most 10 (14 to finish a phrase). Measured with the full model:
+  6 words take 0.83 s to make and play for 2.7 s, the next 11 words take 1.4 s: no gap
+- Saving settings no longer restarts the engine for intelligence or the YouTube/Wikipedia trust
+  switches; follow-up, talking over Jarvis and quieter music are applied to the running engine
+- Recall after a restart was already done in phase 1 (`recall_after_restart`)

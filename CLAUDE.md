@@ -102,8 +102,9 @@ Haiku, easy to add many plugins over time.
   to cancel a typed question the router is already working on.
 - TTS: Kokoro (`KokoroTTSService`, default because it sounds human, English only,
   full model by default since 2026-12-14: measured as fast as int8 on this PC, 0.35 x real time, and it sounds cleaner; other languages use Piper) or Piper (`PiperTTSService`), while the LLM streams. First chunk of each reply goes
-  to Piper at the first clause break or after 8 words (`FirstClauseAggregator`; 3 words for
-  Kokoro, which needs ~0.3 s + ~0.09 s per word), then full sentences. The TTS speaks one word
+  to Piper at the first clause break or after 8 words (`FirstClauseAggregator`; for Kokoro,
+  which needs ~0.3 s + ~0.09 s per word: a sentence end, a comma after 3+ words, a cut before
+  "and"/"but"/"the"… once it has 6 words, at most 10-14 words), then full sentences. The TTS speaks one word
   into nothing at engine start (`warm_up`), so the first answer doesn't wait for the model
   to load (Kokoro: 1.8 s). Voice system prompt asks for a < 8-word first sentence.
 - Kokoro voice: default `bm_george_fable`, a blend (`KOKORO_BLENDS` in `voice/speech.py`, the user's pick
@@ -326,7 +327,8 @@ Each plugin = folder `plugins/<name>/` with:
   and who has it. Locks are per event loop.
 - Engine restart: every restart (settings, errors, privacy) sends `status: loading`; the window then
   forgets what Claude knows and, once the engine is up, hands it the open conversation (`recall_after_restart`
-  in `ui/app.py`). Saving settings restarts the engine only when a setting other than `NO_RESTART` changed.
+  in `ui/app.py`). Saving settings restarts the engine only when a setting other than `NO_RESTART` or `LIVE`
+  (`ui/app.py`; `LIVE` ones go to `VoiceEngine.apply_live`) changed.
 - Acceptance benchmark for roadmap phase 1: `tests/test_benchmark_briefing.py` (stand-ins only).
 - Approval inbox (`core/approvals.py`, table `approvals`): many approvals can wait at once, each ends
   exactly once (yes, no, expired, cancelled) and `declined` is always called without a yes. Voice ones

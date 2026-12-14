@@ -126,9 +126,12 @@ def preview_url(path: Path, longest: int = 1400) -> str:
 
 
 # Settings the voice engine doesn't need a restart for: the hotkeys are set again on their
-# own and the graphics are the page's. Any other change restarts it (Claude then gets the
-# open conversation again, as after any restart).
-NO_RESTART = {"dictation_key", "explain_key", "graphics"}
+# own, the graphics are the page's, and the rest are read when they are used. LIVE ones are
+# handed to the running engine. Any other change restarts it (Claude then gets the open
+# conversation again, as after any restart).
+NO_RESTART = {"dictation_key", "explain_key", "graphics", "intelligence", "trust_youtube",
+              "trust_wikipedia"}
+LIVE = {"follow_up", "barge_in", "quiet_music"}
 
 class Api:
     """Methods the web page calls through window.pywebview.api."""
@@ -1237,10 +1240,12 @@ class JarvisApp:
             self.settings.set(key, values[key])
         after = self.settings.all()
         if self.engine:
-            if any(before.get(key) != value for key, value in after.items()
-                   if key not in NO_RESTART):
+            changed = {key for key, value in after.items() if before.get(key) != value}
+            if changed - NO_RESTART - LIVE:
                 self.engine.start(after, self.api_key)
                 self.claude_knows = None
+            elif changed & LIVE:
+                self.engine.apply_live(after)
             self.set_dictate_hotkey()
             self.set_explain_hotkey()
         return after
