@@ -281,6 +281,10 @@ Each plugin = folder `plugins/<name>/` with:
 - Loops: `core/loops.py` `keep_running` (morning, timers, watchers, routines, tasks queue) logs an error
   and goes on; `spawn` for tasks nobody waits for. A worker's Claude call waits at most 180 s, once more,
   then the job fails with that reason.
+- Shared resources (`core/resources.py`): `hold(name, owner)` around one call only, never across a wait
+  for a yes: "hands" (computer use, Windows-MCP Click/Type, protocol clicks/keys/typing),
+  "browser:<job>", "calendar". Two jobs run side by side; one waiting for a resource shows `waiting`
+  and who has it. Locks are per event loop.
 - Approval inbox (`core/approvals.py`, table `approvals`): many approvals can wait at once, each ends
   exactly once (yes, no, expired, cancelled) and `declined` is always called without a yes. Voice ones
   expire after 60 s, job/protocol/schedule ones after 30 min. `ConfirmGate` sits on top: one spoken
