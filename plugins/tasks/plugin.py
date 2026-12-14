@@ -41,6 +41,7 @@ from core.work import ACTIVE as JOB_ACTIVE
 from core.work import Outcome, Work, step_title
 from plugins.tasks import pictures
 from plugins.tasks.board import ADD_CARD, MAX_CARDS, SOURCE_LINE, make_card, spoken_card
+from plugins.tasks.narration import Narrator
 from plugins.tasks.computer import NOT_RUN, TOOLSET, TOOLSET_NAME, Computer, WindowsDesktop
 
 MAX_TOKENS = 16000
@@ -249,6 +250,7 @@ class TasksPlugin(BasePlugin):
         self.asked_parent = set()
         self.closing = False
         self.presenting = self.heard = None
+        self.narrator = Narrator()
         self.unsubscribe = self.ctx.bus.subscribe("engine", self.on_engine)
         self.watcher = asyncio.create_task(self.watch_queue())
         self.pump()
@@ -436,9 +438,18 @@ class TasksPlugin(BasePlugin):
             self.presenting.cancel()
         self.presenting = self.heard = None
 
+    async def narrate(self, snapshot: dict):
+        """A spoken progress line (narration.py), unless switched off, private or paused."""
+        if not self.ctx.settings.get("spoken_progress") or self.ctx.pause_reason():
+            return
+        if line := self.narrator.line(snapshot):
+            await self.ctx.bus.publish("announce", line)
+
     async def on_engine(self, event: dict):
         """The voice engine's status changes and what the user said: while presenting, and
         to give the user their mouse and keyboard back as soon as they talk."""
+        if event.get("type") == "status":
+            self.narrator.voice = event["value"]
         if event.get("type") == "user":
             for job in self.active.values():
                 job.computer.heard()
@@ -945,8 +956,10 @@ class Worker:
         return ToolResult(f"Cancelled. {report}".strip())
 
     async def show(self):
-        """Send the steps so far to the window's work panel."""
-        await self.ctx.bus.publish("work", self.progress.snapshot())
+        """Send the steps so far to the window's work panel, and now and then say them."""
+        snapshot = self.progress.snapshot()
+        await self.ctx.bus.publish("work", snapshot)
+        await self.owner.narrate(snapshot)
 
     async def finish(self, task_id: int, status: str, result: str):
         board = json.dumps(self.board | {"made": time.time()}) if self.board["cards"] else None

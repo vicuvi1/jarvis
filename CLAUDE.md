@@ -90,6 +90,16 @@ Haiku, easy to add many plugins over time.
   `_on_nothing_heard` in `voice/engine.py` speaks the part not spoken yet, or asks Claude again
   if it hadn't begun (never while a tool runs). After two false cuts in one reply it stops
   listening until that reply is over.
+- Backchannels (`is_backchannel` in `brain/confirm.py`): "mm-hmm", "okay", "da" alone while Jarvis
+  speaks cut it as usual, then `_go_on` in `voice/engine.py` speaks the unspoken rest (never while an
+  approval waits; not a false cut). "Go on" / "continue" gets the cut-off rest once (`take_rest`).
+- Hands-free turns: up to 45 s; at the 1.5 s fallback silence Parakeet hears the last 3 s once and a
+  hesitation ("hmm", "let me think", "...and") waits 1.5 s more (`hesitated` in `voice/wake_word.py`).
+- Romanian (`brain/romanian.py`): Romanian instant commands become the English ones and are
+  answered in Romanian; "speak Romanian" / "vorbește în engleză" saves `language` and restarts the
+  engine. Romanian yes/no/stop words live in `brain/confirm.py`. Patterns must never catch English.
+- Latency: each turn saves endpoint/ack/stt/router/llm/audio/output/interrupt ms in `turns`;
+  `scripts/latency_report.py` prints p50/p90 against the phase 5 targets.
 - Other apps get quieter during a conversation (setting `quiet_music`, on by default):
   `voice/ducking.py` follows the engine's status and sets their Windows volume to 20 %; the
   originals are in `data/turned_down.json` until they are back, so a crash can't lose them.
@@ -118,6 +128,8 @@ Haiku, easy to add many plugins over time.
   ends the reply for it at the marker, so the last sentence is spoken at once. The router gives the
   written part back to Claude before the next question (`written` in `brain/pipeline.py`).
   `ui/web/answer.js` draws it, with the same split rule as `core/replies.py`: change both together.
+- Spoken job progress (`plugins/tasks/narration.py`, tasks setting `spoken_progress`): at most one
+  line per job a minute, after 20 s, only while the engine is idle; never private or paused.
 - Background tasks (`plugins/tasks`) are the one place a second model runs: `claude-opus-5-5`
   (the user can pick `claude-sonnet-5-5` in settings) in a plain Messages API tool loop inside
   the plugin, not through Pipecat. It is an agent (permission `"agent"`: `ctx.agent_tools`,

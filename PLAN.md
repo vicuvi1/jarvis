@@ -634,3 +634,14 @@ English + Romanian, one language per conversation; "mm-hmm" while Jarvis talks i
   it needs ~20 Romanian recordings first (say a few things in Romanian mode with recordings on)
 - The "Most-used instant intents" from the `turns` table were too few to rank (14 instant turns:
   weather, system, clock, todo, memory, media), so the list follows the design document
+
+### Slice 7: spoken progress of background jobs — done 2026-12-14
+- `plugins/tasks/narration.py`: "Still on research hotels in Cluj under 100 euros: compare prices,
+  3 sources so far." At most once a minute per job, only after it has run 20 s and only while Jarvis
+  is idle (nobody talking, Jarvis not thinking or speaking). Tasks setting `spoken_progress` (on);
+  never in private mode or while jobs are paused; do-not-disturb holds it like any announcement
+- Re-measure: the after numbers come from use. Run `python scripts/latency_report.py --last 100
+  --markdown --db %LOCALAPPDATA%\Jarvis\data\jarvis.db` after a day of talking and put the table here.
+  Expected from slice 2: Claude's first sound ~1 s earlier than the 1961 ms baseline (the first
+  chunk no longer waits for up to 16 words); Claude's own first word (1374 ms p50) stays the floor,
+  so the < 1 s p50 goal needs a faster first token (shorter prompt, the prompt cache) as well
