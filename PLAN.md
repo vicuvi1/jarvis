@@ -559,3 +559,27 @@ The user's decision (2026-12-14): merge routines into protocols (one system).
   schedules) to protocols (bus topic `"import_routine"`); Claude's tools are now `protocols__save`,
   `delete`, `list`, `schedule`, `unschedule` (all but list ask first). Habit offers propose a protocol
 - The routines plugin keeps habits and the scheduled background jobs and questions
+
+## Roadmap phase 5 — Natural conversation and voice (`documentation/05-natural-conversation.md`)
+
+Questions in section 0 answered with their defaults (recordings stay in `data/recordings`;
+English + Romanian, one language per conversation; "mm-hmm" while Jarvis talks is ignored).
+
+### Slice 1: measurement — done 2026-12-14
+- Every turn now also saves `endpoint_ms` (wait for the end of a hands-free turn), `ack_ms` (the
+  window drew "thinking": `api.mark("ack")`), `router_ms` (instant reply), `output_ms` (speakers'
+  first sound) and `interrupt_ms` (talking over Jarvis → silent, VAD's 160 ms start included).
+  Typed questions are timed too
+- `scripts/latency_report.py [--last N] [--markdown]`: p50/p90 per step from the `turns` table
+- Not measured yet: job "started" said and a job's first progress (no turn row for them)
+- Baseline, last 300 turns of the real app (before this phase; only the old columns existed):
+
+| Step | Turns | p50 | p90 | Target |
+|---|---|---|---|---|
+| Instant reply, first sound (TTS) | 5 | 729 ms | 4015 ms | p50 < 500 ms |
+| Claude reply, first sound (TTS) | 139 | 1961 ms | 3913 ms | p50 < 1 s, p90 < 1.5 s |
+| Speech recognition | 247 | 185 ms | 364 ms | |
+| Claude's first word (from end of turn) | 129 | 1374 ms | 2783 ms | |
+
+  Claude's first word alone is above the 1 s goal at p50; the voice adds ~0.6 s on top (Kokoro's
+  first chunk waited for up to 16 words: slice 2).

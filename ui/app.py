@@ -159,6 +159,11 @@ class Api:
     def answer_button(self, answer: str):
         self._app.answer_button(answer)
 
+    def mark(self, name: str):
+        """The page drew "thinking" right after the user stopped talking (latency report)."""
+        if self._app.engine and name == "ack":
+            self._app.engine.mark(name)
+
     def timers(self) -> list[dict]:
         return self._app.timers()
 

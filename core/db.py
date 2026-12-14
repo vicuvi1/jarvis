@@ -67,6 +67,7 @@ def connect(path: Path = DATA_DIR / "jarvis.db") -> sqlite3.Connection:
     db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
     db.executescript(SCHEMA)
     add_missing_usage_columns(db)
+    add_missing_turn_columns(db)
     add_conversations(db)
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'history_index'").fetchone():
         db.executescript(f"BEGIN; {HISTORY_INDEX} COMMIT;")
@@ -80,6 +81,18 @@ def add_missing_usage_columns(db: sqlite3.Connection):
         db.execute("ALTER TABLE usage ADD COLUMN provider TEXT DEFAULT 'Claude'")
     if "dollars" not in have:
         db.execute("ALTER TABLE usage ADD COLUMN dollars REAL")
+
+
+TURN_TIMINGS = ("endpoint_ms", "ack_ms", "router_ms", "output_ms", "interrupt_ms")
+
+
+def add_missing_turn_columns(db: sqlite3.Connection):
+    """More timings per turn (roadmap phase 5): the end of speech, the window's first sign,
+    an instant reply, the speakers' first sound and how fast talking over Jarvis silences it."""
+    have = {row[1] for row in db.execute("PRAGMA table_info(turns)")}
+    for column in TURN_TIMINGS:
+        if column not in have:
+            db.execute(f"ALTER TABLE turns ADD COLUMN {column} INTEGER")
 
 
 def add_history(db: sqlite3.Connection, role: str, text: str, conversation: int | None = None):

@@ -68,7 +68,7 @@ from voice.push_to_talk import PushToTalkGate
 from voice.silence import SilentReply
 from voice.speech import make_tts, pronounce_english, voice_for, warm_up
 from voice.stt import make_stt
-from voice.wake_word import WakeWordGate, load_turn_model
+from voice.wake_word import BARGE_IN_VAD, WakeWordGate, load_turn_model
 from voice.written import WrittenPart
 
 NO_TRANSCRIPT_TIMEOUT_SECS = 10
@@ -185,6 +185,7 @@ class VoiceEngine:
         self.false_cuts = 0
         self.last_sent = ("", "")
         self.last_sent_at = 0.0
+        self.cut_at: float | None = None
 
     def on_event(self, event: dict):
         if event["type"] == "status":
@@ -559,7 +560,7 @@ class VoiceEngine:
             return
         self._cancel_transcript_timeout()
         self.last_sent, self.last_sent_at = (how, text), now
-        self.turn = {}
+        self.turn = {"released": time.perf_counter(), "typed": True}
         self._new_reply()
         self.turns.begin(how)
         self.turns.set(text=text)
@@ -588,6 +589,8 @@ class VoiceEngine:
         self.cpu_started = time.process_time()
         self.turn = {"released": self.gate.released_at,
                      "endpoint": getattr(self.gate, "trailing_ms", None)}
+        if self.turn["endpoint"] is not None:
+            self.turns.set(endpoint_ms=self.turn["endpoint"])
         self.on_event({"type": "status", "value": "thinking"})
         self._listen_while_thinking()
         self._cancel_transcript_timeout()
@@ -597,16 +600,18 @@ class VoiceEngine:
     def _on_level(self, dbfs: float):
         self.on_event({"type": "level", "value": dbfs})
 
-    def _begin_input(self, dictate: bool):
+    def _begin_input(self, dictate: bool, lead_secs: float = 0.0):
+        """lead_secs: how long the user had been talking before the gate noticed it."""
         self._cancel_transcript_timeout()
         self.interrupted_speech = self.speaking and not dictate
         if self.speaking:
             self.on_event({"type": "audio_event", "kind": "cut"})
+            self.cut_at = time.perf_counter() - lead_secs
         if self.output:
             self.output.on_first_write = None
 
     def _on_wake(self):
-        self._begin_input(False)
+        self._begin_input(False, BARGE_IN_VAD.start_secs)
         self._remember_cut_off()
         self.reply_given = False
         self.turn_opened_by = "voice"
@@ -678,10 +683,23 @@ class VoiceEngine:
         if self.turn and name not in self.turn and "audio" not in self.turn:
             self.turn[name] = self._ms_since_release()
 
+    def mark(self, name: str):
+        """The window drew its first sign of having heard the user ("ack")."""
+        if name == "ack":
+            self.loop.call_soon_threadsafe(self._mark_ack)
+
+    def _mark_ack(self):
+        if self.turn.get("released") and "ack" not in self.turn:
+            self.turn["ack"] = self._ms_since_release()
+            self.turns.set(ack_ms=self.turn["ack"])
+
     def _first_write(self, turn: dict):
         if self.turn is not turn:
             return
         elapsed = self._ms_since_release()
+        self.turns.set(output_ms=elapsed)
+        if turn.get("typed"):
+            return
         cpu_ms = (time.process_time() - self.cpu_started) * 1000
         cpu = min(100, round(100 * cpu_ms / max(elapsed, 1) / (os.cpu_count() or 1), 1))
         self.on_event({"type": "performance", **turn, "output": elapsed, "cpu": cpu})
@@ -886,6 +904,9 @@ class VoiceEngine:
         """An instant reply from a plugin, or the question before a risky action."""
         self.reply_given = True
         self.claude_busy = False
+        if self.turn.get("released") and "router" not in self.turn:
+            self.turn["router"] = self._ms_since_release()
+            self.turns.set(router_ms=self.turn["router"])
         self.turns.next_part()
         self.turns.add_reply("[Confirmation requested]" if text == self.asked else text)
         self.turns.save()
@@ -971,13 +992,15 @@ class VoiceEngine:
 
     def _on_audio(self, frame):
         if isinstance(frame, TTSAudioRawFrame):
-            if self.turn and "audio" not in self.turn and "stt" in self.turn:
+            if (self.turn and "audio" not in self.turn
+                    and ("stt" in self.turn or self.turn.get("typed"))):
                 self.turn["audio"] = self._ms_since_release()
                 if self.output:
                     self.output.on_first_write = partial(self._first_write, self.turn)
                 self.turns.set(llm_ms=self.turn.get("llm"), audio_ms=self.turn["audio"])
-                self.on_event({"type": "latency", **{k: v for k, v in self.turn.items()
-                                                      if k != "released"}})
+                if not self.turn.get("typed"):
+                    self.on_event({"type": "latency", **{k: v for k, v in self.turn.items()
+                                                          if k != "released"}})
         elif isinstance(frame, BotStartedSpeakingFrame):
             self.speaking = True
             self.on_event({"type": "status", "value": "speaking"})
@@ -988,6 +1011,9 @@ class VoiceEngine:
                 self.gate.close_follow_up()
         else:
             self.speaking = False
+            if self.cut_at is not None:
+                self.turns.set(interrupt_ms=round((time.perf_counter() - self.cut_at) * 1000))
+                self.cut_at = None
             if self.output:
                 self.output.last_write = None
             if not (self.gate and self.gate.held):
