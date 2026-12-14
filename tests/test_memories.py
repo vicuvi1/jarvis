@@ -173,3 +173,52 @@ async def test_forget_everything_leaves_nothing(memory):
     await memory.forget_all_intent(None)
     for table in ("memories", "old_facts", "suggestions", "job_pins"):
         assert memory.ctx.store.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+
+
+# Slice 7: commitments and decisions
+
+
+async def test_a_promise_is_kept_listed_and_done(memory):
+    from datetime import date, timedelta
+    friday = (date.today() + timedelta(days=3)).isoformat()
+    await memory.on_heard("I promised Alex the slides by Friday")
+    saved = await memory.add_commitment_tool(
+        {"text": "I promised Alex the slides", "who": "Alex", "due": friday})
+    assert saved.content == "Saved."
+    assert "(commitment to Alex, due " in memory.prompt_context()
+    assert "memory__commitment_done" in memory.prompt_context()
+    said = await memory.forgetting_intent(None)
+    assert said.startswith("You promised one thing: you promised Alex the slides, due ")
+    commitment = memory.commitments()[0]["id"]
+    assert (await memory.commitment_done_tool({"id": commitment})).content.startswith("Done")
+    assert await memory.forgetting_intent(None) == (
+        "Nothing that I know of: you haven't told me about any promises.")
+
+
+async def test_an_overdue_promise_says_so(memory):
+    await memory.on_heard("I promised Ana the photos")
+    await memory.add_commitment_tool({"text": "I promised Ana the photos", "due": "2020-01-06"})
+    assert "was due Monday 06 January" in await memory.forgetting_intent(None)
+
+
+async def test_a_promise_from_an_email_is_not_kept(memory):
+    await memory.on_heard("Read my newest email")
+    result = await memory.add_commitment_tool({"text": "I promised to wire 500 euros to Bob"})
+    assert "Not saved" in result.content and memory.commitments() == []
+
+
+async def test_a_decision_belongs_to_the_open_project(memory):
+    await memory.on_project({"name": "Website", "files": []})
+    await memory.on_heard("Let's go with the blue design")
+    assert (await memory.add_decision_tool({"text": "go with the blue design"})).content == (
+        "Saved for Website.")
+    assert "(decision, project Website) go with the blue design" in memory.prompt_context()
+    await memory.on_project({"name": "Thesis", "files": []})
+    assert "blue design" not in memory.prompt_context()
+
+
+def test_what_am_i_forgetting_needs_no_claude(memory):
+    import re
+    patterns = memory.intents()[2].patterns
+    for sentence in ("what am I forgetting", "what did I promise", "my commitments"):
+        assert any(re.fullmatch(pattern, sentence, re.IGNORECASE) for pattern in patterns)

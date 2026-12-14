@@ -521,3 +521,10 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
   last similar done job and its result (file paths included). Never from another project
 - Differences from the design: no Haiku call to write the steps (the job's checklist is already
   one); procedures live in the tasks plugin, not in `memories`; no window button yet (voice only)
+
+### Slice 7: commitments, decisions, "what am I forgetting?" — done 2026-12-14
+- "I promised Alex the slides by Friday" → a commitment (who, due date), from the user's own
+  words only; "I sent Alex the slides" → Claude marks it done
+- "Let's go with the blue design" → a decision for the open project
+- "What am I forgetting?" / "What did I promise?" lists open promises, overdue ones first, no Claude
+- Not done (phase 4): the briefing and end-of-day reading commitments; decisions in the project view
