@@ -105,6 +105,13 @@ const jarvis = {
     else if (event.type === "media") showMedia(event);
     else if (event.type === "board_focus") focusCard(event.index);
     else if (event.type === "stage") setStage(event.on);
+    else if (event.type === "open_mini_chat") {
+      closePanels();
+      if (!$("board").hidden) closeBoard();
+      showHome(false);
+      if (stageOn) openDrawer("chat");
+      scrollDown();
+    }
     else if (event.type === "wakeup") showWakeup(event);
     else if (event.type === "conversation") setTalkingFreely(event.value);
     else if (event.type === "overheard") markOverheard();
@@ -1709,7 +1716,7 @@ $("player-volume").addEventListener("input", (event) => {
   window.pywebview.api.set_volume(Number(event.target.value));
 });
 $("player-volume").addEventListener("change", (event) => event.target.blur());
-$("mini-window").addEventListener("change", (event) => window.pywebview.api.set_mini_window(event.target.checked));
+$("mini-window").addEventListener("change", event => saveAlert("mini_window", event.target.checked));
 $("confirm-yes").addEventListener("click", () => answerConfirm("yes"));
 $("confirm-no").addEventListener("click", () => answerConfirm("no"));
 $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mute());
@@ -1741,12 +1748,13 @@ $("stop-check").addEventListener("click", () => window.pywebview.api.stop_sound_
 document.addEventListener("keydown", (event) => {
   if (event.key === "F11") {
     event.preventDefault();
-    setStage(!stageOn);
+    if (!event.repeat) setStage(!stageOn);
   }
-  if (event.key !== "Escape") return;
+  if (event.key !== "Escape" || event.defaultPrevented || event.repeat) return;
   if (!$("board").hidden) closeBoard();
   else if (!$("scrim").hidden || !stageOn) closePanels();
-  else openDrawer(null);
+  else if (document.body.matches(".chat-open, .menu-open")) openDrawer(null);
+  else setStage(false);
 });
 $("offline-brief").addEventListener("click", async () => {
   try {
@@ -1781,22 +1789,20 @@ tickClock();
 setInterval(tickClock, 1000);
 setInterval(tickJobClocks, 1000);
 
-// Draw the stage while the native bridge connects. Keep controls inert until ready.
+// Keep push-to-talk inactive until the native bridge is ready.
 $("dismiss-chat").addEventListener("click", () => {
   openDrawer(null);
   $("stage-chat").focus();
 });
-document.body.classList.add("stage-on");
-$("stage").hidden = false;
-$("stage").inert = $("talk").inert = true;
+$("talk").inert = true;
 window.addEventListener("pywebviewready", async () => {
-  setStage(true);
   try {
     state = await window.pywebview.api.ready();
   } catch (error) {
     console.error(error);
     $("stage").inert = false;
     document.body.dataset.state = "error";
+    showBanner("Jarvis could not start. Please restart the app.");
     $("stage-state").textContent = "Startup failed";
     $("stage-said").textContent = "Jarvis could not start. Please restart the app.";
     return;

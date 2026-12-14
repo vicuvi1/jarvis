@@ -47,6 +47,7 @@ from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
 from core import log, providers
+from core.alerts import allowed
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
 from core.turns import TurnLog
@@ -123,7 +124,7 @@ class VoiceEngine:
         self.ducker = MusicDucker()
         self.manager = manager
         self.mcp = mcp
-        self.manager.bus.subscribe("announce", self._announce)
+        self.manager.bus.subscribe("announce", self._notification)
         self.manager.bus.subscribe("ask_yes", self._ask_yes)
         self.manager.bus.subscribe("withdraw_yes", self._withdraw_yes)
         self.manager.bus.subscribe("conversation", self._on_conversation)
@@ -804,6 +805,10 @@ class VoiceEngine:
             self.on_event({"type": "status", "value": "idle"})
             if self.follow_up:
                 self.gate.open_follow_up()
+
+    async def _notification(self, text: str):
+        if allowed(self.manager.app_settings, "alerts_voice", text):
+            await self._announce(text)
 
     async def _announce(self, text: str):
         """A plugin wants Jarvis to speak on its own (a timer is done, a reminder is due).

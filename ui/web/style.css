@@ -1787,3 +1787,38 @@ body.stage-on .stage-state { white-space:nowrap; }
  .stage-top button.hud-button { padding:0 6px; }
  .stage-state { font-size:12px; }
 }
+
+/* Keep the escape route readable even when the other stage labels collapse. */
+#stage-exit.hud-button { background:#30294b; border:1px solid #716391; color:#faf7ff; white-space:nowrap; padding:0 12px }
+#stage-exit.hud-button:hover { background:#46396a }
+#stage-exit span { display:inline }
+.stage-top .stage-buttons { flex-shrink:0 }
+.alerts-shortcut.paused { color:#ffcd8d; background:#ffc26820 }
+.alerts-shortcut.paused svg { transform:rotate(-20deg) }
+.quiet-controls { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; margin:8px 0; border-radius:12px; background:#a296ff10 }
+.quiet-controls strong { font-size:14px; font-weight:600 }
+.quiet-controls div { display:flex; flex-wrap:wrap; gap:6px }
+.quiet-controls button { font:inherit; font-size:13px; color:var(--text); border:1px solid var(--line-strong); border-radius:9px; background:var(--card); cursor:pointer; padding:7px 12px }
+.quiet-controls button:hover { background:var(--card-hover) }
+.quiet-controls button:focus-visible { outline:2px solid var(--accent) }
+.alert-card select { width:100%; min-width:0 }
+.alert-card select:disabled { opacity:.5 }
+#alert-feedback { padding-bottom:8px }
+
+.settings-footer[hidden] { display:none }
+.holo-core { pointer-events:none }
+.holo-core #talk { pointer-events:auto }
+
+.rail { overflow-y:auto; scrollbar-width:thin }
+@media (max-height:680px) {
+  .rail { padding:12px }
+  .rail .brand { padding-bottom:10px }
+  .rail .talk-freely { padding:9px 12px; border-radius:12px }
+  .rail .talk-freely small { display:none }
+  .rail .find { margin-top:10px }
+  .rail .runs { margin:6px 0; min-height:44px }
+  .rail .place { min-height:30px }
+}
+@media (max-width:1060px) {
+  body.chat-open .stage-top :is(.stage-state,.stage-name,#stage-report,#stage-private) { display:none }
+}

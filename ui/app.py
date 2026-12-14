@@ -20,7 +20,7 @@ from webview.dom import DOMEventHandler
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from brain.pipeline import IDLE_RESET_SECS
-from core import mistakes, providers
+from core import alerts, mistakes, providers
 from core.clipboard import set_clipboard_text
 from core.continuity import pin, pinned
 from core.conversations import Conversations, write_titles
@@ -259,6 +259,20 @@ class Api:
     def set_mini_window(self, on: bool):
         self._app.set_mini_window(on)
 
+    def set_alert(self, key: str, value):
+        app = self._app
+        if key == "alerts_until" and value in (0, 15, 60, 240):
+            value = int(time.time()) + value * 60 if value else 0
+        elif key == "mini_window" and isinstance(value, bool):
+            app.set_mini_window(value)
+            return value
+        elif value not in alerts.OPTIONS.get(key, ()):
+            raise ValueError("Unknown alert option")
+        app.settings.set(key, value)
+        if key.startswith("mini_") and app.mini:
+            app.mini.configure(app.settings)
+        return value
+
     def set_start_with_windows(self, enabled: bool) -> bool:
         autostart.set_enabled(enabled)
         return autostart.is_enabled()
@@ -445,7 +459,7 @@ class JarvisApp:
         self.engine = None
         self.muted = False
         self.visible = True
-        self.big_screen = True
+        self.big_screen = False
         self.quitting = False
         self.told_about_tray = False
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
@@ -464,12 +478,13 @@ class JarvisApp:
     def run(self):
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
-            width=1180, height=800, min_size=(760, 560), fullscreen=True,
+            width=1180, height=800, min_size=(760, 560), fullscreen=False,
             screen=main_screen(), background_color="#0c0d10",
         )
         self.window.events.closing += self.on_closing
         self.window.events.loaded += self.accept_drops
-        self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.answer_button, self.show_window)
+        self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.answer_button, self.open_mini_chat)
+        self.mini.configure(self.settings)
         self.mini.set_enabled(self.settings.get("mini_window"))
         self.tray.start()
         webview.start(icon=str(ICON))
@@ -489,7 +504,7 @@ class JarvisApp:
         if self.quitting:
             return True
         self.toggle_window()
-        if not self.told_about_tray:
+        if not self.told_about_tray and alerts.allowed(self.settings, "alerts_desktop", STILL_RUNNING_MESSAGE):
             self.told_about_tray = True
             self.tray.notify(STILL_RUNNING_MESSAGE)
         return False
@@ -559,7 +574,8 @@ class JarvisApp:
 
     async def notify(self, text: str):
         """Also show plugin announcements (timers, reminders) as a Windows notification."""
-        self.tray.notify(text)
+        if alerts.allowed(self.settings, "alerts_desktop", text):
+            self.tray.notify(text)
 
     async def show_work(self, work: dict):
         """The steps of a background task, for the window's work panel."""
@@ -648,6 +664,10 @@ class JarvisApp:
             self.visible = False
         else:
             self.show_window()
+
+    def open_mini_chat(self):
+        self.show_window()
+        self.to_page.put({"type": "open_mini_chat"})
 
     def show_window(self):
         self.window.show()

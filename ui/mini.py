@@ -15,7 +15,7 @@ from ctypes import wintypes
 import webview
 from loguru import logger
 
-WIDTH, HEIGHT = 400, 148
+WIDTH, HEIGHT = 396, 176
 MARGIN = 16
 STAYS_SECS = 6
 SHOWN_FOR = {"listening", "thinking", "speaking"}
@@ -61,11 +61,15 @@ def full_screen_in_front() -> bool:
 class MiniApi:
     """What the buttons of the small window may do."""
 
-    def __init__(self, send_text, open_jarvis):
+    def __init__(self, send_text, open_jarvis, dismiss):
+        self._dismiss = dismiss
         self._send_text, self._open_jarvis = send_text, open_jarvis
 
     def answer(self, yes: bool):
         self._send_text("yes" if yes else "no")
+
+    def dismiss(self):
+        self._dismiss()
 
     def stop(self):
         self._send_text("stop")
@@ -80,7 +84,11 @@ class MiniJarvis:
 
     def __init__(self, page: str, main_window, send_text, open_jarvis):
         self.page, self.main_window = page, main_window
-        self.api = MiniApi(send_text, open_jarvis)
+        self.api = MiniApi(send_text, open_jarvis, self.dismiss)
+        self.dismissed = False
+        self.seconds = STAYS_SECS
+        self.corner = "bottom-right"
+        self.approvals_only = False
         self.window = None
         self.enabled = False
         self.shown = False
@@ -88,6 +96,19 @@ class MiniJarvis:
         self.hide_timer: threading.Timer | None = None
         self.events = queue.Queue()
         threading.Thread(target=self.handle_events, daemon=True).start()
+
+    def configure(self, settings):
+        self.seconds = settings.get("mini_seconds")
+        self.corner = settings.get("mini_corner")
+        self.approvals_only = settings.get("mini_mode") == "approvals"
+        if self.shown:
+            self.hide()
+            if self.asking:
+                self.show()
+
+    def dismiss(self):
+        self.dismissed = True
+        self.hide()
 
     def set_enabled(self, on: bool):
         if sys.platform != "win32":
@@ -100,7 +121,10 @@ class MiniJarvis:
                 hidden=True, resizable=False, background_color="#14161b")
             self.window.events.loaded += self.style
         if not on:
+            self.asking = self.dismissed = False
             self.hide()
+            if self.window:
+                self.events.put({"type": "reset"})
 
     def style(self):
         """Round corners, and no button on the taskbar."""
@@ -125,10 +149,15 @@ class MiniJarvis:
                 logger.exception("Mini Jarvis couldn't show an event")
 
     def show_or_hide(self, event: dict):
+        if event["type"] == "user" or (event["type"] == "status" and event["value"] == "listening"):
+            self.dismissed = False
         if event["type"] == "confirm":
             self.asking = event["prompt"] is not None
             if self.asking:
+                self.dismissed = False
                 self.show()
+            elif self.approvals_only:
+                self.hide()
             else:
                 self.hide_soon()
         elif event["type"] == "status" and event["value"] in SHOWN_FOR:
@@ -138,6 +167,8 @@ class MiniJarvis:
 
     def show(self):
         """In the corner of the screen you work on. Not over Jarvis's own window or a full-screen app."""
+        if self.dismissed or (self.approvals_only and not self.asking):
+            return
         if self.hide_timer:
             self.hide_timer.cancel()
         user32 = windows()
@@ -154,9 +185,10 @@ class MiniJarvis:
         user32.GetMonitorInfoW(user32.MonitorFromWindow(front, NEAREST_MONITOR), ctypes.byref(monitor))
         size = wintypes.RECT()
         user32.GetWindowRect(hwnd, ctypes.byref(size))
-        user32.SetWindowPos(hwnd, TOPMOST, monitor.rcWork.right - (size.right - size.left) - MARGIN,
-                            monitor.rcWork.bottom - (size.bottom - size.top) - MARGIN, 0, 0,
-                            NO_SIZE_NO_ACTIVATE)
+        area = monitor.rcWork
+        x = area.left + MARGIN if self.corner.endswith("left") else area.right - (size.right - size.left) - MARGIN
+        y = area.top + MARGIN if self.corner.startswith("top") else area.bottom - (size.bottom - size.top) - MARGIN
+        user32.SetWindowPos(hwnd, TOPMOST, x, y, 0, 0, NO_SIZE_NO_ACTIVATE)
         user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
         self.shown = True
 
@@ -165,7 +197,7 @@ class MiniJarvis:
         if self.hide_timer:
             self.hide_timer.cancel()
         if self.shown and not self.asking:
-            self.hide_timer = threading.Timer(STAYS_SECS, self.hide)
+            self.hide_timer = threading.Timer(self.seconds, self.hide)
             self.hide_timer.daemon = True
             self.hide_timer.start()
 

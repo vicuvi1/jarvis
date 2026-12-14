@@ -88,7 +88,7 @@ function fillSettings() {
   fillSelect($("explain-key"), Object.entries(state.dictation_keys), state.settings.explain_key);
   $("follow-up").checked = state.settings.follow_up;
   $("barge-in").checked = state.settings.barge_in;
-  $("mini-window").checked = state.settings.mini_window;
+  fillAlerts();
   $("quiet-music").checked = state.settings.quiet_music;
   fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
   $("start-with-windows").checked = state.start_with_windows;
@@ -180,6 +180,7 @@ async function refreshPerformance() {
 
 
 function showSettingsTab(tab) {
+  document.querySelector(".settings-footer").hidden = tab === "alerts";
   for (const button of document.querySelectorAll(".settings-tabs [data-tab]")) {
     if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -301,3 +302,49 @@ function settingField(pluginName, field) {
   });
   return label;
 }
+
+let quietTimer;
+function fillAlerts() {
+  const prefs = state.settings;
+  $("mini-window").checked = prefs.mini_window;
+  for (const input of document.querySelectorAll("[data-alert]")) {
+    input.value = prefs[input.dataset.alert];
+    input.disabled = input.dataset.alert.startsWith("mini_") && !prefs.mini_window;
+  }
+  clearTimeout(quietTimer);
+  const until = prefs.alerts_until * 1000;
+  const paused = until > Date.now();
+  $("quiet-state").textContent = paused ? "Paused until " + new Date(until).toLocaleTimeString([], {
+    hour:"2-digit", minute:"2-digit"
+  }) : "Pause announcements";
+  for (const b of document.querySelectorAll("[data-pause]")) b.hidden = (b.dataset.pause === "0") !== paused;
+  for (const b of document.querySelectorAll(".alerts-shortcut")) {
+    b.classList.toggle("paused", paused);
+    b.title = paused ? $("quiet-state").textContent : "Notifications";
+  }
+  if (paused) quietTimer = setTimeout(fillAlerts, until - Date.now() + 100);
+}
+
+async function saveAlert(key, value) {
+  const controls = document.querySelectorAll(".alert-card :is(button,select,input)");
+  controls.forEach(c => c.disabled = true);
+  try {
+    state.settings[key] = await window.pywebview.api.set_alert(key, value);
+    $("alert-feedback").textContent = "Saved";
+  } catch {
+    $("alert-feedback").textContent = "Couldn’t save this change. Try again.";
+  } finally {
+    controls.forEach(c => c.disabled = false);
+    fillAlerts();
+  }
+}
+
+for (const b of document.querySelectorAll(".alerts-shortcut")) b.onclick = () => {
+  if (!state) return;
+  openPanel("settings");
+  showSettingsTab("alerts");
+  fillAlerts();
+};
+for (const b of document.querySelectorAll("[data-pause]")) b.onclick = () => saveAlert("alerts_until", Number(b.dataset.pause));
+for (const c of document.querySelectorAll("[data-alert]")) c.onchange = () =>
+  saveAlert(c.dataset.alert, c.id === "mini_seconds" ? Number(c.value) : c.value);

@@ -3,6 +3,7 @@ import re
 
 import httpx
 
+from core.alerts import allowed
 from core.idle import seconds_since_input
 from core.plugin import BasePlugin, Tool, ToolResult
 
@@ -33,6 +34,8 @@ class PhonePlugin(BasePlugin):
             response.raise_for_status()
 
     async def forward(self, text: str):
+        if not allowed(self.ctx.settings.app_settings, "alerts_phone", text):
+            return
         if not (self.topic() and self.ctx.settings.get("push_announcements")):
             return
         if self.ctx.settings.get("only_when_away") and seconds_since_input() < AWAY_AFTER_SECS:

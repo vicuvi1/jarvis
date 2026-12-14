@@ -10,6 +10,7 @@ import sys
 import time
 from datetime import datetime, timedelta
 
+from core.alerts import TimerAlert
 from core.numbers import spoken_number
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
@@ -188,10 +189,10 @@ class TimersPlugin(BasePlugin):
                                        datetime.fromtimestamp(now))
                 self.add(following.timestamp(), kind, label, announce, repeat)
             if now - due_at >= MISSED_AFTER_SECS:
-                await self.ctx.bus.publish("announce", f"Missed while Jarvis was off: {announce}")
+                await self.ctx.bus.publish("announce", TimerAlert(f"Missed while Jarvis was off: {announce}"))
                 continue
             self.last_fired = (now, kind, label, announce)
-            await self.ctx.bus.publish("announce", announce)
+            await self.ctx.bus.publish("announce", TimerAlert(announce))
             if kind == "alarm":
                 self.stop_ringing()
                 self.ringing = asyncio.create_task(self.ring())

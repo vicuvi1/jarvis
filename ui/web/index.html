@@ -41,6 +41,7 @@
     <header>
       <div id="weather" class="weather"></div>
       <div class="now"><span id="clock" class="clock">--:--</span><span id="today" class="date"></span></div>
+      <button id="alerts-button" class="icon-button alerts-shortcut" type="button" title="Notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg></button>
       <button id="stage-button" class="icon-button" type="button" title="Big screen (F11)" aria-label="Big screen">
         <svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"/></svg>
       </button>
@@ -238,6 +239,7 @@
     <div class="settings-layout">
       <nav class="settings-tabs" aria-label="Settings sections">
         <button type="button" data-tab="general"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg>General</button>
+        <button type="button" data-tab="alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg>Alerts</button>
         <button type="button" data-tab="voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg>Voice</button>
         <button type="button" data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zm2 2v8h14V8zm1 1h2v2H6zm3 0h2v2H9zm3 0h2v2h-2zm3 0h2v2h-2zM7 13h10v2H7z"/></svg>Keys</button>
         <button type="button" data-tab="ai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500 14.100 9.900 21.500 12l-7.400 2.100L12 21.500l-2.100-7.400L2.500 12l7.400-2.100z"/></svg>AI</button>
@@ -252,17 +254,39 @@
             <span class="switch"><input id="start-with-windows" type="checkbox"><span class="track"></span></span>
           </label>
           <label class="setting">
-            <span class="setting-text"><span class="setting-title">Mini Jarvis</span><span class="note">While you work in another app, a small Jarvis in the corner shows what it heard, its answer and its yes or no questions.</span></span>
-            <span class="switch"><input id="mini-window" type="checkbox"><span class="track"></span></span>
-          </label>
-          <label class="setting">
             <span class="setting-text"><span class="setting-title">Hologram quality</span><span class="note">Lower it if the PC feels slow.</span></span>
             <select id="graphics">
-              <option value="full">Full</option>
-              <option value="balanced">Balanced</option>
-              <option value="minimal">Minimal</option>
+              <option value="full">Full</option><option value="balanced">Balanced</option><option value="minimal">Minimal</option>
             </select>
           </label>
+        </section>
+        <section class="card alert-card" data-tab="alerts" hidden>
+          <h3>Notifications</h3>
+          <div class="quiet-controls">
+            <strong id="quiet-state" role="status">Pause announcements</strong>
+            <div><button type="button" data-pause="15">15 min</button><button type="button" data-pause="60">1 hour</button><button type="button" data-pause="240">4 hours</button><button type="button" data-pause="0" hidden>Resume</button></div>
+          </div>
+          <p class="note">Pausing silences all three channels, including timer and reminder alerts. Replies, approvals and the wake-up alarm sound stay active.</p>
+          <label class="setting"><span class="setting-text"><span class="setting-title">Windows notifications</span></span>
+            <select id="alerts_desktop" data-alert="alerts_desktop"><option value="all">All announcements</option><option value="timers">Timers & reminders only</option><option value="off">Off</option></select></label>
+          <label class="setting"><span class="setting-text"><span class="setting-title">Spoken announcements</span></span>
+            <select id="alerts_voice" data-alert="alerts_voice"><option value="all">All announcements</option><option value="timers">Timers & reminders only</option><option value="off">Off</option></select></label>
+          <label class="setting"><span class="setting-text"><span class="setting-title">Phone notifications</span><span class="note">Applies to ntfy when configured in Plugins.</span></span>
+            <select id="alerts_phone" data-alert="alerts_phone"><option value="all">All announcements</option><option value="timers">Timers & reminders only</option><option value="off">Off</option></select></label>
+          <p id="alert-feedback" class="note" role="status">Changes save automatically.</p>
+        </section>
+        <section class="card alert-card" data-tab="alerts" hidden>
+          <h3>Mini Jarvis</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Show over other apps</span></span>
+            <span class="switch"><input id="mini-window" type="checkbox"><span class="track"></span></span>
+          </label>
+          <label class="setting"><span class="setting-text"><span class="setting-title">Show</span></span>
+            <select id="mini_mode" data-alert="mini_mode"><option value="all">Conversation & approvals</option><option value="approvals">Approvals only</option></select></label>
+          <label class="setting"><span class="setting-text"><span class="setting-title">Screen corner</span></span>
+            <select id="mini_corner" data-alert="mini_corner"><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option><option value="top-right">Top right</option><option value="top-left">Top left</option></select></label>
+          <label class="setting"><span class="setting-text"><span class="setting-title">Hide after reply</span><span class="note">Approvals stay until resolved or dismissed.</span></span>
+            <select id="mini_seconds" data-alert="mini_seconds"><option value="3">3 seconds</option><option value="6">6 seconds</option><option value="12">12 seconds</option><option value="30">30 seconds</option></select></label>
         </section>
 
         <section class="card" data-tab="voice">
@@ -704,10 +728,11 @@
       <span id="stage-state" class="stage-state" role="status">Starting Jarvis</span>
       <span id="stage-clock" class="stage-clock"></span>
       <span class="stage-buttons">
+        <button id="stage-alerts" class="hud-button alerts-shortcut" type="button" title="Notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg></button>
         <button id="stage-private" class="hud-button" type="button" aria-pressed="false" title="New chat without local history. Cloud processing can still apply." aria-label="Private"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V8a6 6 0 0 1 12 0v2M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1M12 14v3"/></svg><span>Private</span></button>
         <button id="stage-chat" class="hud-button" type="button" aria-expanded="false" aria-label="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H10l-6 4zM8 9h8M8 13h5"/></svg><span>Chat</span></button>
         <button id="stage-report" class="hud-button" type="button" aria-label="Report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v18H4zM8 16v-3m4 3V8m4 8v-5"/></svg><span>Report</span></button>
-        <button id="stage-exit" class="hud-button" type="button" title="The normal window, not full screen (F11)" aria-label="Window"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6"/></svg><span>Window</span></button>
+        <button id="stage-exit" class="hud-button" type="button" title="Exit full screen (Esc or F11)" aria-label="Exit full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6"/></svg><span>Exit full screen</span></button>
       </span>
     </header>
     <div id="stage-job" class="stage-job" hidden></div>
