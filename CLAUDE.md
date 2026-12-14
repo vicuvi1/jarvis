@@ -118,6 +118,10 @@ Haiku, easy to add many plugins over time.
   (queued, working, waiting, needs_you, verifying, done, partial, failed, cancelled, uncertain),
   mirrored in `ui/web/activity.js`; `done` only with proof (receipts, `core/receipts.py`). Final
   shapes of the shared contracts: `documentation/contracts.md`.
+- Receipts with read-back: Gmail send/draft, calendar add/change/delete (read back from Google, 3 tries),
+  documents, timers/reminders/alarms, todo and notes return `receipt(...)` with `verified` only when our
+  code read the result back. `google__gmail_draft` ("safe") needs the `gmail.compose` permission: older
+  sign-ins keep their own scopes and are asked to Connect again.
 - Hidden browser (`plugins/hidden_browser`; not the visible Playwright MCP browser in `brain/mcp_servers.py`): a hidden Microsoft Edge (Playwright, `channel="msedge"`, empty profile,
   no logins) that the background agent uses for websites. Pages come back as untrusted text plus
   numbered links/buttons/fields. Our code decides the risk: words like buy/send/book/delete or a form's
@@ -246,7 +250,8 @@ Each plugin = folder `plugins/<name>/` with:
   one job at a time, the job on stdin, never commit/push. Claude Code gets no `ANTHROPIC_API_KEY` (it uses
   the user's own login) and runs commands only with `allow_commands` (then in its auto mode)
 - `plugins/documents` makes new files (`makers.py`: PDF via fpdf2 with Segoe UI, Word, Excel, PowerPoint,
-  matplotlib charts, SVG drawings) in Documents\Jarvis. Never overwrites, so its tools are "safe". Excel keeps
+  matplotlib charts, SVG drawings) in Documents\Jarvis. Never overwrites, so its tools are "safe". Each file
+  is written as "name.tmp.ext", reopened with its reader (`check_file`) and only then renamed; a failed one is deleted. Excel keeps
   only plain-arithmetic formulas; SVG loses scripts, event handlers and outside links (`clean_svg`)
 - `plugins/gemini` makes pictures (Nano Banana) and videos (Veo) with the user's own Gemini subscription in
   their own Chrome profile (Chrome's last used, setting `chrome_profile`), not the API. Chrome blocks remote

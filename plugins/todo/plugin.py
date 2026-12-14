@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 import aiohttp
 
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.receipts import receipt
 
 API = "https://api.todoist.com/api/v1"
 TIMEOUT = aiohttp.ClientTimeout(total=10)
@@ -198,7 +199,11 @@ class TodoPlugin(BasePlugin):
 
     async def add_tool(self, args: dict) -> ToolResult:
         try:
-            return ToolResult(f"Added: {task_line(await self.add(args['task']))}", untrusted=True)
+            task = await self.add(args["task"])
+            stored = await self.call("GET", f"tasks/{task['id']}")
+            ok = bool(stored) and stored.get("content") == task["content"]
+            proof = receipt("todo_added", task["id"], task["content"], ok)
+            return ToolResult(f"Added: {task_line(task)}", untrusted=True, receipt=proof)
         except TodoistError as error:
             return ToolResult(str(error), is_error=True)
 

@@ -867,7 +867,8 @@ async def test_background_checkpoint_blocks_replay(jarvis, monkeypatch):
     timers = jarvis.manager.plugins["timers"].plugin.ctx.store
     assert timers.execute("SELECT COUNT(*) FROM alarms").fetchone()[0] == 1
     state = json.loads(db.execute("SELECT checkpoint FROM tasks").fetchone()[0])
-    assert "Reminder #" in state["actions"][0]["receipt"]
+    assert state["actions"][0]["receipt"]["kind"] == "reminder_set"
+    assert state["actions"][0]["receipt"]["verified"]
     assert state["actions"][1]["attempts"] == 0
     db.execute("UPDATE tasks SET status='running'")
     await plugin.teardown()
@@ -1671,6 +1672,11 @@ async def test_an_unchecked_write_is_never_called_done(jarvis, monkeypatch):
     plugin, _ = tasks_with(jarvis, monkeypatch, [
         claude_says(tool_call("notes__add_note", {"text": "Flight: 120 euros"}), stop_reason="tool_use"),
         claude_says(text("Saved the note."))])
+
+    async def no_proof(name, args):
+        return ToolResult("Saved.")
+
+    monkeypatch.setattr(plugin.ctx, "run_agent_tool", no_proof)
     await plugin.start({"goal": "Note the flight"})
     await plugin.latest.running
     assert plugin.newest()["status"] == "partial"

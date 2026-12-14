@@ -7,6 +7,7 @@ import asyncio
 import base64
 import json
 import threading
+import time
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
@@ -16,14 +17,23 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 
 from core.plugin import BasePlugin, Tool, ToolResult
+from core.receipts import receipt
 
 SCOPES = [
     "https://www.googleapis.com/auth/calendar.events",
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/gmail.send",
+    "https://www.googleapis.com/auth/gmail.compose",
 ]
+COMPOSE = SCOPES[-1]
+NEEDS_COMPOSE = ("Drafts need one more Google permission. Open Jarvis settings, google plugin, "
+                 "and press Connect again.")
+READ_BACK_TRIES = 3
+READ_BACK_PAUSE = 1.0
+UNCHECKED = " Google didn't show it back yet, so I couldn't check it."
 NO_CLIENT = ("Google isn't set up yet. Add the OAuth client ID and secret in Jarvis settings, "
              "under the google plugin.")
 CLIENT_FILES = "client_secret*.json"
@@ -90,6 +100,38 @@ def event_preview(args: dict) -> str:
                      for name, key in fields.items() if args.get(key))
 
 
+def read_back(look) -> dict | None:
+    """Ask Google for what we just made, a few times: it can lag right after a write.
+    look(): the item, or None when it isn't there (yet)."""
+    for attempt in range(READ_BACK_TRIES):
+        if attempt:
+            time.sleep(READ_BACK_PAUSE)
+        try:
+            found = look()
+        except HttpError as error:
+            if error.resp.status not in (404, 410):
+                raise
+            found = None
+        if found:
+            return found
+    return None
+
+
+def gone(look) -> bool:
+    """A deleted event: Google says 404/410, or shows it as cancelled."""
+    for attempt in range(READ_BACK_TRIES):
+        if attempt:
+            time.sleep(READ_BACK_PAUSE)
+        try:
+            if look().get("status") == "cancelled":
+                return True
+        except HttpError as error:
+            if error.resp.status in (404, 410):
+                return True
+            raise
+    return False
+
+
 def email_preview(args: dict) -> str:
     """The whole email, for the yes card."""
     return f"To: {args['to']}\nSubject: {args['subject']}\n\n{args['body']}"
@@ -110,7 +152,8 @@ class GooglePlugin(BasePlugin):
         saved = self.ctx.secrets.get("token")
         if not saved:
             return None
-        creds = Credentials.from_authorized_user_info(json.loads(saved), SCOPES)
+        info = json.loads(saved)
+        creds = Credentials.from_authorized_user_info(info, info.get("scopes") or SCOPES)
         if not creds.valid and creds.refresh_token:
             try:
                 creds.refresh(Request())
@@ -161,6 +204,12 @@ class GooglePlugin(BasePlugin):
             self.signing_in = True
             asyncio.get_running_loop().run_in_executor(None, self.sign_in)
         return None
+
+    def can_compose(self) -> bool:
+        """Tokens from before drafts existed lack the compose permission."""
+        saved = self.ctx.secrets.get("token")
+        scopes = (json.loads(saved).get("scopes") if saved else None) or SCOPES
+        return COMPOSE in scopes
 
     async def call(self, work, name: str, version: str, sign_in: bool = True) -> ToolResult:
         """Run work(api). sign_in False is for plugins checking in the background (their
@@ -237,6 +286,15 @@ class GooglePlugin(BasePlugin):
                  handler=self.gmail_send, risk="confirm",
                  confirm_prompt="Send the email to {to} with the subject {subject}?",
                  preview=email_preview),
+            Tool(name="gmail_draft",
+                 description="Save an email as a draft in the user's Gmail, without sending it. "
+                             "For a reply, set reply_to_id to the [id ...] of the email being "
+                             "answered.",
+                 input_schema={"type": "object", "properties": {
+                     "to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"},
+                     "reply_to_id": {"type": "string", "default": ""}},
+                     "required": ["to", "subject", "body"]},
+                 handler=self.gmail_draft),
         ]
 
     def list_events(self, api, start: datetime, end: datetime) -> ToolResult:
@@ -271,8 +329,13 @@ class GooglePlugin(BasePlugin):
                 return ToolResult("An event at a time needs an end time.", is_error=True)
             event = {"summary": args["title"], "location": args.get("location", ""),
                      "start": when_field(args["start"]), "end": when_field(end)}
-            api.events().insert(calendarId="primary", body=event).execute()
-            return ToolResult(f"Added {args['title']}.")
+            made = api.events().insert(calendarId="primary", body=event).execute()
+            found = read_back(lambda: api.events().get(calendarId="primary",
+                                                       eventId=made["id"]).execute())
+            ok = bool(found and found.get("summary") == args["title"]
+                      and found.get("status") != "cancelled")
+            proof = receipt("event_created", made["id"], f"{args['title']} on {args['start']}", ok)
+            return ToolResult(f"Added {args['title']}." + ("" if ok else UNCHECKED), receipt=proof)
         return await self.call(add, "calendar", "v3")
 
     async def calendar_update_event(self, args: dict) -> ToolResult:
@@ -285,7 +348,11 @@ class GooglePlugin(BasePlugin):
             if args.get("end"):
                 change["end"] = when_field(args["end"])
             api.events().patch(calendarId="primary", eventId=args["event_id"], body=change).execute()
-            return ToolResult(f"Changed {args['title']}.")
+            found = read_back(lambda: api.events().get(calendarId="primary",
+                                                       eventId=args["event_id"]).execute())
+            ok = bool(found and found.get("summary") == args["title"])
+            proof = receipt("event_changed", args["event_id"], f"Changed to {args['title']}", ok)
+            return ToolResult(f"Changed {args['title']}." + ("" if ok else UNCHECKED), receipt=proof)
         return await self.call(update, "calendar", "v3")
 
     async def event_target(self, args: dict) -> str:
@@ -302,7 +369,10 @@ class GooglePlugin(BasePlugin):
     async def calendar_delete_event(self, args: dict) -> ToolResult:
         def delete(api):
             api.events().delete(calendarId="primary", eventId=args["event_id"]).execute()
-            return ToolResult(f"Deleted {args['title']}.")
+            ok = gone(lambda: api.events().get(calendarId="primary",
+                                               eventId=args["event_id"]).execute())
+            proof = receipt("event_deleted", args["event_id"], f"Deleted {args['title']}", ok)
+            return ToolResult(f"Deleted {args['title']}." + ("" if ok else UNCHECKED), receipt=proof)
         return await self.call(delete, "calendar", "v3")
 
     async def gmail_search(self, args: dict) -> ToolResult:
@@ -332,21 +402,48 @@ class GooglePlugin(BasePlugin):
                               untrusted=True)
         return await self.call(read, "gmail", "v1", sign_in=not args.get("background"))
 
+    @staticmethod
+    def message_for(api, args: dict) -> dict:
+        """The Gmail API message for to/subject/body, in the same thread for a reply."""
+        email = EmailMessage()
+        email["To"], email["Subject"] = args["to"], args["subject"]
+        email.set_content(args["body"])
+        message = {}
+        if args.get("reply_to_id"):
+            original = api.users().messages().get(
+                userId="me", id=args["reply_to_id"], format="metadata",
+                metadataHeaders=["Message-ID", "References"]).execute()
+            email["In-Reply-To"] = header(original, "Message-ID")
+            email["References"] = (f"{header(original, 'References')} "
+                                   f"{header(original, 'Message-ID')}").strip()
+            message["threadId"] = original["threadId"]
+        message["raw"] = base64.urlsafe_b64encode(email.as_bytes()).decode()
+        return message
+
     async def gmail_send(self, args: dict) -> ToolResult:
         def send(api):
-            email = EmailMessage()
-            email["To"], email["Subject"] = args["to"], args["subject"]
-            email.set_content(args["body"])
-            message = {}
-            if args.get("reply_to_id"):
-                original = api.users().messages().get(
-                    userId="me", id=args["reply_to_id"], format="metadata",
-                    metadataHeaders=["Message-ID", "References"]).execute()
-                email["In-Reply-To"] = header(original, "Message-ID")
-                email["References"] = (f"{header(original, 'References')} "
-                                       f"{header(original, 'Message-ID')}").strip()
-                message["threadId"] = original["threadId"]
-            message["raw"] = base64.urlsafe_b64encode(email.as_bytes()).decode()
-            api.users().messages().send(userId="me", body=message).execute()
-            return ToolResult(f"Sent to {args['to']}.")
+            sent = api.users().messages().send(userId="me", body=self.message_for(api, args)).execute()
+            found = read_back(lambda: api.users().messages().get(
+                userId="me", id=sent["id"], format="metadata",
+                metadataHeaders=["To", "Subject"]).execute())
+            ok = bool(found and "SENT" in found.get("labelIds", [])
+                      and args["to"].lower() in header(found, "To").lower())
+            proof = receipt("email_sent", sent["id"],
+                            f"Email to {args['to']}, subject {args['subject']}", ok)
+            return ToolResult(f"Sent to {args['to']}." + ("" if ok else UNCHECKED), receipt=proof)
         return await self.call(send, "gmail", "v1")
+
+    async def gmail_draft(self, args: dict) -> ToolResult:
+        if self.ctx.secrets.get("token") and not self.can_compose():
+            return ToolResult(NEEDS_COMPOSE, is_error=True)
+
+        def draft(api):
+            made = api.users().drafts().create(
+                userId="me", body={"message": self.message_for(api, args)}).execute()
+            found = read_back(lambda: api.users().drafts().get(
+                userId="me", id=made["id"], format="metadata").execute())
+            proof = receipt("email_drafted", made["id"],
+                            f"Draft to {args['to']}, subject {args['subject']}", bool(found))
+            return ToolResult(f"Saved a draft to {args['to']} in Gmail."
+                              + ("" if found else UNCHECKED), receipt=proof)
+        return await self.call(draft, "gmail", "v1", sign_in=not args.get("background"))

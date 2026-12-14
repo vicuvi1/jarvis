@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from core.alerts import TimerAlert
 from core.numbers import spoken_number
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.receipts import receipt
 
 UNIT_SECONDS = {"second": 1, "minute": 60, "hour": 3600}
 NUMBER = r"(?P<amount>\d+|[a-z]+(?:[ -][a-z]+)?)"
@@ -206,6 +207,17 @@ class TimersPlugin(BasePlugin):
 
     def cancel(self, alarm_id: int) -> bool:
         return self.ctx.store.execute("DELETE FROM alarms WHERE id = ?", (alarm_id,)).rowcount > 0
+
+    def proof(self, kind: str, expected: float | None = None) -> dict:
+        """Read back the row just added (no await since add()): its stored due time, local."""
+        row = self.ctx.store.execute(
+            "SELECT id, due, label FROM alarms WHERE id = (SELECT max(id) FROM alarms) AND kind = ?",
+            (kind,)).fetchone()
+        ok = bool(row) and (expected is None or row[1] == expected)
+        number, due, label = row if row else (0, 0, "")
+        when = f"{datetime.fromtimestamp(due):%a %d %b %H:%M}" if row else ""
+        names = {"timer": "timer_set", "alarm": "alarm_set", "reminder": "reminder_set"}
+        return receipt(names[kind], str(number), f"{label} · {when}".strip(" ·"), ok)
 
     def alarms(self) -> list[tuple]:
         return self.ctx.store.execute(
@@ -487,8 +499,9 @@ class TimersPlugin(BasePlugin):
 
     async def set_timer_tool(self, args: dict) -> ToolResult:
         said = self.start_timer(int(args["seconds"]), args.get("label", ""))
+        proof = self.proof("timer")
         await self.offer_undo()
-        return ToolResult(said)
+        return ToolResult(said, receipt=proof)
 
     async def set_reminder_tool(self, args: dict) -> ToolResult:
         try:
@@ -499,15 +512,12 @@ class TimersPlugin(BasePlugin):
             return ToolResult("That time has already passed.", is_error=True)
         label = args["text"]
         stamp = due.timestamp()
-        number = self.add(stamp, "reminder", label, f"Reminder: {label}.")
-        row = self.ctx.store.execute(
-            "SELECT due, label FROM alarms WHERE id = ? AND kind = 'reminder'", (number,)
-        ).fetchone()
-        if not row or tuple(row) != (stamp, label):
+        self.add(stamp, "reminder", label, f"Reminder: {label}.")
+        proof = self.proof("reminder", stamp)
+        if not proof["verified"]:
             return ToolResult("Reminder could not be verified. Check the list before retrying.",
                               is_error=True)
-        return ToolResult(f"Okay, I'll remind you at {when_text(due)} to {label}.",
-                          receipt=f"Reminder #{number} · {due.isoformat()}")
+        return ToolResult(f"Okay, I'll remind you at {when_text(due)} to {label}.", receipt=proof)
 
     async def set_alarm_tool(self, args: dict) -> ToolResult:
         try:
@@ -521,7 +531,8 @@ class TimersPlugin(BasePlugin):
             if day:
                 return ToolResult("That time has already passed.", is_error=True)
             due += timedelta(days=1)
-        return ToolResult(self.start_alarm(due, args.get("repeat", "")))
+        said = self.start_alarm(due, args.get("repeat", ""))
+        return ToolResult(said, receipt=self.proof("alarm"))
 
     async def list_tool(self, args: dict) -> ToolResult:
         rows = []

@@ -433,3 +433,8 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
   a test; old `review`/`incomplete` rows become `partial`, `stopped` becomes `failed`
 - A job is `done` only when every outward action has a checked receipt (`core/receipts.py`)
 - Final contract shapes in `documentation/contracts.md`
+
+### Slice 2: receipts with read-back — done 2026-12-14
+- Gmail send and the new Gmail draft, calendar add/change/delete, documents (written to a temporary
+  file, reopened, then renamed), timers, reminders, alarms, todo and notes prove their result
+- When Google doesn't show the result back the reply says so and the receipt is not verified

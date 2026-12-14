@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 from core.plugin import BasePlugin, Tool, ToolResult
+from core.receipts import receipt
 from plugins.documents import makers
 
 MAX_NAME = 80
@@ -37,6 +38,48 @@ def file_name(title: str) -> str:
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", title)
     name = re.sub(r"\s+", " ", name).strip(" .")[:MAX_NAME].strip(" .")
     return name or "Jarvis"
+
+
+def has_words(text: str, title: str) -> bool:
+    """Every word of the title is in the text (PDF text can come back with other spacing)."""
+    found = set(re.findall(r"\w+", text.lower()))
+    return all(word in found for word in re.findall(r"\w+", title.lower()))
+
+
+def check_file(path: Path, title: str) -> str:
+    """Reopen a written file with the matching reader. Returns what is wrong, or ""."""
+    kind = path.suffix.lower()
+    if kind == ".pdf":
+        from pypdf import PdfReader
+        pages = PdfReader(str(path)).pages
+        text = "".join(page.extract_text() or "" for page in pages[:2])
+        return "" if pages and has_words(text, title) else "the PDF has no pages or no title"
+    if kind == ".docx":
+        from docx import Document
+        text = "\n".join(paragraph.text for paragraph in Document(str(path)).paragraphs)
+        return "" if text.strip() and has_words(text, title) else "the Word file has no title"
+    if kind == ".xlsx":
+        from openpyxl import load_workbook
+        book = load_workbook(str(path), read_only=True)
+        sheets = len(book.sheetnames)
+        book.close()
+        return "" if sheets else "the workbook has no sheets"
+    if kind == ".pptx":
+        from pptx import Presentation
+        deck = Presentation(str(path))
+        text = " ".join(shape.text_frame.text for slide in deck.slides for shape in slide.shapes
+                        if shape.has_text_frame)
+        return "" if len(deck.slides) and has_words(text, title) else "the slides have no title"
+    if kind == ".png":
+        from PIL import Image
+        with Image.open(path) as picture:
+            picture.verify()
+        return ""
+    if kind == ".svg":
+        import xml.etree.ElementTree as ET
+        root = ET.parse(path).getroot()
+        return "" if root.tag.endswith("svg") else "the drawing is not an SVG picture"
+    return "unknown file type"
 
 
 def free_path(folder: Path, title: str, extension: str) -> Path:
@@ -141,20 +184,33 @@ class DocumentsPlugin(BasePlugin):
         ]
 
     async def save(self, title: str, extension: str, write) -> ToolResult:
-        """Find a free name, write the file on a worker thread, open it."""
+        """Find a free name, write a temporary file on a worker thread, reopen it to check it,
+        then give it its real name and open it. A file that fails is deleted."""
         folder = self.folder()
+        temporary = None
         try:
             folder.mkdir(parents=True, exist_ok=True)
             path = free_path(folder, title, extension)
-            detail = await asyncio.to_thread(write, path)
-            size = path.stat().st_size
-            if not size:
+            temporary = path.with_name(f"{path.stem}.tmp{extension}")
+            detail = await asyncio.to_thread(write, temporary)
+            if not temporary.stat().st_size:
                 return ToolResult("The saved document is empty.", is_error=True)
+            problem = await asyncio.to_thread(check_file, temporary, str(title))
+            if problem:
+                return ToolResult(f"Couldn't make the file: {problem}.", is_error=True)
+            temporary.rename(path)
+            temporary = None
+            size = path.stat().st_size
         except (ValueError, KeyError, TypeError, IndexError) as error:
             return ToolResult(f"Couldn't make the file: {error}", is_error=True)
         except OSError as error:
             return ToolResult(f"Couldn't save the file in {folder}: {error.strerror or error}",
                               is_error=True)
+        except Exception as error:  # noqa: BLE001
+            return ToolResult(f"Couldn't check the file: {error}", is_error=True)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
         opened = ""
         if self.ctx.settings.get("open_when_done"):
             try:
@@ -163,7 +219,8 @@ class DocumentsPlugin(BasePlugin):
             except OSError:
                 opened = ", but Windows couldn't open it"
         return ToolResult(f"Saved {path.name}{detail or ''} in {folder}{opened}.",
-                          receipt=f"{path} ({size} bytes)")
+                          receipt=receipt("file_written", str(path), f"{path.name} ({size} bytes)",
+                                          True))
 
     async def make_pdf(self, args: dict) -> ToolResult:
         content = str(args.get("content", ""))[:MAX_TEXT]
