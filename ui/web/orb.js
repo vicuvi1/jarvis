@@ -752,7 +752,7 @@ function update(now){
  paused=reduced.matches || quality==="minimal" || body.dataset.state==="muted" || resting;
  const activeVoice=body.dataset.state==="thinking" || body.dataset.state==="speaking";
  const busy=pressure>8 || small || activeVoice;
- const period=1000/(busy ? (quality==="full" ? 24 : 18) : quality==="full" ? 30 : 24);
+ const period=1000/(quality==="full" ? 60 : busy ? 45 : 60);
  if(!paused)frame=requestAnimationFrame(update);
  if(!paused && last && now-last<period-1)return;
  const elapsed=last ? now-last : period;
@@ -775,7 +775,7 @@ function update(now){
  }
  const audio=mode===3 ? host.style.getPropertyValue("--voice") :
    mode===1 ? body.style.getPropertyValue("--level") : 0;
- const size=min(small ? 256 : busy ? 480 : quality==="full" ? 720 : 560,
+ const size=min(small ? 360 : busy ? (quality==="full" ? 900 : 720) : quality==="full" ? 1024 : 840,
    Math.round(host.clientWidth*1.3*devicePixelRatio));
  if(!size)return;
  if(width!==size){
