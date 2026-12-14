@@ -989,7 +989,7 @@ class JarvisApp:
     def dashboard(self) -> dict:
         """Everything the start page shows: what Jarvis can offer to do, timers, weather, and
         the numbers on the left."""
-        tasks, memory, routines = (self.plugin(name) for name in ("tasks", "memory", "routines"))
+        tasks, memory, protocols = (self.plugin(name) for name in ("tasks", "memory", "protocols"))
         today = self.today()
         self.warn_about_spending(today["spent"])
         return {
@@ -999,7 +999,7 @@ class JarvisApp:
             "todos": self.todos(),
             "name": memory.call_name() if memory else "",
             "noticed": len(memory.suggestions()) if memory else 0,
-            "routines": routines.names() if routines else [],
+            "routines": [one["name"] for one in protocols.overview()] if protocols else [],
             "task": tasks.newest(scoped=True) if tasks and not self.manager.private else None,
             "briefing": tasks.briefing_suggestion() if tasks and not self.manager.private else None,
             "pins": self.things.pins(),

@@ -18,12 +18,12 @@ class Things:
         self.app = app
 
     def all(self) -> dict:
-        notes, routines, todo, projects = (
-            self.app.plugin(name) for name in ("notes", "routines", "todo", "projects"))
+        notes, protocols, todo, projects = (
+            self.app.plugin(name) for name in ("notes", "protocols", "todo", "projects"))
         return {
             "notes": notes.everything() if notes else [],
             "timers": self.app.timers(),
-            "routines": routines.overview() if routines else [],
+            "routines": protocols.overview() if protocols else [],
             "pins": self.pins(),
             "projects": projects.overview() if projects else [],
             "has_todos": bool(todo and not todo.not_ready()),
@@ -99,12 +99,14 @@ class Things:
             self.app.cancel_timer(timer_id)
 
     def change_routine(self, action: str, name: str, text: str) -> str | None:
-        routines = self.app.plugin("routines")
+        protocols = self.app.plugin("protocols")
+        if not protocols:
+            return "The protocols plugin is off."
         if action == "run":
-            return self.app.engine.run(routines.run_and_tell(name), timeout=RUN_TIMEOUT_SECS) \
-                or "That routine is gone."
+            return self.app.engine.run(protocols.run_and_tell(name), timeout=RUN_TIMEOUT_SECS) \
+                or "That protocol is gone."
         if action == "delete":
-            self.app.engine.run(routines.delete_tool({"name": name}))
+            protocols.delete_named(name)
         return None
 
     def todos(self) -> dict:
