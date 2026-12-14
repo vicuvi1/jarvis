@@ -27,15 +27,20 @@ MAX_THINGS = 120
 LABEL_CHARS = 80
 IDLE_SECS = 300
 LOAD_MS = 20000
+PUBLIC_HOST_TTL_SECS = 60
+MAX_QUERY_CHARS = 200
 RISKY = re.compile(
     r"\b(buy|pay|place order|order now|checkout|check out|purchase|book|reserve|subscribe|"
     r"sign up|register|send|submit|post|publish|delete|remove|cancel|confirm|donate|transfer|"
-    r"apply now|accept|agree|unsubscribe|log ?out|sign out)\b", re.IGNORECASE)
+    r"apply now|accept|agree|unsubscribe|log ?out|sign out|"
+    r"trimite|cump[aă]r[aă]|pl[aă]te[sș]te|[sș]terge|comand[aă]|rezerv[aă]|anuleaz[aă]|"
+    r"confirm[aă]|public[aă]|deconectare|ie[sș]ire)\b", re.IGNORECASE)
 SECRET_FIELD = re.compile(r"pass|pwd|card|cc-|cvc|cvv|iban|ssn|security|otp|one-time|"
                           r"\bpin\b|verification|2fa|token", re.IGNORECASE)
 SEARCH_FIELD = re.compile(r"^(q|query|search|s|k|keywords?)$|search", re.IGNORECASE)
 NEVER_SAVE = {".exe", ".msi", ".bat", ".cmd", ".ps1", ".scr", ".js", ".vbs", ".lnk", ".com",
-              ".jar", ".hta", ".reg", ".dll", ".appx", ".msix"}
+              ".jar", ".hta", ".reg", ".dll", ".appx", ".msix", ".py", ".pyw", ".sh",
+              ".html", ".htm", ".svg", ".zip", ".iso", ".msc", ".pif", ".cpl", ".wsf"}
 DOWNLOADS = Path.home() / "Downloads" / "Jarvis"
 
 # Marks every visible link, button and field with data-jarvis="<number>" and describes it.
@@ -103,7 +108,7 @@ class BrowserPlugin(BasePlugin):
         self.playwright = self.browser = self.page = None
         self.things: dict[int, dict] = {}
         self.text = ""
-        self.public_hosts: dict[str, bool] = {}
+        self.public_hosts: dict[str, tuple[bool, float]] = {}
         self.lock = asyncio.Lock()
         self.last_used = 0.0
         self.closer: asyncio.Task | None = None
@@ -168,15 +173,18 @@ class BrowserPlugin(BasePlugin):
         if parts.scheme not in ("http", "https") or not parts.hostname:
             return False
         host = parts.hostname
-        if host not in self.public_hosts:
+        now = time.monotonic()
+        cached = self.public_hosts.get(host)
+        if not cached or cached[1] <= now:
             try:
                 found = await asyncio.get_running_loop().getaddrinfo(
                     host, parts.port or 443, type=socket.SOCK_STREAM)
             except OSError:
                 return False
-            self.public_hosts[host] = bool(found) and all(
+            allowed = bool(found) and all(
                 ipaddress.ip_address(info[4][0]).is_global for info in found)
-        return self.public_hosts[host]
+            self.public_hosts[host] = (allowed, now + PUBLIC_HOST_TTL_SECS)
+        return self.public_hosts[host][0]
 
     async def guard(self, route):
         url = route.request.url
@@ -252,6 +260,9 @@ class BrowserPlugin(BasePlugin):
         url = args["url"].strip()
         if "://" not in url:
             url = f"https://{url}"
+        if len(urlparse(url).query) > MAX_QUERY_CHARS:
+            return ToolResult("That web address has too much data in its query string.",
+                              is_error=True)
         if not await self.public(url):
             return ToolResult("I only open web pages on the public internet (http or https).",
                               is_error=True)
@@ -363,6 +374,12 @@ class BrowserPlugin(BasePlugin):
                                   is_error=True)
             DOWNLOADS.mkdir(parents=True, exist_ok=True)
             target = DOWNLOADS / name
+            if target.exists():
+                stem, suffix = target.stem, target.suffix
+                number = 2
+                while target.exists():
+                    target = DOWNLOADS / f"{stem} ({number}){suffix}"
+                    number += 1
             await file.save_as(target)
             return ToolResult(f"Saved {target}")
 

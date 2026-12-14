@@ -3,6 +3,7 @@
     transcript -> RouterProcessor -> user aggregator -> Claude Haiku (plugin tools) -> ...
                                                                    ... -> assistant aggregator
 """
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -86,13 +87,16 @@ def with_time_note(text: str, now: datetime | None = None) -> str:
     return f"{text}\n[Now: {now:%A %d %B %Y, %H:%M}]"
 
 
+PLUGIN_DATA_CLOSE = re.compile(r"</\s*plugin_data\s*>", re.IGNORECASE)
+
+
 def system_prompt(base: str, contexts: dict[str, str]) -> str:
     """The voice system prompt, then each plugin's saved data (like remembered facts) wrapped
     in <plugin_data> tags. The data goes last so the cached prefix (tools + base prompt) only
     changes when the data does."""
     parts = [base]
     for name, text in contexts.items():
-        text = text.replace("</plugin_data>", "</ plugin_data>")
+        text = PLUGIN_DATA_CLOSE.sub("</ plugin_data>", text)
         parts.append(f'<plugin_data plugin="{name}">\n{text}\n</plugin_data>')
     return "\n\n".join(parts)
 

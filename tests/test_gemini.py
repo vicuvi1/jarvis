@@ -29,7 +29,8 @@ def gemini(jarvis, tmp_path, monkeypatch):  # noqa: F811
 
 def test_only_videos_need_a_yes_and_claude_develops_the_prompt(gemini, jarvis):  # noqa: F811
     tools = jarvis.manager.tools()
-    assert tools["gemini__make_picture"][1].risk == "safe"
+    picture = tools["gemini__make_picture"][1]
+    assert picture.risk == "confirm" and "{prompt}" in picture.confirm_prompt
     video = tools["gemini__make_video"][1]
     assert video.risk == "confirm" and "{prompt}" in video.confirm_prompt
     assert "develop their idea" in video.input_schema["properties"]["prompt"]["description"]

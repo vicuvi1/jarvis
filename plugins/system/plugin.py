@@ -46,6 +46,10 @@ PROGRAM_NAMES = {"vscode": "code", "vs code": "code", "visual studio code": "cod
                  "terminal": "windowsterminal", "calculator": "calculatorapp"}
 NEVER_CLOSED = ("explorer", "textinputhost", "shellexperiencehost", "searchhost",
                 "startmenuexperiencehost")
+BLOCKED_APPS = {"powershell", "windows powershell", "command prompt", "cmd",
+                "windows terminal", "terminal", "git bash", "wsl",
+                "registry editor", "regedit", "task scheduler"}
+MAX_URL_QUERY_CHARS = 180
 # What people call an app -> the words in its Start menu name.
 SHORT_NAMES = {"vs code": "visual studio code", "vscode": "visual studio code",
                "explorer": "file explorer", "ppt": "powerpoint"}
@@ -593,6 +597,10 @@ class SystemPlugin(BasePlugin):
         return ToolResult("Muted." if args["muted"] else "Unmuted.")
 
     async def open_app_tool(self, args: dict) -> ToolResult:
+        wanted = args["name"].strip().lower().removesuffix(" app")
+        if wanted in BLOCKED_APPS or any(b in wanted for b in ("powershell", "regedit", "command prompt")):
+            return ToolResult("Jarvis doesn't open terminals or system administration tools automatically.",
+                              is_error=True)
         before = {handle for handle, _, _ in open_windows()}
         opened = await self.open_app(args["name"])
         if not opened:
@@ -615,11 +623,15 @@ class SystemPlugin(BasePlugin):
 
     async def open_website_tool(self, args: dict) -> ToolResult:
         url = args["url"].strip()
+        if "\n" in url or "\r" in url:
+            return ToolResult("Only https addresses of websites can be opened.", is_error=True)
         if "://" not in url:
             url = f"https://{url}"
         parts = urlsplit(url)
         if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
             return ToolResult("Only https addresses of websites can be opened.", is_error=True)
+        if len(parts.query) > MAX_URL_QUERY_CHARS:
+            return ToolResult("That web address has too much data in its query string.", is_error=True)
         webbrowser.open(url)
         return ToolResult(f"Opened {parts.hostname} in the browser.")
 

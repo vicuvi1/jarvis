@@ -52,7 +52,8 @@ class GeminiPlugin(BasePlugin):
                              "Gemini subscription (Nano Banana), in their own Chrome. Runs in "
                              "the background, about a minute; the file is saved, opened, and "
                              "Jarvis says when.",
-                 input_schema=schema, handler=self.make_picture),
+                 input_schema=schema, handler=self.make_picture, risk="confirm",
+                 confirm_prompt="Make a picture with your Gemini subscription: {prompt}?"),
             Tool(name="make_video",
                  description="Make a short video (about 8 seconds, with sound) with the user's "
                              "Gemini subscription (Veo), in their own Chrome. Runs in the "

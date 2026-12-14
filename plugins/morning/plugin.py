@@ -1232,6 +1232,8 @@ class MorningPlugin(BasePlugin):
                     "days": {"type": "string", "enum": ["every day", "weekdays"]},
                     "skip_next": {"type": "boolean"}}},
                 handler=self.set_wake_up_tool,
+                risk="confirm",
+                confirm_prompt="Change your wake-up alarm?",
             ),
         ]
 
