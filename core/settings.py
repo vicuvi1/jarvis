@@ -39,6 +39,7 @@ DEFAULTS = {
     "alerts_phone": "all",
     "alerts_until": 0,
     "brain": "claude",
+    "jobs_brain": "claude",
     "providers": [],
     "keep_recordings": True,
     "corrections": [],

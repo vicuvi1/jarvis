@@ -7,7 +7,6 @@ setting, off by default).
 import re
 from collections.abc import Callable
 
-import anthropic
 from pipecat.frames.frames import (
     ProposedUserStartedSpeakingFrame,
     ProposedUserStoppedSpeakingFrame,
@@ -16,6 +15,8 @@ from pipecat.frames.frames import (
     VADUserStoppedSpeakingFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+
+from core import llm
 
 NEW_PARAGRAPH = re.compile(r"\s*\bnew paragraph\b[\s,.;:]*", re.IGNORECASE)
 NEW_LINE = re.compile(r"\s*\bnew ?line\b[\s,.;:]*", re.IGNORECASE)
@@ -46,18 +47,14 @@ async def clean_up(text: str, api_key: str, names: list[str], on_usage=None) -> 
     if names:
         system += f" Names and terms the user uses, spelled right: {', '.join(names)}."
     try:
-        async with anthropic.AsyncAnthropic(
-                api_key=api_key, timeout=CLEANUP_TIMEOUT_SECS, max_retries=0) as client:
-            response = await client.messages.create(
-                model=CLEANUP_MODEL, max_tokens=4096, system=system,
-                thinking={"type": "disabled"}, output_config={"effort": "low"},
-                messages=[{"role": "user", "content": f"<dictation>\n{text}\n</dictation>"}],
-            )
-    except anthropic.APIError:
+        async with llm.claude_client(CLEANUP_TIMEOUT_SECS, 0, api_key) as client:
+            response = await llm.complete(
+                [{"role": "user", "content": f"<dictation>\n{text}\n</dictation>"}],
+                system=system, model=CLEANUP_MODEL, max_tokens=4096,
+                thinking={"type": "disabled"}, effort="low", client=client, log_usage=on_usage)
+    except llm.LLMError:
         return text
-    if on_usage:
-        on_usage(CLEANUP_MODEL, response.usage.input_tokens, response.usage.output_tokens)
-    cleaned = "".join(block.text for block in response.content if block.type == "text").strip()
+    cleaned = response.text
     if response.stop_reason != "end_turn" or not cleaned or len(cleaned) > 2 * len(text) + 20:
         return text
     return cleaned

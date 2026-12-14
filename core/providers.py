@@ -40,10 +40,11 @@ def api_key(provider: dict) -> str:
     return Secrets("app").get(secret_name(provider["id"])) or "no-key"
 
 
-def chosen(settings: dict) -> dict | None:
-    """The provider that answers, or None for Claude."""
+def chosen(settings: dict, key: str = "brain") -> dict | None:
+    """The provider that answers (key "brain") or does background jobs (key "jobs_brain"), or
+    None for Claude."""
     return next((provider for provider in settings.get("providers", [])
-                 if provider["id"] == settings.get("brain")), None)
+                 if provider["id"] == settings.get(key)), None)
 
 
 def price(text) -> float | None:
@@ -84,8 +85,9 @@ def add(settings: Settings, values: dict) -> dict:
 def remove(settings: Settings, provider_id: str):
     """Forget the provider and its key. If it was answering, Claude takes over."""
     settings.set("providers", [p for p in settings.get("providers") if p["id"] != provider_id])
-    if settings.get("brain") == provider_id:
-        settings.set("brain", CLAUDE)
+    for key in ("brain", "jobs_brain"):
+        if settings.get(key) == provider_id:
+            settings.set(key, CLAUDE)
     Secrets("app").delete(secret_name(provider_id))
 
 

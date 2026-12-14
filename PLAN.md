@@ -485,3 +485,11 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
   this" gives the background job a budget it stops at
 - Each answer shows "Haiku · $0.002" (and why, when upgraded) in the window
 - Not done: an "agent" pattern; Haiku already hands multi-step jobs to the tasks plugin itself
+
+### Slice 2: provider-neutral client — done 2026-12-14
+- `core/llm.py` `complete()`: Claude or any OpenAI-compatible provider, Claude-shaped messages on
+  both, usage logged in one place, one `LLMError` (offline / limit / other). A refusal stays a
+  stop reason, not an error
+- The worker and the 8 side callers use it; web searches are now counted in Spending
+- Settings → "Who does background jobs" (`jobs_brain`); a job done by another AI gets no screen tools
+- Not done: jobs still need ANTHROPIC_API_KEY to start, even when another AI does them

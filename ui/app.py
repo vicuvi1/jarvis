@@ -432,6 +432,9 @@ class Api:
     def choose_brain(self, brain: str) -> dict:
         return self._app.choose_brain(brain)
 
+    def choose_jobs_brain(self, brain: str) -> dict:
+        return self._app.choose_jobs_brain(brain)
+
     def test_provider(self, provider_id: str) -> dict:
         return self._app.test_provider(provider_id)
 
@@ -1375,7 +1378,7 @@ class JarvisApp:
     def provider_list(self) -> dict:
         """The user's AI providers (never their keys) and which one answers."""
         return {"providers": self.settings.get("providers"), "presets": providers.PRESETS,
-                "brain": self.settings.get("brain")}
+                "brain": self.settings.get("brain"), "jobs_brain": self.settings.get("jobs_brain")}
 
     def add_provider(self, values: dict) -> dict:
         try:
@@ -1389,6 +1392,11 @@ class JarvisApp:
         providers.remove(self.settings, provider_id)
         if was_answering:
             self.restart_engine()
+        return self.provider_list()
+
+    def choose_jobs_brain(self, brain: str) -> dict:
+        """Who does the next background jobs: no restart, each job picks it up when it starts."""
+        self.settings.set("jobs_brain", brain)
         return self.provider_list()
 
     def choose_brain(self, brain: str) -> dict:

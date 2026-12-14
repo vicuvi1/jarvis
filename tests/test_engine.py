@@ -292,7 +292,7 @@ def test_spoken_new_line_and_new_paragraph_become_line_breaks():
 
 
 async def test_clean_up_falls_back_to_the_heard_text(monkeypatch):
-    from voice import dictation
+    from core import llm
 
     replies = []
 
@@ -310,17 +310,17 @@ async def test_clean_up_falls_back_to_the_heard_text(monkeypatch):
             self.request = request
             replies.append(request)
             if "broken" in request["messages"][0]["content"]:
-                raise dictation.anthropic.APIConnectionError(request=None)
-            return SimpleNamespace(stop_reason="end_turn",
+                raise llm.anthropic.APIConnectionError(request=None)
+            return SimpleNamespace(stop_reason="end_turn", model="claude-haiku-5-5",
                                    usage=SimpleNamespace(input_tokens=90, output_tokens=12),
                                    content=[SimpleNamespace(type="text", text=FakeClaude.says)])
 
-    monkeypatch.setattr(dictation.anthropic, "AsyncAnthropic", FakeClaude)
+    monkeypatch.setattr(llm.anthropic, "AsyncAnthropic", FakeClaude)
     FakeClaude.says = "Hi Ana, what time is it?"
     used = []
     assert await clean_up("hi anna what chime is it", "key", ["Ana"],
                           on_usage=lambda *counts: used.append(counts)) == "Hi Ana, what time is it?"
-    assert used == [("claude-haiku-5-5", 90, 12)]
+    assert used == [("claude-haiku-5-5", 90, 12, 0, 0)]
     assert "Ana" in replies[0]["system"] and "<dictation>" in replies[0]["messages"][0]["content"]
     FakeClaude.says = "It is three o'clock. " * 20
     assert await clean_up("what time is it", "key", []) == "what time is it"

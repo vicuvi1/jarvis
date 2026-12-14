@@ -1,0 +1,230 @@
+"""One way to ask a language model outside the voice pipeline: Claude (the Anthropic API) or
+any OpenAI-compatible provider the user added (core/providers.py).
+
+Messages and replies use Claude's shape on both: a reply's content is a list of blocks with
+.type "text" (.text) or "tool_use" (.id, .name, .input), and tool results go back as
+{"type": "tool_result", ...} blocks. The OpenAI branch converts to its format and back. Usage is
+logged here, so callers don't. Transport errors become one LLMError; a refusal is not an
+error, it comes back as stop_reason "refusal".
+
+Boring on purpose: two branches, no provider plugins. The voice LLM doesn't use this (Pipecat's
+AnthropicLLMService stays)."""
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from types import SimpleNamespace
+
+import anthropic
+import openai
+
+from core import providers
+from core.settings import env_var
+from core.usage import cost
+
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+STOP_REASONS = {"tool_calls": "tool_use", "stop": "end_turn", "length": "max_tokens",
+                "content_filter": "refusal"}
+
+
+@dataclass
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_input_tokens: int = 0
+    cache_creation_input_tokens: int = 0
+
+
+@dataclass
+class Reply:
+    content: list
+    stop_reason: str
+    model: str
+    usage: Usage = field(default_factory=Usage)
+    dollars: float | None = None
+
+    @property
+    def text(self) -> str:
+        return "\n".join(block.text for block in self.content if block.type == "text").strip()
+
+    @property
+    def tool_calls(self) -> list:
+        return [block for block in self.content if block.type == "tool_use"]
+
+
+class LLMError(Exception):
+    """kind: "offline" (no connection, a timeout or the service is down), "limit" (rate
+    limited) or "other"."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind = kind
+
+
+class LLMUnavailable(LLMError):
+    """Offline or rate limited: not the caller's fault, try again later."""
+
+
+def claude_client(timeout: float = 60, retries: int = 2,
+                  api_key: str | None = None) -> anthropic.AsyncAnthropic:
+    """A Claude client a plugin keeps open and passes to complete() for each call."""
+    return anthropic.AsyncAnthropic(api_key=api_key or env_var("ANTHROPIC_API_KEY"),
+                                    timeout=timeout, max_retries=retries)
+
+
+async def complete(messages: list, *, system: str, model: str, max_tokens: int,
+                   log_usage: Callable[..., None] | None = None, tools: list | None = None,
+                   effort: str | None = None, thinking: dict | None = None,
+                   fallbacks: bool = False, cache: bool = False, betas: list | None = None,
+                   provider: dict | None = None, client=None, timeout: float = 60,
+                   retries: int = 2, api_key: str | None = None) -> Reply:
+    """One call. provider: None for Claude, else a provider from the settings (its own model is
+    used; effort, thinking, fallbacks and caching are Claude's and left out). client: an
+    already open client to reuse (tests put a stand-in here)."""
+    try:
+        if provider:
+            reply = await ask_other(messages, system, max_tokens, tools, provider, client,
+                                    timeout, retries)
+        else:
+            reply = await ask_claude(messages, system, model, max_tokens, tools, effort, thinking,
+                                     fallbacks, cache, betas, client, timeout, retries, api_key)
+    except (anthropic.APIConnectionError, openai.APIConnectionError,
+            anthropic.InternalServerError, openai.InternalServerError) as error:
+        raise LLMUnavailable("offline", str(error)) from error
+    except (anthropic.RateLimitError, openai.RateLimitError) as error:
+        raise LLMUnavailable("limit", str(error)) from error
+    except (anthropic.APIError, openai.APIError) as error:
+        raise LLMError("other", str(error)) from error
+    if log_usage:
+        counts = reply.usage
+        if provider:
+            log_usage(reply.model, counts.input_tokens, counts.output_tokens,
+                      counts.cache_read_input_tokens, 0, provider=provider["name"],
+                      dollars=reply.dollars)
+        else:
+            log_usage(reply.model, counts.input_tokens, counts.output_tokens,
+                      counts.cache_read_input_tokens, counts.cache_creation_input_tokens)
+    return reply
+
+
+async def ask_claude(messages, system, model, max_tokens, tools, effort, thinking, fallbacks,
+                     cache, betas, client, timeout, retries, api_key=None) -> Reply:
+    request = {"model": model, "max_tokens": max_tokens, "system": system, "messages": messages}
+    if tools:
+        request["tools"] = tools
+    if effort:
+        request["output_config"] = {"effort": effort}
+    if thinking:
+        request["thinking"] = thinking
+    if cache:
+        request["cache_control"] = {"type": "ephemeral"}
+    betas = list(betas or []) + ([FALLBACK_BETA] if fallbacks else [])
+    own = client is None
+    if own:
+        client = claude_client(timeout, retries, api_key)
+    try:
+        if betas:
+            extra = {"fallbacks": "default"} if fallbacks else {}
+            response = await client.beta.messages.create(**request, betas=betas, **extra)
+        else:
+            response = await client.messages.create(**request)
+    finally:
+        if own:
+            await client.close()
+    counts = response.usage
+    usage = Usage(counts.input_tokens, counts.output_tokens,
+                  getattr(counts, "cache_read_input_tokens", 0) or 0,
+                  getattr(counts, "cache_creation_input_tokens", 0) or 0)
+    dollars = cost(response.model, usage.input_tokens, usage.output_tokens,
+                   usage.cache_read_input_tokens, usage.cache_creation_input_tokens)
+    return Reply(list(response.content), response.stop_reason, response.model, usage, dollars)
+
+
+async def ask_other(messages, system, max_tokens, tools, provider, client, timeout,
+                    retries) -> Reply:
+    request = {"model": provider["model"], "max_tokens": max_tokens,
+               "messages": to_openai(system, messages)}
+    functions = [as_function(tool) for tool in tools or [] if "input_schema" in tool]
+    if functions:
+        request["tools"] = functions
+    own = client is None
+    if own:
+        client = openai.AsyncOpenAI(api_key=providers.api_key(provider),
+                                    base_url=provider["base_url"], timeout=timeout,
+                                    max_retries=retries)
+    try:
+        response = await client.chat.completions.create(**request)
+    finally:
+        if own:
+            await client.close()
+    choice = response.choices[0]
+    content = []
+    if choice.message.content:
+        content.append(SimpleNamespace(type="text", text=choice.message.content))
+    for call in choice.message.tool_calls or []:
+        try:
+            arguments = json.loads(call.function.arguments or "{}")
+        except json.JSONDecodeError:
+            arguments = {}
+        content.append(SimpleNamespace(type="tool_use", id=call.id, name=call.function.name,
+                                       input=arguments))
+    counts = response.usage
+    prompt, reply = (counts.prompt_tokens or 0, counts.completion_tokens or 0) if counts else (0, 0)
+    details = getattr(counts, "prompt_tokens_details", None)
+    cached = getattr(details, "cached_tokens", 0) or 0
+    usage = Usage(prompt - cached, reply, cached)
+    stop = STOP_REASONS.get(choice.finish_reason, choice.finish_reason or "end_turn")
+    return Reply(content, stop, provider["model"], usage, providers.dollars(provider, prompt, reply))
+
+
+def as_function(tool: dict) -> dict:
+    """A Claude tool definition as an OpenAI function."""
+    return {"type": "function", "function": {
+        "name": tool["name"], "description": tool.get("description", ""),
+        "parameters": tool["input_schema"]}}
+
+
+def as_dict(block) -> dict:
+    if isinstance(block, dict):
+        return block
+    if hasattr(block, "model_dump"):
+        return block.model_dump()
+    return vars(block)
+
+
+def result_text(content) -> str:
+    """A tool result's content as plain text; pictures are left out (with a note)."""
+    if isinstance(content, str):
+        return content
+    parts = []
+    for block in map(as_dict, content or []):
+        parts.append(block.get("text", "") if block.get("type") == "text" else "[picture left out]")
+    return "\n".join(parts)
+
+
+def to_openai(system: str, messages: list) -> list[dict]:
+    """Claude-style messages as OpenAI chat messages. Blocks other than text, tool calls and
+    tool results (pictures, server tool results) are left out."""
+    converted = [{"role": "system", "content": system}] if system else []
+    for message in messages:
+        content = message["content"]
+        if isinstance(content, str):
+            converted.append({"role": message["role"], "content": content})
+            continue
+        texts, calls, results = [], [], []
+        for block in map(as_dict, content):
+            if block.get("type") == "text":
+                texts.append(block["text"])
+            elif block.get("type") == "tool_use":
+                calls.append({"id": block["id"], "type": "function", "function": {
+                    "name": block["name"], "arguments": json.dumps(block["input"])}})
+            elif block.get("type") == "tool_result":
+                results.append({"role": "tool", "tool_call_id": block["tool_use_id"],
+                                "content": result_text(block.get("content"))})
+        if message["role"] == "assistant":
+            converted.append({"role": "assistant", "content": "\n".join(texts) or None}
+                             | ({"tool_calls": calls} if calls else {}))
+        else:
+            converted.extend(results)
+            if texts:
+                converted.append({"role": "user", "content": "\n".join(texts)})
+    return converted

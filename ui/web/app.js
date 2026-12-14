@@ -1497,6 +1497,7 @@ function renderProviders(data) {
   const others = data.providers.map((provider) => [provider.id, `${provider.name} · ${provider.model}`]);
   fillSelect($("brain"), [["claude", "Claude Haiku (recommended)"], ...others], data.brain);
   fillSelect($("bar-brain"), [["claude", "Claude Haiku"], ...others, [ADD_PROVIDER, "Add another AI…"]], data.brain);
+  fillSelect($("jobs-brain"), [["claude", "Claude (recommended)"], ...others], data.jobs_brain);
   $("providers").replaceChildren(...data.providers.map((provider) => {
     const item = make("li", "memory");
     const text = make("div", "routine-text");
@@ -1684,6 +1685,9 @@ async function chooseBrain(brain) {
 }
 
 $("brain").addEventListener("change", (event) => chooseBrain(event.target.value));
+$("jobs-brain").addEventListener("change", async (event) => {
+  renderProviders(await window.pywebview.api.choose_jobs_brain(event.target.value));
+});
 $("bar-brain").addEventListener("change", async (event) => {
   if (event.target.value !== ADD_PROVIDER) return chooseBrain(event.target.value);
   await openSettings("ai");

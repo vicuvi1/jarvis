@@ -7,11 +7,10 @@ Claude again, this time with search on, and returns the short answer as untruste
 """
 from datetime import datetime
 
-import anthropic
 import httpx
 
+from core import llm
 from core.plugin import BasePlugin, Tool, ToolResult
-from core.settings import env_var
 
 MODEL = "claude-haiku-5-5"
 SEARCH_TOOL = "web_search_20250305"
@@ -30,7 +29,7 @@ class WebPlugin(BasePlugin):
     """Answers questions about current events, prices and facts from a live web search."""
 
     async def setup(self):
-        self.client = anthropic.AsyncAnthropic(api_key=env_var("ANTHROPIC_API_KEY"))
+        self.client = llm.claude_client()
 
     async def teardown(self):
         await self.client.close()
@@ -85,10 +84,9 @@ class WebPlugin(BasePlugin):
                 "max_uses": self.ctx.settings.get("max_searches")}
         messages = [{"role": "user", "content": question}]
         for _ in range(MAX_RESUMES + 1):
-            response = await self.client.messages.create(
-                model=MODEL, max_tokens=1024, system=SYSTEM, tools=[tool], messages=messages,
-                output_config={"effort": "low"},
-            )
+            response = await llm.complete(messages, system=SYSTEM, model=MODEL, max_tokens=1024,
+                                          tools=[tool], effort="low", client=self.client,
+                                          log_usage=self.ctx.log_usage)
             if response.stop_reason != "pause_turn":
                 break
             messages.append({"role": "assistant", "content": response.content})

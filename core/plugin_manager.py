@@ -16,11 +16,13 @@ import httplib2
 import httpx
 from loguru import logger
 
+from core import providers
 from core.actions import Actions
 from core.approvals import Approvals
 from core.bus import EventBus
 from core.continuity import Continuity
 from core.db import log_tool_call, search_history, user_messages
+from core.llm import LLMUnavailable
 from core.manifest import ManifestError, load_manifest, value_problems
 from core.mistakes import add_idea, counts, repeated
 from core.paths import DATA_DIR, PLUGINS_DIR
@@ -48,7 +50,7 @@ OUTWARD_UNKNOWN = "I couldn't tell whether it went through. Nothing was repeated
 # towards disabling the plugin.
 TEMPORARY_ERRORS = (OSError, TimeoutError, aiohttp.ClientError, httpx.TransportError,
                     httplib2.HttpLib2Error, google.auth.exceptions.TransportError, anthropic.APIConnectionError,
-                    anthropic.InternalServerError, anthropic.RateLimitError)
+                    anthropic.InternalServerError, anthropic.RateLimitError, LLMUnavailable)
 
 
 @dataclass
@@ -332,6 +334,8 @@ class PluginManager:
             agent_tools=self.all_tools if "agent" in manifest["permissions"] else None,
             continuity=Continuity(self) if "agent" in manifest["permissions"] else None,
             run_agent_tool=self.run_tool if "agent" in manifest["permissions"] else None,
+            jobs_provider=(partial(providers.chosen, self.app_settings, "jobs_brain")
+                           if "agent" in manifest["permissions"] else lambda: None),
             log_call=(lambda tool, status, name=info.name: log_tool_call(self.db, name, tool, {}, status))
             if "agent" in manifest["permissions"] else None,
         )

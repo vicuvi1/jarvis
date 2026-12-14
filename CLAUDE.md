@@ -40,8 +40,14 @@ Haiku, easy to add many plugins over time.
   answers need no clock-tool round trip.
 - Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
   OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
-  confirm gate). https only, except localhost; keys in the keyring. Background tasks, second
-  opinions and dictation clean-up stay on Claude.
+  confirm gate). https only, except localhost; keys in the keyring. Second opinions, dictation
+  clean-up and the other side calls stay on Claude; background jobs can use a provider too
+  (setting `jobs_brain`; such a job gets no screen tools).
+- `core/llm.py` `complete()`: every Claude call outside the voice pipeline (worker, titles,
+  journal, media, meetings, memory, second opinion, web, dictation) goes through it. Claude-shaped
+  messages on both branches (Anthropic, OpenAI-compatible), usage logged there, transport errors
+  become `LLMError` (`LLMUnavailable` counts as a temporary plugin error). Plugins keep one
+  `llm.claude_client()` open and pass it in (tests put stand-ins there).
 - Model choice (`brain/intelligence.py` `choose`, setting `intelligence`: `"adaptive"` = Automatic,
   the default): plain rules on what the user said or typed at the PC, never on other text. Order:
   "think harder" / "maximum intelligence" (Opus high), the daily limit, research (background job),
