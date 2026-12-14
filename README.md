@@ -548,6 +548,27 @@ Without setup, web questions use Anthropic's web search (4–6 s, about $0.01 ea
 answers in about 1–2 s, create a free key at tavily.com (1,000 searches a month, no credit
 card) and paste it in ⚙ → Plugins → web → Tavily API key.
 
+### Phone calls
+
+**Jarvis calls for you.** Say "call the dentist at +40 21 123 4567 and find a time next week after
+3, not Wednesday — bring me the options". Jarvis shows the whole plan (number, goal, limits, what
+it may and may never say) and dials only after your yes. On the call it first says it is an AI
+assistant calling for you, agrees to nothing unless you allowed it for that call, and comes back
+with the options that fit. Say "hang up" or "pass the call to me" at any time; "tell the call …"
+answers its questions. Emergency and premium-rate numbers are never called. No audio is recorded.
+
+Real calls cost money (every carrier charges for the normal phone network). Jarvis uses **Telnyx**,
+about $1 a month for a number plus about a cent a minute: make an account, buy a number, create a
+Call Control connection, then fill in ⚙ → Plugins → calls (provider, key, connection id, number,
+your name, your mobile). The call audio reaches this PC through **Tailscale Funnel**: run once
+`tailscale funnel --bg --https=8443 http://127.0.0.1:8767` and enter the Funnel name. Limits by
+default: 10 minutes a call, 5 calls a day, $10 a month.
+
+**You call Jarvis, for free.** In the companion app on your phone, tap 📞: talk hands-free, Jarvis
+answers in your phone's voice. It goes over Tailscale like the rest of the app, so it costs
+nothing and only your paired phone can do it. (Telegram bots can't take voice calls; send a voice
+note there instead.)
+
 ### Alarms and reminders on your phone
 
 "Wake me up at 6:30 every weekday", "Set an alarm for 7 am". An alarm rings with Windows'

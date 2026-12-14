@@ -50,6 +50,7 @@ from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
 from core import log, providers
 from core.alerts import allowed
 from core.approvals import Approvals, new_id
+from core.loops import spawn
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
 from core.turns import TurnLog
@@ -146,6 +147,7 @@ class VoiceEngine:
         self.conversation = False
         self.conversation_timer: asyncio.TimerHandle | None = None
         self.manager.bus.subscribe("ask", self._on_ask)
+        self.manager.bus.subscribe("call_start", self._on_call_start)
         self.remote_queue: deque[dict] = deque()
         self.remote_turn: dict | None = None
         self.request: dict = {}
@@ -1017,6 +1019,24 @@ class VoiceEngine:
     async def _withdraw_yes(self, callback):
         """Only dismiss a question still owned by this worker."""
         self.approvals.cancel(lambda action: action.run is callback)
+
+    async def _on_call_start(self, event: dict):
+        """The calls plugin starts a phone call: its own pipeline, beside the desk one."""
+        event["accepted"] = True
+        spawn(self._run_call(event), "phone call pipeline")
+
+    async def _run_call(self, event: dict):
+        from voice.call_pipeline import run_call
+
+        session = event["session"]
+        try:
+            session = await run_call(event["call"], session, event["events"], ready=event["ready"])
+        except Exception:  # noqa: BLE001 - a broken call must not stop Jarvis
+            logger.exception("The phone call failed")
+            session.ended = session.ended or "line dropped"
+            event["ready"].set()
+        if not event["done"].done():
+            event["done"].set_result(session)
 
     async def _ask_yes(self, question: dict):
         """A plugin that is already at work needs a yes for its next step (a protocol that is

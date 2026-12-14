@@ -332,6 +332,20 @@ Each plugin = folder `plugins/<name>/` with:
   job cancel. Phone approvals (the user's decision, 2026-12-14): only job/protocol/schedule ones, never
   payments, deleting or calls (`phone_may_answer`), with the PIN; the engine takes them on bus topic
   `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js` as is
+- Phone calls (`plugins/calls`, `brain/calls.py`, `voice/call_pipeline.py`; roadmap phase 7): `calls__plan`
+  (safe) checks the number (`check_number`: E.164, never emergency/short or premium-rate numbers) and fills
+  safe limits (commit nothing unless the user said so for that call, forbidden facts); `calls__place`
+  ("confirm", the plan on the yes card, through `run_once`; `check` finds the provider call id so a retry
+  never dials twice). One call at a time (resource `"phone_line"`), calls a day and a monthly cost cap.
+  The plugin publishes `"call_start"`; the engine runs a separate Pipecat pipeline per call (Telnyx media
+  stream on a local WebSocket behind Tailscale Funnel, audio only after the start event names the call we
+  dialled). Our code says the AI disclosure first; `CallSession` gives the call LLM only note_option,
+  dtmf, ask_user and end, wraps the other side as `<other_side>` data, and `guard` replaces forbidden
+  facts and commitments before TTS. Voicemail by its words (hang up, no message), 20 s silence, the
+  minute cap. The summary's times must be recorded options (`only_recorded`). No audio is kept;
+  transcripts 30 days. Real calls need Telnyx (setting `provider`, off by default); tests use
+  `tests/calls/fake_business.py`. Calling Jarvis yourself is free: the companion's 📞 call mode
+  (browser VAD, voice notes up, the phone's own voice reads the spoken part)
 - ntfy (`plugins/phone`): full text only for the categories ticked in setting `alerts_phone` (default
   timer, reminder, alarm, job_done, approval); the others get one line without details (`REDACTED`),
   "other" gets nothing; nothing in private mode; errors log only the status, never the topic

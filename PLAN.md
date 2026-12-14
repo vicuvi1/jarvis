@@ -694,3 +694,46 @@ deleting and calls; Tailscale; keep Telegram; keep ntfy with redaction.
    marked 📱, its answer not spoken at the PC
 4. Telegram: send a voice note; ask something, then ask at the PC while it thinks: each gets its own answer
 
+
+## Roadmap phase 7 — Phone calls (`documentation/07-phone-calls.md`)
+
+The user's answers (2026-12-14): it should be free where possible, Telegram if it can; the tunnel
+was left to us (Tailscale Funnel, already used for the companion); commit to nothing by default;
+incoming calls for the owner only. Calls to businesses can't be free (every carrier charges for
+the phone network) and Telegram bots can't make or take voice calls, so: everything is built and
+tested against a simulated call, Telnyx (the cheapest) sits behind setting `provider` (off), and
+the free way to call Jarvis is the companion's 📞 call mode.
+
+### Slices 1-3: plan, call brain, pipeline, simulation — done 2026-12-14
+- `brain/calls.py` (plan checks, guard, limits, voicemail, summary check), `plugins/calls` (tools,
+  tables `calls`/`call_turns`, caps, the job card), `voice/call_pipeline.py` (one Pipecat pipeline
+  per call), `tests/test_calls.py` (text mode) and `tests/test_call_audio.py` (a whole call over the
+  WebSocket against `tests/calls/fake_business.py`)
+- Deviations: the call brain is a plain `complete()` loop per sentence, not Pipecat's LLM service, so
+  the guard and limits run in testable code (first word after ~1 LLM call; measure on a real call);
+  voicemail by its words, not Pipecat's LLM-based `VoicemailDetector` (no extra cost); phone menus
+  through the `dtmf` tool (Telnyx send_dtmf), not `IVRNavigator`; the fake business speaks Telnyx's
+  media protocol (we use Telnyx), not Twilio's; the live card is the job card (turns as steps,
+  options as the checklist) with "hang up"/"tell the call"/"pass the call to me" by voice or text
+- Calendar check: an option is flagged when its date and time appear in the next 31 days of events
+
+### Slice 4: real provider — waiting for the user
+- `plugins/calls/telnyx.py` (place, hangup, transfer, send_dtmf over REST). Needs a Telnyx account,
+  number and key, and `tailscale funnel`. First real call only to the user's own phone, user plays
+  the receptionist; then write latency to first word and cost here
+
+### Slice 5: takeover — done (transfer), listening in not built
+- "Pass the call to me": Jarvis says so, then Telnyx transfers to setting `your_mobile`
+
+### Slice 6: owner calls — done the free way
+- Companion 📞 call mode: the page listens (level-based, 1 s of quiet ends a sentence), sends each
+  sentence as a voice note, and reads the spoken part of the answer with the phone's own voice.
+  Owner only because the companion is paired and on Tailscale. Calls to a Telnyx number are not
+  answered (not built)
+
+### Manual test
+1. Phone: open the companion, tap 📞, ask "what's the weather", then a follow-up; tap End call
+2. PC (simulation only, no provider): "call the dentist at +40 21 123 4567 and find a time next week
+   after 3, not Wednesday" → the yes card shows the plan; with provider off Jarvis explains Telnyx
+3. "Call 112" → refused
+

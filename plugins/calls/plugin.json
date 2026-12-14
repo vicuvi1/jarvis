@@ -1,0 +1,24 @@
+{
+  "name": "calls",
+  "version": "1.0.0",
+  "description": "Jarvis phones a business for you (\"call the dentist and find a time next week after 3, not Wednesday, bring me the options\"). You see the whole plan and say yes before it dials; Jarvis says first that it is an AI assistant calling for you, never shares what the plan forbids, agrees to nothing unless you allowed it for that call, and comes back with checked options. No recordings. Real calls need Telnyx (about $1/month for a number plus about a cent a minute) and Tailscale Funnel; emergency and premium-rate numbers are never called.",
+  "class": "CallsPlugin",
+  "enabled": true,
+  "permissions": ["network", "secrets", "plugins"],
+  "settings": {
+    "provider": {"type": "string", "title": "Phone provider", "enum": ["off", "telnyx"], "default": "off"},
+    "telnyx_api_key": {"type": "string", "title": "Telnyx API key", "secret": true, "default": ""},
+    "telnyx_connection_id": {"type": "string", "title": "Telnyx Call Control connection id", "default": ""},
+    "from_number": {"type": "string", "title": "Your Telnyx number", "description": "With country code, like +40 31 123 4567", "default": ""},
+    "funnel_host": {"type": "string", "title": "This PC's Tailscale Funnel name", "description": "Like mypc.tail1234.ts.net. Run once: tailscale funnel --bg --https=8443 http://127.0.0.1:8767", "default": ""},
+    "port": {"type": "integer", "title": "Local call port", "default": 8767, "min": 1024, "max": 65535},
+    "your_name": {"type": "string", "title": "Your name, as Jarvis says it on calls", "default": ""},
+    "your_mobile": {"type": "string", "title": "Your mobile (for passing a call to you)", "default": ""},
+    "stt": {"type": "string", "title": "Speech recognition on calls", "enum": ["parakeet", "whisper-small", "deepgram"], "default": "parakeet"},
+    "max_minutes": {"type": "integer", "title": "Longest call (minutes)", "default": 10, "min": 1, "max": 30},
+    "calls_per_day": {"type": "integer", "title": "Calls per day", "default": 5, "min": 1, "max": 20},
+    "monthly_dollars": {"type": "number", "title": "Monthly cost limit ($)", "default": 10, "min": 1, "max": 100},
+    "dollars_per_minute": {"type": "number", "title": "Price per minute ($), for the limit", "default": 0.02, "min": 0, "max": 1},
+    "keep_transcripts_days": {"type": "integer", "title": "Keep call transcripts (days)", "default": 30, "min": 0, "max": 365}
+  }
+}
