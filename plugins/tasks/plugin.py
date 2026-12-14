@@ -31,6 +31,7 @@ from datetime import datetime, timedelta
 import anthropic
 
 from core import receipts
+from core.actions import action_key
 from core.continuity import same_scope, worker_scope
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
 from core.settings import env_var
@@ -684,8 +685,11 @@ class Worker:
             self.begin(goal, [], [])
             await self.finish(task_id, "failed", "Unreadable checkpoint. No actions replayed.")
             return
+        await self.settle()
         writes = [a for a in self.journal if a["name"] not in READS]
-        if checkpoint is None or writes:
+        unproven = [a for a in writes if a["state"] != "ok"
+                    or not (receipts.as_receipt(a.get("receipt")) or {}).get("verified")]
+        if checkpoint is None or unproven:
             reason = "Interrupted job. Review prior actions before continuing. Nothing was replayed."
             if writes:
                 self.save_progress()
@@ -1125,7 +1129,33 @@ class Worker:
                               is_error=True)
         if tool.target and await tool.target(args) != target:
             return ToolResult("It changed in the meantime, so it didn't run.", is_error=True)
-        return await self.dispatch(action, args)
+        return await self.run_outward(action, tool, args)
+
+    async def run_outward(self, action, tool, args):
+        """A "confirm" tool through the action journal (core/actions.py): never twice."""
+        actions = self.ctx.actions
+        if not actions:
+            return await self.dispatch(action, args)
+        plain = {key: value for key, value in args.items() if key != "background"}
+        action["key"] = action_key("job", f"task-{self.task_id}", action["name"], plain)
+        action["args"] = plain
+        self.save_progress()
+        return await actions.run_once(action["key"], action["name"], args,
+                                      lambda: self.dispatch(action, args), tool.check,
+                                      origin="job", job_id=f"task-{self.task_id}")
+
+    async def settle(self):
+        """After a restart: find out what the outward actions that may have run really did."""
+        actions = self.ctx.actions
+        for entry in self.journal:
+            if entry["state"] != "uncertain" or not entry.get("key") or not actions:
+                continue
+            tool = self.ctx.agent_tools().get(entry["name"])
+            found = await actions.settle(entry["key"], entry.get("args", {}),
+                                         tool.check if tool else None)
+            if found:
+                entry.update(state="ok", receipt=found)
+        self.save_progress()
 
     async def update_plan(self, call_id: str, args: dict) -> dict:
         steps = args.get("steps")

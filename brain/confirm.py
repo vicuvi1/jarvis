@@ -72,6 +72,7 @@ class ConfirmGate:
         self.approvals = approvals if approvals is not None else Approvals()
         self.on_change = on_change
         self.shown = None
+        self.request_id = ""
         self.approvals.listeners.append(self.refresh)
 
     def detach(self):

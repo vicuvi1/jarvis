@@ -285,7 +285,7 @@ class GooglePlugin(BasePlugin):
                      "required": ["to", "subject", "body"]},
                  handler=self.gmail_send, risk="confirm",
                  confirm_prompt="Send the email to {to} with the subject {subject}?",
-                 preview=email_preview),
+                 preview=email_preview, check=self.gmail_sent),
             Tool(name="gmail_draft",
                  description="Save an email as a draft in the user's Gmail, without sending it. "
                              "For a reply, set reply_to_id to the [id ...] of the email being "
@@ -432,6 +432,19 @@ class GooglePlugin(BasePlugin):
                             f"Email to {args['to']}, subject {args['subject']}", ok)
             return ToolResult(f"Sent to {args['to']}." + ("" if ok else UNCHECKED), receipt=proof)
         return await self.call(send, "gmail", "v1")
+
+    async def gmail_sent(self, args: dict) -> dict | None:
+        """The email in Sent from the last day, when we can't tell whether it went out."""
+        def look(api):
+            subject = args["subject"].replace('"', "")
+            found = api.users().messages().list(
+                userId="me", q=f'in:sent to:{args["to"]} subject:"{subject}" newer_than:1d',
+                maxResults=1).execute().get("messages", [])
+            return found[0]["id"] if found else None
+        api = await self.service("gmail", "v1", sign_in=False)
+        found = await asyncio.to_thread(look, api) if api else None
+        return receipt("email_sent", found, f"Email to {args['to']}, subject {args['subject']}",
+                       True) if found else None
 
     async def gmail_draft(self, args: dict) -> ToolResult:
         if self.ctx.secrets.get("token") and not self.can_compose():

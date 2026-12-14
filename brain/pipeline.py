@@ -48,6 +48,7 @@ from brain.navigation import Navigation
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
 from core import providers
+from core.approvals import new_id
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
 from core.usage import log_usage
@@ -161,6 +162,7 @@ class RouterProcessor(FrameProcessor):
     async def handle(self, text: str, *, local: bool = False, typed: bool = False) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
         self.request = ""
+        self.confirm.request_id = new_id()
         await self.start_fresh_after_a_break()
         if self.written:
             await self.push_frame(LLMMessagesAppendFrame(run_llm=False, messages=[
