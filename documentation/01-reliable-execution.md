@@ -1,8 +1,8 @@
 # Roadmap phase 1 — Reliable execution and verified outcomes
 
-> Read `docs/roadmap/00-overview.md` and `CLAUDE.md` first. This phase **defines** the shared
+> Read `documentation/00-overview.md` and `CLAUDE.md` first. This phase **defines** the shared
 > contracts in overview section 4; every later phase depends on them. If you have to change a
-> contract's shape, write the final shape to `docs/roadmap/contracts.md`.
+> contract's shape, write the final shape to `documentation/contracts.md`.
 
 ## 0. Questions for the user (ask before the slice that needs the answer)
 
@@ -246,7 +246,7 @@ restarts the engine only when a setting that needs it changed (keep a set
 Each slice: tests first or alongside, full suite green, PLAN.md note, ship.
 
 1. **Contracts + statuses.** `core/work.py` statuses, migration, `Outcome` fix, UI mirror +
-   test. `core/receipts.py`. `docs/roadmap/contracts.md` if anything changed.
+   test. `core/receipts.py`. `documentation/contracts.md` if anything changed.
 2. **Receipts with read-back** for Gmail, Calendar, documents (tmp-then-rename), timers,
    reminders, alarms, todo, notes. Fake-API tests for each, including "API says OK but
    read-back fails → `verified: False`".

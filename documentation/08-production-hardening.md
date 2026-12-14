@@ -1,6 +1,6 @@
 # Roadmap phase 8 — Production hardening
 
-> Read `docs/roadmap/00-overview.md` and `CLAUDE.md` first. **Slice 1 (CI) can and should be
+> Read `documentation/00-overview.md` and `CLAUDE.md` first. **Slice 1 (CI) can and should be
 > built right away, before phase 1** — it protects every other phase. The other slices
 > come last, after phases 1–7 (or whichever the user built).
 

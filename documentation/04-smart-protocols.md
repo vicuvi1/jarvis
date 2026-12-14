@@ -1,6 +1,6 @@
 # Roadmap phase 4 — Smart protocols and proactive behaviour
 
-> Read `docs/roadmap/00-overview.md` and `CLAUDE.md` first. Uses phase 1's approval inbox,
+> Read `documentation/00-overview.md` and `CLAUDE.md` first. Uses phase 1's approval inbox,
 > action journal, resource coordinator (`hands`) and scheduler (`core/schedule.py`). Phase 3
 > (procedures, commitments) is helpful but not required.
 

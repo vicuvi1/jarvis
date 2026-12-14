@@ -1,6 +1,6 @@
 # Roadmap phase 3 — Adaptive intelligence and deeper memory
 
-> Read `docs/roadmap/00-overview.md` and `CLAUDE.md` first. Uses phase 1's action journal,
+> Read `documentation/00-overview.md` and `CLAUDE.md` first. Uses phase 1's action journal,
 > receipts and request ids. Keep the code simple: the user must be able to explain it.
 
 ## 0. Questions for the user

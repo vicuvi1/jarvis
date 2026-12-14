@@ -1,6 +1,6 @@
 # Roadmap phase 5 — Natural conversation and voice
 
-> Read `docs/roadmap/00-overview.md` and `CLAUDE.md` first. Uses phase 1's job inbox
+> Read `documentation/00-overview.md` and `CLAUDE.md` first. Uses phase 1's job inbox
 > (`tasks__change`) for amending running tasks. Everything else here is independent and can
 > be built in parallel with phases 2–4.
 

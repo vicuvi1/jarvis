@@ -1,6 +1,6 @@
 # Roadmap phase 7 — Phone calls (Jarvis calls for you, you call Jarvis)
 
-> Read `docs/roadmap/00-overview.md` and `CLAUDE.md` first. Needs phase 1 (approvals, action
+> Read `documentation/00-overview.md` and `CLAUDE.md` first. Needs phase 1 (approvals, action
 > journal, resources, statuses) and phase 6's request ids/channels. **Build everything
 > against a simulated call first; no real call until the user says so.**
 
