@@ -1,6 +1,6 @@
 # Roadmap phase 6 — Mobile companion and remote continuity
 
-> Read `docs/roadmap/00-overview.md` and `CLAUDE.md` first. Needs phase 1 (request ids and
+> Read `documentation/00-overview.md` and `CLAUDE.md` first. Needs phase 1 (request ids and
 > channels — overview 4.5 —, approval inbox, job statuses). Fix section 4.1 (privacy leaks)
 > **first**, even before the rest of the phase: they are live problems today.
 

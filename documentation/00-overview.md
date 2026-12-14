@@ -147,7 +147,7 @@ These come from `CLAUDE.md` and the user's standing preferences. They are not op
 ## 4. Shared contracts (defined in Phase 1, used by all later phases)
 
 Later phases must use these names and shapes. If Phase 1 had to change one, it records the
-final shape in `docs/roadmap/contracts.md`; read that file first if it exists.
+final shape in `documentation/contracts.md`; read that file first if it exists.
 
 ### 4.1 Job status (replaces the ad-hoc strings)
 `queued · working · waiting · needs_you · verifying · done · partial · failed · cancelled · uncertain`
@@ -224,6 +224,6 @@ was asleep. I've prepared it now.").
 ## 6. How to hand a phase to a Claude Code session
 
 Give it: this overview, the phase file, and say "Build roadmap phase N. Follow
-`docs/roadmap/00-overview.md` section 3. Work slice by slice; ship each slice." The phase file
+`documentation/00-overview.md` section 3. Work slice by slice; ship each slice." The phase file
 lists open questions for the user at the top: ask them before starting the slices they
 affect, not all at once at the beginning.

@@ -1,6 +1,6 @@
 # Roadmap phase 2 — Premium workspace UI
 
-> Read `docs/roadmap/00-overview.md` and `CLAUDE.md` first. Needs phase 1's statuses
+> Read `documentation/00-overview.md` and `CLAUDE.md` first. Needs phase 1's statuses
 > (overview 4.1), approval inbox (4.4) and `initial_state` additions. If phase 1 isn't
 > merged, stop and say so.
 
