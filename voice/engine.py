@@ -728,7 +728,7 @@ class VoiceEngine:
             self._after_stop()
         if kind == "confirmed":
             self.turns.action("confirmed", "confirmed", {})
-        if self.work and self.work.status == "asking" and kind in ("confirmed", "declined"):
+        if self.work and self.work.status == "needs_you" and kind in ("confirmed", "declined"):
             self.work.answered(kind == "confirmed")
             if kind == "declined":
                 self.work.finish("done", "Left as it was.")
@@ -736,17 +736,17 @@ class VoiceEngine:
 
     def _begin_work(self, text: str):
         """A new request, unless it is the yes or no the current work is waiting for."""
-        if self.work and self.work.status == "asking":
+        if self.work and self.work.status == "needs_you":
             if is_yes(text, self.asked) or is_no(text):
                 return
-            self.work.finish("stopped")
+            self.work.finish("cancelled")
             self._show_work()
         self.work = Work("now", text)
 
     def _stop_work(self):
         """The user speaks or types again, which interrupts what Claude was doing."""
-        if self.work and self.work.status == "running":
-            self.work.finish("stopped")
+        if self.work and self.work.status == "working":
+            self.work.finish("cancelled")
             self._show_work()
 
     def _show_work(self):
@@ -904,7 +904,7 @@ class VoiceEngine:
         else:
             self.turns.save()
             self.claude_busy = self.tools_running
-            if self.work and self.work.status == "running" and not self.claude_busy:
+            if self.work and self.work.status == "working" and not self.claude_busy:
                 self.work.finish("done")
                 self._show_work()
             if not self.claude_busy:

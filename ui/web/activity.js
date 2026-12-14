@@ -16,19 +16,20 @@ function fillTable(body, rows) {
   }
 }
 
+// The same list as STATUSES in core/work.py (a test compares them).
 const TASK_STATUS = {
-  queued: "Queued", recovering: "Resuming", waiting: "Waiting for shared tools",
-  running: "Working on it…", done: "Done", failed: "Failed", cancelled: "Cancelled",
-  stopped: "Stopped", asking: "Approval needed", partial: "Partially completed",
-  incomplete: "Incomplete", review: "Ready for review", cancelling: "Stopping…",
+  queued: "Queued", working: "Working on it…", waiting: "Waiting", needs_you: "Needs you",
+  verifying: "Checking the results", done: "Done", partial: "Partly done", failed: "Failed",
+  cancelled: "Cancelled", uncertain: "Not sure it went through",
 };
+const OPEN_STATUSES = ["queued", "working", "waiting", "needs_you", "verifying"];
 
 function renderAutomation(data) {
   const task = $("task");
   const previous = document.activeElement?.dataset.queueAction;
   const jobs = state?.private ? [] : data.jobs || (data.task ? [data.task] : []);
-  const running = jobs.filter(j => ["running","asking","waiting","recovering","cancelling"].includes(j.status))
-    .sort((a,b) => Number(b.status === "asking") - Number(a.status === "asking"));
+  const running = jobs.filter(j => j.status !== "queued" && OPEN_STATUSES.includes(j.status))
+    .sort((a,b) => Number(b.status === "needs_you") - Number(a.status === "needs_you"));
   const queued = jobs.filter(j => j.status === "queued")
     .sort((a,b) => b.priority - a.priority || a.started - b.started);
   const history = jobs.filter(j => !running.includes(j) && !queued.includes(j));
@@ -72,7 +73,7 @@ function renderAutomation(data) {
       if (job.priority) row.append(make("p", "note task-result", "High priority"));
       else action("Prioritize", () => window.pywebview.api.prioritize_task(job.id));
     }
-    if (job.status === "asking") action("Review", () => {
+    if (job.status === "needs_you") action("Review", () => {
       closePanels();
       if (stageOn) openDrawer("chat");
       $("confirm-no").focus();

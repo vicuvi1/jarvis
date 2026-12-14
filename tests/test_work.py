@@ -66,11 +66,11 @@ def test_every_step_is_shown_and_the_answer_ends_the_work(engine):  # noqa: F811
     tool_returns(engine, "c1")
     claude_calls(engine, SET_TIMER)
     started = works(engine)[-1]
-    assert (started["goal"], started["status"]) == ("get my desk ready", "running")
+    assert (started["goal"], started["status"]) == ("get my desk ready", "working")
     assert [(s["title"], s["detail"], s["status"]) for s in started["steps"]] == [
         ("Open an app", "VS Code", "ok"), ("Set a timer", "25", "running")]
     tool_returns(engine, "c2", "Error: no such timer")
-    assert works(engine)[-1]["status"] == "running"
+    assert works(engine)[-1]["status"] == "working"
     claude_answers(engine, "Partly done.")
     last = works(engine)[-1]
     assert last["status"] == "done"
@@ -87,7 +87,7 @@ def ask_to_close(engine):  # noqa: F811
 def test_a_yes_continues_the_same_work(engine):  # noqa: F811
     ask_to_close(engine)
     asked = works(engine)[-1]
-    assert asked["status"] == asked["steps"][1]["status"] == "asking"
+    assert (asked["status"], asked["steps"][1]["status"]) == ("needs_you", "asking")
     hear(engine, "Yes.")
     engine._on_handled("confirmed", "Close YouTube?")
     assert works(engine)[-1]["steps"][1]["status"] == "running"
@@ -114,14 +114,14 @@ def test_a_no_or_another_request_leaves_the_step_undone(engine):  # noqa: F811
     assert works(engine)[-1]["steps"][1]["status"] == "stopped"
     ask_to_close(engine)
     hear(engine, "what's the weather")
-    assert works(engine)[-1]["status"] == "stopped"
+    assert works(engine)[-1]["status"] == "cancelled"
 
 
 def test_talking_over_it_stops_the_work(engine):  # noqa: F811
     hear(engine, "get my desk ready")
     claude_calls(engine, OPEN_CODE, SET_TIMER)
     engine._stop_work()
-    assert works(engine)[-1]["status"] == "stopped"
+    assert works(engine)[-1]["status"] == "cancelled"
     assert {step["status"] for step in works(engine)[-1]["steps"]} == {"stopped"}
 
 
@@ -162,3 +162,21 @@ def test_finishing_keeps_the_time():
     work.started -= 5
     work.finish("done", "Found it.")
     assert work.snapshot()["secs"] >= 5 and not work.open
+
+
+def test_the_window_knows_every_status():
+    import re
+    from pathlib import Path
+
+    from core.work import ACTIVE, STATUSES
+    script = (Path(__file__).parent.parent / "ui" / "web" / "activity.js").read_text(encoding="utf-8")
+    table = script.split("const TASK_STATUS = {", 1)[1].split("};", 1)[0]
+    assert tuple(re.findall(r"(\w+): \"", table)) == STATUSES
+    open_list = script.split("const OPEN_STATUSES = [", 1)[1].split("]", 1)[0]
+    assert set(re.findall(r"\"(\w+)\"", open_list)) == ACTIVE
+
+
+def test_an_unknown_status_still_has_an_announcement():
+    from core.work import Outcome
+    assert Outcome("review", "x").announcement == "Background task finished."
+    assert Outcome("done", "x").announcement == "Background task done."

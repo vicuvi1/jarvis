@@ -149,7 +149,7 @@ function setStatus(value) {
   showHeadline();
   if (value === "listening") hideBanner();
   else setLevel(null);
-  const waiting = value === "thinking" && works.now?.status !== "running";
+  const waiting = value === "thinking" && works.now?.status !== "working";
   if (waiting) addToChat($("thinking"), false);
   $("thinking").hidden = !waiting;
   if (value !== "idle") usedAt = Date.now();
@@ -160,7 +160,7 @@ const cannotAsk = () => lastStatus === "loading" || lastStatus === "error";
 /* The big words next to the eclipse: what Jarvis is doing, or a greeting on the start page. */
 function showHeadline() {
   const shown = document.body.dataset.state;
-  const running = works.now?.status === "running" && shown !== "listening";
+  const running = works.now?.status === "working" && shown !== "listening";
   $("headline").textContent = !$("confirm").hidden ? "I need your yes"
     : running ? "Working on it"
       : shown !== "idle" ? STATUS_TEXT[shown] || shown
@@ -236,7 +236,7 @@ function showConfirm(prompt, preview = "") {
   if (stageOn) openDrawer("chat");
   confirmTimer = setTimeout(() => {
     showConfirm(null);
-    if (works.now?.status === "asking") showWork({ ...works.now, status: "stopped", result: "You didn't answer, so I left it." });
+    if (works.now?.status === "needs_you") showWork({ ...works.now, status: "cancelled", result: "You didn't answer, so I left it." });
   }, CONFIRM_SHOWN_SECS * 1000);
 }
 
@@ -248,7 +248,7 @@ const works = {};
 const workCards = {};
 const backgroundJobs = new Map();
 
-const isOpen = (work) => ["running", "asking", "waiting", "recovering", "queued"].includes(work?.status);
+const isOpen = (work) => OPEN_STATUSES.includes(work?.status);
 
 function showWork(work) {
   if (work.kind === "background" && state?.private) return;
@@ -268,8 +268,8 @@ function showWork(work) {
   if (work.kind === "background") {
     backgroundJobs.set(work.id, work);
     const active = [...backgroundJobs.values()].filter(isOpen);
-    showStageJob(active.find(j => j.status === "asking") ||
-      active.find(j => j.status === "running") || active[0] || work, active);
+    showStageJob(active.find(j => j.status === "needs_you") ||
+      active.find(j => j.status === "working") || active[0] || work, active);
     refreshAutomation().catch(console.warn);
   } else $("thinking").hidden = true;
   renderRuns();
@@ -286,17 +286,17 @@ function workCard(work) {
   }
   const steps = make("ol", "steps");
   steps.append(...work.steps.map(stepRow));
-  if (work.status === "running" && !work.steps.some((step) => step.status === "running")) {
+  if (work.status === "working" && !work.steps.some((step) => step.status === "running")) {
     steps.append(stepRow({ title: work.steps.length ? "Working out what's next" : "Planning the job", detail: "", status: "running" }));
   }
   card.append(steps);
-  if (work.result && work.status !== "running") {
+  if (work.result && work.status !== "working") {
     const result = make("div", "work-result bubble");
     renderReply(result, work.result);
     card.append(result);
   }
   if ((work.kind === "background" && isOpen(work)) ||
-      (work.status === "running" && work.steps.length > 1)) {
+      (work.status === "working" && work.steps.length > 1)) {
     const stop = make("button", "secondary small", "Stop");
     stop.type = "button";
     stop.addEventListener("click", () => stopWork(work));
@@ -1075,7 +1075,7 @@ function offersFrom(data) {
   const { emails = [], events = [] } = data.google || {};
   const todos = data.todos || [];
   const coming = events.filter((event) => minutesUntil(event.time) >= 0);
-  if (["done", "review", "partial", "incomplete"].includes(data.task?.status)) {
+  if (["done", "partial", "uncertain"].includes(data.task?.status)) {
     offer("job", TASK_STATUS[data.task.status], data.task.goal, "Tell me", ask("What did " + data.task.id + " find?"));
   }
   if (data.briefing) {

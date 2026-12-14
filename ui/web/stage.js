@@ -78,10 +78,10 @@ function showStageJob(work, active = []) {
   const running = work.steps.find((step) => step.status === "running");
   box.replaceChildren(
     make("h3", "", work.goal),
-    make("p", "stage-job-step", work.status === "running"
+    make("p", "stage-job-step", work.status === "working"
       ? running?.title || "Planning next step" : TASK_STATUS[work.status] || work.status),
   );
-  if (work.counts?.steps && work.status === "running") box.append(jobGauges(work));
+  if (work.counts?.steps && work.status === "working") box.append(jobGauges(work));
   if (active.length > 1) {
     const queued = active.filter(job => job.status === "queued").length;
     box.append(make("p", "stage-job-step", `${active.length - queued} active · ${queued} queued`));

@@ -425,3 +425,11 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - Phase 10 splits interface scripts and voice error handling, cleans experiment
   imports, and tests these changes. Use python -m scripts.bench_voice for a
   local synthesis comparison. Test live microphone and speaker latency separately.
+
+## Roadmap phase 1 — Reliable execution (`documentation/01-reliable-execution.md`)
+
+### Slice 1: contracts and statuses — done 2026-12-14
+- One status list for jobs and work cards (`core/work.py` `STATUSES`), mirrored in the window with
+  a test; old `review`/`incomplete` rows become `partial`, `stopped` becomes `failed`
+- A job is `done` only when every outward action has a checked receipt (`core/receipts.py`)
+- Final contract shapes in `documentation/contracts.md`

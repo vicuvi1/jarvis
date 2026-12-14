@@ -661,14 +661,14 @@ def tasks_with(jarvis, monkeypatch, replies: list):
 
 @pytest.mark.parametrize("stop,answer,status", [
     ("refusal", "", "failed"), ("end_turn", "  ", "failed"),
-    ("max_tokens", "Truncated", "incomplete"), ("end_turn", "Answer", "review"),
+    ("max_tokens", "Truncated", "partial"), ("end_turn", "Answer", "done"),
 ])
 async def test_background_unverified(jarvis, monkeypatch, stop, answer, status):
     plugin, _ = tasks_with(jarvis, monkeypatch, [claude_says(text(answer), stop_reason=stop)])
     await plugin.start({"goal": "Test"})
     await plugin.latest.running
     assert plugin.newest()["status"] == plugin.latest.progress.status == status
-    assert "task done" not in jarvis.announced[-1]
+    assert ("task done" in jarvis.announced[-1]) == (status == "done")
 
 
 async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, monkeypatch):
@@ -679,7 +679,7 @@ async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, m
     ])
     started = await jarvis.manager.run_tool("tasks__start", {"goal": "Find a cheap flight"})
     assert not started.is_error
-    assert started.content == "task-1 · running."
+    assert started.content == "task-1 · working."
     await plugin.latest.running
 
     assert jarvis.announced == ["Some steps need attention. Review the unfinished steps."]
@@ -728,8 +728,8 @@ async def test_background_task_stops_at_the_step_limit_and_can_be_cancelled(jarv
     await jarvis.manager.update_setting("tasks", "max_steps", 3)
     await jarvis.manager.run_tool("tasks__start", {"goal": "Endless job"})
     await plugin.latest.running
-    assert jarvis.announced == ["Task incomplete. I ran out of steps before finishing."]
-    assert plugin.latest.progress.status == "incomplete"
+    assert jarvis.announced == ["Some steps need attention. I ran out of steps before finishing."]
+    assert plugin.latest.progress.status == "partial"
     assert sent[2]["messages"][-1]["content"][-1]["text"].startswith("This was your last step")
 
     async def never(**request):
@@ -804,7 +804,7 @@ async def test_background_agent_goes_on_after_jarvis_restarts(jarvis, monkeypatc
     assert "[ ] Write summary" in first and "google__gmail_search: 3 emails" in first
     assert jarvis.announced[-1] == "Some steps need attention. Review the unfinished steps."
     statuses = store.execute("SELECT goal, status FROM tasks ORDER BY id").fetchall()
-    assert statuses == [("older", "stopped"), ("Summarize my mail", "partial")]
+    assert statuses == [("older", "failed"), ("Summarize my mail", "partial")]
 
 
 async def test_background_withdraws_cancelled_approval(jarvis, monkeypatch):
@@ -850,7 +850,7 @@ async def test_background_retry_only_reads(jarvis, monkeypatch):
     await plugin.start({"goal": "Read and write"})
     await plugin.latest.running
     assert calls == ["notes__list_notes"] * 3 + ["notes__add_note"]
-    assert plugin.newest()["status"] == "incomplete"
+    assert plugin.newest()["status"] == "uncertain"
     assert plugin.latest.journal[-1]["state"] == "uncertain" and len(sent) == 1
 
 
@@ -874,7 +874,7 @@ async def test_background_checkpoint_blocks_replay(jarvis, monkeypatch):
     await plugin.setup()
     plugin, sent = tasks_with(jarvis, monkeypatch, [])
     await plugin.latest.running
-    assert not sent and plugin.newest()["status"] == "incomplete"
+    assert not sent and plugin.newest()["status"] == "partial"
     assert timers.execute("SELECT COUNT(*) FROM alarms").fetchone()[0] == 1
 
 
@@ -915,7 +915,7 @@ async def test_background_interrupt_during_write(jarvis, monkeypatch):
     await plugin.setup()
     plugin, sent = tasks_with(jarvis, monkeypatch, [])
     await plugin.latest.running
-    assert not sent and plugin.newest()["status"] == "incomplete"
+    assert not sent and plugin.newest()["status"] == "uncertain"
     assert "uncertain" in plugin.newest()["result"]
 
 
@@ -950,7 +950,7 @@ async def test_background_queue_priority_and_isolation(jarvis, monkeypatch):
     gates["Inbox"].set()
     await asyncio.gather(*(job.running for job in plugin.active.values()))
     assert entered.empty()
-    assert [j["status"] for j in plugin.overview()] == ["review", "cancelled", "cancelled", "review"]
+    assert [j["status"] for j in plugin.overview()] == ["done", "cancelled", "cancelled", "done"]
     assert (await plugin.result({"id": "task-1"})).content.endswith("Inbox answer")
     assert (await plugin.result({"id": "task-4"})).content.endswith("Urgent answer")
     for number in (1, 4):
@@ -982,7 +982,7 @@ async def test_background_queue_approval_ownership(jarvis, monkeypatch):
     q1 = await asyncio.wait_for(questions.get(), 2)
     await plugin.start({"goal": "2 delete second"})
     await asyncio.sleep(0)
-    assert [j["status"] for j in plugin.overview()] == ["waiting", "asking"]
+    assert [j["status"] for j in plugin.overview()] == ["waiting", "needs_you"]
     assert questions.empty()
     await plugin.cancel({"id": "task-1"})
     q2 = await asyncio.wait_for(questions.get(), 2)
@@ -1008,13 +1008,13 @@ async def test_background_queue_restart_and_dependencies(jarvis, monkeypatch):
             await asyncio.sleep(0.01)
     assert len(sent) == 3
     assert sent[-1]["messages"][0]["content"].startswith("Last")
-    assert all(j["status"] == "review" for j in plugin.overview())
+    assert all(j["status"] == "done" for j in plugin.overview())
     plugin, _ = tasks_with(jarvis, monkeypatch, [claude_says(stop_reason="refusal")])
     await plugin.start({"goal": "Declined"})
     await plugin.start({"goal": "Skip me", "after": "task-4"})
     await plugin.latest.running
     await asyncio.sleep(0)
-    assert plugin.newest()["status"] == "stopped"
+    assert plugin.newest()["status"] == "failed"
 
 
 async def test_background_schedule_survives_busy_queue(jarvis, monkeypatch):
@@ -1653,3 +1653,25 @@ async def test_index_yields_during_voice_and_resumes(jarvis, my_files):
     finally:
         await bus.publish("engine", {"type": "status", "value": "idle"})
     assert await asyncio.wait_for(task, timeout=5) == 3
+
+
+async def test_old_job_statuses_move_to_the_shared_list(jarvis, monkeypatch):
+    plugin, _ = tasks_with(jarvis, monkeypatch, [])
+    store = plugin.ctx.store
+    for status in ("review", "incomplete", "stopped", "done"):
+        store.execute("INSERT INTO tasks (goal, status, result, started) VALUES (?, ?, '', 1)",
+                      (status, status))
+    await plugin.teardown()
+    await plugin.setup()
+    assert store.execute("SELECT goal, status FROM tasks ORDER BY id").fetchall() == [
+        ("review", "partial"), ("incomplete", "partial"), ("stopped", "failed"), ("done", "done")]
+
+
+async def test_an_unchecked_write_is_never_called_done(jarvis, monkeypatch):
+    plugin, _ = tasks_with(jarvis, monkeypatch, [
+        claude_says(tool_call("notes__add_note", {"text": "Flight: 120 euros"}), stop_reason="tool_use"),
+        claude_says(text("Saved the note."))])
+    await plugin.start({"goal": "Note the flight"})
+    await plugin.latest.running
+    assert plugin.newest()["status"] == "partial"
+    assert "I couldn't check write a note" in plugin.newest()["result"]

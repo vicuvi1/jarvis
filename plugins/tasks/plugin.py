@@ -31,9 +31,10 @@ from datetime import datetime, timedelta
 import anthropic
 
 from core.continuity import same_scope, worker_scope
+from core import receipts
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
 from core.settings import env_var
-from core.work import Outcome, Work
+from core.work import ACTIVE as JOB_ACTIVE, Outcome, Work, step_title
 from plugins.tasks import pictures
 from plugins.tasks.board import ADD_CARD, MAX_CARDS, SOURCE_LINE, make_card, spoken_card
 from plugins.tasks.computer import NOT_RUN, TOOLSET, TOOLSET_NAME, Computer, WindowsDesktop
@@ -136,12 +137,21 @@ class JobPaused(Exception):
     """A private session or a spending limit stopped this report."""
 
 
+def receipt_line(value) -> str:
+    """A receipt as one line for the job's card: ✔ when our code read the result back."""
+    found = receipts.as_receipt(value)
+    return ("✔ " if found["verified"] else "") + found["detail"]
+
+
 def spoken_part(result: str) -> str:
     """The sentences before the --- line: what Jarvis says out loud."""
     return result.split(SPOKEN_END, 1)[0].strip()
 
 
-ACTIVE = {"running", "asking", "waiting", "queued", "recovering", "cancelling"}
+# Two row states live only in the tasks table: recovering (a job Jarvis was closed in the middle
+# of, resumed soon) and cancelling. The window sees them as queued and working.
+ROW_ONLY = {"recovering": "queued", "cancelling": "working"}
+ACTIVE = JOB_ACTIVE | set(ROW_ONLY)
 
 
 def word_outline(content):
@@ -174,9 +184,11 @@ class TasksPlugin(BasePlugin):
             if name not in columns:
                 db.execute(f"ALTER TABLE tasks ADD COLUMN {name} {spec}")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS scheduled_job ON tasks(occurrence)")
-        db.execute("UPDATE tasks SET status='stopped',result='Legacy job without a checkpoint.' "
-                   "WHERE status='running' AND checkpoint IS NULL")
-        db.execute("UPDATE tasks SET status='recovering' WHERE status='running'")
+        db.execute("UPDATE tasks SET status='partial' WHERE status IN ('review','incomplete')")
+        db.execute("UPDATE tasks SET status='failed' WHERE status='stopped'")
+        db.execute("UPDATE tasks SET status='failed',result='Legacy job without a checkpoint.' "
+                   "WHERE status IN ('running','working') AND checkpoint IS NULL")
+        db.execute("UPDATE tasks SET status='recovering' WHERE status IN ('running','working')")
         self.client = anthropic.AsyncAnthropic(api_key=env_var("ANTHROPIC_API_KEY"))
         self.resources = asyncio.Lock()
         self.active = {}
@@ -348,7 +360,7 @@ class TasksPlugin(BasePlugin):
     def rows(self):
         return self.ctx.store.execute(
             "SELECT id,goal,status,result,started,summary,priority,parent,board IS NOT NULL,scope "
-            "FROM tasks WHERE status IN ('queued','running','cancelling','recovering') "
+            "FROM tasks WHERE status IN ('queued','working','cancelling','recovering') "
             "OR started > ? ORDER BY id DESC", (time.time() - SHOWN_FOR_SECS,)).fetchall()
 
     @staticmethod
@@ -367,11 +379,12 @@ class TasksPlugin(BasePlugin):
             try:
                 summary = json.loads(saved or "{}")
                 receipts = summary.get("receipts", [])
-                if status == "running":
+                status = ROW_ONLY.get(status, status)
+                if status == "working":
                     current = self.active.get(number)
-                    if current and current.progress.status in ("waiting", "asking"):
+                    if current and current.progress.status in ("waiting", "needs_you"):
                         status = current.progress.status
-                    if current and status == "running":
+                    if current and status == "working":
                         step = next((s["title"] for s in reversed(current.progress.steps)
                                      if s["status"] == "running"), "")
             except (ValueError, TypeError, AttributeError):
@@ -414,7 +427,7 @@ class TasksPlugin(BasePlugin):
         seen = {}
         for number, raw, outline in self.ctx.store.execute(
                 "SELECT id,scope,outline FROM tasks WHERE outline IS NOT NULL "
-                "AND status IN ('review','done') AND lower(goal) LIKE '%brief%' "
+                "AND status IN ('done','partial') AND lower(goal) LIKE '%brief%' "
                 "ORDER BY id DESC LIMIT 20"):
             if not same_scope(scope, json.loads(raw or "{}")):
                 continue
@@ -436,7 +449,7 @@ class TasksPlugin(BasePlugin):
         candidates = []
         for number, old_goal, raw, outline, started in self.ctx.store.execute(
                 "SELECT id,goal,scope,outline,started FROM tasks WHERE outline IS NOT NULL "
-                "AND status IN ('review','done','partial') ORDER BY id DESC"):
+                "AND status IN ('done','partial') ORDER BY id DESC"):
             if not same_scope(scope, json.loads(raw or "{}")):
                 continue
             if source:
@@ -487,11 +500,11 @@ class TasksPlugin(BasePlugin):
         ).lastrowid
         self.pump()
         status = db.execute("SELECT status FROM tasks WHERE id=?", (number,)).fetchone()[0]
-        if status == "running":
+        if status == "working":
             await self.active[number].show()
         else:
             await self.notify(number)
-        return ToolResult(f"task-{number} · {status}.", is_error=status == "stopped")
+        return ToolResult(f"task-{number} · {status}.", is_error=status in ("failed", "cancelled"))
 
     async def notify(self, number):
         job = next((j for j in self.overview() if j["id"] == f"task-{number}"), None)
@@ -520,14 +533,14 @@ class TasksPlugin(BasePlugin):
                 break
             if parent and prerequisite in ACTIVE:
                 continue
-            if parent and prerequisite not in ("review", "done"):
-                db.execute("UPDATE tasks SET status='stopped',finished=?,result=? WHERE id=?",
+            if parent and prerequisite not in ("done", "partial"):
+                db.execute("UPDATE tasks SET status='failed',finished=?,result=? WHERE id=?",
                            (time.time(), f"Prerequisite {parent} did not finish.", number))
                 self.spawn_notice(number)
                 continue
             if self.ctx.pause_reason() or not env_var("ANTHROPIC_API_KEY"):
                 return
-            if not db.execute("UPDATE tasks SET status='running' WHERE id=? AND status=?",
+            if not db.execute("UPDATE tasks SET status='working' WHERE id=? AND status=?",
                               (number, state)).rowcount:
                 continue
             job = Worker(self, number, goal)
@@ -547,8 +560,8 @@ class TasksPlugin(BasePlugin):
             return
         if not task.cancelled() and task.exception():
             self.ctx.log.error(f"Worker {number} stopped: {task.exception()!r}")
-            self.ctx.store.execute("UPDATE tasks SET status='incomplete',finished=?,result=? "
-                                   "WHERE id=? AND status='running'",
+            self.ctx.store.execute("UPDATE tasks SET status='failed',finished=?,result=? "
+                                   "WHERE id=? AND status='working'",
                                    (time.time(), "Worker interrupted. Check prior actions.", number))
             self.spawn_notice(number)
         self.pump()
@@ -570,7 +583,7 @@ class TasksPlugin(BasePlugin):
     async def cancel(self, args):
         db = self.ctx.store
         candidates = db.execute(
-            "SELECT id,scope FROM tasks WHERE status IN ('queued','recovering','running') "
+            "SELECT id,scope FROM tasks WHERE status IN ('queued','recovering','working') "
             "AND (? IS NULL OR 'task-' || id=?)", (args.get("id"), args.get("id"))).fetchall()
         if not args.get("id"):
             current = self.ctx.continuity.capture()
@@ -616,7 +629,7 @@ class Worker:
     async def execute(self, goal, state, plan, log, saved):
         try:
             if state == "recovering":
-                self.progress.status = "recovering"
+                self.progress.status = "queued"
                 await self.show()
                 await self.resume(self.task_id, goal, plan, log, saved)
             else:
@@ -632,7 +645,7 @@ class Worker:
                 await self.show()
             await self.owner.resources.acquire()
             self.exclusive = True
-            self.progress.status = "running"
+            self.progress.status = "working"
             if reason := self.ctx.pause_reason():
                 raise JobPaused(reason)
             await self.show()
@@ -655,7 +668,7 @@ class Worker:
                 item["approval"] = "expired"
             self.progress.add_step(item["id"], item["name"], {})
             status = {"ok": "ok", "error": "error"}.get(item["state"], "stopped")
-            self.progress.end_step(item["id"], status, item.get("receipt", ""))
+            self.progress.end_step(item["id"], status, receipts.detail(item.get("receipt")))
             self.progress.steps[-1]["secs"] = None
         self.done_log = done_log
 
@@ -668,7 +681,7 @@ class Worker:
                        json.loads(checkpoint or "{}"))
         except (ValueError, KeyError, TypeError, AttributeError):
             self.begin(goal, [], [])
-            await self.finish(task_id, "incomplete", "Unreadable checkpoint. No actions replayed.")
+            await self.finish(task_id, "failed", "Unreadable checkpoint. No actions replayed.")
             return
         writes = [a for a in self.journal if a["name"] not in READS]
         if checkpoint is None or writes:
@@ -676,24 +689,32 @@ class Worker:
             if writes:
                 self.save_progress()
                 reason += " " + self.action_summary()
-            await self.finish(task_id, "incomplete", reason)
+            unsure = any(a["state"] == "uncertain" for a in writes)
+            await self.finish(task_id, "uncertain" if unsure else "partial", reason)
             return
         if self.ctx.pause_reason() or not env_var("ANTHROPIC_API_KEY"):
-            await self.finish(task_id, "stopped", "Jarvis was closed before it finished.")
+            await self.finish(task_id, "cancelled", "Jarvis was closed before it finished.")
             return
         await self.show()
         await self.ctx.bus.publish("announce", "I'm going on with the background job I was "
                                                "doing before Jarvis closed.")
         await self.work(task_id, goal)
 
+    def unproven(self) -> str:
+        """The outward actions that ran without a receipt our code read back."""
+        names = {step_title(a["name"]).lower() for a in self.journal
+                 if a["name"] not in READS and a["state"] == "ok"
+                 and not (receipts.as_receipt(a.get("receipt")) or {}).get("verified")}
+        return ", ".join(sorted(names))
+
     def action_summary(self):
-        return " · ".join(f"{a['name']}: {a.get('receipt') or a['state']}"
+        return " · ".join(f"{a['name']}: {receipts.detail(a.get('receipt')) or a['state']}"
                           for a in self.journal if a["name"] not in READS)
 
     def save_progress(self):
         # One autocommitted SQLite statement binds effects, plan and report to the same step.
         saved = {"actions": self.journal, "board": self.board, "step": self.progress.counts["step"]}
-        summary = {"receipts": [a["receipt"] for a in self.journal if a.get("receipt")]}
+        summary = {"receipts": [receipt_line(a["receipt"]) for a in self.journal if a.get("receipt")]}
         self.ctx.store.execute(
             "UPDATE tasks SET plan=?, log=?, checkpoint=?, summary=? WHERE id=?",
             (json.dumps(self.progress.plan), json.dumps(self.done_log), json.dumps(saved), json.dumps(summary),
@@ -706,7 +727,7 @@ class Worker:
         if args.get("id") and args["id"] != f"task-{task_id}":
             return ToolResult("That job is no longer active.", is_error=True)
         if not self.ctx.store.execute(
-                "UPDATE tasks SET status='cancelling' WHERE id=? AND status='running'",
+                "UPDATE tasks SET status='cancelling' WHERE id=? AND status='working'",
                 (task_id,)).rowcount:
             return ToolResult("That task is already stopping or finished.")
         worker.cancel()
@@ -743,7 +764,7 @@ class Worker:
             finally:
                 self.computer.end()
         except UncertainAction as error:
-            result = Outcome("incomplete", f"Check the destination before retrying.{SPOKEN_END}\n{error}")
+            result = Outcome("uncertain", f"Check the destination before retrying.{SPOKEN_END}\n{error}")
         except JobPaused as error:
             await self.finish(task_id, "cancelled", str(error))
             await self.ctx.bus.publish("announce", str(error))
@@ -840,12 +861,14 @@ class Worker:
             answer = "\n".join(b.text for b in response.content if b.type == "text").strip()
             if response.stop_reason != "tool_use":
                 if response.stop_reason != "end_turn":
-                    return Outcome("incomplete", f"Generation stopped early.{SPOKEN_END}\n{answer}")
+                    return Outcome("partial", f"Generation stopped early.{SPOKEN_END}\n{answer}")
                 if not answer:
                     return Outcome("failed", "The task ended without an answer.")
                 if had_errors or any(not item["done"] for item in self.progress.plan):
                     return Outcome("partial", f"Review the unfinished steps.{SPOKEN_END}\n{answer}")
-                return Outcome("review", answer)
+                if unproven := self.unproven():
+                    return Outcome("partial", f"I couldn't check {unproven}.{SPOKEN_END}\n{answer}")
+                return Outcome("done", answer)
             messages.append({"role": "assistant", "content": response.content})
             results = await self.run_calls(response.content, goal)
             had_errors |= any(item.get("is_error", False) for item in results)
@@ -853,7 +876,7 @@ class Worker:
             if step == steps - 2:
                 results.append({"type": "text", "text": LAST_STEP})
             messages.append({"role": "user", "content": results})
-        return Outcome("incomplete", f"I ran out of steps before finishing.{SPOKEN_END}\n{answer}")
+        return Outcome("partial", f"I ran out of steps before finishing.{SPOKEN_END}\n{answer}")
 
     async def run_calls(self, blocks: list, goal: str) -> list[dict]:
         """One tool_result for each call, in order. Once a screen action fails, the screen

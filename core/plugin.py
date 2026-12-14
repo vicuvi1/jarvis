@@ -60,7 +60,8 @@ class ToolResult:
     untrusted: bool = False
     image: bytes | None = None
     transient: bool = False
-    receipt: str = ""
+    # Proof of an outward effect, core/receipts.py receipt(); a plain string from old plugins.
+    receipt: dict | str = ""
 
 
 def result_text(result: ToolResult) -> str:

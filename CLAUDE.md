@@ -109,12 +109,15 @@ Haiku, easy to add many plugins over time.
   (the user can pick `claude-sonnet-5-5` in settings) in a plain Messages API tool loop inside
   the plugin, not through Pipecat. It is an agent (permission `"agent"`: `ctx.agent_tools`,
   `ctx.run_agent_tool`): every tool except screen/window/selection/protocols/system ones
-  (`NOT_FOR_WORKER`), its own `update_plan` checklist (shown on the job card), one task at a time,
+  (`NOT_FOR_WORKER`), its own `update_plan` checklist (shown on the job card), two jobs at a time,
   a step limit (default 40, up to 150), effort medium, and the server-side refusal fallback
   (`fallbacks="default"`). A "confirm" tool runs only after our code gets a yes on bus topic
   `"ask_yes"` (`declined` tells the worker no; 70 s without an answer is a no). Plan and a short
   log of what ran are saved after each step; a job Jarvis closed in the middle of resumes 20 s
-  after the next start, told never to repeat what already ran.
+  after the next start, told never to repeat what already ran. Job statuses: `core/work.py` `STATUSES`
+  (queued, working, waiting, needs_you, verifying, done, partial, failed, cancelled, uncertain),
+  mirrored in `ui/web/activity.js`; `done` only with proof (receipts, `core/receipts.py`). Final
+  shapes of the shared contracts: `documentation/contracts.md`.
 - Hidden browser (`plugins/hidden_browser`; not the visible Playwright MCP browser in `brain/mcp_servers.py`): a hidden Microsoft Edge (Playwright, `channel="msedge"`, empty profile,
   no logins) that the background agent uses for websites. Pages come back as untrusted text plus
   numbered links/buttons/fields. Our code decides the risk: words like buy/send/book/delete or a form's
