@@ -17,6 +17,7 @@ import httpx
 from loguru import logger
 
 from core.bus import EventBus
+from core.continuity import Continuity
 from core.db import log_tool_call, search_history, user_messages
 from core.manifest import ManifestError, load_manifest, value_problems
 from core.mistakes import add_idea, counts, repeated
@@ -76,6 +77,7 @@ class PluginManager:
     ):
         self.app_settings = app_settings
         self.private = False
+        self.conversation_id = lambda: None
         self.db = db
         self.bus = bus or EventBus()
         self.plugins_dir = plugins_dir
@@ -197,7 +199,7 @@ class PluginManager:
         except TEMPORARY_ERRORS as error:
             logger.warning(f"Tool {full_name}: temporary error: {type(error).__name__}")
             result = ToolResult("The service didn't answer (network problem or it is down). "
-                                "Try again in a moment.", is_error=True)
+                                "Try again in a moment.", is_error=True, transient=True)
         except Exception as error:  # noqa: BLE001
             await self._record_failure(info, error)
             result = ToolResult(f"The tool failed: {error}", is_error=True)
@@ -234,6 +236,8 @@ class PluginManager:
 
     async def prompt_context(self) -> dict[str, str]:
         """Each loaded plugin's prompt_context() text, by plugin name (empty ones left out)."""
+        if self.private:
+            return {}
         texts = {}
         for info in list(self.plugins.values()):
             if info.status != "loaded":
@@ -316,6 +320,7 @@ class PluginManager:
                                if "history" in manifest["permissions"] else None),
             add_idea=partial(add_idea, self.db) if "history" in manifest["permissions"] else None,
             agent_tools=self.all_tools if "agent" in manifest["permissions"] else None,
+            continuity=Continuity(self) if "agent" in manifest["permissions"] else None,
             run_agent_tool=self.run_tool if "agent" in manifest["permissions"] else None,
             log_call=(lambda tool, status, name=info.name: log_tool_call(self.db, name, tool, {}, status))
             if "agent" in manifest["permissions"] else None,

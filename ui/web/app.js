@@ -239,10 +239,12 @@ function showConfirm(prompt, preview = "") {
 const STEP_STATE = { asking: "Waiting for your yes", stopped: "Not done", error: "Failed" };
 const works = {};
 const workCards = {};
+const backgroundJobs = new Map();
 
-const isOpen = (work) => work?.status === "running" || work?.status === "asking";
+const isOpen = (work) => ["running", "asking", "waiting", "recovering", "queued"].includes(work?.status);
 
 function showWork(work) {
+  if (work.kind === "background" && state?.private) return;
   works[work.kind] = work;
   const card = workCard(work);
   if (workCards[work.id]) {
@@ -256,8 +258,13 @@ function showWork(work) {
     addToChat(card, false);
   }
   workCards[work.id] = card;
-  if (work.kind === "background") showStageJob(work);
-  $("thinking").hidden = true;
+  if (work.kind === "background") {
+    backgroundJobs.set(work.id, work);
+    const active = [...backgroundJobs.values()].filter(isOpen);
+    showStageJob(active.find(j => j.status === "asking") ||
+      active.find(j => j.status === "running") || active[0] || work, active);
+    refreshAutomation().catch(console.warn);
+  } else $("thinking").hidden = true;
   renderRuns();
   showHeadline();
 }
@@ -265,7 +272,8 @@ function showWork(work) {
 function workCard(work) {
   const card = make("section", `work-card ${work.kind} ${work.status}`);
   if (work.kind === "background") {
-    card.append(make("p", "work-kind", "In the background"), make("p", "work-goal", work.goal));
+    card.append(make("p", "work-kind", work.id + " · " + (TASK_STATUS[work.status] || work.status)),
+      make("p", "work-goal", work.goal));
     if (work.counts?.steps) card.append(jobGauges(work));
     if (work.plan?.length) card.append(planList(work.plan));
   }
@@ -280,7 +288,8 @@ function workCard(work) {
     renderReply(result, work.result);
     card.append(result);
   }
-  if (work.status === "running" && (work.kind === "background" || work.steps.length > 1)) {
+  if ((work.kind === "background" && isOpen(work)) ||
+      (work.status === "running" && work.steps.length > 1)) {
     const stop = make("button", "secondary small", "Stop");
     stop.type = "button";
     stop.addEventListener("click", () => stopWork(work));
@@ -289,7 +298,7 @@ function workCard(work) {
     card.append(make("p", "note", finishedNote(work)));
   }
   if (!isOpen(work) && work.counts?.cards) {
-    card.append(smallButton("Show the report", () => window.pywebview.api.show_report()));
+    card.append(smallButton("Show the report", () => window.pywebview.api.show_report(work.id)));
   }
   return card;
 }
@@ -306,18 +315,20 @@ function jobGauges(work) {
   const counts = work.counts;
   const gauges = make("div", "job-gauges");
   const head = make("div", "job-head");
-  const label = { running: "Active", asking: "Waiting", done: "Done", failed: "Failed", stopped: "Stopped" };
-  head.append(make("span", "job-state", `Job // ${label[work.status] || work.status}`));
+  head.append(make("span", "job-state", TASK_STATUS[work.status] || work.status));
   const clock = make("span", "job-clock", clockText(isOpen(work) ? Date.now() / 1000 - work.started : work.secs));
   if (isOpen(work)) clock.dataset.started = work.started;
   head.append(clock);
-  const bar = make("div", "job-bar");
-  const fill = make("span");
-  fill.style.width = `${isOpen(work) ? Math.min(100, (100 * counts.step) / counts.steps) : 100}%`;
-  bar.append(fill);
+  const milestones = work.plan?.length ? work.plan : work.steps;
+  const completed = milestones.filter(item => item.done || item.status === "ok").length;
+  const bar = make("div", "job-numbers", milestones.length
+    ? `${completed} of ${milestones.length} steps complete` : "");
   const numbers = make("div", "job-numbers");
-  numbers.append(make("span", "", some(counts.cards, "card", "cards")), make("span", "", some(counts.sources, "source", "sources")));
-  gauges.append(head, bar, numbers);
+  gauges.append(head);
+  if (milestones.length) gauges.append(bar);
+  if (counts.cards) numbers.append(make("span", "", some(counts.cards, "card", "cards")));
+  if (counts.sources) numbers.append(make("span", "", some(counts.sources, "source", "sources")));
+  if (numbers.children.length) gauges.append(numbers);
   if (isOpen(work) && counts.hands) {
     gauges.append(make("p", "job-hands", "Using your mouse and keyboard. Move the mouse, type or press Esc to take them back."));
   }
@@ -354,7 +365,7 @@ function finishedNote(work) {
 }
 
 function stopWork(work) {
-  if (work.kind === "background") window.pywebview.api.cancel_task();
+  if (work.kind === "background") window.pywebview.api.cancel_task(work.id);
   else window.pywebview.api.send_text("stop");
 }
 
@@ -378,9 +389,12 @@ async function refreshConversations() {
 function renderRuns() {
   if ($("find").value.trim()) return;
   const rows = [];
-  if (works.background) {
-    const { goal, status, id } = works.background;
-    rows.push(make("p", "runs-label", "In the background"), runRow(goal, status, "", () => showBackgroundWork(id)));
+  const jobs = [...backgroundJobs.values()].reverse();
+  if (jobs.length && !state?.private) {
+    rows.push(make("p", "runs-label", "In the background"));
+    for (const {goal, status, id} of [...jobs.filter(isOpen), ...jobs.filter(j => !isOpen(j)).slice(0, 3)]) {
+      rows.push(runRow(goal, status, TASK_STATUS[status] || status, () => showBackgroundWork(id)));
+    }
   }
   let day = null;
   for (const item of conversations) {
@@ -1054,8 +1068,13 @@ function offersFrom(data) {
   const { emails = [], events = [] } = data.google || {};
   const todos = data.todos || [];
   const coming = events.filter((event) => minutesUntil(event.time) >= 0);
-  if (data.task?.status === "done") {
-    offer("job", "Your background job is done", data.task.goal, "Tell me", ask("What did the background task find?"));
+  if (["done", "review", "partial", "incomplete"].includes(data.task?.status)) {
+    offer("job", TASK_STATUS[data.task.status], data.task.goal, "Tell me", ask("What did " + data.task.id + " find?"));
+  }
+  if (data.briefing) {
+    offer("job", "Reuse your briefing outline", "Two recent briefs used the same headings. " +
+      "Start with the outline from " + data.briefing + ".", "Draft request",
+      () => startTyping("In the background, prepare a Word briefing in the same format as " + data.briefing + " about "));
   }
   if (coming.length) {
     offer("today", `${coming[0].title} ${inWords(minutesUntil(coming[0].time))}`,
@@ -1146,6 +1165,16 @@ async function changeAbout(action, id, text = "") {
   refreshDashboard();
 }
 
+function jobPin(enabled, text, change) {
+  const button = smallButton(enabled ? "In jobs" : "Use in jobs", () => change(enabled ? "unpin" : "pin"));
+  button.classList.add("job-pin");
+  button.setAttribute("aria-pressed", String(enabled));
+  button.setAttribute("aria-label", "Use in background jobs · " + text.slice(0, 72));
+  button.title = enabled ? "Remove from future jobs" : "Include in future jobs";
+  button.disabled = !!state?.private;
+  return button;
+}
+
 function renderAbout(about) {
   if (document.activeElement !== $("call-name")) $("call-name").value = about.name;
   $("noticed-card").hidden = !about.suggestions.length;
@@ -1153,7 +1182,9 @@ function renderAbout(about) {
     make("span", "memory-text", item.text),
     smallButton("Yes", () => changeAbout("save", item.id)), smallButton("No", () => changeAbout("skip", item.id))]);
   fillList($("facts"), about.facts, "Nothing yet. Say “remember that…”, or type it below.", (fact) => [
-    editableText(fact.text, 300, (text) => changeAbout("edit", fact.id, text)), crossButton(`Forget ${fact.text}`, () => changeAbout("forget", fact.id))]);
+    editableText(fact.text, 300, (text) => changeAbout("edit", fact.id, text)),
+    jobPin(!!fact.pinned, fact.text, action => changeAbout(action, fact.id)),
+    crossButton(`Forget ${fact.text}`, () => changeAbout("forget", fact.id))]);
   $("tidied-card").hidden = !about.tidied.length;
   fillList($("tidied"), about.tidied, "", (change) => {
     const text = make("span", "memory-text", change.text);
@@ -1329,7 +1360,9 @@ function renderProject(project) {
     smallButton(task.done ? "Not done" : "Done", () => changeProject(task.done ? "not_done" : "done", task.id)),
     make("span", `memory-text${task.done ? " done" : ""}`, task.text), remove(task)]);
   fillList($("project-notes"), kind("note"), "No notes yet.", (note) => [
-    make("span", "memory-text", note.text), remove(note)]);
+    make("span", "memory-text", note.text),
+    jobPin(!!project.pins?.includes(note.id), note.text, action => changeProject(action, note.id)),
+    remove(note)]);
   fillList($("project-answers"), kind("answer"), "Under an answer, click “Keep in the project”.", (answer) => {
     const more = make("details", "memory-text");
     const text = make("div", "bubble pin-text");
@@ -1521,6 +1554,8 @@ async function saveProvider(event) {
 
 function showPrivacy(enabled) {
   state.private = enabled;
+  backgroundJobs.clear();
+  renderRuns();
   lastTyped = "";
   clearChat(null);
   closePanels();
@@ -1712,6 +1747,13 @@ document.addEventListener("keydown", (event) => {
   if (!$("board").hidden) closeBoard();
   else if (!$("scrim").hidden || !stageOn) closePanels();
   else openDrawer(null);
+});
+$("offline-brief").addEventListener("click", async () => {
+  try {
+    await window.pywebview.api.open_offline_brief();
+  } catch {
+    showBanner("Couldn't open the sample briefing. Try the standalone offline launcher.");
+  }
 });
 $("stage-button").addEventListener("click", () => setStage(true));
 $("stage-exit").addEventListener("click", () => setStage(false));

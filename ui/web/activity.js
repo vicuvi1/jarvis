@@ -17,30 +17,81 @@ function fillTable(body, rows) {
 }
 
 const TASK_STATUS = {
+  queued: "Queued", recovering: "Resuming", waiting: "Waiting for shared tools",
   running: "Working on it…", done: "Done", failed: "Failed", cancelled: "Cancelled",
-  stopped: "Stopped",
+  stopped: "Stopped", asking: "Approval needed", partial: "Partially completed",
+  incomplete: "Incomplete", review: "Ready for review", cancelling: "Stopping…",
 };
 
 function renderAutomation(data) {
   const task = $("task");
-  task.innerHTML = "";
-  if (!data.task) {
-    task.append(make("p", "note", "None today. Say \"in the background, research…\" to start one."));
-  } else {
-    const head = make("div", "row");
-    head.append(make("span", `task-status ${data.task.status}`,
-      `${TASK_STATUS[data.task.status] || data.task.status} · started ${clock(data.task.started)}`));
-    if (data.task.status === "running") {
-      const cancel = make("button", "secondary small", "Cancel");
-      cancel.addEventListener("click", async () => {
-        renderAutomation(await window.pywebview.api.cancel_task());
+  const previous = document.activeElement?.dataset.queueAction;
+  const jobs = state?.private ? [] : data.jobs || (data.task ? [data.task] : []);
+  const running = jobs.filter(j => ["running","asking","waiting","recovering","cancelling"].includes(j.status))
+    .sort((a,b) => Number(b.status === "asking") - Number(a.status === "asking"));
+  const queued = jobs.filter(j => j.status === "queued")
+    .sort((a,b) => b.priority - a.priority || a.started - b.started);
+  const history = jobs.filter(j => !running.includes(j) && !queued.includes(j));
+  const summary = running.length + " active · " + queued.length + " queued · " + history.length + " recent";
+  if ($("job-summary").textContent !== summary) $("job-summary").textContent = summary;
+  task.replaceChildren();
+  if (!jobs.length) task.append(make("p", "note", state?.private ? "Hidden in private chat." :
+    "Ask Jarvis to work on something in the background."));
+  for (const job of [...running, ...queued, ...history]) {
+    const row = make("article", "queue-job " + job.status);
+    const actions = make("div", "job-actions");
+    const action = (label, handler) => {
+      const button = smallButton(label, async () => {
+        button.disabled = true;
+        try {
+          const data = await handler();
+          if (data?.quiet) renderAutomation(data);
+        } catch {
+          button.textContent = "Retry " + label.toLowerCase();
+        } finally { button.disabled = false; }
       });
-      head.append(cancel);
+      button.dataset.queueAction = job.id + label;
+      button.setAttribute("aria-label", label + " · " + job.goal);
+      actions.append(button);
+    };
+    const label = TASK_STATUS[job.status] || job.status;
+    const head = make("div", "queue-heading");
+    const when = new Date(job.started * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+    head.append(make("span", "task-status " + job.status, label),
+      make("span", "queue-time", "#" + job.id.replace("task-", "") + " · " + when));
+    row.append(head, make("p", "task-goal", job.goal));
+    const references = [job.project, job.format_from && "Format from " + job.format_from];
+    for (const kind of ["Preference", "Project note"]) {
+      const count = (job.sources || []).filter(value => value === kind).length;
+      if (count) references.push(count + " " + kind.toLowerCase() + (count > 1 ? "s" : ""));
     }
-    task.append(head, make("p", "task-goal", data.task.goal));
-    if (data.task.result) task.append(make("p", "note task-result", data.task.result));
+    if (references.some(Boolean)) row.append(make("p", "job-context", references.filter(Boolean).join(" · ")));
+    if (job.step) row.append(make("p", "note task-result", job.step));
+    if (job.status === "queued") {
+      if (job.parent) row.append(make("p", "note task-result", "After " + job.parent));
+      if (job.priority) row.append(make("p", "note task-result", "High priority"));
+      else action("Prioritize", () => window.pywebview.api.prioritize_task(job.id));
+    }
+    if (job.status === "asking") action("Review", () => {
+      closePanels();
+      if (stageOn) openDrawer("chat");
+      $("confirm-no").focus();
+    });
+    if (isOpen(job)) action("Cancel", () => window.pywebview.api.cancel_task(job.id));
+    if (job.board) action("Open report", async () => {
+      if (await window.pywebview.api.show_report(job.id)) closePanels();
+      else throw new Error("Report unavailable");
+    });
+    for (const line of [job.result, ...(job.receipts || [])]) {
+      if (line) row.append(make("p", "note task-result", line));
+    }
+    if (actions.children.length) row.append(actions);
+    task.append(row);
   }
-
+  if (previous) {
+    const next = [...task.querySelectorAll("button")].find(b => b.dataset.queueAction === previous);
+    (next || $("activity-close")).focus({preventScroll:true});
+  }
   $("quiet-card").hidden = !data.quiet.available;
   $("quiet-switch").checked = data.quiet.on;
   $("quiet-note").textContent = !data.quiet.on

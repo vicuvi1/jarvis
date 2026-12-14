@@ -22,6 +22,7 @@ from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from brain.pipeline import IDLE_RESET_SECS
 from core import mistakes, providers
 from core.clipboard import set_clipboard_text
+from core.continuity import pin, pinned
 from core.conversations import Conversations, write_titles
 from core.db import (
     add_history,
@@ -49,10 +50,10 @@ from core.usage import log_usage, spend_report
 from plugins.memory.plugin import MAX_FACT_LENGTH
 from plugins.watchers.plugin import emails, meetings_today
 from ui import STARTED_AT, autostart, single_instance
+from ui.everything import catalog
 from ui.explain import explain_request
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
 from ui.mini import MiniJarvis
-from ui.everything import catalog
 from ui.protocols import ProtocolPage
 from ui.things import Things
 from ui.tray import Tray
@@ -143,6 +144,11 @@ class Api:
 
     def send_text(self, text: str):
         self._app.send_text(text)
+
+    def open_offline_brief(self):
+        from ui.offline_brief import create_window
+
+        create_window()
 
     def answer_button(self, answer: str):
         self._app.answer_button(answer)
@@ -322,11 +328,17 @@ class Api:
     def record_protocol(self) -> dict:
         return self._app.protocols.record()
 
-    def cancel_task(self) -> dict:
-        return self._app.cancel_task()
+    def cancel_task(self, task_id=None) -> dict:
+        return self._app.cancel_task(task_id)
 
-    def show_report(self) -> bool:
-        return self._app.show_report()
+    def prioritize_task(self, task_id: str) -> dict:
+        plugin = self._app.plugin("tasks")
+        if plugin and self._app.engine:
+            self._app.engine.run(plugin.prioritize(task_id))
+        return self._app.automation()
+
+    def show_report(self, task_id=None) -> bool:
+        return self._app.show_report(task_id)
 
     def board_closed(self):
         self._app.board_closed()
@@ -410,6 +422,7 @@ class JarvisApp:
         self.conversations = Conversations(self.db)
         self.claude_knows = self.conversations.current
         self.manager = PluginManager(self.settings, self.db)
+        self.manager.conversation_id = lambda: self.conversations.current
         self.manager.discover()
         self.manager.bus.subscribe("announce", self.notify)
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
@@ -617,10 +630,10 @@ class JarvisApp:
         if plugin and self.engine:
             self.engine.loop.call_soon_threadsafe(plugin.stop_presenting)
 
-    def show_report(self) -> bool:
+    def show_report(self, task_id=None) -> bool:
         """The window's "Show the report" button."""
         plugin = self.plugin("tasks")
-        board = plugin.newest_board() if plugin else None
+        board = plugin.newest_board(task_id) if plugin else None
         if board:
             self.send({"type": "board", "board": board})
         return bool(board)
@@ -922,7 +935,8 @@ class JarvisApp:
             "name": memory.call_name() if memory else "",
             "noticed": len(memory.suggestions()) if memory else 0,
             "routines": routines.names() if routines else [],
-            "task": tasks.newest() if tasks else None,
+            "task": tasks.newest(scoped=True) if tasks and not self.manager.private else None,
+            "briefing": tasks.briefing_suggestion() if tasks and not self.manager.private else None,
             "pins": self.things.pins(),
             "today": today,
             "setup": self.missing_setup(),
@@ -988,6 +1002,8 @@ class JarvisApp:
 
     def about_you(self) -> dict:
         """Everything Jarvis keeps about the user, for them to check and correct."""
+        if self.manager.private:
+            return {"name": "", "facts": [], "suggestions": [], "tidied": [], "lessons": []}
         memory, mistakes_plugin = self.plugin("memory"), self.plugin("mistakes")
         return {
             "name": memory.call_name() if memory else "",
@@ -1001,6 +1017,8 @@ class JarvisApp:
 
     def change_about_you(self, action: str, item: int | None, text: str = "") -> dict:
         """One click on the About you page. The click is the yes that voice would ask for."""
+        if self.manager.private:
+            return self.about_you()
         memory, mistakes_plugin = self.plugin("memory"), self.plugin("mistakes")
         text = text.strip()[:MAX_FACT_LENGTH]
         if memory and action == "add" and text:
@@ -1011,6 +1029,9 @@ class JarvisApp:
             memory.update(item, text)
         elif memory and action == "forget":
             memory.forget(item)
+        elif memory and action in ("pin", "unpin"):
+            if any(number == item for number, _, _ in memory.facts()):
+                pin(memory.ctx.store, item, action == "pin")
         elif memory and action == "put_back":
             memory.put_back(item)
         elif memory and action in ("save", "skip") and item in dict(memory.suggestions()):
@@ -1125,7 +1146,8 @@ class JarvisApp:
         plugin = self.plugin("memory")
         if not plugin:
             return []
-        return [{"id": fact_id, "ts": ts, "text": text}
+        pins = pinned(plugin.ctx.store)
+        return [{"id": fact_id, "ts": ts, "text": text, "pinned": fact_id in pins}
                 for fact_id, ts, text in reversed(plugin.facts())]
 
     def save_settings(self, values: dict) -> dict:
@@ -1213,17 +1235,20 @@ class JarvisApp:
         """The newest background task and do-not-disturb, for the Activity panel."""
         tasks, watchers = self.plugin("tasks"), self.plugin("watchers")
         until = watchers.disturb_until() if watchers else 0.0
+        if getattr(getattr(self, "manager", None), "private", False):
+            tasks = None
+        jobs = tasks.overview() if hasattr(tasks, "overview") else None
         return {
-            "task": tasks.newest() if tasks else None,
+            **({"jobs": jobs} if jobs is not None else {}),
+            "task": (jobs[0] if jobs else None) if jobs is not None else tasks.newest() if tasks else None,
             "quiet": {"available": bool(watchers), "on": until > time.time(),
                       "until": None if until == float("inf") else until},
         }
 
-    def cancel_task(self) -> dict:
+    def cancel_task(self, task_id=None) -> dict:
         plugin = self.plugin("tasks")
         if plugin and self.engine:
-            self.engine.run(plugin.cancel({}))
-            time.sleep(0.1)
+            self.engine.run(plugin.cancel({"id": task_id}))
         return self.automation()
 
     def set_do_not_disturb(self, on: bool) -> dict:

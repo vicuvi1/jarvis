@@ -214,6 +214,13 @@ class TimersPlugin(BasePlugin):
     def intents(self) -> list[Intent]:
         return [
             Intent(
+                patterns=[(r"(?:please )?(?:move|reschedule|shift) (?:(?:that|the|my|this) )?"
+                           r"reminder(?: (?:number )?#?(?P<number>\d+))? to tomorrow")],
+                prepare=self.prepare_move, handler=self.move_reminder, risk="confirm",
+                confirm_prompt="Move {label} to {target}?",
+                examples=["Move that reminder to tomorrow"],
+            ),
+            Intent(
                 patterns=[
                     rf"(?:please )?(?:set|start) (?:a |an )?timer for {DURATION}",
                     rf"(?:set |start )?(?:a |an )?{NUMBER}[ -](?P<unit>second|minute|hour) timer",
@@ -359,6 +366,42 @@ class TimersPlugin(BasePlugin):
             "what": "the timer is cancelled",
             "tool": "timers__cancel", "args": {"id": newest}})
 
+    def prepare_move(self, match: IntentMatch) -> str | None:
+        """Resolve before asking. Bind approval to the exact row and proposed local time."""
+        number = match.groups.get("number")
+        rows = self.ctx.store.execute(
+            "SELECT id,due,label FROM alarms WHERE kind='reminder' AND due>? "
+            "AND (? IS NULL OR id=?) ORDER BY due", (time.time(), number, number)
+        ).fetchall()
+        if not rows:
+            return "I couldn't find a matching upcoming reminder. Nothing changed."
+        if len(rows) > 1:
+            choices = ", ".join(f"#{i} {label[:40]} at {datetime.fromtimestamp(due):%H:%M}"
+                                for i, due, label in rows[:4])
+            return (f"Which reminder? {choices}. "
+                    f"For example, say “Move reminder {rows[0][0]} to tomorrow.”")
+        item, due, label = rows[0]
+        old = datetime.fromtimestamp(due)
+        tomorrow = datetime.now().date() + timedelta(days=1)
+        if old.date() == tomorrow:
+            return f"That reminder is already set for tomorrow at {old:%H:%M}."
+        target = datetime.combine(tomorrow, old.time())
+        match.targets = (item, due, label, target.timestamp())
+        match.groups.update(label=f"“{label}” from {old:%a %d %b, %H:%M}",
+                            target=f"tomorrow, {target:%a %d %b at %H:%M}")
+        return None
+
+    async def move_reminder(self, match: IntentMatch) -> str:
+        if not match.targets:
+            return "I couldn't verify the reminder. Nothing changed."
+        item, due, label, target = match.targets
+        changed = self.ctx.store.execute(
+            "UPDATE alarms SET due=? WHERE id=? AND kind='reminder' AND due=? AND label=? "
+            "AND due>? AND ?>?", (target, item, due, label, time.time(), target, time.time()))
+        if not changed.rowcount:
+            return "The reminder changed or expired. Nothing was moved."
+        return f"Moved “{label}” to {datetime.fromtimestamp(target):%A %d %B at %H:%M}."
+
     def start_reminder(self, due: datetime, what: str) -> str:
         self.add(due.timestamp(), "reminder", what, f"Reminder: {what}.")
         return f"Okay, I'll remind you at {when_text(due)} to {what}."
@@ -453,7 +496,17 @@ class TimersPlugin(BasePlugin):
             return ToolResult("when must look like 2026-12-24T18:30", is_error=True)
         if due <= datetime.now():
             return ToolResult("That time has already passed.", is_error=True)
-        return ToolResult(self.start_reminder(due, args["text"]))
+        label = args["text"]
+        stamp = due.timestamp()
+        number = self.add(stamp, "reminder", label, f"Reminder: {label}.")
+        row = self.ctx.store.execute(
+            "SELECT due, label FROM alarms WHERE id = ? AND kind = 'reminder'", (number,)
+        ).fetchone()
+        if not row or tuple(row) != (stamp, label):
+            return ToolResult("Reminder could not be verified. Check the list before retrying.",
+                              is_error=True)
+        return ToolResult(f"Okay, I'll remind you at {when_text(due)} to {label}.",
+                          receipt=f"Reminder #{number} · {due.isoformat()}")
 
     async def set_alarm_tool(self, args: dict) -> ToolResult:
         try:

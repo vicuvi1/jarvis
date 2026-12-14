@@ -10,6 +10,7 @@ project's files.
 import re
 import time
 
+from core.continuity import pinned, prepare_pins, worker_scope
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 KINDS = ("note", "answer", "task", "file")
@@ -33,12 +34,23 @@ class ProjectsPlugin(BasePlugin):
             "CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, project INTEGER, ts REAL, "
             "kind TEXT, title TEXT, text TEXT, done INTEGER DEFAULT 0)")
         self.current: int | None = None
+        db = self.ctx.store
+        if "token" not in {row[1] for row in db.execute("PRAGMA table_info(projects)")}:
+            db.execute("ALTER TABLE projects ADD COLUMN token TEXT")
+        db.execute("UPDATE projects SET token=hex(randomblob(16)) WHERE token IS NULL")
+        prepare_pins(db, "items")
 
     def overview(self) -> list[dict]:
         """Every project with what is in it, the newest project first."""
         rows = self.ctx.store.execute("SELECT id, name FROM projects ORDER BY id DESC").fetchall()
-        return [{"id": project, "name": name, "open": project == self.current,
-                 "items": self.items(project)} for project, name in rows]
+        pins = pinned(self.ctx.store)
+        overview = []
+        for project, name in rows:
+            items = self.items(project)
+            overview.append({"id": project, "name": name, "open": project == self.current,
+                             "pins": [item["id"] for item in items if item["id"] in pins],
+                             "items": items})
+        return overview
 
     def items(self, project: int) -> list[dict]:
         rows = self.ctx.store.execute(
@@ -62,7 +74,7 @@ class ProjectsPlugin(BasePlugin):
             return "The project needs a name."
         found = self.find(name)
         if not found:
-            self.ctx.store.execute("INSERT INTO projects (name) VALUES (?)", (name,))
+            self.ctx.store.execute("INSERT INTO projects (name,token) VALUES (?,hex(randomblob(16)))", (name,))
             found = self.find(name)
             said = f"I started the project {name}."
         else:
@@ -204,15 +216,23 @@ class ProjectsPlugin(BasePlugin):
         return ToolResult(f"{said}\n{inside}".strip(), untrusted=bool(inside))
 
     async def save_tool(self, args: dict) -> ToolResult:
-        if not self.name_of(self.current):
+        project = self.current
+        scope = worker_scope.get()
+        if scope is not None:
+            row = self.ctx.store.execute("SELECT id FROM projects WHERE token=?",
+                                         (scope.get("project"),)).fetchone()
+            if not row:
+                return ToolResult("Original project unavailable. Nothing saved.", is_error=True)
+            project = row[0]
+        if not self.name_of(project):
             return ToolResult(NOTHING_OPEN, is_error=True)
         if args["kind"] not in KINDS[:3] or not args["text"].strip():
             return ToolResult("Nothing to save.", is_error=True)
-        item = self.add(self.current, args["kind"], args.get("title", ""), args["text"])
+        item = self.add(project, args["kind"], args.get("title", ""), args["text"])
         await self.ctx.bus.publish("undoable", {
             "what": "it's out of the project again", "tool": "projects__delete_item",
             "args": {"id": item}})
-        return ToolResult(f"Saved in {self.name_of(self.current)}.")
+        return ToolResult(f"Saved in {self.name_of(project)}.")
 
     async def show_tool(self, args: dict) -> ToolResult:
         found = self.find(args["name"])

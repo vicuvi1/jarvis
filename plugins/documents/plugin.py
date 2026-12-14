@@ -147,6 +147,9 @@ class DocumentsPlugin(BasePlugin):
             folder.mkdir(parents=True, exist_ok=True)
             path = free_path(folder, title, extension)
             detail = await asyncio.to_thread(write, path)
+            size = path.stat().st_size
+            if not size:
+                return ToolResult("The saved document is empty.", is_error=True)
         except (ValueError, KeyError, TypeError, IndexError) as error:
             return ToolResult(f"Couldn't make the file: {error}", is_error=True)
         except OSError as error:
@@ -159,7 +162,8 @@ class DocumentsPlugin(BasePlugin):
                 opened = " and opened it"
             except OSError:
                 opened = ", but Windows couldn't open it"
-        return ToolResult(f"Saved {path.name}{detail or ''} in {folder}{opened}.")
+        return ToolResult(f"Saved {path.name}{detail or ''} in {folder}{opened}.",
+                          receipt=f"{path} ({size} bytes)")
 
     async def make_pdf(self, args: dict) -> ToolResult:
         content = str(args.get("content", ""))[:MAX_TEXT]

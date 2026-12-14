@@ -6,6 +6,8 @@ import time
 
 from loguru import logger
 
+from core.continuity import pin
+
 MAX_TEXT = 20_000
 RUN_TIMEOUT_SECS = 120
 TODO_TIMEOUT_SECS = 15
@@ -68,12 +70,18 @@ class Things:
         """Adding: item is the project's id. Keeping an answer in the open project: item is what
         the user had asked. Otherwise it is the id of the thing itself."""
         projects = self.app.plugin("projects")
+        if self.app.manager.private:
+            return
         if action in ("note", "task") and text:
             projects.add(item, action, "", text)
         elif action == "keep" and text and projects.current:
             projects.add(projects.current, "answer", item or "", text)
         elif action in ("done", "not_done"):
             projects.set_done(item, action == "done")
+        elif action in ("pin", "unpin"):
+            db = projects.ctx.store
+            if db.execute("SELECT 1 FROM items WHERE id=? AND kind='note'", (item,)).fetchone():
+                pin(db, item, action == "pin")
         elif action == "delete":
             projects.delete_item(item)
 

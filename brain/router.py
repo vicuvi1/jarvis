@@ -102,6 +102,10 @@ class Router:
             return await self.answer_several(without_small_words(text))
         info, intent, match = found
         if intent.risk == "confirm":
+            if intent.prepare:
+                clarification = intent.prepare(match)
+                if clarification:
+                    return RouterReply(clarification, plugin=info.name)
             prompt = CONFIRM_INTENT_PROMPT
             if intent.confirm_prompt:
                 groups = {key: value or "" for key, value in match.groups.items()}
