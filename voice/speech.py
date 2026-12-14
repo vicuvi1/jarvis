@@ -178,7 +178,12 @@ KOKORO_MODEL_URL = (
 )
 LLM_MODEL = "claude-haiku-5-5"
 FIRST_CHUNK_MAX_WORDS = 8
-KOKORO_FIRST_CHUNK_MAX_WORDS = 16
+KOKORO_FIRST_CHUNK_MAX_WORDS = 6
+# Kokoro's first chunk is cut before one of these once it has KOKORO_FIRST_CHUNK_MAX_WORDS words:
+# "It looks like rain today | and tomorrow" sounds natural, a cut after "the" does not.
+CUT_BEFORE = {"and", "but", "so", "or", "the", "because", "which", "that", "when", "while",
+              "if", "then", "with", "for"}
+KOKORO_FIRST_CHUNK_CAP = 10
 WARM_UP_TEXT = "Done."
 FIRST_CHUNK_BREAKS = ",;:.!?—"
 
@@ -194,6 +199,7 @@ class FirstClauseAggregator(SimpleTextAggregator):
         super().__init__(**kwargs)
         self.max_first_words = max_first_words
         self.first_chunk_sent = False
+        self.carry = ""
 
     async def aggregate(self, text: str):
         if self.first_chunk_sent or self._aggregation_type == TextType.TOKEN:
@@ -208,6 +214,9 @@ class FirstClauseAggregator(SimpleTextAggregator):
             if end or (char.isspace() and self._first_chunk_ready()):
                 chunk = self._text.strip()
                 self._text = ""
+                if self.carry:
+                    chunk = chunk[:-len(self.carry)].rstrip()
+                    self._text, self.carry = self.carry + " ", ""
                 self.first_chunk_sent = True
                 yield Aggregation(text=chunk, type=TextType.SENTENCE)
                 async for aggregation in super().aggregate(text[i + 1 :]):
@@ -222,15 +231,19 @@ class FirstClauseAggregator(SimpleTextAggregator):
         if last in {"dr.", "mr.", "mrs.", "ms.", "prof.", "e.g.", "i.e."}:
             return False
         if self.max_first_words == KOKORO_FIRST_CHUNK_MAX_WORDS:
-            # Keep greetings, names and short introductory phrases with their clause.
+            # 4-6 words: Kokoro needs ~0.3 s + ~0.09 s per word, so a short first chunk speaks
+            # sooner and the next one is ready long before it ends.
             if last.endswith((".", "!", "?", '!"', '?"', '."')):
                 return True
             if last.endswith((",", ";", ":", "—")):
-                return len(words) >= 6
-            if len(words) < self.max_first_words:
+                return len(words) >= 3
+            if len(words) > self.max_first_words and last in CUT_BEFORE:
+                self.carry = words[-1]
+                return True
+            if len(words) < KOKORO_FIRST_CHUNK_CAP:
                 return False
             # Prefer a complete phrase to a hard cut after a determiner, verb or number.
-            if len(words) < self.max_first_words + 6 and (
+            if len(words) < KOKORO_FIRST_CHUNK_CAP + 4 and (
                 last in {"a", "an", "the", "to", "your", "my", "and", "or", "at", "in",
                          "on", "for", "with", "of", "but", "is", "are", "will", "have",
                          "can", "might", "would", "should", "from", "that", "by", "not"}
@@ -249,14 +262,17 @@ class FirstClauseAggregator(SimpleTextAggregator):
 
     async def flush(self):
         self.first_chunk_sent = False
+        self.carry = ""
         return await super().flush()
 
     async def handle_interruption(self):
         self.first_chunk_sent = False
+        self.carry = ""
         await super().handle_interruption()
 
     async def reset(self):
         self.first_chunk_sent = False
+        self.carry = ""
         await super().reset()
 
 

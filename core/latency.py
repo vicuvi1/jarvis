@@ -87,3 +87,62 @@ def reliability(db, now=None):
                       "background": background, "success": round(100 * ok / calls) if calls else None})
         end = start
     return weeks
+
+
+# What the latency report measures (roadmap phase 5), from the `turns` table. Every time counts
+# from the end of the user's speech: for hands-free turns the wait for the turn's end is added.
+SPOKEN = ("key", "voice")
+NOT_AN_ANSWER = ("stop", "quiet", "backchannel", "confirmed", "declined")
+REPORT = [
+    # name, target p50 ms, target p90 ms, which turns, the time in ms
+    ("Window shows it heard you", 150, None,
+     lambda t: t["how"] in SPOKEN, lambda t: _plus_endpoint(t, t["ack_ms"])),
+    ("Talking over Jarvis until it is silent", 250, None,
+     lambda t: True, lambda t: t["interrupt_ms"]),
+    ("Instant reply, first sound", 500, None,
+     lambda t: t["how"] in SPOKEN and (t["answered_by"] or "").startswith("instant"),
+     lambda t: _plus_endpoint(t, t["output_ms"] or t["audio_ms"])),
+    ("Claude reply, first sound", 1000, 1500,
+     lambda t: t["how"] in SPOKEN and _by_ai(t),
+     lambda t: _plus_endpoint(t, t["output_ms"] or t["audio_ms"])),
+    ("Typed question, first sound", None, None,
+     lambda t: t["how"] == "typed" and _by_ai(t), lambda t: t["output_ms"] or t["audio_ms"]),
+    ("Waiting for the end of a hands-free turn", None, None,
+     lambda t: t["how"] == "voice", lambda t: t["endpoint_ms"]),
+    ("Speech recognition", None, None, lambda t: t["how"] in SPOKEN, lambda t: t["stt_ms"]),
+    ("Claude's first word (from the end of the turn)", None, None,
+     lambda t: _by_ai(t), lambda t: t["llm_ms"]),
+]
+REPORT_COLUMNS = ("how", "answered_by", "endpoint_ms", "ack_ms", "stt_ms", "router_ms", "llm_ms",
+                  "audio_ms", "output_ms", "interrupt_ms")
+
+
+def _plus_endpoint(turn: dict, ms):
+    return None if ms is None else ms + (turn["endpoint_ms"] or 0)
+
+
+def _by_ai(turn: dict) -> bool:
+    who = turn["answered_by"] or ""
+    return bool(who) and not who.startswith("instant") and who not in NOT_AN_ANSWER
+
+
+def percentile(values: list[float], share: float) -> int | None:
+    """Nearest rank: the value that `share` of the values are at or below."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    return round(ordered[max(0, min(len(ordered) - 1, round(share * len(ordered) + 0.5) - 1))])
+
+
+def turn_report(db: sqlite3.Connection, last: int = 100) -> list[dict]:
+    """p50 and p90 of each REPORT time over the last `last` turns, with the targets."""
+    rows = db.execute(f"SELECT {', '.join(REPORT_COLUMNS)} FROM turns ORDER BY id DESC LIMIT ?",
+                      (last,)).fetchall()
+    turns = [dict(zip(REPORT_COLUMNS, row, strict=True)) for row in rows]
+    report = []
+    for name, p50_target, p90_target, which, time_of in REPORT:
+        values = [ms for turn in turns if which(turn) and (ms := time_of(turn)) is not None]
+        report.append({"name": name, "count": len(values), "p50": percentile(values, 0.5),
+                       "p90": percentile(values, 0.9), "p50_target": p50_target,
+                       "p90_target": p90_target})
+    return report

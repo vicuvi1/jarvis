@@ -1,0 +1,123 @@
+"""Romanian instant commands: each Romanian phrase becomes the English command a plugin already
+knows ("pune un cronometru de 5 minute" -> "set a timer for 5 minutes"), and Jarvis answers
+in Romanian. Only whole sentences match, and every pattern needs Romanian words, so an English
+sentence is never caught here. Time and date are answered here; anything else goes to Claude.
+"""
+import re
+from dataclasses import dataclass
+from datetime import datetime
+
+from brain.confirm import words_only
+from core.turns import COULD_NOT
+
+NUMBERS = {"un": 1, "una": 1, "unu": 1, "o": 1, "doi": 2, "două": 2, "doua": 2, "trei": 3,
+           "patru": 4, "cinci": 5, "șase": 6, "sase": 6, "șapte": 7, "sapte": 7, "opt": 8,
+           "nouă": 9, "noua": 9, "zece": 10, "cincisprezece": 15, "douăzeci": 20, "douazeci": 20,
+           "treizeci": 30, "patruzeci": 40, "cincizeci": 50}
+NUMBER = r"(?P<n>\d+|" + "|".join(NUMBERS) + ")"
+UNITS = {"secunde": "seconds", "secundă": "seconds", "secunda": "seconds", "minute": "minutes",
+         "minut": "minutes", "ore": "hours", "oră": "hours", "ora": "hours"}
+UNIT = r"(?P<unit>" + "|".join(UNITS) + ")"
+PLEASE = r"(?: te rog)?"
+DAYS = ["luni", "marți", "miercuri", "joi", "vineri", "sâmbătă", "duminică"]
+MONTHS = ["ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august",
+          "septembrie", "octombrie", "noiembrie", "decembrie"]
+
+
+@dataclass
+class Command:
+    """pattern: a whole Romanian sentence (lower case, punctuation removed); english: the
+    command it becomes ({n}, {unit}, {name} from the pattern); reply: what Jarvis says."""
+
+    pattern: str
+    english: str
+    reply: str
+
+    def __post_init__(self):
+        self.compiled = re.compile(self.pattern)
+
+
+COMMANDS = [
+    Command(rf"(?:pune(?: ?mi)?|setează|seteaza|porneste|pornește) (?:un |o )?"
+            rf"(?:cronometru|timer|temporizator|alarmă|alarma) (?:de|pentru) {NUMBER} {UNIT}{PLEASE}",
+            "set a timer for {n} {unit}", "Gata, cronometru de {n} {unit_ro}."),
+    Command(rf"(?:dă|da|fă|fa|pune)?(?: ?l| ?o)? ?(?:mai tare|volumul mai (?:tare|sus)){PLEASE}",
+            "volume up", "Mai tare."),
+    Command(rf"(?:dă|da|fă|fa|pune)?(?: ?l| ?o)? ?(?:mai încet|mai incet|volumul mai (?:încet|incet|jos))"
+            rf"{PLEASE}", "volume down", "Mai încet."),
+    Command(rf"(?:pune |setează |seteaza )?volumul (?:la )?{NUMBER}(?: la sută| la suta| %)?{PLEASE}",
+            "set the volume to {n}", "Volumul e la {n}."),
+    Command(rf"(?:pune (?:pe )?)?(?:pauză|pauza)(?: la (?:muzică|muzica|melodie))?{PLEASE}",
+            "pause music", "Pauză."),
+    Command(rf"(?:pornește|porneste|continuă|continua|reia) (?:muzica|melodia){PLEASE}",
+            "resume music", "Merge mai departe."),
+    Command(rf"(?:pune )?(?:următoarea|urmatoarea|următorul|urmatorul|următoarea melodie|"
+            rf"urmatoarea melodie|următorul cântec|urmatorul cantec){PLEASE}", "next song", "Următoarea."),
+    Command(rf"(?:pune )?(?:melodia|cântecul|cantecul) (?:anterioară|anterioara|anterior|de dinainte)"
+            rf"{PLEASE}", "previous song", "Cea de dinainte."),
+    Command(rf"(?:oprește|opreste|închide|inchide) sunetul|(?:fă|fa) liniște|(?:fa|fă) liniste",
+            "mute", "Am oprit sunetul."),
+    Command(rf"(?:pornește|porneste|dă|da) sunetul(?: înapoi| inapoi)?{PLEASE}", "unmute", "Am pornit sunetul."),
+    Command(rf"(?:deschide|pornește|porneste)(?: ?mi)? (?P<name>(?!sunetul|muzica|melodia)[\w .+-]{{2,30}}){PLEASE}",
+            "open {name}", "Deschid {name}."),
+    Command(rf"(?:cât|cat) (?:timp )?(?:a mai rămas|a mai ramas|mai e|mai este)(?: din cronometru)?",
+            "how much time is left", ""),
+]
+TIME = re.compile(r"(?:cât|cat|ce) (?:e|este) (?:ora|ceasul)|ce oră e|ce ora e|ce oră este|ce ora este|"
+                  r"cât e ceasul|cat e ceasul|(?:îmi|imi) spui (?:cât|cat) e ora")
+DATE = re.compile(r"ce (?:zi|dată|data) (?:e|este)(?: azi| astăzi| astazi)?|"
+                  r"(?:în|in) ce (?:zi|dată|data) suntem(?: azi| astăzi| astazi)?")
+SWITCH = re.compile(r"(?:(?:speak|talk|switch to|answer in|reply in) (?P<en>romanian|english)(?: please)?|"
+                    r"(?:vorbește|vorbeste|vorbim|răspunde|raspunde|treci)(?: ?mi)? (?:în|in|pe) "
+                    r"(?P<ro>română|romana|romaneste|românește|engleză|engleza|englezește|englezeste)"
+                    r"(?: te rog)?)")
+
+
+def number(said: str) -> int:
+    return int(said) if said.isdigit() else NUMBERS[said]
+
+
+def translate(text: str) -> tuple[str, str] | None:
+    """(English command, Romanian reply template) for a Romanian instant command, or None."""
+    said = words_only(text)
+    for command in COMMANDS:
+        found = command.compiled.fullmatch(said)
+        if not found:
+            continue
+        groups = found.groupdict()
+        values = {}
+        if groups.get("n"):
+            values["n"] = number(groups["n"])
+        if groups.get("unit"):
+            values["unit"], values["unit_ro"] = UNITS[groups["unit"]], groups["unit"]
+            if values.get("n") == 1:
+                values["unit"] = values["unit"].rstrip("s")
+        if groups.get("name"):
+            values["name"] = groups["name"].strip().title()
+        return command.english.format(**values), command.reply.format(**values)
+    return None
+
+
+def reply_for(template: str, english_reply: str) -> str:
+    """The Romanian reply, unless the plugin couldn't do it: then its own words, which say why."""
+    if not template or COULD_NOT.search(english_reply):
+        return english_reply
+    return template
+
+
+def time_or_date(text: str, now: datetime | None = None) -> str | None:
+    said = words_only(text)
+    now = now or datetime.now()
+    if TIME.fullmatch(said):
+        return f"Este ora {now:%H:%M}."
+    if DATE.fullmatch(said):
+        return f"Azi e {DAYS[now.weekday()]}, {now.day} {MONTHS[now.month - 1]}."
+    return None
+
+
+def language_wanted(text: str) -> str | None:
+    """ "Speak Romanian" / "vorbește în engleză": the language code, or None."""
+    found = SWITCH.fullmatch(words_only(text))
+    if not found:
+        return None
+    return "ro" if (found["en"] or found["ro"]).startswith(("rom", "româ")) else "en"

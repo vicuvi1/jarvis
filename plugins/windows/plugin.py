@@ -9,6 +9,7 @@ import asyncio
 import ctypes
 import re
 import threading
+import time
 from ctypes import wintypes
 
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
@@ -98,14 +99,20 @@ def bring_to_front(window: int) -> bool:
     return api.GetForegroundWindow() == window
 
 
-def find_window(name: str, windows: list[tuple[int, str, str]]) -> tuple[int, str] | None:
-    """(handle, title) of the window to switch to: the topmost one of the named app, or
-    of any browser for "browser"."""
+OTHER_WINDOW_SECS = 60
+
+
+def matching_windows(name: str, windows: list[tuple[int, str, str]]) -> list[int]:
+    """Handles of the named app's windows, topmost first; any browser for "browser"."""
     wanted = name.strip().lower()
     if wanted in ("browser", "web browser"):
-        handles = [handle for handle, _, program in windows if program in BROWSERS]
-    else:
-        handles = windows_of(wanted, windows)
+        return [handle for handle, _, program in windows if program in BROWSERS]
+    return windows_of(wanted, windows)
+
+
+def find_window(name: str, windows: list[tuple[int, str, str]]) -> tuple[int, str] | None:
+    """(handle, title) of the window to switch to: the topmost one of the named app."""
+    handles = matching_windows(name, windows)
     titles = {handle: title for handle, title, _ in windows}
     return (handles[0], titles[handles[0]]) if handles else None
 
@@ -137,6 +144,12 @@ class WindowsPlugin(BasePlugin):
                 patterns=[r"(?:switch to |go to )?(?:the )?(?P<direction>next|previous) tab"],
                 handler=self.tab_intent,
                 examples=["Next tab", "Switch to the previous tab"],
+            ),
+            Intent(
+                patterns=[r"(?:no,? )?(?:not (?:that|this) one,? )?(?:the )?other (?:one|window)",
+                          r"(?:no,? )?not (?:that|this) (?:one|window)"],
+                handler=self.other_window_intent,
+                examples=["No, the other window"],
             ),
             Intent(
                 patterns=[r"switch(?: over)? to (?:the |my )?(?P<app>.+?)(?: window| app)?"],
@@ -227,12 +240,29 @@ class WindowsPlugin(BasePlugin):
 
     async def switch_intent(self, match: IntentMatch) -> str | None:
         """No such window: None lets Claude answer (it may open the app instead)."""
-        found = find_window(match.groups["app"], open_windows())
+        windows = open_windows()
+        found = find_window(match.groups["app"], windows)
         if not found:
             return None
+        self.last_switch = (matching_windows(match.groups["app"], windows), 0, time.monotonic())
         if not bring_to_front(found[0]):
             return NOT_SWITCHED
         return f"Switched to {app_name(found[1])}."
+
+    async def other_window_intent(self, match: IntentMatch) -> str | None:
+        """ "No, the other window" right after a switch: the next window of that app. Otherwise
+        None: Claude works out what "the other one" means."""
+        handles, shown, at = getattr(self, "last_switch", None) or ([], 0, 0.0)
+        if time.monotonic() - at > OTHER_WINDOW_SECS:
+            return None
+        titles = {handle: title for handle, title, _ in open_windows()}
+        others = [handle for handle in handles[shown + 1:] + handles[:shown] if handle in titles]
+        if not others:
+            return "That's the only window it has."
+        self.last_switch = (handles, handles.index(others[0]), time.monotonic())
+        if not bring_to_front(others[0]):
+            return NOT_SWITCHED
+        return f"Switched to {titles[others[0]]}."
 
     async def switch_tool(self, args: dict) -> ToolResult:
         found = find_window(args["name"], open_windows())

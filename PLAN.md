@@ -559,3 +559,89 @@ The user's decision (2026-12-14): merge routines into protocols (one system).
   schedules) to protocols (bus topic `"import_routine"`); Claude's tools are now `protocols__save`,
   `delete`, `list`, `schedule`, `unschedule` (all but list ask first). Habit offers propose a protocol
 - The routines plugin keeps habits and the scheduled background jobs and questions
+
+## Roadmap phase 5 — Natural conversation and voice (`documentation/05-natural-conversation.md`)
+
+Questions in section 0 answered with their defaults (recordings stay in `data/recordings`;
+English + Romanian, one language per conversation; "mm-hmm" while Jarvis talks is ignored).
+
+### Slice 1: measurement — done 2026-12-14
+- Every turn now also saves `endpoint_ms` (wait for the end of a hands-free turn), `ack_ms` (the
+  window drew "thinking": `api.mark("ack")`), `router_ms` (instant reply), `output_ms` (speakers'
+  first sound) and `interrupt_ms` (talking over Jarvis → silent, VAD's 160 ms start included).
+  Typed questions are timed too
+- `scripts/latency_report.py [--last N] [--markdown]`: p50/p90 per step from the `turns` table
+- Not measured yet: job "started" said and a job's first progress (no turn row for them)
+- Baseline, last 300 turns of the real app (before this phase; only the old columns existed):
+
+| Step | Turns | p50 | p90 | Target |
+|---|---|---|---|---|
+| Instant reply, first sound (TTS) | 5 | 729 ms | 4015 ms | p50 < 500 ms |
+| Claude reply, first sound (TTS) | 139 | 1961 ms | 3913 ms | p50 < 1 s, p90 < 1.5 s |
+| Speech recognition | 247 | 185 ms | 364 ms | |
+| Claude's first word (from end of turn) | 129 | 1374 ms | 2783 ms | |
+
+  Claude's first word alone is above the 1 s goal at p50; the voice adds ~0.6 s on top (Kokoro's
+  first chunk waited for up to 16 words: slice 2).
+
+### Slice 2: first word faster, fewer restarts — done 2026-12-14
+- Kokoro's first chunk: a sentence end, a comma after 3+ words, or a cut before "and", "but",
+  "the"… once it has 6 words; at most 10 (14 to finish a phrase). Measured with the full model:
+  6 words take 0.83 s to make and play for 2.7 s, the next 11 words take 1.4 s: no gap
+- Saving settings no longer restarts the engine for intelligence or the YouTube/Wikipedia trust
+  switches; follow-up, talking over Jarvis and quieter music are applied to the running engine
+- Recall after a restart was already done in phase 1 (`recall_after_restart`)
+
+### Slice 3: backchannels, resume, "go on" — done 2026-12-14
+- "Mm-hmm", "okay", "yeah", "I see", "da", "aha", "bine" alone while Jarvis talks (heard by talking
+  over it): the cut stays (fast), then Jarvis goes on with the unspoken rest; if Claude was still
+  writing, Claude is asked to go on without repeating. Not a false cut; never while an approval
+  waits (then "yeah" is an answer). Not shown in the chat; talk log marks it `backchannel`
+- "Go on", "continue", "what were you saying", "continuă": the cut-off rest, instantly, once
+  (until another answer is given); with nothing to resume it goes to Claude as before
+
+### Slice 4: turn length and hesitations — done 2026-12-14
+- Hands-free turns may last 45 s (was 20). Push-to-talk unchanged (key release)
+- At the long silence (1.5 s, when Smart Turn keeps saying "not finished"), Parakeet hears the
+  last 3 s once: "hmm", "um", "let me think", "stai să mă gândesc" or a sentence ending in "and",
+  "the"… waits 1.5 s more (3 s in all); speaking again carries on as usual. Only where Parakeet
+  is loaded (English); VAD settings unchanged, so the echo simulation still holds
+
+### Slice 5: corrections — done 2026-12-14
+- From the real talk log (310 turns, 11 with correction words): mostly a leading "I mean…" /
+  "No, I meant (I said)…". That prefix is now dropped to try the rest as an instant command
+  (Claude still gets the whole sentence otherwise); a bare "No, I mean" waits for the rest
+- In one sentence: "timer for five minutes, no, ten minutes" and "weather in Bucharest,
+  actually Cluj" keep the last value; the existing "open X actually Y" stays
+- "No, the other window" within 60 s of "switch to Firefox": the app's next window
+- Running/queued jobs: Claude is told to use `tasks__change` with the job's ID and to ask when
+  it could be either of two; 7 tests for routing (by ID, by words, ambiguous, finished, an
+  instant question in between). They test our side; Claude's choice itself is not scripted
+  through the voice pipeline
+
+### Slice 6: Romanian — done 2026-12-14
+- Yes ("da", "sigur", "de acord", "da, trimite"), no ("nu", "las-o", "anulează"), stop ("gata",
+  "oprește-te", "taci", "stai") in `brain/confirm.py`; backchannels "da", "aha", "bine"
+- `brain/romanian.py`: Romanian instant commands become the English ones the plugins know
+  (timer, volume up/down/to N, pause, resume, next, previous, mute/unmute, open X, time left) and
+  are answered in Romanian; time and date are answered in Romanian directly. If the plugin
+  couldn't do it, its own (English) words are said. Weather and the rest go to Claude, which
+  answers in Romanian. Tests both ways: no English sentence is caught, no Romanian one is a yes
+- "Speak Romanian" / "vorbește în engleză": saves the language setting, restarts the engine once
+  (Whisper small for Romanian, Piper voice) and Claude gets the open conversation back
+- Wake name in Romanian mode: Parakeet keeps listening for "Jarvis" (it's a name, the same in both)
+- Not done: the Whisper small vs medium spike for Romanian. The 50 kept recordings are English;
+  it needs ~20 Romanian recordings first (say a few things in Romanian mode with recordings on)
+- The "Most-used instant intents" from the `turns` table were too few to rank (14 instant turns:
+  weather, system, clock, todo, memory, media), so the list follows the design document
+
+### Slice 7: spoken progress of background jobs — done 2026-12-14
+- `plugins/tasks/narration.py`: "Still on research hotels in Cluj under 100 euros: compare prices,
+  3 sources so far." At most once a minute per job, only after it has run 20 s and only while Jarvis
+  is idle (nobody talking, Jarvis not thinking or speaking). Tasks setting `spoken_progress` (on);
+  never in private mode or while jobs are paused; do-not-disturb holds it like any announcement
+- Re-measure: the after numbers come from use. Run `python scripts/latency_report.py --last 100
+  --markdown --db %LOCALAPPDATA%\Jarvis\data\jarvis.db` after a day of talking and put the table here.
+  Expected from slice 2: Claude's first sound ~1 s earlier than the 1961 ms baseline (the first
+  chunk no longer waits for up to 16 words); Claude's own first word (1374 ms p50) stays the floor,
+  so the < 1 s p50 goal needs a faster first token (shorter prompt, the prompt cache) as well

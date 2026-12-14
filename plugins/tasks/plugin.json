@@ -33,6 +33,12 @@
       "title": "Let jobs use the mouse and keyboard",
       "description": "A job may ask for your yes to see your screen and use your mouse and keyboard. It never types passwords or card numbers, asks again before send, delete or pay buttons, and lets go as soon as you move the mouse, type, press Esc or talk to Jarvis.",
       "default": true
+    },
+    "spoken_progress": {
+      "type": "boolean",
+      "title": "Say how a job is going",
+      "description": "Once a minute at most, while you and Jarvis are quiet: \"Still on the hotels: 3 sources so far.\" Never in private mode or do-not-disturb.",
+      "default": true
     }
   }
 }

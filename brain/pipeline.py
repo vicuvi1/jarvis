@@ -41,8 +41,9 @@ from brain.confirm import (
     is_yes,
     needs_no_answer,
     waiting_list,
+    wants_the_rest,
 )
-from brain.conversation import Conversation
+from brain.conversation import Conversation, without_repair
 from brain.intelligence import (
     CHEAPEST,
     EVERYDAY,
@@ -54,6 +55,7 @@ from brain.intelligence import (
     cost_line,
     spent_today,
 )
+from brain import romanian
 from brain.navigation import Navigation
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
@@ -152,6 +154,8 @@ class RouterProcessor(FrameProcessor):
         self.last_question = ""
         self.spent: float | None = 0.0
         self.request = ""
+        self.take_rest: Callable[[], str] = lambda: ""
+        self.change_language: Callable[[str], None] | None = None
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
@@ -211,6 +215,12 @@ class RouterProcessor(FrameProcessor):
                 self.navigation.reset()
             self.on_handled("stop", "")
             return True
+        if wants_the_rest(text) and (rest := self.take_rest()):
+            self.on_handled("instant", "resume")
+            await self.say(text, rest)
+            return True
+        if (local or typed) and not waiting and await self.romanian(text):
+            return True
         if (local or typed) and not waiting:
             text = self.conversation.repair(text)
             if not text:
@@ -240,6 +250,8 @@ class RouterProcessor(FrameProcessor):
                     return True
                 text = f"Think harder about this: {self.last_question}"
         reply = await self.router.answer(text)
+        if reply is None and (local or typed) and (fresh := without_repair(text)) != text and fresh:
+            reply = await self.router.answer(fresh)
         if reply is None:
             self.request = text
             if not THINK_HARDER.match(text):
@@ -269,6 +281,29 @@ class RouterProcessor(FrameProcessor):
             return False
         self.on_handled("instant", reply.plugin)
         await self.say(text, reply.text)
+        return True
+
+    async def romanian(self, text: str) -> bool:
+        """ "Speak Romanian" / "vorbește în engleză", and the Romanian instant commands."""
+        language = romanian.language_wanted(text)
+        if language and self.change_language:
+            self.on_handled("instant", "language")
+            await self.add_to_context(text)
+            self.change_language(language)
+            return True
+        if answer := romanian.time_or_date(text):
+            self.on_handled("instant", "clock")
+            await self.say(text, answer)
+            return True
+        command = romanian.translate(text)
+        if not command:
+            return False
+        reply = await self.router.answer(command[0])
+        if reply is None:
+            return False
+        self.on_handled("instant", reply.plugin)
+        await self.say(text, reply.text if reply.needs_confirmation
+                       else romanian.reply_for(command[1], reply.text))
         return True
 
     async def model_command(self, text: str) -> bool:

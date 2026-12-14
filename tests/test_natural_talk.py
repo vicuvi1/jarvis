@@ -214,3 +214,77 @@ def test_too_short_interruption_resumes_without_another_model_call(talking):
     talking.run(brief_noise())
     talking.run(happens_later())
     assert [frame.text for frame in talking.pushed] == ["Still to say."]
+
+
+# Roadmap phase 5, slice 3: "mm-hmm" while Jarvis talks, and "go on".
+
+@pytest.mark.parametrize("text", ["Mm-hmm.", "Okay.", "Uh-huh", "Yeah, right.", "I see.", "Da.", "Aha", "Bine."])
+def test_a_backchannel(text):
+    from brain.confirm import is_backchannel
+    assert is_backchannel(text)
+
+
+@pytest.mark.parametrize("text", ["Okay, stop.", "Yeah, open Spotify", "Right now?", "What?", "No."])
+def test_not_a_backchannel(text):
+    from brain.confirm import is_backchannel
+    assert not is_backchannel(text)
+
+
+def heard(engine, text):  # noqa: F811
+    frame = TranscriptionFrame(text=text, user_id="", timestamp="")
+    frame.metadata.update(origin="mic", raw=text)
+    return engine._on_transcript(frame)
+
+
+def talked_over(engine, text):  # noqa: F811
+    async def happens():
+        engine.speaking = True
+        engine._on_wake()
+        return heard(engine, text)
+
+    result = engine.run(happens())
+    engine.run(happens_later())
+    return result
+
+
+def test_mm_hmm_mid_reply_lets_jarvis_go_on(talking):
+    claude_wrote(talking, "It will rain. Take an umbrella. Maybe boots.")
+    talking._on_spoken(TTSTextFrame("It will rain.", "sentence"))
+    assert talked_over(talking, "Mm-hmm.") is False
+    assert [frame.text for frame in talking.pushed] == ["Take an umbrella. Maybe boots."]
+    assert talking.false_cuts == 0
+    assert "user" not in [event["type"] for event in talking.events]
+
+
+def test_mm_hmm_never_swallows_a_yes_that_is_waiting(talking):
+    async def run():
+        return "Sent."
+
+    talking.approvals.add(PendingAction(prompt="Send it? Say yes or no.", run=run, from_tool=False))
+    claude_wrote(talking, "I wrote the email. Should I send it?")
+    assert talked_over(talking, "Yeah.") is not False
+    assert talking.pushed == []
+
+
+def test_mm_hmm_while_claude_still_writes_asks_it_to_go_on(talking):
+    talking._on_llm(LLMTextFrame("It will rain, "))
+    assert talked_over(talking, "Uh-huh.") is False
+    assert "Uh-huh." in talking.pushed[0].messages[0]["content"]
+
+
+def test_go_on_gives_the_part_that_was_cut_off(talking):
+    claude_wrote(talking, "It will rain. Take an umbrella.")
+    talking._on_spoken(TTSTextFrame("It will rain.", "sentence"))
+    talked_over(talking, "Wait.")
+    assert talking.take_rest() == "Take an umbrella." and talking.take_rest() == ""
+
+
+async def test_go_on_is_answered_without_claude(manager):  # noqa: F811
+    said, handled = [], []
+    processor = router_processor(manager, ConfirmGate(), said)
+    processor.on_handled = lambda kind, detail: handled.append(detail)
+    processor.take_rest = lambda: "Take an umbrella."
+    assert await processor.handle("Sorry, go on.", local=True) is True
+    assert said == ["Take an umbrella."] and handled == ["resume"]
+    processor.take_rest = lambda: ""
+    assert await processor.handle("Continue", local=True) is False

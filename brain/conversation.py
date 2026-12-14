@@ -18,8 +18,26 @@ SHORT = {
     "what time is it": ("cat e ora", "c\u00e2t e ora", "que hora es", "qu\u00e9 hora es"),
 }
 MOOD = re.compile(r"(?:put on|put|play) something (energetic|relaxing|upbeat|calm|chill)")
+# The common forms in the user's talk log: "No, I meant open YouTube", "I mean, what's your name?"
+LEADING_REPAIR = re.compile(r"^(?:no[,.]? |sorry[,.]? |actually[,.]? )*(?:i mean|i meant|i said|what i meant "
+                            r"(?:was|is))[,.]? +(?:i said[,.]? +)?", re.IGNORECASE)
+JUST_REPAIR = {"no i mean", "no i meant", "sorry i mean", "i meant", "actually"}
+NUMBER = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|sixty)"
+DURATION = rf"{NUMBER} (?:seconds?|minutes?|hours?)"
+# "Set a timer for five minutes, no, ten minutes": the last amount counts.
+DURATION_REPAIR = re.compile(rf"(?P<command>.*?)(?P<old>{DURATION}),? (?:no|actually|sorry|i mean),? "
+                             rf"(?:make it )?(?P<new>{DURATION})", re.IGNORECASE)
+# "What's the weather in Bucharest, actually Cluj".
+CITY_REPAIR = re.compile(r"(?P<command>.*\bweather (?:in|for)) [\w .'-]+?,? (?:actually|i mean|no|sorry),? "
+                         r"(?:in )?(?P<city>[A-Za-z\u00c0-\u024f .'-]{2,40})", re.IGNORECASE)
 BLOCKED = re.compile(r"\b(?:yes|no|cancel|stop|never mind|actually|don't|not|and|or|then|"
                      r"delete|send|buy|pay|close|open|launch|instead|please|wait|forget)\b")
+
+
+def without_repair(text: str) -> str:
+    """ "No, I meant open YouTube" -> "open YouTube": the new request alone, to try as an
+    instant command. Claude still gets the whole sentence when no command matches."""
+    return LEADING_REPAIR.sub("", text.strip(), count=1)
 
 
 class Conversation:
@@ -40,6 +58,12 @@ class Conversation:
             return ""
         if words in ("no scratch that", "scratch that", "actually never mind", "never mind that"):
             return ""
+        if words in JUST_REPAIR:
+            return ""
+        if repaired := DURATION_REPAIR.fullmatch(text.strip().rstrip(".!")):
+            return repaired["command"] + repaired["new"]
+        if repaired := CITY_REPAIR.fullmatch(text.strip().rstrip(".!?")):
+            return f"{repaired['command']} {repaired['city'].strip()}"
         if re.fullmatch(rf"{OPEN}(?: the)?", words):
             self.slot, self.until = "open", now + 6
             return ""

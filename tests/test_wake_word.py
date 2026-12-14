@@ -250,3 +250,42 @@ def test_the_name_is_not_part_of_the_request():
     assert without_name("What time is it, Jarvis?") == "What time is it?"
     assert without_name("Jarvis.") == "Jarvis."
     assert without_name("Who is Jarvis?") == "Who is Jarvis?"
+
+
+async def long_silence(said):
+    """The user stops talking and the turn model never says "done": only the long silence ends it."""
+    events = []
+    gate = make_gate(events, FakeTurnModel([EndOfTurnState.INCOMPLETE], fallback_frames=4))
+    gate.hear = hears(said)
+    await say_jarvis(gate)
+    gate.vad = FakeVad([VADState.SPEAKING] * 3 + [VADState.QUIET] * 40)
+    for _ in range(7):
+        await gate.process_frame(frame(5), None)
+    return gate, events
+
+
+async def test_a_hesitation_gets_more_time_once():
+    gate, events = await long_silence("Book a table for, hmm, let me think")
+    assert events == ["wake"]
+    for _ in range(18):
+        await gate.process_frame(frame(5), None)
+    assert events == ["wake"]
+    for _ in range(2):
+        await gate.process_frame(frame(5), None)
+    assert events == ["wake", "end:True"]
+
+
+async def test_a_finished_sentence_ends_at_the_long_silence():
+    _, events = await long_silence("Book a table for two")
+    assert events == ["wake", "end:True"]
+
+
+@pytest.mark.parametrize("said", ["Turn on the lights and", "Um", "Stai să mă gândesc"])
+async def test_trailing_off_counts_as_a_hesitation(said):
+    _, events = await long_silence(said)
+    assert events == ["wake"]
+
+
+def test_hands_free_turns_may_last_45_seconds():
+    from voice.wake_word import MAX_TURN_SECS
+    assert MAX_TURN_SECS == 45

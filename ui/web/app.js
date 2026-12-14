@@ -131,6 +131,7 @@ function setStatus(value) {
   if (value !== "speaking") $("holo").style.removeProperty("--voice");
   const understanding = lastStatus === "listening" && value === "thinking";
   document.body.classList.toggle("understanding", understanding);
+  if (understanding) requestAnimationFrame(() => window.pywebview?.api?.mark?.("ack"));
   lastStatus = value;
   const shown = muted && value === "idle" ? "muted" : value;
   if (document.body.dataset.state !== shown && stageOn && document.body.dataset.graphics === "full") flicker();
