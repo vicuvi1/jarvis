@@ -92,7 +92,7 @@ async def test_prompt_shows_newest_facts_as_data(jarvis, monkeypatch):
     assert prompt.endswith("\n</plugin_data>")
     assert prompt.count("</plugin_data>") == 1
     assert "fact 2" not in prompt and "fact 3" in prompt
-    assert "3 older facts are not shown" in prompt
+    assert "3 other facts are not shown" in prompt
 
 
 async def test_system_prompt_refreshes_only_when_memory_changes(jarvis, monkeypatch):

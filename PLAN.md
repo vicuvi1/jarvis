@@ -493,3 +493,16 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - The worker and the 8 side callers use it; web searches are now counted in Spending
 - Settings → "Who does background jobs" (`jobs_brain`); a job done by another AI gets no screen tools
 - Not done: jobs still need ANTHROPIC_API_KEY to start, even when another AI does them
+
+### Slice 3: local model — skipped 2026-12-14
+- The user's decision: no Ollama / local model; Haiku stays the everyday model. "Keep this local"
+  is not built (it would promise something Jarvis can't do)
+
+### Slice 4: memories with provenance — done 2026-12-14
+- Table `memories` (source, why, project, last_used…) replaces `facts`, migrated once; ids stay, so
+  job pins stay. Tidying keeps the pin and puts back the whole row
+- Prompt: everything while within `prompt_limit` (stable text, cache keeps working); past it the
+  pinned, the open project's and the ones that fit the question (shared words, not FTS5)
+- "About me.md" sync runs in a thread, once a minute and after each change, never per question
+- Differences from the design: `old_facts` keeps the old rows (no `memories_history`); pins stay
+  in `job_pins`; restart keeping the open project is not done yet

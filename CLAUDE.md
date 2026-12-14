@@ -233,7 +233,13 @@ Each plugin = folder `plugins/<name>/` with:
   at the same time on three days, `plugins/mistakes` asks about a sentence that went wrong twice
 - Memory folder (`plugins/memory/folder.py`, memory setting `folder`): the facts are also kept as
   "About me.md" in a folder the user picks (their Obsidian vault inside Google Drive). Their edits
-  come back on each question and once a minute; facts that look like a password never go there
+  come back once a minute and after each change (in a thread, never while Claude waits); facts that
+  look like a password never go there
+- Memories (`plugins/memory`, table `memories`, from `facts` on 2026-12-14): each row keeps `source`
+  (said, suggested, folder, tidied), `why`, `project` (shown only in that project), `last_used`.
+  Up to `prompt_limit` all are sent (same text each time, for the prompt cache); past it the
+  pinned ones, the open project's and the ones sharing most words with the question
+  (`pick_relevant`). Tidying keeps the pin and the whole old row for "Put back"
 - Mistakes: `core/mistakes.py` copies each problem from the talk log into table `mistakes` once (the
   turn must be 2 minutes old), until somebody reviews them, next to what could be better (kinds in `IMPROVEMENTS`:
   ideas from the user or Claude, and commands that could be instant). Before improving Jarvis, read
