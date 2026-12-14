@@ -9,6 +9,7 @@
   Kept light on purpose: a stronger version scored lower with a speech-quality model (DNSMOS
   3.38 against 3.42 without polish; these settings stay at 3.40-3.42).
 """
+import asyncio
 import re
 
 import numpy as np
@@ -82,6 +83,7 @@ class Colour:
     blend_speed = 1.0
     moods = None  # mood -> voice name, set for blended voices
     polish = None
+    use_polish = True
 
     async def run_tts(self, text: str, context_id: str):
         settings = self._settings
@@ -104,8 +106,12 @@ class Colour:
                     continue
                 if rate != self.polish.rate:
                     self.polish = Polish(rate)
-                sound = self.polish(np.concatenate(audio) / 32767)
-                tail = len(self.polish.room) - 1
+                raw = np.concatenate(audio) / 32767
+                if self.use_polish:
+                    sound = await asyncio.to_thread(self.polish, raw)
+                    tail = len(self.polish.room) - 1
+                else:
+                    sound, tail = raw, 0
                 sound = np.concatenate([sound, np.zeros(max(0, int(rate * pause) - tail))])
                 yield TTSAudioRawFrame(audio=(sound * 32767).astype(np.int16).tobytes(),
                                        sample_rate=rate, num_channels=1, context_id=context_id)

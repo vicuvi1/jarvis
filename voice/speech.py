@@ -379,12 +379,16 @@ def voice_prompt(language: str = "en") -> str:
     return VOICE_SYSTEM_PROMPT.format(language=LANGUAGES[language][0])
 
 
-# Haiku 5.5 ties each thinking block to the exact conversation before it. Jarvis changes
-# that history in normal use (an interrupted reply keeps only what was spoken, a new memory
-# changes the system prompt), and then the API refuses the next request with a 400 unless
-# it is told to drop the outdated thinking blocks instead.
+# Haiku 5.5 everyday turns disable thinking for < 1 s latency; upgraded Sonnet/Opus turns
+# use adaptive thinking with drop_block so interrupted replies / memory changes never 400.
+NO_THINKING = {"type": "disabled"}
 THINKING = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
 BETA_HEADER = "interleaved-thinking-2025-05-14,thinking-binding-controls-2026-08-01"
+
+
+def thinking_extra(enabled: bool) -> dict:
+    return {"thinking": THINKING if enabled else NO_THINKING,
+            "extra_headers": {"anthropic-beta": BETA_HEADER}}
 
 
 class CountsUsage:
@@ -428,7 +432,7 @@ def make_llm(api_key: str, language: str = "en") -> CountingLLM:
             enable_prompt_caching=True,
             system_prompt_cache_ttl="1h",
             effort="low",
-            extra={"thinking": THINKING, "extra_headers": {"anthropic-beta": BETA_HEADER}},
+            extra=thinking_extra(False),
         ),
     )
 

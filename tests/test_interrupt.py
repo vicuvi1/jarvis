@@ -153,7 +153,7 @@ async def test_the_next_question_after_an_interruption_is_answered(manager):  # 
         roles = [message["role"] for message in second["messages"]]
         assert roles == ["user", "assistant", "user"]
         assert "Bob" not in str(second["messages"][1])
-        assert second["thinking"]["block_binding"] == {"prefix_mismatch_behavior": "drop_block"}
+        assert second["thinking"] == {"type": "disabled"}
 
 
 async def test_the_wake_word_stops_claude_mid_answer_too(manager):  # noqa: F811

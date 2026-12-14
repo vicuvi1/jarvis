@@ -45,11 +45,12 @@ from voice.push_to_talk import PushToTalkGate
 
 SAMPLE_RATE = 16000
 SHORT_PAUSE_SECS = 0.2
-FALLBACK_PAUSE_SECS = 1.5
+FALLBACK_PAUSE_SECS = 1.1
 NO_SPEECH_TIMEOUT_SECS = 5
 MAX_TURN_SECS = 45
 HESITATION_EXTRA_SECS = 1.5
 HESITATION_HEARD_SECS = 3
+HESITATION_MIN_SECS = 0.5
 # Said while thinking of the rest; Romanian "stai să mă gândesc" ("let me think") too.
 HESITATION = re.compile(r".*\b(hmm+|um+|uh+|erm|let me think|let me see|let me check|i'm thinking|"
                         r"how do i say|what's the word|stai s[aă] m[aă] g[aâ]ndesc|stai putin|stai puțin)")
@@ -273,8 +274,10 @@ class WakeWordGate(PushToTalkGate):
         """Once per turn, at the long silence: did the last words trail off ("hmm", "and")?"""
         if self.extended or not self.hear or not self.chunks:
             return False
-        self.extended = True
         samples = np.frombuffer(b"".join(chunk.audio for chunk in self.chunks), dtype=np.int16)
+        if len(samples) < int(HESITATION_MIN_SECS * SAMPLE_RATE):
+            return False
+        self.extended = True
         said = await asyncio.to_thread(self.hear, samples[-HESITATION_HEARD_SECS * SAMPLE_RATE:])
         words = words_only(said)
         return bool(words and (HESITATION.fullmatch(words) or CUT_SHORT.fullmatch(words)))

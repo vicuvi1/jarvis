@@ -269,11 +269,12 @@ def test_kokoro_first_chunk_keeps_the_predicate():
 
 
 def test_claude_drops_outdated_thinking_instead_of_failing():
-    from voice.speech import BETA_HEADER, make_llm
+    from voice.speech import BETA_HEADER, make_llm, thinking_extra
 
     llm = make_llm("test-key")
-    extra = llm._settings.extra
-    assert extra["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block"
+    assert llm._settings.extra["thinking"] == {"type": "disabled"}
+    upgraded = thinking_extra(True)
+    assert upgraded["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block"
     assert "thinking-binding-controls-2026-08-01" in BETA_HEADER
     assert llm._settings.effort == "low"
 

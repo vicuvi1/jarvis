@@ -64,7 +64,14 @@ from core.approvals import new_id
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
 from core.usage import cost, log_usage
-from voice.speech import LLM_MODEL, CountingLLM, make_llm, make_other_llm, voice_prompt
+from voice.speech import (
+    LLM_MODEL,
+    CountingLLM,
+    make_llm,
+    make_other_llm,
+    thinking_extra,
+    voice_prompt,
+)
 
 DECLINED_REPLY = "Okay, I won't."
 DECLINED_NOTE = "[The user said no. The action did not run.]"
@@ -344,7 +351,9 @@ class RouterProcessor(FrameProcessor):
 
     async def select_model(self, choice):
         if self.selection.settings != choice.settings:
-            delta = CountingLLM.Settings(model=choice.model, effort=choice.effort)
+            delta = CountingLLM.Settings(
+                model=choice.model, effort=choice.effort,
+                extra=thinking_extra(choice.model != LLM_MODEL))
             await self.push_frame(LLMUpdateSettingsFrame(delta=delta))
         self.selection = choice
 

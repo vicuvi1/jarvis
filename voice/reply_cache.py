@@ -18,12 +18,14 @@ COMMON = {
     "Done.", "Next one.", "Paused.", "Playing.", "Going back.", "Muted.",
     "Sound is back on.", "Noted.", "Okay.", "Okay, I won't.", "Cancelled.",
     "You're welcome.", "Which one?", "I didn't catch that.", "Alarm off.",
-    "Let me check.", "Yes sir.", "Yes, sir.", "Hello.", "Hi.", "Hey.", "Good morning.",
+    "Let me check.", "Let me check that.", "Let me look.", "One moment.",
+    "Just a second.", "Hold on.", "On it.", "I'm on it.", "Sure.", "Got it.",
+    "Checking now.", "Yes sir.", "Yes, sir.", "Hello.", "Hi.", "Hey.", "Good morning.",
     "Good evening.", "Good night.", OFFLINE, CLAUDE_UNREACHABLE,
 }
 NUMBERED = re.compile(r"(?:Volume [0-9]{1,3}|The volume is [0-9]{1,3} percent|"
                       r"It's [0-9]{1,2}:[0-9]{2}(?: AM| PM)?)\.")
-MAX_REPLIES = 32
+MAX_REPLIES = 64
 MAX_BYTES_PER_REPLY = 192_000
 
 
