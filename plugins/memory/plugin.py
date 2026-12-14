@@ -36,7 +36,7 @@ from plugins.memory import folder
 MAX_FACT_LENGTH = 300
 OWN_WORDS_SHARE = 0.6
 REMEMBER_FACT = (r"(?:please )?remember(?: that)?[,:]? "
-              r"(?P<fact>(?!to )(?!when )(?!(?:this|that|it|these|those)\b(?: \w+)?[.!?]*$).+)")
+              r"(?P<fact>(?!to )(?!when )(?!how )(?!(?:this|that|it|these|those)\b(?: \w+)?[.!?]*$).+)")
 RELEVANT = 20
 COMMON_WORDS = {"the", "and", "for", "you", "your", "are", "was", "what", "who", "how", "when",
                 "where", "why", "can", "could", "would", "should", "with", "about", "this",

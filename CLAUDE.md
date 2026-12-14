@@ -244,6 +244,10 @@ Each plugin = folder `plugins/<name>/` with:
   own words of this turn (`in_own_words`, 60 % of its words); anything else, and anything from a
   background job, becomes a suggestion for their yes. Passwords, codes, PINs and card numbers are
   never kept (`folder.looks_secret`). "Forget everything" also clears old rows, suggestions and pins
+- Procedures (`plugins/tasks`, table `procedures`): after a `done` job "remember how you did that"
+  saves its own checklist and deliverables as numbered steps (yes card shows them; no Claude call).
+  A new job whose words fit (`similar`, 50 %) gets them in its first message; "...again" also gets
+  the last similar done job's goal and result. Only from the same project, or both outside one
 - Mistakes: `core/mistakes.py` copies each problem from the talk log into table `mistakes` once (the
   turn must be 2 minutes old), until somebody reviews them, next to what could be better (kinds in `IMPROVEMENTS`:
   ideas from the user or Claude, and commands that could be instant). Before improving Jarvis, read
