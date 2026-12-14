@@ -14,9 +14,9 @@ def test_mood_follows_the_words():
     assert colour.mood("Your timer is set for twenty minutes.") == "plain"
 
 
-def test_pieces_pause_longer_after_a_sentence_than_after_a_comma():
+def test_pieces_splits_only_at_sentence_ends():
     assert colour.pieces("Good evening, Victor. Timer set.") == [
-        ("Good evening,", colour.COMMA_PAUSE), ("Victor.", colour.SENTENCE_PAUSE),
+        ("Good evening, Victor.", colour.SENTENCE_PAUSE),
         ("Timer set.", colour.SENTENCE_PAUSE)]
     assert colour.pieces("It costs 1,000 euros") == [("It costs 1,000 euros", colour.COMMA_PAUSE)]
 
@@ -55,10 +55,10 @@ async def test_each_piece_gets_the_mood_voice_and_the_voice_comes_back():
     tts.moods = {feel: f"mix:{feel}" for feel in colour.MOOD_MIX}
     tts.blend_speed = 0.92
     frames = [frame async for frame in tts.run_tts("I'm afraid not, sorry. Try later.", "c")]
-    assert [text for text, _, _ in tts.heard] == ["I'm afraid not,", "sorry.", "Try later."]
+    assert [text for text, _, _ in tts.heard] == ["I'm afraid not, sorry.", "Try later."]
     assert {voice for _, voice, _ in tts.heard} == {"mix:serious"}
     assert tts.heard[0][2] == round(0.92 * colour.MOOD_PACE["serious"], 3)
     assert (tts._settings.voice, tts._settings.speed) == ("mix", 1.0)
-    assert len(frames) > 3
+    assert len(frames) > 2
     total = sum(len(np.frombuffer(frame.audio, np.int16)) for frame in frames)
-    assert total >= int(24000 * (colour.COMMA_PAUSE + 2 * colour.SENTENCE_PAUSE))
+    assert total >= int(24000 * (2 * colour.SENTENCE_PAUSE))

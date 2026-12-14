@@ -29,7 +29,7 @@ SERIOUS = re.compile(r"\b(?:afraid|unfortunately|sorry|failed|couldn't|can't|pro
 WARM = re.compile(r"\b(?:don't worry|no worries|no problem|it's okay|easy fix|take your time|"
                   r"here for you|shall i|want me to)\b", re.IGNORECASE)
 HAPPY = re.compile(r"\b(?:brilliant|awesome|amazing|wonderful|nice one|great news)\b", re.IGNORECASE)
-PIECE_END = re.compile(r"(?<=[,;:.!?])\s+")
+PIECE_END = re.compile(r"(?<=[.!?])\s+")
 
 
 def mood(text: str) -> str:
@@ -44,7 +44,7 @@ def mood(text: str) -> str:
 
 
 def pieces(text: str) -> list[tuple[str, float]]:
-    """The text cut at commas and sentence ends, each piece with the pause after it."""
+    """The text cut at sentence ends, each sentence with the pause after it."""
     parts = [part for part in PIECE_END.split(text.strip()) if part]
     return [(part, SENTENCE_PAUSE if part.endswith((".", "!", "?")) else COMMA_PAUSE)
             for part in parts]
@@ -83,7 +83,7 @@ class Colour:
     blend_speed = 1.0
     moods = None  # mood -> voice name, set for blended voices
     polish = None
-    use_polish = True
+    use_polish = False
 
     async def run_tts(self, text: str, context_id: str):
         settings = self._settings

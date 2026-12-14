@@ -26,6 +26,11 @@ EDGE_VOICES = {
     "en-GB-ThomasNeural": "Thomas (male, UK)",
     "en-GB-SoniaNeural": "Sonia (female, UK)",
     "en-GB-LibbyNeural": "Libby (female, UK)",
+    "en-US-BrianMultilingualNeural": "Brian (male, US, multilingual)",
+    "en-US-AndrewMultilingualNeural": "Andrew (male, US, multilingual)",
+    "en-US-AvaMultilingualNeural": "Ava (female, US, multilingual)",
+    "en-US-EmmaMultilingualNeural": "Emma (female, US, multilingual)",
+    "en-AU-WilliamMultilingualNeural": "William (male, AU, multilingual)",
     "en-US-AndrewNeural": "Andrew (male, US)",
     "en-US-GuyNeural": "Guy (male, US)",
     "en-US-AvaNeural": "Ava (female, US)",
@@ -39,7 +44,7 @@ RATE = re.compile(r"[+-][0-9]{1,3}%")
 PITCH = re.compile(r"[+-][0-9]{1,3}Hz")
 SAMPLE_RATE = 24000
 # No audio this long after asking (or between two pieces) and the local voice speaks instead.
-FIRST_AUDIO_TIMEOUT = 3.0
+FIRST_AUDIO_TIMEOUT = 4.5
 HOST = "speech.platform.bing.com"
 CHECK_EVERY = 30
 
@@ -192,7 +197,7 @@ class EdgeFirst:
                                        context_id=context_id)
             return
         except Exception as error:  # noqa: BLE001 - any failure means: use the local voice
-            reason = "no audio after 3 s" if isinstance(error, TimeoutError) else repr(error)
+            reason = f"no audio after {FIRST_AUDIO_TIMEOUT:g} s" if isinstance(error, TimeoutError) else repr(error)
         self.online.check()
         if self.edge_mode == "edge":
             logger.warning(f"edge-tts failed ({reason})")

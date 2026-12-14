@@ -229,3 +229,10 @@ def test_a_blended_voice_mixes_kokoro_voices_and_speaks_with_it():
     assert np.allclose(tts._kokoro.voices["bm_george_fable"], [0.6, 0.6])
     assert tts._settings.voice == "bm_george_fable"
     assert set(speech.KOKORO_BLENDS) <= set(speech.KOKORO_VOICES)
+
+
+def test_edge_tts_keeps_whole_sentences_instead_of_mid_sentence_chunks(fake_services):
+    from voice.edge import EdgeVoice
+
+    tts = speech.make_tts("en", "natural", "bm_george", edge=EdgeVoice("en-GB-RyanNeural"))
+    assert type(tts._text_aggregator) is SimpleTextAggregator

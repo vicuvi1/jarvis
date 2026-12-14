@@ -164,7 +164,7 @@ KOKORO_VOICES = {
 # Our own voices, mixed from Kokoro's: name -> ({voice: share}, speed).
 # The user picked George + Fable from samples (2026-12-13): warmer and less robotic.
 KOKORO_BLENDS = {
-    "bm_george_fable": ({"bm_george": 0.6, "bm_fable": 0.4}, 0.92),
+    "bm_george_fable": ({"bm_george": 0.6, "bm_fable": 0.4}, 0.98),
 }
 PIPER_VOICES = {
     "en_US-ryan-medium": "Ryan (male, US)",
@@ -327,14 +327,15 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
 
     Both Kokoro models wait for a natural phrase, with a bounded first chunk.
     """
-    tts = _local_tts(language, name, voice)
+    tts = _local_tts(language, name, voice, chunk_first_clause=edge is None)
     if edge:
         tts.edge, tts.edge_mode, tts.online = edge, edge_mode, Online()
     tts.cache_dir = DATA_DIR / "tts_cache"
     return tts
 
 
-def _local_tts(language: str, name: str, voice: str | None) -> TTSService:
+def _local_tts(language: str, name: str, voice: str | None,
+               chunk_first_clause: bool = True) -> TTSService:
     if tts_for_language(name, language) in ENGLISH_ONLY_TTS:
         from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR, KokoroTTSService, _download_file
 
@@ -359,7 +360,7 @@ def _local_tts(language: str, name: str, voice: str | None) -> TTSService:
         if selected in KOKORO_BLENDS:
             add_blend(tts, selected, mix)
         tts.english_delivery = True
-        return use_first_clause_chunks(tts, KOKORO_FIRST_CHUNK_MAX_WORDS)
+        return use_first_clause_chunks(tts, KOKORO_FIRST_CHUNK_MAX_WORDS) if chunk_first_clause else tts
     if language != "en" or voice not in PIPER_VOICES:
         voice = LANGUAGES[language][1]
     class CachedPiper(ReplyCache, EdgeFirst, PiperTTSService):
@@ -367,7 +368,7 @@ def _local_tts(language: str, name: str, voice: str | None) -> TTSService:
 
     tts = CachedPiper(settings=PiperTTSService.Settings(voice=voice))
     tts.english_delivery = language == "en"
-    return use_first_clause_chunks(tts)
+    return use_first_clause_chunks(tts) if chunk_first_clause else tts
 
 
 async def pronounce_english(text: str, text_type: str) -> str:
