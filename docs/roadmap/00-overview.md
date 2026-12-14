@@ -9,6 +9,13 @@ Written 2026-12-14 against commit `17a2fbe` (branch `feature/my-day`). All file:
 references were checked against that commit by reading the code. Line numbers drift: search
 for the function name if a line does not match.
 
+While these files were being written, commit `13be8af` landed ("notification controls,
+Mini Jarvis redesign, full-screen navigation"). It added `core/alerts.py` (per-channel alert
+modes `all | timers | off`, `TimerAlert`), Mini Jarvis settings (`mini_mode`, corner,
+seconds) and changed `ui/app.py`, `ui/web/app.js`, `index.html`, `settings.js`, `mini.*`,
+`voice/engine.py`. Line numbers in those files may be off by a few dozen; phases 2 and 6
+already take the alert modes into account.
+
 | File | Phase | Called in the external review | Depends on |
 |---|---|---|---|
 | `01-reliable-execution.md` | 1 | "Phase 5 — Reliable execution" | — |
