@@ -8,7 +8,7 @@ from datetime import datetime
 
 KINDS = ("email_sent", "email_drafted", "event_created", "event_changed", "event_deleted",
          "file_written", "reminder_set", "timer_set", "alarm_set", "todo_added", "note_saved",
-         "answer")
+         "call_placed", "answer")
 
 
 def receipt(kind: str, id: str, detail: str, verified: bool) -> dict:

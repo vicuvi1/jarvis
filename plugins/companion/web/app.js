@@ -84,8 +84,10 @@ function expect(requestId, pending) {
 }
 
 function showReply(pending, text) {
+  const forCall = pending.dataset.call === "1";
   pending.className = "msg jarvis";
   renderReply(pending, text);
+  if (forCall) callSpeak(text);
 }
 
 $("ask-form").onsubmit = (event) => {
@@ -125,6 +127,116 @@ $("record").onclick = async () => {
   recorder.start();
   $("record").classList.add("on");
 };
+
+/* Calling Jarvis: hands-free, like a phone call. Free: it runs over Tailscale like the rest of
+   the page. A sentence ends after a second of quiet; it goes up as a voice note, and the
+   spoken part of the answer is read out by the phone's own voice. The mic rests meanwhile. */
+
+const call = { on: false, stream: null, context: null, meter: null, recorder: null, state: "",
+               loudAt: 0, quietSince: 0, floor: 0.01, timer: null, lock: null, timeout: null };
+const QUIET_MS = 1000;
+const LONGEST_MS = 30000;
+
+function callState(state, words) {
+  call.state = state;
+  $("call-state").textContent = words;
+}
+
+async function startCall() {
+  try {
+    call.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch {
+    return addMessage("jarvis", "The microphone isn't allowed for this page.");
+  }
+  call.on = true;
+  call.context = new AudioContext();
+  call.meter = call.context.createAnalyser();
+  call.meter.fftSize = 1024;
+  call.context.createMediaStreamSource(call.stream).connect(call.meter);
+  call.lock = await navigator.wakeLock?.request("screen").catch(() => null);
+  $("call").classList.add("on");
+  $("call-bar").hidden = false;
+  callState("listening", "Listening…");
+  call.timer = setInterval(callTick, 50);
+}
+
+function stopCall() {
+  call.on = false;
+  clearInterval(call.timer);
+  clearTimeout(call.timeout);
+  if (call.recorder && call.recorder.state !== "inactive") { call.recorder.onstop = null; call.recorder.stop(); }
+  call.recorder = null;
+  call.stream?.getTracks().forEach((track) => track.stop());
+  call.context?.close();
+  call.lock?.release?.();
+  speechSynthesis.cancel();
+  $("call").classList.remove("on");
+  $("call-bar").hidden = true;
+}
+
+function level() {
+  const samples = new Float32Array(call.meter.fftSize);
+  call.meter.getFloatTimeDomainData(samples);
+  return Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+}
+
+function callTick() {
+  if (!call.on || call.state !== "listening") return;
+  const now = Date.now();
+  const loud = level();
+  if (!call.recorder) call.floor = call.floor * 0.95 + loud * 0.05;
+  const speaking = loud > Math.max(0.02, call.floor * 3);
+  if (speaking) {
+    call.quietSince = 0;
+    if (!call.recorder) {
+      call.loudAt = now;
+      const chunks = [];
+      call.recorder = new MediaRecorder(call.stream);
+      call.recorder.ondataavailable = (event) => chunks.push(event.data);
+      call.recorder.onstop = () => sendCallSentence(new Blob(chunks), Date.now() - call.loudAt);
+      call.recorder.start();
+    }
+  } else if (call.recorder) {
+    call.quietSince = call.quietSince || now;
+    if (now - call.quietSince > QUIET_MS || now - call.loudAt > LONGEST_MS) {
+      callState("thinking", "Jarvis is thinking…");
+      call.recorder.stop();
+      call.recorder = null;
+    }
+  }
+}
+
+async function sendCallSentence(blob, ms) {
+  if (!call.on) return;
+  if (ms < 1300) return callState("listening", "Listening…");
+  const pending = addMessage("jarvis waiting", "…");
+  pending.dataset.call = "1";
+  try {
+    const { text, request_id } = await api("/api/voice", { method: "POST", body: blob });
+    pending.before(Object.assign(make("div", "msg you"), { textContent: `📞 ${text}` }));
+    expect(request_id, pending);
+    call.timeout = setTimeout(() => call.state === "thinking" && callState("listening", "Listening…"), 45000);
+  } catch (error) {
+    pending.textContent = error.message;
+    pending.dataset.call = "";
+    callState("listening", "Listening…");
+  }
+}
+
+function callSpeak(text) {
+  if (!call.on) return;
+  clearTimeout(call.timeout);
+  const spoken = splitReply(text).spoken.replace(/[*_#`>|]/g, " ").trim();
+  if (!spoken) return callState("listening", "Listening…");
+  callState("speaking", "Jarvis is speaking…");
+  const line = new SpeechSynthesisUtterance(spoken);
+  line.lang = document.documentElement.lang || "en";
+  line.onend = line.onerror = () => call.on && setTimeout(() => callState("listening", "Listening…"), 300);
+  speechSynthesis.speak(line);
+}
+
+$("call").onclick = () => (call.on ? stopCall() : startCall());
+$("hang-up").onclick = stopCall;
 
 /* Tasks, approvals, files */
 
