@@ -271,6 +271,12 @@ Each plugin = folder `plugins/<name>/` with:
   the app gives no name; nothing is clicked when that window is covered. One yes
   starts it, `must_ask` forces another one for send/delete/pay (by the button's real name too), and
   `Guard` stops it when the user moves the mouse, presses Esc or says stop. Typed text is never logged
+  (text marked private lives in the keyring). Format v2 (`steps.py`): every step has `"do"`; also
+  `tool`, `say`, `ai`, `if/then/else`, `parallel`, `check`, `wait_until`, `ask_user`, `run_protocol`,
+  `start_job`, with `save_as`, `{name}` and `on_error`. Conditions: `conditions.py` (ast walk, never
+  `eval`). `runner.py` `Run` walks the steps: a yes is awaited inside the run (approval inbox), "confirm"
+  tools and n8n go through `run_once`, test runs only write down outward steps. Each save is a version
+  (`protocol_versions`), each run is recorded (`protocol_runs`, `protocol_run_steps`)
 - `n8n.py` starts an n8n workflow through its webhook: https or this PC only, sent once (never repeated), and
   such a protocol always needs a yes to start by voice, because the workflow can do anything
 - `recorder.py` turns what the user does once into steps: pynput's listener threads only fill a queue,
