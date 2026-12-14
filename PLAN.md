@@ -591,3 +591,11 @@ English + Romanian, one language per conversation; "mm-hmm" while Jarvis talks i
 - Saving settings no longer restarts the engine for intelligence or the YouTube/Wikipedia trust
   switches; follow-up, talking over Jarvis and quieter music are applied to the running engine
 - Recall after a restart was already done in phase 1 (`recall_after_restart`)
+
+### Slice 3: backchannels, resume, "go on" — done 2026-12-14
+- "Mm-hmm", "okay", "yeah", "I see", "da", "aha", "bine" alone while Jarvis talks (heard by talking
+  over it): the cut stays (fast), then Jarvis goes on with the unspoken rest; if Claude was still
+  writing, Claude is asked to go on without repeating. Not a false cut; never while an approval
+  waits (then "yeah" is an answer). Not shown in the chat; talk log marks it `backchannel`
+- "Go on", "continue", "what were you saying", "continuă": the cut-off rest, instantly, once
+  (until another answer is given); with nothing to resume it goes to Claude as before

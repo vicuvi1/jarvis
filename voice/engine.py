@@ -42,7 +42,7 @@ from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.transports.local.audio import LocalAudioTransportParams
 from pipecat.workers.runner import WorkerRunner
 
-from brain.confirm import PendingAction, interruption_stop, is_no, is_stop, is_yes
+from brain.confirm import PendingAction, interruption_stop, is_backchannel, is_no, is_stop, is_yes
 from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
@@ -79,6 +79,8 @@ RETRY_AFTER_FAILURE_SECS = 30
 QUICK_RESTARTS_BEFORE_SLOWING_DOWN = 3
 NO_MICROPHONE = "No microphone found. Plug one in: Jarvis tries again every 30 seconds."
 KEEPS_STOPPING = "The voice engine keeps stopping. Trying again every 30 seconds; see logs\\jarvis.log."
+GO_ON_NOTE = ("[The user only said \"{said}\" to show they're listening. Go on from where you "
+              "were cut off, without repeating what you already said.]")
 WRITE_AGAIN_NOTE = ("[A noise cut off your answer before the written part was complete. Give only "
                     "the written part again, from its start: a line with --- and then the text.]")
 SPOKEN_ERROR_EVERY_SECS = 20
@@ -94,7 +96,8 @@ class NoMicrophone(Exception):
 
 
 class EventTap(FrameProcessor):
-    """Passes every frame on, and hands frames of the given types to a callback."""
+    """Passes every frame on, and hands frames of the given types to a callback. A callback
+    that returns False keeps its frame from going on."""
 
     def __init__(self, types: tuple, callback: Callable):
         super().__init__()
@@ -103,8 +106,8 @@ class EventTap(FrameProcessor):
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
-        if isinstance(frame, self.types):
-            self.callback(frame)
+        if isinstance(frame, self.types) and self.callback(frame) is False:
+            return
         await self.push_frame(frame, direction)
 
 
@@ -186,6 +189,8 @@ class VoiceEngine:
         self.last_sent = ("", "")
         self.last_sent_at = 0.0
         self.cut_at: float | None = None
+        self.rest = ""
+        self.go_on_writing = False
 
     def on_event(self, event: dict):
         if event["type"] == "status":
@@ -415,6 +420,7 @@ class VoiceEngine:
             self.provider, self._on_handled, lambda: self.conversation,
         )
         brain.router.change_privacy = self.set_private
+        brain.router.take_rest = self.take_rest
         self.dictation = DictationSwitch(self._on_dictated)
         self.clean_dictation = settings["dictation_cleanup"] and not self.private
         self.transcript_tap = EventTap((TranscriptionFrame,), self._on_transcript)
@@ -622,6 +628,8 @@ class VoiceEngine:
         if self.speaking:
             self.on_event({"type": "audio_event", "kind": "cut"})
             self.cut_at = time.perf_counter() - lead_secs
+            if not self.claude_busy and self._unspoken():
+                self.rest = self._unspoken()
         if self.output:
             self.output.on_first_write = None
 
@@ -653,6 +661,13 @@ class VoiceEngine:
         self.cut_off = "" if self.claude_busy else unspoken
         self.ask_again = (self.claude_busy and self.claude_silent and not self.tools_running
                           and not unspoken)
+        self.go_on_writing = (self.claude_busy and not self.claude_silent and not self.tools_running
+                              and self.speaking)
+
+    def take_rest(self) -> str:
+        """ "Go on": the part of the last answer the user cut off, once."""
+        rest, self.rest = self.rest, ""
+        return rest
 
     def _unspoken(self) -> str:
         return " ".join(spoken_part(self.reply_text).split()[self.words_spoken:])
@@ -665,16 +680,29 @@ class VoiceEngine:
         self.turn = {}
         if self.turn_opened_by == "key":
             self.on_event({"type": "error", "message": "Didn't catch that. Try again."})
+        self._go_on()
+
+    def _go_on(self, said: str = ""):
+        """Carry on with the answer that was cut off: after a noise (a false cut), or after
+        "mm-hmm" (said), which is real speech and doesn't count as a false cut."""
         cut_off, ask_again, write_again = self.cut_off, self.ask_again, self.write_again
-        self.cut_off, self.ask_again, self.write_again = "", False, False
-        if not cut_off and not ask_again and not write_again:
+        go_on_writing = said and self.go_on_writing
+        self.cut_off, self.ask_again, self.write_again, self.go_on_writing = "", False, False, False
+        if not cut_off and not ask_again and not write_again and not go_on_writing:
             self.on_event({"type": "status", "value": "idle"})
             return
-        self.false_cuts += 1
-        self.on_event({"type": "audio_event", "kind": "false_cut"})
+        if said:
+            self.on_event({"type": "audio_event", "kind": "backchannel"})
+        else:
+            self.false_cuts += 1
+            self.on_event({"type": "audio_event", "kind": "false_cut"})
         self.reply_given = True
+        self.rest = ""
         frame = LLMRunFrame()
-        if write_again:
+        if go_on_writing and not write_again and not cut_off:
+            frame = LLMMessagesAppendFrame(
+                messages=[{"role": "user", "content": GO_ON_NOTE.format(said=said)}], run_llm=True)
+        elif write_again:
             self.brain.router.written = ""
             frame = LLMMessagesAppendFrame(
                 messages=[{"role": "user", "content": WRITE_AGAIN_NOTE}], run_llm=True)
@@ -820,11 +848,19 @@ class VoiceEngine:
             self.work.end_step(frame.tool_call_id, "asking" if was_parked(result) else status, problem)
             self._show_work()
 
-    def _on_transcript(self, frame: TranscriptionFrame):
+    def _on_transcript(self, frame: TranscriptionFrame) -> bool:
+        """False: the words were only "mm-hmm" while Jarvis spoke; they go no further."""
         self._cancel_transcript_timeout()
         frame.text = without_name(frame.text.strip())
         if frame.metadata.get("origin") == "mic":
             raw = frame.metadata["raw"]
+            if (self.interrupted_speech and self.turn_opened_by == "voice" and is_backchannel(raw)
+                    and not self.approvals.open):
+                self.interrupted_speech = False
+                self.turn = {}
+                self.turns.set(text=raw, answered_by="backchannel")
+                self._go_on(raw)
+                return False
             if is_stop(raw):
                 frame.text = raw
             elif self.interrupted_speech and interruption_stop(raw):
@@ -919,6 +955,7 @@ class VoiceEngine:
         """An instant reply from a plugin, or the question before a risky action."""
         self.reply_given = True
         self.claude_busy = False
+        self.rest = ""
         if self.turn.get("released") and "router" not in self.turn:
             self.turn["router"] = self._ms_since_release()
             self.turns.set(router_ms=self.turn["router"])
@@ -945,6 +982,7 @@ class VoiceEngine:
         """Shows Claude's reply as it streams, and keeps track of whether Claude is done:
         after a tool call the reply isn't over, the real answer is still to come."""
         if isinstance(frame, LLMFullResponseStartFrame):
+            self.rest = ""
             self.claude_busy = self.claude_silent = True
             self.writing = False
             self.tools_running = False

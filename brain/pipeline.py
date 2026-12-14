@@ -41,6 +41,7 @@ from brain.confirm import (
     is_yes,
     needs_no_answer,
     waiting_list,
+    wants_the_rest,
 )
 from brain.conversation import Conversation
 from brain.intelligence import (
@@ -152,6 +153,7 @@ class RouterProcessor(FrameProcessor):
         self.last_question = ""
         self.spent: float | None = 0.0
         self.request = ""
+        self.take_rest: Callable[[], str] = lambda: ""
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
@@ -210,6 +212,10 @@ class RouterProcessor(FrameProcessor):
             if self.navigation:
                 self.navigation.reset()
             self.on_handled("stop", "")
+            return True
+        if wants_the_rest(text) and (rest := self.take_rest()):
+            self.on_handled("instant", "resume")
+            await self.say(text, rest)
             return True
         if (local or typed) and not waiting:
             text = self.conversation.repair(text)

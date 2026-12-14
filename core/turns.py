@@ -190,7 +190,7 @@ def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
     if not text and over:
         add("Nothing understood",
             f"Speech recognition got no words out of {turn['secs'] or 0:.1f} s of sound.")
-    elif not turn["reply"] and not turn["error"] and turn["answered_by"] not in ("stop", "quiet") and over:
+    elif not turn["reply"] and not turn["error"] and turn["answered_by"] not in ("stop", "quiet", "backchannel") and over:
         if SHORT_ANSWER.fullmatch(text):
             pass
         elif said_next:

@@ -48,6 +48,13 @@ UNFINISHED = re.compile(r"(okay|ok|and|but|so|well|um|uh|then|i mean|because|wou
                         r"could you| )+")
 # "Now search for lofi beats and": these words never end a sentence.
 CUT_SHORT = re.compile(r".+ (and|or|but|the|a|an|my|your|because|if|put it|set it to)")
+# Said while Jarvis talks, only to show the user is listening (Romanian "da", "aha", "bine" too).
+LISTENING = r"(okay|ok|mm hmm|mhm|mm|hmm|uh huh|yeah|yep|right|sure|i see|got it|aha|ah|da|bine)"
+BACKCHANNEL = re.compile(rf"{LISTENING}( {LISTENING})*")
+# "Go on", "what were you saying?": the user wants the rest of the answer they cut off.
+GO_ON = re.compile(r"((sorry|okay|ok|yes|yeah|please|jarvis|so) )*(go on|continue|carry on|keep going|"
+                   r"what were you saying|you were saying|finish what you were saying|"
+                   r"continuă|continua|zi mai departe|mai departe)( please| then)?")
 # "Cancel the job" while a yes waits: the user means the job, not "no" (goes on to Claude).
 CANCEL_JOB = re.compile(r"\b(cancel|stop|abort|kill)\b.*\b(job|task|research|briefing|background|"
                         r"report|work)\b", re.IGNORECASE)
@@ -150,6 +157,15 @@ def is_yes(text: str, question: str = "") -> bool:
 
 def words_only(text: str) -> str:
     return " ".join(re.sub(r"[^\w']+", " ", text.lower().replace("’", "'")).split())
+
+
+def is_backchannel(text: str) -> bool:
+    """ "Mm-hmm", "okay", "yeah, right": alone, while Jarvis speaks, it means "go on"."""
+    return bool(BACKCHANNEL.fullmatch(words_only(text)))
+
+
+def wants_the_rest(text: str) -> bool:
+    return bool(GO_ON.fullmatch(words_only(text)))
 
 
 def is_no(text: str) -> bool:
