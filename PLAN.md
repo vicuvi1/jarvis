@@ -452,3 +452,10 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - A job names what the user gets; our code checks each item and the report shows ✔/✘
 - "Change the hotel job: make it Cluj" reaches the running worker; cancel tells what was already done
 - The next job after a partly done one asks first; the window's Cancel no longer blocks
+
+### Slice 6: scheduler catch-up and loop hardening — done 2026-12-14
+- Missed routines and jobs run late (up to 3 h) and say so; skipped ones are told once
+- Failed scheduled runs retry 30 s / 2 min / 10 min, then stop and say so
+- Background loops survive errors; a hung worker call fails the job after two tries of 3 min
+- Not done: save_progress via a thread (the same SQLite connection is shared by the loop; it now
+  only writes when something changed)

@@ -33,6 +33,7 @@ import anthropic
 from core import receipts
 from core.actions import action_key
 from core.continuity import same_scope, worker_scope
+from core.loops import keep_running
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
 from core.settings import env_var
 from core.work import ACTIVE as JOB_ACTIVE
@@ -54,6 +55,7 @@ READS = {"clock__now", "notes__list_notes", "google__gmail_search", "google__gma
 RETRY_DELAYS = (0.25, 0.75)
 RESUME_AFTER_SECS = 20
 LOG_CHARS = 200
+CLAUDE_WAIT_SECS = 180
 UPDATE_PLAN = {
     "name": "update_plan",
     "description": "Write or update your plan: the whole list of steps, in order, each marked "
@@ -149,6 +151,10 @@ def preview_for(tool: Tool, args: dict) -> str:
     except Exception:  # noqa: BLE001
         return ""
 
+
+
+class ClaudeTimeout(Exception):
+    """The worker's Claude call hung twice."""
 
 class UncertainAction(Exception):
     """A write may have reached its destination."""
@@ -543,10 +549,10 @@ class TasksPlugin(BasePlugin):
                                        "counts": {}, "plan": [], "secs": 0})
 
     async def watch_queue(self):
-        while True:
-            await asyncio.sleep(5)
+        async def step():
             if not self.closing:
                 self.pump()
+        await keep_running("tasks queue", step, 5)
 
     def pump(self):
         """Single event-loop owner. No await between claiming a row and registering its worker."""
@@ -811,10 +817,13 @@ class Worker:
         saved = {"actions": self.journal, "board": self.board, "step": self.progress.counts["step"],
                  "deliverables": self.deliverables, "inbox": self.inbox}
         summary = {"receipts": [receipt_line(a["receipt"]) for a in self.journal if a.get("receipt")]}
+        row = (json.dumps(self.progress.plan), json.dumps(self.done_log), json.dumps(saved),
+               json.dumps(summary))
+        if row == getattr(self, "saved_row", None):
+            return
+        self.saved_row = row
         self.ctx.store.execute(
-            "UPDATE tasks SET plan=?, log=?, checkpoint=?, summary=? WHERE id=?",
-            (json.dumps(self.progress.plan), json.dumps(self.done_log), json.dumps(saved), json.dumps(summary),
-             self.task_id))
+            "UPDATE tasks SET plan=?, log=?, checkpoint=?, summary=? WHERE id=?", (*row, self.task_id))
 
     async def cancel(self, args: dict) -> ToolResult:
         if not self.running or self.running.done():
@@ -873,6 +882,10 @@ class Worker:
             if not self.closing:
                 await self.finish(task_id, "cancelled", self.action_summary())
             raise
+        except ClaudeTimeout as error:
+            await self.finish(task_id, "failed", str(error))
+            await self.ctx.bus.publish("announce", f"The background task failed: {error}")
+            return
         except anthropic.APIError as error:
             self.ctx.service_error()
             self.ctx.log.error(f"Background task failed: {error!r}")
@@ -949,12 +962,7 @@ class Worker:
             await self.show()
             if reason := self.ctx.pause_reason():
                 raise JobPaused(reason)
-            response = await self.owner.client.beta.messages.create(
-                model=setting("model"), max_tokens=MAX_TOKENS, system=SYSTEM, tools=tools,
-                messages=messages, output_config={"effort": "medium"},
-                cache_control={"type": "ephemeral"},
-                betas=[FALLBACK_BETA], fallbacks="default",
-            )
+            response = await self.ask_claude(tools, messages)
             self.ctx.log.info(f"Background task step {step + 1}: {response.stop_reason}, "
                               f"{response.usage.input_tokens} in, "
                               f"{response.usage.output_tokens} out")
@@ -989,6 +997,22 @@ class Worker:
                 results.append({"type": "text", "text": LAST_STEP})
             messages.append({"role": "user", "content": results})
         return Outcome("partial", f"I ran out of steps before finishing.{SPOKEN_END}\n{answer}")
+
+    async def ask_claude(self, tools, messages):
+        """One worker step. A call that hangs is tried once more after CLAUDE_WAIT_SECS."""
+        setting = self.ctx.settings.get
+        for attempt in (1, 2):
+            try:
+                return await asyncio.wait_for(self.owner.client.beta.messages.create(
+                    model=setting("model"), max_tokens=MAX_TOKENS, system=SYSTEM, tools=tools,
+                    messages=messages, output_config={"effort": "medium"},
+                    cache_control={"type": "ephemeral"},
+                    betas=[FALLBACK_BETA], fallbacks="default",
+                ), CLAUDE_WAIT_SECS)
+            except TimeoutError:
+                self.ctx.log.warning(f"Background task {self.task_id}: Claude didn't answer "
+                                     f"(try {attempt})")
+        raise ClaudeTimeout("Claude didn't answer for 3 minutes, twice.")
 
     async def run_calls(self, blocks: list, goal: str) -> list[dict]:
         """One tool_result for each call, in order. Once a screen action fails, the screen

@@ -11,6 +11,7 @@ import time
 from datetime import datetime, timedelta
 
 from core.alerts import TimerAlert
+from core.loops import keep_running
 from core.numbers import spoken_number
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.receipts import receipt
@@ -165,10 +166,10 @@ class TimersPlugin(BasePlugin):
             keep_awake(False)
 
     async def watch(self):
-        while True:
-            await asyncio.sleep(CHECK_EVERY_SECS)
+        async def step():
             await self.announce_due(time.time())
             await self.send_next_alarm()
+        await keep_running("timers", step, CHECK_EVERY_SECS)
 
     async def send_next_alarm(self):
         """Tells the morning plugin when the next alarm rings (None: no alarm), when it changed."""
