@@ -22,7 +22,7 @@ DEFAULTS = {
     "kokoro_voice": "bm_george_fable",
     "piper_voice": "en_US-ryan-medium",
     "pronunciations": "",
-    "intelligence": "standard",
+    "intelligence": "adaptive",
     "custom_words": "",
     "dictation_key": "2",
     "dictation_cleanup": False,
@@ -42,9 +42,13 @@ DEFAULTS = {
     "providers": [],
     "keep_recordings": True,
     "corrections": [],
-    "daily_limit": 0,
-    "pause_paid_jobs": False,
+    "daily_limit": 3,
+    "pause_paid_jobs": True,
 }
+# The user's decision on 2026-12-14: Automatic model choice, $3 a day, paid jobs pause and ask.
+CHANGED_DEFAULTS = {"intelligence": ("standard", "adaptive"), "daily_limit": (0, 3),
+                    "pause_paid_jobs": (False, True)}
+CHANGED_DEFAULTS_KEY = "defaults_2026_12_14"
 
 
 class Settings:
@@ -66,6 +70,16 @@ class Settings:
 
     def all(self) -> dict:
         return {key: self.get(key) for key in DEFAULTS}
+
+    def update_old_defaults(self):
+        """Once: a setting still at its old default moves to the new one. A value the user
+        chose themselves stays."""
+        if self.get(CHANGED_DEFAULTS_KEY):
+            return
+        for key, (old, new) in CHANGED_DEFAULTS.items():
+            if self.get(key) == old:
+                self.set(key, new)
+        self.set(CHANGED_DEFAULTS_KEY, True)
 
 
 def env_var(name: str) -> str | None:

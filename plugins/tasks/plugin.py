@@ -38,6 +38,7 @@ from core.loops import keep_running
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
 from core.resources import busy, hold, holder, resource_for
 from core.settings import env_var
+from core.usage import LIMIT_REACHED, cost
 from core.work import ACTIVE as JOB_ACTIVE
 from core.work import Outcome, Work, step_title
 from plugins.tasks import pictures
@@ -261,7 +262,9 @@ class TasksPlugin(BasePlugin):
                      "format_from": {"type": "string", "description":
                          "Only when requested, reuse the Word outline from this task ID."},
                      "after": {"type": "string", "description":
-                               "Wait for this task ID to return an answer. No data is inherited."}},
+                               "Wait for this task ID to return an answer. No data is inherited."},
+                     "budget": {"type": "number", "description":
+                                "Only when the user set one: the most dollars this job may spend."}},
                                "required": ["goal"]},
                  handler=self.start),
             Tool(name="list",
@@ -524,6 +527,8 @@ class TasksPlugin(BasePlugin):
             return ToolResult("ANTHROPIC_API_KEY is not set.", is_error=True)
         parent = args.get("after")
         scope = {} if occurrence else self.ctx.continuity.capture()
+        if isinstance(args.get("budget"), int | float) and args["budget"] > 0:
+            scope["budget"] = float(args["budget"])
         if question := self.choose_format(scope, goal, args.get("format_from")):
             return ToolResult(question, is_error=True)
         if parent and not db.execute(
@@ -741,14 +746,15 @@ class Worker:
             if self.progress.status == "waiting":
                 self.progress.status = "working"
                 self.progress.counts.pop("waiting_for", None)
-                if reason := self.ctx.pause_reason():
-                    raise JobPaused(reason)
+                await self.check_pause(ask=False)
                 await self.show()
             yield
 
     def begin(self, goal: str, plan: list[dict], done_log: list[str], saved=None):
         saved = saved or {}
         self.journal = saved.get("actions", [])
+        self.spent = saved.get("spent", 0.0)
+        self.over_limit_ok = False
         self.deliverables = saved.get("deliverables", [])
         self.inbox = saved.get("inbox", [])
         if not isinstance(self.journal, list) or not isinstance(plan, list):
@@ -815,7 +821,7 @@ class Worker:
     def save_progress(self):
         # One autocommitted SQLite statement binds effects, plan and report to the same step.
         saved = {"actions": self.journal, "board": self.board, "step": self.progress.counts["step"],
-                 "deliverables": self.deliverables, "inbox": self.inbox}
+                 "deliverables": self.deliverables, "inbox": self.inbox, "spent": self.spent}
         summary = {"receipts": [receipt_line(a["receipt"]) for a in self.journal if a.get("receipt")]}
         row = (json.dumps(self.progress.plan), json.dumps(self.done_log), json.dumps(saved),
                json.dumps(summary))
@@ -960,8 +966,7 @@ class Worker:
         for step in range(self.progress.counts["step"], steps):
             self.progress.counts["step"] = step + 1
             await self.show()
-            if reason := self.ctx.pause_reason():
-                raise JobPaused(reason)
+            await self.check_pause()
             response = await self.ask_claude(tools, messages)
             self.ctx.log.info(f"Background task step {step + 1}: {response.stop_reason}, "
                               f"{response.usage.input_tokens} in, "
@@ -969,6 +974,8 @@ class Worker:
             usage = response.usage
             self.ctx.log_usage(response.model, usage.input_tokens, usage.output_tokens,
                                usage.cache_read_input_tokens, usage.cache_creation_input_tokens)
+            self.spent += cost(response.model, usage.input_tokens, usage.output_tokens,
+                               usage.cache_read_input_tokens or 0, usage.cache_creation_input_tokens or 0)
             if response.stop_reason == "refusal":
                 return Outcome("failed", "Claude declined to work on this job.")
             answer = "\n".join(b.text for b in response.content if b.type == "text").strip()
@@ -986,6 +993,11 @@ class Worker:
                 if unproven := self.unproven():
                     return Outcome("partial", f"I couldn't check {unproven}.{SPOKEN_END}\n{answer}")
                 return Outcome("done", answer)
+            budget = self.scope.get("budget")
+            if budget and self.spent >= budget:
+                self.save_progress()
+                return Outcome("partial", f"I stopped at the ${budget:g} you allowed for this job, "
+                                          f"after {step + 1} steps.{SPOKEN_END}\n{answer}")
             messages.append({"role": "assistant", "content": response.content})
             results = await self.run_calls(response.content, goal)
             had_errors |= any(item.get("is_error", False) for item in results)
@@ -997,6 +1009,20 @@ class Worker:
                 results.append({"type": "text", "text": LAST_STEP})
             messages.append({"role": "user", "content": results})
         return Outcome("partial", f"I ran out of steps before finishing.{SPOKEN_END}\n{answer}")
+
+    async def check_pause(self, ask: bool = True):
+        """Private mode stops the job. At the daily spending limit the user is asked once whether
+        this job may go on (ask=False while a shared resource is held: never wait for a yes then)."""
+        reason = self.ctx.pause_reason()
+        if not reason or (reason == LIMIT_REACHED and self.over_limit_ok):
+            return
+        if reason == LIMIT_REACHED and ask:
+            self.progress.add_step(f"limit-{self.task_id}", "spending limit", {})
+        if reason == LIMIT_REACHED and ask and await self.approval(
+                f"limit-{self.task_id}", "Today's spending limit is reached. May it go on?"):
+            self.over_limit_ok = True
+            return
+        raise JobPaused(reason)
 
     async def ask_claude(self, tools, messages):
         """One worker step. A call that hangs is tried once more after CLAUDE_WAIT_SECS."""
@@ -1178,8 +1204,7 @@ class Worker:
                 await asyncio.sleep(delay)
             if self.closing or asyncio.current_task().cancelling():
                 raise asyncio.CancelledError
-            if reason := self.ctx.pause_reason():
-                raise JobPaused(reason)
+            await self.check_pause()
             action.update(state="uncertain", attempts=action["attempts"] + 1)
             self.save_progress()
             token = worker_scope.set(self.scope)

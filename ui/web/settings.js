@@ -70,7 +70,7 @@ async function soundCheck(calibrate, cloud = false) {
 function fillSettings() {
   for (const key of ["trust_youtube","trust_wikipedia"]) $(key).checked = state.settings[key] === true;
   $("cloud-sample").hidden = !state.cloud_sample || state.private;
-  $("intelligence").value = state.settings.intelligence || "standard";
+  $("intelligence").value = state.settings.intelligence || "adaptive";
   $("pronunciations").value = state.settings.pronunciations || "";
   $("graphics").value = document.body.dataset.graphics = state.settings.graphics || "balanced";
   const devices = [["", "System default"], ...state.devices.map((d) => [d.index, d.name])];

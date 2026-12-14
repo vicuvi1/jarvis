@@ -42,6 +42,12 @@ Haiku, easy to add many plugins over time.
   OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
   confirm gate). https only, except localhost; keys in the keyring. Background tasks, second
   opinions and dictation clean-up stay on Claude.
+- Model choice (`brain/intelligence.py` `choose`, setting `intelligence`: `"adaptive"` = Automatic,
+  the default): plain rules on what the user said or typed at the PC, never on other text. Order:
+  "think harder" / "maximum intelligence" (Opus high), the daily limit, research (background job),
+  careful reasoning (Sonnet medium), else Haiku. Automatic upgrades need the daily limit on.
+  "Use the cheapest model" holds for the conversation; "spend up to $N on this" becomes the job's
+  `budget`. Each answer's cost line comes from `RouterProcessor.cost_line` via `assistant_end`.
 - STT (all via Pipecat, chosen in settings):
   - **Default: Parakeet** (NVIDIA Parakeet TDT 0.6B v2 via onnx-asr, CPU int8, English only;
     `voice/parakeet.py`). The user's decision after the accuracy test on their webcam/Buds
@@ -404,7 +410,8 @@ TurnLog. Do not publish private text through heard, engine or reply events to pl
 The selected AI service can process private requests. Keep token accounting active.
 A fresh normal conversation also discards the previous context before routing.
 Background jobs should check PluginContext.pause_reason before costly requests.
-The spending switch defaults off. See README for the covered operations.
+The daily limit is $3 and paid jobs pause at it (the user's decision, 2026-12-14): a running job
+asks once whether it may go on (`check_pause` in `plugins/tasks/plugin.py`). See README for the covered operations.
 
 The desktop loads stage.js, settings.js, activity.js and spending.js before app.js.
 These are shared scripts. Keep event bindings that use app.js helpers in app.js.

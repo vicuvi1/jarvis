@@ -442,6 +442,7 @@ class JarvisApp:
     def __init__(self):
         self.db = connect()
         self.settings = Settings(self.db)
+        self.settings.update_old_defaults()
         self.conversations = Conversations(self.db)
         self.claude_knows = self.conversations.current
         self.manager = PluginManager(self.settings, self.db)

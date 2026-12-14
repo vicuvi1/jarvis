@@ -7,7 +7,7 @@ from pipecat.frames.frames import LLMUpdateSettingsFrame
 
 from brain.confirm import ConfirmGate, PendingAction, interruption_stop
 from brain.conversation import Conversation
-from brain.intelligence import COMPARE, DEEP, FAST, choose, classify
+from brain.intelligence import EVERYDAY, HAIKU, OPUS, SONNET, classify
 from brain.pipeline import usage_logger
 from core.plugin import ToolResult
 from core.usage import calls_since, log_usage
@@ -83,12 +83,12 @@ async def test_literal_names():
 
 
 @pytest.mark.parametrize(("words", "kind"), [
-    ("Compare three monitors", "compare"),
+    ("Compare three monitors", "deep"),
     ("Analyze this business opportunity", "deep"),
     ("Use maximum intelligence: choose a strategy", "maximum"),
     ("Research weather patterns in Europe", "research"),
     ("Build an application for my notes", "coding"),
-    ("Summarize this email", "fast"),
+    ("Summarize this email", "everyday"),
 ])
 def test_decision(words, kind):
     assert classify(words) == kind
@@ -98,24 +98,25 @@ async def test_opt_in_budget_and_reset(manager):  # noqa: F811
     proc = router_processor(manager, ConfirmGate(), [])
     proc.claude = True
     settings = manager.app_settings
-    assert choose(manager, "deep") == FAST
+    settings.set("intelligence", "standard")
+    assert not await proc.handle("Compare three cars", local=True)
+    assert proc.selection == EVERYDAY
     settings.set("intelligence", "adaptive")
-    assert choose(manager, "deep") == FAST
     settings.set("daily_limit", .01)
     assert await proc.handle("lights on", local=True)
     assert not await proc.handle("Compare three cars", local=True)
-    assert proc.selection == COMPARE
-    assert not await proc.handle("Analyze the business idea", typed=True)
-    assert proc.selection == DEEP
+    assert proc.selection.model == SONNET
+    assert not await proc.handle("Use maximum intelligence: explain entropy", typed=True)
+    assert proc.selection.model == OPUS
     assert not await proc.handle("What is a pear?", local=True)
-    assert proc.selection == FAST
+    assert proc.selection == EVERYDAY
     changes = [f.delta for f in proc.pushed if isinstance(f, LLMUpdateSettingsFrame)]
-    assert [(d.model, d.effort) for d in changes] == [COMPARE, DEEP, FAST]
+    assert [(d.model, d.effort) for d in changes] == [(SONNET, "medium"), (OPUS, "high"), (HAIKU, "low")]
     assert not await proc.handle("Compare three cars")
-    assert proc.selection == FAST
-    log_usage(manager.db, "voice", DEEP[0], 100000, 0)
-    assert choose(manager, "deep") == FAST
-    assert await proc.handle("Maximum intelligence: explain entropy", typed=True)
+    assert proc.selection == EVERYDAY
+    log_usage(manager.db, "voice", OPUS, 100000, 0)
+    assert not await proc.handle("Maximum intelligence: explain entropy", typed=True)
+    assert proc.selection.model == HAIKU and "limit is reached" in proc.selection.reason
 
 
 async def test_worker_dispatch_and_accounting(manager, monkeypatch):  # noqa: F811
@@ -129,9 +130,9 @@ async def test_worker_dispatch_and_accounting(manager, monkeypatch):  # noqa: F8
     assert await proc.handle("Research local weather patterns", local=True)
     assert run.await_args.args[0] == "tasks__start"
     assert "independent sources" in run.await_args.args[1]["goal"]
-    usage_logger(manager.db, None, lambda: DEEP[0])(SimpleNamespace(
+    usage_logger(manager.db, None, lambda: OPUS)(SimpleNamespace(
         cache_read_input_tokens=None, cache_creation_input_tokens=None, prompt_tokens=120, completion_tokens=40))
-    assert calls_since(manager.db, 0)[0]["model"] == DEEP[0]
+    assert calls_since(manager.db, 0)[0]["model"] == OPUS
 
 
 async def test_cloud_preview_is_fixed_and_private_mode_blocks_it(manager, monkeypatch):  # noqa: F811

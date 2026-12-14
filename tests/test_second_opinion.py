@@ -28,10 +28,10 @@ async def test_think_harder_sends_the_last_question_and_reads_the_answer(jarvis,
     db = jarvis.manager.db
     add_history(db, "user", "I have a 200,000 euro mortgage.")
     add_history(db, "user", "Should I fix the rate for five years?")
-    add_history(db, "user", "Think harder about that.")
+    add_history(db, "user", "Get a second opinion on that.")
 
-    assert await say(jarvis, "Think harder about that.") == (
-        "Let me think harder about that. One moment.")
+    assert await say(jarvis, "Get a second opinion on that.") == (
+        "Let me get a second opinion. One moment.")
     await plugin.running
     assert jarvis.announced == [("Second opinion: Fixing for five years is the safer choice. "
                                  "I'm fairly sure. That cost about 1 cent.")]
@@ -42,7 +42,7 @@ async def test_think_harder_sends_the_last_question_and_reads_the_answer(jarvis,
     assert request["betas"] == ["server-side-fallback-2026-07-01"] and "tools" not in request
     question = request["messages"][0]["content"]
     assert question.endswith("The question: Should I fix the rate for five years?")
-    assert "200,000 euro mortgage" in question and "Think harder" not in question
+    assert "200,000 euro mortgage" in question and "second opinion" not in question
 
     logged = db.execute("SELECT source, model, tokens_in, tokens_out FROM usage").fetchall()
     assert logged == [("second_opinion", "claude-opus-5-5", 1000, 500)]
@@ -56,7 +56,8 @@ async def test_a_question_in_the_sentence_a_refusal_and_no_question(jarvis, monk
                                   cache_creation_input_tokens=0)
     plugin, sent = opinion_with(jarvis, monkeypatch, [cheap, claude_says(stop_reason="refusal")])
 
-    assert await say(jarvis, "Think harder") == plugin_module(plugin).NO_QUESTION
+    assert await say(jarvis, "Get a second opinion") == plugin_module(plugin).NO_QUESTION
+    assert await say(jarvis, "Think harder") is None
     await say(jarvis, "Get a second opinion on whether I should rent or buy")
     assert await say(jarvis, "Ask a smarter model about taxes") == (
         "I'm still thinking about the last one. One moment.")
@@ -65,7 +66,7 @@ async def test_a_question_in_the_sentence_a_refusal_and_no_question(jarvis, monk
     assert jarvis.announced == ["Second opinion: Rent."]
 
     started = await jarvis.manager.run_tool("second_opinion__ask", {"question": "Is it safe?"})
-    assert started.content.startswith("Let me think") and not started.is_error
+    assert started.content.startswith("Let me get") and not started.is_error
     await plugin.running
     assert jarvis.announced[-1].startswith(
         "Second opinion: The stronger model declined to answer that.")

@@ -43,7 +43,17 @@ from brain.confirm import (
     waiting_list,
 )
 from brain.conversation import Conversation
-from brain.intelligence import FAST, available, choose, classify
+from brain.intelligence import (
+    CHEAPEST,
+    EVERYDAY,
+    NAMES,
+    SPEND,
+    THINK_HARDER,
+    WHY,
+    choose,
+    cost_line,
+    spent_today,
+)
 from brain.navigation import Navigation
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
@@ -51,7 +61,7 @@ from core import providers
 from core.approvals import new_id
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
-from core.usage import log_usage
+from core.usage import cost, log_usage
 from voice.speech import LLM_MODEL, CountingLLM, make_llm, make_other_llm, voice_prompt
 
 DECLINED_REPLY = "Okay, I won't."
@@ -136,7 +146,11 @@ class RouterProcessor(FrameProcessor):
         self.navigation = None
         self.conversation = Conversation()
         self.claude = False
-        self.selection = FAST
+        self.provider_name = ""
+        self.selection = EVERYDAY
+        self.cheapest = False
+        self.last_question = ""
+        self.spent: float | None = 0.0
         self.request = ""
 
     async def process_frame(self, frame, direction):
@@ -162,6 +176,7 @@ class RouterProcessor(FrameProcessor):
     async def handle(self, text: str, *, local: bool = False, typed: bool = False) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
         self.request = ""
+        self.spent = 0.0
         self.confirm.request_id = new_id()
         await self.start_fresh_after_a_break()
         if self.written:
@@ -175,6 +190,7 @@ class RouterProcessor(FrameProcessor):
             self.confirm.drop_conversation()
             await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
             self.router.forecast = None
+            self.forget_model_choice()
             await self.add_to_context(self.recalled)
             self.recalled = ""
         if self.private:
@@ -210,30 +226,43 @@ class RouterProcessor(FrameProcessor):
                 self.on_handled("instant", "navigation")
                 await self.say(text, answer)
                 return True
+        budget = None
+        if local or typed:
+            if await self.model_command(text):
+                return True
+            if found := SPEND.search(text):
+                budget = float(found["dollars"])
+                text = (text[:found.start()] + text[found.end():]).strip(" ,") or text
+            think = THINK_HARDER.match(text)
+            if think and not think["question"]:
+                if not self.last_question:
+                    await self.say(text, "Which question should I think harder about?")
+                    return True
+                text = f"Think harder about this: {self.last_question}"
         reply = await self.router.answer(text)
         if reply is None:
             self.request = text
-            kind = classify(text) if local or typed else "fast"
-            choice = choose(self.router.manager, kind) if self.claude else FAST
-            await self.select_model(choice)
-            if kind == "maximum" and choice == FAST:
-                await self.say(text, "Maximum intelligence needs Adaptive Claude and an "
-                               "unspent daily limit. Check Intelligence and Spending.")
-                return True
-            if (kind == "research" and self.claude
-                    and self.router.manager.app_settings.get("intelligence") == "adaptive"):
+            if not THINK_HARDER.match(text):
+                self.last_question = text
+            choice = EVERYDAY
+            if self.claude and (local or typed):
                 manager = self.router.manager
-                if not available(manager):
-                    await self.say(text, "Set an available daily limit before starting research.")
-                    return True
+                choice = choose(text, manager.app_settings, spent_today(manager.db), self.cheapest)
+            await self.select_model(choice)
+            if choice.mode == "research":
+                manager = self.router.manager
                 worker = manager.tools().get("tasks__start")
                 if worker and worker[1].risk == "safe":
                     goal = text + "\nCheck independent sources and flag disagreements or missing evidence."
-                    result = await manager.run_tool("tasks__start", {"goal": goal})
+                    args = {"goal": goal} | ({"budget": budget} if budget else {})
+                    result = await manager.run_tool("tasks__start", args)
                     self.on_handled("instant", "tasks")
                     await self.say(text, result.content)
                     return True
-            if kind == "coding":
+            if budget:
+                self.request += (f"\n[The user allows ${budget:g} for this. If you start a background "
+                                 f"job for it, pass budget {budget:g} to tasks__start.]")
+            if choice.mode == "coding":
                 self.request += ("\n[Use coding__start for implementation if available. Ask for "
                                  "the project when unclear. Wait for its confirmation.]")
             await self.refresh_system_prompt()
@@ -242,12 +271,40 @@ class RouterProcessor(FrameProcessor):
         await self.say(text, reply.text)
         return True
 
+    async def model_command(self, text: str) -> bool:
+        """"Use the cheapest model" (for the rest of the conversation) and "why did you use
+        Opus?". True when it was one of them."""
+        if CHEAPEST.match(text):
+            self.cheapest = True
+            self.on_handled("instant", "intelligence")
+            await self.say(text, "Okay, the cheapest model for the rest of this conversation.")
+            return True
+        if WHY.match(text):
+            name = NAMES.get(self.selection.model, self.selection.model)
+            reason = self.selection.reason or "It's the everyday model, and nothing needed more."
+            self.on_handled("instant", "intelligence")
+            await self.say(text, f"I used {name}. {reason}")
+            return True
+        return False
+
+    def forget_model_choice(self):
+        self.cheapest = False
+        self.last_question = ""
+
+    def add_cost(self, dollars: float | None):
+        self.spent = None if dollars is None or self.spent is None else self.spent + dollars
+
+    def cost_line(self) -> str:
+        """What the last answer cost, for the window, like "Opus · $0.04 · You asked me to think harder"."""
+        if self.provider_name:
+            return cost_line(self.provider_name, self.spent)
+        return cost_line(self.selection.model, self.spent, self.selection.reason)
+
     async def select_model(self, choice):
-        if self.selection != choice:
-            model, effort = choice
-            delta = CountingLLM.Settings(model=model, effort=effort)
+        if self.selection.settings != choice.settings:
+            delta = CountingLLM.Settings(model=choice.model, effort=choice.effort)
             await self.push_frame(LLMUpdateSettingsFrame(delta=delta))
-            self.selection = choice
+        self.selection = choice
 
     async def start_fresh_after_a_break(self):
         """After IDLE_RESET_SECS without talking, Claude starts with an empty conversation:
@@ -259,6 +316,7 @@ class RouterProcessor(FrameProcessor):
             if self.navigation:
                 self.navigation.reset()
             self.router.forecast = None
+            self.forget_model_choice()
             self.confirm.drop_conversation()
             await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
             self.written = ""
@@ -311,7 +369,7 @@ class RouterProcessor(FrameProcessor):
         result = await action.run()
         self.on_handled("ran", result)
         if action.from_tool:
-            await self.select_model(FAST)
+            await self.select_model(EVERYDAY)
             message = with_time_note(f"{text}\n[The user confirmed. The action ran. Result: {result}]")
             await self.refresh_system_prompt()
             await self.push_frame(
@@ -360,17 +418,24 @@ class Brain:
     assistant_aggregator: FrameProcessor
 
 
-def usage_logger(db, provider: dict | None, current_model=lambda: LLM_MODEL) -> Callable[[LLMTokenUsage], None]:
-    """Logs the tokens of each spoken or typed question. OpenAI-style APIs count cached tokens
-    inside the prompt tokens; Claude counts them apart."""
+def usage_logger(db, provider: dict | None, current_model=lambda: LLM_MODEL,
+                 on_cost: Callable[[float | None], None] = lambda dollars: None,
+                 ) -> Callable[[LLMTokenUsage], None]:
+    """Logs the tokens of each spoken or typed question and tells on_cost its dollars (None
+    when the provider's price isn't known). OpenAI-style APIs count cached tokens inside the
+    prompt tokens; Claude counts them apart."""
     def log(tokens: LLMTokenUsage):
         cached, written = tokens.cache_read_input_tokens or 0, tokens.cache_creation_input_tokens or 0
         prompt, reply = tokens.prompt_tokens or 0, tokens.completion_tokens or 0
         if provider:
+            dollars = providers.dollars(provider, prompt, reply)
             log_usage(db, "voice", provider["model"], prompt - cached, reply, cached,
-                      provider=provider["name"], dollars=providers.dollars(provider, prompt, reply))
+                      provider=provider["name"], dollars=dollars)
         else:
-            log_usage(db, "voice", current_model(), prompt, reply, cached, written)
+            model = current_model()
+            log_usage(db, "voice", model, prompt, reply, cached, written)
+            dollars = cost(model, prompt, reply, cached, written)
+        on_cost(dollars)
     return log
 
 
@@ -398,7 +463,6 @@ def build_brain(
     tools = None if private else tools_schema(manager, mcp)
     context = LLMContext(tools=tools) if tools else LLMContext()
     llm = make_other_llm(provider, language) if provider else make_llm(api_key, language)
-    llm.on_usage = usage_logger(manager.db, provider, lambda: llm._settings.model)
     if private:
         llm._settings.system_instruction = (
             f"You are Jarvis in private chat. Reply in {language}. You have no access to "
@@ -428,6 +492,9 @@ def build_brain(
         assistant_aggregator=aggregators.assistant(),
     )
     brain.router.private = private
+    brain.router.provider_name = provider["name"] if provider else ""
+    llm.on_usage = usage_logger(manager.db, provider, lambda: llm._settings.model,
+                                brain.router.add_cost)
     brain.router.claude = not private and not provider
     if mcp and not private:
         brain.router.navigation = Navigation(mcp, confirm)
