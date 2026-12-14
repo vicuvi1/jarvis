@@ -685,8 +685,8 @@ async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, m
     assert jarvis.announced == ["Some steps need attention. Review the unfinished steps."]
     assert await say(jarvis, "What are my notes?") == "You have 1 note: Flight: 120 euros."
     names = [tool.get("name") for tool in sent[0]["tools"]]
-    assert "web__search" in names and names[:-4] == sorted(names[:-4])
-    assert names[-4:] == ["add_card", "update_plan", "use_computer", None]
+    assert "web__search" in names and names[:-5] == sorted(names[:-5])
+    assert names[-5:] == ["add_card", "update_plan", "set_deliverables", "use_computer", None]
     assert not [n for n in names if n and n.startswith(("tasks__", "screen__", "system__"))]
     assert sent[0]["model"] == "claude-opus-5-5" and sent[0]["fallbacks"] == "default"
     assert "notes__add_note" in names and "notes__delete_note" in names
@@ -1421,8 +1421,9 @@ async def test_research_task_builds_a_board_with_cards_and_sources(jarvis, monke
     await jarvis.manager.run_tool("tasks__start", {"goal": "Research the state of VR"})
     await plugin.latest.running
 
-    names = [tool.get("name", tool.get("type")) for tool in sent[0]["tools"][-4:]]
-    assert names == ["add_card", "update_plan", "use_computer", "computer_toolset_20260801"]
+    names = [tool.get("name", tool.get("type")) for tool in sent[0]["tools"][-5:]]
+    assert names == ["add_card", "update_plan", "set_deliverables", "use_computer",
+                     "computer_toolset_20260801"]
     refused = sent[2]["messages"][-1]["content"][2]
     assert refused["is_error"] and "at least two bars" in refused["content"]
     assert [s["title"] for s in shown[-1]["steps"]] == ["Search the web"]

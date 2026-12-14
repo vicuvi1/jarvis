@@ -211,6 +211,10 @@ class VoiceEngine:
         """Run a coroutine on the engine's loop (where the plugins live) and return its result."""
         return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout=timeout)
 
+    def submit(self, coroutine):
+        """Run a coroutine on the engine's loop without waiting for it (the window's buttons)."""
+        asyncio.run_coroutine_threadsafe(coroutine, self.loop)
+
     def press(self, dictate: bool = False):
         """The talk key went down, or the dictation key (the words are typed, not answered)."""
         asyncio.run_coroutine_threadsafe(self._press(dictate), self.loop)

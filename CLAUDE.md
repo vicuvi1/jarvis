@@ -116,7 +116,11 @@ Haiku, easy to add many plugins over time.
   log of what ran are saved after each step; a job Jarvis closed in the middle of resumes 20 s
   after the next start, told never to repeat what already ran. Job statuses: `core/work.py` `STATUSES`
   (queued, working, waiting, needs_you, verifying, done, partial, failed, cancelled, uncertain),
-  mirrored in `ui/web/activity.js`; `done` only with proof (receipts, `core/receipts.py`). Final
+  mirrored in `ui/web/activity.js`; `done` only with proof (receipts, `core/receipts.py`). The worker
+  first calls its own `set_deliverables` and passes `deliverable: <id>` in the call that makes each one;
+  at the end our code (`verify`) marks each ✔/✘: all proven → done, some → partial, none → failed, an
+  unknown action → uncertain. A job after a partial one asks before it starts. `tasks__change` adds the
+  user's change to a running job (its inbox, sent as `<user_update>`); cancelling says what was done. Final
   shapes of the shared contracts: `documentation/contracts.md`.
 - Receipts with read-back: Gmail send/draft, calendar add/change/delete (read back from Google, 3 tries),
   documents, timers/reminders/alarms, todo and notes return `receipt(...)` with `verified` only when our
