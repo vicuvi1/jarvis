@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from brain.confirm import ConfirmGate
+from brain.confirm import ConfirmGate, PendingAction
 from brain.tool_bridge import preview
 from core.db import add_history, connect, find_requests
 from tests.test_desktop_app import make_app
@@ -62,7 +62,7 @@ async def test_the_yes_card_says_which_note_is_deleted(jarvis):  # noqa: F811
 def test_the_gate_hands_the_preview_to_the_window():
     seen = []
     gate = ConfirmGate(lambda prompt, shown: seen.append((prompt, shown)))
-    gate.ask(SimpleNamespace(prompt="Send it?", preview="To: Ana", created=0))
+    gate.ask(PendingAction(prompt="Send it?", run=None, from_tool=False, preview="To: Ana"))
     gate.take()
     assert seen == [("Send it?", "To: Ana"), (None, "")]
 

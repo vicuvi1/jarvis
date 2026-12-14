@@ -453,10 +453,13 @@ class ProtocolsPlugin(BasePlugin):
                 self.run(protocol, position, agreed=True, window=window))
             return "Okay."
 
+        def declined():
+            self.remember(protocol, f"no yes for step {position + 1}, so it stopped there")
+
         await self.ctx.bus.publish("ask_yes", {
             "prompt": f"{protocol['name'].capitalize()}, step {position + 1}: "
                       f"{describe(protocol['steps'][position])}?",
-            "run": go_on})
+            "run": go_on, "declined": declined, "source": "protocol"})
 
     async def do(self, step: dict, guard: Guard):
         kind = step["do"]

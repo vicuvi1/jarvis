@@ -264,7 +264,13 @@ Each plugin = folder `plugins/<name>/` with:
   (a finished video sometimes never shows in the hidden window), but only once the window title shows a
   named chat: reloading before Gemini saved the chat throws the request away. Claude writes the prompt from the user's idea;
   it never gives an address. Videos are "confirm" (few per day)
-- Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step.
+- Approval inbox (`core/approvals.py`, table `approvals`): many approvals can wait at once, each ends
+  exactly once (yes, no, expired, cancelled) and `declined` is always called without a yes. Voice ones
+  expire after 60 s, job/protocol/schedule ones after 30 min. `ConfirmGate` sits on top: one spoken
+  question at a time; a bare yes answers the newest voice one, or the only one; "yes to the email"
+  picks by words; several → Jarvis lists them. Other words leave them open; a yes from the phone never counts.
+  The window lists them (`showApprovals`, bus topic `"approvals"`).
+- Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step. Also `source`, `job_id`, `tool`, `expires_in`, `declined`.
   `Intent(preview=...)` shows what a "confirm" intent will do on the yes card
 - `ui/things.py` is the "My things" page. A click in the window is the yes that voice asks for
 - `not_ready()` on a plugin says why it can't work yet (Google not connected, no city). Calls with

@@ -438,3 +438,7 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - Gmail send and the new Gmail draft, calendar add/change/delete, documents (written to a temporary
   file, reopened, then renamed), timers, reminders, alarms, todo and notes prove their result
 - When Google doesn't show the result back the reply says so and the receipt is not verified
+
+### Slice 3: approval inbox — done 2026-12-14
+- Several approvals wait at once; answered by voice by name, or in the window's Activity list
+- Each one ends exactly once and the asker always hears the no; job approvals wait 30 minutes

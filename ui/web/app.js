@@ -34,7 +34,6 @@ const WEATHER_ICONS = [
   [/thunder/, "storm"], [/snow/, "snow"], [/rain|drizzle/, "rain"], [/fog/, "fog"],
   [/partly/, "partly"], [/cloud/, "cloud"], [/clear/, "sun"],
 ];
-const CONFIRM_SHOWN_SECS = 60;
 const FACES = {
   loading: "sleep", idle: "idle", listening: "listen", thinking: "think", speaking: "speak",
   error: "deaf", muted: "sleep",
@@ -99,6 +98,7 @@ const jarvis = {
     else if (event.type === "error") showBanner(event.message);
     else if (event.type === "muted") setMuted(event.value);
     else if (event.type === "confirm") showConfirm(event.prompt, event.preview);
+    else if (event.type === "approvals") showApprovals(event.approvals);
     else if (event.type === "undo") setUndo(event);
     else if (event.type === "work") showWork(event.work);
     else if (event.type === "board") showBoard(event.board);
@@ -214,11 +214,8 @@ function blink() {
   setTimeout(() => document.body.classList.remove("blink"), 160);
 }
 
-let confirmTimer = null;
-
 /* A risky action waits for a yes: the card stands at the end of the conversation. */
 function showConfirm(prompt, preview = "") {
-  clearTimeout(confirmTimer);
   $("confirm").hidden = !prompt;
   $("stage-state").textContent = prompt ? "Approval needed" : STATUS_TEXT[document.body.dataset.state] || lastStatus;
   showFace();
@@ -234,10 +231,6 @@ function showConfirm(prompt, preview = "") {
   closePanels();
   addToChat($("confirm"));
   if (stageOn) openDrawer("chat");
-  confirmTimer = setTimeout(() => {
-    showConfirm(null);
-    if (works.now?.status === "needs_you") showWork({ ...works.now, status: "cancelled", result: "You didn't answer, so I left it." });
-  }, CONFIRM_SHOWN_SECS * 1000);
 }
 
 /* Work: the steps of what Jarvis does now stand under the request, a background job gets a
@@ -378,7 +371,9 @@ function stopWork(work) {
 
 function answerConfirm(answer) {
   showConfirm(null);
-  window.pywebview.api.answer_button(answer);
+  const newest = approvalList.at(-1);
+  if (newest) answerApproval(newest.id, answer === "yes");
+  else window.pywebview.api.answer_button(answer);
 }
 
 /* The list on the left: background work, then your conversations, newest first. The one on
@@ -1719,6 +1714,7 @@ $("player-volume").addEventListener("change", (event) => event.target.blur());
 $("mini-window").addEventListener("change", event => saveAlert("mini_window", event.target.checked));
 $("confirm-yes").addEventListener("click", () => answerConfirm("yes"));
 $("confirm-no").addEventListener("click", () => answerConfirm("no"));
+$("confirm-more").addEventListener("click", openActivity);
 $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mute());
 $("settings-close").addEventListener("click", closePanels);
 $("scrim").addEventListener("click", closePanels);
@@ -1819,6 +1815,8 @@ window.addEventListener("pywebviewready", async () => {
     scrollDown();
   }
   fillSettings();
+  showApprovals(state.approvals);
+  for (const job of state.jobs || []) showWork(job);
   refreshConversations().catch(console.warn);
   window.pywebview.api.providers().then(renderProviders).catch(console.warn);
   refreshDashboard();

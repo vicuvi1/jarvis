@@ -110,7 +110,7 @@ class Router:
             if intent.confirm_prompt:
                 groups = {key: value or "" for key, value in match.groups.items()}
                 prompt = f"{intent.confirm_prompt.format(**groups)} Say yes or no."
-            if self.confirm.pending:
+            if self.confirm.voice_waiting:
                 return RouterReply("Another action is waiting for your answer.", plugin=info.name)
             self.confirm.ask(PendingAction(
                 prompt=prompt,

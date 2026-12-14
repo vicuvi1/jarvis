@@ -30,11 +30,12 @@ from datetime import datetime, timedelta
 
 import anthropic
 
-from core.continuity import same_scope, worker_scope
 from core import receipts
+from core.continuity import same_scope, worker_scope
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
 from core.settings import env_var
-from core.work import ACTIVE as JOB_ACTIVE, Outcome, Work, step_title
+from core.work import ACTIVE as JOB_ACTIVE
+from core.work import Outcome, Work, step_title
 from plugins.tasks import pictures
 from plugins.tasks.board import ADD_CARD, MAX_CARDS, SOURCE_LINE, make_card, spoken_card
 from plugins.tasks.computer import NOT_RUN, TOOLSET, TOOLSET_NAME, Computer, WindowsDesktop
@@ -45,7 +46,7 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # that runs while the user does something else.
 NOT_FOR_WORKER = ("tasks__", "selection__", "windows__", "protocols__", "screen__", "system__",
                   "undo__", "memory__", "projects__")
-ASK_WAIT_SECS = 60
+ASK_WAIT_SECS = 30 * 60
 # A safe tool can still write files. Only explicit reads may retry automatically.
 READS = {"clock__now", "notes__list_notes", "google__gmail_search", "google__gmail_read",
          "timers__list", "web__search"}
@@ -1004,7 +1005,9 @@ class Worker:
         try:
             async with asyncio.timeout_at(expires):
                 await self.ctx.bus.publish("ask_yes", {
-                    "prompt": prompt, "run": run, "declined": declined, "preview": preview})
+                    "prompt": prompt, "run": run, "declined": declined, "preview": preview,
+                    "source": "job", "job_id": f"task-{self.task_id}",
+                    "tool": action["name"] if action else "", "expires_in": ASK_WAIT_SECS})
                 yes = await answer
         except TimeoutError:
             pass

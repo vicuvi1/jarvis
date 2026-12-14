@@ -47,6 +47,7 @@ from core.secrets import Secrets
 from core.settings import Settings, env_var
 from core.turns import delete_recordings, load_recording, recent_turns, speed_per_ai
 from core.usage import log_usage, spend_report
+from core.work import ACTIVE
 from plugins.memory.plugin import MAX_FACT_LENGTH
 from plugins.watchers.plugin import emails, meetings_today
 from ui import STARTED_AT, autostart, single_instance
@@ -345,6 +346,9 @@ class Api:
     def cancel_task(self, task_id=None) -> dict:
         return self._app.cancel_task(task_id)
 
+    def answer_approval(self, approval_id: str, yes: bool):
+        self._app.answer_approval(approval_id, yes)
+
     def prioritize_task(self, task_id: str) -> dict:
         plugin = self._app.plugin("tasks")
         if plugin and self._app.engine:
@@ -441,6 +445,7 @@ class JarvisApp:
         self.manager.bus.subscribe("announce", self.notify)
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
         self.manager.bus.subscribe("work", self.show_work)
+        self.manager.bus.subscribe("approvals", self.show_approvals)
         self.manager.bus.subscribe("board", self.show_board)
         self.manager.bus.subscribe("show_media", self.show_media)
         self.media: list[Path] = []
@@ -576,6 +581,14 @@ class JarvisApp:
         """Also show plugin announcements (timers, reminders) as a Windows notification."""
         if alerts.allowed(self.settings, "alerts_desktop", text):
             self.tray.notify(text)
+
+    async def show_approvals(self, approvals: list[dict]):
+        """Every action waiting for a yes, for the window's list."""
+        self.send({"type": "approvals", "approvals": approvals})
+
+    def answer_approval(self, approval_id: str, yes: bool):
+        if self.engine:
+            self.engine.answer_approval(approval_id, bool(yes))
 
     async def show_work(self, work: dict):
         """The steps of a background task, for the window's work panel."""
@@ -765,7 +778,17 @@ class JarvisApp:
             "history": [] if self.manager.private else self.conversations.messages(self.conversations.current),
             "conversation": self.conversations.current,
             "error": None if self.someone_can_answer() else MISSING_KEY_MESSAGE,
+            "approvals": self.manager.approvals.open_list(),
+            "jobs": self.open_jobs(),
         }
+
+    def open_jobs(self) -> list[dict]:
+        """Background jobs still going, so a reloaded page shows their cards again."""
+        tasks = self.plugin("tasks")
+        if not tasks or self.manager.private or not hasattr(tasks, "overview"):
+            return []
+        return [job | {"kind": "background", "steps": [], "counts": {}, "plan": [], "secs": 0}
+                for job in tasks.overview() if job["status"] in ACTIVE]
 
     def send(self, event: dict):
         """Called on the voice engine's loop: hands the event over without waiting for the page."""

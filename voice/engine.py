@@ -48,6 +48,7 @@ from brain.pipeline import build_brain
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
 from core import log, providers
 from core.alerts import allowed
+from core.approvals import Approvals
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
 from core.turns import TurnLog
@@ -125,6 +126,9 @@ class VoiceEngine:
         self.manager = manager
         self.mcp = mcp
         self.manager.bus.subscribe("announce", self._notification)
+        if getattr(manager, "approvals", None) is None:
+            manager.approvals = Approvals()
+        self.approvals = manager.approvals
         self.manager.bus.subscribe("ask_yes", self._ask_yes)
         self.manager.bus.subscribe("withdraw_yes", self._withdraw_yes)
         self.manager.bus.subscribe("conversation", self._on_conversation)
@@ -484,6 +488,8 @@ class VoiceEngine:
             await run_task
         if self.session:
             await self.session.close()
+        if self.brain:
+            self.brain.router.confirm.detach()
         self.runner = self.run_task = self.session = self.gate = self.brain = None
         self.dictation = None
         self.transcript_tap = None
@@ -821,31 +827,47 @@ class VoiceEngine:
 
     async def _withdraw_yes(self, callback):
         """Only dismiss a question still owned by this worker."""
-        if self.brain:
-            gate = self.brain.router.confirm
-            if gate.pending and gate.pending.run is callback:
-                gate.take()
+        self.approvals.cancel(lambda action: action.run is callback)
 
     async def _ask_yes(self, question: dict):
         """A plugin that is already at work needs a yes for its next step (a protocol that is
-        about to send something). run() goes on and returns what to say."""
-        declined = question.get("declined")
-        if not self.brain or self.private:
-            if declined:
-                declined()
-            return
+        about to send something). run() goes on and returns what to say. It joins the approval
+        inbox even while the voice is down or private: the window can answer it, and when it
+        expires the plugin is told (declined)."""
         prompt = f"{question['prompt']} Say yes or no."
         action = PendingAction(prompt=prompt, run=question["run"], from_tool=False,
-                               preview=question.get("preview", ""), declined=declined)
-        if self.brain.router.confirm.ask(action):
+                               preview=question.get("preview", ""),
+                               declined=question.get("declined"),
+                               source=question.get("source", "job"), job_id=question.get("job_id"),
+                               tool=question.get("tool", ""), expires_in=question.get("expires_in"))
+        self.approvals.add(action)
+        if self.brain and not self.private:
             self.reply_given = True
             await self._announce(prompt)
-        elif declined:
-            declined()
+
+    def answer_approval(self, approval_id: str, yes: bool):
+        """A Yes or No button on one row of the window's approval list."""
+        asyncio.run_coroutine_threadsafe(self._answer_approval(approval_id, yes), self.loop)
+
+    async def _answer_approval(self, approval_id: str, yes: bool):
+        if self.brain:
+            await self.brain.router.answer_by_id(approval_id, yes)
+            return
+        action = self.approvals.take(approval_id, "yes" if yes else "no", "window")
+        if action and yes and not action.from_tool:
+            await self._announce(await action.run())
 
     def _on_confirm(self, prompt: str | None, preview: str = ""):
         self.asked = prompt or ""
         self.on_event({"type": "confirm", "prompt": prompt, "preview": preview})
+        self.loop.call_soon(self._check_unanswered)
+
+    def _check_unanswered(self):
+        """The conversation's question ended without an answer (it expired): the work is over."""
+        if (self.work and self.work.status == "needs_you" and self.brain
+                and not self.brain.router.confirm.voice_waiting):
+            self.work.finish("cancelled", "You didn't answer, so I left it.")
+            self._show_work()
 
     def _on_say(self, text: str):
         event = {"type": "assistant", "text": text}

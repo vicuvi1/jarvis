@@ -16,6 +16,7 @@ import httplib2
 import httpx
 from loguru import logger
 
+from core.approvals import Approvals
 from core.bus import EventBus
 from core.continuity import Continuity
 from core.db import log_tool_call, search_history, user_messages
@@ -80,6 +81,7 @@ class PluginManager:
         self.conversation_id = lambda: None
         self.db = db
         self.bus = bus or EventBus()
+        self.approvals = Approvals(db, self.bus)
         self.plugins_dir = plugins_dir
         self.data_dir = data_dir
         self.plugins: dict[str, PluginInfo] = {}

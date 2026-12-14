@@ -29,7 +29,19 @@ from pipecat.turns.user_start.external_user_turn_start_strategy import (
 from pipecat.turns.user_stop.external_user_turn_stop_strategy import ExternalUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
-from brain.confirm import ConfirmGate, PendingAction, is_no, is_stop, is_yes, needs_no_answer
+from brain.confirm import (
+    CANCEL_JOB,
+    NAMED_NO,
+    NAMED_YES,
+    WHATS_WAITING,
+    ConfirmGate,
+    PendingAction,
+    is_no,
+    is_stop,
+    is_yes,
+    needs_no_answer,
+    waiting_list,
+)
 from brain.conversation import Conversation
 from brain.intelligence import FAST, available, choose, classify
 from brain.navigation import Navigation
@@ -43,7 +55,6 @@ from voice.speech import LLM_MODEL, CountingLLM, make_llm, make_other_llm, voice
 
 DECLINED_REPLY = "Okay, I won't."
 DECLINED_NOTE = "[The user said no. The action did not run.]"
-CANCELLED_NOTE = "[The user didn't answer the confirmation, so that action was cancelled and did not run.]"
 
 IDLE_RESET_SECS = 30 * 60
 
@@ -72,8 +83,8 @@ OPEN_MICROPHONE_NOTE = "[Open microphone]"
 class RouterProcessor(FrameProcessor):
     """Sits between the STT and the user aggregator and looks at each transcript:
 
-    - an action waits for confirmation: a yes runs it, a no cancels it (neither reaches
-      Claude); anything else cancels it and is handled as a new request
+    - actions wait for a yes (core/approvals.py): a yes runs one, a no cancels it ("yes to the
+      email" picks one by its words); neither reaches Claude. Anything else leaves them open
     - "stop", "never mind"...: nothing is said (pressing the talk key already silenced Jarvis)
     - "okay, thanks" or an unfinished "okay, so": nothing is said either, but Claude's context
       gets it, so the next sentence makes sense
@@ -159,7 +170,7 @@ class RouterProcessor(FrameProcessor):
             self.conversation.reset()
             if self.navigation:
                 self.navigation.reset()
-            self.confirm.take()
+            self.confirm.drop_conversation()
             await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
             self.router.forecast = None
             await self.add_to_context(self.recalled)
@@ -171,27 +182,18 @@ class RouterProcessor(FrameProcessor):
             return False
         if self.on_heard:
             await self.on_heard(text)
-        pending = self.confirm.pending
-        if pending or not (local or typed):
+        waiting = self.confirm.waiting()
+        if waiting or not (local or typed):
             self.conversation.reset()
-        if pending and not local and is_yes(text, pending.prompt):
-            await self.say(text, "Please confirm at the PC using your voice or the Yes button.")
+        if waiting and await self.answer_waiting(text, waiting, local):
             return True
-        action = self.confirm.take()
-        if action and (is_yes(text, action.prompt) or is_no(text)):
-            await self.answer_confirmation(text, action)
-            return True
-        if action and action.declined:
-            action.declined()
-        if action and action.from_tool:
-            await self.add_to_context(CANCELLED_NOTE)
         if is_stop(text):
             self.conversation.reset()
             if self.navigation:
                 self.navigation.reset()
             self.on_handled("stop", "")
             return True
-        if (local or typed) and not action:
+        if (local or typed) and not waiting:
             text = self.conversation.repair(text)
             if not text:
                 self.on_handled("quiet", "")
@@ -255,17 +257,52 @@ class RouterProcessor(FrameProcessor):
             if self.navigation:
                 self.navigation.reset()
             self.router.forecast = None
-            self.confirm.take()
+            self.confirm.drop_conversation()
             await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
             self.written = ""
         self.last_turn = now
 
-    async def answer_confirmation(self, text: str, action: PendingAction):
-        said_yes = is_yes(text, action.prompt)
+    async def answer_waiting(self, text: str, waiting: list[PendingAction], local: bool) -> bool:
+        """True when the words answered an open approval, or asked what is waiting. "Cancel the
+        job" is not a no: it goes on to Claude, which cancels the job and with it its questions."""
+        said = text.strip()
+        if WHATS_WAITING.match(said):
+            await self.say(text, waiting_list(waiting))
+            return True
+        if CANCEL_JOB.search(said):
+            return False
+        named = NAMED_YES.match(said) or NAMED_NO.match(said)
+        found = self.confirm.approvals.find(named["words"]) if named else []
+        pending = self.confirm.pending
+        if found:
+            if len(found) > 1:
+                await self.say(text, waiting_list(found))
+                return True
+            action, yes = found[0], bool(NAMED_YES.match(said))
+        elif pending and (is_yes(said, pending.prompt) or is_no(said)):
+            action, yes = pending, is_yes(said, pending.prompt)
+        elif is_yes(said) or is_no(said):
+            await self.say(text, waiting_list(waiting))
+            return True
+        else:
+            return False
+        if yes and not local:
+            await self.say(text, "Please confirm at the PC using your voice or the Yes button.")
+            return True
+        if self.confirm.take(action, "yes" if yes else "no", "voice"):
+            await self.answer_confirmation(text, action, yes)
+        return True
+
+    async def answer_by_id(self, approval_id: str, yes: bool, via: str = "window"):
+        """A Yes or No button in the window, for one approval of the list."""
+        action = self.confirm.approvals.take(approval_id, "yes" if yes else "no", via)
+        if action:
+            await self.answer_confirmation("yes" if yes else "no", action, yes)
+
+    async def answer_confirmation(self, text: str, action: PendingAction, said_yes: bool):
+        """The approval is already closed; on a yes run it and tell Claude or the user."""
         self.on_handled("confirmed" if said_yes else "declined", action.prompt)
         if not said_yes:
-            if action.declined:
-                action.declined()
             note = f"{text}\n{DECLINED_NOTE}" if action.from_tool else text
             await self.say(note, DECLINED_REPLY)
             return
@@ -354,7 +391,7 @@ def build_brain(
     on_confirm(prompt or None, preview): an action starts or stops waiting for a yes.
     provider: the AI that answers instead of Claude (core/providers.py).
     on_handled, open_microphone: see RouterProcessor."""
-    confirm = ConfirmGate(on_confirm)
+    confirm = ConfirmGate(on_confirm, getattr(manager, "approvals", None))
     private = getattr(manager, "private", False)
     tools = None if private else tools_schema(manager, mcp)
     context = LLMContext(tools=tools) if tools else LLMContext()
