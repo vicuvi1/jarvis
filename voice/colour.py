@@ -113,7 +113,10 @@ class Colour:
                 else:
                     sound, tail = raw, 0
                 sound = np.concatenate([sound, np.zeros(max(0, int(rate * pause) - tail))])
-                yield TTSAudioRawFrame(audio=(sound * 32767).astype(np.int16).tobytes(),
-                                       sample_rate=rate, num_channels=1, context_id=context_id)
+                pcm = (sound * 32767).astype(np.int16)
+                step = max(1, rate // 25)
+                for start in range(0, len(pcm), step):
+                    yield TTSAudioRawFrame(audio=pcm[start:start + step].tobytes(),
+                                           sample_rate=rate, num_channels=1, context_id=context_id)
         finally:
             settings.voice, settings.speed = voice, speed

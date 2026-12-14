@@ -61,12 +61,13 @@ async def test_sound_check_runs_locally_and_restores_command_gate(monkeypatch):
 
 def test_echo_backlog_drops_old_samples_only():
     echo = EchoCanceller()
-    for _ in range(100):
+    for _ in range(500):
         echo.played(bytes(480), 24000)
-    assert len(echo.waiting) == 12000
+    assert len(echo.waiting) == 192000
     audio = bytes([1]) * 48000
     echo.played(audio, 24000)
-    assert echo.waiting == audio
+    assert len(echo.waiting) == 192000
+    assert echo.waiting.endswith(audio)
 
 
 async def test_natural_voice_fallback_and_phrase_boundaries():

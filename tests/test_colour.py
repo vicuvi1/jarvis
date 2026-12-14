@@ -59,6 +59,6 @@ async def test_each_piece_gets_the_mood_voice_and_the_voice_comes_back():
     assert {voice for _, voice, _ in tts.heard} == {"mix:serious"}
     assert tts.heard[0][2] == round(0.92 * colour.MOOD_PACE["serious"], 3)
     assert (tts._settings.voice, tts._settings.speed) == ("mix", 1.0)
-    assert len(frames) == 3
-    last = np.frombuffer(frames[-1].audio, np.int16)
-    assert len(last) >= int(24000 * colour.SENTENCE_PAUSE)
+    assert len(frames) > 3
+    total = sum(len(np.frombuffer(frame.audio, np.int16)) for frame in frames)
+    assert total >= int(24000 * (colour.COMMA_PAUSE + 2 * colour.SENTENCE_PAUSE))

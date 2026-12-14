@@ -63,6 +63,7 @@ THINKING_SECS = 20
 MAX_LOST_DB = 14
 NORMAL_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS)
 BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.5, start_secs=0.16)
+SPEAKER_BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.7, start_secs=0.26)
 
 
 def load_turn_model():
@@ -110,6 +111,7 @@ class WakeWordGate(PushToTalkGate):
         self.turn_task: asyncio.Task | None = None
         self.follow_up_until = 0.0
         self.always_open = False
+        self.on_speakers = False
         self.hear = hear
         self.extended = False
         self.extra_left = 0.0
@@ -137,7 +139,7 @@ class WakeWordGate(PushToTalkGate):
 
     def open_while_speaking(self):
         """Jarvis is speaking, for as long as it takes: the user may talk over it."""
-        self.listen(float("inf"), BARGE_IN_VAD)
+        self.listen(float("inf"), SPEAKER_BARGE_IN_VAD if self.on_speakers else BARGE_IN_VAD)
 
     def close_follow_up(self):
         self.follow_up_until = 0.0
@@ -196,7 +198,7 @@ class WakeWordGate(PushToTalkGate):
         if not self.profile:
             return True
         samples = np.frombuffer(frame.audio, dtype=np.int16).astype(float)
-        key = "barge_floor" if self.vad.params == BARGE_IN_VAD else "floor"
+        key = "barge_floor" if self.vad.params in (BARGE_IN_VAD, SPEAKER_BARGE_IN_VAD) else "floor"
         return bool(len(samples) and np.mean(samples ** 2) >= 32768**2 * 10 ** (self.profile[key] / 10))
 
     async def start_turn_with(self, said: np.ndarray):
@@ -218,6 +220,7 @@ class WakeWordGate(PushToTalkGate):
         self.speaking = False
         self.turn_model.clear()
         self.on_wake()
+        self.pre_roll.clear()
         await self.press()
         self.turn_task = asyncio.create_task(self.limit_turn())
 

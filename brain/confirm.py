@@ -186,9 +186,12 @@ def is_stop(text: str) -> bool:
 
 
 def interruption_stop(text: str) -> bool:
-    """A known Parakeet mistake, only for an interruption of actual speech."""
-    return words_only(text) in {"okay it's not", "ok it's not", "let me finish",
-                                "wait a sec", "hold that thought", "one moment", "hang on a sec"}
+    """Known Parakeet mistakes for a short "stop" only when interrupting actual speech."""
+    return words_only(text) in {
+        "okay it's not", "ok it's not", "it's not", "top", "okay top", "ok top",
+        "stuff", "stock", "slot", "let me finish", "wait a sec",
+        "hold that thought", "one moment", "hang on a sec",
+    }
 
 
 def needs_no_answer(text: str, jarvis_asked: bool) -> bool:
