@@ -15,7 +15,9 @@ from pipecat.services.tts_service import TTSService
 from pipecat.utils.text.base_text_aggregator import Aggregation, TextType
 from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
 
+from core.paths import DATA_DIR
 from core.providers import api_key
+from voice.edge import EdgeFirst, EdgeVoice, Online
 from voice.reply_cache import ReplyCache
 
 LANGUAGES = {
@@ -322,13 +324,23 @@ def add_blend(tts, name: str, mix: dict[str, float]) -> None:
     tts.moods = {key.split(":")[1]: key for key in voices if key.startswith(name + ":")}
 
 
-def make_tts(language: str = "en", name: str = "piper", voice: str | None = None) -> TTSService:
+def make_tts(language: str = "en", name: str = "piper", voice: str | None = None,
+             edge: EdgeVoice | None = None, edge_mode: str = "auto") -> TTSService:
     """Piper with the voice for the language (see LANGUAGES), or Kokoro for English.
 
     voice is a KOKORO_VOICES key for Kokoro, or a PIPER_VOICES key for English Piper.
+    With an EdgeVoice, edge-tts speaks first and this local voice is the fallback (voice/edge.py).
 
     Both Kokoro models wait for a natural phrase, with a bounded first chunk.
     """
+    tts = _local_tts(language, name, voice)
+    if edge:
+        tts.edge, tts.edge_mode, tts.online = edge, edge_mode, Online()
+    tts.cache_dir = DATA_DIR / "tts_cache"
+    return tts
+
+
+def _local_tts(language: str, name: str, voice: str | None) -> TTSService:
     if tts_for_language(name, language) in ENGLISH_ONLY_TTS:
         from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR, KokoroTTSService, _download_file
 
@@ -337,7 +349,7 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
             _download_file(KOKORO_MODEL_URL, model_path)
         from voice.colour import Colour
 
-        class CachedKokoro(ReplyCache, Colour, KokoroTTSService):
+        class CachedKokoro(ReplyCache, EdgeFirst, Colour, KokoroTTSService):
             pass
 
         from pipecat.transcriptions.language import Language
@@ -356,7 +368,7 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
         return use_first_clause_chunks(tts, KOKORO_FIRST_CHUNK_MAX_WORDS)
     if language != "en" or voice not in PIPER_VOICES:
         voice = LANGUAGES[language][1]
-    class CachedPiper(ReplyCache, PiperTTSService):
+    class CachedPiper(ReplyCache, EdgeFirst, PiperTTSService):
         pass
 
     tts = CachedPiper(settings=PiperTTSService.Settings(voice=voice))

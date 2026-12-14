@@ -126,7 +126,9 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 - ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
   (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram
   if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins.
-- Voice: **Kokoro** (default) or **Piper**. Kokoro sounds more natural but starts speaking about
+- Voice: **edge-tts** (Microsoft's online voices, default `en-GB-RyanNeural`) speaks first, with
+  the local voice below as an automatic fallback (see "Online voice (edge-tts)").
+- Local voice: **Kokoro** (default) or **Piper**. Kokoro sounds more natural but starts speaking about
   0.55 s later on a CPU (Piper ~0.1 s, Kokoro ~0.65 s for the first words). Kokoro has US and
   UK voices and is English-only: in other languages Jarvis uses Piper. Its model (~120 MB with
   the voices) downloads the first time you pick it.
@@ -611,6 +613,37 @@ Claude Haiku, which can call plugin tools; risky tools ask for a yes first):
 ```
 
 ## Voice and hologram settings
+
+### Online voice (edge-tts)
+
+Jarvis speaks with edge-tts (`pip install edge-tts`, already in the project's dependencies) and
+keeps Kokoro/Piper as the fallback. Each reply is cut into a short first piece and whole
+sentences; every piece streams from Microsoft and starts playing as its first MP3 bytes arrive,
+so you can still talk over Jarvis as before. What Jarvis says is sent to Microsoft.
+
+- **Fallback**: no audio within 3 s, an error, or no internet → the local voice speaks the rest
+  of that reply (written to the log as `edge-tts failed (...)`). The next reply tries edge-tts
+  again. A quick check of `speech.platform.bing.com` (≤ 0.5 s, in the background, at most every
+  30 s) sends an offline PC straight to the local voice.
+- **Settings** (Settings → Jarvis's voice, saved in `data/jarvis.db`):
+
+  | Setting | Values | Default |
+  |---|---|---|
+  | `tts_engine` | `auto` (edge-tts, local fallback), `edge` (online only, a failure is shown as an error), `kokoro` (local only, as before) | `auto` |
+  | `edge_voice` | English voice, e.g. `en-GB-RyanNeural`, `en-US-AndrewNeural` | `en-GB-RyanNeural` |
+  | `edge_voice_ro` | `ro-RO-EmilNeural` or `ro-RO-AlinaNeural`, used when the language is Romanian ("speak Romanian") | `ro-RO-EmilNeural` |
+  | `edge_rate` | speed, `+10%`, `-5%` | `+0%` |
+  | `edge_pitch` | pitch, `+5Hz`, `-10Hz` | `+0Hz` |
+
+  The environment variable `TTS_ENGINE=edge|kokoro|auto` overrides `tts_engine`
+  (`setx TTS_ENGINE kokoro`, then restart Jarvis). Other languages than English and Romanian
+  use the local voice.
+- **Kokoro's colour** (mood blend, pauses, room) applies only when Kokoro speaks. Romanian has no
+  Kokoro voice, so its fallback is Piper.
+- **Cache**: short common replies ("Okay.", "Yes sir.", "Let me check.", greetings, the offline
+  message…) are kept per voice as WAV files in `data/tts_cache/` and play without synthesis.
+- **Measure**: `.venv\Scripts\python.exe scripts\tts_latency.py` speaks one English and one
+  Romanian sentence with each engine and prints the time to first audio (`--quiet` only measures).
 
 In Settings, preview Fast (Piper), Balanced (Kokoro int8), or Natural (full Kokoro)
 before saving. Both Kokoro choices are for English. The first use may download a

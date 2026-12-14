@@ -1735,8 +1735,10 @@ $("start-with-windows").addEventListener("change", async (event) => {
 $("language").addEventListener("change", () => {
   fillSttOptions($("language").value, $("stt").value);
   fillTtsOptions($("language").value, $("tts").value);
+  showEdgeVoice();
 });
 $("tts").addEventListener("change", showKokoroVoice);
+$("tts-engine").addEventListener("change", showEdgeVoice);
 $("reset-profile").addEventListener("click", async () => {
   const cleared = await window.pywebview.api.reset_audio_profile($("reset-profile").dataset.pair);
   $("sound-check").textContent = cleared ? "Using default levels." : "Wait until Jarvis is ready and retry.";

@@ -33,6 +33,13 @@ function showKokoroVoice() {
   $("voice-row").hidden = piper && $("language").value !== "en";
 }
 
+function showEdgeVoice() {
+  const language = $("language").value;
+  $("edge-voice-row").hidden = $("tts-engine").value === "kokoro" || !["en", "ro"].includes(language);
+  $("edge-voice").hidden = language !== "en";
+  $("edge-voice-ro").hidden = language !== "ro";
+}
+
 function chosenVoice() {
   return $("tts").value === "piper" ? $("piper-voice").value : $("kokoro-voice").value;
 }
@@ -81,6 +88,12 @@ function fillSettings() {
   fillSelect($("kokoro-voice"), Object.entries(state.kokoro_voices), state.settings.kokoro_voice);
   fillSelect($("piper-voice"), Object.entries(state.piper_voices), state.settings.piper_voice);
   showKokoroVoice();
+  fillSelect($("tts-engine"), Object.entries(state.tts_engines), state.settings.tts_engine);
+  fillSelect($("edge-voice"), Object.entries(state.edge_voices), state.settings.edge_voice);
+  fillSelect($("edge-voice-ro"), Object.entries(state.edge_voices_ro), state.settings.edge_voice_ro);
+  $("edge-rate").value = state.settings.edge_rate;
+  $("edge-pitch").value = state.settings.edge_pitch;
+  showEdgeVoice();
   fillSelect($("gain"), Object.entries(state.gain_options), state.settings.gain);
   $("custom-words").value = state.settings.custom_words;
   fillSelect($("dictation-key"), Object.entries(state.dictation_keys), state.settings.dictation_key);
@@ -109,6 +122,11 @@ async function saveSettings() {
     tts: $("tts").value,
     kokoro_voice: $("kokoro-voice").value,
     piper_voice: $("piper-voice").value,
+    tts_engine: $("tts-engine").value,
+    edge_voice: $("edge-voice").value,
+    edge_voice_ro: $("edge-voice-ro").value,
+    edge_rate: $("edge-rate").value,
+    edge_pitch: $("edge-pitch").value,
     gain: $("gain").value,
     custom_words: $("custom-words").value,
     dictation_key: $("dictation-key").value,
