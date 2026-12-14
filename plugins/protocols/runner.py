@@ -100,9 +100,10 @@ class Run:
 
     def __init__(self, plugin, protocol: dict, trigger: str = "voice", test: bool = False,
                  values: dict | None = None, guard: Guard | None = None, depth: int = 0,
-                 ask_first: bool = False, announce: bool = True):
+                 ask_first: bool = False, announce: bool = True, why: str = ""):
         """ask_first: the user says yes before step 1 (a protocol a schedule or an event starts
-        that uses the mouse). announce: say the report (False: the caller says it)."""
+        that uses the mouse). announce: say the report (False: the caller says it). why: the
+        first words of that question (an event's reason)."""
         self.plugin = plugin
         self.ctx = plugin.ctx
         self.protocol = protocol
@@ -115,6 +116,7 @@ class Run:
         self.guard = guard
         self.current: tuple[str, dict] | None = None
         self.ask_first = ask_first
+        self.why = why or f"It's time for the {protocol['name']} protocol."
         self.announce = announce
         self.report = ""
         self.run_id = plugin.record_start(protocol, trigger, test)
@@ -133,7 +135,7 @@ class Run:
             await self.guard.wait_until_still()
             await self.show()
             if self.ask_first and not self.test and not await self.ask(
-                    f"It's time for the {self.protocol['name']} protocol. Start it?"):
+                    f"{self.why} Start it?"):
                 raise Cancelled(f"{self.name} didn't start: you didn't say yes.")
             await self.walk(self.protocol["steps"], "")
             status = "partial" if self.problems else "done"

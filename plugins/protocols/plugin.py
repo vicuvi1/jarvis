@@ -6,16 +6,24 @@ place. A protocol that uses the mouse, the keyboard or n8n asks for one yes when
 voice (a click on Run in the window is that yes). It stops when the user moves the mouse,
 presses Esc or says stop. A step that sends, deletes or pays asks again, however it was started.
 Every save is a new version and every run is recorded with its steps.
+
+Events start them too (bus topic "event": a new email, a meeting soon, an app opened, being
+away or back, a job ended, rain). Each trigger starts its protocol at most once in 10 minutes
+and once per thing (the same email or meeting never twice). One that could act outward (mouse,
+keyboard, n8n, a tool that asks, a job) asks for a yes first. The event's fields are variables
+(event_subject), never steps. While another protocol runs, the event waits (a few, 30 minutes).
 """
 import asyncio
 import json
 import re
+import sys
 import time
 import uuid
 from datetime import datetime
 
 from brain.confirm import is_stop
 from core import llm
+from core.idle import seconds_since_input
 from core.loops import keep_running
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.resources import hold
@@ -46,6 +54,13 @@ KEEP_RUNS = 50
 SCHEDULE_CHECK_SECS = 30
 QUICK_WAIT_SECS = 15
 QUICK_KINDS = {*TOOL_STEPS, "tool", "say"}
+EVENT_CHECK_SECS = 10
+AWAY_SECS = 10 * 60
+EVENT_RUNS_KEPT_SECS = 3 * 24 * 3600
+MAX_WAITING = 5
+WAITING_SECS = 30 * 60
+OUTWARD_KINDS = {"n8n", "start_job", "run_protocol"}
+JOB_ENDS = {"done", "partial", "failed", "cancelled", "uncertain"}
 DAYS_SCHEMA = {"type": "array", "items": {"type": "string", "enum": triggers.DAYS}}
 STEPS_SCHEMA = {
     "type": "array", "minItems": 1, "maxItems": 10,
@@ -110,15 +125,27 @@ class ProtocolsPlugin(BasePlugin):
         self.phrases: dict[str, str] = {}
         db.execute("CREATE TABLE IF NOT EXISTS protocol_schedule_runs (key TEXT PRIMARY KEY, "
                    "last_run TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS protocol_event_runs (key TEXT PRIMARY KEY, at REAL)")
+        db.execute("DELETE FROM protocol_event_runs WHERE at < ?",
+                   (time.time() - EVENT_RUNS_KEPT_SECS,))
+        self.waiting: list[tuple[float, str, dict]] = []
+        self.programs: set[str] | None = None
+        self.away: bool | None = None
+        self.away_since = 0.0
         self.unsubscribe = [self.ctx.bus.subscribe("heard", self.on_heard),
-                            self.ctx.bus.subscribe("import_routine", self.import_routine)]
+                            self.ctx.bus.subscribe("import_routine", self.import_routine),
+                            self.ctx.bus.subscribe("event", self.on_event),
+                            self.ctx.bus.subscribe("work", self.on_work)]
         self.clock = asyncio.create_task(keep_running(
             "protocol schedules", lambda: self.run_due(datetime.now()), SCHEDULE_CHECK_SECS))
+        self.watcher = asyncio.create_task(keep_running(
+            "protocol events", self.watch_pc, EVENT_CHECK_SECS))
 
     async def teardown(self):
         for unsubscribe in self.unsubscribe:
             unsubscribe()
         self.clock.cancel()
+        self.watcher.cancel()
         if self.running:
             self.running.cancel()
         if self.client:
@@ -195,7 +222,7 @@ class ProtocolsPlugin(BasePlugin):
                 "phrases": [one for one in trigger["phrases"] if one != before["name"]]}
                                 for trigger in body["triggers"]]
         body["triggers"] = triggers.clean_triggers(body["triggers"], name)
-        check_names(clean, set(body["inputs"]) | {"event"})
+        check_names(clean, set(body["inputs"]) | triggers.EVENT_NAMES)
         self.hide_private_text(clean)
         if number is None:
             number = self.ctx.store.execute(
@@ -373,11 +400,34 @@ class ProtocolsPlugin(BasePlugin):
                      "required": ["name", "time"]},
                  handler=self.schedule_tool, risk="confirm",
                  confirm_prompt="Schedule the {name} protocol for {time}?"),
+            Tool(name="react",
+                 description="Make a saved protocol start by itself when something happens. "
+                             "source: email (a new email found by the watchers' search; match "
+                             "from, from_domain, subject, important), calendar (a meeting soon; "
+                             "minutes_before: at most that many minutes before it, title), idle "
+                             "(state: away after 10 quiet minutes, or back), app (name like "
+                             "chrome or code, state: opened or closed), job (a background job "
+                             "ended; status, goal), weather (kind: rain). Text matches when it "
+                             "is contained (any case). It runs at most once in 10 minutes; one "
+                             "that uses the mouse, keyboard or a tool that asks starts only "
+                             "after the user's yes. The event's fields are variables like "
+                             "{event_subject} for its steps.",
+                 input_schema={"type": "object", "properties": {
+                     "name": {"type": "string"},
+                     "source": {"type": "string", "enum": list(triggers.SOURCES)},
+                     "match": {"type": "object"}},
+                     "required": ["name", "source"]},
+                 handler=self.react_tool, risk="confirm",
+                 confirm_prompt="Start the {name} protocol by itself on {source} events?",
+                 preview=lambda args: triggers.event_text(
+                     {"source": args.get("source"), "match": args.get("match") or {}})),
             Tool(name="unschedule",
                  description="Stop a protocol from running by itself. time: only that schedule; "
-                             "leave it out for all of them.",
+                             "leave it out for all of them. events: true removes what starts it "
+                             "on events instead.",
                  input_schema={"type": "object", "properties": {
-                     "name": {"type": "string"}, "time": {"type": "string"}},
+                     "name": {"type": "string"}, "time": {"type": "string"},
+                     "events": {"type": "boolean"}},
                      "required": ["name"]},
                  handler=self.unschedule_tool, risk="confirm",
                  confirm_prompt="Stop the {name} protocol's schedule?"),
@@ -391,7 +441,8 @@ class ProtocolsPlugin(BasePlugin):
                     "save one of your tools with protocols__save.")
         lines = []
         for one in protocols:
-            when = [triggers.schedule_text(t) for t in one["triggers"] if t["kind"] == "schedule"]
+            when = [triggers.schedule_text(t) if t["kind"] == "schedule" else triggers.event_text(t)
+                    for t in one["triggers"] if t["kind"] != "voice"]
             lines.append(one["name"] + (f" (runs by itself {', '.join(when)})" if when else ""))
         return ("Protocols the user saved (their own lists of steps on this PC): "
                 f"{'; '.join(lines)}. Saying a name runs it without you; a short one answers "
@@ -462,7 +513,8 @@ class ProtocolsPlugin(BasePlugin):
     async def list_tool(self, args: dict) -> ToolResult:
         lines = []
         for one in self.all():
-            when = [triggers.schedule_text(t) for t in one["triggers"] if t["kind"] == "schedule"]
+            when = [triggers.schedule_text(t) if t["kind"] == "schedule" else triggers.event_text(t)
+                    for t in one["triggers"] if t["kind"] != "voice"]
             lines.append(f"{one['name']}: " + "; ".join(one["words"])
                          + (f" (runs {', '.join(when)})" if when else ""))
         return ToolResult("\n".join(lines) or "No protocols saved.", untrusted=True)
@@ -474,14 +526,28 @@ class ProtocolsPlugin(BasePlugin):
             return ToolResult(f"No protocol is called {clean_name(args['name'])!r}. Saved: "
                               f"{names}.", is_error=True)
         trigger = {"kind": "schedule", "at": args["time"].strip(), "days": args.get("days")}
+        return self.add_trigger(protocol, trigger, "schedule added") or ToolResult(
+            f"Scheduled {protocol['name']} for "
+            f"{triggers.schedule_text(self.find(protocol['name'])['triggers'][-1])}. "
+            "It only runs while Jarvis is open.")
+
+    async def react_tool(self, args: dict) -> ToolResult:
+        protocol = self.find(args["name"])
+        if not protocol:
+            return ToolResult("No protocol has that name.", is_error=True)
+        trigger = {"kind": "event", "source": args["source"], "match": args.get("match") or {}}
+        return self.add_trigger(protocol, trigger, "event trigger added") or ToolResult(
+            f"{protocol['name']} now starts {triggers.event_text(trigger)}. "
+            "It only runs while Jarvis is open.")
+
+    def add_trigger(self, protocol: dict, trigger: dict, note: str) -> ToolResult | None:
+        """Saved as a new version; a ToolResult only when it can't be."""
         try:
             self.save(protocol["name"], protocol["steps"], protocol["id"],
-                      {"triggers": [*protocol["triggers"], trigger]}, note="schedule added")
+                      {"triggers": [*protocol["triggers"], trigger]}, note=note)
         except CantDo as problem:
             return ToolResult(str(problem), is_error=True)
-        added = self.find(protocol["name"])["triggers"][-1]
-        return ToolResult(f"Scheduled {protocol['name']} for {triggers.schedule_text(added)}. "
-                          "It only runs while Jarvis is open.")
+        return None
 
     async def unschedule_tool(self, args: dict) -> ToolResult:
         protocol = self.find(args["name"])
@@ -489,12 +555,13 @@ class ProtocolsPlugin(BasePlugin):
             return ToolResult("No protocol has that name.", is_error=True)
         wanted = triggers.CLOCK.fullmatch(str(args.get("time") or "").strip())
         clock = f"{int(wanted[1]):02d}:{wanted[2]}" if wanted else None
-        kept = [t for t in protocol["triggers"] if t["kind"] != "schedule"
-                or (clock and t["at"] != clock)]
+        kind = "event" if args.get("events") else "schedule"
+        kept = [t for t in protocol["triggers"] if t["kind"] != kind
+                or (kind == "schedule" and clock and t["at"] != clock)]
         if len(kept) == len(protocol["triggers"]):
-            return ToolResult("It has no such schedule.", is_error=True)
+            return ToolResult(f"It has no such {kind}.", is_error=True)
         self.save(protocol["name"], protocol["steps"], protocol["id"], {"triggers": kept},
-                  note="schedule removed")
+                  note=f"{kind} removed")
         return ToolResult("Removed.")
 
     def overview(self) -> list[dict]:
@@ -560,7 +627,7 @@ class ProtocolsPlugin(BasePlugin):
         return ToolResult(f"{self.start(args['name'])} The app says it when it is done.")
 
     def start(self, name: str, trigger: str = "voice", test: bool = False,
-              values: dict | None = None, ask_first: bool = False) -> str:
+              values: dict | None = None, ask_first: bool = False, why: str = "") -> str:
         """Begin in the background, so Jarvis can still be talked to. Returns what to say.
         test: only write down what the outward steps would do."""
         protocol = self.find(name)
@@ -568,7 +635,8 @@ class ProtocolsPlugin(BasePlugin):
             return "That protocol is gone."
         if self.is_running():
             return "A protocol is already running."
-        self.running = asyncio.create_task(self.run(protocol, trigger, test, values, ask_first))
+        self.running = asyncio.create_task(
+            runner.Run(self, protocol, trigger, test, values, ask_first=ask_first, why=why).go())
         return f"{'Testing' if test else 'Starting'} {protocol['name']}."
 
     def is_running(self) -> bool:
@@ -608,6 +676,121 @@ class ProtocolsPlugin(BasePlugin):
         if skipped:
             await self.ctx.bus.publish("announce", "While Jarvis was asleep or closed I skipped: "
                                                    + ", ".join(skipped[-5:]) + ".")
+
+    def acts_outward(self, protocol: dict) -> bool:
+        """Whether an event may only start it after a yes: the mouse or keyboard, n8n, a job,
+        another protocol, or a tool that isn't "safe"."""
+        safe = self.ctx.safe_tools() if self.ctx.safe_tools else {}
+        return asks_first(protocol["steps"]) or any(
+            step["do"] in OUTWARD_KINDS or (step["do"] == "tool" and step["tool"] not in safe)
+            for step in flat(protocol["steps"]))
+
+    async def on_event(self, event: dict):
+        """Something happened: start every protocol whose event trigger fits it."""
+        source = event.get("source") if isinstance(event, dict) else None
+        data = event.get("data") if isinstance(event, dict) else None
+        if source not in triggers.SOURCES or not isinstance(data, dict):
+            return
+        for protocol in self.all():
+            for trigger in protocol["triggers"]:
+                if (trigger["kind"] == "event" and trigger["source"] == source
+                        and triggers.matches(trigger["match"], data)):
+                    self.fire(protocol, trigger, data)
+
+    def fire(self, protocol: dict, trigger: dict, data: dict, now: float | None = None) -> bool:
+        """Start it unless the rate limit or an earlier run for the same thing says no. While
+        another protocol runs, the event waits. True when it started."""
+        now = time.time() if now is None else now
+        db = self.ctx.store
+        key = f"{protocol['id']}|{triggers.thing_key(trigger)}"
+        thing = f"{key}|{data['key']}" if data.get("key") else None
+        if thing and db.execute("SELECT 1 FROM protocol_event_runs WHERE key=?",
+                                (thing,)).fetchone():
+            return False
+        last = db.execute("SELECT at FROM protocol_event_runs WHERE key=?", (key,)).fetchone()
+        if last and now - last[0] < triggers.RATE_LIMIT_SECS:
+            self.ctx.log.info(f"Protocol {protocol['name']}: event skipped (it ran less than "
+                              "10 minutes ago).")
+            return False
+        if self.is_running():
+            if len(self.waiting) < MAX_WAITING and all(one[1] != key for one in self.waiting):
+                self.waiting.append((now, key, {"id": protocol["id"], "trigger": trigger,
+                                                "data": data}))
+            return False
+        self.start(protocol["name"], "event", values=triggers.event_values(data),
+                   ask_first=self.acts_outward(protocol),
+                   why=triggers.WHY[trigger["source"]].format(name=protocol["name"]))
+        for done in (key, thing):
+            if done:
+                db.execute("INSERT OR REPLACE INTO protocol_event_runs VALUES (?, ?)", (done, now))
+        return True
+
+    async def on_work(self, job: dict):
+        """A background job ended: an event for protocols that wait for one."""
+        if (isinstance(job, dict) and str(job.get("id", "")).startswith("task-")
+                and job.get("status") in JOB_ENDS):
+            await self.on_event({"source": "job", "data": {
+                "status": job["status"], "goal": str(job.get("goal") or ""), "key": job["id"]}})
+
+    @staticmethod
+    def programs_now() -> set[str] | None:
+        """The programs that have a window open ("chrome", "code"); None off Windows."""
+        if sys.platform != "win32":
+            return None
+        return {program for _, _, program in open_windows()}
+
+    async def watch_pc(self):
+        """Every 10 s: apps opened or closed, the user away or back (only while a protocol
+        waits for that), and events that waited for another protocol to end."""
+        sources = {trigger["source"] for protocol in self.all()
+                   for trigger in protocol["triggers"] if trigger["kind"] == "event"}
+        if "app" in sources:
+            await self.watch_apps(self.programs_now())
+        else:
+            self.programs = None
+        if "idle" in sources:
+            await self.watch_idle(seconds_since_input())
+        else:
+            self.away = None
+        await self.start_waiting()
+
+    async def watch_apps(self, programs: set[str] | None):
+        """The first look only remembers what is open."""
+        if programs is None:
+            return
+        before, self.programs = self.programs, programs
+        if before is None:
+            return
+        for name in sorted(programs - before):
+            await self.on_event({"source": "app", "data": {"name": name, "state": "opened"}})
+        for name in sorted(before - programs):
+            await self.on_event({"source": "app", "data": {"name": name, "state": "closed"}})
+
+    async def watch_idle(self, idle_secs: float, now: float | None = None):
+        """ "away" after 10 minutes without a key press or mouse move, "back" at the next one.
+        The first look only remembers which it is."""
+        now = time.time() if now is None else now
+        away = idle_secs >= AWAY_SECS
+        before, self.away = self.away, away
+        if away and before is not True:
+            self.away_since = now - idle_secs
+        if before is None or before == away:
+            return
+        if away:
+            await self.on_event({"source": "idle", "data": {"state": "away"}})
+        else:
+            minutes = max(1, round((now - self.away_since) / 60))
+            await self.on_event({"source": "idle", "data": {"state": "back", "minutes": minutes}})
+
+    async def start_waiting(self, now: float | None = None):
+        """The oldest waiting event whose protocol and trigger still exist, once nothing runs."""
+        now = time.time() if now is None else now
+        self.waiting = [one for one in self.waiting if now - one[0] < WAITING_SECS]
+        while self.waiting and not self.is_running():
+            _, _, wait = self.waiting.pop(0)
+            protocol = next((one for one in self.all() if one["id"] == wait["id"]), None)
+            if protocol and wait["trigger"] in protocol["triggers"]:
+                self.fire(protocol, wait["trigger"], wait["data"], now)
 
     def remember(self, protocol: dict, result: str):
         """How it went, for the page. What was typed is not logged."""

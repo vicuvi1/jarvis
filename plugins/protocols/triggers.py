@@ -7,6 +7,7 @@ happens (an email, a meeting soon, being back at the PC).
 
 Pure functions, so tests can use any clock. The plugin keeps when each schedule last ran.
 """
+import json
 import re
 from datetime import datetime, timedelta
 
@@ -22,6 +23,9 @@ DEFAULT_CATCH_UP = "run_late:180"
 MAX_PHRASES = 5
 MAX_TRIGGERS = 8
 # What sends events on bus topic "event", and the fields a trigger's match can test.
+# Sent by: watchers (email, calendar, weather), the protocols plugin itself (idle, app) and the
+# tasks plugin's "work" updates (job). An event may carry more fields than these (an email's id
+# and preview); every field becomes a variable event_<field>, never a step.
 SOURCES = {
     "email": ("from", "from_domain", "subject", "important"),
     "calendar": ("title", "minutes_before"),
@@ -29,9 +33,21 @@ SOURCES = {
     "app": ("name", "state"),
     "job": ("status", "goal"),
     "weather": ("kind",),
-    "time": ("part",),
 }
+EVENT_FIELDS = {"id", "preview", "start", "hour", "minutes", *(
+    field for fields in SOURCES.values() for field in fields)}
+EVENT_NAMES = {"event", *(f"event_{field.replace('-', '_')}" for field in EVENT_FIELDS)}
+# "Up to": a meeting-prep trigger at 15 fires once when the meeting is 15 minutes away or less.
+AT_MOST = {"minutes_before"}
 RATE_LIMIT_SECS = 10 * 60
+WHY = {
+    "email": "A new email fits the {name} protocol.",
+    "calendar": "A meeting is coming up, and the {name} protocol starts then.",
+    "idle": "The {name} protocol starts when you're away or back.",
+    "app": "An app opened or closed, and the {name} protocol starts then.",
+    "job": "A background job ended, and the {name} protocol starts then.",
+    "weather": "Rain is coming, and the {name} protocol starts then.",
+}
 
 
 def phrase_of(text: str) -> str:
@@ -122,15 +138,25 @@ def clean_event(trigger: dict) -> dict:
             raise CantDo(f"A {source} event has no {field}.")
         if not isinstance(wanted, str | int | float | bool) or len(str(wanted)) > 100:
             raise CantDo(f"What {field} must be isn't valid.")
+        if field in AT_MOST and (isinstance(wanted, bool) or not isinstance(wanted, int)
+                                 or not 0 <= wanted <= 120):
+            raise CantDo("Minutes before goes from 0 to 120.")
     return {"kind": "event", "source": source, "match": dict(match)}
 
 
 def matches(match: dict, data: dict) -> bool:
-    """Every field of the trigger's match fits the event: equal, or for text, contained in it
-    (any case). Numbers like minutes_before must be equal."""
+    """Every field of the trigger's match fits the event: for text, contained in it (any case);
+    yes/no and other numbers equal; minutes_before at most the trigger's number."""
     for field, wanted in match.items():
         have = data.get(field)
-        if isinstance(wanted, int | float):
+        if field in AT_MOST:
+            if not isinstance(have, int | float) or have > wanted:
+                return False
+        elif isinstance(wanted, bool) or isinstance(have, bool):
+            if bool(have) != (wanted if isinstance(wanted, bool) else
+                              str(wanted).lower() in ("true", "yes", "1")):
+                return False
+        elif isinstance(wanted, int | float):
             if have != wanted:
                 return False
         elif str(wanted).lower() not in str(have if have is not None else "").lower():
@@ -174,5 +200,25 @@ def tells(trigger: dict) -> bool:
     return trigger["catch_up"] != "skip_silently"
 
 
+def event_text(trigger: dict) -> str:
+    """ "on email events where from_domain is university.ro" """
+    match = trigger.get("match") or {}
+    where = " and ".join(f"{field} is {value}" for field, value in match.items())
+    return f"on {trigger.get('source')} events" + (f" where {where}" if where else "")
+
+
 def schedule_text(trigger: dict) -> str:
     return f"{trigger['at']} {days_text(trigger['days'])}"
+
+
+def event_values(data: dict) -> dict:
+    """The variables a run started by this event gets: event (all of it, as data) and
+    event_<field> for each known field. Text is cut short; nothing here is ever a step."""
+    fields = {field: value if isinstance(value, int | float | bool) else str(value)[:500]
+              for field, value in data.items() if field in EVENT_FIELDS and value is not None}
+    return {"event": fields} | {f"event_{field}": value for field, value in fields.items()}
+
+
+def thing_key(trigger: dict) -> str:
+    """Which trigger this is, for the rate limit: its kind, source and match."""
+    return json.dumps(trigger, sort_keys=True)

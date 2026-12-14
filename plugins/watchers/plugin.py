@@ -11,6 +11,10 @@ is a known carrier, airline, railway or booking site AND the subject names a cle
 ("out for delivery", "check-in is open"), Jarvis says that instead of "new email from".
 Only the sender's company name and a place name from the subject are spoken; nothing in the
 email is followed.
+
+What it sees is also sent on bus topic "event" for protocols (setting "events"): each new email
+(sender, domain, subject, preview), meetings in the next two hours (minutes left, once a minute)
+and rain. Emails already seen are kept in SQLite, so a restart never sends one twice.
 """
 import asyncio
 import re
@@ -29,6 +33,7 @@ RAIN_WITHIN_HOURS = 3
 RAIN_WARNING_EVERY_SECS = 6 * 3600
 EVENT_LINE = re.compile(r"^\s*(\d\d:\d\d): (.+?)(?: \[id [^\]]+\])?$", re.MULTILINE)
 EMAIL_BLOCK = re.compile(r"\[id ([^\]]+)\]\nFrom: (.*)\nSubject: (.*)")
+EMAIL_PREVIEW = re.compile(r"\[id ([^\]]+)\][\s\S]*?\nPreview: (.*)")
 RAIN_HOUR = re.compile(r"(\d\d):00 (\d+)%")
 RAIN_LINE = "Chance of rain in the next hours:"
 UNITS = {"minute": 60, "hour": 3600}
@@ -36,6 +41,8 @@ MISSED_KEPT_SECS = 24 * 3600
 MISSED_SHOWN = 5
 ACTIVE_WITHIN_SECS = 60
 PRESENT_CHECKS = 3
+SEEN_KEPT = 500
+EVENT_MINUTES_AHEAD = 120
 NOTHING_MISSED = "Nothing: no meetings or important email while I was quiet."
 # A label of the sender's email domain ("dhl" in news@mail.dhl.com) -> (kind, name said aloud).
 TRAVEL_SENDERS = {
@@ -126,6 +133,12 @@ def emails(search_text: str) -> list[tuple[str, str, str]]:
             for email_id, sender, subject in EMAIL_BLOCK.findall(search_text)]
 
 
+def domain_of(sender: str) -> str:
+    """ "Ana <ana@mail.university.ro>" -> "mail.university.ro" (the address, not the name)."""
+    address = re.search(r"<([^>]+)>", sender)
+    return (address[1] if address else sender).rpartition("@")[2].strip(" >").lower()
+
+
 def travel_news(sender: str, subject: str) -> str | None:
     """What to say about a booking or shipping email, or None. Both must match: the sender's
     domain is a known carrier, airline, railway or booking site (the address, not the display
@@ -177,11 +190,13 @@ class WatchersPlugin(BasePlugin):
     async def setup(self):
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS quiet (until REAL)")
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS missed (ts REAL, text TEXT)")
+        self.ctx.store.execute("CREATE TABLE IF NOT EXISTS seen_emails (id TEXT PRIMARY KEY, "
+                               "ts REAL)")
         self.present_checks = 0
         self.checks = 0
         self.meetings: list[tuple[datetime, str]] = []
         self.announced: set[tuple[datetime, str]] = set()
-        self.seen_emails: set[str] | None = None
+        self.previews: dict[str, str] = {}
         self.rain_warned_at = 0.0
         self.task = asyncio.create_task(self.watch())
 
@@ -194,31 +209,57 @@ class WatchersPlugin(BasePlugin):
     async def check(self, now: datetime):
         """One round: fetch what is due for a refresh, then announce what is new."""
         setting = self.ctx.settings.get
+        events = setting("events")
         fetch = self.checks % FETCH_EVERY_CHECKS == 0
         weather = self.checks % WEATHER_EVERY_CHECKS == 0
         self.checks += 1
+        if (setting("meetings") or events) and fetch:
+            await self.fetch_meetings(now)
+        if events:
+            await self.meeting_events(now)
         if setting("meetings"):
-            if fetch:
-                await self.fetch_meetings(now)
             for meeting in self.meetings_starting(now, setting("meeting_minutes")):
                 minutes = max(1, round((meeting[0] - now).total_seconds() / 60))
                 unit = "minute" if minutes == 1 else "minutes"
                 await self.say(now, sentence(f"In {minutes} {unit}: {meeting[1]}"),
                                later=sentence(f"{meeting[1]} started at {meeting[0]:%H:%M}"))
-        if (setting("email") or setting("travel")) and fetch:
-            await self.announce_emails(now, await self.new_emails(setting("email_query")))
+        if (setting("email") or setting("travel") or events) and fetch:
+            new = await self.new_emails(setting("email_query"))
+            if events:
+                await self.email_events(new, "is:important" in setting("email_query"))
+            await self.announce_emails(now, new)
         if setting("rain") and weather and time.time() - self.rain_warned_at > RAIN_WARNING_EVERY_SECS:
             result = await self.ctx.run_tool("weather__forecast", {"background": True})
             hour = None if result.is_error else rain_ahead(result.content, setting("rain_percent"))
             if hour:
                 self.rain_warned_at = time.time()
                 await self.say(now, f"Heads up: rain is likely around {hour}.")
+                if events:
+                    await self.ctx.bus.publish("event", {"source": "weather", "data": {
+                        "kind": "rain", "hour": hour, "key": f"rain {now:%Y-%m-%d %H}"}})
         await self.catch_up(now)
 
     async def fetch_meetings(self, now: datetime):
         result = await self.ctx.run_tool("google__calendar_today", {"background": True})
         if not result.is_error:
             self.meetings = meetings_today(result.content, now)
+
+    async def meeting_events(self, now: datetime):
+        """Each meeting of the next two hours, with the minutes left, for protocols."""
+        for start, title in self.meetings:
+            if now <= start <= now + timedelta(minutes=EVENT_MINUTES_AHEAD):
+                await self.ctx.bus.publish("event", {"source": "calendar", "data": {
+                    "title": title, "start": f"{start:%H:%M}",
+                    "minutes_before": round((start - now).total_seconds() / 60),
+                    "key": f"{start:%Y-%m-%d %H:%M} {title}"}})
+
+    async def email_events(self, new: list[tuple[str, str, str]], important: bool):
+        """Each new email for protocols. Everything in it is the sender's text: data only."""
+        for email_id, sender, subject in new:
+            await self.ctx.bus.publish("event", {"source": "email", "data": {
+                "id": email_id, "key": email_id, "from": sender, "from_domain": domain_of(sender),
+                "subject": subject, "preview": self.previews.get(email_id, ""),
+                "important": important}})
 
     def meetings_starting(self, now: datetime, minutes: int) -> list[tuple[datetime, str]]:
         """Meetings that start within the next minutes and weren't announced yet."""
@@ -241,18 +282,27 @@ class WatchersPlugin(BasePlugin):
             await self.say(now, email_announcement(plain), later=email_announcement(plain))
 
     async def new_emails(self, query: str) -> list[tuple[str, str, str]]:
-        """Emails not seen before, as (id, From header, subject). The first look after Jarvis
-        starts only remembers what is already there, so old email isn't read out at startup."""
+        """Emails not seen before, as (id, From header, subject). Seen ones are kept in SQLite,
+        so email that came while Jarvis was closed counts as new. The very first look only
+        remembers what is already there, so old email isn't read out."""
         result = await self.ctx.run_tool(
             "google__gmail_search", {"query": query, "count": 5, "background": True})
         if result.is_error:
             return []
         found = [(email_id, sender.strip(), subject.strip())
                  for email_id, sender, subject in EMAIL_BLOCK.findall(result.content)]
-        first_look = self.seen_emails is None
-        seen = self.seen_emails or set()
-        new = [email for email in found if email[0] not in seen]
-        self.seen_emails = seen | {email[0] for email in found}
+        self.previews = {email_id: preview.strip()[:300]
+                         for email_id, preview in EMAIL_PREVIEW.findall(result.content)}
+        db = self.ctx.store
+        first_look = not db.execute("SELECT 1 FROM seen_emails LIMIT 1").fetchone()
+        new = [email for email in found if not db.execute(
+            "SELECT 1 FROM seen_emails WHERE id=?", (email[0],)).fetchone()]
+        if first_look:
+            db.execute("INSERT OR REPLACE INTO seen_emails VALUES ('', 0)")
+        for email_id, _, _ in found:
+            db.execute("INSERT OR REPLACE INTO seen_emails VALUES (?, ?)", (email_id, time.time()))
+        db.execute("DELETE FROM seen_emails WHERE id NOT IN (SELECT id FROM seen_emails "
+                   "ORDER BY ts DESC LIMIT ?)", (SEEN_KEPT,))
         return [] if first_look else new
 
     def disturb_until(self) -> float:
