@@ -64,6 +64,25 @@ UPDATE_PLAN = {
             "text": {"type": "string"}, "done": {"type": "boolean"}},
             "required": ["text", "done"]}}}, "required": ["steps"]},
 }
+KINDS = ["email_sent", "email_drafted", "event_created", "event_changed", "event_deleted",
+         "file_written", "reminder_set", "timer_set", "todo_added", "note_saved", "answer"]
+SET_DELIVERABLES = {
+    "name": "set_deliverables",
+    "description": "Say what the user will get from this job, right after your first "
+                   "update_plan: one item per result (an email sent, a file, a reminder, an "
+                   "answer). Jarvis checks each one at the end. Call it again if the job changes. "
+                   "In the tool call that makes an item, pass deliverable: its id.",
+    "input_schema": {"type": "object", "properties": {"deliverables": {
+        "type": "array", "items": {"type": "object", "properties": {
+            "id": {"type": "string"}, "kind": {"type": "string", "enum": KINDS},
+            "what": {"type": "string"}, "needs_yes": {"type": "boolean"}},
+            "required": ["id", "kind", "what"]}}}, "required": ["deliverables"]},
+}
+DELIVERABLE_ARG = {"type": "string", "description": "The id of the deliverable this call makes, "
+                                                    "if it makes one."}
+CHANGE_NOTE = ("<user_update>The user changed the request: {text}</user_update>\nApply the "
+               "change, redo only the steps it affects, and call set_deliverables again if what "
+               "the user gets changed.")
 USE_COMPUTER = {
     "name": "use_computer",
     "description": "Ask the user to let you use their screen, mouse and keyboard for this job "
@@ -93,8 +112,8 @@ SYSTEM = (
     "act (write notes, add to the calendar or the to-do list, draft and send emails...). "
     "The user is busy with something else: when something is unclear, pick the most sensible "
     "reading and say what you assumed.\n"
-    "First call update_plan with your steps. Work through them; call update_plan again when a "
-    "step is done or the plan changes.\n"
+    "First call update_plan with your steps, then set_deliverables with what the user will get. "
+    "Work through the steps; call update_plan again when a step is done or the plan changes.\n"
     "Some tools send, delete or change things that are hard to undo. Just call them: Jarvis "
     "asks the user for a yes before they run, and the tool result tells you the answer. If the "
     "user says no or doesn't answer, don't try it again: go on with the rest and say what "
@@ -182,7 +201,7 @@ class TasksPlugin(BasePlugin):
             "Check any action already in progress.' WHERE status='cancelling'", (time.time(),))
         db = self.ctx.store
         for name, spec in (("priority", "INTEGER DEFAULT 0"), ("parent", "TEXT"), ("summary", "TEXT"),
-                           ("occurrence", "TEXT")):
+                           ("occurrence", "TEXT"), ("parent_ok", "INTEGER DEFAULT 0")):
             if name not in columns:
                 db.execute(f"ALTER TABLE tasks ADD COLUMN {name} {spec}")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS scheduled_job ON tasks(occurrence)")
@@ -196,6 +215,7 @@ class TasksPlugin(BasePlugin):
         self.active = {}
         self.latest = None
         self.notices = set()
+        self.asked_parent = set()
         self.closing = False
         self.presenting = self.heard = None
         self.unsubscribe = self.ctx.bus.subscribe("engine", self.on_engine)
@@ -250,6 +270,14 @@ class TasksPlugin(BasePlugin):
                  description="Cancel one queued or running job by task ID.",
                  input_schema={"type": "object", "properties": {"id": {"type": "string"}}},
                  handler=self.cancel),
+            Tool(name="change",
+                 description="Change a queued or running background job: the user adds or "
+                             "changes something (\"make it Cluj, under 100 euros\"). job: its "
+                             "task ID or words from its goal.",
+                 input_schema={"type": "object", "properties": {
+                     "job": {"type": "string"}, "instruction": {"type": "string"}},
+                               "required": ["instruction"]},
+                 handler=self.change),
             Tool(name="show_report",
                  description="Put a report by task id (newest if omitted) "
                              "full screen in the window, or take it away with hide true. With "
@@ -526,14 +554,17 @@ class TasksPlugin(BasePlugin):
             return
         db = self.ctx.store
         rows = db.execute(
-            "SELECT t.id,t.goal,t.status,t.plan,t.log,t.checkpoint,t.parent,p.status "
+            "SELECT t.id,t.goal,t.status,t.plan,t.log,t.checkpoint,t.parent,p.status,t.parent_ok "
             "FROM tasks t LEFT JOIN tasks p ON t.parent='task-' || p.id "
             "WHERE t.status IN ('queued','recovering') "
             "ORDER BY t.priority DESC,t.id").fetchall()
-        for number, goal, state, plan, log, saved, parent, prerequisite in rows:
+        for number, goal, state, plan, log, saved, parent, prerequisite, parent_ok in rows:
             if len(self.active) >= 2:
                 break
             if parent and prerequisite in ACTIVE:
+                continue
+            if parent and prerequisite == "partial" and not parent_ok:
+                self.ask_about_parent(number, parent)
                 continue
             if parent and prerequisite not in ("done", "partial"):
                 db.execute("UPDATE tasks SET status='failed',finished=?,result=? WHERE id=?",
@@ -550,6 +581,63 @@ class TasksPlugin(BasePlugin):
             self.latest = job
             job.running = asyncio.create_task(job.execute(goal, state, plan, log, saved))
             job.running.add_done_callback(lambda task, n=number: self.retire(n, task))
+
+    def ask_about_parent(self, number, parent):
+        """The job before this one was only partly done: start this one anyway?"""
+        if number in self.asked_parent:
+            return
+        self.asked_parent.add(number)
+        db = self.ctx.store
+        before = db.execute("SELECT goal FROM tasks WHERE 'task-' || id=?", (parent,)).fetchone()[0]
+
+        async def run():
+            db.execute("UPDATE tasks SET parent_ok=1 WHERE id=?", (number,))
+            self.pump()
+            return f"Starting job {number}."
+
+        def declined():
+            reason = f"Not started: {parent} was only partly done."
+            db.execute("UPDATE tasks SET status='cancelled',finished=?,result=? WHERE id=? "
+                       "AND status='queued'", (time.time(), reason, number))
+            self.spawn_notice(number)
+
+        prompt = (f"Job {parent} ({before[:60]}) was only partly done. Start job {number} "
+                  "anyway?")
+        notice = asyncio.create_task(self.ctx.bus.publish("ask_yes", {
+            "prompt": prompt, "run": run, "declined": declined, "source": "job",
+            "job_id": f"task-{number}"}))
+        self.notices.add(notice)
+        notice.add_done_callback(self.notices.discard)
+
+    def find_job(self, words: str):
+        """An active or queued job by its task ID or by words from its goal."""
+        rows = self.ctx.store.execute(
+            "SELECT id, goal FROM tasks WHERE status IN ('queued','recovering','working')").fetchall()
+        words = (words or "").strip().lower()
+        exact = [row for row in rows if f"task-{row[0]}" == words or str(row[0]) == words]
+        if exact or not words:
+            return exact or rows
+        wanted = {word for word in re.findall(r"\w+", words) if len(word) > 2}
+        scored = [(len(wanted & set(re.findall(r"\w+", goal.lower()))), (number, goal))
+                  for number, goal in rows]
+        best = max((score for score, _ in scored), default=0)
+        return [row for score, row in scored if score and score == best]
+
+    async def change(self, args):
+        found = self.find_job(args.get("job", ""))
+        if len(found) != 1:
+            return ToolResult("Which job? Give its task ID." if found else "No matching active job.",
+                              is_error=True)
+        number, goal = found[0]
+        instruction = str(args["instruction"]).strip()[:500]
+        job = self.active.get(number)
+        if job:
+            job.inbox.append(instruction)
+            job.save_progress()
+        else:
+            self.ctx.store.execute("UPDATE tasks SET goal=? WHERE id=?",
+                                   (f"{goal}\nChange from the user: {instruction}", number))
+        return ToolResult(f"Changed job {number}: {instruction}")
 
     def spawn_notice(self, number):
         notice = asyncio.create_task(self.notify(number))
@@ -655,6 +743,8 @@ class Worker:
     def begin(self, goal: str, plan: list[dict], done_log: list[str], saved=None):
         saved = saved or {}
         self.journal = saved.get("actions", [])
+        self.deliverables = saved.get("deliverables", [])
+        self.inbox = saved.get("inbox", [])
         if not isinstance(self.journal, list) or not isinstance(plan, list):
             raise TypeError("Invalid task checkpoint")
         self.progress = Work("background", goal)
@@ -718,7 +808,8 @@ class Worker:
 
     def save_progress(self):
         # One autocommitted SQLite statement binds effects, plan and report to the same step.
-        saved = {"actions": self.journal, "board": self.board, "step": self.progress.counts["step"]}
+        saved = {"actions": self.journal, "board": self.board, "step": self.progress.counts["step"],
+                 "deliverables": self.deliverables, "inbox": self.inbox}
         summary = {"receipts": [receipt_line(a["receipt"]) for a in self.journal if a.get("receipt")]}
         self.ctx.store.execute(
             "UPDATE tasks SET plan=?, log=?, checkpoint=?, summary=? WHERE id=?",
@@ -741,11 +832,15 @@ class Worker:
         self.ctx.store.execute(
             "UPDATE tasks SET status='cancelled', finished=?, result='Stopped before execution.' "
             "WHERE id=? AND status='cancelling'", (time.time(), task_id))
+        if hasattr(self, "settle"):
+            await self.settle()
+        report = self.done_so_far()
+        self.ctx.store.execute("UPDATE tasks SET result=? WHERE id=? AND status='cancelled'",
+                               (report or "Cancelled.", task_id))
         if self.task_id == task_id and self.progress and self.progress.open:
-            self.progress.finish("cancelled")
+            self.progress.finish("cancelled", report)
             await self.show()
-        return ToolResult("Cancelled. Check actions already started." if self.action_summary()
-                          else "Cancelled.")
+        return ToolResult(f"Cancelled. {report}".strip())
 
     async def show(self):
         """Send the steps so far to the window's work panel."""
@@ -806,8 +901,13 @@ class Worker:
 
     def worker_tools(self) -> list[dict]:
         """The tools in Claude's format, in a fixed order (keeps the cache)."""
-        return [{"name": name, "description": tool.description, "input_schema": tool.input_schema}
-                for name, tool in sorted(self.allowed().items())]
+        tools = []
+        for name, tool in sorted(self.allowed().items()):
+            schema = dict(tool.input_schema)
+            if name not in READS:
+                schema["properties"] = {**schema.get("properties", {}), "deliverable": DELIVERABLE_ARG}
+            tools.append({"name": name, "description": tool.description, "input_schema": schema})
+        return tools
 
     def first_message(self, goal: str) -> str:
         text = f"{goal}\n[Now: {datetime.now():%A %d %B %Y, %H:%M}]"
@@ -838,7 +938,7 @@ class Worker:
         """A model answer alone cannot verify side effects."""
         had_errors = any(a["state"] == "error" for a in self.journal)
         setting = self.ctx.settings.get
-        tools = self.worker_tools() + [ADD_CARD, UPDATE_PLAN]
+        tools = self.worker_tools() + [ADD_CARD, UPDATE_PLAN, SET_DELIVERABLES]
         if setting("use_computer"):
             tools += [USE_COMPUTER, TOOLSET]
         messages = [{"role": "user", "content": self.first_message(goal)}]
@@ -869,6 +969,10 @@ class Worker:
                     return Outcome("partial", f"Generation stopped early.{SPOKEN_END}\n{answer}")
                 if not answer:
                     return Outcome("failed", "The task ended without an answer.")
+                if self.deliverables:
+                    self.progress.status = "verifying"
+                    await self.show()
+                    return self.verify(answer)
                 if had_errors or any(not item["done"] for item in self.progress.plan):
                     return Outcome("partial", f"Review the unfinished steps.{SPOKEN_END}\n{answer}")
                 if unproven := self.unproven():
@@ -877,6 +981,9 @@ class Worker:
             messages.append({"role": "assistant", "content": response.content})
             results = await self.run_calls(response.content, goal)
             had_errors |= any(item.get("is_error", False) for item in results)
+            self.save_progress()
+            while self.inbox:
+                results.append({"type": "text", "text": CHANGE_NOTE.format(text=self.inbox.pop(0))})
             self.save_progress()
             if step == steps - 2:
                 results.append({"type": "text", "text": LAST_STEP})
@@ -1073,6 +1180,9 @@ class Worker:
             return await self.add_card(call.id, args)
         if call.name == "update_plan":
             return await self.update_plan(call.id, args)
+        if call.name == "set_deliverables":
+            return self.set_deliverables(call.id, args)
+        deliverable = str(args.pop("deliverable", "") or "")
         self.progress.add_step(call.id, call.name, args)
         await self.show()
         tool = self.allowed().get(call.name)
@@ -1085,6 +1195,8 @@ class Worker:
             duplicate = call.name not in READS and any(
                 entry["fingerprint"] == key for entry in self.journal)
             action = self.record(call.id, call.name, key)
+            if deliverable:
+                action["deliverable"] = deliverable
             if duplicate:
                 result = ToolResult("Repeated action blocked. Check the earlier result.",
                                     is_error=True)
@@ -1156,6 +1268,73 @@ class Worker:
             if found:
                 entry.update(state="ok", receipt=found)
         self.save_progress()
+
+    def set_deliverables(self, call_id: str, args: dict) -> dict:
+        items = args.get("deliverables")
+        if not isinstance(items, list) or not items:
+            return {"type": "tool_result", "tool_use_id": call_id, "is_error": True,
+                    "content": "deliverables must be a list of {id, kind, what}."}
+        self.deliverables = [
+            {"id": str(item.get("id", ""))[:20], "what": str(item.get("what", ""))[:200],
+             "kind": item.get("kind") if item.get("kind") in KINDS else "answer",
+             "needs_yes": bool(item.get("needs_yes"))}
+            for item in items[:12] if isinstance(item, dict)]
+        self.save_progress()
+        return {"type": "tool_result", "tool_use_id": call_id, "is_error": False,
+                "content": f"{len(self.deliverables)} deliverables saved. Pass deliverable: <id> "
+                           "in the call that makes each one."}
+
+    def proof(self, item: dict, answer: str) -> str | None:
+        """The receipt detail that proves one deliverable, or None."""
+        if item["kind"] == "answer":
+            return "written answer" if answer.strip() else None
+        for action in self.journal:
+            if action["state"] != "ok" or action["name"] in READS:
+                continue
+            found = receipts.as_receipt(action.get("receipt")) or {}
+            tagged = action.get("deliverable")
+            if found.get("verified") and (tagged == item["id"] or
+                                          (not tagged and found.get("kind") == item["kind"])):
+                return found.get("detail") or found.get("id") or "checked"
+        return None
+
+    def verify(self, answer: str) -> Outcome:
+        """Our code, not Claude, decides how the job ended: every deliverable needs proof."""
+        lines, proven = [], 0
+        for item in self.deliverables:
+            found = self.proof(item, answer)
+            proven += bool(found)
+            lines.append(f"{'✔' if found else '✘'} {item['what']}" + (f" — {found}" if found else ""))
+        report = "\n".join(lines)
+        if SPOKEN_END in answer:
+            spoken, details = answer.split(SPOKEN_END, 1)
+            text = f"{spoken}{SPOKEN_END}\n{report}\n{details}"
+        else:
+            text = f"{answer}{SPOKEN_END}\n{report}"
+        if any(a["state"] == "uncertain" for a in self.journal if a["name"] not in READS):
+            return Outcome("uncertain", text)
+        if proven == len(self.deliverables):
+            return Outcome("done", text)
+        missing = ", ".join(item["what"] for item in self.deliverables if not self.proof(item, answer))
+        if not proven:
+            return Outcome("failed", f"None of it was done: {missing}.{SPOKEN_END}\n{report}\n{answer}")
+        return Outcome("partial", f"Not done: {missing}. {text}")
+
+    def done_so_far(self) -> str:
+        """What a cancelled job already did and what it didn't, for the user."""
+        did = [receipts.detail(a.get("receipt")) or step_title(a["name"]).lower()
+               for a in self.journal if a["name"] not in READS and a["state"] == "ok"]
+        open_items = [item["what"] for item in self.deliverables if not self.proof(item, "")]
+        unsure = [step_title(a["name"]).lower() for a in self.journal
+                  if a["name"] not in READS and a["state"] == "uncertain"]
+        parts = []
+        if did:
+            parts.append("I had already done: " + "; ".join(did) + ".")
+        if unsure:
+            parts.append("I'm not sure about: " + ", ".join(unsure) + ".")
+        if open_items:
+            parts.append("I didn't do: " + "; ".join(open_items) + ".")
+        return " ".join(parts)
 
     async def update_plan(self, call_id: str, args: dict) -> dict:
         steps = args.get("steps")

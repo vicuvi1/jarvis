@@ -1291,7 +1291,7 @@ class JarvisApp:
     def cancel_task(self, task_id=None) -> dict:
         plugin = self.plugin("tasks")
         if plugin and self.engine:
-            self.engine.run(plugin.cancel({"id": task_id}))
+            self.engine.submit(plugin.cancel({"id": task_id}))
         return self.automation()
 
     def set_do_not_disturb(self, on: bool) -> dict:

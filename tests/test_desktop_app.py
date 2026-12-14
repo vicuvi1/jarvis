@@ -492,7 +492,7 @@ def test_window_shows_and_controls_routines_task_and_do_not_disturb(monkeypatch)
 
     plugins = {"routines": Routines(), "tasks": Tasks(), "watchers": Watchers()}
     app = SimpleNamespace(plugin=plugins.get, engine=SimpleNamespace(
-        run=lambda coroutine, timeout=30: asyncio.run(coroutine)))
+        run=lambda coroutine, timeout=30: asyncio.run(coroutine), submit=asyncio.run))
     for name in ("automation", "cancel_task", "set_do_not_disturb"):
         setattr(app, name, getattr(app_module.JarvisApp, name).__get__(app))
     app.timers = list

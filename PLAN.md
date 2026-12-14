@@ -447,3 +447,8 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - Sends, deletes and other "confirm" actions run at most once per request or job (`core/actions.py`)
 - A job resumed after a restart looks up what may have run (Gmail: Sent) instead of repeating it
 - Protocol steps are not journaled: their only outward step (n8n) was already sent once only
+
+### Slice 5: deliverables and verifying — done 2026-12-14
+- A job names what the user gets; our code checks each item and the report shows ✔/✘
+- "Change the hotel job: make it Cluj" reaches the running worker; cancel tells what was already done
+- The next job after a partly done one asks first; the window's Cancel no longer blocks
