@@ -290,6 +290,7 @@ def test_mute_blocks_the_talk_key(tmp_path, monkeypatch):
     assert calls[-1] == "press"
 
 
+@pytest.mark.windows_only
 def test_window_starts_with_the_conversation_that_goes_on(tmp_path, monkeypatch):
     app = make_app(tmp_path, monkeypatch)
     app.remember({"type": "user", "text": "question"})

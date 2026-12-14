@@ -339,6 +339,7 @@ def test_a_password_stays_out_when_the_field_changes_before_the_end(desk):
     assert recorded(desk) == []
 
 
+@pytest.mark.windows_only
 def test_double_clicks_and_drags(desk):
     desk.recorder.press(5, 5, "left", desk.clock)
     desk.recorder.press(6, 5, "left", desk.clock + 0.1)
@@ -390,6 +391,7 @@ def test_a_click_without_a_name_gets_a_note(desk):
     assert desk.recorder.notes == [recorder.UNNAMED_NOTE]
 
 
+@pytest.mark.windows_only
 def test_keys_as_the_user_means_them(desk):
     key, code = recorder.keyboard.Key, recorder.keyboard.KeyCode
     press = desk.recorder.key_event

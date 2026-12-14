@@ -174,6 +174,7 @@ def ducker(tmp_path, *apps):
     return duck
 
 
+@pytest.mark.windows_only
 def test_music_gets_quiet_and_comes_back(tmp_path):
     music, paused = FakeApp("music", 0.8), FakeApp("paused", 0.5, playing=False)
     duck = ducker(tmp_path, music, paused)
@@ -186,6 +187,7 @@ def test_music_gets_quiet_and_comes_back(tmp_path):
     assert music.volume == 0.8 and not duck.file.exists()
 
 
+@pytest.mark.windows_only
 def test_volumes_come_back_after_a_crash_unless_you_changed_them(tmp_path):
     music, video = FakeApp("music", 0.8), FakeApp("video", 0.6)
     ducker(tmp_path, music, video).turn_down()
@@ -194,6 +196,7 @@ def test_volumes_come_back_after_a_crash_unless_you_changed_them(tmp_path):
     assert music.volume == 0.8 and video.volume == 0.9
 
 
+@pytest.mark.windows_only
 def test_switched_off_it_changes_nothing(tmp_path):
     music = FakeApp("music", 0.8)
     duck = ducker(tmp_path, music)
