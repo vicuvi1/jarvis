@@ -11,6 +11,7 @@ import re
 import socket
 import time
 
+import aiohttp
 import av
 import edge_tts
 from loguru import logger
@@ -22,6 +23,7 @@ TTS_ENGINES = {
     "auto": "Online voice, Kokoro when offline",
     "edge": "Online voice only (edge-tts)",
     "openai": "Fast natural voice (OpenAI gpt-4o-mini-tts)",
+    "cartesia": "Ultra-fast voice (Cartesia Sonic)",
     "kokoro": "Local voice only",
 }
 EDGE_VOICES = {
@@ -53,10 +55,13 @@ CHECK_EVERY = 30
 
 
 def available_tts_engines() -> dict:
-    """TTS engines to show in settings: OpenAI only when OPENAI_API_KEY is set."""
-    if env_var("OPENAI_API_KEY"):
-        return dict(TTS_ENGINES)
-    return {key: label for key, label in TTS_ENGINES.items() if key != "openai"}
+    """TTS engines to show in settings: cloud APIs only when their keys are set."""
+    engines = dict(TTS_ENGINES)
+    if not env_var("OPENAI_API_KEY"):
+        engines.pop("openai", None)
+    if not env_var("CARTESIA_API_KEY"):
+        engines.pop("cartesia", None)
+    return engines
 
 
 def engine_choice(setting: str) -> str:
@@ -77,11 +82,15 @@ def edge_voice_for(settings: dict) -> str | None:
 
 
 def edge_for(settings: dict) -> tuple["EdgeVoice | None", str]:
-    """The edge-tts voice to speak with first (None: local or OpenAI) and the mode."""
+    """The edge-tts voice to speak with first (None: local, OpenAI, or Cartesia) and the mode."""
     mode = engine_choice(settings["tts_engine"])
     if mode == "openai":
         if env_var("OPENAI_API_KEY"):
             return None, "openai"
+        mode = "auto"
+    if mode == "cartesia":
+        if env_var("CARTESIA_API_KEY"):
+            return None, "cartesia"
         mode = "auto"
     voice = edge_voice_for(settings)
     if mode == "kokoro" or voice is None:
@@ -114,12 +123,19 @@ class EdgeVoice:
         self.voice = voice
         self.rate = rate if RATE.fullmatch(rate or "") else "+0%"
         self.pitch = pitch if PITCH.fullmatch(pitch or "") else "+0Hz"
+        self._connector: aiohttp.TCPConnector | None = None
+
+    def _get_connector(self) -> aiohttp.TCPConnector:
+        if self._connector is None or self._connector.closed:
+            self._connector = aiohttp.TCPConnector(limit=4, ttl_dns_cache=300, keepalive_timeout=60)
+        return self._connector
 
     async def stream(self, text: str):
         """Yield PCM pieces (16-bit mono, SAMPLE_RATE) as they arrive. Raises TimeoutError when
         nothing comes for FIRST_AUDIO_TIMEOUT seconds, and edge-tts's own errors."""
         communicate = edge_tts.Communicate(
             text, self.voice, rate=self.rate, pitch=self.pitch,
+            connector=self._get_connector(),
             connect_timeout=int(FIRST_AUDIO_TIMEOUT), receive_timeout=int(FIRST_AUDIO_TIMEOUT),
             max_retries=0,
         )

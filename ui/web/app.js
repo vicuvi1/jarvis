@@ -217,6 +217,15 @@ function stayAwake() {
     if (["idle", "muted"].includes(document.body.dataset.state) && !waking) document.body.classList.add("resting");
   }, REST_AFTER_SECS * 1000);
 }
+let lastWakePointer = 0;
+document.addEventListener("pointermove", () => {
+  if (!document.body.classList.contains("resting")) return;
+  const now = performance.now();
+  if (now - lastWakePointer > 400) {
+    lastWakePointer = now;
+    stayAwake();
+  }
+}, { passive: true });
 
 function blink() {
   if (document.hidden || !document.body.classList.contains("resting")) return;

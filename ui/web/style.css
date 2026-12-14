@@ -1833,6 +1833,19 @@ body.stage-on:is([data-state="listening"], [data-state="speaking"]) .stage-bars 
 .stage-shortcuts button:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.09); }
 body.stage-on[data-state="loading"] .stage-center-footer { display: none; }
 body.stage-on.chat-open .stage-shortcuts { display: none; }
+body.stage-on :is(.stage-top, .stage-bottom, .stage-ask, .stage-shortcuts) {
+  transition: opacity 0.55s ease, border-color 0.2s, background 0.2s;
+}
+body.stage-on.resting:not(.chat-open):not(.menu-open):not(.board-open) :is(.stage-top, .stage-bottom, .stage-shortcuts) {
+  opacity: 0.16;
+}
+body.stage-on.resting:not(.chat-open):not(.menu-open):not(.board-open) .stage-ask:not(:focus-within) {
+  opacity: 0.22;
+}
+body.stage-on.resting :is(.stage-top, .stage-bottom, .stage-ask, .stage-shortcuts):is(:hover, :focus-within) {
+  opacity: 1;
+}
+.stage-said { transition: opacity 0.22s ease, color 0.22s ease; }
 .stage-said:not(:empty)::before { color: var(--mist); font-size: 11px; text-transform: uppercase; letter-spacing: 2.4px; margin-bottom: 10px; }
 .stage-said[data-who="You"] { color: #dcdeed; }
 .stage-said[data-who="You"]::before { color: #90dfe3; }

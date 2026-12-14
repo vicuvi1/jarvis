@@ -379,6 +379,16 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
         )
         tts.skip_warm_up = True
         return use_first_clause_chunks(tts)
+    if edge_mode == "cartesia" and (key := env_var("CARTESIA_API_KEY")):
+        from pipecat.services.cartesia.tts import CartesiaTTSService
+
+        voice_id = env_var("CARTESIA_VOICE_ID") or "a167e0f3-df7e-4d52-a9c3-f949145efdab"
+        tts = CartesiaTTSService(
+            api_key=key,
+            settings=CartesiaTTSService.Settings(model="sonic-2", voice=voice_id),
+        )
+        tts.skip_warm_up = True
+        return use_first_clause_chunks(tts)
     tts = _local_tts(language, name, voice, chunk_first_clause=edge is None)
     if edge:
         tts.edge, tts.edge_mode, tts.online = edge, edge_mode, Online()
