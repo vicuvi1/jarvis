@@ -727,6 +727,14 @@ class MemoryPlugin(BasePlugin):
                 handler=self.add_commitment_tool,
             ),
             Tool(
+                name="commitments",
+                description="The user's open commitments (promises with who and when), the "
+                            "earliest due first. For protocols and briefings; in a "
+                            "conversation they are already in the memory list.",
+                input_schema={"type": "object", "properties": {}},
+                handler=self.commitments_tool,
+            ),
+            Tool(
                 name="commitment_done",
                 description="The user did a commitment from the memory list ('I sent Alex the "
                             "slides'): remove it by its [id].",
@@ -757,6 +765,16 @@ class MemoryPlugin(BasePlugin):
         """Open commitments, the earliest due first, then those without a date."""
         rows = [row for row in self.memories() if row["kind"] == "commitment"]
         return sorted(rows, key=lambda row: (row["due"] is None, row["due"] or "", row["id"]))
+
+    async def commitments_tool(self, args: dict) -> ToolResult:
+        rows = self.commitments()
+        if not rows:
+            return ToolResult("No open commitments.")
+        lines = [f"[id {row['id']}] {row['text']}" + (f" (to {row['subject']})" if row["subject"]
+                                                      else "")
+                 + (f" (due {row['due']})" if row["due"] else "")
+                 for row in rows]
+        return ToolResult("\n".join(lines), untrusted=True)
 
     async def forgetting_intent(self, match: IntentMatch) -> str:
         rows = self.commitments()

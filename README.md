@@ -211,6 +211,13 @@ protocol", or press Run.
   twice for the same email or meeting, and one that clicks, types or uses a tool that asks first waits
   for your yes. What the email says is only data for its steps, never a step. Email and meetings come
   from the watchers plugin ("Let protocols react" in its ⚙).
+- **Ready-made protocols:** say "add the morning protocol template" (also End of day, Meeting prep
+  and Important university email; for that one tell Jarvis your university's email domain). It becomes
+  your own protocol, which you can change. Morning reads your calendar, important email, promises and
+  weather and says a short plan; End of day saves a summary as a note and offers to close your apps;
+  Meeting prep gives talking points 15 minutes before a meeting; the university one summarizes the email,
+  sets a reminder for its deadline and drafts a reply in Gmail, which it never sends. What isn't set up
+  (Google not connected) is skipped and named in the report.
 - Don't write passwords in a step: steps are saved as plain text on this PC. Jarvis also refuses to
   type into password fields it can recognize.
 

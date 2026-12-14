@@ -1,0 +1,19 @@
+{
+  "title": "End of day",
+  "name": "end of day",
+  "description": "Reads what background jobs did today, your open promises and tomorrow's calendar, asks Claude for a short summary, saves it as a note, says it and offers to close your apps (asks first).",
+  "triggers": [{"kind": "voice", "phrases": ["end my day", "wrap up my day"]}],
+  "on_error": "skip_and_report",
+  "steps": [
+    {"do": "parallel", "steps": [
+      {"do": "tool", "tool": "tasks__list", "args": {}, "save_as": "jobs"},
+      {"do": "tool", "tool": "memory__commitments", "args": {}, "save_as": "promises"},
+      {"do": "tool", "tool": "google__calendar_events", "args": {"days": 1}, "save_as": "calendar"}
+    ]},
+    {"do": "ai", "save_as": "summary", "max_cost": 0.05,
+     "prompt": "It is {now}. In at most four short spoken sentences: what got done today (jobs that finished today), which promises are still open, and the first event tomorrow with its time. Say nothing about what isn't available.\n\nJobs: {jobs}\n\nOpen promises: {promises}\n\nCalendar for today and tomorrow: {calendar}"},
+    {"do": "tool", "tool": "notes__add_note", "args": {"text": "End of day, {now}: {summary}"}},
+    {"do": "say", "text": "{summary}"},
+    {"do": "tool", "tool": "system__close_app", "args": {"name": "everything"}, "on_error": "skip"}
+  ]
+}

@@ -27,7 +27,7 @@ from core.idle import seconds_since_input
 from core.loops import keep_running
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.resources import hold
-from plugins.protocols import hands, n8n, runner, triggers
+from plugins.protocols import hands, n8n, runner, templates, triggers
 from plugins.protocols.hands import CantDo, NotYet
 from plugins.protocols.steps import (
     HANDS,
@@ -222,7 +222,7 @@ class ProtocolsPlugin(BasePlugin):
                 "phrases": [one for one in trigger["phrases"] if one != before["name"]]}
                                 for trigger in body["triggers"]]
         body["triggers"] = triggers.clean_triggers(body["triggers"], name)
-        check_names(clean, set(body["inputs"]) | triggers.EVENT_NAMES)
+        check_names(clean, set(body["inputs"]) | triggers.EVENT_NAMES | {"now"})
         self.hide_private_text(clean)
         if number is None:
             number = self.ctx.store.execute(
@@ -400,6 +400,23 @@ class ProtocolsPlugin(BasePlugin):
                      "required": ["name", "time"]},
                  handler=self.schedule_tool, risk="confirm",
                  confirm_prompt="Schedule the {name} protocol for {time}?"),
+            Tool(name="templates",
+                 description="The ready-made protocols the user can add: Morning, End of day, "
+                             "Meeting prep, Important university email, with what each does.",
+                 input_schema={"type": "object", "properties": {}}, handler=self.templates_tool),
+            Tool(name="add_template",
+                 description="Add a ready-made protocol as the user's own (they can change it "
+                             "later on the Protocols page). template: its name from "
+                             "protocols__templates. name: only to save it under another name. "
+                             "from_domain: for the university email one, the university's email "
+                             "domain, like student.unibuc.ro.",
+                 input_schema={"type": "object", "properties": {
+                     "template": {"type": "string"}, "name": {"type": "string"},
+                     "from_domain": {"type": "string"}},
+                     "required": ["template"]},
+                 handler=self.add_template_tool, risk="confirm",
+                 confirm_prompt="Add the {template} protocol?",
+                 preview=self.template_preview),
             Tool(name="react",
                  description="Make a saved protocol start by itself when something happens. "
                              "source: email (a new email found by the watchers' search; match "
@@ -438,7 +455,8 @@ class ProtocolsPlugin(BasePlugin):
         if not protocols:
             return ("The user has no saved protocols yet. They make them on the Protocols page "
                     "(Menu, Protocols), by showing Jarvis once with the recorder there, or you "
-                    "save one of your tools with protocols__save.")
+                    "save one of your tools with protocols__save, or add a ready-made one "
+                    "(protocols__templates).")
         lines = []
         for one in protocols:
             when = [triggers.schedule_text(t) if t["kind"] == "schedule" else triggers.event_text(t)
@@ -530,6 +548,49 @@ class ProtocolsPlugin(BasePlugin):
             f"Scheduled {protocol['name']} for "
             f"{triggers.schedule_text(self.find(protocol['name'])['triggers'][-1])}. "
             "It only runs while Jarvis is open.")
+
+    async def templates_tool(self, args: dict) -> ToolResult:
+        return ToolResult("\n".join(f"{one['title']}: {one['description']}"
+                                    for one in templates.all_templates().values()))
+
+    def template_preview(self, args: dict) -> str:
+        found = templates.find(args.get("template", ""))
+        if not found:
+            return ""
+        return found[1]["description"] + "\n" + "\n".join(
+            f"{number}. {describe(step)}" for number, step in enumerate(found[1]["steps"], 1))
+
+    async def add_template_tool(self, args: dict) -> ToolResult:
+        """Saved as the user's own protocol; steps whose plugin is off are left out and said."""
+        found = templates.find(args["template"])
+        if not found:
+            names = ", ".join(one["title"] for one in templates.all_templates().values())
+            return ToolResult(f"There is no such template. There are: {names}.", is_error=True)
+        _, template = found
+        left_out: list[str] = []
+        tools = set(self.ctx.agent_tools() if self.ctx.agent_tools else {})
+        steps = templates.fit(template["steps"], tools, left_out)
+        chosen = [trigger for trigger in template["triggers"] if trigger["kind"] != "voice"]
+        if args.get("from_domain"):
+            chosen = templates.with_domain(chosen, args["from_domain"])
+        phrases = [phrase for trigger in template["triggers"] if trigger["kind"] == "voice"
+                   for phrase in trigger["phrases"]]
+        name = args.get("name") or template["name"]
+        try:
+            self.save(name, steps, extra={
+                "triggers": ([{"kind": "voice", "phrases": phrases}] if phrases else []) + chosen,
+                "on_error": template["on_error"]}, note=f"from the {template['title']} template")
+        except CantDo as problem:
+            return ToolResult(str(problem), is_error=True)
+        saved = self.find(name)
+        starts = [triggers.event_text(t) for t in saved["triggers"] if t["kind"] == "event"]
+        said = (f"Added {saved['name']}"
+                + (f"; it starts by itself {', '.join(starts)}" if starts else "")
+                + (f"; also said as {', '.join(phrases)}" if phrases else "") + ".")
+        if left_out:
+            said += (" Left out because their plugin is off: "
+                     + ", ".join(dict.fromkeys(left_out)) + ".")
+        return ToolResult(said)
 
     async def react_tool(self, args: dict) -> ToolResult:
         protocol = self.find(args["name"])

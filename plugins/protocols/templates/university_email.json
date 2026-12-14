@@ -1,0 +1,20 @@
+{
+  "title": "Important university email",
+  "name": "university email",
+  "description": "When an email from your university arrives: Claude summarizes it, finds a deadline and sets a reminder for it, and drafts a reply in Gmail. Nothing is sent: you read the draft and send it yourself.",
+  "triggers": [{"kind": "event", "source": "email", "match": {"from_domain": "university.ro"}}],
+  "on_error": "skip_and_report",
+  "steps": [
+    {"do": "tool", "tool": "google__gmail_read", "args": {"email_id": "{event_id}"}, "save_as": "email"},
+    {"do": "ai", "save_as": "summary", "max_cost": 0.05,
+     "prompt": "Summarize this email in one or two spoken sentences: who wrote, what they want, and by when.\n\n{email}"},
+    {"do": "ai", "save_as": "deadline", "max_cost": 0.02,
+     "prompt": "It is {now}. If this email names a deadline, answer only with it as YYYY-MM-DDTHH:MM (use 09:00 when no time is given). Otherwise answer only: none\n\n{email}"},
+    {"do": "if", "test": "not contains(deadline, 'none') and not contains(deadline, 'not available')",
+     "then": [{"do": "tool", "tool": "timers__set_reminder", "args": {"when": "{deadline}", "text": "Deadline: {event_subject}"}, "on_error": "skip"}]},
+    {"do": "ai", "save_as": "reply", "max_cost": 0.05,
+     "prompt": "Write a short, polite reply to this email from me, as plain text without a subject line. Only acknowledge it and say I will follow up; promise nothing else.\n\n{email}"},
+    {"do": "tool", "tool": "google__gmail_draft", "args": {"to": "{event_from}", "subject": "Re: {event_subject}", "body": "{reply}", "reply_to_id": "{event_id}"}},
+    {"do": "say", "text": "University email from {event_from}. {summary} I drafted a reply in Gmail; it isn't sent."}
+  ]
+}

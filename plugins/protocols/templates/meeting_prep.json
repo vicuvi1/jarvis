@@ -1,0 +1,16 @@
+{
+  "title": "Meeting prep",
+  "name": "meeting prep",
+  "description": "15 minutes before a meeting: finds recent email and saved notes about it, asks Claude for three talking points and says them. Say \"take meeting notes\" when it starts.",
+  "triggers": [{"kind": "event", "source": "calendar", "match": {"minutes_before": 15}}],
+  "on_error": "skip_and_report",
+  "steps": [
+    {"do": "parallel", "steps": [
+      {"do": "tool", "tool": "google__gmail_search", "args": {"query": "{event_title} newer_than:30d", "count": 3}, "save_as": "mail"},
+      {"do": "tool", "tool": "memory__search_memories", "args": {"query": "{event_title}"}, "save_as": "notes"}
+    ]},
+    {"do": "ai", "save_as": "points", "max_cost": 0.05,
+     "prompt": "My meeting \"{event_title}\" starts at {event_start}. Give three short talking points or questions for it, as one spoken sentence each, from what I have below. If there is nothing useful, say one sentence of general preparation advice.\n\nRecent email: {mail}\n\nMy notes: {notes}"},
+    {"do": "say", "text": "{event_title} starts at {event_start}. {points} Say take meeting notes when it starts."}
+  ]
+}
