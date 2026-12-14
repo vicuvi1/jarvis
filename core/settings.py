@@ -35,6 +35,7 @@ DEFAULTS = {
     "barge_in": True,
     "quiet_music": True,
     "explain_key": "3",
+    "stop_key": "4",
     "mini_window": True,
     "mini_mode": "all",
     "mini_corner": "bottom-right",

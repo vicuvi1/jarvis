@@ -1813,6 +1813,13 @@ $("dismiss-chat").addEventListener("click", () => {
   openDrawer(null);
   $("stage-chat").focus();
 });
+$("backup-data")?.addEventListener("click", async () => {
+  const status = $("backup-status");
+  if (!window.pywebview?.api?.backup_data) return;
+  status.textContent = "Creating backup…";
+  const result = await window.pywebview.api.backup_data();
+  status.textContent = result.error ? `Backup failed: ${result.error}` : `Saved backup to ${result.path}`;
+});
 $("talk").inert = true;
 window.addEventListener("pywebviewready", async () => {
   try {

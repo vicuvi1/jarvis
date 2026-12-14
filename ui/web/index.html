@@ -274,6 +274,10 @@
               <option value="full">Full</option><option value="balanced">Balanced</option><option value="minimal">Minimal</option>
             </select>
           </label>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">Backup my data</span><span id="backup-status" role="status" class="note">Saves a zip of your memories, notes, protocols and history (no recordings).</span></span>
+            <span class="setting-actions"><button type="button" id="backup-data" class="secondary small">Backup now</button></span>
+          </div>
         </section>
         <section class="card alert-card" data-tab="alerts" hidden>
           <h3>Notifications</h3>
@@ -410,6 +414,10 @@
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Explain</span><span class="note">Press it: Jarvis explains the selected text, or your screen.</span></span>
             <select id="explain-key"></select>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Stop or mute</span><span class="note">Press anywhere: stops Jarvis while busy, or toggles microphone mute.</span></span>
+            <select id="stop-key"></select>
           </label>
         </section>
 

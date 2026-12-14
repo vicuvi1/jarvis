@@ -97,19 +97,63 @@ def written_part(summary: str) -> str:
     return summary.split(SPOKEN_END, 1)[-1].strip()
 
 
+def find_loopback_device(audio) -> tuple[int, int, int] | None:
+    """Optional system-audio loopback input (Stereo Mix or WASAPI loopback), as (index, rate, channels)."""
+    try:
+        for index in range(audio.get_device_count()):
+            info = audio.get_device_info_by_index(index)
+            name = str(info.get("name", "")).lower()
+            if info.get("maxInputChannels", 0) > 0 and ("loopback" in name or "stereo mix" in name):
+                rate = int(info.get("defaultSampleRate") or SAMPLE_RATE)
+                channels = min(2, int(info["maxInputChannels"]))
+                return index, rate, channels
+    except OSError:
+        return None
+    return None
+
+
+def mix_loopback(mic_bytes: bytes, loop_bytes: bytes, loop_rate: int, loop_channels: int) -> bytes:
+    """Mix mono 16 kHz mic PCM with optional system-audio loopback PCM."""
+    mic = np.frombuffer(mic_bytes, dtype=np.int16).astype(np.int32)
+    loop = np.frombuffer(loop_bytes, dtype=np.int16).astype(np.int32)
+    if not len(loop):
+        return mic_bytes
+    if loop_channels > 1:
+        loop = loop[:len(loop) // loop_channels * loop_channels].reshape(-1, loop_channels).mean(axis=1)
+    if loop_rate != SAMPLE_RATE and len(loop) > 1:
+        at = np.linspace(0, len(loop) - 1, len(mic))
+        loop = np.interp(at, np.arange(len(loop)), loop)
+    elif len(loop) != len(mic):
+        loop = np.resize(loop, len(mic))
+    mixed = np.clip(mic + loop.astype(np.int32), -32768, 32767).astype(np.int16)
+    return mixed.tobytes()
+
+
 class Recorder:
-    """Writes the microphone to a file in its own thread until stop() is called."""
+    """Writes the microphone (plus optional system-audio loopback) to a file until stop() is called."""
 
     def __init__(self, path: Path, device: int | None):
         self.path = path
         self.device = device
         self.stopped = threading.Event()
+        self.loop_stream = None
+        self.loop_info = None
 
     def start(self):
         self.audio = pyaudio.PyAudio()
         self.stream = self.audio.open(
             format=pyaudio.paInt16, channels=1, rate=SAMPLE_RATE, input=True,
             input_device_index=self.device, frames_per_buffer=BLOCK_SAMPLES)
+        self.loop_info = find_loopback_device(self.audio)
+        if self.loop_info:
+            index, rate, channels = self.loop_info
+            try:
+                self.loop_stream = self.audio.open(
+                    format=pyaudio.paInt16, channels=channels, rate=rate, input=True,
+                    input_device_index=index,
+                    frames_per_buffer=max(1, int(BLOCK_SAMPLES * rate / SAMPLE_RATE)))
+            except OSError:
+                self.loop_stream = None
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
@@ -117,7 +161,13 @@ class Recorder:
         with open(self.path, "ab") as file:
             while not self.stopped.is_set():
                 try:
-                    file.write(self.stream.read(BLOCK_SAMPLES, exception_on_overflow=False))
+                    mic_data = self.stream.read(BLOCK_SAMPLES, exception_on_overflow=False)
+                    if self.loop_stream and self.loop_info:
+                        _, rate, channels = self.loop_info
+                        frames = max(1, int(BLOCK_SAMPLES * rate / SAMPLE_RATE))
+                        loop_data = self.loop_stream.read(frames, exception_on_overflow=False)
+                        mic_data = mix_loopback(mic_data, loop_data, rate, channels)
+                    file.write(mic_data)
                 except OSError:
                     return
 
@@ -125,6 +175,8 @@ class Recorder:
         self.stopped.set()
         self.thread.join()
         self.stream.close()
+        if self.loop_stream:
+            self.loop_stream.close()
         self.audio.terminate()
 
 

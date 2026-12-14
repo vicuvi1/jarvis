@@ -20,7 +20,7 @@ from webview.dom import DOMEventHandler
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from brain.pipeline import IDLE_RESET_SECS
-from core import alerts, mistakes, providers
+from core import alerts, backup, mistakes, providers
 from core.clipboard import set_clipboard_text
 from core.continuity import pin, pinned
 from core.conversations import Conversations, write_titles
@@ -132,8 +132,8 @@ def preview_url(path: Path, longest: int = 1400) -> str:
 # own, the graphics are the page's, and the rest are read when they are used. LIVE ones are
 # handed to the running engine. Any other change restarts it (Claude then gets the open
 # conversation again, as after any restart).
-NO_RESTART = {"dictation_key", "explain_key", "graphics", "intelligence", "trust_youtube",
-              "trust_wikipedia"}
+NO_RESTART = {"dictation_key", "explain_key", "stop_key", "graphics", "intelligence",
+              "trust_youtube", "trust_wikipedia"}
 LIVE = {"follow_up", "barge_in", "quiet_music"}
 
 class Api:
@@ -293,6 +293,13 @@ class Api:
     def set_start_with_windows(self, enabled: bool) -> bool:
         autostart.set_enabled(enabled)
         return autostart.is_enabled()
+
+    def backup_data(self) -> dict:
+        try:
+            path = backup.export_backup()
+            return {"path": str(path), "error": None}
+        except OSError as error:
+            return {"path": "", "error": str(error)}
 
     def plugins(self) -> list[dict]:
         return self._app.plugin_list()
@@ -514,6 +521,7 @@ class JarvisApp:
         self.hotkey = HoldHotkey(self.press, self.release)
         self.dictate_hotkey: HoldHotkey | None = None
         self.explain_hotkey: HoldHotkey | None = None
+        self.stop_hotkey: HoldHotkey | None = None
         self.tray = Tray(ICON, self.toggle_window, self.toggle_mute, lambda: self.muted, self.quit)
 
     def run(self):
@@ -538,6 +546,8 @@ class JarvisApp:
                 self.dictate_hotkey.stop()
             if self.explain_hotkey:
                 self.explain_hotkey.stop()
+            if self.stop_hotkey:
+                self.stop_hotkey.stop()
             self.tray.stop()
 
     def on_closing(self):
@@ -761,6 +771,7 @@ class JarvisApp:
         self.hotkey.start()
         self.set_dictate_hotkey()
         self.set_explain_hotkey()
+        self.set_stop_hotkey()
         self.title_conversations()
 
     def set_dictate_hotkey(self):
@@ -783,6 +794,24 @@ class JarvisApp:
         if key not in ("off", self.settings.get("dictation_key")):
             self.explain_hotkey = HoldHotkey(self.explain, lambda: None, number_key_vk(key))
             self.explain_hotkey.start()
+
+    def set_stop_hotkey(self):
+        """(Re)make the global Stop/Mute hotkey (default Ctrl+4)."""
+        if self.stop_hotkey:
+            self.stop_hotkey.stop()
+        key = self.settings.get("stop_key")
+        self.stop_hotkey = None
+        used = {"off", self.settings.get("dictation_key"), self.settings.get("explain_key")}
+        if key not in used:
+            self.stop_hotkey = HoldHotkey(self.stop_or_mute, lambda: None, number_key_vk(key))
+            self.stop_hotkey.start()
+
+    def stop_or_mute(self):
+        """Silence Jarvis if it is busy, otherwise toggle microphone mute."""
+        if self.engine and self.engine.status in ("speaking", "thinking"):
+            self.engine.send_text("stop")
+        else:
+            self.toggle_mute()
 
     def explain(self):
         """The explain key went down. Own thread: looking for selected text waits until
@@ -1275,6 +1304,8 @@ class JarvisApp:
                     "kokoro_voice", "piper_voice", "custom_words", "dictation_key", "dictation_cleanup",
                     "follow_up", "barge_in", "quiet_music", "explain_key"):
             self.settings.set(key, values[key])
+        if "stop_key" in values:
+            self.settings.set("stop_key", values["stop_key"])
         after = self.settings.all()
         if self.engine:
             changed = {key for key, value in after.items() if before.get(key) != value}
@@ -1285,6 +1316,8 @@ class JarvisApp:
                 self.engine.apply_live(after)
             self.set_dictate_hotkey()
             self.set_explain_hotkey()
+            if hasattr(self, "set_stop_hotkey"):
+                self.set_stop_hotkey()
         return after
 
     def plugin_list(self) -> list[dict]:
