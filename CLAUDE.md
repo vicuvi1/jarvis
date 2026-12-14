@@ -285,6 +285,10 @@ Each plugin = folder `plugins/<name>/` with:
   for a yes: "hands" (computer use, Windows-MCP Click/Type, protocol clicks/keys/typing),
   "browser:<job>", "calendar". Two jobs run side by side; one waiting for a resource shows `waiting`
   and who has it. Locks are per event loop.
+- Engine restart: every restart (settings, errors, privacy) sends `status: loading`; the window then
+  forgets what Claude knows and, once the engine is up, hands it the open conversation (`recall_after_restart`
+  in `ui/app.py`). Saving settings restarts the engine only when a setting other than `NO_RESTART` changed.
+- Acceptance benchmark for roadmap phase 1: `tests/test_benchmark_briefing.py` (stand-ins only).
 - Approval inbox (`core/approvals.py`, table `approvals`): many approvals can wait at once, each ends
   exactly once (yes, no, expired, cancelled) and `declined` is always called without a yes. Voice ones
   expire after 60 s, job/protocol/schedule ones after 30 min. `ConfirmGate` sits on top: one spoken

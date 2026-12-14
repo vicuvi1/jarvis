@@ -464,3 +464,11 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 - The job-long lock is gone: two jobs really run at the same time and both can wait for a yes
 - The mouse/keyboard, a job's browser and calendar writes are held only around one call
 - A job waiting for the mouse shows "waiting" and who has it; protocols take the mouse per step
+
+### Slice 8: restart recall and the benchmark — done 2026-12-14
+- After any engine restart Claude gets the open conversation again; Save settings restarts only when needed
+- `tests/test_benchmark_briefing.py`: briefing PDF, draft, email with two approvals open, reminder;
+  a restart in the middle of the send (sent exactly once), cancel while the email waits, failed read-back
+- Left out of the benchmark: reading the inbox (the worker's reads have their own tests)
+- Manual check still to do: Save settings with a voice change in the middle of a conversation, then ask
+  "what did I just say?"; approve one of two waiting jobs in the Activity panel

@@ -125,6 +125,11 @@ def preview_url(path: Path, longest: int = 1400) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
 
 
+# Settings the voice engine doesn't need a restart for: the hotkeys are set again on their
+# own and the graphics are the page's. Any other change restarts it (Claude then gets the
+# open conversation again, as after any restart).
+NO_RESTART = {"dictation_key", "explain_key", "graphics"}
+
 class Api:
     """Methods the web page calls through window.pywebview.api."""
 
@@ -799,6 +804,10 @@ class JarvisApp:
             self.reply = ""
             self.claude_knows = None
             self.conversations.leave()
+        if event == {"type": "status", "value": "loading"}:
+            self.claude_knows = None
+        elif event.get("type") == "status" and self.claude_knows is None:
+            self.recall_after_restart()
         self.remember(event)
         self.to_page.put(event)
         if self.mini and not event.get("private"):
@@ -839,6 +848,14 @@ class JarvisApp:
         elif event["type"] == "latency":
             record_latency(self.db, self.settings.get("stt"), event)
 
+    def recall_after_restart(self):
+        """A restarted voice engine has an empty context: give Claude the open conversation."""
+        current = self.conversations.current
+        if (current and self.engine and not self.manager.private
+                and time.time() - self.conversations.last <= IDLE_RESET_SECS):
+            self.engine.recall(self.conversations.recall_note(current))
+        self.claude_knows = current
+
     def begin_conversation(self):
         """Before a message: the page starts empty when the last conversation is over."""
         if self.conversations.begin_if_needed():
@@ -859,6 +876,7 @@ class JarvisApp:
         if messages and self.engine:
             known = conversation == self.claude_knows and not forgotten
             self.engine.recall("" if known else self.conversations.recall_note(conversation))
+            self.claude_knows = conversation
         return messages
 
     def leave_conversation(self):
@@ -1194,6 +1212,7 @@ class JarvisApp:
                 for fact_id, ts, text in reversed(plugin.facts())]
 
     def save_settings(self, values: dict) -> dict:
+        before = self.settings.all()
         if values.get("intelligence") in ("standard", "adaptive"):
             self.settings.set("intelligence", values["intelligence"])
         if isinstance(values.get("pronunciations"), str):
@@ -1207,11 +1226,15 @@ class JarvisApp:
                     "kokoro_voice", "piper_voice", "custom_words", "dictation_key", "dictation_cleanup",
                     "follow_up", "barge_in", "quiet_music", "explain_key"):
             self.settings.set(key, values[key])
+        after = self.settings.all()
         if self.engine:
-            self.engine.start(self.settings.all(), self.api_key)
+            if any(before.get(key) != value for key, value in after.items()
+                   if key not in NO_RESTART):
+                self.engine.start(after, self.api_key)
+                self.claude_knows = None
             self.set_dictate_hotkey()
             self.set_explain_hotkey()
-        return self.settings.all()
+        return after
 
     def plugin_list(self) -> list[dict]:
         """Every plugin with its state and its settings form (secret values are never sent)."""
