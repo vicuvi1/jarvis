@@ -16,6 +16,7 @@ import httplib2
 import httpx
 from loguru import logger
 
+from core.actions import Actions
 from core.approvals import Approvals
 from core.bus import EventBus
 from core.continuity import Continuity
@@ -42,6 +43,7 @@ MAX_QUALIFIED_NAME = 64
 FAILED_REPLY = "Sorry, that didn't work."
 OFFLINE_REPLY = "I can't reach that service right now. Try again in a moment."
 TOOL_TIMEOUT_SECS = 25
+OUTWARD_UNKNOWN = "I couldn't tell whether it went through. Nothing was repeated."
 # Network trouble or a service that is down: not the plugin's fault, so it doesn't count
 # towards disabling the plugin.
 TEMPORARY_ERRORS = (OSError, TimeoutError, aiohttp.ClientError, httpx.TransportError,
@@ -82,6 +84,7 @@ class PluginManager:
         self.db = db
         self.bus = bus or EventBus()
         self.approvals = Approvals(db, self.bus)
+        self.actions = Actions(db, self.bus) if db is not None else None
         self.plugins_dir = plugins_dir
         self.data_dir = data_dir
         self.plugins: dict[str, PluginInfo] = {}
@@ -197,10 +200,14 @@ class PluginManager:
             return ToolResult(f"Unknown tool {full_name}", is_error=True)
         info, tool = found
         try:
-            result = await asyncio.wait_for(tool.handler(args), TOOL_TIMEOUT_SECS)
+            if tool.risk == "confirm":
+                result = await tool.handler(args)
+            else:
+                result = await asyncio.wait_for(tool.handler(args), TOOL_TIMEOUT_SECS)
         except TEMPORARY_ERRORS as error:
             logger.warning(f"Tool {full_name}: temporary error: {type(error).__name__}")
-            result = ToolResult("The service didn't answer (network problem or it is down). "
+            result = ToolResult(OUTWARD_UNKNOWN if tool.risk == "confirm" else
+                                "The service didn't answer (network problem or it is down). "
                                 "Try again in a moment.", is_error=True, transient=True)
         except Exception as error:  # noqa: BLE001
             await self._record_failure(info, error)
@@ -316,6 +323,7 @@ class PluginManager:
             spend=partial(spend_since, self.db) if "history" in manifest["permissions"] else None,
             log_usage=partial(log_usage, self.db, info.name),
             pause_reason=self.pause_reason,
+            actions=self.actions,
             service_error=partial(self.service_error, info.name),
             mistakes=partial(counts, self.db) if "history" in manifest["permissions"] else None,
             repeated_mistakes=(partial(repeated, self.db)

@@ -16,8 +16,10 @@ from pipecat.frames.frames import (
 from pipecat.services.llm_service import FunctionCallParams, LLMService
 
 from brain.confirm import ConfirmGate, PendingAction
+from core.actions import action_key
+from core.approvals import new_id
 from core.db import log_tool_call
-from core.plugin import Tool, result_text
+from core.plugin import Tool, ToolResult, result_text
 from core.plugin_manager import PluginManager
 
 ANOTHER_ACTION_WAITING = (
@@ -106,7 +108,8 @@ def register_tools(
     are parked in the confirm gate and the prompt is spoken; the router runs them on a yes."""
     for source in tool_sources(manager, mcp):
         for full_name, (_, tool) in source.tools().items():
-            llm.register_function(full_name, make_handler(full_name, tool, source, confirm, on_say))
+            llm.register_function(full_name, make_handler(full_name, tool, source, confirm, on_say,
+                                                          getattr(manager, "actions", None)))
 
 
 def routine_navigation(name: str, args: dict) -> bool:
@@ -126,9 +129,21 @@ def routine_navigation(name: str, args: dict) -> bool:
     return False
 
 
-def make_handler(full_name, tool, source, confirm, on_say):
+def make_handler(full_name, tool, source, confirm, on_say, actions=None):
+    """actions: the journal (core/actions.py); every "confirm" tool runs through run_once."""
+    actions = actions or getattr(source, "actions", None)
+
+    async def once(args: dict, request_id: str) -> ToolResult:
+        """Run an outward action at most once for this request."""
+        if not actions:
+            return await source.run_tool(full_name, args)
+        key = action_key("voice", request_id, full_name, args)
+        return await actions.run_once(key, full_name, args, lambda: source.run_tool(full_name, args),
+                                      tool.check, origin="voice", request_id=request_id)
+
     async def handler(params: FunctionCallParams):
         args = dict(params.arguments or {})
+        request_id = getattr(confirm, "request_id", "") or new_id()
 
         async def resolve() -> str:
             try:
@@ -140,7 +155,7 @@ def make_handler(full_name, tool, source, confirm, on_say):
             if tool.target and await resolve() != target:
                 log_tool_call(source.db, source_name, tool_name, args, "refused: target changed")
                 return "Error: The item changed or could not be verified. Nothing was done."
-            return result_text(await source.run_tool(full_name, args))
+            return result_text(await once(args, request_id))
 
         if tool.risk == "confirm":
             source_name, tool_name = full_name.split("__", 1)
@@ -174,7 +189,7 @@ def make_handler(full_name, tool, source, confirm, on_say):
                     "browser_navigate": "This address is outside a verified search task.",
                 }.get(tool_name, "This action is outside routine navigation.")
             confirm.ask(PendingAction(prompt=prompt, run=run, from_tool=True, preview=details,
-                                      tool=full_name, target=target))
+                                      tool=full_name, target=target, request_id=request_id))
             await params.result_callback(
                 WAITING_FOR_CONFIRMATION.format(prompt=prompt),
                 properties=FunctionCallResultProperties(run_llm=False),

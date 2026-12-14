@@ -442,3 +442,8 @@ Tested with stand-ins only; see the README section "More things Jarvis can do".
 ### Slice 3: approval inbox — done 2026-12-14
 - Several approvals wait at once; answered by voice by name, or in the window's Activity list
 - Each one ends exactly once and the asker always hears the no; job approvals wait 30 minutes
+
+### Slice 4: action journal and safe timeouts — done 2026-12-14
+- Sends, deletes and other "confirm" actions run at most once per request or job (`core/actions.py`)
+- A job resumed after a restart looks up what may have run (Gmail: Sent) instead of repeating it
+- Protocol steps are not journaled: their only outward step (n8n) was already sent once only

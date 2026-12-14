@@ -264,6 +264,12 @@ Each plugin = folder `plugins/<name>/` with:
   (a finished video sometimes never shows in the hidden window), but only once the window title shows a
   named chat: reloading before Gemini saved the chat throws the request away. Claude writes the prompt from the user's idea;
   it never gives an address. Videos are "confirm" (few per day)
+- Action journal (`core/actions.py`, table `actions`): every "confirm" tool from voice (key: request id)
+  or a background job (key: job id) runs through `run_once`, so it never runs twice. One that may have
+  run (Jarvis closed, an error) is looked up with `Tool.check` (Gmail searches Sent) and never simply
+  repeated. "confirm" tools are not cut off at the 25 s tool timeout: after 25 s Jarvis says "Still
+  working on it" and announces the outcome later; never "try again" for an outward action.
+  Routine navigation (window switches, short scrolls) skips the journal.
 - Approval inbox (`core/approvals.py`, table `approvals`): many approvals can wait at once, each ends
   exactly once (yes, no, expired, cancelled) and `declined` is always called without a yes. Voice ones
   expire after 60 s, job/protocol/schedule ones after 30 min. `ConfirmGate` sits on top: one spoken
