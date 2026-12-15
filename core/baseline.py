@@ -34,8 +34,11 @@ TIMED = ("instant", "model", "tool")
 NEW_TURN_COLUMNS = ("endpoint_ms", "ack_ms", "router_ms", "output_ms", "interrupt_ms")
 # Phase 04 (core/db.py add_timing_details): the markers that explain a turn's time.
 TIMING_COLUMNS = (*(f"{name}_ms" for name in NEW_TURN_MARKERS), *(name for name, _ in TURN_DETAILS))
+# Phase 11 (core/db.py add_text_kept): whether the row kept its words.
+PRIVACY_COLUMNS = ("text_kept",)
 TURN_COLUMNS = ("id", "ts", "how", "secs", "heard", "text", "answered_by", "actions", "reply",
-                "error", "stt_ms", "llm_ms", "audio_ms", *NEW_TURN_COLUMNS, *TIMING_COLUMNS)
+                "error", "stt_ms", "llm_ms", "audio_ms", *NEW_TURN_COLUMNS, *TIMING_COLUMNS,
+                *PRIVACY_COLUMNS)
 READ_COLUMNS = ("how", "answered_by", "actions", "reply", "error", "stt_ms", "llm_ms",
                 "audio_ms", *NEW_TURN_COLUMNS)
 PERFORMANCE_COLUMNS = ("endpoint_ms", "stt_ms", "model_ms", "tts_ms", "output_ms", "total_ms")
@@ -212,7 +215,8 @@ def write_fixture(path: Path, previous_schema: bool = False) -> Path:
     before roadmap phase 5 (core/db.py add_missing_turn_columns adds the five newer columns), also
     without the repair plan's phase 04 timing columns."""
     columns = [column for column in TURN_COLUMNS
-               if not (previous_schema and column in (*NEW_TURN_COLUMNS, *TIMING_COLUMNS))]
+               if not (previous_schema
+                       and column in (*NEW_TURN_COLUMNS, *TIMING_COLUMNS, *PRIVACY_COLUMNS))]
     details = "" if previous_schema else "".join(f", {name} {kind}" for name, kind in PERFORMANCE_DETAILS)
     db = sqlite3.connect(path)
     with db:

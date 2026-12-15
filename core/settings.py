@@ -48,7 +48,11 @@ DEFAULTS = {
     "brain": "claude",
     "jobs_brain": "claude",
     "providers": [],
-    "keep_recordings": True,
+    # Phase 11: a new profile keeps no recordings until the user says yes (core/retention.py
+    # settles older profiles at start, so their choice or the old default stays).
+    "keep_recordings": False,
+    "recordings_asked": False,
+    "keep_history": True,
     "corrections": [],
     "daily_limit": 3,
     "pause_paid_jobs": True,

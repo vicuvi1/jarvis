@@ -1,0 +1,53 @@
+# Data map: what Jarvis keeps of what you say, and who else gets it
+
+Checked against the code on 2026-12-15 (Phase 11). No personal content: only where things are,
+how long they stay, what you control and which outside service receives them. The wider list of
+outside services is in `privacy.md`.
+
+"Data folder" is `data\` next to the source checkout, or `%LOCALAPPDATA%\Jarvis\data` in the built
+app (`core/paths.py`). "Main database" is `jarvis.db` there.
+
+| Data | Where it is stored | How long | Your control | Outside service |
+|---|---|---|---|---|
+| Raw recording (WAV of a turn) | Data folder `recordings\<turn id>.wav` (`core/turns.py` `save_recording`) | Newest 50; older ones are deleted as new ones arrive | Setting `keep_recordings`. A new profile keeps none until you say yes (talk log card). Switching it off only stops new ones. "Delete recordings…" deletes Jarvis's own clips, after showing how many; the talk log text stays | None. The file is never sent. (Live audio goes to Deepgram only if you chose Deepgram; dictation is never recorded) |
+| Heard text (what speech recognition wrote) | Main database `turns.heard` | 90 days (housekeeping `keep_talk_log_days`) | Setting `keep_history`: off saves no words. "Delete talk log text…" empties it | Deepgram makes it, if chosen; otherwise made on this PC |
+| Normalized transcript (after custom words and corrections) | `turns.text`; `history` (role user) | Talk log 90 days; history forever | `keep_history`; "Delete talk log text…" (talk log only) | The AI service you chose (Claude by default), also in private chat |
+| Written reply (spoken and written parts) | `turns.reply`; `history` (role assistant) | As above | As above | Made by the AI service; the spoken part goes to Microsoft when the online voice speaks |
+| Conversation history | `history`, its search index `history_index`, `conversations` (titles) | Forever | `keep_history` (off: nothing new is saved). No delete button yet: the search index needs its own clean-up first | Claude gets old messages when you open a conversation, after a restart, and for titles (one Haiku call, only while Claude is the brain) |
+| Mistake samples | `mistakes` (sentence, reply, tool names with logged arguments), copied from the talk log after 2 minutes | Until deleted (reviewing only marks them) | Only words that were kept are copied. "Delete talk log text…" deletes them too | Only when you copy the report and paste it somewhere |
+| Tool arguments | `tool_calls.args` and `turns.actions` keep only `core/privacy.py` `logged_args` (an app name, a volume level); `approvals.summary/preview` keep the yes card text; `actions` keeps a hash of the arguments | Tool log 1 year; approvals and action journal forever (audit trail) | The tool log is required by the security rules. Results are kept only as "failed" | The tool's own service (Google, Todoist…) gets the arguments when it runs |
+| Background tasks | Tasks plugin database (goal, plan, short log, board, inbox) | Kept; there is no delete in the app yet | Cancel a job; private mode pauses costly requests. Not governed by `keep_history`: a job needs its goal and log to run and resume | The job's AI service (Claude or your `jobs_brain`) and the tools it uses |
+| Diagnostics | `logs\jarvis.log` (5 MB x 3); `latency`, `performance`, `audio_events` timings | Log rotates; timings 90 days | Silent in private mode. Timings hold no words | None |
+| Speech cache | Memory only: up to 64 clips of fixed replies ("Done.", "Volume 40") (`voice/reply_cache.py` `allowed`). A disk cache exists in the code but is not switched on | Until Jarvis closes | Nothing personal can enter it | None |
+| Exports | Backups: zip of the databases, Documents\Jarvis backups, 14 kept (no recordings). Memory facts as "About me.md" in your chosen folder. Mistakes report copied to the clipboard. Files the documents plugin makes | Backups 14 days; others until you delete them | A deletion does not reach backups made before it: they hold the old data until they are replaced | Only if you put the folder in a synced place (Google Drive) |
+
+## What the text history switch does
+
+Off (`keep_history` false):
+
+- The conversation goes on while Jarvis runs: Claude keeps its context and the window shows the
+  messages. After a restart, or when you open an old conversation, Claude only gets what was
+  saved before.
+- No new messages in `history`; the talk log saves only how the turn came in, timings and the
+  route (`turns.text_kept = 0`, no words, no actions, errors as "Error (details not kept)").
+- Mistake detection then only finds "Error" and "Slow"; "What am I forgetting?", habits, the
+  journal and history search only see what was saved before.
+- An empty `conversations` row (an id, no title, no words) is still made so the open
+  conversation keeps one id while Jarvis runs.
+- Switching it off or on never deletes anything.
+
+## Private chat
+
+Nothing of a private turn is written: no history, no talk log row, no recording, no log lines,
+no "reply" or "engine" events to plugins. Replies from the private pipeline that finish while it
+is being switched off are still marked private (the switch happens only after the pipeline has
+stopped). The cut-off rest ("go on"), the "Say it again" phrase and the reply text are cleared
+at both switches. The AI service you chose and, when it speaks, Microsoft's online voice still
+receive the private text: that is not avoidable while they answer and speak.
+
+## Text from outside stays data
+
+Emails, web pages, files and other tool results reach Claude inside `<untrusted_data>` (a
+closing tag inside the text is broken up, any letter case). A yes comes only from you: the
+confirm gate keeps the action and its arguments as they were when it asked, so text in a later
+result can't approve it, change the recipient or run it.

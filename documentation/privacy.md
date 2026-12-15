@@ -1,5 +1,7 @@
 # What leaves the PC, what is kept, and for how long
 
+The per-item data map (storage, lifetime, your control, outside service) is `data-map.md`.
+
 Checked against the code on 2026-12-14 (roadmap phase 8). Each line names where it happens.
 Tests never reach the internet (`tests/conftest.py` `no_internet`).
 
@@ -29,9 +31,9 @@ journal, the talk log, backups.
 
 | What | Where | How long |
 |---|---|---|
-| Conversation history | `jarvis.db` `history` | Forever (searchable) |
-| Talk log (what was heard, timings) | `jarvis.db` `turns`, `latency`, `performance` | 90 days (housekeeping `keep_talk_log_days`) |
-| Recordings of turns | data folder | The last 50, or none (setting `keep_recordings`) |
+| Conversation history | `jarvis.db` `history` | Forever (searchable); nothing new with setting `keep_history` off |
+| Talk log (what was heard, timings) | `jarvis.db` `turns`, `latency`, `performance` | 90 days (housekeeping `keep_talk_log_days`); timings only with `keep_history` off; "Delete talk log text…" |
+| Recordings of turns | data folder | The last 50, or none (setting `keep_recordings`; a new profile asks first; off stops new ones, "Delete recordings…" deletes) |
 | Cost log, tool-call log | `jarvis.db` `usage`, `tool_calls` | 1 year (`keep_usage_days`) |
 | Approvals and the action journal | `jarvis.db` `approvals`, `actions` | Forever (the audit trail) |
 | Remembered facts | memory plugin; also "About me.md" in your chosen folder | Until you say forget |

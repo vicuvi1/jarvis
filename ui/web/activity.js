@@ -232,8 +232,8 @@ function turnCard(turn) {
   card.classList.toggle("bad", turn.problems.length > 0);
   const head = make("summary");
   head.append(make("span", "turn-time", `${timeLabel(new Date(turn.ts * 1000))} · ${HOW[turn.how] || turn.how}`),
-    make("span", "turn-said", turn.text || "(no words understood)"),
-    make("span", "turn-reply", turn.reply || "(no answer)"));
+    make("span", "turn-said", turn.text_kept === 0 ? "(words not kept)" : turn.text || "(no words understood)"),
+    make("span", "turn-reply", turn.text_kept === 0 ? "" : turn.reply || "(no answer)"));
   if (turn.problems.length) {
     const kinds = make("span", "turn-kinds");
     for (const problem of turn.problems) kinds.append(make("span", "badge failed", problem.kind));
@@ -326,6 +326,13 @@ function renderTurns() {
 function showTalkLog(data) {
   turns = data.turns;
   $("keep-recordings").checked = data.keep_recordings;
+  $("keep-history").checked = data.keep_history;
+  const count = data.recordings_count;
+  $("recordings-count").textContent = count ? `${count} ${count === 1 ? "recording is" : "recordings are"} kept until you delete them.` : "none are kept now.";
+  $("recordings-ask").hidden = data.recordings_asked;
+  $("recordings-ask-text").textContent = data.keep_recordings
+    ? "Jarvis has been keeping the sound of the last 50 things you said, on this PC only, so you can play what it heard. It goes on doing that until you choose."
+    : "Jarvis can keep the sound of the last 50 things you said, on this PC only, so you can play what it heard. Nothing is recorded until you say yes.";
   renderSpeeds(data.speeds);
   renderTurns();
 }

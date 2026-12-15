@@ -53,6 +53,7 @@ def whole_engine(tmp_path, monkeypatch):
     settings.set("follow_up", False)
     settings.set("barge_in", False)
     settings.set("quiet_music", False)
+    settings.set("keep_recordings", True)  # the user said yes (a new profile keeps none)
     manager = PluginManager(settings, db, plugins_dir=tmp_path / "plugins",
                             data_dir=tmp_path / "data")
     microphone, speaker = PassOn(), Speaks()

@@ -20,7 +20,7 @@ from webview.dom import DOMEventHandler
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from brain.pipeline import IDLE_RESET_SECS
-from core import alerts, backup, mistakes, providers
+from core import alerts, backup, mistakes, providers, retention
 from core.clipboard import set_clipboard_text
 from core.continuity import pin, pinned
 from core.conversations import Conversations, write_titles
@@ -46,7 +46,7 @@ from core.plugin_manager import PluginManager
 from core.questions import open_questions, settle
 from core.secrets import Secrets
 from core.settings import Settings, env_var
-from core.turns import delete_recordings, load_recording, recent_turns, speed_per_ai
+from core.turns import RECORDINGS_DIR, load_recording, recent_turns, speed_per_ai
 from core.usage import log_usage, spend_report
 from core.work import ACTIVE
 from plugins.memory.plugin import MAX_FACT_LENGTH
@@ -482,10 +482,19 @@ class Api:
         return self._app.talk_log()
 
     def recording(self, turn_id: int) -> dict | None:
-        return load_recording(turn_id)
+        return load_recording(turn_id, self._app.recordings)
 
     def set_keep_recordings(self, keep: bool) -> dict:
         return self._app.set_keep_recordings(keep)
+
+    def set_keep_history(self, keep: bool) -> dict:
+        return self._app.set_keep_history(keep)
+
+    def plan_deletion(self, scope: str) -> dict:
+        return self._app.plan_deletion(scope)
+
+    def delete_saved(self, scope: str, token: str) -> dict:
+        return self._app.delete_saved(scope, token)
 
     def questions(self) -> list[dict]:
         return self._app.questions()
@@ -542,6 +551,8 @@ class JarvisApp:
     def __init__(self):
         self.db = connect()
         self.settings = Settings(self.db)
+        self.recordings = RECORDINGS_DIR
+        retention.settle_recordings(self.db, self.settings, self.recordings)
         self.settings.update_old_defaults()
         self.conversations = Conversations(self.db)
         self.claude_knows = self.conversations.current
@@ -956,7 +967,15 @@ class JarvisApp:
                 logger.exception("Couldn't send an event to the window")
 
     def remember(self, event: dict):
+        """History, timings and sound events from the engine. With text history off the
+        conversation goes on (Claude's context, the window) but no words are saved."""
         if self.manager.private or event.get("private"):
+            return
+        keep_text = self.settings.get("keep_history")
+        if event["type"] in ("user", "assistant", "assistant_end") and not keep_text:
+            if event["type"] == "user" and event["text"]:
+                self.begin_conversation()
+            self.reply = ""
             return
         if event["type"] == "user" and event["text"]:
             self.begin_conversation()
@@ -1468,9 +1487,12 @@ class JarvisApp:
         return self.automation()
 
     def talk_log(self) -> dict:
-        return {"turns": recent_turns(self.db),
+        return {"turns": recent_turns(self.db, folder=self.recordings),
                 "speeds": speed_per_ai(self.db, time.time() - SPEED_DAYS * 86400),
-                "keep_recordings": self.settings.get("keep_recordings")}
+                "keep_recordings": self.settings.get("keep_recordings"),
+                "recordings_asked": self.settings.get("recordings_asked"),
+                "recordings_count": len(retention.recording_files(self.recordings)),
+                "keep_history": self.settings.get("keep_history")}
 
     def questions(self, fresh: bool = False) -> list[dict]:
         """What only the user can answer about what went wrong, looked for every five minutes."""
@@ -1509,11 +1531,26 @@ class JarvisApp:
         return mistakes.review(self.db)
 
     def set_keep_recordings(self, keep: bool) -> dict:
-        """Turning it off also deletes the recordings that were kept."""
-        self.settings.set("keep_recordings", keep)
-        if not keep:
-            delete_recordings()
+        """Only about future recordings: the ones already kept stay until the user deletes them."""
+        self.settings.set("keep_recordings", bool(keep))
+        self.settings.set("recordings_asked", True)
         return self.talk_log()
+
+    def set_keep_history(self, keep: bool) -> dict:
+        """Only about what is said from now on: older history stays."""
+        self.settings.set("keep_history", bool(keep))
+        return self.talk_log()
+
+    def plan_deletion(self, scope: str) -> dict:
+        """What "Delete…" would remove (what, how many, what stays), before anything goes."""
+        try:
+            return retention.plan(self.db, self.recordings, scope) | {"error": None}
+        except ValueError as error:
+            return {"scope": scope, "count": 0, "error": str(error)}
+
+    def delete_saved(self, scope: str, token: str) -> dict:
+        """The user said yes to that plan: delete exactly it, or nothing if it changed."""
+        return retention.delete(self.db, self.recordings, scope, token)
 
     def provider_list(self) -> dict:
         """The user's AI providers (never their keys) and which one answers."""

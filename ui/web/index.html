@@ -385,6 +385,7 @@
             <span class="setting-text"><span class="setting-title">Names and words to get right</span><span class="note">Separate with commas. When Jarvis hears something close, it uses your spelling.</span></span>
             <input id="custom-words" type="text" placeholder="Ana, Spotify, VS Code, Bucharest">
           </label>
+          <p class="note">Where your words go: Parakeet, Whisper and Moonshine turn speech into text on this PC; Deepgram sends your voice online. The text then goes to the AI service you chose (Claude unless you picked another), also in private chat. The online voice sends Jarvis's spoken words to Microsoft; the local voices run on this PC. Recordings and text history stay on this PC: choose what is kept in the talk log.</p>
           <div class="setting setting-wide">
             <span class="setting-text"><span class="setting-title">Corrections you taught</span><span class="note">Open a turn in the talk log and type what you really said to add one.</span></span>
             <ul id="corrections" class="memories"></ul>
@@ -668,6 +669,14 @@
       </button>
     </div>
     <div class="panel-body">
+      <section id="recordings-ask" class="card" hidden>
+        <h3>Keep recordings of what you say?</h3>
+        <p id="recordings-ask-text" class="note"></p>
+        <div class="filters">
+          <button id="recordings-yes" type="button" class="secondary">Keep them</button>
+          <button id="recordings-no" type="button" class="secondary">Don't keep them</button>
+        </div>
+      </section>
       <section id="questions-card" class="card" hidden>
         <h3>Only you can answer these</h3>
         <ul id="questions" class="memories"></ul>
@@ -690,13 +699,34 @@
       </section>
       <div id="turns" class="turns"></div>
       <section class="card">
+        <h3>What Jarvis keeps</h3>
         <div class="row">
           <div>
             <div class="row-title">Keep my recordings</div>
-            <div class="note">The last 50, on this PC only, so you can play what Jarvis heard. Turning this off deletes them.</div>
+            <div class="note">The sound of the last 50 things you said, on this PC only, so you can play what Jarvis heard. Turning this off only stops new ones: <span id="recordings-count"></span></div>
           </div>
           <span class="switch"><input id="keep-recordings" type="checkbox"><span class="track"></span></span>
         </div>
+        <div class="row">
+          <div>
+            <div class="row-title">Keep text history</div>
+            <div class="note">Your conversations and the words in this log, on this PC only. Off: the open conversation still goes on while Jarvis runs, but nothing new is saved, so old conversations, search, habits and mistake notes only have what was saved before. Turning this off deletes nothing.</div>
+          </div>
+          <span class="switch"><input id="keep-history" type="checkbox"><span class="track"></span></span>
+        </div>
+        <div class="filters">
+          <button id="delete-recordings" type="button" class="secondary">Delete recordings…</button>
+          <button id="delete-talk-text" type="button" class="secondary">Delete talk log text…</button>
+        </div>
+        <div id="delete-ask" hidden>
+          <p id="delete-what" class="note"></p>
+          <div class="filters">
+            <button id="delete-confirm" type="button" class="secondary">Delete</button>
+            <button id="delete-cancel" type="button" class="secondary">Cancel</button>
+          </div>
+        </div>
+        <p id="delete-note" class="note" role="status"></p>
+        <p class="note">Backups, and what was already sent to online services, are not changed here. What is kept where: documentation/data-map.md.</p>
       </section>
     </div>
   </aside>
