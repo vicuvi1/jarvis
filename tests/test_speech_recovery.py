@@ -14,10 +14,10 @@ from pipecat.frames.frames import (
     TTSSpeakFrame,
 )
 
+from tests.test_engine import engine  # noqa: F401
 from voice import edge
 from voice.edge import EdgeFirst, EdgeVoice
 from voice.reply_cache import ReplyCache
-from tests.test_engine import engine  # noqa: F401
 
 
 class ScriptedEdge(EdgeVoice):
@@ -38,7 +38,7 @@ class ScriptedEdge(EdgeVoice):
                 if step == "hang":
                     self.reached.set()
                     await asyncio.Event().wait()
-                elif isinstance(step, BaseException) or isinstance(step, type):
+                elif isinstance(step, (BaseException, type)):
                     raise step
                 else:
                     yield step
