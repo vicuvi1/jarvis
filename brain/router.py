@@ -39,6 +39,18 @@ def without_small_words(text: str) -> str:
     return SMALL_WORDS_LAST.sub("", SMALL_WORDS_FIRST.sub("", text.strip()))
 
 
+# Only politeness and the name: "Can you turn the volume up, please?" -> "turn the volume up".
+# Unlike the small words above, never "okay", "yes", "no", "and" or "now", which can change what is
+# meant, so a "confirm" intent may match it too (it still asks before anything happens).
+COURTESY_FIRST = re.compile(r"^(?:(?:hey|jarvis|uh|um|please|can you|could you|would you|will you)"
+                            r"\b[,.]? *)+", re.IGNORECASE)
+COURTESY_LAST = re.compile(r"(?:,? (?:please|for me|jarvis))+[.!?]*$", re.IGNORECASE)
+
+
+def without_courtesy(text: str) -> str:
+    return COURTESY_LAST.sub("", COURTESY_FIRST.sub("", text.strip()))
+
+
 @dataclass
 class RouterReply:
     """What to say. needs_confirmation: the action waits in the confirm gate for a yes."""
@@ -97,6 +109,7 @@ class Router:
         matched, or the intent's handler returned None: "that's not for me after all")."""
         text = self.weather_follow_up(text)
         found = (self.manager.match(text) or self.safe_match(without_small_words(text))
+                 or self.manager.match(without_courtesy(text))
                  or self.manager.match(fix_sound_alikes(text)))
         if not found:
             return await self.answer_several(without_small_words(text))

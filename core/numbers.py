@@ -8,6 +8,12 @@ UNITS = {
 TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
         "eighty": 80, "ninety": 90}
 
+# 0-99 said in words ("thirty", "fifty-five"), for a pattern: spoken_number() reads it.
+WORDS = [word for word in UNITS if word not in ("a", "an")]
+NUMBER_WORDS = (r"(?:(?:" + "|".join(TENS) + r")(?:[ -](?:"
+                + "|".join(word for word in WORDS if 1 <= UNITS[word] <= 9) + r"))?|"
+                + "|".join(WORDS) + ")")
+
 
 def spoken_number(text: str) -> int | None:
     """The number in text, or None if it isn't one."""

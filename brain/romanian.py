@@ -62,11 +62,13 @@ COMMANDS = [
             "open {name}", "Deschid {name}."),
     Command(r"(?:cât|cat) (?:timp )?(?:a mai rămas|a mai ramas|mai e|mai este)(?: din cronometru)?",
             "how much time is left", ""),
+    Command(r"(?:cât|cat) (?:timp )?mai are (?:cronometrul|timerul)", "how much time is left", ""),
 ]
-TIME = re.compile(r"(?:cât|cat|ce) (?:e|este) (?:ora|ceasul)|ce oră e|ce ora e|ce oră este|ce ora este|"
-                  r"cât e ceasul|cat e ceasul|(?:îmi|imi) spui (?:cât|cat) e ora")
-DATE = re.compile(r"ce (?:zi|dată|data) (?:e|este)(?: azi| astăzi| astazi)?|"
-                  r"(?:în|in) ce (?:zi|dată|data) suntem(?: azi| astăzi| astazi)?")
+TELL = r"(?:spune ?mi |(?:îmi|imi) spui )?"
+TIME = re.compile(rf"{TELL}(?:(?:cât|cat|ce) (?:e|este) (?:ora|ceasul)|ce oră e|ce ora e|ce oră este|"
+                  rf"ce ora este|cât e ceasul|cat e ceasul){PLEASE}")
+DATE = re.compile(rf"{TELL}(?:ce (?:zi|dată|data) (?:e|este)(?: azi| astăzi| astazi)?|"
+                  rf"(?:în|in) ce (?:zi|dată|data) suntem(?: azi| astăzi| astazi)?){PLEASE}")
 SWITCH = re.compile(r"(?:(?:speak|talk|switch to|answer in|reply in) (?P<en>romanian|english)(?: please)?|"
                     r"(?:vorbește|vorbeste|vorbim|răspunde|raspunde|treci)(?: ?mi)? (?:în|in|pe) "
                     r"(?P<ro>română|romana|romaneste|românește|engleză|engleza|englezește|englezeste)"
