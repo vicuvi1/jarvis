@@ -14,6 +14,7 @@ from pipecat.processors.frame_processor import FrameProcessor
 from voice.audio import apply_gain, gain_db_for
 
 MIN_SECONDS = 0.3
+PRE_ROLL_SECS = 0.2
 LEVEL_EVERY_SECS = 0.08
 
 
@@ -34,6 +35,7 @@ class PushToTalkGate(FrameProcessor):
         self.muted = False
         self.last_audio_at = time.monotonic()
         self.chunks: list[InputAudioRawFrame] = []
+        self.pre_roll: list[InputAudioRawFrame] = []
         self.released_at: float | None = None
         self.trailing_ms = None
 
@@ -41,7 +43,8 @@ class PushToTalkGate(FrameProcessor):
         if self.held:
             return
         self.held = True
-        self.chunks = []
+        self.chunks = list(self.pre_roll)
+        self.pre_roll.clear()
         await self.broadcast_interruption()
         await self.push_frame(ProposedUserStartedSpeakingFrame())
 
@@ -90,6 +93,11 @@ class PushToTalkGate(FrameProcessor):
             if self.held and not self.muted:
                 self.chunks.append(frame)
                 self.report_level(frame)
+            elif not self.muted:
+                self.pre_roll.append(frame)
+                max_bytes = int(PRE_ROLL_SECS * frame.sample_rate * frame.num_channels * 2)
+                while len(self.pre_roll) > 1 and sum(len(f.audio) for f in self.pre_roll) > max_bytes:
+                    self.pre_roll.pop(0)
             return
         await self.push_frame(frame, direction)
 

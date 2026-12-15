@@ -9,6 +9,7 @@
   Kept light on purpose: a stronger version scored lower with a speech-quality model (DNSMOS
   3.38 against 3.42 without polish; these settings stay at 3.40-3.42).
 """
+import asyncio
 import re
 
 import numpy as np
@@ -17,8 +18,8 @@ from scipy import signal
 
 from voice.delivery import BRIGHT, GENTLE
 
-COMMA_PAUSE = 0.14
-SENTENCE_PAUSE = 0.32
+COMMA_PAUSE = 0.06
+SENTENCE_PAUSE = 0.14
 # Share of the first voice of the blend (George) for each mood.
 MOOD_MIX = {"plain": 0.6, "happy": 0.35, "serious": 0.8, "warm": 0.5}
 # Bad news a little slower than voice/delivery.py's rate_for makes it.
@@ -28,7 +29,7 @@ SERIOUS = re.compile(r"\b(?:afraid|unfortunately|sorry|failed|couldn't|can't|pro
 WARM = re.compile(r"\b(?:don't worry|no worries|no problem|it's okay|easy fix|take your time|"
                   r"here for you|shall i|want me to)\b", re.IGNORECASE)
 HAPPY = re.compile(r"\b(?:brilliant|awesome|amazing|wonderful|nice one|great news)\b", re.IGNORECASE)
-PIECE_END = re.compile(r"(?<=[,;:.!?])\s+")
+PIECE_END = re.compile(r"(?<=[.!?])\s+")
 
 
 def mood(text: str) -> str:
@@ -43,7 +44,7 @@ def mood(text: str) -> str:
 
 
 def pieces(text: str) -> list[tuple[str, float]]:
-    """The text cut at commas and sentence ends, each piece with the pause after it."""
+    """The text cut at sentence ends, each sentence with the pause after it."""
     parts = [part for part in PIECE_END.split(text.strip()) if part]
     return [(part, SENTENCE_PAUSE if part.endswith((".", "!", "?")) else COMMA_PAUSE)
             for part in parts]
@@ -82,6 +83,7 @@ class Colour:
     blend_speed = 1.0
     moods = None  # mood -> voice name, set for blended voices
     polish = None
+    use_polish = False
 
     async def run_tts(self, text: str, context_id: str):
         settings = self._settings
@@ -104,10 +106,17 @@ class Colour:
                     continue
                 if rate != self.polish.rate:
                     self.polish = Polish(rate)
-                sound = self.polish(np.concatenate(audio) / 32767)
-                tail = len(self.polish.room) - 1
+                raw = np.concatenate(audio) / 32767
+                if self.use_polish:
+                    sound = await asyncio.to_thread(self.polish, raw)
+                    tail = len(self.polish.room) - 1
+                else:
+                    sound, tail = raw, 0
                 sound = np.concatenate([sound, np.zeros(max(0, int(rate * pause) - tail))])
-                yield TTSAudioRawFrame(audio=(sound * 32767).astype(np.int16).tobytes(),
-                                       sample_rate=rate, num_channels=1, context_id=context_id)
+                pcm = (sound * 32767).astype(np.int16)
+                step = max(1, rate // 25)
+                for start in range(0, len(pcm), step):
+                    yield TTSAudioRawFrame(audio=pcm[start:start + step].tobytes(),
+                                           sample_rate=rate, num_channels=1, context_id=context_id)
         finally:
             settings.voice, settings.speed = voice, speed

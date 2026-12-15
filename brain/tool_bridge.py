@@ -36,8 +36,20 @@ IMAGE_NOTE = (
 )
 
 
+NOT_FOR_VOICE = ("hidden_browser__", "clock__now")
+SKIP_WHEN_NOT_READY = {"coding", "phone", "todo", "google", "telegram"}
+
+
 def tool_sources(manager: PluginManager, mcp=None) -> list:
     return [manager, mcp] if mcp else [manager]
+
+
+def _include_in_voice(full_name: str, owner) -> bool:
+    if full_name.startswith(NOT_FOR_VOICE):
+        return False
+    plugin = getattr(owner, "plugin", None)
+    name = getattr(owner, "name", "")
+    return not (plugin and name in SKIP_WHEN_NOT_READY and plugin.not_ready())
 
 
 def tools_schema(manager: PluginManager, mcp=None) -> ToolsSchema | None:
@@ -49,7 +61,8 @@ def tools_schema(manager: PluginManager, mcp=None) -> ToolsSchema | None:
             required=tool.input_schema.get("required", []),
         )
         for source in tool_sources(manager, mcp)
-        for full_name, (_, tool) in source.tools().items()
+        for full_name, (owner, tool) in source.tools().items()
+        if _include_in_voice(full_name, owner)
     ]
     return ToolsSchema(standard_tools=tools) if tools else None
 PICTURE_GONE = ("[An earlier picture from a tool was here. It was removed when a newer one "

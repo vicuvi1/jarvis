@@ -10,13 +10,16 @@ from core.loops import loop_health
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.settings import env_var
 from voice.audio import input_devices
+from voice.speech import (
+    HUGGING_FACE_MODELS,
+    PARAKEET_FOLDER,  # noqa: F401
+    SPEECH_CACHE_DIR,
+    stt_model_folder,
+    voice_model_files,
+)
 
 CLAUDE_SERVER = ("api.anthropic.com", 443)
 CONNECT_TIMEOUT_SECS = 3
-HUGGING_FACE_MODELS = Path.home() / ".cache" / "huggingface" / "hub"
-PIPECAT_MODELS = Path.home() / ".cache" / "pipecat"
-PARAKEET_FOLDER = "models--istupakov--parakeet-tdt-0.6b-v2-onnx"
-KOKORO_FILES = {"kokoro": "kokoro-v1.0.int8.onnx", "natural": "kokoro-v1.0.onnx"}
 
 
 LOW_DISK_GB = 5
@@ -44,22 +47,13 @@ async def online() -> bool:
 
 
 def stt_folder(stt: str, language: str) -> Path | None:
-    """Where the chosen speech recognition keeps its downloaded model. None when there is
-    nothing to look for: Deepgram runs online and Moonshine keeps its own cache."""
-    if language != "en":
-        stt = "whisper-small" if stt in ("parakeet", "moonshine-base") else stt.removesuffix(".en")
-    if stt == "parakeet":
-        return HUGGING_FACE_MODELS / PARAKEET_FOLDER
-    if stt.startswith("whisper-"):
-        return HUGGING_FACE_MODELS / f"models--Systran--faster-{stt}"
-    return None
+    """Where the chosen speech recognition keeps its downloaded model."""
+    return stt_model_folder(stt, language, HUGGING_FACE_MODELS)
 
 
 def voice_files(tts: str, language: str) -> list[Path]:
     """The downloaded voice model files for the chosen voice and language."""
-    if tts in KOKORO_FILES and language == "en":
-        return list((PIPECAT_MODELS / "kokoro-onnx").glob(KOKORO_FILES[tts]))
-    return list((PIPECAT_MODELS / "piper").glob(f"{language}_*.onnx"))
+    return voice_model_files(tts, language, SPEECH_CACHE_DIR)
 
 
 def speech_checks(stt: str, tts: str, language: str) -> list[Check]:
@@ -71,7 +65,7 @@ def speech_checks(stt: str, tts: str, language: str) -> list[Check]:
                                  f"{stt}: missing {folder}"))
     checks.append(Check(True, "the voice model is here") if voice_files(tts, language)
                   else Check(False, "the voice model is not downloaded yet",
-                             f"{tts}, language {language}: nothing in {PIPECAT_MODELS}"))
+                             f"{tts}, language {language}: nothing in {SPEECH_CACHE_DIR}"))
     return checks
 
 

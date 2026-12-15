@@ -25,7 +25,7 @@ def checked(jarvis, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(module, "env_var", lambda name: "sk-test")
     monkeypatch.setattr(module, "input_devices", lambda: [{"index": 1, "name": "Webcam"}])
     monkeypatch.setattr(module, "HUGGING_FACE_MODELS", tmp_path / "hf")
-    monkeypatch.setattr(module, "PIPECAT_MODELS", tmp_path / "pipecat")
+    monkeypatch.setattr(module, "SPEECH_CACHE_DIR", tmp_path / "pipecat")
     monkeypatch.setattr(module.shutil, "disk_usage", lambda folder: shutil_usage(total=1e12, used=0, free=100e9))
     monkeypatch.setattr(module, "loop_health", list)
     (tmp_path / "hf" / module.PARAKEET_FOLDER).mkdir(parents=True)

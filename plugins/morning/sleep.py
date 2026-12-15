@@ -81,8 +81,8 @@ def insights(nights: list[tuple[float, float, int | None]], goal_hours: float) -
         if len(yes) >= 3 and len(no) >= 3:
             a, b = sum(yes) / len(yes), sum(no) / len(no)
             if abs(a - b) >= 0.5:
-                found.append((abs(a - b), f"You rate your sleep {a:.1f} out of 5 after {good}, "
-                                           f"and {b:.1f} after {other}."))
+                found.append((abs(a - b), (f"You rate your sleep {a:.1f} out of 5 after {good}, "
+                                           f"and {b:.1f} after {other}.")))
     return [text for _, text in sorted(found, key=lambda pair: -pair[0])[:2]]
 
 
@@ -169,10 +169,10 @@ def weekly_report(nights: list[tuple[str, float, float, int | None]], goal_hours
     day = lambda i: date.fromisoformat(nights[i][0]).strftime("%A")
     spread = spread_minutes([bed for _, bed, _, _ in nights])
     average = sum(hours) / len(hours)
-    said = [f"Your sleep this week: {say_length(average * 3600)} a night on average over "
-            f"{len(nights)} nights.",
-            f"Best on {day(best)} with {say_length(hours[best] * 3600)}, shortest on {day(worst)} "
-            f"with {say_length(hours[worst] * 3600)}.",
+    said = [(f"Your sleep this week: {say_length(average * 3600)} a night on average over "
+            f"{len(nights)} nights."),
+            (f"Best on {day(best)} with {say_length(hours[best] * 3600)}, shortest on {day(worst)} "
+            f"with {say_length(hours[worst] * 3600)}."),
             f"Your bedtimes varied by about {say_length(spread * 60)}."]
     if spread > 60:
         said.append("To try this week: go to bed within half an hour of the same time every night.")

@@ -66,7 +66,7 @@ from voice.edge import edge_for
 from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
 from voice.name import without_name
 from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe
-from voice.profiles import device_pair
+from voice.profiles import device_pair, is_speaker_output
 from voice.push_to_talk import PushToTalkGate
 from voice.silence import SilentReply
 from voice.speech import make_tts, pronounce_english, voice_for, warm_up
@@ -394,7 +394,7 @@ class VoiceEngine:
                 audio_in_enabled=True,
                 audio_out_enabled=True,
                 # Pipecat buffers 10 ms blocks before each hardware write.
-                audio_out_10ms_chunks={"piper": 4, "kokoro": 6, "natural": 8}.get(settings["tts"], 4),
+                audio_out_10ms_chunks={"piper": 4, "kokoro": 10, "natural": 10}.get(settings["tts"], 4),
                 input_device_index=existing_input_device(settings["input_device"]),
             )
         )
@@ -412,12 +412,16 @@ class VoiceEngine:
                                  echo_lost_db=transport.echo.lost_db,
                                  hear=transcribe if parakeet else None)
         self.gate.apply_profile(self.manager.app_settings.get("audio_profiles").get(self.pair, {}))
+        self.gate.on_speakers = is_speaker_output(self.pair)
+        self.on_event({"type": "audio_profile", "speakers": self.gate.on_speakers, "pair": self.pair})
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
         language = settings["language"]
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
         edge, edge_mode = edge_for(settings)
-        logger.info(f"Voice: {f'{edge.voice} via edge-tts ({edge_mode})' if edge else 'local only'}")
+        cloud = {"openai": "OpenAI gpt-4o-mini-tts", "cartesia": "Cartesia Sonic"}.get(edge_mode)
+        label = f"{edge.voice} via edge-tts ({edge_mode})" if edge else (cloud or "local only")
+        logger.info(f"Voice: {label}")
         tts = await asyncio.to_thread(
             make_tts, language, settings["tts"], voice_for(settings), edge, edge_mode
         )

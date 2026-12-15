@@ -239,6 +239,7 @@ class TimersPlugin(BasePlugin):
                     rf"(?:please )?(?:set|start) (?:a |an )?timer for {DURATION}",
                     rf"(?:set |start )?(?:a |an )?{NUMBER}[ -](?P<unit>second|minute|hour) timer",
                     rf"timer (?:for )?{DURATION}",
+                    rf"(?:please )?wake me(?: up)? in {DURATION}",
                 ],
                 handler=self.timer_intent,
                 examples=["Set a timer for 5 minutes", "10 minute timer"],

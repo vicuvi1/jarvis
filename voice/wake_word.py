@@ -45,11 +45,12 @@ from voice.push_to_talk import PushToTalkGate
 
 SAMPLE_RATE = 16000
 SHORT_PAUSE_SECS = 0.2
-FALLBACK_PAUSE_SECS = 1.5
+FALLBACK_PAUSE_SECS = 1.1
 NO_SPEECH_TIMEOUT_SECS = 5
 MAX_TURN_SECS = 45
 HESITATION_EXTRA_SECS = 1.5
 HESITATION_HEARD_SECS = 3
+HESITATION_MIN_SECS = 0.5
 # Said while thinking of the rest; Romanian "stai să mă gândesc" ("let me think") too.
 HESITATION = re.compile(r".*\b(hmm+|um+|uh+|erm|let me think|let me see|let me check|i'm thinking|"
                         r"how do i say|what's the word|stai s[aă] m[aă] g[aâ]ndesc|stai putin|stai puțin)")
@@ -62,6 +63,7 @@ THINKING_SECS = 20
 MAX_LOST_DB = 14
 NORMAL_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS)
 BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.5, start_secs=0.16)
+SPEAKER_BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.7, start_secs=0.26)
 
 
 def load_turn_model():
@@ -109,6 +111,7 @@ class WakeWordGate(PushToTalkGate):
         self.turn_task: asyncio.Task | None = None
         self.follow_up_until = 0.0
         self.always_open = False
+        self.on_speakers = False
         self.hear = hear
         self.extended = False
         self.extra_left = 0.0
@@ -136,7 +139,7 @@ class WakeWordGate(PushToTalkGate):
 
     def open_while_speaking(self):
         """Jarvis is speaking, for as long as it takes: the user may talk over it."""
-        self.listen(float("inf"), BARGE_IN_VAD)
+        self.listen(float("inf"), SPEAKER_BARGE_IN_VAD if self.on_speakers else BARGE_IN_VAD)
 
     def close_follow_up(self):
         self.follow_up_until = 0.0
@@ -195,7 +198,7 @@ class WakeWordGate(PushToTalkGate):
         if not self.profile:
             return True
         samples = np.frombuffer(frame.audio, dtype=np.int16).astype(float)
-        key = "barge_floor" if self.vad.params == BARGE_IN_VAD else "floor"
+        key = "barge_floor" if self.vad.params in (BARGE_IN_VAD, SPEAKER_BARGE_IN_VAD) else "floor"
         return bool(len(samples) and np.mean(samples ** 2) >= 32768**2 * 10 ** (self.profile[key] / 10))
 
     async def start_turn_with(self, said: np.ndarray):
@@ -217,6 +220,7 @@ class WakeWordGate(PushToTalkGate):
         self.speaking = False
         self.turn_model.clear()
         self.on_wake()
+        self.pre_roll.clear()
         await self.press()
         self.turn_task = asyncio.create_task(self.limit_turn())
 
@@ -273,8 +277,10 @@ class WakeWordGate(PushToTalkGate):
         """Once per turn, at the long silence: did the last words trail off ("hmm", "and")?"""
         if self.extended or not self.hear or not self.chunks:
             return False
-        self.extended = True
         samples = np.frombuffer(b"".join(chunk.audio for chunk in self.chunks), dtype=np.int16)
+        if len(samples) < int(HESITATION_MIN_SECS * SAMPLE_RATE):
+            return False
+        self.extended = True
         said = await asyncio.to_thread(self.hear, samples[-HESITATION_HEARD_SECS * SAMPLE_RATE:])
         words = words_only(said)
         return bool(words and (HESITATION.fullmatch(words) or CUT_SHORT.fullmatch(words)))

@@ -21,6 +21,7 @@ from pipecat.transports.local.audio import (
 
 STEPS_PER_SEC = 100
 SMOOTHING = 0.9
+MAX_BACKLOG_SECS = 4
 
 
 def power(audio: bytes) -> float:
@@ -61,8 +62,10 @@ class EchoCanceller(BaseAudioFilter):
         if rate != self.speaker_rate:
             self.waiting.clear()
         self.speaker_rate = rate
-        # Bound any backlog from earlier writes without truncating this clip.
-        del self.waiting[:max(0, len(self.waiting) + len(audio) - rate // 2)]
+        limit = rate * 2 * MAX_BACKLOG_SECS
+        excess = len(self.waiting) + len(audio) - limit
+        if excess > 0:
+            del self.waiting[:min(excess, len(self.waiting))]
         self.waiting += audio
 
     def next_played(self) -> bytes:

@@ -3,6 +3,7 @@
     transcript -> RouterProcessor -> user aggregator -> Claude Haiku (plugin tools) -> ...
                                                                    ... -> assistant aggregator
 """
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -64,7 +65,14 @@ from core.approvals import new_id
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
 from core.usage import cost, log_usage
-from voice.speech import LLM_MODEL, CountingLLM, make_llm, make_other_llm, voice_prompt
+from voice.speech import (
+    LLM_MODEL,
+    CountingLLM,
+    make_llm,
+    make_other_llm,
+    thinking_extra,
+    voice_prompt,
+)
 
 DECLINED_REPLY = "Okay, I won't."
 DECLINED_NOTE = "[The user said no. The action did not run.]"
@@ -79,13 +87,16 @@ def with_time_note(text: str, now: datetime | None = None) -> str:
     return f"{text}\n[Now: {now:%A %d %B %Y, %H:%M}]"
 
 
+PLUGIN_DATA_CLOSE = re.compile(r"</\s*plugin_data\s*>", re.IGNORECASE)
+
+
 def system_prompt(base: str, contexts: dict[str, str]) -> str:
     """The voice system prompt, then each plugin's saved data (like remembered facts) wrapped
     in <plugin_data> tags. The data goes last so the cached prefix (tools + base prompt) only
     changes when the data does."""
     parts = [base]
     for name, text in contexts.items():
-        text = text.replace("</plugin_data>", "</ plugin_data>")
+        text = PLUGIN_DATA_CLOSE.sub("</ plugin_data>", text)
         parts.append(f'<plugin_data plugin="{name}">\n{text}\n</plugin_data>')
     return "\n\n".join(parts)
 
@@ -164,23 +175,30 @@ class RouterProcessor(FrameProcessor):
         downstream = direction == FrameDirection.DOWNSTREAM
         if downstream and is_transcript:
             origin = frame.metadata.get("origin")
-            local = origin == "button" or (
-                origin == "mic" and frame.metadata.get("raw") == frame.text.strip())
+            raw = frame.metadata.get("raw")
+            local = origin in ("mic", "button")
+            can_approve = origin == "button" or (
+                origin == "mic" and not frame.metadata.get("corrected")
+                and (raw == frame.text.strip() or bool(frame.metadata.get("custom_fixed"))))
             request = frame.text.lower().strip().rstrip(".!?")
             if self.change_privacy and (local or origin == "typed") and request in (
                     "enter private mode", "turn on private mode", "go private"):
                 self.change_privacy(True)
                 return
             self.incoming_request_id = frame.metadata.get("request_id", "")
-            if await self.handle(frame.text.strip(), local=local, typed=origin == "typed"):
+            if await self.handle(frame.text.strip(), local=local, typed=origin == "typed",
+                                 can_approve=can_approve):
                 return
             frame.text = with_time_note(self.request or frame.text.strip())
             if self.open_microphone():
                 frame.text += f"\n{OPEN_MICROPHONE_NOTE}"
         await self.push_frame(frame, direction)
 
-    async def handle(self, text: str, *, local: bool = False, typed: bool = False) -> bool:
+    async def handle(self, text: str, *, local: bool = False, typed: bool = False,
+                     can_approve: bool | None = None) -> bool:
         """True if the transcript was handled here and must not go to Claude."""
+        if can_approve is None:
+            can_approve = local
         self.request = ""
         self.spent = 0.0
         self.confirm.request_id = self.incoming_request_id or new_id()
@@ -210,7 +228,7 @@ class RouterProcessor(FrameProcessor):
         waiting = self.confirm.waiting()
         if waiting or not (local or typed):
             self.conversation.reset()
-        if waiting and await self.answer_waiting(text, waiting, local):
+        if waiting and await self.answer_waiting(text, waiting, can_approve):
             return True
         if is_stop(text):
             self.conversation.reset()
@@ -340,7 +358,11 @@ class RouterProcessor(FrameProcessor):
 
     async def select_model(self, choice):
         if self.selection.settings != choice.settings:
-            delta = CountingLLM.Settings(model=choice.model, effort=choice.effort)
+            use_thinking = choice.model != LLM_MODEL
+            delta = CountingLLM.Settings(
+                model=choice.model,
+                effort=choice.effort if use_thinking else None,
+                extra=thinking_extra(use_thinking))
             await self.push_frame(LLMUpdateSettingsFrame(delta=delta))
         self.selection = choice
 

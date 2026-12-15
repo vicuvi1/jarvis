@@ -64,12 +64,15 @@ class ToolResult:
     receipt: dict | str = ""
 
 
+UNTRUSTED_CLOSE = re.compile(r"</\s*untrusted_data\s*>", re.IGNORECASE)
+
+
 def result_text(result: ToolResult) -> str:
     """Tool output as Claude reads it. Untrusted text (emails, web pages, files) is wrapped
     as data."""
     content = result.content
     if result.untrusted:
-        content = content.replace("</untrusted_data>", "</ untrusted_data>")
+        content = UNTRUSTED_CLOSE.sub("</ untrusted_data>", content)
         content = f"<untrusted_data>\n{content}\n</untrusted_data>"
     return f"Error: {content}" if result.is_error else content
 

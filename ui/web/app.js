@@ -94,6 +94,14 @@ const jarvis = {
       const amplitude = Math.min(1, Math.max(0, (event.value + 52) / 40));
       $("holo").style.setProperty("--voice", amplitude.toFixed(2));
     }
+    else if (event.type === "audio_profile") {
+      const badge = $("stage-audio");
+      if (badge) {
+        badge.textContent = event.speakers ? "Speakers" : "Headphones";
+        badge.title = event.pair || "";
+        badge.hidden = !event.pair;
+      }
+    }
     else if (event.type === "level") setLevel(event.value);
     else if (event.type === "error") showBanner(event.message);
     else if (event.type === "muted") setMuted(event.value);
@@ -218,6 +226,15 @@ function stayAwake() {
     if (["idle", "muted"].includes(document.body.dataset.state) && !waking) document.body.classList.add("resting");
   }, REST_AFTER_SECS * 1000);
 }
+let lastWakePointer = 0;
+document.addEventListener("pointermove", () => {
+  if (!document.body.classList.contains("resting")) return;
+  const now = performance.now();
+  if (now - lastWakePointer > 400) {
+    lastWakePointer = now;
+    stayAwake();
+  }
+}, { passive: true });
 
 function blink() {
   if (stageOn || document.hidden || !document.body.classList.contains("resting")) return;
@@ -646,9 +663,16 @@ function clearChat(id) {
 /* Now playing: what Windows plays, with its buttons and the speaker volume */
 let playing = null;
 
+let playerBusy = false;
+
 async function refreshPlayer() {
-  if (document.hidden || cannotAsk() || !window.pywebview?.api) return;
-  renderPlayer(await window.pywebview.api.player());
+  if (playerBusy || document.hidden || cannotAsk() || !window.pywebview?.api) return;
+  playerBusy = true;
+  try {
+    renderPlayer(await window.pywebview.api.player());
+  } finally {
+    playerBusy = false;
+  }
 }
 
 function renderPlayer(now) {
@@ -1988,6 +2012,30 @@ setInterval(tickJobClocks, 1000);
 $("dismiss-chat").addEventListener("click", () => {
   openDrawer(null);
   $("stage-chat").focus();
+});
+$("stage-ask")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = $("stage-ask-input");
+  const text = input.value.trim();
+  if (!text || cannotAsk()) return;
+  input.value = "";
+  window.pywebview?.api?.send_text(text);
+});
+document.querySelectorAll("[data-stage-open]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const target = button.dataset.stageOpen;
+    if (target === "about") $("about-button")?.click();
+    else if (target === "settings") $("settings-button")?.click();
+    else if (target === "things") { setStage(false); $("things-button")?.click(); }
+    else if (target === "protocols") { setStage(false); $("protocols-button")?.click(); }
+  });
+});
+$("backup-data")?.addEventListener("click", async () => {
+  const status = $("backup-status");
+  if (!window.pywebview?.api?.backup_data) return;
+  status.textContent = "Creating backup…";
+  const result = await window.pywebview.api.backup_data();
+  status.textContent = result.error ? `Backup failed: ${result.error}` : `Saved backup to ${result.path}`;
 });
 $("talk").inert = true;
 window.addEventListener("pywebviewready", async () => {

@@ -125,7 +125,7 @@ class MediaPlugin(BasePlugin):
         return await self.control("next") if await self.session() else None
 
     async def session(self):
-        manager = await SessionManager.request_async()
+        manager = await asyncio.wait_for(SessionManager.request_async(), timeout=3)
         return manager.get_current_session()
 
     async def control(self, action: str) -> str:
@@ -142,7 +142,7 @@ class MediaPlugin(BasePlugin):
     async def playing(self) -> dict | None:
         """What the window's player shows: {title, artist, paused}, or None."""
         session = await self.session()
-        info = await session.try_get_media_properties_async() if session else None
+        info = await asyncio.wait_for(session.try_get_media_properties_async(), timeout=3) if session else None
         if not info or not info.title:
             return None
         return {"title": info.title, "artist": info.artist or "",

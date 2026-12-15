@@ -99,6 +99,7 @@ function fillSettings() {
   fillSelect($("dictation-key"), Object.entries(state.dictation_keys), state.settings.dictation_key);
   $("dictation-cleanup").checked = state.settings.dictation_cleanup;
   fillSelect($("explain-key"), Object.entries(state.dictation_keys), state.settings.explain_key);
+  fillSelect($("stop-key"), Object.entries(state.dictation_keys), state.settings.stop_key);
   $("follow-up").checked = state.settings.follow_up;
   $("barge-in").checked = state.settings.barge_in;
   fillAlerts();
@@ -132,6 +133,7 @@ async function saveSettings() {
     dictation_key: $("dictation-key").value,
     dictation_cleanup: $("dictation-cleanup").checked,
     explain_key: $("explain-key").value,
+    stop_key: $("stop-key").value,
     follow_up: $("follow-up").checked,
     barge_in: $("barge-in").checked,
     quiet_music: $("quiet-music").checked,

@@ -27,7 +27,7 @@
       <button id="setup-button" type="button" class="place" hidden><span class="place-dot"></span>Connect<b id="bar-setup"></b></button>
       <button class="place" type="button" data-commands aria-label="Commands" aria-haspopup="dialog" aria-keyshortcuts="Control+Space" title="Commands (Ctrl + Space)">Commands</button>
       <button id="everything-button" type="button" class="place">Everything I can do</button>
-      <button id="offline-brief" type="button" class="place">Inbox briefing · Sample</button>
+      <button id="offline-brief" type="button" class="place" hidden>Inbox briefing · Sample</button>
       <button id="things-button" type="button" class="place">My things</button>
       <button id="protocols-button" type="button" class="place">Protocols</button>
       <button id="about-button" type="button" class="place">About you<b id="about-count"></b></button>
@@ -285,6 +285,10 @@
               <option value="full">Full</option><option value="balanced">Balanced</option><option value="minimal">Minimal</option>
             </select>
           </label>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">Backup my data</span><span id="backup-status" role="status" class="note">Saves a zip of your memories, notes, protocols and history (no recordings).</span></span>
+            <span class="setting-actions"><button type="button" id="backup-data" class="secondary small">Backup now</button></span>
+          </div>
         </section>
         <section class="card alert-card" data-tab="alerts" hidden>
           <h3>Notifications</h3>
@@ -435,6 +439,10 @@
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Explain</span><span class="note">Press it: Jarvis explains the selected text, or your screen.</span></span>
             <select id="explain-key"></select>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Stop or mute</span><span class="note">Press anywhere: stops Jarvis while busy, or toggles microphone mute.</span></span>
+            <select id="stop-key"></select>
           </label>
         </section>
 
@@ -890,6 +898,7 @@
       <span id="stage-db" class="stage-db">– dB</span>
       <button id="stage-mute" class="hud-button" type="button">Mute</button></div>
       <button id="command-launch" class="hud-button" type="button" data-commands aria-label="Commands" aria-haspopup="dialog" aria-keyshortcuts="Control+Space" title="Commands (Ctrl + Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Commands</span><kbd>Ctrl Space</kbd></button>
+      <span id="stage-audio" class="stage-audio" hidden></span>
       <span id="stage-hint" class="stage-hint">Hold <kbd>Ctrl</kbd> + <kbd>1</kbd> to talk</span>
     </footer>
   </section>

@@ -18,6 +18,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from core.paths import DATA_DIR
+
 PREFIX = "Jarvis backup "
 DEFAULT_KEEP = 14
 TRIMMED = {  # table → (time column, setting with the number of days)
@@ -179,3 +181,29 @@ def restore(zip_path: Path, data_dir: Path) -> Path:
             with archive.open(name) as source, open(target, "wb") as out:
                 shutil.copyfileobj(source, out)
     return aside
+
+
+DEFAULT_BACKUP_DIR = Path.home() / "Documents" / "Jarvis" / "Backups"
+
+
+def export_backup(data_dir: Path | None = None, dest_dir: Path = DEFAULT_BACKUP_DIR) -> Path:
+    """The settings page's one-click backup: a zip of jarvis.db and plugins/*.db (no recordings
+    or speech cache), written the same safe way as the daily one."""
+    data_dir = data_dir or DATA_DIR
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y-%m-%d-%H%M%S")
+    archive = dest_dir / f"jarvis-backup-{stamp}.zip"
+    with tempfile.TemporaryDirectory() as work:
+        work = Path(work)
+        main_db = data_dir / "jarvis.db"
+        if main_db.exists():
+            copy_database(main_db, work / "jarvis.db")
+        (work / "plugins").mkdir()
+        for store in sorted((data_dir / "plugins").glob("*.db")):
+            copy_database(store, work / "plugins" / store.name)
+        partial = archive.with_suffix(".zip.part")
+        with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as zipped:
+            for file in sorted(work.rglob("*.db")):
+                zipped.write(file, file.relative_to(work).as_posix())
+        partial.replace(archive)
+    return archive

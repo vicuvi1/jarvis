@@ -129,3 +129,18 @@ def test_bad_rate_and_pitch_fall_back_to_normal():
     voice = EdgeVoice("en-GB-RyanNeural", "fast", "100")
     assert (voice.rate, voice.pitch) == ("+0%", "+0Hz")
     assert edge.RATE.fullmatch("-20%") and edge.PITCH.fullmatch("+5Hz")
+
+
+def test_openai_tts_is_offered_only_with_a_key(monkeypatch):
+    monkeypatch.setattr(edge, "env_var", lambda name: None)
+    assert "openai" not in edge.available_tts_engines()
+    assert "cartesia" not in edge.available_tts_engines()
+    assert edge_for(SETTINGS | {"tts_engine": "openai"})[1] == "auto"
+    assert edge_for(SETTINGS | {"tts_engine": "cartesia"})[1] == "auto"
+    monkeypatch.setattr(edge, "env_var", lambda name: "key" if name == "OPENAI_API_KEY" else None)
+    assert "openai" in edge.available_tts_engines()
+    assert "cartesia" not in edge.available_tts_engines()
+    assert edge_for(SETTINGS | {"tts_engine": "openai"}) == (None, "openai")
+    monkeypatch.setattr(edge, "env_var", lambda name: "key" if name == "CARTESIA_API_KEY" else None)
+    assert "cartesia" in edge.available_tts_engines()
+    assert edge_for(SETTINGS | {"tts_engine": "cartesia"}) == (None, "cartesia")

@@ -12,6 +12,19 @@ from voice.audio import input_devices
 from voice.delivery import dictionary, speak_names
 from voice.speech import make_tts
 
+HEADPHONE_WORDS = (
+    "headphone", "headset", "bose", "buds", "earbud", "airpod", "earphone",
+    "hands-free", "wh-", "wf-", "qc", "pods",
+)
+
+
+def is_speaker_output(pair: str) -> bool:
+    """True when the active output looks like speakers rather than headphones."""
+    if " / " not in (pair or ""):
+        return False
+    output = pair.split(" / ", 1)[1].lower()
+    return not any(word in output for word in HEADPHONE_WORDS)
+
 
 def device_pair(index):
     """Windows endpoint changes can leave the old PortAudio stream alive."""

@@ -11,14 +11,19 @@ import re
 import socket
 import time
 
+import aiohttp
 import av
 import edge_tts
 from loguru import logger
 from pipecat.frames.frames import ErrorFrame, TTSAudioRawFrame
 
+from core.settings import env_var
+
 TTS_ENGINES = {
     "auto": "Online voice, Kokoro when offline",
     "edge": "Online voice only (edge-tts)",
+    "openai": "Fast natural voice (OpenAI gpt-4o-mini-tts)",
+    "cartesia": "Ultra-fast voice (Cartesia Sonic)",
     "kokoro": "Local voice only",
 }
 EDGE_VOICES = {
@@ -26,6 +31,11 @@ EDGE_VOICES = {
     "en-GB-ThomasNeural": "Thomas (male, UK)",
     "en-GB-SoniaNeural": "Sonia (female, UK)",
     "en-GB-LibbyNeural": "Libby (female, UK)",
+    "en-US-BrianMultilingualNeural": "Brian (male, US, multilingual)",
+    "en-US-AndrewMultilingualNeural": "Andrew (male, US, multilingual)",
+    "en-US-AvaMultilingualNeural": "Ava (female, US, multilingual)",
+    "en-US-EmmaMultilingualNeural": "Emma (female, US, multilingual)",
+    "en-AU-WilliamMultilingualNeural": "William (male, AU, multilingual)",
     "en-US-AndrewNeural": "Andrew (male, US)",
     "en-US-GuyNeural": "Guy (male, US)",
     "en-US-AvaNeural": "Ava (female, US)",
@@ -39,13 +49,23 @@ RATE = re.compile(r"[+-][0-9]{1,3}%")
 PITCH = re.compile(r"[+-][0-9]{1,3}Hz")
 SAMPLE_RATE = 24000
 # No audio this long after asking (or between two pieces) and the local voice speaks instead.
-FIRST_AUDIO_TIMEOUT = 3.0
+FIRST_AUDIO_TIMEOUT = 4.5
 HOST = "speech.platform.bing.com"
 CHECK_EVERY = 30
 
 
+def available_tts_engines() -> dict:
+    """TTS engines to show in settings: cloud APIs only when their keys are set."""
+    engines = dict(TTS_ENGINES)
+    if not env_var("OPENAI_API_KEY"):
+        engines.pop("openai", None)
+    if not env_var("CARTESIA_API_KEY"):
+        engines.pop("cartesia", None)
+    return engines
+
+
 def engine_choice(setting: str) -> str:
-    """auto, edge or kokoro: the environment variable TTS_ENGINE wins over the setting."""
+    """auto, edge, openai or kokoro: the environment variable TTS_ENGINE wins over the setting."""
     forced = (os.environ.get("TTS_ENGINE") or "").strip().lower()
     if forced in TTS_ENGINES:
         return forced
@@ -62,8 +82,16 @@ def edge_voice_for(settings: dict) -> str | None:
 
 
 def edge_for(settings: dict) -> tuple["EdgeVoice | None", str]:
-    """The edge-tts voice to speak with first (None: only the local voice) and the mode."""
+    """The edge-tts voice to speak with first (None: local, OpenAI, or Cartesia) and the mode."""
     mode = engine_choice(settings["tts_engine"])
+    if mode == "openai":
+        if env_var("OPENAI_API_KEY"):
+            return None, "openai"
+        mode = "auto"
+    if mode == "cartesia":
+        if env_var("CARTESIA_API_KEY"):
+            return None, "cartesia"
+        mode = "auto"
     voice = edge_voice_for(settings)
     if mode == "kokoro" or voice is None:
         return None, mode
@@ -95,12 +123,19 @@ class EdgeVoice:
         self.voice = voice
         self.rate = rate if RATE.fullmatch(rate or "") else "+0%"
         self.pitch = pitch if PITCH.fullmatch(pitch or "") else "+0Hz"
+        self._connector: aiohttp.TCPConnector | None = None
+
+    def _get_connector(self) -> aiohttp.TCPConnector:
+        if self._connector is None or self._connector.closed:
+            self._connector = aiohttp.TCPConnector(limit=4, ttl_dns_cache=300, keepalive_timeout=60)
+        return self._connector
 
     async def stream(self, text: str):
         """Yield PCM pieces (16-bit mono, SAMPLE_RATE) as they arrive. Raises TimeoutError when
         nothing comes for FIRST_AUDIO_TIMEOUT seconds, and edge-tts's own errors."""
         communicate = edge_tts.Communicate(
             text, self.voice, rate=self.rate, pitch=self.pitch,
+            connector=self._get_connector(),
             connect_timeout=int(FIRST_AUDIO_TIMEOUT), receive_timeout=int(FIRST_AUDIO_TIMEOUT),
             max_retries=0,
         )
@@ -192,7 +227,7 @@ class EdgeFirst:
                                        context_id=context_id)
             return
         except Exception as error:  # noqa: BLE001 - any failure means: use the local voice
-            reason = "no audio after 3 s" if isinstance(error, TimeoutError) else repr(error)
+            reason = f"no audio after {FIRST_AUDIO_TIMEOUT:g} s" if isinstance(error, TimeoutError) else repr(error)
         self.online.check()
         if self.edge_mode == "edge":
             logger.warning(f"edge-tts failed ({reason})")

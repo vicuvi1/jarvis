@@ -6,6 +6,7 @@ Jarvis speaks with Piper (like Moonshine for speech recognition).
 """
 import re
 from collections.abc import Callable
+from pathlib import Path
 
 from pipecat.metrics.metrics import LLMTokenUsage
 from pipecat.services.anthropic.llm import AnthropicLLMService
@@ -17,6 +18,7 @@ from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
 
 from core.paths import DATA_DIR
 from core.providers import api_key
+from core.settings import env_var
 from voice.edge import EdgeFirst, EdgeVoice, Online
 from voice.reply_cache import ReplyCache
 
@@ -53,8 +55,10 @@ VOICE_SYSTEM_PROMPT = (
     "- For spoken delivery, let the situation guide the rhythm. Give good news a little lift, "
     "give difficult news space, and keep routine answers matter of fact. Use punctuation "
     "and contractions naturally. Never read stage directions or emotion labels aloud.\n"
-    "- Lead with the answer in a short, natural sentence under 8 words. Say one to three short "
-    "sentences in total. What needs more belongs in the written part.\n"
+    "- Lead with the answer in a short, natural sentence under 8 words. For simple checks, "
+    "greetings, confirmations or single facts, stop after ONE short sentence (under 10 words) — "
+    "no extra commentary, time-of-day remarks, or offers. Otherwise say at most two to three "
+    "short sentences; what needs more belongs in the written part.\n"
     "- Match their mood and energy. Light humor is welcome, gushing is not. Have opinions "
     "when asked for one.\n"
     "- Don't end every reply with a question or an offer. Ask only when you really want to "
@@ -163,7 +167,7 @@ KOKORO_VOICES = {
 # Our own voices, mixed from Kokoro's: name -> ({voice: share}, speed).
 # The user picked George + Fable from samples (2026-12-13): warmer and less robotic.
 KOKORO_BLENDS = {
-    "bm_george_fable": ({"bm_george": 0.6, "bm_fable": 0.4}, 0.92),
+    "bm_george_fable": ({"bm_george": 0.6, "bm_fable": 0.4}, 0.98),
 }
 PIPER_VOICES = {
     "en_US-ryan-medium": "Ryan (male, US)",
@@ -188,6 +192,42 @@ CUT_BEFORE = {"and", "but", "so", "or", "the", "because", "which", "that", "when
 KOKORO_FIRST_CHUNK_CAP = 10
 WARM_UP_TEXT = "Done."
 FIRST_CHUNK_BREAKS = ",;:.!?—"
+EDGE_CHUNK_MIN_WORDS = 40
+
+
+class WholeReplyAggregator(SimpleTextAggregator):
+    """Keeps short edge-tts replies in one piece so Microsoft's server speaks every sentence
+    continuously without a reconnect pause between sentences."""
+
+    def __init__(self, min_words: int = EDGE_CHUNK_MIN_WORDS, **kwargs):
+        super().__init__(**kwargs)
+        self.min_words = min_words
+        self._held = ""
+
+    async def aggregate(self, text: str):
+        if self._aggregation_type == TextType.TOKEN:
+            async for aggregation in super().aggregate(text):
+                yield aggregation
+            return
+        async for aggregation in super().aggregate(text):
+            self._held = (self._held + " " + aggregation.text).strip()
+            if len(self._held.split()) >= self.min_words:
+                yield Aggregation(text=self._held, type=TextType.SENTENCE)
+                self._held = ""
+
+    async def flush(self):
+        held, self._held = self._held, ""
+        tail = await super().flush()
+        combined = (held + " " + (tail.text if tail else "")).strip()
+        return Aggregation(text=combined, type=TextType.SENTENCE) if combined else None
+
+    async def handle_interruption(self):
+        self._held = ""
+        await super().handle_interruption()
+
+    async def reset(self):
+        self._held = ""
+        await super().reset()
 
 
 class FirstClauseAggregator(SimpleTextAggregator):
@@ -326,14 +366,42 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
 
     Both Kokoro models wait for a natural phrase, with a bounded first chunk.
     """
-    tts = _local_tts(language, name, voice)
+    if edge_mode == "openai" and (key := env_var("OPENAI_API_KEY")):
+        from pipecat.services.openai.tts import OpenAITTSService
+
+        tts = OpenAITTSService(
+            api_key=key,
+            settings=OpenAITTSService.Settings(
+                model="gpt-4o-mini-tts",
+                voice="ash",
+                instructions="Speak warmly, naturally and concisely like a sharp friend.",
+            ),
+        )
+        tts.skip_warm_up = True
+        return use_first_clause_chunks(tts)
+    if edge_mode == "cartesia" and (key := env_var("CARTESIA_API_KEY")):
+        from pipecat.services.cartesia.tts import CartesiaTTSService
+
+        voice_id = env_var("CARTESIA_VOICE_ID") or "a167e0f3-df7e-4d52-a9c3-f949145efdab"
+        tts = CartesiaTTSService(
+            api_key=key,
+            settings=CartesiaTTSService.Settings(model="sonic-2", voice=voice_id),
+        )
+        tts.skip_warm_up = True
+        return use_first_clause_chunks(tts)
+    tts = _local_tts(language, name, voice, chunk_first_clause=edge is None)
     if edge:
         tts.edge, tts.edge_mode, tts.online = edge, edge_mode, Online()
+        tts._text_aggregator = WholeReplyAggregator(
+            aggregation_type=tts._text_aggregation_mode,
+            language=tts._text_aggregator.language,
+        )
     tts.cache_dir = DATA_DIR / "tts_cache"
     return tts
 
 
-def _local_tts(language: str, name: str, voice: str | None) -> TTSService:
+def _local_tts(language: str, name: str, voice: str | None,
+               chunk_first_clause: bool = True) -> TTSService:
     if tts_for_language(name, language) in ENGLISH_ONLY_TTS:
         from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR, KokoroTTSService, _download_file
 
@@ -358,7 +426,7 @@ def _local_tts(language: str, name: str, voice: str | None) -> TTSService:
         if selected in KOKORO_BLENDS:
             add_blend(tts, selected, mix)
         tts.english_delivery = True
-        return use_first_clause_chunks(tts, KOKORO_FIRST_CHUNK_MAX_WORDS)
+        return use_first_clause_chunks(tts, KOKORO_FIRST_CHUNK_MAX_WORDS) if chunk_first_clause else tts
     if language != "en" or voice not in PIPER_VOICES:
         voice = LANGUAGES[language][1]
     class CachedPiper(ReplyCache, EdgeFirst, PiperTTSService):
@@ -366,7 +434,7 @@ def _local_tts(language: str, name: str, voice: str | None) -> TTSService:
 
     tts = CachedPiper(settings=PiperTTSService.Settings(voice=voice))
     tts.english_delivery = language == "en"
-    return use_first_clause_chunks(tts)
+    return use_first_clause_chunks(tts) if chunk_first_clause else tts
 
 
 async def pronounce_english(text: str, text_type: str) -> str:
@@ -379,12 +447,16 @@ def voice_prompt(language: str = "en") -> str:
     return VOICE_SYSTEM_PROMPT.format(language=LANGUAGES[language][0])
 
 
-# Haiku 5.5 ties each thinking block to the exact conversation before it. Jarvis changes
-# that history in normal use (an interrupted reply keeps only what was spoken, a new memory
-# changes the system prompt), and then the API refuses the next request with a 400 unless
-# it is told to drop the outdated thinking blocks instead.
+# Haiku 5.5 everyday turns disable thinking for < 1 s latency; upgraded Sonnet/Opus turns
+# use adaptive thinking with drop_block so interrupted replies / memory changes never 400.
+NO_THINKING = {"type": "disabled"}
 THINKING = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
 BETA_HEADER = "interleaved-thinking-2025-05-14,thinking-binding-controls-2026-08-01"
+
+
+def thinking_extra(enabled: bool) -> dict:
+    return {"thinking": THINKING if enabled else NO_THINKING,
+            "extra_headers": {"anthropic-beta": BETA_HEADER}}
 
 
 class CountsUsage:
@@ -427,8 +499,8 @@ def make_llm(api_key: str, language: str = "en") -> CountingLLM:
             system_instruction=voice_prompt(language),
             enable_prompt_caching=True,
             system_prompt_cache_ttl="1h",
-            effort="low",
-            extra={"thinking": THINKING, "extra_headers": {"anthropic-beta": BETA_HEADER}},
+            effort=None,
+            extra=thinking_extra(False),
         ),
     )
 
@@ -436,5 +508,33 @@ def make_llm(api_key: str, language: str = "en") -> CountingLLM:
 async def warm_up(tts: TTSService):
     """Speak a word into nothing, so the first real answer doesn't wait for the voice model
     to load (Kokoro's first sentence takes ~1.8 s, later ones ~0.4 s)."""
+    if getattr(tts, "skip_warm_up", False):
+        return
     async for _ in tts.run_tts(WARM_UP_TEXT, "warm-up"):
         pass
+
+
+HUGGING_FACE_MODELS = Path.home() / ".cache" / "huggingface" / "hub"
+SPEECH_CACHE_DIR = Path.home() / ".cache" / "pipecat"
+PARAKEET_FOLDER = "models--istupakov--parakeet-tdt-0.6b-v2-onnx"
+KOKORO_MODEL_FILES = {"kokoro": KOKORO_MODEL_FILE, "natural": "kokoro-v1.0.onnx"}
+
+
+def stt_model_folder(stt: str, language: str,
+                     hf_root: Path = HUGGING_FACE_MODELS) -> Path | None:
+    """Where the chosen speech recognition keeps its downloaded model."""
+    if language != "en":
+        stt = "whisper-small" if stt in ("parakeet", "moonshine-base") else stt.removesuffix(".en")
+    if stt == "parakeet":
+        return hf_root / PARAKEET_FOLDER
+    if stt.startswith("whisper-"):
+        return hf_root / f"models--Systran--faster-{stt}"
+    return None
+
+
+def voice_model_files(tts: str, language: str,
+                      cache_root: Path = SPEECH_CACHE_DIR) -> list[Path]:
+    """Downloaded voice model files for the chosen voice and language."""
+    if tts in KOKORO_MODEL_FILES and language == "en":
+        return list((cache_root / "kokoro-onnx").glob(KOKORO_MODEL_FILES[tts]))
+    return list((cache_root / "piper").glob(f"{language}_*.onnx"))

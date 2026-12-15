@@ -1466,6 +1466,9 @@ button.board-picture:hover .board-play { background: var(--job); color: var(--in
 .stage-job-step { margin: 0; font-size: 12px; color: var(--muted); }
 .stage-job .job-gauges { padding: 0; border: 0; background: none; }
 body.stage-on .confirm-card:not([hidden]) { position: fixed; z-index: 9; left: 50%; bottom: 96px; width: min(520px, calc(100% - 40px)); transform: translateX(-50%); }
+body.stage-on.chat-open .confirm-card:not([hidden]) { position: static; width: var(--column); transform: none; }
+.stage-audio { padding: 4px 10px; border: 1px solid var(--glass); border-radius: 999px; background: #11131ef2; color: #aeb0c7; font-size: 12px; }
+.stage-audio[hidden] { display: none; }
 body.stage-on .banner { position: fixed; z-index: 9; top: 58px; left: 50%; transform: translateX(-50%); }
 
 /* On the big screen the chat column and the menu become drawers over the stage. Closed, they
@@ -1750,9 +1753,102 @@ body.stage-on { --drawer: clamp(360px, 34vw, 530px); --mist: #bda9ff; --glass: #
 .stage-top #stage-menu { background: #ffffff08; border-color: var(--glass); height: 40px; }
 .stage-top .hud-button:hover, #dismiss-chat:hover, #stage-mute:hover { background: #ffffff11; color: white; }
 .stage-top button:is([aria-expanded="true"],[aria-pressed="true"]) { background: #b49aff24; color: #dbcaff; border-color: #c0aaff35; }
-body.stage-on:not(.board-open) .holo { --holo: min(77vmin, 980px); top: 44%; }
-body.stage-on.chat-open:not(.board-open) .holo { --holo: min(74vh, calc(100vw - var(--drawer) - 20px), 940px); }
-.stage-said { position: relative; z-index: 2; font-size: clamp(17px,1.35vw,23px); color: #f0efff; margin-bottom: 8px; text-shadow: 0 2px 10px #000; }
+body.stage-on:not(.board-open) .holo { --holo: min(74vmin, 920px); top: 42%; }
+body.stage-on.chat-open:not(.board-open) .holo { --holo: min(70vh, calc(100vw - var(--drawer) - 24px), 860px); }
+.stage-center-footer {
+  grid-row: 3;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(580px, calc(100% - 48px));
+  justify-self: center;
+  margin-bottom: 10px;
+}
+.stage-said { width: 100%; min-height: 1.8em; margin: 0; text-align: center; font-size: clamp(16px, 1.3vw, 21px); color: #f0efff; text-shadow: 0 2px 10px #000; }
+.stage-bars {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+}
+body.stage-on:is([data-state="listening"], [data-state="speaking"]) .stage-bars { display: flex; }
+.stage-bars i {
+  width: 3px;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--state, var(--job));
+  opacity: 0.85;
+  transform: scaleY(calc(0.2 + var(--level, var(--voice, 0.25)) * 0.8));
+  transition: transform 90ms linear;
+}
+.stage-bars i:nth-child(odd) { opacity: 0.55; height: 70%; }
+.stage-bars i:nth-child(3n) { height: 90%; }
+.stage-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(460px, 100%);
+  padding: 5px 6px 5px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(14, 17, 28, 0.86);
+  box-shadow: 0 12px 32px -16px #000;
+  transition: border-color 0.2s, background 0.2s;
+}
+.stage-ask:focus-within { border-color: rgba(169, 139, 255, 0.65); background: rgba(18, 22, 36, 0.95); }
+.stage-ask input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: 14px/1.4 var(--font);
+}
+.stage-ask input::placeholder { color: #7e849c; }
+.stage-ask button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--ink);
+  cursor: pointer;
+  flex: none;
+}
+.stage-ask button svg { width: 16px; height: 16px; fill: currentColor; }
+.stage-shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.stage-shortcuts button {
+  padding: 4px 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: #8b90a8;
+  font: 500 12px/1.2 var(--font);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.stage-shortcuts button:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.09); }
+body.stage-on[data-state="loading"] .stage-center-footer { display: none; }
+body.stage-on.chat-open .stage-shortcuts { display: none; }
+body.stage-on :is(.stage-top, .stage-bottom, .stage-ask, .stage-shortcuts) {
+  transition: opacity 0.55s ease, border-color 0.2s, background 0.2s;
+}
+body.stage-on.resting:not(.chat-open):not(.menu-open):not(.board-open) :is(.stage-top, .stage-bottom, .stage-shortcuts) {
+  opacity: 0.16;
+}
+body.stage-on.resting:not(.chat-open):not(.menu-open):not(.board-open) .stage-ask:not(:focus-within) {
+  opacity: 0.22;
+}
+body.stage-on.resting :is(.stage-top, .stage-bottom, .stage-ask, .stage-shortcuts):is(:hover, :focus-within) {
+  opacity: 1;
+}
+.stage-said { transition: opacity 0.22s ease, color 0.22s ease; }
 .stage-said:not(:empty)::before { color: var(--mist); font-size: 11px; text-transform: uppercase; letter-spacing: 2.4px; margin-bottom: 10px; }
 .stage-said[data-who="You"] { color: #dcdeed; }
 .stage-said[data-who="You"]::before { color: #90dfe3; }

@@ -229,3 +229,14 @@ def test_a_blended_voice_mixes_kokoro_voices_and_speaks_with_it():
     assert np.allclose(tts._kokoro.voices["bm_george_fable"], [0.6, 0.6])
     assert tts._settings.voice == "bm_george_fable"
     assert set(speech.KOKORO_BLENDS) <= set(speech.KOKORO_VOICES)
+
+
+async def test_edge_tts_batches_short_replies_into_one_continuous_stream(fake_services):
+    from voice.edge import EdgeVoice
+
+    tts = speech.make_tts("en", "natural", "bm_george", edge=EdgeVoice("en-GB-RyanNeural"))
+    assert isinstance(tts._text_aggregator, speech.WholeReplyAggregator)
+    mid = await chunks(tts._text_aggregator, "Good night! Sleep well. See you tomorrow.")
+    assert mid == []
+    final = await tts._text_aggregator.flush()
+    assert final.text == "Good night! Sleep well. See you tomorrow."
