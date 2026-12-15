@@ -43,6 +43,12 @@ body.stage-on:not(.board-open) .holo {
   letter-spacing:-.04em;
 }
 .signal-stack .stage-state::before { display:none; }
+.stage-heard { margin:8px auto 0; color:#c9d3e2; font:400 15px/1.45 var(--font); overflow-wrap:anywhere; }
+.stage-heard .heard-label { margin-right:8px; color:#90dfe3; font:600 11px/1 var(--font); letter-spacing:1.6px; text-transform:uppercase; }
+.stage-heard q { quotes:"“" "”"; }
+.stage-outcome { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px 12px; margin:10px auto 0; color:#ffd2c4; font:500 15px/1.45 var(--font); overflow-wrap:anywhere; }
+.stage-outcome .outcome-text { min-width:0; max-width:100%; }
+.stage-heard[hidden], .stage-outcome[hidden] { display:none; }
 .signal-stack .stage-said {
   width:100%;
   min-height:1.6em;
@@ -52,7 +58,7 @@ body.stage-on:not(.board-open) .holo {
   color:#b9c5d8;
   margin:10px auto clamp(14px,2.8vh,32px);
 }
-body[data-state="idle"]:not(.job-running,[data-face="ask"]) .stage-said:empty::after {
+body[data-state="idle"]:not(.job-running,.attention,[data-face="ask"]) .stage-said:empty::after {
   content:"What would you like to work on?";
 }
 body.stage-on .ask { background:#111620; border:1px solid #ffffff24; text-align:left; }

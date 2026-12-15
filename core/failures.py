@@ -5,6 +5,7 @@ Each code has one short sentence to say, one recovery step and one action for th
 into these messages or the logs: a plugin turns the provider's structured data (HTTP status,
 error reason) into a code and says only the code's sentences.
 """
+import re
 from dataclasses import dataclass
 
 from core.plugin import ToolResult
@@ -70,6 +71,22 @@ def explain(code: str, **names) -> str:
     reason = REASONS[code]
     text = f"{reason.say.format(**names)} {reason.fix.format(**names)}"
     return text[0].upper() + text[1:]
+
+
+def _pattern(reason: Reason) -> re.Pattern:
+    words = re.split(r"(\{\w+\})", f"{reason.say} {reason.fix}")
+    text = "".join(".+?" if re.fullmatch(r"\{\w+\}", word) else re.escape(word) for word in words)
+    return re.compile(text, re.IGNORECASE | re.DOTALL)
+
+
+PATTERNS = {code: _pattern(reason) for code, reason in REASONS.items()}
+
+
+def code_of(text: str) -> str:
+    """The code of a sentence explain() made (a tool's error text as the window gets it), or ""
+    for any other text. Lets the window offer the code's one recovery step."""
+    text = text.strip()
+    return next((code for code, pattern in PATTERNS.items() if pattern.fullmatch(text)), "")
 
 
 def failure(code: str, *, transient: bool | None = None, **names) -> ToolResult:

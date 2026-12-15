@@ -196,6 +196,15 @@ Haiku, easy to add many plugins over time.
   never shown or logged. Tests use a pretend screen (`tests/test_computer_use.py`)
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
+- Window state (Phase 12): `stateLabel()` in `ui/web/app.js` is the one plain label (Mic ready, Listening,
+  Working, Speaking, Waiting for your approval, Speech incomplete, Action failed, May have run, Offline,
+  Microphone muted) for the big screen, the headline and `#state-announcer` (said once it settles, never per
+  streamed word). How the last turn ended (`outcome`) clears when the next turn begins; an older `now` work
+  snapshot only updates its own card. "Say it again" only replays audio; "Ask again" resends the request, only
+  for `RETRY_REASONS` (kept equal to core/failures.py) and only when no step ran or asked for a yes. Failed
+  steps carry `reason` (`core/failures.code_of`), approvals their `target`; at `expires` the yes buttons are
+  disabled. Drawers and panels opened from a button take focus and give it back. Tests:
+  `tests/test_desktop_states.py` (Chromium + `tests/desktop_page.py`)
 - UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey (Ctrl+1) and
   dictation hotkey (Ctrl+2) via pynput, and an explain key (Ctrl+3, `ui/explain.py`, setting
   `explain_key`): one press asks "Explain the selected text." or "Explain what is on my screen.". Dictation: the recording goes through the same gate

@@ -55,7 +55,7 @@ class PendingAction:
         """What the window shows of it."""
         return {"id": self.id, "summary": self.summary, "preview": self.preview,
                 "source": self.source, "job_id": self.job_id, "tool": self.tool,
-                "expires": time.time() + self.left()}
+                "target": self.target, "expires": time.time() + self.left()}
 
     def left(self) -> float:
         return max(0.0, self.created + self.expires_in - time.monotonic())

@@ -29,7 +29,7 @@ def check_signal():
             })""", [status, title, job, kind])
 
         work("done", job="old", kind="background")
-        expect(label).to_have_text("Ready")
+        expect(label).to_have_text("Mic ready")
         work("working")
         expect(label).to_have_text("Working")
         expect(step).to_have_text("Research")
@@ -37,7 +37,7 @@ def check_signal():
         step.click()
         expect(page.locator(".main")).to_be_visible()
         page.evaluate('showConfirm("Save the draft?")')
-        expect(label).to_have_text("Approval needed")
+        expect(label).to_have_text("Waiting for your approval")
         expect(step).to_be_hidden()
         page.evaluate('showConfirm("")')
         expect(step).to_be_visible()
@@ -48,7 +48,7 @@ def check_signal():
         expect(label).to_have_text("Checking the results")
         work("done")
         expect(label).to_have_text("Done")
-        expect(label).to_have_text("Ready")
+        expect(label).to_have_text("Mic ready")
         work("working", job="two")
         work("failed", job="two")
         expect(label).to_have_text("Failed")
@@ -57,7 +57,7 @@ def check_signal():
         expect(label).to_have_text("2 tasks running")
         page.evaluate("() => { state = {settings: {}}; showPrivacy(true); }")
         expect(step).to_be_hidden()
-        expect(label).to_have_text("Ready")
+        expect(label).to_have_text("Mic ready")
         assert page.evaluate("window.activity.title") == ""
         def switch(view):
             page.locator("#stage-views:visible, #drawer-views:visible").first.click()
