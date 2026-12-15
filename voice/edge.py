@@ -293,8 +293,9 @@ class EdgeFirst:
 
     async def run_tts(self, text: str, context_id: str):
         if self.edge is None:
-            async for frame in super().run_tts(text, context_id):
-                yield frame
+            async with aclosing(super().run_tts(text, context_id)) as frames:
+                async for frame in frames:
+                    yield frame
             return
         if self.speaker(context_id) == "local":
             self.last_voice, self.fallback = None, self.why_local(context_id)
@@ -345,10 +346,11 @@ class EdgeFirst:
         self.phrase_complete = False
         spoke = failed = False
         try:
-            async for frame in super().run_tts(text, context_id):
-                spoke = spoke or isinstance(frame, TTSAudioRawFrame)
-                failed = failed or isinstance(frame, ErrorFrame)
-                yield frame
+            async with aclosing(super().run_tts(text, context_id)) as frames:
+                async for frame in frames:
+                    spoke = spoke or isinstance(frame, TTSAudioRawFrame)
+                    failed = failed or isinstance(frame, ErrorFrame)
+                    yield frame
         except Exception:  # noqa: BLE001 - a broken local voice must not stop the reply
             failed = True
         if failed and not spoke:

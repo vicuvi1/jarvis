@@ -7,6 +7,7 @@ import hashlib
 import re
 import wave
 from collections import OrderedDict
+from contextlib import aclosing
 from pathlib import Path
 
 from pipecat.frames.frames import TTSAudioRawFrame
@@ -55,8 +56,9 @@ class ReplyCache:
             text = spoken_english(text)
         self.from_cache = False
         if original not in COMMON and not NUMBERED.fullmatch(original):
-            async for frame in super().run_tts(text, context_id):
-                yield frame
+            async with aclosing(super().run_tts(text, context_id)) as frames:
+                async for frame in frames:
+                    yield frame
             return
 
         settings = self._settings
@@ -82,15 +84,16 @@ class ReplyCache:
 
         chunks = []
         size = 0
-        async for frame in super().run_tts(text, context_id):
-            if isinstance(frame, TTSAudioRawFrame):
-                size += len(frame.audio)
-                if size <= MAX_BYTES_PER_REPLY:
-                    chunks.append((bytes(frame.audio), frame.sample_rate, frame.num_channels))
-            else:
-                # An error or control frame makes this stream unsafe to replay.
-                size = MAX_BYTES_PER_REPLY + 1
-            yield frame
+        async with aclosing(super().run_tts(text, context_id)) as frames:
+            async for frame in frames:
+                if isinstance(frame, TTSAudioRawFrame):
+                    size += len(frame.audio)
+                    if size <= MAX_BYTES_PER_REPLY:
+                        chunks.append((bytes(frame.audio), frame.sample_rate, frame.num_channels))
+                else:
+                    # An error or control frame makes this stream unsafe to replay.
+                    size = MAX_BYTES_PER_REPLY + 1
+                yield frame
 
         # Interrupted generators never reach this point. A voice that took over halfway
         # (the online voice failed) is not the one the key names, and a phrase the online
