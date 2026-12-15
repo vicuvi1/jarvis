@@ -157,16 +157,16 @@ def test_one_setting_restores_the_previous_aggregation_and_engine(fake_services)
 
 
 def test_the_settings_page_saves_only_known_chunkings(tmp_path):
-    from ui.app import Api
+    from ui.app import JarvisApp
 
     db = connect(tmp_path / "jarvis.db")
     settings = Settings(db)
     api = SimpleNamespace(settings=settings, engine=None)
-    Api.save_settings(api, settings.all() | {"speech_chunking": "first_clause"})
+    JarvisApp.save_settings(api, settings.all() | {"speech_chunking": "first_clause"})
     assert settings.get("speech_chunking") == "first_clause"
-    Api.save_settings(api, settings.all() | {"speech_chunking": "<script>"})
+    JarvisApp.save_settings(api, settings.all() | {"speech_chunking": "<script>"})
     assert settings.get("speech_chunking") == "first_clause"
-    Api.save_settings(api, settings.all() | {"speech_chunking": "current"})
+    JarvisApp.save_settings(api, settings.all() | {"speech_chunking": "current"})
     assert settings.get("speech_chunking") == "current"
     db.close()
 
@@ -243,3 +243,14 @@ def test_random_token_streams_are_reproducible():
     assert pieces(text, 3) == pieces(text, 3)
     assert "".join(pieces(text, 3)) == text
     assert any(pieces(text, seed) != pieces(text, 3) for seed in range(4, 9))
+
+
+@pytest.mark.parametrize("item", MODEL_REPLIES, ids=lambda item: item["id"])
+@pytest.mark.parametrize("max_words", [speech.KOKORO_FIRST_CHUNK_MAX_WORDS, speech.FIRST_CHUNK_MAX_WORDS])
+async def test_the_local_first_chunk_never_splits_initials_or_a_date(item, max_words):
+    """Found by the phase 09 benchmark: Kokoro's first chunk ended at "That was J." and at
+    "on Tuesday," (before "December 22")."""
+    for seed in range(10):
+        chunks = await chunk_reply(item["reply"], speech.FirstClauseAggregator(max_first_words=max_words),
+                                   pieces(item["reply"], seed))
+        assert check_chunks(item, [chunk for _, chunk in chunks]) == [], seed
