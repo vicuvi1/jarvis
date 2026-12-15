@@ -14,7 +14,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from core.latency import median, percentile
+from core.latency import NEW_TURN_MARKERS, PERFORMANCE_DETAILS, TURN_DETAILS, median, percentile
 
 FIXTURE_VERSION = "baseline-fixture-1"
 CORPUS_FILE = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "baseline_corpus.json"
@@ -32,8 +32,10 @@ OUTCOMES = {
 }
 TIMED = ("instant", "model", "tool")
 NEW_TURN_COLUMNS = ("endpoint_ms", "ack_ms", "router_ms", "output_ms", "interrupt_ms")
+# Phase 04 (core/db.py add_timing_details): the markers that explain a turn's time.
+TIMING_COLUMNS = (*(f"{name}_ms" for name in NEW_TURN_MARKERS), *(name for name, _ in TURN_DETAILS))
 TURN_COLUMNS = ("id", "ts", "how", "secs", "heard", "text", "answered_by", "actions", "reply",
-                "error", "stt_ms", "llm_ms", "audio_ms", *NEW_TURN_COLUMNS)
+                "error", "stt_ms", "llm_ms", "audio_ms", *NEW_TURN_COLUMNS, *TIMING_COLUMNS)
 READ_COLUMNS = ("how", "answered_by", "actions", "reply", "error", "stt_ms", "llm_ms",
                 "audio_ms", *NEW_TURN_COLUMNS)
 PERFORMANCE_COLUMNS = ("endpoint_ms", "stt_ms", "model_ms", "tts_ms", "output_ms", "total_ms")
@@ -202,21 +204,23 @@ FIXTURE_PERFORMANCE = [  # in the order of PERFORMANCE_COLUMNS
 FIXTURE_START = 1_765_800_000.0
 COLUMN_TYPES = {"id": "INTEGER PRIMARY KEY", "ts": "REAL", "secs": "REAL", "how": "TEXT",
                 "heard": "TEXT", "text": "TEXT", "answered_by": "TEXT", "actions": "TEXT",
-                "reply": "TEXT", "error": "TEXT"}
+                "reply": "TEXT", "error": "TEXT", **dict(TURN_DETAILS)}
 
 
 def write_fixture(path: Path, previous_schema: bool = False) -> Path:
     """A new SQLite file with the synthetic talk log. previous_schema: the turns table as it was
-    before roadmap phase 5 (core/db.py add_missing_turn_columns adds the five newer columns)."""
+    before roadmap phase 5 (core/db.py add_missing_turn_columns adds the five newer columns), also
+    without the repair plan's phase 04 timing columns."""
     columns = [column for column in TURN_COLUMNS
-               if not (previous_schema and column in NEW_TURN_COLUMNS)]
+               if not (previous_schema and column in (*NEW_TURN_COLUMNS, *TIMING_COLUMNS))]
+    details = "" if previous_schema else "".join(f", {name} {kind}" for name, kind in PERFORMANCE_DETAILS)
     db = sqlite3.connect(path)
     with db:
         types = ", ".join(f"{column} {COLUMN_TYPES.get(column, 'INTEGER')}" for column in columns)
         db.execute(f"CREATE TABLE turns ({types})")
         db.execute("CREATE TABLE performance (id INTEGER PRIMARY KEY, ts REAL, "
                    "endpoint_ms INTEGER, stt_ms INTEGER, model_ms INTEGER, tts_ms INTEGER, "
-                   "output_ms INTEGER, total_ms INTEGER, cpu REAL)")
+                   f"output_ms INTEGER, total_ms INTEGER, cpu REAL{details})")
         for number, (how, who, statuses, replied, failed, timings) in enumerate(FIXTURE_TURNS):
             row = {"ts": FIXTURE_START + number, "how": how, "secs": 1.5,
                    "heard": f"SYNTHETIC-HEARD-{number}", "text": f"SYNTHETIC-TEXT-{number}",

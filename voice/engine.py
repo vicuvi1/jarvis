@@ -1281,19 +1281,20 @@ class VoiceEngine:
             turn = self.contexts.get(getattr(frame, "context_id", None) or "", self.turn)
             if turn is not self.turn or not ("stt" in turn or turn.get("typed")):
                 return
+            now = self._ms_since_release()
             if "audio" not in turn:
-                turn["audio"] = self._ms_since_release()
+                turn["audio"] = now
                 if self.output:
                     self.output.on_first_write = partial(self._first_write, turn)
                 self.turns.set(llm_ms=turn.get("llm"), audio_ms=turn["audio"])
                 if not turn.get("typed"):
                     self.on_event({"type": "latency", **self._markers(turn)})
             if "answer" not in turn and "answer_synthesis" in turn:
-                turn["answer"] = self._ms_since_release()
+                turn["answer"] = now
                 self._save_markers()
                 self.turns.set(**self._voice_details())
             elif "answer" not in turn and "tool" in turn and "filler" not in turn:
-                turn["filler"] = self._ms_since_release()
+                turn["filler"] = now
                 self._save_markers()
         elif isinstance(frame, BotStartedSpeakingFrame):
             self.speaking = True
