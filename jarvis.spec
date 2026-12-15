@@ -1,5 +1,6 @@
 # PyInstaller recipe for Jarvis.exe. Build with:  .\build.ps1
-# Packages that load files or code at run time are collected whole (collect_all).
+# Packages that load files or code at run time are collected whole (collect_all). Never also
+# exclude one of them: excludes win over hidden imports (matplotlib makes the documents charts).
 # Plugins are plain files loaded at run time, so all Jarvis modules they may import are included,
 # and every module a plugin.py imports is added by name (PyInstaller can't see those imports).
 # Package metadata is copied too: Pipecat and others read their own version at startup.
@@ -60,7 +61,7 @@ analysis = Analysis(
     datas=datas,
     binaries=binaries,
     hiddenimports=hiddenimports,
-    excludes=["tkinter", "matplotlib", "pytest", "IPython"],
+    excludes=["tkinter", "pytest", "IPython"],
 )
 pyz = PYZ(analysis.pure)
 exe = EXE(
