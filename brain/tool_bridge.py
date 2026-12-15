@@ -90,14 +90,7 @@ def was_parked(result: str) -> bool:
 
 def confirm_prompt(tool: Tool, args: dict) -> str:
     """The spoken question. Arguments Claude left out use their schema default."""
-    defaults = {key: spec.get("default")
-                for key, spec in tool.input_schema.get("properties", {}).items()
-                if "default" in spec}
-    try:
-        question = tool.confirm_prompt.format(**(defaults | args))
-    except (KeyError, IndexError, ValueError):
-        question = tool.confirm_prompt
-    return f"{question} Say yes or no."
+    return f"{tool.question(args)} Say yes or no."
 
 
 def preview(tool: Tool, args: dict) -> str:

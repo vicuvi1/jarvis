@@ -90,13 +90,7 @@ def question_for(tool, args: dict) -> str:
     """The question asked before a "confirm" tool, filled with its arguments."""
     if not tool.confirm_prompt:
         return f"{step_title(tool.name)}?"
-    defaults = {key: spec.get("default")
-                for key, spec in tool.input_schema.get("properties", {}).items()
-                if "default" in spec}
-    try:
-        return tool.confirm_prompt.format(**(defaults | args))
-    except (KeyError, IndexError, ValueError):
-        return tool.confirm_prompt
+    return tool.question(args)
 
 
 def preview_for(tool, args: dict) -> str:
@@ -348,8 +342,11 @@ class Run:
             if self.test:
                 self.would_do.append(f"{step_title(name)}: {short(question)} (asks you first)")
                 return "test run"
+            target = await self.target_of(tool, args)
             await self.yes_or_stop(f"{self.name}, step {label}: {question}", label,
                                    preview_for(tool, args), name)
+            if tool.target and await self.target_of(tool, args) != target:
+                raise CantDo("It changed while I waited for your yes, so I did nothing.")
             result = await self.outward(name, args, tool)
         else:
             if self.test and not only_reads(name):
@@ -361,6 +358,20 @@ class Run:
         if result.is_error:
             raise CantDo(short(result.content))
         return self.keep(step, result.content)
+
+    @staticmethod
+    async def target_of(tool, args: dict) -> str:
+        """The exact item a "confirm" tool would act on (the speakers, the email), read before
+        the question and again after the yes: a different one means no run."""
+        if not getattr(tool, "target", None):
+            return ""
+        try:
+            found = await asyncio.wait_for(tool.target(args), 10)
+        except Exception:  # noqa: BLE001
+            found = ""
+        if not found:
+            raise CantDo("I couldn't check what this step would change, so I did nothing.")
+        return found
 
     async def outward(self, name: str, args: dict, tool) -> ToolResult:
         """Through the action journal (core/actions.py): never twice in one run."""

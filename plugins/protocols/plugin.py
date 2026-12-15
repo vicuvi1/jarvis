@@ -65,7 +65,7 @@ DAYS_SCHEMA = {"type": "array", "items": {"type": "string", "enum": triggers.DAY
 STEPS_SCHEMA = {
     "type": "array", "minItems": 1, "maxItems": 10,
     "items": {"type": "object", "properties": {
-        "tool": {"type": "string", "description": "Full tool name, e.g. system__set_volume"},
+        "tool": {"type": "string", "description": "Full tool name, e.g. system__open_app"},
         "args": {"type": "object", "description": "That tool's arguments"}},
         "required": ["tool"]}}
 NAME_SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
@@ -378,7 +378,7 @@ class ProtocolsPlugin(BasePlugin):
                  description="Save a protocol of your tools: a short name the user will say "
                              "(\"work mode\") and the steps to run in order. Each step is one of "
                              "your other tools by its full name with its arguments, e.g. "
-                             "{\"tool\": \"system__set_volume\", \"args\": {\"level\": 30}}. "
+                             "{\"tool\": \"system__open_app\", \"args\": {\"name\": \"Spotify\"}}. "
                              "Only tools that run without asking the user can be steps; every "
                              "step runs even if one fails. Saving under the name of one you saved "
                              "before replaces it.",

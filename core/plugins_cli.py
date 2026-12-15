@@ -46,9 +46,13 @@ async def handle(manager: PluginManager, line: str):
             return
         info, intent, match = found
         if intent.risk == "confirm":
+            if intent.prepare and (clarification := intent.prepare(match)):
+                print(f"  [{info.name}] {clarification}")
+                return
             if intent.preview:
                 print(intent.preview(match))
-            prompt = (intent.confirm_prompt or "Do that?").format(**match.groups)
+            groups = {key: value or "" for key, value in match.groups.items()}
+            prompt = (intent.confirm_prompt or "Do that?").format(**groups)
             if not await confirmed(prompt):
                 print("  (not run)")
                 return

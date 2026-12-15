@@ -752,11 +752,12 @@ class MorningPlugin(BasePlugin):
         return since_start > TOUCH_GRACE_SECS and seconds_since_input() < since_start - TOUCH_GRACE_SECS
 
     async def volume(self, level: int | None = None) -> int | None:
-        if level is None:
-            result = await self.tool("system__get_volume", {})
-            return None if not result or result.is_error else int(result.content)
-        await self.tool("system__set_volume", {"level": level})
-        return level
+        """Read or set the speaker volume for the alarm, through the system plugin's bus topic
+        "alarm_volume" (system__set_volume needs a yes, and nobody answers while asleep).
+        None when the system plugin is off or the speakers can't be reached."""
+        asked = {"level": level}
+        await self.ctx.bus.publish("alarm_volume", asked)
+        return asked.get("now")
 
     def stop_ringing(self):
         if self.ringing:
@@ -1166,7 +1167,9 @@ class MorningPlugin(BasePlugin):
                              r"(?:any |my )?sleep (?:insights|tips|patterns|advice)"],
                    handler=self.what_helps, examples=["What helps me sleep?"]),
             Intent(patterns=[rf"test {ALARM}", r"test (?:the |my )?alarm(?: clock)?"],
-                   handler=self.test_alarm, examples=["Test the alarm"]),
+                   handler=self.test_alarm, examples=["Test the alarm"], risk="confirm",
+                   confirm_prompt=(f"Test the alarm? The PC goes to sleep in "
+                                   f"{TEST_SLEEP_AFTER_SECS} seconds and wakes up to ring.")),
             Intent(patterns=[rf"(?:turn|switch) (?P<switch>on|off) {ALARM}",
                              rf"(?:turn|switch) {ALARM} (?P<switch>on|off)"],
                    handler=self.alarm_on_off, examples=["Turn off the morning alarm"]),

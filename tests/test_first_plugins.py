@@ -42,6 +42,9 @@ class FakeSpeakers:
     def SetMute(self, muted, context):
         FakeSpeakers.muted = muted
 
+    def GetMute(self):
+        return FakeSpeakers.muted
+
 
 @pytest.fixture
 async def jarvis(tmp_path, monkeypatch):
@@ -205,11 +208,15 @@ async def test_weather_without_city_and_with_city(jarvis, monkeypatch):
         "Tomorrow: light rain, high 8, low 2, 70 percent chance of rain.")
 
 
-async def test_volume_changes_right_away(jarvis):
-    FakeSpeakers.level = 0.5
-    assert await say(jarvis, "Volume up") == "Volume 60."
-    assert await say(jarvis, "Set the volume to 25%") == "Volume 25."
+async def test_volume_changes_only_after_a_yes(jarvis):
+    FakeSpeakers.level, FakeSpeakers.muted = 0.5, 0
+    assert await say(jarvis, "Volume up") == "Set the volume to 60 percent? Say yes or no."
+    assert round(FakeSpeakers.level * 100) == 50
+    assert await confirm(jarvis) == "Volume 60."
+    assert await say(jarvis, "Set the volume to 25%") == "Set the volume to 25 percent? Say yes or no."
+    assert await confirm(jarvis) == "Volume 25."
     assert await say(jarvis, "what's the volume") == "The volume is 25 percent."
+    assert jarvis.gate.pending is None
 
 
 async def test_open_app(jarvis, monkeypatch):
@@ -445,7 +452,7 @@ async def test_look_sends_the_active_window_or_all_screens(jarvis, monkeypatch):
 
 
 WORK_MODE = {"name": "Work Mode", "steps": [
-    {"tool": "system__set_volume", "args": {"level": 30}},
+    {"tool": "notes__add_note", "args": {"text": "work mode on"}},
     {"tool": "system__open_app", "args": {"name": "notepad"}},
 ]}
 
@@ -463,7 +470,8 @@ async def test_routine_is_saved_and_runs_by_name_without_claude(jarvis, monkeypa
     assert await say(jarvis, "Work mode.") == "Work mode: done."
     assert await say(jarvis, "Start the work mode routine") == "Work mode: done."
     assert len(opened) == 2
-    assert await jarvis.manager.run_tool("system__get_volume", {}) == ToolResult("30")
+    notes = await jarvis.manager.run_tool("notes__list_notes", {})
+    assert notes.content.count("work mode on") == 2
     assert "work mode" in (await jarvis.manager.prompt_context())["protocols"]
 
     result = await jarvis.manager.run_tool("protocols__delete", {"name": "work mode"})
@@ -472,13 +480,13 @@ async def test_routine_is_saved_and_runs_by_name_without_claude(jarvis, monkeypa
 
 
 async def test_routine_steps_must_be_safe_tools_and_failures_are_said(jarvis):
-    for bad in ("system__lock_pc", "nothing__here", "protocols__run"):
+    for bad in ("system__lock_pc", "system__set_volume", "nothing__here", "protocols__run"):
         result = await jarvis.manager.run_tool(
             "protocols__save", {"name": "bad", "steps": [{"tool": bad}]})
         assert result.is_error
     assert await say(jarvis, "bad") is None
 
-    steps = [{"tool": "system__set_volume", "args": {"level": 10}},
+    steps = [{"tool": "notes__add_note", "args": {"text": "movie night"}},
              {"tool": "system__open_app", "args": {"name": "no such app"}}]
     await jarvis.manager.run_tool("protocols__save", {"name": "movie night", "steps": steps})
     assert (await say(jarvis, "Movie night")).startswith(

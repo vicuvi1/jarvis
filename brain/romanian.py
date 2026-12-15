@@ -99,8 +99,9 @@ def translate(text: str) -> tuple[str, str] | None:
 
 
 def reply_for(template: str, english_reply: str) -> str:
-    """The Romanian reply, unless the plugin couldn't do it: then its own words, which say why."""
-    if not template or COULD_NOT.search(english_reply):
+    """The Romanian reply, unless the plugin couldn't do it or nothing needed doing ("The
+    sound is already off."): then its own words, which say why."""
+    if not template or COULD_NOT.search(english_reply) or " already " in english_reply:
         return english_reply
     return template
 

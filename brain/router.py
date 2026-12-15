@@ -117,6 +117,9 @@ class Router:
                 run=lambda: self.manager.run_intent(info, intent, match),
                 from_tool=False,
                 preview=intent.preview(match) if intent.preview else "",
+                tool=f"{info.name}__{getattr(intent.handler, '__name__', 'intent')}",
+                target=match.groups.get("device", "") or "",
+                request_id=getattr(self.confirm, "request_id", "") or "",
             ))
             return RouterReply(prompt, needs_confirmation=True, plugin=info.name)
         reply = await self.manager.run_intent(info, intent, match)

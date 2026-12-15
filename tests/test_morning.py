@@ -166,7 +166,9 @@ async def test_writes_to_the_phone_when_nobody_gets_up(jarvis, morning, monkeypa
 async def test_test_alarm_sleeps_wakes_and_rings(jarvis, morning):  # noqa: F811
     plugin, module, played, _events, asked, slept, scripts, _ = morning
     module.TEST_SLEEP_AFTER_SECS = 0
-    reply = await say(jarvis, "Test the alarm")
+    asked = await say(jarvis, "Test the alarm")
+    assert asked.startswith("Test the alarm? The PC goes to sleep") and not scripts
+    reply = await jarvis.gate.take().run()
     module.TEST_SLEEP_AFTER_SECS = 10
     assert reply.startswith("Testing. The PC goes to sleep in 0 seconds")
     assert "Jarvis wake-up test" in scripts[-1] and "-Once" in scripts[-1]

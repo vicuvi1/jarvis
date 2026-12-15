@@ -71,6 +71,7 @@ class Approvals:
         self.open: list[PendingAction] = []
         self.timers: dict[str, asyncio.TimerHandle] = {}
         self.listeners: list[Callable[[], None]] = []
+        self.voice_unanswered_at = float("-inf")
         if db is not None:
             db.execute("CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, request_id TEXT, "
                        "job_id TEXT, source TEXT, tool TEXT, summary TEXT, preview TEXT, "
@@ -113,6 +114,8 @@ class Approvals:
 
     def close(self, action: PendingAction, state: str, via: str):
         self.open.remove(action)
+        if action.source == "voice" and state in ("expired", "cancelled"):
+            self.voice_unanswered_at = time.monotonic()
         if timer := self.timers.pop(action.id, None):
             timer.cancel()
         if self.db is not None:

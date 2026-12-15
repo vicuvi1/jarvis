@@ -75,9 +75,9 @@ async def test_the_undo_button_comes_and_goes(jarvis):  # noqa: F811
         seen.append(undo["what"])
 
     jarvis.manager.bus.subscribe("can_undo", keep)
-    await say(jarvis, "Set the volume to 80")
+    await say(jarvis, "Do not disturb")
     await say(jarvis, "Undo that")
-    assert seen == ["the volume is back at 50", None]
+    assert seen == ["do not disturb is off again", None]
 
 
 async def test_the_player_shows_the_song(jarvis, monkeypatch):  # noqa: F811

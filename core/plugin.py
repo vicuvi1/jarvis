@@ -82,20 +82,38 @@ class Tool:
     """A function Claude can call. input_schema is a JSON schema for the arguments.
     Anything that sends, deletes, spends money or changes system settings must be "confirm".
     preview(args): for a "confirm" tool, what exactly will happen (the whole email), shown on
-    the yes card but not spoken."""
+    the yes card but not spoken. confirm_prompt: a text filled with the arguments, or a
+    function of them (the volume question says whether it also turns the sound on)."""
 
     name: str
     description: str
     input_schema: dict
     handler: Callable[[dict], Awaitable[ToolResult]]
     risk: Risk = "safe"
-    confirm_prompt: str | None = None
+    confirm_prompt: str | Callable[[dict], str] | None = None
     preview: Callable[[dict], str] | None = None
     # Resolve the actual item before asking and check it again before acting.
     target: Callable[[dict], Awaitable[str]] | None = None
     # For a "confirm" tool: look the action up at the provider (the sent email) when we can't
     # tell whether it ran. Returns its receipt (core/receipts.py), or None (core/actions.py).
     check: Callable[[dict], Awaitable[dict | None]] | None = None
+
+    def question(self, args: dict) -> str:
+        """The question asked before this tool runs, filled with its arguments (those left out
+        use their schema default). Never raises: a prompt that can't be filled is asked as is."""
+        defaults = {key: spec.get("default")
+                    for key, spec in self.input_schema.get("properties", {}).items()
+                    if "default" in spec}
+        values = defaults | args
+        if callable(self.confirm_prompt):
+            try:
+                return self.confirm_prompt(values)
+            except Exception:  # noqa: BLE001
+                return f"Run {self.name.replace('_', ' ')}?"
+        try:
+            return self.confirm_prompt.format(**values)
+        except (KeyError, IndexError, ValueError, AttributeError):
+            return self.confirm_prompt or ""
 
 
 class PluginSettings:

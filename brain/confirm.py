@@ -1,8 +1,9 @@
 """Confirm gate: risky actions run only after the user says yes. Enforced here, not by the LLM."""
 import re
+import time
 from collections.abc import Callable
 
-from core.approvals import Approvals, PendingAction
+from core.approvals import VOICE_SECS, Approvals, PendingAction
 
 # Romanian too: "da", "sigur", "de acord", "da, trimite".
 YES_WORD = (r"(yes|yeah|yep|yup|sure|ok|okay|of course|absolutely|definitely|do it|do that|go ahead|"
@@ -108,10 +109,14 @@ class ConfirmGate:
 
     @property
     def pending(self) -> PendingAction | None:
-        """What a bare yes or no answers; None when nothing or several background ones wait."""
+        """What a bare yes or no answers; None when nothing or several background ones wait.
+        A background one is never the answer while a spoken question ended unanswered in the
+        last minute: that yes may be meant for the question that is gone."""
         voice = self.approvals.newest("voice")
         if voice:
             return voice
+        if time.monotonic() - self.approvals.voice_unanswered_at < VOICE_SECS:
+            return None
         return self.approvals.open[0] if len(self.approvals.open) == 1 else None
 
     @property

@@ -100,10 +100,13 @@ async def test_two_commands_in_one_sentence(jarvis, monkeypatch):  # noqa: F811
     session = FakeMediaSession()
     use_media_session(jarvis, monkeypatch, session)
     monkeypatch.setattr(FakeSpeakers, "level", 0.5)
-    assert await say(jarvis, "Next one and volume down.") == "Next one. Volume 40."
-    assert session.calls == ["try_skip_next_async"]
+    assert (await say(jarvis, "Next one and pause.")).startswith("Next one.")
+    assert session.calls == ["try_skip_next_async", "try_pause_async"]
+    assert await say(jarvis, "Next one and volume down.") is None
+    assert session.calls == ["try_skip_next_async", "try_pause_async"]
+    assert FakeSpeakers.level == 0.5 and jarvis.gate.pending is None
     assert await say(jarvis, "Next song and tell me a joke") is None
-    assert session.calls == ["try_skip_next_async"]
+    assert session.calls == ["try_skip_next_async", "try_pause_async"]
 
 
 async def test_small_words_around_a_command(jarvis, monkeypatch):  # noqa: F811

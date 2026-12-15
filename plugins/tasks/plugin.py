@@ -142,13 +142,7 @@ SYSTEM = (
 )
 def question_for(tool: Tool, args: dict) -> str:
     """The question Jarvis asks before a "confirm" tool, filled with its arguments."""
-    defaults = {key: spec.get("default")
-                for key, spec in tool.input_schema.get("properties", {}).items()
-                if "default" in spec}
-    try:
-        return tool.confirm_prompt.format(**(defaults | args))
-    except (KeyError, IndexError, ValueError):
-        return tool.confirm_prompt
+    return tool.question(args)
 
 
 def preview_for(tool: Tool, args: dict) -> str:

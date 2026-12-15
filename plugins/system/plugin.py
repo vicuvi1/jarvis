@@ -63,8 +63,31 @@ def speakers():
     return AudioUtilities.GetSpeakers().EndpointVolume
 
 
+def speaker_id() -> str:
+    """The Windows output device the volume belongs to, so a yes given for one device never
+    changes another (headphones plugged in while Jarvis waited)."""
+    device = AudioUtilities.GetSpeakers()
+    return str(getattr(device, "id", "") or getattr(device, "FriendlyName", "") or "speakers")
+
+
+def speaker_name() -> str:
+    return str(getattr(AudioUtilities.GetSpeakers(), "FriendlyName", "") or "the speakers")
+
+
 def get_volume() -> int:
     return round(speakers().GetMasterVolumeLevelScalar() * 100)
+
+
+def is_muted() -> bool:
+    return bool(speakers().GetMute())
+
+
+def unmute_words() -> str:
+    """ " and turn the sound on" when setting the volume would also unmute the speakers."""
+    try:
+        return " and turn the sound on" if is_muted() else ""
+    except Exception:  # noqa: BLE001 - the question is still asked, only without this part
+        return ""
 
 
 def set_volume(level: int) -> int:
@@ -77,6 +100,12 @@ def set_volume(level: int) -> int:
 
 def set_mute(muted: bool):
     speakers().SetMute(1 if muted else 0, None)
+
+
+SPEAKERS_GONE = "I can't reach the speakers right now."
+SPEAKERS_CHANGED = ("The speakers changed since I asked, so I didn't change anything. "
+                    "Ask me again.")
+VOLUME_QUESTION = "Set the volume to {level} percent{unmute}?"
 
 
 def take_screenshot() -> Path:
@@ -205,10 +234,23 @@ class SystemPlugin(BasePlugin):
         self.showing: set[asyncio.Task] = set()
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, target TEXT)")
+        self.stop_alarm_volume = self.ctx.bus.subscribe("alarm_volume", self.alarm_volume)
 
     async def teardown(self):
+        self.stop_alarm_volume()
         for task in self.showing:
             task.cancel()
+
+    async def alarm_volume(self, asked: dict):
+        """The one volume change without a spoken yes: the morning alarm the user set rings
+        louder while they sleep, and nobody is awake to answer. Only plugins/morning publishes
+        bus topic "alarm_volume" ({"level": n or None}; "now" is filled in); a test checks that."""
+        try:
+            if asked.get("level") is not None:
+                set_volume(int(asked["level"]))
+            asked["now"] = get_volume()
+        except Exception as error:  # noqa: BLE001 - the alarm still rings at the volume it has
+            self.ctx.log.warning(f"Alarm volume: {error!r}")
 
     def intents(self) -> list[Intent]:
         return [
@@ -216,7 +258,11 @@ class SystemPlugin(BasePlugin):
                 patterns=[r"(?:turn (?:the )?(?:volume|music|sound)|volume) up|turn (?:it|that) up",
                           r"(?:make it )?louder",
                           r"(?:turn up|raise|increase) (?:the )?(?:volume|music|sound)"],
-                handler=self.volume_up,
+                handler=self.apply_volume,
+                risk="confirm",
+                prepare=lambda match: self.plan_volume(match, +1),
+                confirm_prompt=VOLUME_QUESTION,
+                preview=self.volume_preview,
                 quick=True,
                 examples=["Volume up"],
             ),
@@ -224,25 +270,39 @@ class SystemPlugin(BasePlugin):
                 patterns=[r"(?:turn (?:the )?(?:volume|music|sound)|volume) down|turn (?:it|that) down",
                           r"(?:make it )?quieter",
                           r"(?:turn down|lower|reduce|decrease) (?:the )?(?:volume|music|sound)"],
-                handler=self.volume_down,
+                handler=self.apply_volume,
+                risk="confirm",
+                prepare=lambda match: self.plan_volume(match, -1),
+                confirm_prompt=VOLUME_QUESTION,
+                preview=self.volume_preview,
                 quick=True,
                 examples=["Volume down"],
             ),
             Intent(
                 patterns=[r"(?:set (?:the )?)?volume (?:to )?(?P<level>\d{1,3})(?: ?%| percent)?"],
-                handler=self.volume_to,
+                handler=self.apply_volume,
+                risk="confirm",
+                prepare=lambda match: self.plan_volume(match, 0),
+                confirm_prompt=VOLUME_QUESTION,
+                preview=self.volume_preview,
                 quick=True,
                 examples=["Set the volume to 40"],
             ),
             Intent(
                 patterns=[r"mute(?: the)?(?: sound| volume| audio| speakers)?"],
-                handler=self.mute,
+                handler=self.apply_mute,
+                risk="confirm",
+                prepare=lambda match: self.plan_mute(match, True),
+                confirm_prompt="Mute the speakers?",
                 quick=True,
                 examples=["Mute the sound"],
             ),
             Intent(
                 patterns=[r"unmute(?: the)?(?: sound| volume| audio| speakers)?"],
-                handler=self.unmute,
+                handler=self.apply_mute,
+                risk="confirm",
+                prepare=lambda match: self.plan_mute(match, False),
+                confirm_prompt="Turn the sound back on?",
                 quick=True,
                 examples=["Unmute"],
             ),
@@ -301,23 +361,33 @@ class SystemPlugin(BasePlugin):
             ),
             Tool(
                 name="set_volume",
-                description="Set the speaker volume (0-100). Also unmutes.",
+                description="Set the speaker volume (0-100). Also unmutes. The app asks the "
+                            "user for a yes first.",
                 input_schema={
                     "type": "object",
                     "properties": {"level": {"type": "integer", "minimum": 0, "maximum": 100}},
                     "required": ["level"],
                 },
                 handler=self.set_volume_tool,
+                risk="confirm",
+                confirm_prompt=lambda args: VOLUME_QUESTION.format(
+                    level=max(0, min(100, int(args.get("level", 0)))), unmute=unmute_words()),
+                preview=self.volume_tool_preview,
+                target=self.speaker_target,
             ),
             Tool(
                 name="set_mute",
-                description="Mute or unmute the speakers.",
+                description="Mute or unmute the speakers. The app asks the user for a yes first.",
                 input_schema={
                     "type": "object",
                     "properties": {"muted": {"type": "boolean"}},
                     "required": ["muted"],
                 },
                 handler=self.set_mute_tool,
+                risk="confirm",
+                confirm_prompt=lambda args: ("Mute the speakers?" if args.get("muted")
+                                             else "Turn the sound back on?"),
+                target=self.speaker_target,
             ),
             Tool(
                 name="open_app",
@@ -417,24 +487,60 @@ class SystemPlugin(BasePlugin):
             "what": "the sound is back on" if muted else "the sound is muted again",
             "tool": "system__set_mute", "args": {"muted": not muted}})
 
-    async def volume_up(self, match: IntentMatch) -> str:
-        step = self.ctx.settings.get("volume_step")
-        return f"Volume {await self.change_volume(get_volume() + step)}."
+    def plan_volume(self, match: IntentMatch, direction: int) -> str | None:
+        """Before Jarvis asks: the exact level, the device and (for up/down) the level it starts
+        from go into the match, so the yes runs what was asked and nothing else. A reply instead
+        of a question when nothing would change or the speakers can't be read."""
+        try:
+            device, before, muted = speaker_id(), get_volume(), is_muted()
+        except Exception:  # noqa: BLE001 - no speakers or Windows refused
+            return SPEAKERS_GONE
+        if direction:
+            level = before + direction * self.ctx.settings.get("volume_step")
+            match.groups["before"] = str(before)
+        else:
+            level = int(match.groups["level"])
+        level = max(0, min(100, level))
+        if level == before and not muted:
+            return f"The volume is already {level} percent."
+        match.groups.update(level=str(level), device=device,
+                            unmute=" and turn the sound on" if muted else "",
+                            change=f"{before} to {level} percent" + (", sound on" if muted else ""))
+        return None
 
-    async def volume_down(self, match: IntentMatch) -> str:
-        step = self.ctx.settings.get("volume_step")
-        return f"Volume {await self.change_volume(get_volume() - step)}."
+    def plan_mute(self, match: IntentMatch, muted: bool) -> str | None:
+        try:
+            device, now = speaker_id(), is_muted()
+        except Exception:  # noqa: BLE001
+            return SPEAKERS_GONE
+        if now == muted:
+            return "The sound is already off." if muted else "The sound is already on."
+        match.groups.update(device=device, muted="1" if muted else "")
+        return None
 
-    async def volume_to(self, match: IntentMatch) -> str:
+    @staticmethod
+    def volume_preview(match: IntentMatch) -> str:
+        return f"Speakers: volume from {match.groups.get('change', '')}."
+
+    def still_as_asked(self, groups: dict) -> bool:
+        """The device is the one the question was about, and for "up"/"down" the volume is
+        still where it was then (otherwise the asked-for change is not the change made)."""
+        if "device" not in groups or speaker_id() != groups["device"]:
+            return False
+        return "before" not in groups or get_volume() == int(groups["before"])
+
+    async def apply_volume(self, match: IntentMatch) -> str:
+        """Runs only after the yes, with the level from plan_volume."""
+        if not self.still_as_asked(match.groups):
+            return SPEAKERS_CHANGED
         return f"Volume {await self.change_volume(int(match.groups['level']))}."
 
-    async def mute(self, match: IntentMatch) -> str:
-        await self.change_mute(True)
-        return "Muted."
-
-    async def unmute(self, match: IntentMatch) -> str:
-        await self.change_mute(False)
-        return "Sound is back on."
+    async def apply_mute(self, match: IntentMatch) -> str:
+        if not self.still_as_asked(match.groups):
+            return SPEAKERS_CHANGED
+        muted = bool(match.groups["muted"])
+        await self.change_mute(muted)
+        return "Muted." if muted else "Sound is back on."
 
     async def say_volume(self, match: IntentMatch) -> str:
         return f"The volume is {get_volume()} percent."
@@ -588,6 +694,17 @@ class SystemPlugin(BasePlugin):
 
     async def get_volume_tool(self, args: dict) -> ToolResult:
         return ToolResult(f"{get_volume()}")
+
+    @staticmethod
+    async def speaker_target(args: dict) -> str:
+        """Checked before asking and again after the yes: the same output device."""
+        return speaker_id()
+
+    @staticmethod
+    def volume_tool_preview(args: dict) -> str:
+        level = max(0, min(100, int(args.get("level", 0))))
+        return (f"{speaker_name()}: volume from {get_volume()} to {level} percent"
+                + (", sound on." if is_muted() else "."))
 
     async def set_volume_tool(self, args: dict) -> ToolResult:
         return ToolResult(f"Volume is now {await self.change_volume(int(args['level']))}.")

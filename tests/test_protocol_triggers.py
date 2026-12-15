@@ -6,14 +6,13 @@ from datetime import datetime
 
 import pytest
 
-from core.plugin import ToolResult
 from plugins.protocols import triggers
 from plugins.protocols.hands import CantDo
 from tests.test_first_plugins import jarvis, say  # noqa: F401
 from tests.test_protocols import pc, settle  # noqa: F401
 
 MONDAY_7 = datetime(2026, 12, 14, 7, 30)
-VOLUME = [{"do": "volume", "level": 20}]
+VOLUME = [{"do": "tool", "tool": "notes__add_note", "args": {"text": "20"}}]  # any quick safe step
 
 
 def test_triggers_are_checked():
@@ -50,7 +49,7 @@ async def test_other_phrases_start_it_and_a_quick_one_answers_at_once(pc):  # no
                    extra={"triggers": [{"kind": "voice", "phrases": ["start my day"]}]})
     assert await say(pc.jarvis, "Start my day.") == "Morning: done."
     assert await say(pc.jarvis, "morning protocol") == "Morning: done."
-    assert pc.did == ["system__set_volume 20"] * 2
+    assert pc.did == ["notes__add_note 20"] * 2
     assert pc.jarvis.announced == []
 
 
@@ -62,7 +61,7 @@ async def test_a_schedule_runs_it_once_late_ones_say_so(pc, monkeypatch):  # noq
     await pc.plugin.run_due(MONDAY_7.replace(minute=31))
     await settle(pc)
     await pc.plugin.run_due(MONDAY_7.replace(minute=35))
-    assert pc.did == ["system__set_volume 20"]
+    assert pc.did == ["notes__add_note 20"]
     assert pc.plugin.runs(pc.plugin.find("morning")["id"])[0]["trigger"] == "schedule"
     await pc.plugin.run_due(datetime(2026, 12, 15, 8, 15))
     await settle(pc)
@@ -97,11 +96,11 @@ async def test_a_running_protocol_makes_the_schedule_wait(pc):  # noqa: F811
         await pc.plugin.running
     await pc.plugin.run_due(MONDAY_7.replace(minute=32))
     await settle(pc)
-    assert pc.did == ["system__set_volume 20"]
+    assert pc.did == ["notes__add_note 20"]
 
 
 WORK_MODE = {"name": "Work mode", "steps": [
-    {"tool": "system__set_volume", "args": {"level": 30}},
+    {"tool": "notes__add_note", "args": {"text": "work mode on"}},
     {"tool": "system__open_app", "args": {"name": "notepad"}}]}
 
 
@@ -117,8 +116,8 @@ async def test_claude_saves_schedules_and_deletes_tool_protocols(jarvis, monkeyp
     assert await say(jarvis, "Work mode.") == "Work mode: done."
     assert await say(jarvis, "Start the work mode routine") == "Work mode: done."
     assert len(opened) == 2
-    assert await run("system__get_volume", {}) == ToolResult("30")
-    for bad in ("system__lock_pc", "nothing__here", "protocols__run"):
+    assert (await run("notes__list_notes", {})).content.count("work mode on") == 2
+    for bad in ("system__lock_pc", "system__set_volume", "nothing__here", "protocols__run"):
         assert (await run("protocols__save", {"name": "bad", "steps": [{"tool": bad}]})).is_error
     saved = await run("protocols__schedule", {"name": "work mode", "time": "9:00",
                                               "days": ["mon", "tue"]})
@@ -132,18 +131,18 @@ async def test_claude_saves_schedules_and_deletes_tool_protocols(jarvis, monkeyp
 
 async def test_failures_in_a_tool_protocol_are_said_and_the_rest_runs(jarvis):  # noqa: F811
     steps = [{"tool": "system__open_app", "args": {"name": "no such app"}},
-             {"tool": "system__set_volume", "args": {"level": 10}}]
+             {"tool": "notes__add_note", "args": {"text": "popcorn"}}]
     await jarvis.manager.run_tool("protocols__save", {"name": "movie night", "steps": steps})
     reply = await say(jarvis, "Movie night")
     assert reply.startswith("Movie night: done, but 1 step didn't work: Open an app (")
-    assert await jarvis.manager.run_tool("system__get_volume", {}) == ToolResult("10")
+    assert "popcorn" in (await jarvis.manager.run_tool("notes__list_notes", {})).content
 
 
 async def test_claude_cant_replace_a_protocol_made_on_the_page(pc, jarvis):  # noqa: F811
     from tests.test_protocols import click
     pc.plugin.save("work", [click("New note")])
     result = await jarvis.manager.run_tool(
-        "protocols__save", {"name": "work", "steps": [{"tool": "system__set_volume"}]})
+        "protocols__save", {"name": "work", "steps": [{"tool": "notes__list_notes"}]})
     assert result.is_error and "Protocols page" in result.content
 
 

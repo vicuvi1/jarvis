@@ -222,7 +222,10 @@ Each plugin = folder `plugins/<name>/` with:
 - `prompt_context()` → str: saved data (e.g. remembered facts) the brain appends to Claude's
   system prompt in `<plugin_data>` tags before each turn, only re-sent when it changes
 - risk: `"safe"` runs immediately; `"confirm"` → assistant asks out loud, waits for yes
-  (intents and tools can set `confirm_prompt`, formatted with the regex groups / tool args)
+  (intents and tools can set `confirm_prompt`, formatted with the regex groups / tool args; a tool's
+  `confirm_prompt` may also be a function of its args, `Tool.question`). An intent's `prepare` can
+  fill `match.groups` before the question (the volume level it will set) and the same match runs after
+  the yes. A tool with `target` is re-checked after the yes in the bridge and in protocol runs
 - A plugin makes Jarvis speak on its own (timer done) with
   `await self.ctx.bus.publish("announce", text)`, or asks Claude something as if the user
   had said it (morning greeting) with `await self.ctx.bus.publish("ask", text)`. Announcements carry
@@ -397,6 +400,8 @@ Each plugin = folder `plugins/<name>/` with:
   expire after 60 s, job/protocol/schedule ones after 30 min. `ConfirmGate` sits on top: one spoken
   question at a time; a bare yes answers the newest voice one, or the only one; "yes to the email"
   picks by words; several → Jarvis lists them. Other words leave them open; a yes from the phone never counts.
+  For 60 s after a spoken question expired unanswered, a bare yes answers no background approval
+  (`voice_unanswered_at`): Jarvis lists what waits instead (Phase 02).
   The window lists them (`showApprovals`, bus topic `"approvals"`).
 - Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step. Also `source`, `job_id`, `tool`, `expires_in`, `declined`.
   `Intent(preview=...)` shows what a "confirm" intent will do on the yes card
@@ -475,8 +480,15 @@ PluginManager:
   pastes into the window in front and Ctrl+Z undoes it. Our code allows it once per
   `selection__read`, in the same window, within two minutes.
   `selection__undo_replace` (Ctrl+Z, same guards as replace) is `"safe"` too.
-  Exception (the user's decision, 2026-12-11): speaker volume and mute are `"safe"`, because
-  they are instantly reversible and asking every time made the most common command slow.
+  Speaker volume and mute are `"confirm"` again (Phase 02, 2026-12-15, replaces the user's
+  2026-12-11 exception): voice intents and `system__set_volume`/`set_mute` ask "Set the volume to N
+  percent?" (and say when it also turns the sound on), bound to the speaker device and, for up/down,
+  to the level it was when asked; a changed device or level means nothing is done. Never in a
+  compound command (`answer_several` runs safe intents only). Reading the volume and the window's
+  slider (a direct gesture) don't ask. The one volume change without a spoken yes is the morning
+  plugin's alarm and wind-down volume, via bus topic `"alarm_volume"` (only `plugins/morning`
+  publishes it; `tests/test_approval_paths.py` checks). "Test the alarm" asks too (it sleeps the PC).
+  `tests/test_approval_paths.py` also lists every reviewed "safe" tool that sounds like a change.
 - Windows navigation exceptions live in brain/tool_bridge.py. Only exact window
   switches, short vertical scrolls at the pointer and Alt+Left or Alt+Right pass
   directly. Keep the pending-action check first. Raw clicks, typed text and
