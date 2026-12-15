@@ -81,6 +81,9 @@ CONFIRM_AT_PC = "Please confirm at the PC using your voice or the Yes button."
 YES_OVER_SPEECH = "I didn't take that as a yes because I was still talking. Say yes again, or press Yes."
 # "Stop the timer" while a yes waits: a command, not a no, unless its words name what waits.
 STOP_SOMETHING = re.compile(r"^(?:stop|cancel)\b[\s,]*(?P<words>.+)$", re.IGNORECASE)
+# ...but "cancel, I changed my mind", "cancel everything", "stop, forget it" stay a no (review).
+DECLINING = re.compile(r"\b(?:mind|never|not|don'?t|forget|everything|all|whole|nothing)\b",
+                       re.IGNORECASE)
 
 IDLE_RESET_SECS = 30 * 60
 
@@ -110,7 +113,10 @@ OPEN_MICROPHONE_NOTE = "[Open microphone]"
 
 
 def words_left(words: str) -> bool:
-    """ "the timer" has a word of its own; "it", "that, please" have none."""
+    """ "the timer" has a word of its own; "it", "that, please" and words that decline
+    ("I changed my mind", "the whole thing") have none."""
+    if DECLINING.search(words):
+        return False
     return any(word not in SMALL_WORDS for word in re.findall(r"\w+", words.lower()))
 
 
