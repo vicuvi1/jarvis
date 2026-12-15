@@ -237,6 +237,7 @@ def test_private_mode_leaves_no_trace_through_playback_replay_late_reply_and_res
             engine._on_llm(LLMFullResponseStartFrame())
             engine._on_llm(LLMTextFrame(f"Late {MARKER}."))
             engine._on_llm(LLMFullResponseEndFrame())
+            engine.rest = f"Late {MARKER}."  # cut off while it played: "go on" would say it
             await real_stop()
 
         monkeypatch.setattr(engine, "_stop", stop_with_late_reply)

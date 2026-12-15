@@ -237,6 +237,12 @@ def log_tool_call(db: sqlite3.Connection, plugin: str, tool: str, args: dict, st
     )
 
 
+def add_text_kept(db: sqlite3.Connection):
+    """Phase 11 (2026-12-15): whether a talk log row kept its words (setting `keep_history`).
+    Older rows stay empty there, which counts as kept."""
+    add_column(db, "turns", "text_kept", "INTEGER")
+
+
 # The core database's changes, in order (core/migrations.py). Add new ones at the end.
 CORE_STEPS = [add_missing_usage_columns, add_missing_turn_columns, add_conversations, add_history_index,
-              add_timing_details, add_tool_call_reasons]
+              add_timing_details, add_tool_call_reasons, add_text_kept]

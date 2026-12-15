@@ -1855,6 +1855,43 @@ $("review-mistakes").addEventListener("click", async () => {
 $("keep-recordings").addEventListener("change", async (event) => {
   showTalkLog(await window.pywebview.api.set_keep_recordings(event.target.checked));
 });
+$("recordings-yes").addEventListener("click", async () => showTalkLog(await window.pywebview.api.set_keep_recordings(true)));
+$("recordings-no").addEventListener("click", async () => showTalkLog(await window.pywebview.api.set_keep_recordings(false)));
+$("keep-history").addEventListener("change", async (event) => {
+  showTalkLog(await window.pywebview.api.set_keep_history(event.target.checked));
+});
+/* Deleting is its own step: Jarvis says what and how many first, and deletes only that */
+let deletionPlan = null;
+async function askToDelete(scope) {
+  const plan = await window.pywebview.api.plan_deletion(scope);
+  $("delete-note").textContent = "";
+  if (plan.error || !plan.count) {
+    deletionPlan = null;
+    $("delete-ask").hidden = true;
+    $("delete-note").textContent = plan.error || "There is nothing to delete.";
+    return;
+  }
+  deletionPlan = plan;
+  $("delete-what").textContent = `Delete ${plan.what}? This can't be undone. ${plan.keeps}`;
+  $("delete-confirm").textContent = `Delete ${plan.count}`;
+  $("delete-ask").hidden = false;
+}
+$("delete-recordings").addEventListener("click", () => askToDelete("recordings"));
+$("delete-talk-text").addEventListener("click", () => askToDelete("talk_log_text"));
+$("delete-cancel").addEventListener("click", () => {
+  deletionPlan = null;
+  $("delete-ask").hidden = true;
+  $("delete-note").textContent = "Nothing was deleted.";
+});
+$("delete-confirm").addEventListener("click", async () => {
+  if (!deletionPlan) return;
+  const plan = deletionPlan;
+  deletionPlan = null;
+  $("delete-ask").hidden = true;
+  const result = await window.pywebview.api.delete_saved(plan.scope, plan.token);
+  $("delete-note").textContent = result.error || result.result;
+  showTalkLog(await window.pywebview.api.talk_log());
+});
 $("spending-button").addEventListener("click", openSpending);
 $("spending-close").addEventListener("click", closePanels);
 $("limit-form").addEventListener("submit", async (event) => {

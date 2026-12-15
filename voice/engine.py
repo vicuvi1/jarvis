@@ -155,7 +155,8 @@ class VoiceEngine:
         self.remote_turn: dict | None = None
         self.request: dict = {}
         self.work: Work | None = None
-        self.turns = TurnLog(manager.db, lambda: manager.app_settings.get("keep_recordings"))
+        self.turns = TurnLog(manager.db, lambda: manager.app_settings.get("keep_recordings"),
+                             keep_text=lambda: manager.app_settings.get("keep_history") is not False)
         self.private = False
         self.switching_privacy = False
         self.turn_opened_by = "key"
@@ -365,10 +366,12 @@ class VoiceEngine:
                 log.PRIVATE_SESSION = self.private = self.manager.private = privacy
                 self.turns = TurnLog(None if privacy else self.manager.db,
                                      lambda: self.manager.app_settings.get("keep_recordings"),
-                                     self.turns.folder)
+                                     self.turns.folder,
+                                     lambda: self.manager.app_settings.get("keep_history") is not False)
                 self.work = None
                 self.turn = {}
                 self._new_reply()
+                self.rest = ""
                 self.last_sent = ("", "")
                 self.claude_busy = self.speaking = self.writing = False
                 self._on_confirm(None)

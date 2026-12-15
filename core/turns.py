@@ -1,5 +1,6 @@
 """The talk log: one row per thing the user said, with what was heard, what Jarvis did about it,
-what it answered, how long it took, and (if the setting is on) the recording itself.
+what it answered, how long it took, and (if the setting is on) the recording itself. With text
+history off (setting `keep_history`) a row keeps only its timings: no words, no actions.
 
 TurnLog is filled in by the voice engine while a turn happens. find_problems looks at the
 finished rows and says in plain words what seems to have gone wrong, with simple rules and
@@ -27,7 +28,9 @@ KEEP_RECORDINGS = 50
 WAVE_BARS = 60
 COLUMNS = ("id", "ts", "how", "secs", "heard", "text", "answered_by", "actions", "reply", "error",
            "stt_ms", "llm_ms", "audio_ms", "endpoint_ms", "router_ms", "output_ms", "route",
-           *(f"{name}_ms" for name in NEW_TURN_MARKERS))
+           "text_kept", *(f"{name}_ms" for name in NEW_TURN_MARKERS))
+WORDS = ("heard", "text", "reply")
+ERROR_NOT_KEPT = "Error (details not kept)"
 
 STILL_RUNNING_SECS = 30
 REACTION_SECS = 60
@@ -53,9 +56,10 @@ class TurnLog:
     Every method does nothing while no turn is open."""
 
     def __init__(self, db: sqlite3.Connection | None, keep_recordings: Callable[[], bool],
-                 folder: Path = RECORDINGS_DIR):
+                 folder: Path = RECORDINGS_DIR, keep_text: Callable[[], bool] = lambda: True):
         self.db = db
         self.keep_recordings = keep_recordings
+        self.keep_text = keep_text
         self.folder = folder
         self.turn: dict | None = None
 
@@ -66,9 +70,10 @@ class TurnLog:
             return
         self.save()
         secs = len(audio) / 2 / sample_rate if audio else None
-        row = self.db.execute("INSERT INTO turns (ts, how, secs) VALUES (?, ?, ?)",
-                              (time.time(), how, secs))
-        self.turn = {"id": row.lastrowid, "actions": []}
+        kept = 1 if self.keep_text() else 0
+        row = self.db.execute("INSERT INTO turns (ts, how, secs, text_kept) VALUES (?, ?, ?, ?)",
+                              (time.time(), how, secs, kept))
+        self.turn = {"id": row.lastrowid, "actions": [], "text_kept": kept}
         if audio and self.keep_recordings():
             save_recording(self.folder, row.lastrowid, audio, sample_rate)
 
@@ -115,6 +120,9 @@ class TurnLog:
         if not self.turn:
             return
         values = {**self.turn, "actions": json.dumps(self.turn["actions"])}
+        if not values["text_kept"]:
+            values |= dict.fromkeys(WORDS) | {"actions": "[]"}
+            values["error"] = ERROR_NOT_KEPT if values.get("error") else None
         turn_id = values.pop("id")
         fields = ", ".join(f"{name} = ?" for name in values)
         self.db.execute(f"UPDATE turns SET {fields} WHERE id = ?", (*values.values(), turn_id))
@@ -132,9 +140,11 @@ def save_recording(folder: Path, turn_id: int, audio: bytes, sample_rate: int):
         old.unlink()
 
 
-def delete_recordings(folder: Path = RECORDINGS_DIR):
+def delete_recordings(folder: Path):
+    """Every clip of Jarvis's own (<turn id>.wav) in that folder; other files stay."""
     for path in folder.glob("*.wav"):
-        path.unlink()
+        if path.stem.isdigit():
+            path.unlink()
 
 
 def load_recording(turn_id: int, folder: Path = RECORDINGS_DIR) -> dict | None:
@@ -183,6 +193,13 @@ def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
 
     def add(kind: str, text: str):
         problems.append({"kind": kind, "text": text})
+
+    if turn.get("text_kept") == 0:
+        if turn["error"]:
+            add("Error", turn["error"])
+        if (turn["audio_ms"] or 0) > SLOW_MS:
+            add("Slow", slow_reason(turn))
+        return problems
 
     text, reply = turn["text"] or "", spoken_part(turn["reply"] or "").replace("’", "'")
     said_next = (newer["text"] or "") if newer and newer["ts"] - turn["ts"] < REACTION_SECS else ""

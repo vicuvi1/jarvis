@@ -260,6 +260,11 @@ Each plugin = folder `plugins/<name>/` with:
   reply, timings) and the last 50 recordings (setting `keep_recordings`), filled in by
   `voice/engine.py`. Dictation is never logged, and a tool's result only when it failed.
   `find_problems` marks what went wrong with plain rules
+- Retention (Phase 11, `core/retention.py`, `documentation/data-map.md`): a new profile records
+  nothing until the user says yes; an older one keeps its choice (absent: on, as before, and is
+  asked). Switches never delete: "Delete recordings…" / "Delete talk log text…" plan first (count,
+  scope, token) and delete only that, never the other. `keep_history` off: no `history` rows and
+  talk log rows keep timings only (`text_kept = 0`); the open conversation still goes on
 - Learning by itself: `plugins/memory` merges its facts once a day (`tidy`; the old ones stay in
   `old_facts` for "Put back"), `plugins/routines` offers a schedule (kind `"ask"`) for what is asked
   at the same time on three days, `plugins/mistakes` asks about a sentence that went wrong twice
@@ -549,7 +554,7 @@ PluginManager:
 ## Conversation and privacy boundaries
 
 Private chat rebuilds the pipeline with an empty context, no tools and a disabled
-TurnLog. Do not publish private text through heard, engine or reply events to plugins.
+TurnLog; both switches clear the reply, the cut-off rest and the replay phrase. Do not publish private text through heard, engine or reply events to plugins.
 The selected AI service can process private requests. Keep token accounting active.
 A fresh normal conversation also discards the previous context before routing.
 Background jobs should check PluginContext.pause_reason before costly requests.
