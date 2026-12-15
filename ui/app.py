@@ -67,7 +67,14 @@ from voice.edge import EDGE_VOICES, EDGE_VOICES_RO, TTS_ENGINES, available_tts_e
 from voice.edge import PITCH as EDGE_PITCH
 from voice.edge import RATE as EDGE_RATE
 from voice.profiles import check_sound
-from voice.speech import ENGLISH_ONLY_TTS, KOKORO_VOICES, LANGUAGES, PIPER_VOICES, TTS_OPTIONS
+from voice.speech import (
+    ENGLISH_ONLY_TTS,
+    KOKORO_VOICES,
+    LANGUAGES,
+    PIPER_VOICES,
+    SPEECH_CHUNKING,
+    TTS_OPTIONS,
+)
 from voice.stt import ENGLISH_ONLY, available_stt_options
 
 WEB_DIR = PROJECT_DIR / "ui" / "web"
@@ -911,6 +918,7 @@ class JarvisApp:
             "kokoro_voices": KOKORO_VOICES,
             "piper_voices": PIPER_VOICES,
             "tts_engines": available_tts_engines(),
+            "speech_chunkings": SPEECH_CHUNKING,
             "edge_voices": EDGE_VOICES,
             "edge_voices_ro": EDGE_VOICES_RO,
             "gain_options": GAIN_OPTIONS,
@@ -1373,7 +1381,7 @@ class JarvisApp:
         if values.get("graphics") in ("full", "balanced", "minimal"):
             self.settings.set("graphics", values["graphics"])
         for key, allowed in (("tts_engine", TTS_ENGINES), ("edge_voice", EDGE_VOICES),
-                             ("edge_voice_ro", EDGE_VOICES_RO)):
+                             ("edge_voice_ro", EDGE_VOICES_RO), ("speech_chunking", SPEECH_CHUNKING)):
             if values.get(key) in allowed:
                 self.settings.set(key, values[key])
         for key, form in (("edge_rate", EDGE_RATE), ("edge_pitch", EDGE_PITCH)):

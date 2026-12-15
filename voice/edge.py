@@ -1,9 +1,10 @@
 """edge-tts (Microsoft Edge's online voices) speaks first; the local voice takes over when it fails.
 
 edge-tts sends MP3 in small pieces. We decode each piece as it arrives (PyAV), so the first
-words play while the rest of the sentence is still on its way. The reply is already cut into
-a short first piece and whole sentences by FirstClauseAggregator, and Pipecat plays each one
-while Claude writes the next, so talking over Jarvis works like with Kokoro.
+words play while the rest of the sentence is still on its way. By default the reply reaches
+edge-tts whole (WholeReplyAggregator in voice/speech.py, pieces of 40+ words), so it is spoken
+without a pause between sentences; with the setting speech_chunking "first_clause" its first
+clause goes ahead on its own (PhraseAggregator).
 """
 import asyncio
 import os

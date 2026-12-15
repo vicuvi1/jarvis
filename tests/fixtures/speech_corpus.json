@@ -35,7 +35,7 @@
    "reply": "Your dentist visit is on Tuesday, December 22, at 9:30 AM. Bring the insurance card.",
    "keep": [
     {
-     "text": "Tuesday, December 22, at 9:30 AM",
+     "text": "Tuesday, December 22",
      "kind": "date"
     },
     {

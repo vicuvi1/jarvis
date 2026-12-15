@@ -36,9 +36,11 @@ NEW_TURN_COLUMNS = ("endpoint_ms", "ack_ms", "router_ms", "output_ms", "interrup
 TIMING_COLUMNS = (*(f"{name}_ms" for name in NEW_TURN_MARKERS), *(name for name, _ in TURN_DETAILS))
 # Phase 11 (core/db.py add_text_kept): whether the row kept its words.
 PRIVACY_COLUMNS = ("text_kept",)
+# Phase 09 (core/db.py add_speech_chunking): how the reply was cut for the voice.
+SPEECH_COLUMNS = ("speech_chunking",)
 TURN_COLUMNS = ("id", "ts", "how", "secs", "heard", "text", "answered_by", "actions", "reply",
                 "error", "stt_ms", "llm_ms", "audio_ms", *NEW_TURN_COLUMNS, *TIMING_COLUMNS,
-                *PRIVACY_COLUMNS)
+                *PRIVACY_COLUMNS, *SPEECH_COLUMNS)
 READ_COLUMNS = ("how", "answered_by", "actions", "reply", "error", "stt_ms", "llm_ms",
                 "audio_ms", *NEW_TURN_COLUMNS)
 PERFORMANCE_COLUMNS = ("endpoint_ms", "stt_ms", "model_ms", "tts_ms", "output_ms", "total_ms")
@@ -207,7 +209,7 @@ FIXTURE_PERFORMANCE = [  # in the order of PERFORMANCE_COLUMNS
 FIXTURE_START = 1_765_800_000.0
 COLUMN_TYPES = {"id": "INTEGER PRIMARY KEY", "ts": "REAL", "secs": "REAL", "how": "TEXT",
                 "heard": "TEXT", "text": "TEXT", "answered_by": "TEXT", "actions": "TEXT",
-                "reply": "TEXT", "error": "TEXT", **dict(TURN_DETAILS)}
+                "reply": "TEXT", "error": "TEXT", "speech_chunking": "TEXT", **dict(TURN_DETAILS)}
 
 
 def write_fixture(path: Path, previous_schema: bool = False) -> Path:
@@ -216,7 +218,8 @@ def write_fixture(path: Path, previous_schema: bool = False) -> Path:
     without the repair plan's phase 04 timing columns."""
     columns = [column for column in TURN_COLUMNS
                if not (previous_schema
-                       and column in (*NEW_TURN_COLUMNS, *TIMING_COLUMNS, *PRIVACY_COLUMNS))]
+                       and column in (*NEW_TURN_COLUMNS, *TIMING_COLUMNS, *PRIVACY_COLUMNS,
+                                      *SPEECH_COLUMNS))]
     details = "" if previous_schema else "".join(f", {name} {kind}" for name, kind in PERFORMANCE_DETAILS)
     db = sqlite3.connect(path)
     with db:
