@@ -19,6 +19,9 @@ from core.receipts import receipt
 UNIT_SECONDS = {"second": 1, "minute": 60, "hour": 3600}
 NUMBER = r"(?P<amount>\d+|[a-z]+(?:[ -][a-z]+)?)"
 DURATION = rf"{NUMBER} (?P<unit>second|minute|hour)s?"
+# "1 hour and 30 minutes", "an hour and a half": only for a timer's length.
+TIMER_LENGTH = (rf"{DURATION}(?: and (?:(?P<half>a half)|"
+                rf"(?P<amount2>\d+|[a-z]+(?:[ -][a-z]+)?) (?P<unit2>second|minute)s?))?")
 CLOCK_TIME = r"(?P<time>\d{1,2}(?:[:.]\d{2})?(?: ?[ap]\.? ?m\.?)?)"
 DAY = r"(?:(?P<day>today|tomorrow) )?"
 REPEAT = (r"(?: (?P<repeat>every day|daily|every morning|every weekday|on weekdays|"
@@ -236,13 +239,14 @@ class TimersPlugin(BasePlugin):
             ),
             Intent(
                 patterns=[
-                    rf"(?:please )?(?:set|start) (?:a |an )?timer for {DURATION}",
+                    rf"(?:please )?(?:set|start|put|make) (?:a |an )?timer(?: on)? for {TIMER_LENGTH}",
                     rf"(?:set |start )?(?:a |an )?{NUMBER}[ -](?P<unit>second|minute|hour) timer",
-                    rf"timer (?:for )?{DURATION}",
+                    rf"timer (?:for )?{TIMER_LENGTH}",
                     rf"(?:please )?wake me(?: up)? in {DURATION}",
                 ],
                 handler=self.timer_intent,
-                examples=["Set a timer for 5 minutes", "10 minute timer"],
+                examples=["Set a timer for 5 minutes", "10 minute timer",
+                          "Set a timer for 1 hour and 30 minutes"],
             ),
             Intent(
                 patterns=[
@@ -282,6 +286,9 @@ class TimersPlugin(BasePlugin):
             Intent(
                 patterns=[
                     r"how (?:much time is|long is) left(?: on (?:the|my) timers?)?",
+                    r"how much (?:longer|more time)(?: is (?:there|left))? on (?:the|my) timers?",
+                    r"(?:what(?:'s| is) the )?time (?:left|remaining) on (?:the|my) timers?",
+                    r"how long (?:until|till|before) (?:the|my) timer (?:goes off|rings|ends|is done)",
                     r"(?:what|which) (?:timers|reminders) (?:do i have|are (?:running|set))",
                     r"(?:list|show|read) (?:me )?my (?:timers|reminders)",
                     r"(?:any|do i have any) (?:timers|reminders)",
@@ -455,8 +462,16 @@ class TimersPlugin(BasePlugin):
         self.stop_ringing()
         return "Alarm off."
 
-    async def timer_intent(self, match: IntentMatch) -> str:
-        seconds = duration_seconds(match.groups["amount"], match.groups["unit"])
+    async def timer_intent(self, match: IntentMatch) -> str | None:
+        groups = match.groups
+        seconds = duration_seconds(groups["amount"], groups["unit"])
+        if seconds and groups.get("half"):
+            seconds += UNIT_SECONDS[groups["unit"].lower()] // 2
+        elif seconds and groups.get("amount2"):
+            if UNIT_SECONDS[groups["unit2"].lower()] >= UNIT_SECONDS[groups["unit"].lower()]:
+                return None
+            more = duration_seconds(groups["amount2"], groups["unit2"])
+            seconds = seconds + more if more else None
         if not seconds:
             return "Sorry, I didn't get how long."
         said = self.start_timer(seconds)

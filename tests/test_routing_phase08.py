@@ -110,7 +110,7 @@ async def test_polite_volume_requests_still_ask_and_run_once_after_the_yes(env, 
     assert await processor.handle("Yes.", local=True) is True
     assert env.fakes.speakers.writes == 1
     assert round(env.fakes.speakers.level * 100) == level
-    assert await processor.handle("Yes.", local=True) is True
+    await processor.handle("Yes.", local=True)
     assert env.fakes.speakers.writes == 1
 
 

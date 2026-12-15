@@ -206,7 +206,8 @@ Haiku, easy to add many plugins over time.
 
 Request flow: speech → VAD → STT → TranscriptionFrame → **IntentRouter**: match (if the sentence
 as heard matches nothing, it retries once with known sound-alike words fixed, `SOUND_ALIKES` in
-`brain/router.py`, e.g. "chime" → "time") → push the reply as speech directly and skip the LLM; no match → pass on to aggregator → Haiku with all
+`brain/router.py`, e.g. "chime" → "time"; before that, once with only politeness and the name taken off,
+`without_courtesy`: it may reach a "confirm" intent, which still asks) → push the reply as speech directly and skip the LLM; no match → pass on to aggregator → Haiku with all
 plugin tools → confirm gate / tool log → streamed reply → Piper per sentence.
 
 ## Plugin contract

@@ -11,22 +11,24 @@ class ClockPlugin(BasePlugin):
         return [
             Intent(
                 patterns=[
-                    r"what(?:'s| is) the time(?: (?:right )?now)?",
+                    r"what(?:'s| is) the (?:current |exact )?time(?: (?:right )?now)?",
                     r"what time is it(?: (?:right )?now)?",
-                    r"tell me what time it is",
-                    r"(?:tell me the )?time(?: please)?",
+                    r"(?:tell me|do you know) what time it is(?: (?:right )?now)?",
+                    r"(?:tell me the )?(?:current |exact )?time(?: please)?",
                 ],
                 handler=self.say_time,
                 examples=["What time is it?", "What's the time?"],
             ),
             Intent(
                 patterns=[
-                    r"what(?:'s| is) (?:the date|today's date)(?: today)?",
-                    r"what day is (?:it(?: today)?|today)",
+                    r"what(?:'s| is) (?:the (?:current )?date|today's date)(?: today)?",
+                    r"(?:what|which) day(?: of the week)? is (?:it(?: today)?|today)",
+                    r"what date is (?:it(?: today)?|today)",
+                    r"do you know what (?:day|date) it is(?: today)?",
                     r"what(?:'s| is) today",
                 ],
                 handler=self.say_date,
-                examples=["What's the date?", "What day is it?"],
+                examples=["What's the date?", "What day is it?", "What day of the week is it?"],
             ),
         ]
 

@@ -18,6 +18,7 @@ from PIL import ImageGrab
 from pycaw.pycaw import AudioUtilities
 
 from core.failures import explain, failure
+from core.numbers import NUMBER_WORDS, spoken_number
 from core.plugin import UNDO_WITHIN_SECS, BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 LIST_APPS = ["powershell.exe", "-NoProfile", "-Command", "Get-StartApps | ConvertTo-Json -Compress"]
@@ -165,6 +166,9 @@ SPEAKERS_GONE = "I can't reach the speakers right now."
 SPEAKERS_CHANGED = ("The speakers changed since I asked, so I didn't change anything. "
                     "Ask me again.")
 VOLUME_QUESTION = "Set the volume to {level} percent{unmute}?"
+# "Turn it up a little": one step, like "turn it up".
+A_BIT = r"(?: a (?:little )?bit| a little| slightly)?"
+A_BIT_FIRST = r"(?:a (?:little )?bit |a little |slightly )?"
 RESTORE_TOOL = "system__restore_speakers"
 NOTHING_TO_RESTORE = ("There is no speaker change to put back (it was already put back, "
                       "replaced by a newer action or is older than five minutes).")
@@ -329,9 +333,9 @@ class SystemPlugin(BasePlugin):
     def intents(self) -> list[Intent]:
         return [
             Intent(
-                patterns=[r"(?:turn (?:the )?(?:volume|music|sound)|volume) up|turn (?:it|that) up",
-                          r"(?:make it )?louder",
-                          r"(?:turn up|raise|increase) (?:the )?(?:volume|music|sound)"],
+                patterns=[rf"(?:(?:turn (?:the )?(?:volume|music|sound)|volume) up|turn (?:it|that) up){A_BIT}",
+                          rf"(?:make it )?{A_BIT_FIRST}louder",
+                          rf"(?:turn up|raise|increase) (?:the )?(?:volume|music|sound){A_BIT}"],
                 handler=self.apply_volume,
                 risk="confirm",
                 prepare=lambda match: self.plan_volume(match, +1),
@@ -341,9 +345,9 @@ class SystemPlugin(BasePlugin):
                 examples=["Volume up"],
             ),
             Intent(
-                patterns=[r"(?:turn (?:the )?(?:volume|music|sound)|volume) down|turn (?:it|that) down",
-                          r"(?:make it )?quieter",
-                          r"(?:turn down|lower|reduce|decrease) (?:the )?(?:volume|music|sound)"],
+                patterns=[rf"(?:(?:turn (?:the )?(?:volume|music|sound)|volume) down|turn (?:it|that) down){A_BIT}",
+                          rf"(?:make it )?{A_BIT_FIRST}quieter",
+                          rf"(?:turn down|lower|reduce|decrease) (?:the )?(?:volume|music|sound){A_BIT}"],
                 handler=self.apply_volume,
                 risk="confirm",
                 prepare=lambda match: self.plan_volume(match, -1),
@@ -353,7 +357,8 @@ class SystemPlugin(BasePlugin):
                 examples=["Volume down"],
             ),
             Intent(
-                patterns=[r"(?:set (?:the )?)?volume (?:to )?(?P<level>\d{1,3})(?: ?%| percent)?"],
+                patterns=[rf"(?:(?:set|turn|change|put) (?:the )?)?volume (?:(?:up |down )?to )?"
+                          rf"(?P<level>\d{{1,3}}|{NUMBER_WORDS})(?: ?%| percent)?"],
                 handler=self.apply_volume,
                 risk="confirm",
                 prepare=lambda match: self.plan_volume(match, 0),
@@ -381,7 +386,8 @@ class SystemPlugin(BasePlugin):
                 examples=["Unmute"],
             ),
             Intent(
-                patterns=[r"what(?:'s| is) (?:the|my) volume(?: set to)?", r"how loud is it"],
+                patterns=[r"(?:what(?:'s| is)|tell me) (?:the|my) (?:current )?volume(?: level)?(?: set to)?",
+                          r"how loud is it"],
                 handler=self.say_volume,
                 examples=["What's the volume?"],
             ),
@@ -694,7 +700,7 @@ class SystemPlugin(BasePlugin):
             level = before + direction * self.ctx.settings.get("volume_step")
             match.groups["before"] = str(before)
         else:
-            level = int(match.groups["level"])
+            level = spoken_number(match.groups["level"])
         level = max(0, min(100, level))
         if level == before and not muted:
             return f"The volume is already {level} percent."
