@@ -144,3 +144,20 @@ def test_openai_tts_is_offered_only_with_a_key(monkeypatch):
     monkeypatch.setattr(edge, "env_var", lambda name: "key" if name == "CARTESIA_API_KEY" else None)
     assert "cartesia" in edge.available_tts_engines()
     assert edge_for(SETTINGS | {"tts_engine": "cartesia"}) == (None, "cartesia")
+
+
+async def test_an_online_clip_is_keyed_by_the_online_voice_only(tmp_path):
+    voice = Voice()
+    voice.cache_dir = tmp_path
+    await voice.say("Okay.")
+    other_local = Voice()
+    other_local.cache_dir = tmp_path
+    other_local._settings.voice, other_local._settings.speed = "af_heart", 1.2
+    other_local.voice_engine = "piper"
+    assert audio(await other_local.say("Okay.")) == b"edge"
+    assert other_local.edge.calls == 0
+    faster = Voice()
+    faster.cache_dir = tmp_path
+    faster.edge.rate = "+20%"
+    await faster.say("Okay.")
+    assert faster.edge.calls == 1

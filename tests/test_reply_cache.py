@@ -432,3 +432,32 @@ async def test_a_cached_reply_never_stands_in_for_running_the_command(tmp_path):
     assert voice.calls == 1
     await manager.teardown_all()
     db.close()
+
+
+async def test_a_leftover_temporary_clip_is_pruned_first_and_foreign_temp_files_stay(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(reply_cache, "DISK_BUDGET_BYTES", 10_000)
+    monkeypatch.setattr(reply_cache, "DISK_KEEP_BYTES", 8_000)
+    leftover = tmp_path / ("0" * 20 + ".wav.abc123.tmp")
+    leftover.write_bytes(b"\x00" * 10_000)
+    reply_cache.os.utime(leftover, (1, 1))
+    foreign = tmp_path / "download.tmp"
+    foreign.write_bytes(b"\x00" * 9_000)
+    voice = Voice()
+    voice.cache_dir = tmp_path
+    await voice.speak("Done.")
+    assert not leftover.exists() and foreign.exists()
+    assert saved_clip(tmp_path).exists()
+
+
+async def test_cancelling_a_disk_replay_keeps_the_clip_and_the_bound(tmp_path):
+    first = Voice()
+    first.cache_dir = tmp_path
+    await first.speak("Done.")
+    again = Voice()
+    again.cache_dir = tmp_path
+    stream = again.run_tts("Done.", "cut")
+    await anext(stream)
+    await stream.aclose()
+    assert again.calls == 0 and len(again._replies) == 1
+    assert b"".join(f.audio for f in await again.speak("Done.")) == b"abcd"

@@ -118,6 +118,10 @@ Haiku, easy to add many plugins over time.
   once; after audio nothing is repeated by itself: the rest of that context stays local and the window
   offers "Say it again" (`replay_speech` → `LocalReplayFrame`, the phrase's text only, kept in memory,
   never a new request, tool or yes). A new turn or Stop clears it. A cut phrase is never cached.
+  Reply cache (`voice/reply_cache.py`, Phase 06): only `COMMON`/`NUMBERED` replies; 64 clips in memory
+  (least recently used out, disk hits too); disk clips are checked before reading (size, 16-bit, 1-2
+  channels, length) and written whole (temp file + `os.replace`); key = format version, engine
+  (`voice_engine`), voice, language, speed and the speaker; disk budget 50 MB → 40 MB, own files only.
 - TTS: Kokoro (`KokoroTTSService`, default because it sounds human, English only,
   full model by default since 2026-12-14: measured as fast as int8 on this PC, 0.35 x real time, and it sounds cleaner; other languages use Piper) or Piper (`PiperTTSService`), while the LLM streams. First chunk of each reply goes
   to Piper at the first clause break or after 8 words (`FirstClauseAggregator`; for Kokoro,

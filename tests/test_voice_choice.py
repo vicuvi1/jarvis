@@ -154,6 +154,12 @@ def test_kokoro_downloads_its_small_model_once(fake_services, monkeypatch, tmp_p
     assert len(downloads) == 1
 
 
+def test_each_engine_keeps_its_own_cached_clips(fake_services):
+    assert speech.make_tts("en").voice_engine == "piper"
+    assert speech.make_tts("en", "natural", "bm_george").voice_engine == "natural"
+    assert speech.make_tts("de", "natural").voice_engine == "piper"
+
+
 def test_voice_prompt_names_the_reply_language():
     assert "Always reply in English." in speech.voice_prompt()
     assert "Always reply in French." in speech.voice_prompt("fr")

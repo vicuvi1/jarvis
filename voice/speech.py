@@ -390,6 +390,8 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
         tts.skip_warm_up = True
         return use_first_clause_chunks(tts)
     tts = _local_tts(language, name, voice, chunk_first_clause=edge is None)
+    # Part of the reply cache's key: the two Kokoro models and Piper never share clips.
+    tts.voice_engine = tts_for_language(name, language)
     if edge:
         tts.edge, tts.edge_mode, tts.online = edge, edge_mode, Online()
         tts._text_aggregator = WholeReplyAggregator(
