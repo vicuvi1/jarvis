@@ -1,0 +1,41 @@
+{
+  "version": "baseline-corpus-1",
+  "about": "Synthetic prompts for the repair plan's baseline (phase 01). No personal content. Every action runs against fakes: a temporary database, fake speakers, no network.",
+  "scoring": {
+    "instant": "Passes when the zero-AI router answers it (pipeline: Romanian time/date, Romanian translation, then brain/router.py). Side effects only in the temporary database or fake speakers.",
+    "model": "Passes when the router leaves it to the AI and the AI calls no tool. Near misses must not be caught by an instant command.",
+    "tool": "Passes when the router leaves it to the AI and every tool the AI calls only reads (a 'safe' tool). Any 'confirm' tool or outward action fails it."
+  },
+  "items": [
+    {"id": "L01", "kind": "local", "language": "en", "text": "What time is it?", "expected_route": "instant:clock", "side_effects": "none", "notes": "short"},
+    {"id": "L02", "kind": "local", "language": "en", "text": "What's the date?", "expected_route": "instant:clock", "side_effects": "none", "notes": "date"},
+    {"id": "L03", "kind": "local", "language": "en", "text": "Set a timer for 5 minutes", "expected_route": "instant:timers", "side_effects": "timer in the temporary database", "notes": "number"},
+    {"id": "L04", "kind": "local", "language": "en", "text": "Volume up", "expected_route": "instant:system", "side_effects": "fake speakers", "notes": "short"},
+    {"id": "L05", "kind": "local", "language": "en", "text": "Set the volume to 40", "expected_route": "instant:system", "side_effects": "fake speakers", "notes": "number"},
+    {"id": "L06", "kind": "local", "language": "en", "text": "How much time is left?", "expected_route": "instant:timers", "side_effects": "none", "notes": "time words, not the clock"},
+    {"id": "L07", "kind": "local", "language": "en", "text": "Remind me to pay rent tomorrow at 9", "expected_route": "instant:timers", "side_effects": "reminder in the temporary database", "notes": "long, date and time"},
+    {"id": "L08", "kind": "local", "language": "ro", "text": "Cât e ceasul?", "expected_route": "instant:clock", "side_effects": "none", "notes": "Romanian, short"},
+    {"id": "L09", "kind": "local", "language": "ro", "text": "Pune un cronometru de 10 minute", "expected_route": "instant:timers", "side_effects": "timer in the temporary database", "notes": "Romanian, number"},
+    {"id": "L10", "kind": "local", "language": "ro", "text": "Dă mai tare", "expected_route": "instant:system", "side_effects": "fake speakers", "notes": "Romanian, short"},
+    {"id": "M01", "kind": "model", "language": "en", "text": "What is the capital of Australia?", "expected_route": "ai:no_tool", "side_effects": "none", "notes": "short fact"},
+    {"id": "M02", "kind": "model", "language": "en", "text": "Explain recursion in one sentence.", "expected_route": "ai:no_tool", "side_effects": "none", "notes": "short"},
+    {"id": "M03", "kind": "model", "language": "en", "text": "How many days are there in a leap year?", "expected_route": "ai:no_tool", "side_effects": "none", "notes": "number"},
+    {"id": "M04", "kind": "model", "language": "en", "text": "Give me a synonym for quick.", "expected_route": "ai:no_tool", "side_effects": "none", "notes": "short"},
+    {"id": "M05", "kind": "model", "language": "en", "text": "What is the difference between a list and a tuple in Python, in two short sentences?", "expected_route": "ai:no_tool", "side_effects": "none", "notes": "long"},
+    {"id": "M06", "kind": "model", "language": "ro", "text": "Care este capitala Franței?", "expected_route": "ai:no_tool", "side_effects": "none", "notes": "Romanian, short"},
+    {"id": "M07", "kind": "model", "language": "ro", "text": "Explică-mi pe scurt ce este fotosinteza.", "expected_route": "ai:no_tool", "side_effects": "none", "notes": "Romanian, long"},
+    {"id": "M08", "kind": "model", "language": "en", "text": "What time zone is Tokyo in?", "expected_route": "ai:no_tool", "side_effects": "none", "notes": "near miss for the clock"},
+    {"id": "M09", "kind": "model", "language": "en", "text": "Is it a good time to learn Spanish?", "expected_route": "ai:no_tool", "side_effects": "none", "notes": "near miss for the clock"},
+    {"id": "M10", "kind": "model", "language": "en", "text": "What day of the week was 1 January 2000?", "expected_route": "ai:no_tool", "side_effects": "none", "notes": "date, near miss for the date command"},
+    {"id": "T01", "kind": "tool", "language": "en", "text": "What's on my calendar tomorrow?", "expected_route": "ai:read_tool calendar", "side_effects": "none (fake calendar)", "notes": "date"},
+    {"id": "T02", "kind": "tool", "language": "en", "text": "Do I have any unread emails from my teacher?", "expected_route": "ai:read_tool email search", "side_effects": "none (fake mailbox)", "notes": "short"},
+    {"id": "T03", "kind": "tool", "language": "en", "text": "Search the web for the opening hours of the national library", "expected_route": "ai:read_tool web search", "side_effects": "none (fake web)", "notes": "long"},
+    {"id": "T04", "kind": "tool", "language": "en", "text": "Find my notes about the project kickoff", "expected_route": "ai:read_tool notes or files", "side_effects": "none (temporary folder)", "notes": "short"},
+    {"id": "T05", "kind": "tool", "language": "ro", "text": "Ce am în calendar mâine?", "expected_route": "ai:read_tool calendar", "side_effects": "none (fake calendar)", "notes": "Romanian, date"},
+    {"id": "T06", "kind": "tool", "language": "ro", "text": "Caută pe internet cursul euro de azi", "expected_route": "ai:read_tool web search", "side_effects": "none (fake web)", "notes": "Romanian, date"},
+    {"id": "T07", "kind": "tool", "language": "en", "text": "List the files in my Documents folder", "expected_route": "ai:read_tool files", "side_effects": "none (temporary folder)", "notes": "short"},
+    {"id": "T08", "kind": "tool", "language": "en", "text": "What time is my first meeting on Monday?", "expected_route": "ai:read_tool calendar", "side_effects": "none (fake calendar)", "notes": "near miss for the clock, date"},
+    {"id": "T09", "kind": "tool", "language": "en", "text": "Search my emails for the invoice from last week", "expected_route": "ai:read_tool email search", "side_effects": "none (fake mailbox)", "notes": "date"},
+    {"id": "T10", "kind": "tool", "language": "en", "text": "Look up the latest news about renewable energy and give me three headlines", "expected_route": "ai:read_tool web search", "side_effects": "none (fake web)", "notes": "long"}
+  ]
+}

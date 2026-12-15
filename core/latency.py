@@ -1,5 +1,7 @@
 """Per-turn latency: time from releasing the talk key to transcript, first token, first audio."""
+import math
 import sqlite3
+import statistics
 import time
 
 
@@ -127,11 +129,22 @@ def _by_ai(turn: dict) -> bool:
 
 
 def percentile(values: list[float], share: float) -> int | None:
-    """Nearest rank: the value that `share` of the values are at or below."""
+    """Nearest rank: the smallest value with at least `share` of the values at or below it,
+    the ceil(share * n)-th smallest. For [10, 20, 30, 40, 50, 60] p50 is 30 (the conventional
+    median, `median` below, is 35). Before 2026-12-15 Python's round-half-to-even picked one
+    rank too high for some sizes (p50 of six values gave 40, p90 of ten the largest)."""
+    values = [value for value in values if value is not None]
     if not values:
         return None
     ordered = sorted(values)
-    return round(ordered[max(0, min(len(ordered) - 1, round(share * len(ordered) + 0.5) - 1))])
+    rank = math.ceil(round(share * len(ordered), 9))
+    return round(ordered[max(0, min(len(ordered), rank) - 1)])
+
+
+def median(values: list[float]) -> float | None:
+    """The conventional median: the middle value, or the mean of the two middle ones."""
+    values = [value for value in values if value is not None]
+    return statistics.median(values) if values else None
 
 
 def turn_report(db: sqlite3.Connection, last: int = 100) -> list[dict]:

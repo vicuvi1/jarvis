@@ -35,6 +35,8 @@ def test_percentiles():
     assert percentile([5], 0.9) == 5
     values = list(range(1, 101))
     assert percentile(values, 0.5) == 50 and percentile(values, 0.9) == 90
+    assert percentile([10, 20, 30, 40, 50, 60], 0.5) == 30
+    assert percentile(list(range(1, 11)), 0.9) == 9
 
 
 def test_the_report_adds_the_wait_for_the_end_of_a_hands_free_turn(tmp_path):
