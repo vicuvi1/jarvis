@@ -3,7 +3,7 @@ temporary database, fake speakers, no network), and the fixture against the app'
 from brain import romanian
 from core import baseline
 from core.db import connect
-from tests.test_first_plugins import jarvis  # noqa: F401
+from tests.test_first_plugins import FakeSpeakers, jarvis  # noqa: F401
 
 
 async def route(jarvis, item: dict) -> str:  # noqa: F811
@@ -20,11 +20,14 @@ async def route(jarvis, item: dict) -> str:  # noqa: F811
 
 async def test_every_corpus_prompt_takes_its_expected_route(jarvis):  # noqa: F811
     corpus = baseline.load_corpus()
+    level, muted = FakeSpeakers.level, FakeSpeakers.muted
     observed = {item["id"]: await route(jarvis, item) for item in corpus["items"]}
     score = baseline.score_routes(corpus, observed)
     assert score["failed"] == [] and score["missing"] == []
     assert len(score["passed"]) == 30
-    assert not jarvis.gate.voice_waiting
+    waiting = jarvis.gate.voice_waiting
+    assert waiting is None or waiting.tool.startswith("system__apply_")
+    assert (FakeSpeakers.level, FakeSpeakers.muted) == (level, muted)
 
 
 def test_the_fixture_has_the_apps_turn_columns(tmp_path):

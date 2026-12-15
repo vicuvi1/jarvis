@@ -276,6 +276,9 @@ class Run:
             return "test run"
         if kind == "tool":
             return await self.tool(step, label)
+        if kind in TOOL_STEPS and self.asks_first(TOOL_STEPS[kind][0]):
+            name, field = TOOL_STEPS[kind]
+            return await self.tool({"do": "tool", "tool": name, "args": {field: step[field]}}, label)
         if kind in CLASSIC:
             if not self.test and await self.plugin.needs_yes(step, self.guard):
                 await self.yes_or_stop(f"{self.name}, step {label}: {describe(step)}?", label)
@@ -323,6 +326,12 @@ class Run:
                 raise CantDo(result.content)
             return self.keep(step, result.content)
         raise CantDo("I don't know this kind of step.")
+
+    def asks_first(self, name: str) -> bool:
+        """A short step (volume) whose tool is "confirm": it goes the way of a tool step, with
+        the question, the target check and the action journal."""
+        tool = (self.ctx.agent_tools or self.ctx.safe_tools or dict)().get(name)
+        return tool is not None and tool.risk != "safe"
 
     def keep(self, step: dict, text: str) -> str:
         if step.get("save_as"):

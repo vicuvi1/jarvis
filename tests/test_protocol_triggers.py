@@ -163,4 +163,15 @@ async def test_old_routines_move_into_protocols(jarvis):  # noqa: F811
     left = routines.ctx.store.execute("SELECT kind FROM schedules").fetchall()
     assert left == [("task",)]
     assert routines.ctx.store.execute("SELECT COUNT(*) FROM routines").fetchone() == (0,)
-    assert await say(jarvis, "Run the focus routine") == "Focus: done."
+    asked = []
+
+    async def on_ask(question):
+        asked.append(question)
+
+    jarvis.manager.bus.subscribe("ask_yes", on_ask)
+    assert await say(jarvis, "Run the focus routine") == "Starting focus."
+    while not asked and not protocols.running.done():
+        await asyncio.sleep(0)
+    assert "Set the volume to 5 percent" in asked[0]["prompt"]
+    asked[0]["declined"]()
+    await protocols.running
