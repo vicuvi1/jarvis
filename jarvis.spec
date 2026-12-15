@@ -1,11 +1,13 @@
 # PyInstaller recipe for Jarvis.exe. Build with:  .\build.ps1
-# Packages that load files or code at run time are collected whole (collect_all).
+# Packages that load files or code at run time are collected whole (collect_all). Never also
+# exclude one of them: excludes win over hidden imports (matplotlib makes the documents charts).
 # Plugins are plain files loaded at run time, so all Jarvis modules they may import are included,
 # and every module a plugin.py imports is added by name (PyInstaller can't see those imports).
 # Package metadata is copied too: Pipecat and others read their own version at startup.
 import ast
 from pathlib import Path
 
+from core.build import stamp
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
 datas = [("ui/web", "ui/web"), ("ui/jarvis.ico", "ui"), ("plugins", "plugins")]
@@ -50,6 +52,7 @@ for plugin_file in Path("plugins").glob("*/plugin.py"):
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             hiddenimports.append(node.module)
 datas += collect_data_files("pipecat")
+datas.append((str(stamp(Path("build") / "stamp")), "."))
 for distribution in ["pipecat-ai", "jarvis", "piper-tts", "pywebview", "pycaw",
                      "onnx-asr", "kokoro-onnx", "google-api-python-client", "google-auth"]:
     datas += copy_metadata(distribution, recursive=True)
@@ -60,7 +63,7 @@ analysis = Analysis(
     datas=datas,
     binaries=binaries,
     hiddenimports=hiddenimports,
-    excludes=["tkinter", "matplotlib", "pytest", "IPython"],
+    excludes=["tkinter", "pytest", "IPython"],
 )
 pyz = PYZ(analysis.pure)
 exe = EXE(
