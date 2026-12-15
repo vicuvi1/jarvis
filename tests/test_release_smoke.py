@@ -170,3 +170,41 @@ def test_the_build_recipe_never_excludes_a_package_it_collects():
             excluded |= {item.value for item in node.value.elts}
     assert "matplotlib" in collected and "pytest" in excluded
     assert collected & excluded == set()
+
+
+def git(folder: Path, *args: str) -> str:
+    import subprocess
+
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                          cwd=folder, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_a_built_app_names_the_exact_source_it_was_built_from(tmp_path, monkeypatch):
+    """Phase 04 saves the build with every turn's timings; a packaged Jarvis.exe had no BUILD
+    file, so its turns said "unknown" and a staged build could not be told from another."""
+    import sys
+
+    from core import build
+
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "a.txt").write_text("one")
+    git(source, "init", "-q")
+    git(source, "add", "a.txt")
+    git(source, "commit", "-q", "-m", "one")
+    commit = git(source, "rev-parse", "--short=7", "HEAD")
+
+    stamped = build.stamp(tmp_path / "clean", source)
+    assert stamped.name == "BUILD" and stamped.read_text(encoding="utf-8") == commit
+    (source / "a.txt").write_text("two")
+    assert build.stamp(tmp_path / "dirty", source).read_text(encoding="utf-8") == f"{commit}+dirty"
+
+    monkeypatch.delenv("JARVIS_BUILD", raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "clean"), raising=False)
+    build.build_id.cache_clear()
+    try:
+        assert build.build_id() == commit
+    finally:
+        build.build_id.cache_clear()
+    spec = (Path(__file__).resolve().parent.parent / "jarvis.spec").read_text(encoding="utf-8")
+    assert "stamp(" in spec
