@@ -15,6 +15,9 @@ With the user's yes (use_computer) a job may also see the screen and use the rea
 keyboard (Claude's computer use, computer.py), for desktop apps and sites that need the user's
 own login. Our code checks every action and takes the hands away as soon as the user is back.
 
+Live mode (the tool on_screen, live.py) is a job of another kind: a fast model does one thing on
+the screen while the user watches, with the same hands and the same rules.
+
 For research and reports the worker also has add_card, its own tool: each call puts one card
 (text, a number, bars, a list, a picture or a video) on a report board, which the window shows
 full screen. "Walk me through the report" presents it: Jarvis speaks about one card at a time
@@ -40,9 +43,16 @@ from core.settings import env_var
 from core.usage import LIMIT_REACHED
 from core.work import ACTIVE as JOB_ACTIVE
 from core.work import Outcome, Work, step_title
-from plugins.tasks import pictures
+from plugins.tasks import live, pictures
 from plugins.tasks.board import ADD_CARD, MAX_CARDS, SOURCE_LINE, make_card, spoken_card
-from plugins.tasks.computer import NOT_RUN, TOOLSET, TOOLSET_NAME, Computer, WindowsDesktop
+from plugins.tasks.computer import (
+    NOT_RUN,
+    TOOLSET,
+    TOOLSET_NAME,
+    Computer,
+    WindowsDesktop,
+    same_glance,
+)
 from plugins.tasks.narration import Narrator
 
 MAX_TOKENS = 16000
@@ -101,6 +111,9 @@ USE_COMPUTER = {
                                          "'fill in the form in the UTM app'."}},
                      "required": ["reason"]},
 }
+LIVE_PREVIEW = ("You can watch. Moving the mouse, typing, Esc or talking to me stops it at once. "
+                "I ask again before send, delete or pay buttons.")
+LIVE_WAIT_SECS = 30
 HANDS_OFF = "Okay, I've let go of your mouse and keyboard."
 SPOKEN_END = "\n---"
 SHOWN_FOR_SECS = 24 * 3600
@@ -159,6 +172,10 @@ class ClaudeTimeout(Exception):
 
 class UncertainAction(Exception):
     """A write may have reached its destination."""
+
+
+class HandsTaken(Exception):
+    """The user took the mouse and keyboard back during live mode."""
 
 
 class JobPaused(Exception):
@@ -287,6 +304,21 @@ class TasksPlugin(BasePlugin):
                                 "Only when the user set one: the most dollars this job may spend."}},
                                "required": ["goal"]},
                  handler=self.start),
+            Tool(name="on_screen",
+                 description="Do one thing on the user's own screen right now, with their mouse "
+                             "and keyboard, while they watch: click and type in an app or a "
+                             "website they are logged in to (\"fill this in\", \"turn on night "
+                             "light in Settings\", \"do it on my screen\"). Only when no other "
+                             "tool of yours does it. Jarvis asks the user first. It starts with "
+                             "what is on the screen and can open apps itself.",
+                 input_schema={"type": "object", "properties": {"goal": {
+                     "type": "string", "description":
+                         "What to do, starting with a verb, with every detail needed (names, "
+                         "texts to type): it doesn't see this conversation."}},
+                               "required": ["goal"]},
+                 handler=self.on_screen, risk="confirm",
+                 confirm_prompt="May I use your mouse and keyboard to {goal}?",
+                 preview=lambda args: LIVE_PREVIEW),
             Tool(name="list",
                  description="List active, queued and recent jobs with their task IDs.",
                  input_schema={"type": "object", "properties": {}},
@@ -640,6 +672,29 @@ class TasksPlugin(BasePlugin):
             await self.notify(number)
         return ToolResult(f"task-{number} · {status}.", is_error=status in ("failed", "cancelled"))
 
+    async def on_screen(self, args):
+        """Live mode, after the user's yes: it starts at once or not at all."""
+        goal = " ".join(str(args.get("goal", "")).split())
+        if not goal:
+            return ToolResult("Please say what to do on the screen.", is_error=True)
+        if not self.ctx.settings.get("use_computer"):
+            return ToolResult("Using the mouse and keyboard is switched off in the settings of "
+                              "Background tasks.", is_error=True)
+        if reason := self.ctx.pause_reason():
+            return ToolResult(reason, is_error=True)
+        if not env_var("ANTHROPIC_API_KEY"):
+            return ToolResult("ANTHROPIC_API_KEY is not set.", is_error=True)
+        if len(self.active) >= 2 or any(job.computer.active or job.live
+                                        for job in self.active.values()):
+            return ToolResult("Another job is busy. Ask me again when it is done.", is_error=True)
+        number = self.ctx.store.execute(
+            "INSERT INTO tasks (goal,status,result,started,checkpoint,scope) "
+            "VALUES (?, 'working', '', ?, '{}', ?)",
+            (goal, time.time(), json.dumps(self.ctx.continuity.capture() | {"live": True}))
+        ).lastrowid
+        self.launch(number, goal, "working")
+        return ToolResult("On it.")
+
     async def notify(self, number):
         job = next((j for j in self.overview() if j["id"] == f"task-{number}"), None)
         if job:
@@ -680,11 +735,14 @@ class TasksPlugin(BasePlugin):
             if not db.execute("UPDATE tasks SET status='working' WHERE id=? AND status=?",
                               (number, state)).rowcount:
                 continue
-            job = Worker(self, number, goal)
-            self.active[number] = job
-            self.latest = job
-            job.running = asyncio.create_task(job.execute(goal, state, plan, log, saved))
-            job.running.add_done_callback(lambda task, n=number: self.retire(n, task))
+            self.launch(number, goal, state, plan, log, saved)
+
+    def launch(self, number, goal, state, plan=None, log=None, saved=None):
+        job = Worker(self, number, goal)
+        self.active[number] = job
+        self.latest = job
+        job.running = asyncio.create_task(job.execute(goal, state, plan, log, saved))
+        job.running.add_done_callback(lambda task, n=number: self.retire(n, task))
 
     def ask_about_parent(self, number, parent):
         """The job before this one was only partly done: start this one anyway?"""
@@ -817,6 +875,10 @@ class Worker:
         self.begin(goal, [], [])
 
     @property
+    def live(self) -> bool:
+        return bool(self.scope.get("live"))
+
+    @property
     def closing(self):
         return self.owner.closing
 
@@ -879,6 +941,10 @@ class Worker:
         except (ValueError, KeyError, TypeError, AttributeError):
             self.begin(goal, [], [])
             await self.finish(task_id, "failed", "Unreadable checkpoint. No actions replayed.")
+            return
+        if self.live:
+            await self.finish(task_id, "cancelled", "Jarvis was closed before it finished. "
+                                                    "Check the screen before asking again.")
             return
         await self.settle()
         writes = [a for a in self.journal if a["name"] not in READS]
@@ -970,7 +1036,7 @@ class Worker:
         """Run the job to the end, save the result and announce it."""
         try:
             try:
-                result = await self.solve(task_id, goal)
+                result = await (self.solve_live(goal) if self.live else self.solve(task_id, goal))
             finally:
                 self.computer.end()
         except UncertainAction as error:
@@ -998,6 +1064,10 @@ class Worker:
             self.ctx.log.exception("Unexpected background worker failure")
             result = Outcome("failed", "I couldn't finish. Check previous steps before retrying.")
         await self.finish(task_id, result.status, result.result)
+        if self.live:
+            if result.status != "cancelled":  # then hands_taken has already said so
+                await self.ctx.bus.publish("announce", spoken_part(result.result))
+            return
         cards, sources = len(self.board["cards"]), len(self.board["sources"])
         offer = (f" The report has {cards} cards from {sources} sources. Say show the report "
                  "to see it." if cards else "")
@@ -1107,6 +1177,68 @@ class Worker:
                 results.append({"type": "text", "text": LAST_STEP})
             messages.append({"role": "user", "content": results})
         return Outcome("partial", f"I ran out of steps before finishing.{SPOKEN_END}\n{answer}")
+
+    async def solve_live(self, goal: str) -> Outcome:
+        """Live mode (live.py): the user said yes and watches. "done" rests on the last
+        screenshot only, so Jarvis says what Claude saw there and never claims a receipt."""
+        hands = self.computer
+        before = None
+        await self.ctx.bus.publish("make_room", None)
+        await hands.grant()
+        self.progress.counts["hands"] = hands.active
+
+        async def ask(messages):
+            await self.check_pause()
+            self.progress.counts["step"] += 1
+            try:
+                reply = await asyncio.wait_for(llm.complete(
+                    messages, system=live.SYSTEM, model=live.MODEL, max_tokens=MAX_TOKENS,
+                    tools=live.TOOLS, thinking=live.THINKING, cache=True, client=self.owner.client,
+                    log_usage=self.ctx.log_usage), LIVE_WAIT_SECS)
+            except TimeoutError:
+                raise ClaudeTimeout(f"Claude didn't answer for {LIVE_WAIT_SECS} seconds.") from None
+            self.spent += reply.dollars or 0.0
+            return reply
+
+        def still_mine():
+            if not hands.active:
+                raise HandsTaken(hands.stopped)
+
+        async def act(call):
+            nonlocal before
+            still_mine()
+            before = await hands.glance()
+            if call.name == live.OPEN_APP["name"]:
+                return await self.open_app(call)
+            result = await self.run_screen_action(call)
+            return result["content"], result["is_error"]
+
+        async def look():
+            still_mine()
+            await live.settled(hands.glance, same_glance, before)
+            blocks = await hands.look()
+            while self.inbox:
+                blocks.append({"type": "text", "text": CHANGE_NOTE.format(text=self.inbox.pop(0))})
+            still_mine()
+            return blocks
+
+        try:
+            answer, finished = await live.carry_out(
+                goal, ask, act, look, lambda: live.changed(hands.glance, same_glance))
+        except HandsTaken as taken:
+            return Outcome("cancelled", f"Stopped before it was finished. {taken}")
+        return Outcome("done" if finished else "partial", answer)
+
+    async def open_app(self, call) -> tuple[str, bool]:
+        """Live mode opens an app with the system plugin instead of clicking its way there."""
+        args = {"name": str(call.input.get("name", ""))}
+        self.progress.add_step(call.id, "system__open_app", args)
+        await self.show()
+        async with self.using("hands"), self.computer.our_own_input():
+            result = await self.ctx.run_agent_tool("system__open_app", args)
+        self.progress.end_step(call.id, "error" if result.is_error else "ok")
+        await self.show()
+        return str(result.content), result.is_error
 
     async def check_pause(self, ask: bool = True):
         """Private mode stops the job. At the daily spending limit the user is asked once whether
@@ -1234,7 +1366,8 @@ class Worker:
         action = self.journal[-1] if self.journal and self.journal[-1]["id"] == call_id else None
         if not action:
             action = self.record(call_id, "tasks__use_computer")
-        yes = await self.approval(call_id, f"For the background job, may I {question}",
+        yes = await self.approval(call_id, f"{'May' if self.live else 'For the background job, may'} "
+                                           f"I {question}",
                                   action=action)
         if action["name"] == "tasks__use_computer":
             action["state"] = "ok" if yes else "error"
@@ -1243,7 +1376,8 @@ class Worker:
 
     async def approval(self, call_id: str, prompt: str, preview: str = "", action=None):
         """Callbacks only signal the owner. The worker alone may execute approved work."""
-        prompt = f"Job {self.task_id} ({self.progress.goal[:64]}). {prompt}"
+        if not self.live:
+            prompt = f"Job {self.task_id} ({self.progress.goal[:64]}). {prompt}"
         loop = asyncio.get_running_loop()
         answer = loop.create_future()
         expires = loop.time() + ASK_WAIT_SECS

@@ -323,7 +323,7 @@ def test_the_system_plugins_declarations_are_the_reviewed_ones(jarvis):  # noqa:
 def test_only_the_alarm_publishes_alarm_volume():
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
-    publishers = sorted(str(path.relative_to(root)) for folder in ("brain", "core", "plugins",
+    publishers = sorted(path.relative_to(root).as_posix() for folder in ("brain", "core", "plugins",
                                                                   "voice", "ui")
                         for path in (root / folder).rglob("*.py")
                         if '"alarm_volume"' in path.read_text(encoding="utf-8")
