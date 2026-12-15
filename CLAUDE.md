@@ -113,6 +113,11 @@ Haiku, easy to add many plugins over time.
 - Online voice first (`voice/edge.py`, setting `tts_engine`, default `"auto"`): edge-tts (Microsoft
   Edge's online voices, `edge_voice`, `edge_voice_ro`) speaks; Kokoro/Piper take over when it fails or
   the PC is offline. The spoken text goes to Microsoft (documentation/privacy.md).
+  Speech that breaks off (Phase 05): first audio must come within `FIRST_AUDIO_TIMEOUT` (metadata
+  doesn't count), then gaps of at most `GAP_TIMEOUT`. Before any audio the local voice says the phrase
+  once; after audio nothing is repeated by itself: the rest of that context stays local and the window
+  offers "Say it again" (`replay_speech` → `LocalReplayFrame`, the phrase's text only, kept in memory,
+  never a new request, tool or yes). A new turn or Stop clears it. A cut phrase is never cached.
 - TTS: Kokoro (`KokoroTTSService`, default because it sounds human, English only,
   full model by default since 2026-12-14: measured as fast as int8 on this PC, 0.35 x real time, and it sounds cleaner; other languages use Piper) or Piper (`PiperTTSService`), while the LLM streams. First chunk of each reply goes
   to Piper at the first clause break or after 8 words (`FirstClauseAggregator`; for Kokoro,
