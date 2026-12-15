@@ -320,6 +320,18 @@ async def test_stop_the_timer_does_not_answer_the_email_question(room):
     assert room.model_calls == 1
 
 
+@pytest.mark.parametrize("text", ["Cancel, I changed my mind.", "Stop, never do that.",
+                                  "Cancel the whole thing.", "Cancel everything.",
+                                  "Stop, forget it.", "Cancel, not now."])
+async def test_a_stop_or_cancel_that_declines_is_still_a_no(room, text):
+    """Final review: "cancel, I changed my mind" was a no before phase 10; it must not go on to
+    Claude while the email still waits for a yes (a later bare "yes" would then send it)."""
+    room.ask_email()
+    room.open_by_voice()
+    await room.words(text)
+    assert room.runs == 0 and room.declined == 1 and not room.engine.approvals.open
+
+
 async def test_cancel_with_the_question_in_its_words_is_still_a_no(room):
     room.ask_email()
     room.open_by_voice()
