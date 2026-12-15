@@ -146,7 +146,7 @@ async def test_claude_cant_replace_a_protocol_made_on_the_page(pc, jarvis):  # n
     assert result.is_error and "Protocols page" in result.content
 
 
-async def test_old_routines_move_into_protocols(jarvis):  # noqa: F811
+async def test_old_routines_move_into_protocols(jarvis, monkeypatch):  # noqa: F811
     routines = jarvis.manager.plugins["routines"].plugin
     protocols = jarvis.manager.plugins["protocols"].plugin
     routines.ctx.store.execute("INSERT INTO routines VALUES ('focus', ?)", (json.dumps(
@@ -169,6 +169,7 @@ async def test_old_routines_move_into_protocols(jarvis):  # noqa: F811
         asked.append(question)
 
     jarvis.manager.bus.subscribe("ask_yes", on_ask)
+    monkeypatch.setattr(sys.modules[type(protocols).__module__], "window_in_front", lambda: None)
     assert await say(jarvis, "Run the focus routine") == "Starting focus."
     while not asked and not protocols.running.done():
         await asyncio.sleep(0)
