@@ -99,7 +99,8 @@ Haiku, easy to add many plugins over time.
   running shows as "may have run" (work `uncertain`, step `unknown`), never "not done". A yes
   heard by voice while Jarvis was speaking (`over_speech`) never approves anything (its own voice
   can come back from the speakers); the key, the button or a yes after it finished do.
-  "Stop the timer" while a yes waits is a command, not a no.
+  "Stop the timer" while a yes waits is a command, not a no; "cancel, I changed my mind",
+  "cancel everything" and other declining words stay a no (`DECLINING`, final review).
 - Backchannels (`is_backchannel` in `brain/confirm.py`): "mm-hmm", "okay", "da" alone while Jarvis
   speaks cut it as usual, then `_go_on` in `voice/engine.py` speaks the unspoken rest (never while an
   approval waits; not a false cut). "Go on" / "continue" gets the cut-off rest once (`take_rest`).
