@@ -118,11 +118,19 @@ def test_a_no_or_another_request_leaves_the_step_undone(engine):  # noqa: F811
 
 
 def test_talking_over_it_stops_the_work(engine):  # noqa: F811
+    """Phase 10: steps that were running when the user talked over Jarvis may still finish,
+    so they are "unknown" and the work "uncertain", never "not done" (was: cancelled/stopped)."""
     hear(engine, "get my desk ready")
     claude_calls(engine, OPEN_CODE, SET_TIMER)
     engine._stop_work()
+    assert works(engine)[-1]["status"] == "uncertain"
+    assert {step["status"] for step in works(engine)[-1]["steps"]} == {"unknown"}
+    hear(engine, "get my desk ready")
+    claude_calls(engine, OPEN_CODE)
+    tool_returns(engine, "c1")
+    engine._stop_work()
     assert works(engine)[-1]["status"] == "cancelled"
-    assert {step["status"] for step in works(engine)[-1]["steps"]} == {"stopped"}
+    assert [step["status"] for step in works(engine)[-1]["steps"]] == ["ok"]
 
 
 def test_a_second_question_at_once_is_shown_as_not_done(engine):  # noqa: F811
