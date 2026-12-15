@@ -18,6 +18,7 @@ from tests.test_brain import manager, router_processor  # noqa: F401
 from tests.test_engine import engine  # noqa: F401
 from tests.test_follow_up import FakeGate
 from voice.ducking import QUIET, MusicDucker
+from voice.engine import NOISE_CUT_ANSWER
 
 SAVE = 'Should I update my memory to "my birthday is eleven August 2007"? Say yes or no.'
 
@@ -139,12 +140,15 @@ def test_a_noise_after_the_answer_says_nothing(talking):
     assert talking.pushed == [] and talking.events[-1] == {"type": "status", "value": "idle"}
 
 
-def test_a_noise_while_claude_thinks_asks_again_but_not_while_a_tool_runs(talking):
+def test_a_noise_while_claude_thinks_never_asks_again_nor_while_a_tool_runs(talking):
+    """Phase 10 replaced "asks Claude again" (an LLMRunFrame): a second model request after a
+    noise could run a tool twice. Now the user is told and nothing is sent."""
     noise(talking)
-    assert isinstance(talking.pushed[0], LLMRunFrame)
+    assert talking.pushed == []
+    assert {"type": "error", "message": NOISE_CUT_ANSWER} in talking.events
     talking.tools_running = True
     noise(talking)
-    assert len(talking.pushed) == 1
+    assert talking.pushed == [] and not any(isinstance(frame, LLMRunFrame) for frame in talking.pushed)
 
 
 def test_real_words_drop_the_old_answer(talking):

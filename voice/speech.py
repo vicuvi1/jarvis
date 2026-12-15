@@ -219,6 +219,8 @@ CLOSERS = "\"')]»”’"
 # COMMON list, so nothing personal). WARM_PAUSE_SECS between them leaves the CPU to the rest.
 WARM_PHRASES = ("Okay.", "Done.", "Let me check.", "One moment.", "Sure.", "Got it.")
 WARM_PAUSE_SECS = 0.5
+# Context ids of phrases made ahead of time: never played, never offered again (phase 10).
+WARM_CONTEXT = "warm-up-"
 
 
 class WholeReplyAggregator(SimpleTextAggregator):
@@ -638,7 +640,7 @@ async def warm_phrases(tts, idle: Callable[[], bool], phrases=WARM_PHRASES,
                 continue
             if not idle():
                 break
-            async with aclosing(tts.run_tts(phrase, f"warm-up-{number}")) as frames:
+            async with aclosing(tts.run_tts(phrase, f"{WARM_CONTEXT}{number}")) as frames:
                 async for _ in frames:
                     if not idle():
                         return made
