@@ -106,7 +106,8 @@ class Work:
     """One request and its steps.
     status: one of STATUSES (working, needs_you while it waits for the user's yes...).
     A step's status: running, asking, ok, error, stopped (did not run) or unknown (was running
-    when the user interrupted: it may have finished).
+    when the user interrupted: it may have finished). A failed step can carry its failure code
+    (reason); asked: the step waited for the user's yes (the window never offers to repeat it).
     counts: numbers the window shows on a background card (cards, sources, step, steps).
     plan: the background worker's own checklist, as {"text", "done"}."""
 
@@ -127,11 +128,15 @@ class Work:
         self.steps.append({"id": call_id, "title": step_title(tool), "detail": step_detail(args),
                            "status": "running", "started": time.time(), "secs": None})
 
-    def end_step(self, call_id: str, status: str, problem: str = "", *, sources: list[dict] | None = None):
+    def end_step(self, call_id: str, status: str, problem: str = "", *,
+                 sources: list[dict] | None = None, reason: str = ""):
+        """reason: the failure code (core/failures.py) of a failed step, for the window."""
         for step in self.steps:
             if step["id"] == call_id and step["status"] == "running":
                 step |= {"status": status, "secs": time.time() - step["started"]}
                 step["detail"] = problem or step["detail"]
+                if reason:
+                    step["reason"] = reason
                 if sources:
                     step["sources"] = sources
                 if status == "asking":
@@ -141,7 +146,8 @@ class Work:
         """The user answered the question a step was waiting for."""
         for step in self.steps:
             if step["status"] == "asking":
-                step |= {"status": "running" if yes else "stopped", "started": time.time()}
+                step |= {"status": "running" if yes else "stopped", "started": time.time(),
+                         "asked": True}
         self.status = "working"
 
     def end_running_step(self, status: str, problem: str = ""):

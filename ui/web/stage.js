@@ -15,7 +15,7 @@ function setStage(on, forBoard = false) {
   $("stage").hidden = !on;
   if (on) {
     $("holo-core").append($("talk"));
-    if (!$("confirm").hidden) openDrawer("chat");
+    openDrawer($("confirm").hidden ? null : "chat");
     unfold();
     tickStageClock();
   } else {
@@ -59,8 +59,14 @@ function stageSay(who, text) {
 }
 
 /* On the big screen the chat and the menu are drawers: the chat slides in from the right
-   (typing opens it, and so does an answer with a written part), the menu from the left. */
-function openDrawer(which) {
+   (typing opens it, and so does an answer with a written part), the menu from the left.
+   Opened from its button (focus), a drawer takes the keyboard; closing gives it back to that
+   button. A closed drawer is hidden (CSS visibility) and the closed menu is also inert, so Tab
+   never reaches it, not even while it slides away. */
+let drawerOpener = null;
+
+function openDrawer(which, focus = false) {
+  const before = ["chat", "menu"].find((name) => document.body.classList.contains(`${name}-open`)) || null;
   if (which !== "chat" && stageWho === "jarvis") $("stage-said").dataset.opened = "yes";
   if (which === "chat") document.body.classList.remove("ambient");
   else document.body.classList.remove("conversation-only");
@@ -68,11 +74,30 @@ function openDrawer(which) {
   document.body.classList.toggle("menu-open", which === "menu");
   $("stage-chat").setAttribute("aria-expanded", which === "chat");
   $("stage-menu").setAttribute("aria-expanded", which === "menu");
+  document.querySelector(".rail").inert = stageOn && which !== "menu";
   document.dispatchEvent(new Event("drawer-change"));
+  if (which && focus) {
+    drawerOpener = document.activeElement;
+    queueMicrotask(() => drawerEntry(which)?.focus({preventScroll: true}));
+  } else if (before && before !== which) {
+    const drawer = document.querySelector(before === "chat" ? ".main" : ".rail");
+    const active = document.activeElement;
+    if (!active || active === document.body || drawer.contains(active)) {
+      const back = drawerOpener?.isConnected && drawerOpener.checkVisibility?.({visibilityProperty: true})
+        ? drawerOpener : $(before === "chat" ? "stage-chat" : "stage-menu");
+      if (stageOn) back.focus({preventScroll: true});
+    }
+    drawerOpener = null;
+  }
 }
 
-function toggleDrawer(which) {
-  openDrawer(document.body.classList.contains(`${which}-open`) ? null : which);
+function drawerEntry(which) {
+  if (which === "menu") return document.querySelector(".rail button:not([hidden])");
+  return $("ask-input").disabled ? $("dismiss-chat") : $("ask-input");
+}
+
+function toggleDrawer(which, focus = false) {
+  openDrawer(document.body.classList.contains(`${which}-open`) ? null : which, focus);
 }
 
 function showStageJob(work, active = []) {
@@ -263,15 +288,17 @@ function refreshStageActivity() {
   else $("stage-job").hidden = true;
   const step = job?.steps.find(item => item.status === "running");
   const canShow = !pending && ["idle", "thinking"].includes(shown) && !body.classList.contains("waking");
-  const result = canShow && !job ? stageResult : null;
+  const result = canShow && !job && !outcome ? stageResult : null;
   const multiple = !selected && active.length > 1 && job.status !== "needs_you";
   const understanding = body.classList.contains("understanding") && !job && !result;
-  const status = pending ? "Approval needed"
+  const status = pending ? stateLabel()
     : canShow && job ? multiple ? active.length + " tasks running"
       : job.status === "working" ? "Working" : TASK_STATUS[job.status]
     : result ? TASK_STATUS[result]
-    : understanding ? "Understanding" : STATUS_TEXT[shown] || shown;
+    : understanding ? "Understanding" : stateLabel();
   if ($("stage-state").textContent !== status) $("stage-state").textContent = status;
+  refreshAttention();
+  announceState(status);
 
   const caption = $("signal-step");
   const title = canShow && job ? step?.title || job.step || job.goal || "" : "";
@@ -294,4 +321,14 @@ function stageWorkChanged(finished = "") {
   stageResult = finished || null;
   if (stageResult) stageResultTimer = setTimeout(() => stageWorkChanged(), 2200);
   refreshStageActivity();
+}
+
+/* A screen reader hears the state when it settles, not every step on the way and never the
+   words streaming in: quick changes (listening, working, speaking) are said once. */
+let announceTimer = 0;
+function announceState(text) {
+  clearTimeout(announceTimer);
+  announceTimer = setTimeout(() => {
+    if ($("state-announcer").textContent !== text) $("state-announcer").textContent = text;
+  }, 450);
 }

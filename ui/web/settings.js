@@ -147,15 +147,27 @@ async function saveSettings() {
   closePanels();
 }
 
+/* A side panel takes the keyboard when it opens and gives it back to what opened it. It is
+   not a modal dialog, so focus is not trapped in it. */
+let panelOpener = null;
+
 function openPanel(id) {
+  const active = document.activeElement;
+  if (!active?.closest(".panel")) panelOpener = active;
   document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = panel.id !== id));
   $("scrim").hidden = false;
+  $(id).querySelector("button, input, select, textarea, [href]")?.focus({preventScroll: true});
 }
 
 function closePanels() {
   if (!$("stop-check").hidden) window.pywebview.api.stop_sound_check();
+  const active = document.activeElement;
+  const hadFocus = !active || active === document.body || Boolean(active.closest(".panel"));
+  const wasOpen = !$("scrim").hidden;
   document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = true));
   $("scrim").hidden = true;
+  if (wasOpen && hadFocus && panelOpener?.isConnected) panelOpener.focus({preventScroll: true});
+  if (wasOpen) panelOpener = null;
 }
 
 function make(tag, className, text) {

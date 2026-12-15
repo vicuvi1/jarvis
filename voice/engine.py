@@ -51,6 +51,7 @@ from core import log, providers
 from core.alerts import allowed
 from core.approvals import Approvals, new_id
 from core.build import build_id
+from core.failures import code_of
 from core.latency import MARKERS, NEW_TURN_MARKERS
 from core.loops import spawn
 from core.plugin_manager import PluginManager
@@ -100,6 +101,7 @@ FALSE_CUTS_ALLOWED = 2
 # A noise cut off an answer that was not written yet (or its written part): asking the model
 # again could run a tool twice, so the user is told instead (phase 10).
 NOISE_CUT_ANSWER = "A noise cut off my answer. Please ask again."
+NOT_HEARD = "Didn't catch that. Try again."
 MAY_HAVE_RUN = "Interrupted while a step was running: it may have finished. Check before asking again."
 SAME_CLICK_SECS = 10
 CONVERSATION_ENDS_AFTER_SECS = 180
@@ -892,7 +894,7 @@ class VoiceEngine:
             return
         self.turn = {}
         if self.turn_opened_by == "key":
-            self.on_event({"type": "error", "message": "Didn't catch that. Try again."})
+            self.on_event({"type": "error", "message": NOT_HEARD, "outcome": "not_heard"})
         self._go_on()
 
     def _go_on(self, said: str = ""):
@@ -904,7 +906,7 @@ class VoiceEngine:
         go_on_writing = said and self.go_on_writing
         self.cut_off, self.ask_again, self.write_again, self.go_on_writing = "", False, False, False
         if not said and (ask_again or write_again):
-            self.on_event({"type": "error", "message": NOISE_CUT_ANSWER})
+            self.on_event({"type": "error", "message": NOISE_CUT_ANSWER, "outcome": "incomplete"})
             ask_again = write_again = False
         if not cut_off and not ask_again and not write_again and not go_on_writing:
             self.on_event({"type": "status", "value": "idle"})
@@ -940,7 +942,7 @@ class VoiceEngine:
         self.waiting_for_words.clear()
         if self.turn is turn and "stt" not in turn:
             self.on_event({"type": "status", "value": "idle"})
-            self.on_event({"type": "error", "message": "Didn't catch that. Try again."})
+            self.on_event({"type": "error", "message": NOT_HEARD, "outcome": "not_heard"})
 
     def _new_turn(self, **values) -> dict:
         """The timings of one turn (core/latency.py MARKERS), counted from its start. Callbacks
@@ -1047,7 +1049,10 @@ class VoiceEngine:
         if from_claude and self.work and self.work.open:
             self.work.finish("failed", message)
             self._show_work()
-        self.on_event({"type": "error", "message": message})
+        error = {"type": "error", "message": message}
+        if offline:
+            error["reason"] = "offline"
+        self.on_event(error)
         if not from_claude:
             return
         self.on_event({"type": "status", "value": "idle"})
@@ -1132,16 +1137,17 @@ class VoiceEngine:
             return
         self._after_tool()
         result = str(frame.result)
-        status, problem = "ok", ""
+        status, problem, reason = "ok", "", ""
         if was_parked(result):
             status = "asked for a yes"
         elif result == ANOTHER_ACTION_WAITING:
             status, problem = "error", "Not done: one question at a time."
         elif result.startswith("Error: "):
-            status, problem = "error", result[7:307]
+            status, problem, reason = "error", result[7:307], code_of(result[7:])
         self.turns.action_result(frame.tool_call_id, status, problem)
         if self.work:
-            self.work.end_step(frame.tool_call_id, "asking" if was_parked(result) else status, problem)
+            self.work.end_step(frame.tool_call_id, "asking" if was_parked(result) else status, problem,
+                               reason=reason)
             self._show_work()
 
     def _on_transcript(self, frame: TranscriptionFrame) -> bool:

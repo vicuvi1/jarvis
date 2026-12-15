@@ -12,6 +12,7 @@
 </head>
 <body class="at-home" data-state="loading" data-face="sleep">
   <div class="glow" aria-hidden="true"></div>
+  <div id="state-announcer" class="only-read-aloud" role="status"></div>
 
   <nav class="rail" aria-label="Jarvis">
     <button id="home-button" type="button" class="brand" title="Start page">
@@ -91,7 +92,7 @@
           </g>
         </svg>
       </button>
-      <div class="hero-text" aria-live="polite">
+      <div class="hero-text">
         <h2 id="headline">Starting up…</h2>
         <p id="hint" class="hint">Loading voice models…</p>
       </div>
@@ -205,13 +206,15 @@
 
     <main id="chat" class="chat" aria-label="Conversation">
       <div id="thinking" class="dots" aria-label="Jarvis is thinking" hidden><i></i><i></i><i></i></div>
-      <section id="confirm" class="confirm-card" role="alertdialog" aria-labelledby="confirm-text" hidden>
-        <p class="confirm-label">I need your yes</p>
+      <section id="confirm" class="confirm-card" role="group" aria-labelledby="confirm-label confirm-text" hidden>
+        <p id="confirm-label" class="confirm-label">Waiting for your approval</p>
         <p id="confirm-text" class="confirm-text"></p>
+        <p id="confirm-target" class="confirm-target" hidden></p>
         <div id="confirm-preview" class="confirm-preview" hidden></div>
+        <p id="confirm-expiry" class="note confirm-expiry" hidden></p>
         <div class="confirm-buttons">
           <button id="confirm-yes" type="button" class="primary">Yes, do it</button>
-          <button id="confirm-no" type="button" class="secondary">No</button>
+          <button id="confirm-no" type="button" class="secondary" title="Nothing is done">Cancel</button>
           <button id="confirm-more" type="button" class="secondary small" hidden></button>
           <span class="note">or say “yes”</span>
         </div>
@@ -247,6 +250,7 @@
           <svg class="for-talk" viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg>
           <svg class="for-send" viewBox="0 0 24 24"><path d="M11 20V7.800l-5.300 5.300L4.300 11.700 12 4l7.700 7.700-1.400 1.400L13 7.800V20z"/></svg>
           <svg class="for-stop" viewBox="0 0 24 24"><rect x="6.500" y="6.500" width="11" height="11" rx="2.500"/></svg>
+          <span class="stop-label" aria-hidden="true">Stop</span>
         </button>
       </div>
     </form>
@@ -916,9 +920,11 @@
     <canvas id="signal-wave" aria-hidden="true"></canvas>
     <section class="signal-stack">
       <div id="ambient-clock"><time id="ambient-time"></time><small id="ambient-date"></small></div>
-      <span id="stage-state" class="stage-state" role="status">Starting Jarvis</span>
+      <span id="stage-state" class="stage-state">Starting Jarvis</span>
+      <p id="stage-heard" class="stage-heard" hidden></p>
+      <div id="stage-outcome" class="stage-outcome" hidden></div>
       <button id="signal-step" type="button" title="Show task details" hidden></button>
-      <p id="stage-said" class="stage-said" aria-live="polite"></p>
+      <p id="stage-said" class="stage-said"></p>
       <div id="signal-compose"></div>
       <div class="signal-actions">
         <button type="button" data-action="pick-file">Attach a file</button>

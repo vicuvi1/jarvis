@@ -1,12 +1,18 @@
+// Plain words for what the engine reports. Never claimed from an animation or the time.
 const STATUS_TEXT = {
   loading: "Starting up…",
-  idle: "Ready",
-  listening: "I'm listening",
-  thinking: "Thinking",
+  idle: "Mic ready",
+  listening: "Listening",
+  thinking: "Working",
   speaking: "Speaking",
   error: "Needs attention",
   muted: "Microphone muted",
 };
+const APPROVAL_TEXT = "Waiting for your approval";
+// The window's half of core/failures.py REASONS: which codes offer "Ask again" (a temporary
+// problem) or "Open Connect". tests/test_desktop_states.py keeps these lists in step.
+const RETRY_REASONS = ["rate_limited", "timeout", "offline", "service_down", "bad_answer", "stale"];
+const CONNECT_REASONS = ["not_set_up", "sign_in_needed", "sign_in_cancelled", "permission_denied", "no_location"];
 const PUSH_TO_TALK_HINT = "Hold <kbd>Ctrl</kbd> + <kbd>1</kbd> and talk, or type below";
 const WAKE_WORD_HINT = "Say “Jarvis, …”, hold <kbd>Ctrl</kbd> + <kbd>1</kbd>, or type below";
 const FREE_TALK_HINT = "The microphone is open. Say “that's all” when you're done";
@@ -67,13 +73,14 @@ const jarvis = {
   onEvent(event) {
     if (event.type === "status") {
       if (lastStatus === "loading" && event.value === "idle") refreshDashboard();
+      if (event.value === "listening" && lastStatus !== "listening") beginTurn(true);
       setStatus(event.value);
     }
     else if (event.type === "privacy") showPrivacy(event.enabled);
     else if (event.type === "user") {
       document.body.classList.remove("understanding");
       addUserMessage(event.text, event.spoken, event.channel);
-      stageSay("you", event.text);
+      heardWords(event);
     }
     else if (event.type === "assistant") {
       addReplyText(event.text);
@@ -103,13 +110,16 @@ const jarvis = {
       }
     }
     else if (event.type === "level") setLevel(event.value);
-    else if (event.type === "error") showBanner(event.message);
+    else if (event.type === "error") showError(event);
     else if (event.type === "muted") setMuted(event.value);
     else if (event.type === "confirm") showConfirm(event.prompt, event.preview);
     else if (event.type === "approvals") showApprovals(event.approvals);
     else if (event.type === "undo") setUndo(event);
     else if (event.type === "speech_failed") showSpeechFailed(event);
-    else if (event.type === "replay_gone") document.querySelector(".say-again")?.remove();
+    else if (event.type === "replay_gone") {
+      document.querySelector(".say-again")?.remove();
+      if (outcome?.kind === "incomplete" && outcome.replay) setOutcome({...outcome, action: null, replay: false});
+    }
     else if (event.type === "work") {
       const work = event.work;
       if (stageOn && !workCards[work.id] && isOpen(work) &&
@@ -166,6 +176,7 @@ function setStatus(value) {
   $("talk").disabled = $("talk-freely").disabled = muted || cannotAsk();
   showAskBox();
   document.querySelectorAll(".offer, .idea, .confirm-card button").forEach((button) => (button.disabled = cannotAsk()));
+  decorateConfirm();
   showFace();
   showHeadline();
   if (value === "listening") hideBanner();
@@ -178,13 +189,23 @@ function setStatus(value) {
 
 const cannotAsk = () => lastStatus === "loading" || lastStatus === "error";
 
+/* One short label for the state, the same on the big screen, in the headline and for a screen
+   reader. A waiting yes comes first, then what the engine does, then how the last turn ended. */
+function stateLabel() {
+  const shown = document.body.dataset.state;
+  if (shown === "loading" || shown === "error") return STATUS_TEXT[shown];
+  if (!$("confirm").hidden) return $("confirm").dataset.expired ? "Approval expired" : APPROVAL_TEXT;
+  if (shown !== "idle") return STATUS_TEXT[shown] || shown;
+  return outcome ? outcome.label : STATUS_TEXT.idle;
+}
+
 /* The big words next to the eclipse: what Jarvis is doing, or a greeting on the start page. */
 function showHeadline() {
   const shown = document.body.dataset.state;
   const running = works.now?.status === "working" && shown !== "listening";
-  $("headline").textContent = !$("confirm").hidden ? "I need your yes"
+  $("headline").textContent = !$("confirm").hidden ? stateLabel()
     : running ? "Working on it"
-      : shown !== "idle" ? STATUS_TEXT[shown] || shown
+      : shown !== "idle" || outcome ? stateLabel()
         : talkingFreely ? "I'm here, just talk"
           : atHome() ? greeting() : "What's next?";
 }
@@ -259,6 +280,7 @@ function showConfirm(prompt, preview = "") {
   $("confirm-preview").textContent = preview;
   $("confirm-preview").hidden = !preview;
   $("confirm-text").textContent = prompt.replace(/ Say yes or no\.$/, "");
+  decorateConfirm();
   const last = lastMessage("jarvis");
   if (last?.raw.trim() === prompt.trim()) last.remove();
   currentReply = null;
@@ -352,6 +374,16 @@ $("task-picker").addEventListener("beforetoggle", event => {
 
 function showWork(work) {
   if (work.kind === "background" && state?.private) return;
+  // A late snapshot of an older request only updates its own card (work ids only grow).
+  const older = work.kind === "now" && typeof work.id === "number" && typeof works.now?.id === "number" && work.id < works.now.id;
+  if (older) {
+    if (workCards[work.id]) {
+      const card = workCard(work);
+      replaceWorkCard(workCards[work.id], card);
+      workCards[work.id] = card;
+    }
+    return;
+  }
   const previous = work.kind === "background" ? backgroundJobs.get(work.id) : works.now;
   const finished = previous?.id === work.id && isOpen(previous) && !isOpen(work);
   works[work.kind] = work;
@@ -371,6 +403,7 @@ function showWork(work) {
     backgroundJobs.set(work.id, work);
     refreshAutomation().catch(console.warn);
   } else $("thinking").hidden = true;
+  if (work.kind === "now") outcomeOfWork(work);
   if (finished || isOpen(work)) stageWorkChanged(finished ? work.status : "");
   else refreshStageActivity();
   renderRuns();
@@ -548,6 +581,7 @@ function stopWork(work) {
 }
 
 function answerConfirm(answer) {
+  if ($("confirm").dataset.expired) return;
   const review = $("confirm").dataset.review;
   showConfirm(null);
   if (review) return answerApproval(review, answer === "yes");
@@ -750,10 +784,12 @@ function greeting() {
 function showBanner(message) {
   $("banner").textContent = message;
   $("banner").hidden = false;
+  refreshAttention();
 }
 
 function hideBanner() {
   $("banner").hidden = true;
+  refreshAttention();
 }
 
 const nearBottom = () => $("chat").scrollHeight - $("chat").scrollTop - $("chat").clientHeight < 160;
@@ -1005,6 +1041,7 @@ function showSpeechFailed(event) {
   if (event.replay) {
     note = metaButton("Say it again", () => {
       note.remove();
+      if (outcome?.kind === "incomplete") setOutcome(null);
       window.pywebview.api.replay_speech();
     });
     note.title = "The voice stopped mid-sentence. Say that part again with the local voice.";
@@ -1013,6 +1050,140 @@ function showSpeechFailed(event) {
   }
   note.classList.add("say-again");
   answer.querySelector(".meta").append(note);
+  setOutcome({ kind: "incomplete", label: "Speech incomplete", replay: event.replay,
+    text: "The voice stopped before the end. The whole answer is written in the conversation.",
+    action: event.replay ? { label: "Say it again", title: "Says the cut-off part again with the local voice. Nothing is run again.",
+      run: () => { document.querySelector(".say-again")?.remove(); window.pywebview.api.replay_speech(); } } : null });
+}
+
+/* How the last turn ended, in words: what failed and one way on. Cleared when the next turn
+   begins, so an older turn can never colour the new one. "Say it again" only replays audio
+   (replay_speech); "Ask again" is a new request, offered only when nothing in the turn ran or
+   waited for a yes, so it can never repeat an action. Private chat shows no details. */
+let turnNumber = 0;
+let turnText = "";
+let heard = null;
+let outcome = null;
+let wordsPending = false;
+
+function beginTurn(byVoice = false) {
+  turnNumber += 1;
+  turnText = "";
+  heard = null;
+  wordsPending = byVoice;
+  setOutcome(null);
+}
+
+function heardWords(event) {
+  if (!wordsPending) beginTurn();
+  wordsPending = false;
+  turnText = event.text;
+  heard = { text: event.text, how: event.channel ? "From your phone" : event.spoken ? "Heard" : "You typed" };
+  stageWho = "";
+  $("stage-said").textContent = $("stage-said").dataset.raw = "";
+  renderHeard();
+}
+
+function renderHeard() {
+  const line = $("stage-heard");
+  const shown = Boolean(heard) && !state?.private;
+  line.hidden = !shown;
+  line.replaceChildren();
+  if (!shown) return;
+  const text = heard.text.length > 160 ? heard.text.slice(0, 159).trimEnd() + "…" : heard.text;
+  line.append(make("span", "heard-label", heard.how), make("q", "", text));
+}
+
+// What the window may show of an error's own text: one line, no traceback, nothing like a key.
+function plainText(text) {
+  const lines = String(text || "").split("\n").map((line) => line.trim()).filter(Boolean);
+  const line = (lines[0]?.startsWith("Traceback") ? lines.at(-1) : lines[0]) || "";
+  return line.replace(/\b(?:sk|pk|rk|key|tok)[-_][\w-]{12,}|\bBearer\s+\S+|\b[\w-]{32,}\b/g, "[hidden]").slice(0, 200);
+}
+
+function setOutcome(next) {
+  outcome = next ? { ...next, turn: turnNumber } : null;
+  renderOutcome();
+  refreshStageActivity();
+  showHeadline();
+}
+
+function canAskAgain(work = works.now) {
+  if (!turnText || cannotAsk()) return false;
+  if (!work || work.goal !== turnText) return true;
+  return !work.steps.some((step) => step.asked || ["ok", "unknown", "asking", "running"].includes(step.status));
+}
+
+const askAgainAction = () => ({ label: "Ask again", title: "Sends your request again as a new request. Anything that needs your yes asks again.",
+  run: () => window.pywebview.api.send_text(turnText) });
+
+function showError(event) {
+  showBanner(plainText(event.message));
+  const text = plainText(event.message);
+  if (event.outcome === "incomplete") {
+    setOutcome({ kind: "incomplete", label: "Speech incomplete", text, action: canAskAgain() ? askAgainAction() : null });
+  } else if (event.outcome === "not_heard") {
+    setOutcome({ kind: "not_heard", label: "Didn't catch that", text, action: null });
+  } else if (event.reason === "offline") {
+    setOutcome({ kind: "offline", label: "Offline", text, action: canAskAgain() ? askAgainAction() : null });
+  } else if (lastStatus !== "loading") {
+    setOutcome({ kind: "error", label: "Something went wrong", text, action: null });
+  }
+}
+
+function outcomeOfWork(work) {
+  if (isOpen(work)) return;
+  const unsure = work.steps.find((step) => step.status === "unknown");
+  const failed = work.steps.find((step) => step.status === "error");
+  if (work.status === "uncertain" || unsure) {
+    setOutcome({ kind: "uncertain", label: "May have run",
+      text: state?.private ? "A step may have finished before you interrupted. Check before asking again."
+        : `${unsure?.title || "A step"} was running when you interrupted. It may have finished. Check before asking again.`,
+      action: { label: "Open Activity", title: "Shows what ran and how it ended.", run: openActivity } });
+  } else if (failed) {
+    const reason = failed.reason || "";
+    const action = CONNECT_REASONS.includes(reason)
+      ? { label: "Open Connect", title: "Sign in or set it up, then ask again.", run: () => openConnect(null) }
+      : RETRY_REASONS.includes(reason) && canAskAgain(work) ? askAgainAction() : null;
+    setOutcome({ kind: "failed", label: "Action failed",
+      text: state?.private ? "A step didn't work." : `${failed.title} failed. ${plainText(failed.detail)}`.trim(),
+      action });
+  }
+}
+
+function renderOutcome() {
+  const box = $("stage-outcome");
+  document.querySelector("#chat .outcome-card")?.remove();
+  box.hidden = !outcome;
+  box.replaceChildren();
+  refreshAttention();
+  if (!outcome) return;
+  const sameAsBanner = !$("banner").hidden && $("banner").textContent === outcome.text;
+  const button = () => {
+    const { label, title, run } = outcome.action;
+    const node = make("button", "secondary small outcome-action", label);
+    node.type = "button";
+    node.title = title;
+    node.addEventListener("click", () => {
+      setOutcome(null);
+      run();
+    });
+    return node;
+  };
+  if (!sameAsBanner) box.append(make("span", "outcome-text", outcome.text));
+  if (outcome.action) box.append(button());
+  if (!["failed", "uncertain"].includes(outcome.kind)) return;
+  const card = make("section", `outcome-card ${outcome.kind}`);
+  card.setAttribute("aria-label", "What happened");
+  card.append(make("b", "", outcome.label), make("p", "", outcome.text));
+  if (outcome.action) card.append(button());
+  addToChat(card, false);
+}
+
+/* Something waits for the user (a yes, an error, how a turn ended): the big screen's controls
+   stay bright while the page rests. The rest still stops moving. */
+function refreshAttention() {
+  document.body.classList.toggle("attention", !$("confirm").hidden || !$("banner").hidden || Boolean(outcome));
 }
 
 /* In an open conversation: the last sentence was for somebody else. */
@@ -1811,6 +1982,10 @@ function showPrivacy(enabled) {
   stageWho = "";
   $("stage-said").textContent = $("stage-said").dataset.raw = "";
   $("ask-input").value = $("announcer").textContent = "";
+  heard = null;
+  turnText = "";
+  renderHeard();
+  setOutcome(null);
   $("stage-job").hidden = true;
   $("stage-job").replaceChildren();
   $("thinking").hidden = true;
@@ -2035,6 +2210,7 @@ document.addEventListener("keydown", (event) => {
     if (!event.repeat) setStage(!stageOn);
   }
   if (event.key !== "Escape" || event.defaultPrevented || event.repeat) return;
+  if (event.target.closest?.("dialog[open]")) return;
   if (!$("board").hidden) closeBoard();
   else if (!$("scrim").hidden || !stageOn) closePanels();
   else if (document.body.matches(".chat-open, .menu-open")) openDrawer(null);
@@ -2055,8 +2231,8 @@ $("sunrise-rate").addEventListener("click", (event) => {
   const rating = event.target.closest("[data-rate]")?.dataset.rate;
   if (rating) window.pywebview.api.rate_sleep(Number(rating));
 });
-$("stage-chat").addEventListener("click", () => toggleDrawer("chat"));
-$("stage-menu").addEventListener("click", () => toggleDrawer("menu"));
+$("stage-chat").addEventListener("click", () => toggleDrawer("chat", true));
+$("stage-menu").addEventListener("click", () => toggleDrawer("menu", true));
 $("stage").addEventListener("click", (event) => {
   if (!event.target.closest("button, #ask, #signal-panel, #stage-job")) openDrawer(null);
 });

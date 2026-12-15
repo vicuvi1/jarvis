@@ -113,6 +113,7 @@ function showApprovals(list) {
   if (approvalList.length) box.append(make("h3", "", "Waiting for your yes"));
   for (const item of [...approvalList].reverse()) {
     const row = make("article", "queue-job needs_you");
+    row.dataset.approval = item.id;
     row.append(make("p", "task-goal", item.summary));
     if (item.preview) row.append(make("p", "note task-result", item.preview));
     const buttons = make("div", "job-actions");
@@ -134,6 +135,49 @@ function showApprovals(list) {
   const more = approvalList.length - 1;
   $("confirm-more").hidden = more < 1;
   $("confirm-more").textContent = more === 1 ? "1 more waiting" : more + " more waiting";
+  watchExpiry();
+}
+
+/* An approval has its own end time: at that moment its buttons stop working, before the
+   engine's own notice arrives, so an old yes can never be pressed. */
+let expiryTimer = 0;
+function watchExpiry() {
+  clearTimeout(expiryTimer);
+  const now = Date.now() / 1000;
+  for (const item of approvalList) {
+    if (item.expires && item.expires <= now) item.expired = true;
+  }
+  for (const row of document.querySelectorAll("#approvals [data-approval]")) {
+    const item = approvalList.find(one => one.id === row.dataset.approval);
+    if (!item?.expired) continue;
+    row.querySelectorAll("button").forEach(button => (button.disabled = true));
+    if (!row.querySelector(".approval-expired")) row.append(make("p", "note approval-expired", "Expired. Nothing was done."));
+  }
+  decorateConfirm();
+  if (approvalList.some(item => item.expired)) {
+    refreshStageActivity();
+    showHeadline();
+  }
+  const next = Math.min(...approvalList.filter(item => !item.expired && item.expires).map(item => item.expires));
+  if (Number.isFinite(next)) expiryTimer = setTimeout(watchExpiry, Math.max(50, (next - now) * 1000 + 30));
+}
+
+/* The yes card names the verified target and when the question ends. */
+function decorateConfirm() {
+  const card = $("confirm");
+  if (card.hidden) return;
+  const summary = card.dataset.prompt?.replace(/ Say yes or no\.$/, "");
+  const item = approvalList.find(one => one.id === card.dataset.review) ||
+    [...approvalList].reverse().find(one => one.summary === summary);
+  $("confirm-target").hidden = !item?.target;
+  $("confirm-target").textContent = item?.target ? "Target: " + item.target : "";
+  const expired = Boolean(item?.expired);
+  if (expired) card.dataset.expired = "yes";
+  else delete card.dataset.expired;
+  $("confirm-expiry").hidden = !item?.expires;
+  $("confirm-expiry").textContent = expired ? "This request expired. Nothing was done."
+    : item?.expires ? "Answer by " + new Date(item.expires * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "";
+  for (const id of ["confirm-yes", "confirm-no"]) $(id).disabled = expired || cannotAsk();
 }
 
 function answerApproval(id, yes) {

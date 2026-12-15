@@ -534,7 +534,7 @@ button.say-again { color: var(--lime); }
 @keyframes dot { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 @keyframes blink { 50% { opacity: 0.35; } }
 
-/* "I need your yes": a risky action waits here */
+/* "Waiting for your approval": a risky action waits here, with its target and its end time */
 
 .confirm-card {
   padding: 18px 22px 20px;
@@ -562,9 +562,20 @@ button.say-again { color: var(--lime); }
   user-select: text;
 }
 .confirm-preview[hidden] { display: none; }
-.confirm-buttons { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.confirm-target { margin: 8px 0 0; color: #e4e7ec; font-weight: 600; overflow-wrap: anywhere; }
+.confirm-expiry { margin: 10px 0 0; font-size: 13px; }
+.confirm-target[hidden], .confirm-expiry[hidden] { display: none; }
+.confirm-card[data-expired] .confirm-expiry { color: #ffb4a8; font-weight: 600; }
+.confirm-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
 .confirm-buttons .note { font-size: 13px; }
 .confirm-card button:disabled { opacity: 0.5; cursor: default; }
+
+/* How the last turn ended: what failed and one way on (words, not only a colour) */
+.outcome-card { display: grid; gap: 4px; justify-items: start; margin: 6px 0 12px; padding: 12px 16px; border: 1px solid var(--line); border-left: 3px solid #ff8a65; border-radius: 14px; background: rgba(255, 138, 101, 0.06); }
+.outcome-card.uncertain { border-left-color: #ffc261; background: rgba(255, 194, 97, 0.06); }
+.outcome-card b { font-size: 14px; }
+.outcome-card p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.outcome-card button { margin-top: 6px; }
 
 /* Answers: the spoken sentence, and under it the written part */
 
@@ -780,6 +791,9 @@ body[data-state="listening"] .ask.empty .voice { opacity: 1; }
 .ask-main svg { grid-area: 1 / 1; width: 21px; height: 21px; fill: currentColor; opacity: 0; transform: scale(0.5); transition: opacity 0.15s, transform 0.2s var(--ease); }
 .ask-main[data-job="talk"] .for-talk, .ask-main[data-job="send"] .for-send, .ask-main[data-job="stop"] .for-stop { opacity: 1; transform: none; }
 .ask-main[data-job="stop"], body[data-state="listening"] .ask-main[data-job="talk"] { background: var(--state); }
+.ask-main .stop-label { display: none; grid-area: 1 / 2; font: 600 14px/1 var(--font); }
+.ask-main[data-job="stop"] { grid-template-columns: auto auto; column-gap: 6px; width: auto; padding: 0 14px 0 10px; }
+.ask-main[data-job="stop"] .stop-label { display: block; }
 .files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 4px 14px; cursor: default; }
 .files[hidden] { display: none; }
 .file { display: flex; align-items: center; gap: 4px; max-width: 300px; padding: 4px 5px 4px 14px; border: 1px solid color-mix(in srgb, var(--files) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--files) 12%, var(--bg-2)); font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
@@ -1842,10 +1856,10 @@ body.stage-on.chat-open .stage-shortcuts { display: none; }
 body.stage-on :is(.stage-top, .stage-bottom, .stage-ask, .stage-shortcuts) {
   transition: opacity 0.55s ease, border-color 0.2s, background 0.2s;
 }
-body.stage-on.resting:not(.chat-open):not(.menu-open):not(.board-open) :is(.stage-top, .stage-bottom, .stage-shortcuts) {
+body.stage-on.resting:not(.chat-open):not(.menu-open):not(.board-open):not(.attention) :is(.stage-top, .stage-bottom, .stage-shortcuts) {
   opacity: 0.16;
 }
-body.stage-on.resting:not(.chat-open):not(.menu-open):not(.board-open) .stage-ask:not(:focus-within) {
+body.stage-on.resting:not(.chat-open):not(.menu-open):not(.board-open):not(.attention) .stage-ask:not(:focus-within) {
   opacity: 0.22;
 }
 body.stage-on.resting :is(.stage-top, .stage-bottom, .stage-ask, .stage-shortcuts):is(:hover, :focus-within) {
