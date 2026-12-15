@@ -121,5 +121,5 @@ def test_a_noise_while_writing_never_asks_claude_to_write_it_again(engine):  # n
     engine.run(nothing_heard())
     engine.run(nothing_heard())
     assert pushed == []
-    assert {"type": "error", "message": NOISE_CUT_ANSWER} in engine.events
+    assert {"type": "error", "message": NOISE_CUT_ANSWER, "outcome": "incomplete"} in engine.events
     assert engine.brain.router.written == "| a"

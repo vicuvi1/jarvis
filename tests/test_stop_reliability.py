@@ -238,7 +238,7 @@ async def test_a_noise_while_claude_thinks_never_asks_claude_again(room):
     room.open_by_voice()
     await room.nothing()
     assert room.model_calls == 0 and room.spoken == []
-    assert {"type": "error", "message": NOISE_CUT_ANSWER} in room.engine.events
+    assert {"type": "error", "message": NOISE_CUT_ANSWER, "outcome": "incomplete"} in room.engine.events
 
 
 async def test_a_noise_while_the_written_part_comes_never_asks_claude_again(room):
@@ -250,7 +250,7 @@ async def test_a_noise_while_the_written_part_comes_never_asks_claude_again(room
     room.open_by_voice()
     await room.nothing()
     assert room.model_calls == 0
-    assert {"type": "error", "message": NOISE_CUT_ANSWER} in room.engine.events
+    assert {"type": "error", "message": NOISE_CUT_ANSWER, "outcome": "incomplete"} in room.engine.events
 
 
 async def test_a_noise_while_a_tool_runs_starts_nothing(room):

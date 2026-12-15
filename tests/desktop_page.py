@@ -1,0 +1,124 @@
+"""The real desktop page (ui/web/index.html) in Chromium, with a stand-in for pywebview's API.
+
+Used by tests/test_desktop_states.py and scripts/desktop_screens.py. Nothing here talks to an
+engine, a microphone or the network: events are synthetic and go in through jarvis.onEvent,
+exactly as ui/app.py sends them. The initial state comes from the real settings defaults.
+"""
+import glob
+import json
+import os
+from types import SimpleNamespace
+
+from core.paths import PROJECT_DIR
+from core.settings import DEFAULTS
+
+PAGE = (PROJECT_DIR / "ui" / "web" / "index.html").as_uri()
+
+# Every API call the page makes is recorded in window.calls; unknown calls answer null.
+API_STUB = """(() => {
+  window.calls = [];
+  const answers = {
+    async ready() { return window.initialState; },
+    async dashboard() {
+      return {timers: [], weather: null, google: null, todos: [], name: "", noticed: 0, routines: [],
+              task: null, briefing: null, pins: [], today: {questions: 0, spent: null, limit: 3}, setup: []};
+    },
+    async conversations() { return []; },
+    async providers() { return {providers: [], presets: {}, brain: "claude"}; },
+    async player() { return null; },
+    async timers() { return []; },
+    async protocols() { return []; },
+    async automation() { return {jobs: [], quiet: {available: false, on: false, until: null}}; },
+    async activity() { return {tool_calls: [], latency: [], average: {turns: 0}}; },
+    async audio_profile() { return {pair: "", saved: false}; },
+    async performance() { return {rows: [], cuts: [], gaps: [], weeks: []}; },
+    async corrections() { return []; },
+    async plugins() { return []; },
+    async mcp_servers() { return []; },
+  };
+  const api = new Proxy({}, {get(_, name) {
+    if (name === "then") return undefined;
+    return (...args) => {
+      window.calls.push([name, ...args]);
+      return name in answers ? answers[name](...args) : Promise.resolve(null);
+    };
+  }});
+  window.pywebview = {api};
+})();"""
+
+
+def chromium(playwright):
+    """The bundled Chromium; on a machine whose browser build doesn't match the installed
+    Playwright, the newest one in PLAYWRIGHT_BROWSERS_PATH."""
+    try:
+        return playwright.chromium.launch()
+    except Exception:
+        folder = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "")
+        found = sorted(glob.glob(os.path.join(folder, "chromium-*", "chrome-linux*", "chrome")))
+        if not found:
+            raise
+        return playwright.chromium.launch(executable_path=found[-1])
+
+
+def initial_state(**changes) -> dict:
+    from ui.hotkey import DICTATION_KEYS
+    from voice import edge, speech
+
+    try:
+        from ui.app import GAIN_OPTIONS, LISTEN_MODES
+    except ImportError:  # Outside pytest on Linux: ui.app needs Windows-only packages.
+        GAIN_OPTIONS = {"auto": "Auto (recommended)"}
+        LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)"}
+    settings = dict(DEFAULTS) | changes.pop("settings", {})
+    state = {
+        "settings": settings, "appearance": settings.get("signal_appearance"), "private": False,
+        "devices": [{"index": 1, "name": "Webcam microphone"}], "stt_options": ["parakeet", "whisper"],
+        "english_only": ["moonshine"], "languages": {"en": "English", "ro": "Română"},
+        "cloud_sample": False, "tts_options": speech.TTS_OPTIONS,
+        "english_only_tts": sorted(speech.ENGLISH_ONLY_TTS),
+        "kokoro_voices": speech.KOKORO_VOICES, "piper_voices": speech.PIPER_VOICES,
+        "tts_engines": ["auto", "local"], "speech_chunkings": speech.SPEECH_CHUNKING,
+        "edge_voices": edge.EDGE_VOICES, "edge_voices_ro": edge.EDGE_VOICES_RO,
+        "gain_options": GAIN_OPTIONS, "listen_modes": LISTEN_MODES,
+        "dictation_keys": DICTATION_KEYS, "start_with_windows": False, "muted": False,
+        "history": [], "conversation": 1, "error": None, "approvals": [], "jobs": [],
+    }
+    return state | changes
+
+
+def open_page(browser, *, width=1280, height=820, scale=1.0, reduced=False, state=None,
+              clock=False):
+    """A new page with the app started (status idle). Returns (page, errors).
+    clock: the page's timers only move with page.clock.run_for (to test the page resting)."""
+    context = browser.new_context(viewport={"width": width, "height": height},
+                                  device_scale_factor=scale,
+                                  reduced_motion="reduce" if reduced else "no-preference")
+    page = context.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script(f"window.initialState = {json.dumps(state or initial_state())};")
+    page.add_init_script(API_STUB)
+    if clock:
+        page.clock.install()
+    page.goto(PAGE)
+    page.evaluate("window.dispatchEvent(new Event('pywebviewready'))")
+    if clock:
+        page.clock.run_for(100)
+    page.wait_for_function("window.calls.some(call => call[0] === 'ready') && state !== null",
+                           polling=50 if not clock else "raf")
+    send(page, {"type": "status", "value": "idle"})
+    return page, errors
+
+
+def send(page, *events):
+    """Events as ui/app.py hands them to the window."""
+    for event in events:
+        page.evaluate("event => jarvis.onEvent(event)", event)
+
+
+def facts(page) -> SimpleNamespace:
+    """What a user can read on screen right now (text only, no colours or motion)."""
+    return SimpleNamespace(**page.evaluate("""() => ({
+        state: document.getElementById('stage-state').textContent,
+        headline: document.getElementById('headline').textContent,
+    })"""))

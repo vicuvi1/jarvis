@@ -145,7 +145,7 @@ def test_a_noise_while_claude_thinks_never_asks_again_nor_while_a_tool_runs(talk
     noise could run a tool twice. Now the user is told and nothing is sent."""
     noise(talking)
     assert talking.pushed == []
-    assert {"type": "error", "message": NOISE_CUT_ANSWER} in talking.events
+    assert {"type": "error", "message": NOISE_CUT_ANSWER, "outcome": "incomplete"} in talking.events
     talking.tools_running = True
     noise(talking)
     assert talking.pushed == [] and not any(isinstance(frame, LLMRunFrame) for frame in talking.pushed)

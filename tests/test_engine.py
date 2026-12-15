@@ -114,7 +114,8 @@ def test_no_transcript_after_a_turn_says_didnt_catch_that(engine):
     turn = {"released": time.perf_counter()}
     engine.turn = turn
     engine._transcript_missing(turn)
-    assert engine.events[-1] == {"type": "error", "message": "Didn't catch that. Try again."}
+    assert engine.events[-1] == {"type": "error", "message": "Didn't catch that. Try again.",
+                                 "outcome": "not_heard"}
 
 
 def test_announcements_from_plugins_are_shown(engine):
