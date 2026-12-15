@@ -1,0 +1,498 @@
+{
+ "version": "speech-corpus-1",
+ "note": "Synthetic prompts and replies only: no real conversation, name or account.",
+ "screen": [
+  "s01",
+  "c01",
+  "c02",
+  "c03",
+  "c04",
+  "c05",
+  "c06",
+  "s02",
+  "c07",
+  "c08"
+ ],
+ "prompts": [
+  {
+   "id": "s01",
+   "route": "simple",
+   "language": "en",
+   "ask": "What time is it?",
+   "reply": "It's 12:45.",
+   "keep": [
+    {
+     "text": "12:45",
+     "kind": "time"
+    }
+   ]
+  },
+  {
+   "id": "c01",
+   "route": "conversational",
+   "language": "en",
+   "ask": "When is the dentist?",
+   "reply": "Your dentist visit is on Tuesday, December 22, at 9:30 AM. Bring the insurance card.",
+   "keep": [
+    {
+     "text": "Tuesday, December 22",
+     "kind": "date"
+    },
+    {
+     "text": "9:30 AM",
+     "kind": "time"
+    }
+   ],
+   "filler": "Let me check.",
+   "tool": true
+  },
+  {
+   "id": "c02",
+   "route": "conversational",
+   "language": "en",
+   "ask": "How much was the flight?",
+   "reply": "The cheapest flight is $1,299.99 with one stop, or $1,480 direct. I'd take the direct one.",
+   "keep": [
+    {
+     "text": "$1,299.99",
+     "kind": "price"
+    },
+    {
+     "text": "$1,480 direct",
+     "kind": "price"
+    }
+   ]
+  },
+  {
+   "id": "c03",
+   "route": "conversational",
+   "language": "en",
+   "ask": "Who wrote The Hobbit?",
+   "reply": "That was J. R. R. Tolkien, in 1937. He wrote it for his children.",
+   "keep": [
+    {
+     "text": "J. R. R. Tolkien",
+     "kind": "initials"
+    }
+   ]
+  },
+  {
+   "id": "c04",
+   "route": "conversational",
+   "language": "en",
+   "ask": "Where do I renew my passport?",
+   "reply": "You can renew it online at gov.example.org/passport, it takes about ten minutes. Have a photo ready.",
+   "keep": [
+    {
+     "text": "gov.example.org/passport",
+     "kind": "url"
+    }
+   ]
+  },
+  {
+   "id": "c05",
+   "route": "conversational",
+   "language": "ro",
+   "ask": "Cum e vremea la Chișinău mâine?",
+   "reply": "Mâine la Chișinău sunt 4 grade și plouă puțin. Ia-ți umbrela.",
+   "keep": [
+    {
+     "text": "Chișinău",
+     "kind": "diacritics"
+    },
+    {
+     "text": "4 grade",
+     "kind": "number"
+    }
+   ]
+  },
+  {
+   "id": "c06",
+   "route": "conversational",
+   "language": "en",
+   "ask": "Who called?",
+   "reply": "Dr. Mary-Ann O'Neil called at 3:15 PM about the report. She wants a reply today.",
+   "keep": [
+    {
+     "text": "Dr. Mary-Ann O'Neil",
+     "kind": "name"
+    },
+    {
+     "text": "3:15 PM",
+     "kind": "time"
+    }
+   ],
+   "filler": "Let me check.",
+   "tool": true
+  },
+  {
+   "id": "s02",
+   "route": "simple",
+   "language": "en",
+   "ask": "Volume up.",
+   "reply": "Volume 40.",
+   "keep": [
+    {
+     "text": "Volume 40.",
+     "kind": "number"
+    }
+   ]
+  },
+  {
+   "id": "c07",
+   "route": "conversational",
+   "language": "en",
+   "ask": "Compare the two laptops.",
+   "reply": "Go with the ThinkPad, it's lighter and cheaper.\n---\n| | ThinkPad | XPS |\n|---|---|---|\n| Price | $999 | $1,199 |\n",
+   "keep": [
+    {
+     "text": "ThinkPad",
+     "kind": "name"
+    }
+   ],
+   "written_marker": "XPS"
+  },
+  {
+   "id": "c08",
+   "route": "conversational",
+   "language": "en",
+   "ask": "Thanks, that's great.",
+   "reply": "Anytime.",
+   "keep": []
+  },
+  {
+   "id": "s03",
+   "route": "simple",
+   "language": "en",
+   "ask": "Pause the music.",
+   "reply": "Paused.",
+   "keep": []
+  },
+  {
+   "id": "s04",
+   "route": "simple",
+   "language": "ro",
+   "ask": "Cât e ceasul?",
+   "reply": "Este 14:05.",
+   "keep": [
+    {
+     "text": "14:05",
+     "kind": "time"
+    }
+   ]
+  },
+  {
+   "id": "c09",
+   "route": "conversational",
+   "language": "en",
+   "ask": "What's the inflation rate?",
+   "reply": "Inflation was 3.5 percent in November, down from 3.8 in October. Prices are still rising, just slower.",
+   "keep": [
+    {
+     "text": "3.5 percent",
+     "kind": "number"
+    },
+    {
+     "text": "3.8 in October",
+     "kind": "number"
+    }
+   ]
+  },
+  {
+   "id": "c10",
+   "route": "conversational",
+   "language": "en",
+   "ask": "Tell me about the trip.",
+   "reply": "It went really well overall. We left on Friday morning, drove through the mountains, and stopped twice for coffee on the way. The hotel was small but clean, the food was great, and the weather held until Sunday afternoon. I'd go back in the spring.",
+   "keep": [
+    {
+     "text": "Friday morning",
+     "kind": "date"
+    },
+    {
+     "text": "Sunday afternoon",
+     "kind": "date"
+    }
+   ]
+  },
+  {
+   "id": "c11",
+   "route": "conversational",
+   "language": "en",
+   "ask": "Plan my Saturday.",
+   "reply": "Saturday looks easy: the gym at 10, then lunch with Andrei.\n---\n1. Gym at 10:00\n2. Lunch at 13:00 with Andrei\n",
+   "keep": [
+    {
+     "text": "the gym at 10",
+     "kind": "time"
+    },
+    {
+     "text": "Andrei",
+     "kind": "name"
+    }
+   ],
+   "filler": "Let me look.",
+   "tool": true,
+   "written_marker": "13:00"
+  },
+  {
+   "id": "c12",
+   "route": "conversational",
+   "language": "en",
+   "ask": "When does the lease end?",
+   "reply": "It ends on 2027-03-31, so about three months from now. You'll get a reminder in February.",
+   "keep": [
+    {
+     "text": "2027-03-31",
+     "kind": "date"
+    }
+   ]
+  },
+  {
+   "id": "c13",
+   "route": "conversational",
+   "language": "en",
+   "ask": "How's the battery?",
+   "reply": "The battery is at 82% and should last about 4.5 hours. Plug it in before the call.",
+   "keep": [
+    {
+     "text": "82%",
+     "kind": "number"
+    },
+    {
+     "text": "4.5 hours",
+     "kind": "number"
+    }
+   ]
+  },
+  {
+   "id": "c14",
+   "route": "conversational",
+   "language": "ro",
+   "ask": "Ce am de făcut mâine?",
+   "reply": "Mâine ai ședința cu Ștefan la ora 10:30 și apoi plătești factura de 245,50 lei. Restul zilei e liber.",
+   "keep": [
+    {
+     "text": "Ștefan",
+     "kind": "diacritics"
+    },
+    {
+     "text": "ora 10:30",
+     "kind": "time"
+    },
+    {
+     "text": "245,50 lei",
+     "kind": "price"
+    }
+   ],
+   "filler": "Mă uit acum.",
+   "tool": true
+  },
+  {
+   "id": "c15",
+   "route": "conversational",
+   "language": "en",
+   "ask": "Should I bring a jacket?",
+   "reply": "Yes, definitely. It'll drop to 2 degrees tonight with strong wind.",
+   "keep": [
+    {
+     "text": "2 degrees",
+     "kind": "number"
+    }
+   ]
+  },
+  {
+   "id": "c16",
+   "route": "conversational",
+   "language": "en",
+   "ask": "When is the store open?",
+   "reply": "It's open from 8:00 to 22:00 today, and 10:00 to 18:00 on Sunday.",
+   "keep": [
+    {
+     "text": "8:00 to 22:00",
+     "kind": "time"
+    },
+    {
+     "text": "10:00 to 18:00",
+     "kind": "time"
+    }
+   ]
+  },
+  {
+   "id": "c17",
+   "route": "conversational",
+   "language": "en",
+   "ask": "What should I pack?",
+   "reply": "Pack light this time, e.g. two shirts and one jacket. The forecast says 15 to 18 degrees all week.",
+   "keep": [
+    {
+     "text": "e.g. two shirts",
+     "kind": "initials"
+    },
+    {
+     "text": "15 to 18 degrees",
+     "kind": "number"
+    }
+   ]
+  },
+  {
+   "id": "c18",
+   "route": "conversational",
+   "language": "en",
+   "ask": "What's the booking code?",
+   "reply": "Your booking code is XK-4471, and the flight leaves from gate B12. Boarding starts at 6:40 AM.",
+   "keep": [
+    {
+     "text": "XK-4471",
+     "kind": "number"
+    },
+    {
+     "text": "gate B12",
+     "kind": "number"
+    },
+    {
+     "text": "6:40 AM",
+     "kind": "time"
+    }
+   ]
+  },
+  {
+   "id": "c19",
+   "route": "conversational",
+   "language": "en",
+   "ask": "Who's coming tonight?",
+   "reply": "Victor, Elena and John Smith said yes, and Maria might come later.",
+   "keep": [
+    {
+     "text": "John Smith",
+     "kind": "name"
+    }
+   ],
+   "filler": "Let me check.",
+   "tool": true
+  },
+  {
+   "id": "s05",
+   "route": "simple",
+   "language": "en",
+   "ask": "Stop the timer.",
+   "reply": "Done.",
+   "keep": []
+  },
+  {
+   "id": "c20",
+   "route": "conversational",
+   "language": "en",
+   "ask": "How far is the Moon?",
+   "reply": "About 384,400 kilometres on average. Light covers that in 1.3 seconds.",
+   "keep": [
+    {
+     "text": "384,400 kilometres",
+     "kind": "number"
+    },
+    {
+     "text": "1.3 seconds",
+     "kind": "number"
+    }
+   ]
+  },
+  {
+   "id": "c21",
+   "route": "conversational",
+   "language": "en",
+   "ask": "Tell me a long story.",
+   "reply": "Once there was a lighthouse keeper who counted ships every night. One winter the lamp went out, and he rowed across the bay with a lantern to guide a small boat home. Nobody asked him to, and he never told anyone. The boat's crew remembered him for years.",
+   "keep": [],
+   "cancel_at_ms": 1500
+  },
+  {
+   "id": "s06",
+   "route": "simple",
+   "language": "ro",
+   "ask": "Pune pauză.",
+   "reply": "Am pus pauză.",
+   "keep": []
+  },
+  {
+   "id": "c22",
+   "route": "conversational",
+   "language": "en",
+   "ask": "How do I contact support?",
+   "reply": "Write to support@example.com or call 0800 123 456, they answer within a day.",
+   "keep": [
+    {
+     "text": "support@example.com",
+     "kind": "url"
+    },
+    {
+     "text": "0800 123 456",
+     "kind": "number"
+    }
+   ]
+  },
+  {
+   "id": "c23",
+   "route": "conversational",
+   "language": "en",
+   "ask": "Steps to reset the router?",
+   "reply": "Unplug it for thirty seconds, then plug it back in.\n1. Unplug\n2. Wait 30 s\n3. Plug in\n",
+   "keep": [],
+   "written_marker": "Wait 30 s"
+  },
+  {
+   "id": "s07",
+   "route": "simple",
+   "language": "en",
+   "ask": "What's the date?",
+   "reply": "It's Tuesday, December 15th.",
+   "keep": [
+    {
+     "text": "December 15th",
+     "kind": "date"
+    }
+   ]
+  }
+ ],
+ "listening": [
+  {
+   "id": "l01",
+   "text": "Done."
+  },
+  {
+   "id": "l02",
+   "text": "Okay, I'll remind you at six."
+  },
+  {
+   "id": "l03",
+   "text": "Yes, take the train today. It's faster than the bus and cheaper too."
+  },
+  {
+   "id": "l04",
+   "text": "Your package arrives on Thursday, December 17, between 9 and 11 AM."
+  },
+  {
+   "id": "l05",
+   "text": "Good news, the flight is on time. Boarding starts at 6:40 AM from gate B12."
+  },
+  {
+   "id": "l06",
+   "text": "That was J. R. R. Tolkien. He wrote The Hobbit in 1937, mostly for his children, and it took him years to finish."
+  },
+  {
+   "id": "l07",
+   "text": "It's 4 degrees in Chișinău and it'll rain after lunch, so take an umbrella and a warm coat."
+  },
+  {
+   "id": "l08",
+   "text": "The total comes to $1,299.99 with tax. If you wait until Friday, it drops to $1,149."
+  },
+  {
+   "id": "l09",
+   "text": "Honestly, I'd skip it. The reviews are mixed, the tickets cost $85 each, and it ends after midnight."
+  },
+  {
+   "id": "l10",
+   "text": "Inflation was 3.5 percent in November, down from 3.8 in October. Prices are still rising, just slower than in the summer, and most forecasts expect that to continue into spring."
+  }
+ ]
+}

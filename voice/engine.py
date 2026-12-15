@@ -71,7 +71,7 @@ from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe
 from voice.profiles import device_pair, is_speaker_output
 from voice.push_to_talk import PushToTalkGate
 from voice.silence import SilentReply
-from voice.speech import make_tts, pronounce_english, voice_for, warm_up
+from voice.speech import make_tts, pronounce_english, voice_for, warm_phrases, warm_up
 from voice.stt import make_stt
 from voice.wake_word import BARGE_IN_VAD, WakeWordGate, load_turn_model
 from voice.written import WrittenPart
@@ -181,6 +181,10 @@ class VoiceEngine:
         self.turn_seq = 0
         self.contexts: OrderedDict[str, dict] = OrderedDict()
         self.tts = None
+        # Phase 09: how replies are cut for the voice (setting speech_chunking), and the task
+        # that makes a few generic replies ahead of time when the candidate is on.
+        self.chunking = "current"
+        self.warming: asyncio.Task | None = None
         self.language = "en"
         self.output = None
         self.cpu_started = 0.0
@@ -390,6 +394,10 @@ class VoiceEngine:
                 return
             logger.info(f"Startup: voice engine ready in {time.perf_counter() - began:.1f} s")
             self.on_event({"type": "status", "value": "idle"})
+            if self.chunking == "first_clause" and not self.private:
+                tts = self.tts
+                self.warming = spawn(warm_phrases(tts, lambda: self._idle_for_warming(tts)),
+                                     "warming generic replies")
             unspoken, self.unspoken = self.unspoken, []
             for text in unspoken:
                 await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
@@ -437,8 +445,9 @@ class VoiceEngine:
         cloud = {"openai": "OpenAI gpt-4o-mini-tts", "cartesia": "Cartesia Sonic"}.get(edge_mode)
         label = f"{edge.voice} via edge-tts ({edge_mode})" if edge else (cloud or "local only")
         logger.info(f"Voice: {label}")
+        self.chunking = settings.get("speech_chunking", "current")
         tts = await asyncio.to_thread(
-            make_tts, language, settings["tts"], voice_for(settings), edge, edge_mode
+            make_tts, language, settings["tts"], voice_for(settings), edge, edge_mode, self.chunking
         )
         if isinstance(stt, ParakeetSTTService):
             stt.on_nothing_heard = self._on_nothing_heard
@@ -566,6 +575,9 @@ class VoiceEngine:
 
     async def _stop(self):
         self._cancel_transcript_timeout()
+        if self.warming:
+            self.warming.cancel()
+            self.warming = None
         if self.watch_task and self.watch_task is not asyncio.current_task():
             self.watch_task.cancel()
         self.watch_task = None
@@ -1356,9 +1368,17 @@ class VoiceEngine:
             if not (self.gate and self.gate.held):
                 self._after_speaking()
 
+    def _idle_for_warming(self, tts) -> bool:
+        """Generic replies are made ahead of time only with the candidate chunking, outside
+        private mode, by the voice that is running, and only while nothing else happens."""
+        return (self.chunking == "first_clause" and not self.private and self.tts is tts
+                and self.status == "idle" and not self.claude_busy
+                and not (self.gate and self.gate.held))
+
     def _voice_details(self) -> dict:
         """Which build, language and voice made the answer's first sound: no text, no device."""
         return {"build": build_id(), "language": self.language,
+                "speech_chunking": getattr(self, "chunking", "current"),
                 "tts_engine": voice_name(self.tts),
                 "cache_hit": getattr(self.tts, "from_cache", None),
                 "fallback": getattr(self.tts, "fallback", None) or None}

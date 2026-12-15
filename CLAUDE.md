@@ -118,6 +118,12 @@ Haiku, easy to add many plugins over time.
   once; after audio nothing is repeated by itself: the rest of that context stays local and the window
   offers "Say it again" (`replay_speech` → `LocalReplayFrame`, the phrase's text only, kept in memory,
   never a new request, tool or yes). A new turn or Stop clears it. A cut phrase is never cached.
+  Reply pieces (Phase 09, setting `speech_chunking`): `"current"` (default) gives edge-tts the whole
+  reply (`WholeReplyAggregator`); `"first_clause"` (opt-in, not proven on the PC) sends a complete first
+  clause at once, then 40+ word phrases (`PhraseAggregator`), and warms `WARM_PHRASES` while idle (never
+  private). Setting it back to "current" is the rollback. Pieces never end after an initial, abbreviation
+  or a date's comma (`keeps_going`). Turns record `speech_chunking`; `scripts/speech_bench.py` compares
+  (simulated by default, `--real`, `--db` for real turns).
   Reply cache (`voice/reply_cache.py`, Phase 06): only `COMMON`/`NUMBERED` replies; 64 clips in memory
   (least recently used out, disk hits too); disk clips are checked before reading (size, 16-bit, 1-2
   channels, length) and written whole (temp file + `os.replace`); key = format version, engine

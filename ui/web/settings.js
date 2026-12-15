@@ -89,6 +89,7 @@ function fillSettings() {
   fillSelect($("piper-voice"), Object.entries(state.piper_voices), state.settings.piper_voice);
   showKokoroVoice();
   fillSelect($("tts-engine"), Object.entries(state.tts_engines), state.settings.tts_engine);
+  fillSelect($("speech-chunking"), Object.entries(state.speech_chunkings), state.settings.speech_chunking);
   fillSelect($("edge-voice"), Object.entries(state.edge_voices), state.settings.edge_voice);
   fillSelect($("edge-voice-ro"), Object.entries(state.edge_voices_ro), state.settings.edge_voice_ro);
   $("edge-rate").value = state.settings.edge_rate;
@@ -124,6 +125,7 @@ async function saveSettings() {
     kokoro_voice: $("kokoro-voice").value,
     piper_voice: $("piper-voice").value,
     tts_engine: $("tts-engine").value,
+    speech_chunking: $("speech-chunking").value,
     edge_voice: $("edge-voice").value,
     edge_voice_ro: $("edge-voice-ro").value,
     edge_rate: $("edge-rate").value,

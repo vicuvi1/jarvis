@@ -243,6 +243,12 @@ def add_text_kept(db: sqlite3.Connection):
     add_column(db, "turns", "text_kept", "INTEGER")
 
 
+def add_speech_chunking(db: sqlite3.Connection):
+    """Phase 09 (2026-12-15): which way of cutting replies for the voice spoke the turn (setting
+    speech_chunking), so the two can be compared on real turns. Older rows stay empty."""
+    add_column(db, "turns", "speech_chunking", "TEXT")
+
+
 # The core database's changes, in order (core/migrations.py). Add new ones at the end.
 CORE_STEPS = [add_missing_usage_columns, add_missing_turn_columns, add_conversations, add_history_index,
-              add_timing_details, add_tool_call_reasons, add_text_kept]
+              add_timing_details, add_tool_call_reasons, add_text_kept, add_speech_chunking]

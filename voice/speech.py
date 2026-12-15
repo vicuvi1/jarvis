@@ -4,8 +4,10 @@ first chunk.
 Kokoro sounds more natural; we only offer its English voices, so for any other language
 Jarvis speaks with Piper (like Moonshine for speech recognition).
 """
+import asyncio
 import re
 from collections.abc import Callable
+from contextlib import aclosing
 from pathlib import Path
 
 from pipecat.metrics.metrics import LLMTokenUsage
@@ -20,7 +22,7 @@ from core.paths import DATA_DIR
 from core.providers import api_key
 from core.settings import env_var
 from voice.edge import EdgeFirst, EdgeVoice, Online
-from voice.reply_cache import ReplyCache
+from voice.reply_cache import ReplyCache, allowed
 
 LANGUAGES = {
     "en": ("English", "en_US-ryan-medium"),
@@ -193,6 +195,30 @@ KOKORO_FIRST_CHUNK_CAP = 10
 WARM_UP_TEXT = "Done."
 FIRST_CHUNK_BREAKS = ",;:.!?—"
 EDGE_CHUNK_MIN_WORDS = 40
+# Phase 09: how replies are cut for the voice (setting speech_chunking). "current" is the
+# behaviour before the phase and stays the default until real measurements favour the other.
+SPEECH_CHUNKING = {
+    "current": "Current: the online voice waits for the whole reply",
+    "first_clause": "Test: first clause at once, then longer phrases",
+}
+# The candidate's first piece: a whole sentence or a clause of at least this many words (a
+# shorter one leaves a pause while the next piece is made), cut before a joining word only
+# after PHRASE_FIRST_MAX_WORDS.
+PHRASE_FIRST_MIN_WORDS = 4
+PHRASE_FIRST_MAX_WORDS = 14
+ABBREVIATIONS = {"dr.", "mr.", "mrs.", "ms.", "prof.", "st.", "jr.", "sr.", "vs.", "etc.",
+                 "e.g.", "i.e.", "approx.", "no.", "nr.", "dl.", "dna."}
+INITIALS = re.compile(r"(?:[^\W\d_]\.)+")
+# A comma after these belongs to a date ("Tuesday, December 22, at 9"), not a clause.
+DATE_WORDS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+              "january", "february", "march", "april", "may", "june", "july", "august",
+              "september", "october", "november", "december", "luni", "marți", "miercuri",
+              "joi", "vineri", "sâmbătă", "duminică"}
+CLOSERS = "\"')]»”’"
+# Generic replies the candidate makes ahead of time after start (all in the reply cache's
+# COMMON list, so nothing personal). WARM_PAUSE_SECS between them leaves the CPU to the rest.
+WARM_PHRASES = ("Okay.", "Done.", "Let me check.", "One moment.", "Sure.", "Got it.")
+WARM_PAUSE_SECS = 0.5
 
 
 class WholeReplyAggregator(SimpleTextAggregator):
@@ -227,6 +253,83 @@ class WholeReplyAggregator(SimpleTextAggregator):
 
     async def reset(self):
         self._held = ""
+        await super().reset()
+
+
+def keeps_going(word: str) -> bool:
+    """Punctuation after this word does not end a phrase: an abbreviation ("Dr.", "e.g."), an
+    initial ("J.", "U.S."), or a number, time or date with its comma ("22," "456,")."""
+    bare = word.rstrip(CLOSERS)
+    lower = bare.lower()
+    if lower in ABBREVIATIONS or INITIALS.fullmatch(bare):
+        return True
+    if bare.endswith((",", ";", ":")):
+        return any(char.isdigit() for char in bare) or lower[:-1] in DATE_WORDS
+    return False
+
+
+class PhraseAggregator(SimpleTextAggregator):
+    """Phase 09 candidate (setting speech_chunking "first_clause"), for the online voice: the
+    first piece is a complete sentence or clause as soon as it is written, the rest is held
+    like WholeReplyAggregator does (pieces of at least min_words, the remainder at the end).
+
+    A piece only ends at whitespace after punctuation, so "3.5", "$1,299.99" and "9:30" are
+    never cut, and never after an abbreviation, an initial or a date's comma."""
+
+    def __init__(self, min_words: int = EDGE_CHUNK_MIN_WORDS, **kwargs):
+        super().__init__(**kwargs)
+        self.min_words = min_words
+        self.first_sent = False
+        self._held = ""
+
+    async def aggregate(self, text: str):
+        if self._aggregation_type == TextType.TOKEN:
+            async for aggregation in super().aggregate(text):
+                yield aggregation
+            return
+        for i, char in enumerate(text):
+            if self.first_sent:
+                async for aggregation in self._later(text[i:]):
+                    yield aggregation
+                return
+            self._text += char
+            if char.isspace() and (end := self._first_piece_end()):
+                piece, self._text = self._text[:end].strip(), self._text[end:].lstrip()
+                self.first_sent = True
+                yield Aggregation(text=piece, type=TextType.SENTENCE)
+
+    def _first_piece_end(self) -> int:
+        """Where the first piece ends in the text so far (0: not yet)."""
+        words = self._text.split()
+        last = words[-1]
+        if keeps_going(last):
+            return 0
+        bare = last.rstrip(CLOSERS)
+        if bare.endswith((".", "!", "?", "…", ",", ";", ":")) or bare in ("—", "–"):
+            return len(self._text) if len(words) >= PHRASE_FIRST_MIN_WORDS else 0
+        if len(words) > PHRASE_FIRST_MAX_WORDS and last.lower() in CUT_BEFORE:
+            return self._text.rstrip().rfind(last)
+        return 0
+
+    async def _later(self, text: str):
+        async for sentence in super().aggregate(text):
+            self._held = (self._held + " " + sentence.text).strip()
+            if len(self._held.split()) >= self.min_words:
+                yield Aggregation(text=self._held, type=TextType.SENTENCE)
+                self._held = ""
+
+    async def flush(self):
+        held, self._held, self.first_sent = self._held, "", False
+        tail = await super().flush()
+        combined = (held + " " + (tail.text if tail else "")).strip()
+        return Aggregation(text=combined, type=TextType.SENTENCE) if combined else None
+
+    async def handle_interruption(self):
+        self._held, self.first_sent = "", False
+        await super().handle_interruption()
+
+    async def reset(self):
+        self._held, self.first_sent = "", False
         await super().reset()
 
 
@@ -270,7 +373,7 @@ class FirstClauseAggregator(SimpleTextAggregator):
         if not words:
             return False
         last = words[-1].lower()
-        if last in {"dr.", "mr.", "mrs.", "ms.", "prof.", "e.g.", "i.e."}:
+        if keeps_going(words[-1]):
             return False
         if self.max_first_words == KOKORO_FIRST_CHUNK_MAX_WORDS:
             # 4-6 words: Kokoro needs ~0.3 s + ~0.09 s per word, so a short first chunk speaks
@@ -358,13 +461,16 @@ def add_blend(tts, name: str, mix: dict[str, float]) -> None:
 
 
 def make_tts(language: str = "en", name: str = "piper", voice: str | None = None,
-             edge: EdgeVoice | None = None, edge_mode: str = "auto") -> TTSService:
+             edge: EdgeVoice | None = None, edge_mode: str = "auto",
+             chunking: str = "current") -> TTSService:
     """Piper with the voice for the language (see LANGUAGES), or Kokoro for English.
 
     voice is a KOKORO_VOICES key for Kokoro, or a PIPER_VOICES key for English Piper.
     With an EdgeVoice, edge-tts speaks first and this local voice is the fallback (voice/edge.py).
 
     Both Kokoro models wait for a natural phrase, with a bounded first chunk.
+    chunking (SPEECH_CHUNKING) only changes how the online voice gets the reply: "current"
+    keeps it whole, "first_clause" speaks a first clause at once (PhraseAggregator).
     """
     if edge_mode == "openai" and (key := env_var("OPENAI_API_KEY")):
         from pipecat.services.openai.tts import OpenAITTSService
@@ -394,7 +500,8 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
     tts.voice_engine = tts_for_language(name, language)
     if edge:
         tts.edge, tts.edge_mode, tts.online = edge, edge_mode, Online()
-        tts._text_aggregator = WholeReplyAggregator(
+        chunks = PhraseAggregator if chunking == "first_clause" else WholeReplyAggregator
+        tts._text_aggregator = chunks(
             aggregation_type=tts._text_aggregation_mode,
             language=tts._text_aggregator.language,
         )
@@ -514,6 +621,33 @@ async def warm_up(tts: TTSService):
         return
     async for _ in tts.run_tts(WARM_UP_TEXT, "warm-up"):
         pass
+
+
+async def warm_phrases(tts, idle: Callable[[], bool], phrases=WARM_PHRASES,
+                       pause: float = WARM_PAUSE_SECS) -> int:
+    """Phase 09 candidate: make a few generic replies ahead of time, so their first use plays
+    from the reply cache. Only phrases the reply cache allows (never anything personal), one at
+    a time, nothing is played, and it stops at once when idle() says Jarvis is listening,
+    recognising, thinking or speaking. Returns how many were made."""
+    made = 0
+    kept = {name: getattr(tts, name) for name in ("last_voice", "fallback", "from_cache")
+            if hasattr(tts, name)}
+    try:
+        for number, phrase in enumerate(phrases):
+            if not allowed(phrase):
+                continue
+            if not idle():
+                break
+            async with aclosing(tts.run_tts(phrase, f"warm-up-{number}")) as frames:
+                async for _ in frames:
+                    if not idle():
+                        return made
+            made += 1
+            await asyncio.sleep(pause)
+    finally:
+        for name, value in kept.items():
+            setattr(tts, name, value)
+    return made
 
 
 HUGGING_FACE_MODELS = Path.home() / ".cache" / "huggingface" / "hub"
