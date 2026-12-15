@@ -100,6 +100,8 @@ Haiku, easy to add many plugins over time.
   engine. Romanian yes/no/stop words live in `brain/confirm.py`. Patterns must never catch English.
 - Latency: each turn saves endpoint/ack/stt/router/llm/audio/output/interrupt ms in `turns`;
   `scripts/latency_report.py` prints p50/p90 against the phase 5 targets.
+  `scripts/baseline.py` is the offline check to rerun after a change: made-up turns (simulated times) and 30
+  fixed sentences through the real router with fake commands; `--db <jarvis.db>` reports measured turns, read-only.
 - Other apps get quieter during a conversation (setting `quiet_music`, on by default):
   `voice/ducking.py` follows the engine's status and sets their Windows volume to 20 %; the
   originals are in `data/turned_down.json` until they are back, so a crash can't lose them.

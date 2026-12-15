@@ -1,6 +1,10 @@
 """Per-turn latency: time from releasing the talk key to transcript, first token, first audio."""
+import json
+import math
 import sqlite3
 import time
+from collections import Counter
+from statistics import median
 
 
 def record_latency(db: sqlite3.Connection, stt: str, timings: dict):
@@ -98,7 +102,7 @@ REPORT = [
     ("Window shows it heard you", 150, None,
      lambda t: t["how"] in SPOKEN, lambda t: _plus_endpoint(t, t["ack_ms"])),
     ("Talking over Jarvis until it is silent", 250, None,
-     lambda t: True, lambda t: t["interrupt_ms"]),
+     lambda t: t["interrupt_ms"] is not None, lambda t: t["interrupt_ms"]),
     ("Instant reply, first sound", 500, None,
      lambda t: t["how"] in SPOKEN and (t["answered_by"] or "").startswith("instant"),
      lambda t: _plus_endpoint(t, t["output_ms"] or t["audio_ms"])),
@@ -127,22 +131,77 @@ def _by_ai(turn: dict) -> bool:
 
 
 def percentile(values: list[float], share: float) -> int | None:
-    """Nearest rank: the value that `share` of the values are at or below."""
-    if not values:
+    """Nearest rank: the smallest value that at least `share` of the values are at or below.
+    Missing values (None) don't count. The tiny number undoes float noise (0.07 * 100 > 7)."""
+    ordered = sorted(value for value in values if value is not None)
+    if not ordered:
         return None
-    ordered = sorted(values)
-    return round(ordered[max(0, min(len(ordered) - 1, round(share * len(ordered) + 0.5) - 1))])
+    return round(ordered[max(0, math.ceil(share * len(ordered) - 1e-9) - 1)])
+
+
+def summary(values: list[float | None]) -> dict:
+    """median is the conventional one (the mean of the two middle values when the count is
+    even); p50, p90 and p95 are nearest rank, so always a value that was really measured."""
+    measured = [value for value in values if value is not None]
+    return {"turns": len(values), "count": len(measured), "missing": len(values) - len(measured),
+            "median": round(median(measured)) if measured else None,
+            "p50": percentile(measured, 0.5), "p90": percentile(measured, 0.9),
+            "p95": percentile(measured, 0.95)}
+
+
+def read_rows(db: sqlite3.Connection, table: str, columns: tuple, last: int) -> list[dict]:
+    """The newest rows. A column (or table) that an older database doesn't have reads as None
+    (or no rows), so a report never has to change the database first."""
+    have = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+    if not have:
+        return []
+    fields = ", ".join(name if name in have else f"NULL AS {name}" for name in columns)
+    rows = db.execute(f"SELECT {fields} FROM {table} ORDER BY id DESC LIMIT ?", (last,)).fetchall()
+    return [dict(zip(columns, row, strict=True)) for row in rows]
 
 
 def turn_report(db: sqlite3.Connection, last: int = 100) -> list[dict]:
-    """p50 and p90 of each REPORT time over the last `last` turns, with the targets."""
-    rows = db.execute(f"SELECT {', '.join(REPORT_COLUMNS)} FROM turns ORDER BY id DESC LIMIT ?",
-                      (last,)).fetchall()
-    turns = [dict(zip(REPORT_COLUMNS, row, strict=True)) for row in rows]
-    report = []
-    for name, p50_target, p90_target, which, time_of in REPORT:
-        values = [ms for turn in turns if which(turn) and (ms := time_of(turn)) is not None]
-        report.append({"name": name, "count": len(values), "p50": percentile(values, 0.5),
-                       "p90": percentile(values, 0.9), "p50_target": p50_target,
-                       "p90_target": p90_target})
-    return report
+    """Each REPORT time over the last `last` turns, with the targets. turns: how many the time
+    applies to; count: how many of those were measured; missing: the rest."""
+    turns = read_rows(db, "turns", REPORT_COLUMNS, last)
+    return [{"name": name, **summary([time_of(turn) for turn in turns if which(turn)]),
+             "p50_target": p50_target, "p90_target": p90_target}
+            for name, p50_target, p90_target, which, time_of in REPORT]
+
+
+OUTCOMES = ("instant reply", "model reply", "reply with a tool", "silent on purpose", "yes or no",
+            "replied, no sound measured", "no reply (cancelled or lost)", "nothing understood",
+            "failed")
+OUTCOME_COLUMNS = ("how", "answered_by", "text", "reply", "error", "actions", "audio_ms",
+                   "output_ms")
+
+
+def outcome(turn: dict) -> str:
+    """How one turn of the user ended: exactly one of OUTCOMES, the first that fits. The talk log
+    doesn't say why a reply is missing, so cancelled and lost ones are one group."""
+    who = turn["answered_by"] or ""
+    if turn["error"]:
+        return "failed"
+    if who in ("stop", "quiet", "backchannel"):
+        return "silent on purpose"
+    if who in ("confirmed", "declined"):
+        return "yes or no"
+    if not turn["text"]:
+        return "nothing understood"
+    if not turn["reply"]:
+        return "no reply (cancelled or lost)"
+    if turn["audio_ms"] is None and turn["output_ms"] is None:
+        return "replied, no sound measured"
+    if who.startswith("instant"):
+        return "instant reply"
+    return "reply with a tool" if json.loads(turn["actions"] or "[]") else "model reply"
+
+
+def outcomes(db: sqlite3.Connection, last: int = 100) -> dict:
+    """How the last turns ended. Turns Jarvis began itself are counted apart: they are not in
+    user_turns, the number the shares in a report are taken from."""
+    turns = read_rows(db, "turns", OUTCOME_COLUMNS, last)
+    asked = [turn for turn in turns if turn["how"] != "jarvis"]
+    found = Counter(outcome(turn) for turn in asked)
+    return {"user_turns": len(asked), "by_jarvis": len(turns) - len(asked),
+            "counts": {name: found[name] for name in OUTCOMES}}
