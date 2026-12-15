@@ -64,7 +64,7 @@ from voice.delivery import speak_names
 from voice.dictation import DictationSwitch, clean_up, spoken_commands
 from voice.ducking import MusicDucker
 from voice.echo import EchoCancellingTransport
-from voice.edge import edge_for
+from voice.edge import LocalReplayFrame, edge_for
 from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
 from voice.name import without_name
 from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe
@@ -211,6 +211,10 @@ class VoiceEngine:
         self.cut_at: float | None = None
         self.rest = ""
         self.go_on_writing = False
+        # The phrase the online voice cut short, kept in memory only until it is replayed,
+        # a new turn starts or the user stops; and the turn that may no longer offer one.
+        self.replay = ""
+        self.no_replay_turn: dict | None = None
 
     def on_event(self, event: dict):
         if event["type"] == "status":
@@ -455,6 +459,8 @@ class VoiceEngine:
 
             tts.add_text_transformer(names)
         await warm_up(tts)
+        if hasattr(tts, "on_speech_failed"):
+            tts.on_speech_failed = self._on_speech_failed
         self.tts = tts
         self.contexts.clear()
         self.output = transport.output()
@@ -752,6 +758,8 @@ class VoiceEngine:
     def _begin_input(self, dictate: bool, lead_secs: float = 0.0):
         """lead_secs: how long the user had been talking before the gate noticed it."""
         self._cancel_transcript_timeout()
+        self.no_replay_turn = self.turn
+        self._forget_replay()
         if not dictate:
             self._remote_waits()
         self.interrupted_speech = self.speaking and not dictate
@@ -776,6 +784,35 @@ class VoiceEngine:
         """The user really said something: whatever was cut off no longer matters."""
         self.reply_text, self.words_spoken = "", 0
         self.cut_off, self.ask_again, self.write_again, self.false_cuts = "", False, False, 0
+        self._forget_replay()
+
+    def _on_speech_failed(self, context_id: str, text: str, category: str, replay: bool):
+        """The voice couldn't say a phrase (voice/edge.py). The written answer stays as it is.
+        If some of it was heard, the window offers to say it again with the local voice; a
+        failure of an older turn, or one after the user stopped, offers nothing."""
+        turn = self.contexts.get(context_id or "", self.turn)
+        if turn is not self.turn or turn is self.no_replay_turn:
+            return
+        self.replay = text if replay else ""
+        self.on_event({"type": "speech_failed", "category": category, "replay": replay})
+
+    def _forget_replay(self):
+        if self.replay:
+            self.replay = ""
+            self.on_event({"type": "replay_gone"})
+
+    def replay_speech(self):
+        """The window's "Say it again": speak the cut phrase once, with the local voice."""
+        asyncio.run_coroutine_threadsafe(self._replay_speech(), self.loop)
+
+    async def _replay_speech(self):
+        """Only the text already written is spoken again: no command, tool, model request
+        or yes runs a second time."""
+        text = self.replay
+        if not text or not self.brain:
+            return
+        self._forget_replay()
+        await self.brain.router.push_frame(LocalReplayFrame(text, append_to_context=False))
 
     def _on_spoken(self, frame: TTSTextFrame):
         """A sentence (or the first few words) was played to the end."""
@@ -1079,6 +1116,8 @@ class VoiceEngine:
 
     def _after_stop(self):
         """The user said "stop", or "okay, thanks": Jarvis is silent already; listen for what they want instead."""
+        self.no_replay_turn = self.turn
+        self._forget_replay()
         if not self.gate.held:
             self.on_event({"type": "status", "value": "idle"})
             if self.follow_up:

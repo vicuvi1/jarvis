@@ -108,6 +108,8 @@ const jarvis = {
     else if (event.type === "confirm") showConfirm(event.prompt, event.preview);
     else if (event.type === "approvals") showApprovals(event.approvals);
     else if (event.type === "undo") setUndo(event);
+    else if (event.type === "speech_failed") showSpeechFailed(event);
+    else if (event.type === "replay_gone") document.querySelector(".say-again")?.remove();
     else if (event.type === "work") {
       const work = event.work;
       if (stageOn && !workCards[work.id] && isOpen(work) &&
@@ -991,6 +993,26 @@ function placeUndo() {
   button.classList.add("undo");
   button.title = `Then ${undo.what}`;
   answer.querySelector(".meta span").after(button);
+}
+
+/* The voice broke off: the whole answer stays written. A button speaks the cut part again with
+   the local voice (only the text, nothing is run again); without one, a note says it is only written. */
+function showSpeechFailed(event) {
+  document.querySelector(".say-again")?.remove();
+  const answer = lastMessage("jarvis");
+  if (!answer) return;
+  let note;
+  if (event.replay) {
+    note = metaButton("Say it again", () => {
+      note.remove();
+      window.pywebview.api.replay_speech();
+    });
+    note.title = "The voice stopped mid-sentence. Say that part again with the local voice.";
+  } else {
+    note = make("span", "", "The voice failed here, so this answer is only written.");
+  }
+  note.classList.add("say-again");
+  answer.querySelector(".meta").append(note);
 }
 
 /* In an open conversation: the last sentence was for somebody else. */

@@ -93,9 +93,11 @@ class ReplyCache:
             yield frame
 
         # Interrupted generators never reach this point. A voice that took over halfway
-        # (the online voice failed) is not the one the key names.
+        # (the online voice failed) is not the one the key names, and a phrase the online
+        # voice cut short is never complete.
         spoken_by = self.speaker(context_id) if hasattr(self, "speaker") else "local"
-        if 0 < size <= MAX_BYTES_PER_REPLY and spoken_by == speaker:
+        complete = getattr(self, "phrase_complete", True)
+        if 0 < size <= MAX_BYTES_PER_REPLY and spoken_by == speaker and complete:
             self._replies[key] = chunks
             if len(self._replies) > MAX_REPLIES:
                 self._replies.popitem(last=False)

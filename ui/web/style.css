@@ -513,8 +513,9 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 .meta > span:first-child { flex: none; }
 .meta { display: flex; align-items: center; gap: 10px; min-height: 20px; margin-top: 3px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 .wrong { padding: 1px 7px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 12px; cursor: pointer; opacity: 0; transition: opacity 0.15s; }
-:is(.message, .code-block):hover .wrong, .wrong:focus-visible, .newest .wrong, .undo { opacity: 1; }
+:is(.message, .code-block):hover .wrong, .wrong:focus-visible, .newest .wrong, .undo, .say-again { opacity: 1; }
 .undo { color: var(--lime); font-weight: 600; }
+button.say-again { color: var(--lime); }
 .message.fixing { align-items: stretch; }
 .fixing .meta { display: none; }
 .fix { display: flex; align-items: center; gap: 8px; }

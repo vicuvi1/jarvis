@@ -167,6 +167,11 @@ class Api:
     def answer_button(self, answer: str):
         self._app.answer_button(answer)
 
+    def replay_speech(self):
+        """ "Say it again": the voice broke off; speak the cut phrase with the local voice."""
+        if self._app.engine:
+            self._app.engine.replay_speech()
+
     def mark(self, name: str):
         """The page drew "thinking" right after the user stopped talking (latency report)."""
         if self._app.engine and name == "ack":

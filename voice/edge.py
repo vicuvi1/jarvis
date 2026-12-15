@@ -10,12 +10,15 @@ import os
 import re
 import socket
 import time
+from collections import OrderedDict
+from collections.abc import Callable
+from contextlib import aclosing
 
 import aiohttp
 import av
 import edge_tts
 from loguru import logger
-from pipecat.frames.frames import ErrorFrame, TTSAudioRawFrame
+from pipecat.frames.frames import ErrorFrame, TTSAudioRawFrame, TTSSpeakFrame
 
 from core.settings import env_var
 
@@ -48,8 +51,19 @@ EDGE_VOICES_RO = {
 RATE = re.compile(r"[+-][0-9]{1,3}%")
 PITCH = re.compile(r"[+-][0-9]{1,3}Hz")
 SAMPLE_RATE = 24000
-# No audio this long after asking (or between two pieces) and the local voice speaks instead.
+# No audio this long after asking (metadata doesn't count) and the local voice speaks instead.
 FIRST_AUDIO_TIMEOUT = 4.5
+# Audio had started, then nothing for this long: the phrase is cut (a stall).
+GAP_TIMEOUT = 4.5
+KEPT_LOCAL_CONTEXTS = 64
+# Why a phrase wasn't spoken by the online voice, as said in the window and the log.
+FAILURES = {
+    "timeout": "no audio in time",
+    "stall": "it stopped mid-sentence",
+    "no_audio": "it sent no audio",
+    "error": "connection error",
+    "local_failed": "the local voice failed too",
+}
 HOST = "speech.platform.bing.com"
 CHECK_EVERY = 30
 
@@ -98,6 +112,19 @@ def edge_for(settings: dict) -> tuple["EdgeVoice | None", str]:
     return EdgeVoice(voice, settings["edge_rate"], settings["edge_pitch"]), mode
 
 
+class FirstAudioTimeout(TimeoutError):
+    """No audio came within FIRST_AUDIO_TIMEOUT of asking."""
+
+
+class StallTimeout(TimeoutError):
+    """Audio had started, then nothing more came for GAP_TIMEOUT."""
+
+
+class LocalReplayFrame(TTSSpeakFrame):
+    """Speak an already written phrase again with the local voice (after the online voice cut it).
+    Only text: no command, tool, model request or yes is ever run again."""
+
+
 class Mp3Decoder:
     """MP3 bytes in, 16-bit mono PCM at 24 kHz out, piece by piece."""
 
@@ -131,8 +158,10 @@ class EdgeVoice:
         return self._connector
 
     async def stream(self, text: str):
-        """Yield PCM pieces (16-bit mono, SAMPLE_RATE) as they arrive. Raises TimeoutError when
-        nothing comes for FIRST_AUDIO_TIMEOUT seconds, and edge-tts's own errors."""
+        """Yield PCM pieces (16-bit mono, SAMPLE_RATE) as they arrive. Raises FirstAudioTimeout
+        when no audio came FIRST_AUDIO_TIMEOUT seconds after asking (word timings don't count),
+        StallTimeout when audio stopped for GAP_TIMEOUT, and edge-tts's own errors. The
+        connection is closed on every way out."""
         communicate = edge_tts.Communicate(
             text, self.voice, rate=self.rate, pitch=self.pitch,
             connector=self._get_connector(),
@@ -140,19 +169,23 @@ class EdgeVoice:
             max_retries=0,
         )
         decoder = Mp3Decoder()
-        chunks = communicate.stream()
-        try:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + FIRST_AUDIO_TIMEOUT
+        started = False
+        async with aclosing(communicate.stream()) as chunks:
             while True:
                 try:
-                    chunk = await asyncio.wait_for(anext(chunks), FIRST_AUDIO_TIMEOUT)
+                    chunk = await asyncio.wait_for(anext(chunks), max(0.0, deadline - loop.time()))
                 except StopAsyncIteration:
                     break
+                except TimeoutError:
+                    raise (StallTimeout() if started else FirstAudioTimeout()) from None
                 if chunk["type"] == "audio" and (pcm := decoder.feed(chunk["data"])):
+                    started = True
+                    deadline = loop.time() + GAP_TIMEOUT
                     yield pcm
-            if pcm := decoder.feed(None):
-                yield pcm
-        finally:
-            await chunks.aclose()
+        if pcm := decoder.feed(None):
+            yield pcm
 
     async def speak(self, text: str):
         """Play the text on the default speakers (for scripts; the app plays through Pipecat)."""
@@ -191,64 +224,139 @@ class Online:
 
 
 class EdgeFirst:
-    """Mixin before a local TTS service (Kokoro or Piper): edge-tts speaks each piece first.
+    """Mixin before a local TTS service (Kokoro or Piper): edge-tts speaks each phrase first.
 
-    "auto": when edge-tts fails, is slow or the PC is offline, the local voice speaks the rest
-    of that reply and the next reply tries edge-tts again. "edge": no local voice, a failure is
-    an error. Without an EdgeVoice the local voice speaks, unchanged.
+    "auto": when edge-tts fails before any audio, is slow or the PC is offline, the local voice
+    speaks that same phrase once, and the rest of that reply. When it breaks off after some
+    audio, nothing is repeated by itself: on_speech_failed offers the cut phrase for a local
+    replay (LocalReplayFrame), and the rest of that reply is local. The next reply tries
+    edge-tts again. "edge": no local voice, a failure is an error. Without an EdgeVoice the
+    local voice speaks, unchanged. A Stop cancels the generator: no fallback, no retry.
     """
 
     edge: EdgeVoice | None = None
     edge_mode = "auto"
     online: Online | None = None
-    local_reply = None
+    # (context_id, text, category, replay): a phrase the user may have heard only in part, or
+    # not at all. Called once per affected phrase; text stays in memory only.
+    on_speech_failed: Callable | None = None
     # For the timing log: who spoke the last piece ("edge", or None for the local voice) and
-    # why the local voice spoke instead (offline, timeout, error, earlier_failure; "" if not).
+    # why the local voice spoke instead (offline, timeout, stall, no_audio, error,
+    # earlier_failure, local_failed; "" if not).
     last_voice: str | None = None
     fallback = ""
+    # False while a phrase is being spoken, and when it was cut: never cache it.
+    phrase_complete = True
+    _replaying = False
+
+    def _local_contexts(self) -> OrderedDict:
+        """Contexts the local voice speaks: after a failure, and replays."""
+        if "_locals" not in self.__dict__:
+            self._locals = OrderedDict()
+        return self._locals
+
+    def keep_local(self, context_id: str):
+        contexts = self._local_contexts()
+        contexts[context_id] = True
+        while len(contexts) > KEPT_LOCAL_CONTEXTS:
+            contexts.popitem(last=False)
+
+    async def process_frame(self, frame, direction=None):
+        if not isinstance(frame, LocalReplayFrame):
+            await super().process_frame(frame, direction)
+            return
+        self._replaying = True
+        try:
+            await super().process_frame(frame, direction)
+        finally:
+            self._replaying = False
+
+    async def on_turn_context_created(self, context_id: str):
+        if self._replaying:
+            self.keep_local(context_id)
+        await super().on_turn_context_created(context_id)
 
     def why_local(self, context_id: str) -> str:
         """Why the local voice speaks a piece: "" when it is simply the chosen voice."""
         if self.edge is None or context_id == "warm-up":
             return ""
-        return "earlier_failure" if context_id == self.local_reply else "offline"
+        return "earlier_failure" if context_id in self._local_contexts() else "offline"
 
     def speaker(self, context_id: str) -> str:
         """Who speaks this piece: "edge:<voice> <rate> <pitch>" or "local"."""
         if self.edge is None or context_id == "warm-up":
             return "local"
-        if self.edge_mode == "auto" and (context_id == self.local_reply
+        if self.edge_mode == "auto" and (context_id in self._local_contexts()
                                          or not self.online.reachable()):
             return "local"
         return f"edge:{self.edge.voice} {self.edge.rate} {self.edge.pitch}"
 
     async def run_tts(self, text: str, context_id: str):
+        if self.edge is None:
+            async for frame in super().run_tts(text, context_id):
+                yield frame
+            return
         if self.speaker(context_id) == "local":
             self.last_voice, self.fallback = None, self.why_local(context_id)
-            async for frame in super().run_tts(text, context_id):
+            async for frame in self._speak_locally(text, context_id):
                 yield frame
             return
         self.last_voice, self.fallback = "edge", ""
+        self.phrase_complete = False
         started = False
         try:
-            async for pcm in self.edge.stream(text):
-                if not started:
-                    started = True
-                    await self.stop_ttfb_metrics()
-                yield TTSAudioRawFrame(audio=pcm, sample_rate=SAMPLE_RATE, num_channels=1,
-                                       context_id=context_id)
-            return
-        except Exception as error:  # noqa: BLE001 - any failure means: use the local voice
-            reason = f"no audio after {FIRST_AUDIO_TIMEOUT:g} s" if isinstance(error, TimeoutError) else repr(error)
-            self.fallback = "timeout" if isinstance(error, TimeoutError) else "error"
+            async with aclosing(self.edge.stream(text)) as pieces:
+                async for pcm in pieces:
+                    if not started:
+                        started = True
+                        await self.stop_ttfb_metrics()
+                    yield TTSAudioRawFrame(audio=pcm, sample_rate=SAMPLE_RATE, num_channels=1,
+                                           context_id=context_id)
+            if started:
+                self.phrase_complete = True
+                return
+            category = "no_audio"
+        except StallTimeout:
+            category = "stall"
+        except TimeoutError:
+            category = "stall" if started else "timeout"
+        except Exception:  # noqa: BLE001 - any failure means: use the local voice
+            category = "error"
+        self.fallback = category
         self.online.check()
         if self.edge_mode == "edge":
-            logger.warning(f"edge-tts failed ({reason})")
-            yield ErrorFrame(error=f"The online voice failed: {reason}")
+            logger.warning(f"edge-tts failed: {category}")
+            self._report(context_id, text, category, replay=False)
+            yield ErrorFrame(error=f"The online voice failed ({FAILURES[category]}).")
             return
-        logger.warning(f"edge-tts failed ({reason}); the local voice speaks the rest of this reply")
-        self.local_reply = context_id
+        self.keep_local(context_id)
         self.last_voice = None
-        if not started:
+        if started:
+            logger.warning(f"edge-tts failed after audio: {category}; the rest is local")
+            self._report(context_id, text, category, replay=True)
+            return
+        logger.warning(f"edge-tts failed before audio: {category}; the local voice speaks it")
+        async for frame in self._speak_locally(text, context_id):
+            yield frame
+
+    async def _speak_locally(self, text: str, context_id: str):
+        """The local voice speaks the phrase once. If it fails too, the answer stays written:
+        no retry, no loop."""
+        self.phrase_complete = False
+        spoke = failed = False
+        try:
             async for frame in super().run_tts(text, context_id):
+                spoke = spoke or isinstance(frame, TTSAudioRawFrame)
+                failed = failed or isinstance(frame, ErrorFrame)
                 yield frame
+        except Exception:  # noqa: BLE001 - a broken local voice must not stop the reply
+            failed = True
+        if failed and not spoke:
+            self.fallback = "local_failed"
+            logger.warning("Speech failed: local_failed")
+            self._report(context_id, text, "local_failed", replay=False)
+        self.phrase_complete = spoke and not failed
+
+    def _report(self, context_id: str, text: str, category: str, replay: bool):
+        if self.on_speech_failed:
+            self.on_speech_failed(context_id, text, category, replay)
