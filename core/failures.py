@@ -1,0 +1,84 @@
+"""Why a call to an outside service or app failed, as a short stable code.
+
+Each code has one short sentence to say, one recovery step and one action for the window
+(`ui/app.py` shows it). The provider's own error text, email addresses and tokens never go
+into these messages or the logs: a plugin turns the provider's structured data (HTTP status,
+error reason) into a code and says only the code's sentences.
+"""
+from dataclasses import dataclass
+
+from core.plugin import ToolResult
+
+
+@dataclass(frozen=True)
+class Reason:
+    say: str
+    fix: str
+    action: str = ""
+    transient: bool = False
+
+
+# Actions the window knows: "connect" opens the Connect panel for that plugin, "retry" asks
+# again, "" shows nothing to press.
+REASONS = {
+    "not_set_up": Reason("{service} isn't set up yet.", "Open Connect in Jarvis and set it up.",
+                         "connect"),
+    "sign_in_needed": Reason("{service} needs you to sign in again.",
+                             "Press Connect in Jarvis and sign in.", "connect"),
+    "sign_in_pending": Reason("I opened the {service} sign-in in your browser.",
+                              "Finish it there, then ask me again."),
+    "sign_in_cancelled": Reason("The {service} sign-in didn't finish.",
+                                "Press Connect in Jarvis to try again.", "connect"),
+    "permission_denied": Reason("{service} didn't give Jarvis permission for that.",
+                                "Press Connect in Jarvis and allow access.", "connect"),
+    "rate_limited": Reason("{service} asked Jarvis to slow down.", "Try again in a minute.",
+                           "retry", transient=True),
+    "timeout": Reason("{service} took too long to answer.", "Try again in a moment.", "retry",
+                      transient=True),
+    "offline": Reason("I can't reach {service}.", "Check the internet connection, then try again.",
+                      "retry", transient=True),
+    "service_down": Reason("{service} is having problems right now.", "Try again later.", "retry",
+                           transient=True),
+    "bad_answer": Reason("{service} sent an answer I couldn't read.", "Try again later.", "retry",
+                         transient=True),
+    "not_found": Reason("{service} couldn't find that item.", "Ask me to look it up again."),
+    "refused": Reason("{service} refused that request.", "Check what you asked for, then try again."),
+    "unknown_outcome": Reason("I couldn't tell whether {service} got it.",
+                              "Nothing was repeated. Check before trying again."),
+    "no_location": Reason("I don't know your city yet.", "Say: my city is, and its name.",
+                          "connect"),
+    "unknown_place": Reason("I couldn't find a place called {place}.",
+                            "Check the spelling, or add the country."),
+    "ambiguous_location": Reason("There's more than one {place}: {options}.",
+                                 "Say which one, with its country."),
+    "unknown_app": Reason("I don't know an app called {name}.",
+                          "Say its name as the Start menu shows it."),
+    "launch_failed": Reason("Windows couldn't start {name}.",
+                            "Check that it is still installed, then try again."),
+    "not_verified": Reason("{name} was started, but its window didn't show up.",
+                           "Look for it in the taskbar."),
+}
+
+
+def explain(code: str, **names) -> str:
+    """The sentence to say and the recovery step, e.g. "Gmail took too long to answer. Try
+    again in a moment." """
+    reason = REASONS[code]
+    return f"{reason.say.format(**names)} {reason.fix.format(**names)}"
+
+
+def failure(code: str, *, transient: bool | None = None, **names) -> ToolResult:
+    """A failed tool result with its stable code. transient: may be tried again (only reads
+    should say so: for the action journal, transient means it may have happened)."""
+    reason = REASONS[code]
+    return ToolResult(explain(code, **names), is_error=True, reason=code,
+                      transient=reason.transient if transient is None else transient)
+
+
+def log_status(result: ToolResult) -> str:
+    """The tool log's status: errors, empty answers and unverified results are counted apart."""
+    if result.is_error:
+        return "error"
+    if result.empty:
+        return "empty"
+    return "unverified" if result.reason == "not_verified" else "ok"

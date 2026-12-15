@@ -64,6 +64,10 @@ class ToolResult:
     transient: bool = False
     # Proof of an outward effect, core/receipts.py receipt(); a plain string from old plugins.
     receipt: dict | str = ""
+    # A stable code from core/failures.py REASONS (why it failed, or "not_verified").
+    reason: str = ""
+    # A successful answer with nothing in it ("No events."), counted apart from errors.
+    empty: bool = False
 
 
 UNTRUSTED_CLOSE = re.compile(r"</\s*untrusted_data\s*>", re.IGNORECASE)
