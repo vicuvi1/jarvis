@@ -1,8 +1,45 @@
-"""Per-turn latency: time from releasing the talk key to transcript, first token, first audio."""
+"""Per-turn latency: what each timing means, how it is stored and how it is explained.
+
+Every turn marker is whole milliseconds on one clock (time.perf_counter) counted from the
+turn's start: the talk key's release, the gate's automatic end of a hands-free turn, or the
+moment a typed or phone question was sent. Only the first of each is kept (tool_done is the
+last tool result). Two times use other clocks: "endpoint" is the silence the gate waited before
+the start (end of speech to start, counted backwards; unknown for the key and typed questions),
+and interrupt_ms runs from the moment the gate noticed the user talking over Jarvis until
+Jarvis was silent. "output" is the first write to the sound device: when the listener hears it
+is later and not measured.
+"""
 import math
 import sqlite3
 import statistics
 import time
+
+MARKERS = {
+    "ack": "the window drew its first sign of having heard",
+    "stt": "the transcript was ready",
+    "router": "an instant reply or a yes question was ready, without a model",
+    "request": "the request left for the model",
+    "llm": "the model's first text, a short acknowledgement included",
+    "tool": "the first tool started",
+    "tool_done": "the last tool result came back",
+    "answer_text": "the first text of the useful answer (not an acknowledgement before a tool)",
+    "synthesis": "the first request to make speech",
+    "answer_synthesis": "the first request to make speech for the useful answer",
+    "audio": "the first sound made (PCM), an acknowledgement included",
+    "filler": "the first sound of an acknowledgement spoken before a tool",
+    "answer": "the first sound of the useful answer",
+    "output": "the first sound written to the sound device",
+}
+# Markers stored as columns <name>_ms of table turns since 2026-12-15 (older ones existed before).
+NEW_TURN_MARKERS = ("request", "tool", "tool_done", "answer_text", "synthesis",
+                    "answer_synthesis", "filler", "answer")
+# What made the answer, also stored per turn: never text, secrets or device names.
+TURN_DETAILS = (("route", "TEXT"), ("build", "TEXT"), ("tts_engine", "TEXT"),
+                ("cache_hit", "INTEGER"), ("fallback", "TEXT"), ("language", "TEXT"))
+PERFORMANCE_DETAILS = (("turn_id", "INTEGER"), ("route", "TEXT"), ("total_basis", "TEXT"),
+                       ("invalid", "TEXT"))
+# First sound of the useful answer, p50 in ms: local and model targets are separate.
+ROUTE_TARGETS = {"instant": 500, "confirm": 500, "model": 1000, "model+tools": None}
 
 
 def record_latency(db: sqlite3.Connection, stt: str, timings: dict):
@@ -32,26 +69,38 @@ def average_latency(db: sqlite3.Connection, last: int = 20) -> dict:
 
 
 def record_performance(db: sqlite3.Connection, event: dict):
-    """All milestones except endpoint are relative to key release or automatic turn end."""
-    def duration(start, end):
-        if event.get(start) is not None and event.get(end) is not None:
-            return max(0, event[end] - event[start])
-        return None
+    """One spoken turn's markers (see MARKERS). A duration is stored only when both ends exist
+    and are in order: a missing end leaves it empty, ends out of order leave it empty and are
+    named in `invalid`. total_ms keeps its old meaning, the first device write after the start
+    plus the end-of-speech wait when known; total_basis says which of the two it is."""
+    invalid = []
 
+    def duration(start, end):
+        if event.get(start) is None or event.get(end) is None:
+            return None
+        if event[end] < event[start]:
+            invalid.append(f"{start}>{end}")
+            return None
+        return event[end] - event[start]
+
+    endpoint = event.get("endpoint")
     db.execute(
         "INSERT INTO performance (ts, endpoint_ms, stt_ms, model_ms, tts_ms, output_ms, "
-        "total_ms, cpu) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (time.time(), event.get("endpoint"), event["stt"], duration("request", "llm"),
+        "total_ms, cpu, turn_id, route, total_basis, invalid) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (time.time(), endpoint, event.get("stt"), duration("request", "llm"),
          duration("synthesis", "audio"), duration("audio", "output"),
-         event["output"] + (event.get("endpoint") or 0), event["cpu"]),
+         event["output"] + (endpoint or 0), event.get("cpu"), event.get("turn_id"),
+         event.get("route"), "speech_end_to_write" if endpoint is not None else "release_to_write",
+         ",".join(invalid) or None),
     )
 
 
 def performance(db: sqlite3.Connection, limit: int = 20) -> dict:
     rows = db.execute(
-        "SELECT endpoint_ms, stt_ms, model_ms, tts_ms, output_ms, total_ms, cpu "
+        "SELECT endpoint_ms, stt_ms, model_ms, tts_ms, output_ms, total_ms, cpu, total_basis "
         "FROM performance ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-    keys = ("endpoint", "stt", "model", "tts", "output", "total", "cpu")
+    keys = ("endpoint", "stt", "model", "tts", "output", "total", "cpu", "basis")
     counts = dict(db.execute(
         "SELECT kind, COUNT(*) FROM audio_events WHERE ts >= ? GROUP BY kind",
         (time.time() - 86400,)))
@@ -92,7 +141,9 @@ def reliability(db, now=None):
 
 
 # What the latency report measures (roadmap phase 5), from the `turns` table. Every time counts
-# from the end of the user's speech: for hands-free turns the wait for the turn's end is added.
+# from the end of the user's speech: for hands-free turns the wait for the turn's end is added
+# when it is known (a hands-free turn without it is counted from the gate's release and shown
+# in "release_only"). All values are milliseconds.
 SPOKEN = ("key", "voice")
 NOT_AN_ANSWER = ("stop", "quiet", "backchannel", "confirmed", "declined")
 REPORT = [
@@ -107,6 +158,8 @@ REPORT = [
     ("Claude reply, first sound", 1000, 1500,
      lambda t: t["how"] in SPOKEN and _by_ai(t),
      lambda t: _plus_endpoint(t, t["output_ms"] or t["audio_ms"])),
+    ("Claude reply, first sound of the useful answer", 1000, 1500,
+     lambda t: t["how"] in SPOKEN and _by_ai(t), lambda t: _plus_endpoint(t, t["answer_ms"])),
     ("Typed question, first sound", None, None,
      lambda t: t["how"] == "typed" and _by_ai(t), lambda t: t["output_ms"] or t["audio_ms"]),
     ("Waiting for the end of a hands-free turn", None, None,
@@ -114,13 +167,35 @@ REPORT = [
     ("Speech recognition", None, None, lambda t: t["how"] in SPOKEN, lambda t: t["stt_ms"]),
     ("Claude's first word (from the end of the turn)", None, None,
      lambda t: _by_ai(t), lambda t: t["llm_ms"]),
+    ("Waiting for the model's text (tools included)", None, None,
+     lambda t: _by_ai(t), lambda t: span(t, "request_ms", "answer_text_ms")),
+    ("Using tools", None, None, lambda t: _by_ai(t) and t["tool_ms"] is not None,
+     lambda t: span(t, "tool_ms", "tool_done_ms")),
+    ("Waiting for a whole phrase", None, None,
+     lambda t: _by_ai(t), lambda t: span(t, "answer_text_ms", "answer_synthesis_ms")),
+    ("Making the voice", None, None, lambda t: _answered(t),
+     lambda t: span(t, "answer_synthesis_ms", "answer_ms")),
+    ("Sending the answer to the speakers", None, None, lambda t: _answered(t),
+     lambda t: span(t, "answer_ms", "output_ms") if t["answer_ms"] == t["audio_ms"] else None),
 ]
-REPORT_COLUMNS = ("how", "answered_by", "endpoint_ms", "ack_ms", "stt_ms", "router_ms", "llm_ms",
-                  "audio_ms", "output_ms", "interrupt_ms")
+REPORT_COLUMNS = ("how", "answered_by", "error", "endpoint_ms", "ack_ms", "stt_ms", "router_ms",
+                  "llm_ms", "audio_ms", "output_ms", "interrupt_ms",
+                  *(f"{name}_ms" for name in NEW_TURN_MARKERS))
+
+
+def span(turn: dict, start: str, end: str):
+    """end - start in ms; None when either is missing or they are out of order."""
+    if turn.get(start) is None or turn.get(end) is None or turn[end] < turn[start]:
+        return None
+    return turn[end] - turn[start]
 
 
 def _plus_endpoint(turn: dict, ms):
     return None if ms is None else ms + (turn["endpoint_ms"] or 0)
+
+
+def _answered(turn: dict) -> bool:
+    return bool(turn["answered_by"]) and turn["answered_by"] not in NOT_AN_ANSWER
 
 
 def _by_ai(turn: dict) -> bool:
@@ -148,14 +223,128 @@ def median(values: list[float]) -> float | None:
 
 
 def turn_report(db: sqlite3.Connection, last: int = 100) -> list[dict]:
-    """p50 and p90 of each REPORT time over the last `last` turns, with the targets."""
-    rows = db.execute(f"SELECT {', '.join(REPORT_COLUMNS)} FROM turns ORDER BY id DESC LIMIT ?",
+    """p50, p90 and p95 of each REPORT time over the last `last` turns, in ms, with the targets.
+    count: turns with the time; missing: matching turns without it; failed: matching turns
+    with an error; met: percent of the times under the p50 target; release_only: hands-free
+    turns counted from the gate's release because the end of speech is unknown."""
+    have = {row[1] for row in db.execute("PRAGMA table_info(turns)")}
+    columns = [column if column in have else f"NULL AS {column}" for column in REPORT_COLUMNS]
+    rows = db.execute(f"SELECT {', '.join(columns)} FROM turns ORDER BY id DESC LIMIT ?",
                       (last,)).fetchall()
     turns = [dict(zip(REPORT_COLUMNS, row, strict=True)) for row in rows]
     report = []
     for name, p50_target, p90_target, which, time_of in REPORT:
-        values = [ms for turn in turns if which(turn) and (ms := time_of(turn)) is not None]
-        report.append({"name": name, "count": len(values), "p50": percentile(values, 0.5),
-                       "p90": percentile(values, 0.9), "p50_target": p50_target,
-                       "p90_target": p90_target})
+        matching = [turn for turn in turns if which(turn)]
+        values = [ms for turn in matching if (ms := time_of(turn)) is not None]
+        met = (round(100 * sum(value < p50_target for value in values) / len(values))
+               if p50_target and values else None)
+        report.append({"name": name, "unit": "ms", "count": len(values),
+                       "missing": len(matching) - len(values),
+                       "failed": sum(bool(turn["error"]) for turn in matching),
+                       "release_only": sum(turn["how"] == "voice" and turn["endpoint_ms"] is None
+                                           for turn in matching),
+                       "p50": percentile(values, 0.5), "p90": percentile(values, 0.9),
+                       "p95": percentile(values, 0.95), "met": met,
+                       "p50_target": p50_target, "p90_target": p90_target})
     return report
+
+
+# Where the time of one turn went: the markers each route passes, in order, with what the
+# time up to each one was spent on.
+CHAINS = {
+    "instant": [("stt", "recognising your words"), ("router", "finding the instant reply"),
+                ("answer_synthesis", "waiting to be spoken"), ("answer", "making the voice"),
+                ("output", "sending it to the speakers")],
+    "model": [("stt", "recognising your words"), ("request", "handing your words to the model"),
+              ("answer_text", "waiting for the model's text"),
+              ("answer_synthesis", "waiting for a whole phrase"), ("answer", "making the voice"),
+              ("output", "sending it to the speakers")],
+}
+CHAINS["confirm"] = CHAINS["instant"]
+CHAINS["model+tools"] = CHAINS["model"]
+
+
+def route_of(turn: dict) -> str:
+    """instant, confirm, model or model+tools; older rows without a route go by who answered."""
+    if turn.get("route"):
+        return turn["route"]
+    who = turn.get("answered_by") or ""
+    if who.startswith("instant"):
+        return "instant"
+    if not who:
+        return "unknown"
+    return who if who in NOT_AN_ANSWER else "model"
+
+
+def breakdown(turn: dict) -> dict | None:
+    """Where the time of a talk-log row went, until the useful answer's first sound (sent to
+    the speakers when that was measured). parts: {label, ms, state}, state "measured",
+    "unknown" (markers in between were not recorded, so the time is not split) or "invalid"
+    (a marker came before the one it should follow). None for a route without a chain."""
+    route = route_of(turn)
+    chain = CHAINS.get(route)
+    if chain is None:
+        return None
+    times = {name: turn.get(f"{name}_ms") for name in MARKERS}
+    if times["answer"] is None and times["filler"] is None:
+        times["answer"] = times["audio"]
+    if times["answer_text"] is None and times["tool"] is None and route == "model":
+        times["answer_text"] = times["llm"]
+    output_counts = times["output"] is not None and times["answer"] == times["audio"]
+    parts, skipped, previous = [], [], 0
+    if turn.get("endpoint_ms") is not None:
+        parts.append({"label": "waiting for the end of your sentence",
+                      "ms": turn["endpoint_ms"], "state": "measured"})
+    reached = None
+    for name, label in chain:
+        if name == "stt" and turn.get("how") not in SPOKEN and times["stt"] is None:
+            continue
+        if name == "output" and not output_counts:
+            break
+        value = times[name]
+        if value is None:
+            skipped.append(label)
+            continue
+        if value < previous:
+            parts.append({"label": label, "ms": None, "state": "invalid"})
+            skipped.append(label)
+            continue
+        tools = span(times, "tool", "tool_done") if name == "answer_text" else None
+        if tools is not None and (times["tool"] < previous or times["tool_done"] > value):
+            tools = None
+        if tools is not None:
+            parts.append({"label": "using tools", "ms": tools, "state": "measured"})
+        ms = value - previous - (tools or 0)
+        if skipped:
+            parts.append({"label": "not split: " + _and([*skipped, label]), "ms": ms,
+                          "state": "unknown"})
+        else:
+            parts.append({"label": label, "ms": ms, "state": "measured"})
+        previous, skipped, reached = value, [], name
+    if reached not in ("answer", "output"):
+        return {"route": route, "total": None, "end": None, "basis": basis_of(turn),
+                "parts": parts}
+    total = previous + (turn.get("endpoint_ms") or 0)
+    counted = sum(part["ms"] for part in parts if part["ms"] is not None)
+    if total > counted:
+        parts.append({"label": "not measured", "ms": total - counted,
+                      "state": "unknown"})
+    return {"route": route, "total": total, "end": reached, "basis": basis_of(turn),
+            "parts": parts}
+
+
+def _and(labels: list[str]) -> str:
+    return labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " and " + labels[-1]
+
+
+def basis_of(turn: dict) -> str:
+    """Where a turn's total starts."""
+    if turn.get("endpoint_ms") is not None:
+        return "the end of your speech"
+    if turn.get("how") == "voice":
+        return "the end of the turn (end of speech unknown)"
+    if turn.get("how") == "key":
+        return "releasing the key"
+    if turn.get("how") == "typed":
+        return "sending the question"
+    return "the start of the turn"

@@ -11,7 +11,7 @@ import asyncio
 import os
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from functools import partial
 
@@ -50,6 +50,8 @@ from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
 from core import log, providers
 from core.alerts import allowed
 from core.approvals import Approvals, new_id
+from core.build import build_id
+from core.latency import MARKERS, NEW_TURN_MARKERS
 from core.loops import spawn
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
@@ -75,6 +77,7 @@ from voice.wake_word import BARGE_IN_VAD, WakeWordGate, load_turn_model
 from voice.written import WrittenPart
 
 NO_TRANSCRIPT_TIMEOUT_SECS = 10
+KEPT_CONTEXTS = 64
 MIC_SILENT_RESTART_SECS = 8
 WATCH_EVERY_SECS = 4
 RESTART_DELAY_SECS = 3
@@ -174,6 +177,10 @@ class VoiceEngine:
         self.clean_dictation = False
         self.transcript_tap: EventTap | None = None
         self.turn: dict = {}
+        self.turn_seq = 0
+        self.contexts: OrderedDict[str, dict] = OrderedDict()
+        self.tts = None
+        self.language = "en"
         self.output = None
         self.cpu_started = 0.0
         self.started_with: tuple[dict, str] | None = None
@@ -211,7 +218,8 @@ class VoiceEngine:
             self.ducker.follow("listening" if self.conversation else event["value"])
             if event["value"] == "idle" and (self.remote_turn or self.remote_queue):
                 self.loop.call_soon_threadsafe(self._remote_idle)
-        if self.private and event["type"] in ("user", "assistant", "assistant_end", "work"):
+        if self.private and event["type"] in ("user", "assistant", "assistant_end", "work",
+                                              "latency", "performance"):
             event = {**event, "private": True}
         if event["type"] == "status" or (event["type"] == "user" and not self.private):
             self.loop.call_soon_threadsafe(self._tell_plugins, event)
@@ -416,7 +424,7 @@ class VoiceEngine:
         self.on_event({"type": "audio_profile", "speakers": self.gate.on_speakers, "pair": self.pair})
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
-        language = settings["language"]
+        language = self.language = settings["language"]
         stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
         edge, edge_mode = edge_for(settings)
         cloud = {"openai": "OpenAI gpt-4o-mini-tts", "cartesia": "Cartesia Sonic"}.get(edge_mode)
@@ -447,13 +455,15 @@ class VoiceEngine:
 
             tts.add_text_transformer(names)
         await warm_up(tts)
+        self.tts = tts
+        self.contexts.clear()
         self.output = transport.output()
         self.output.on_level = lambda db: self.on_event({"type": "output_level", "value": db})
         self.output.on_gap = lambda: self.on_event({"type": "audio_event", "kind": "gap"})
 
         @tts.event_handler("on_tts_request")
         async def mark_synthesis(service, context_id, text):
-            self._mark("synthesis")
+            self._on_synthesis(context_id)
 
         self.provider = providers.chosen(settings)
         brain = self.brain = build_brain(
@@ -688,9 +698,10 @@ class VoiceEngine:
         self._set_request(request)
         self._cancel_transcript_timeout()
         self.last_sent, self.last_sent_at = (how, text), now
-        self.turn = {"released": time.perf_counter(), "typed": True}
+        self.turn = self._new_turn(released=time.perf_counter(), typed=True)
         self._new_reply()
         self.turns.begin(how)
+        self.turn["turn_id"] = self.turns.current_id()
         self.turns.set(text=text)
         self._stop_work()
         self._begin_work(text)
@@ -725,8 +736,8 @@ class VoiceEngine:
             self.on_event({"type": "status", "value": "idle"})
             return
         self.cpu_started = time.process_time()
-        self.turn = {"released": self.gate.released_at,
-                     "endpoint": getattr(self.gate, "trailing_ms", None)}
+        self.turn = self._new_turn(released=self.gate.released_at,
+                                   endpoint=getattr(self.gate, "trailing_ms", None))
         if self.turn["endpoint"] is not None:
             self.turns.set(endpoint_ms=self.turn["endpoint"])
         self.on_event({"type": "status", "value": "thinking"})
@@ -841,30 +852,94 @@ class VoiceEngine:
             self.on_event({"type": "status", "value": "idle"})
             self.on_event({"type": "error", "message": "Didn't catch that. Try again."})
 
+    def _new_turn(self, **values) -> dict:
+        """The timings of one turn (core/latency.py MARKERS), counted from its start. Callbacks
+        that arrive later hold on to their own turn's dict, so they can never time a newer one."""
+        self.turn_seq += 1
+        return {"seq": self.turn_seq, **values}
+
     def _mark(self, name: str):
-        if self.turn and name not in self.turn and "audio" not in self.turn:
+        if self.turn.get("released") and name not in self.turn and "audio" not in self.turn:
             self.turn[name] = self._ms_since_release()
+            if name in NEW_TURN_MARKERS:
+                self._save_markers()
+
+    def _save_markers(self):
+        self.turns.set(**{f"{name}_ms": self.turn.get(name) for name in NEW_TURN_MARKERS},
+                       route=self.turn.get("route"))
+
+    def _markers(self, turn: dict) -> dict:
+        """What the window and the latency tables get: the markers and the end-of-speech wait."""
+        return {name: turn[name] for name in (*MARKERS, "endpoint", "turn_id", "route") if name in turn}
+
+    def _on_synthesis(self, context_id: str):
+        """A request to make speech. Its context belongs to the turn being answered now: sound
+        of an older turn's context that arrives late is not this turn's. The first request made
+        once the useful answer's text exists starts the answer's voice."""
+        turn = self.turn
+        if not turn.get("released"):
+            return
+        if context_id and context_id not in self.contexts:
+            self.contexts[context_id] = turn
+            while len(self.contexts) > KEPT_CONTEXTS:
+                self.contexts.popitem(last=False)
+        self._mark("synthesis")
+        if "answer_text" in turn and "answer_synthesis" not in turn and "answer" not in turn:
+            turn["answer_synthesis"] = self._ms_since_release()
+            self._save_markers()
+
+    def _before_tool(self):
+        """Claude calls a tool: what it said before was an acknowledgement ("Let me check."),
+        not the answer, so the answer's timer starts again with the text after the tool."""
+        turn = self.turn
+        if not turn.get("released"):
+            return
+        turn.setdefault("tool", self._ms_since_release())
+        if "answer" in turn:
+            turn.setdefault("filler", turn.pop("answer"))
+        turn.pop("answer_text", None)
+        turn.pop("answer_synthesis", None)
+        turn["route"] = "model+tools"
+        self._save_markers()
+
+    def _after_tool(self):
+        if self.turn.get("released"):
+            self.turn["tool_done"] = self._ms_since_release()
+            self._save_markers()
+
+    def _answer_begins(self, route: str):
+        """The text of the useful answer exists: an instant reply, or Claude's first words that
+        are not followed by a tool."""
+        turn = self.turn
+        if not turn.get("released"):
+            return
+        turn.setdefault("route", route)
+        if "answer_text" not in turn and "answer" not in turn:
+            turn["answer_text"] = self._ms_since_release()
+        self._save_markers()
 
     def mark(self, name: str):
         """The window drew its first sign of having heard the user ("ack")."""
         if name == "ack":
-            self.loop.call_soon_threadsafe(self._mark_ack)
+            self.loop.call_soon_threadsafe(self._mark_ack, self.turn)
 
-    def _mark_ack(self):
+    def _mark_ack(self, turn: dict | None = None):
+        if turn is not None and turn is not self.turn:
+            return
         if self.turn.get("released") and "ack" not in self.turn:
             self.turn["ack"] = self._ms_since_release()
             self.turns.set(ack_ms=self.turn["ack"])
 
     def _first_write(self, turn: dict):
-        if self.turn is not turn:
+        if self.turn is not turn or "output" in turn:
             return
-        elapsed = self._ms_since_release()
+        elapsed = turn["output"] = self._ms_since_release()
         self.turns.set(output_ms=elapsed)
         if turn.get("typed"):
             return
         cpu_ms = (time.process_time() - self.cpu_started) * 1000
         cpu = min(100, round(100 * cpu_ms / max(elapsed, 1) / (os.cpu_count() or 1), 1))
-        self.on_event({"type": "performance", **turn, "output": elapsed, "cpu": cpu})
+        self.on_event({"type": "performance", **self._markers(turn), "cpu": cpu})
 
     def _ms_since_release(self) -> int:
         return round((time.perf_counter() - self.turn["released"]) * 1000)
@@ -954,6 +1029,7 @@ class VoiceEngine:
                     self.work.add_step(call.tool_call_id, call.function_name, args)
             self._show_work()
             return
+        self._after_tool()
         result = str(frame.result)
         status, problem = "ok", ""
         if was_parked(result):
@@ -991,8 +1067,9 @@ class VoiceEngine:
             frame.metadata["request_id"] = self.request["request_id"]
         self._conversation_goes_on()
         self._new_reply()
-        if self.turn and "stt" not in self.turn:
+        if self.turn.get("released") and "stt" not in self.turn:
             self.turn["stt"] = self._ms_since_release()
+            self.turn["turn_id"] = self.turns.current_id()
             self.turns.set(stt_ms=self.turn["stt"])
         self.turns.set(text=frame.text)
         self._begin_work(frame.text)
@@ -1104,6 +1181,7 @@ class VoiceEngine:
         if self.turn.get("released") and "router" not in self.turn:
             self.turn["router"] = self._ms_since_release()
             self.turns.set(router_ms=self.turn["router"])
+        self._answer_begins("confirm" if text == self.asked else "instant")
         self.turns.next_part()
         self.turns.add_reply("[Confirmation requested]" if text == self.asked else text)
         self.turns.save()
@@ -1142,14 +1220,19 @@ class VoiceEngine:
             model = choice.model if choice else ""
             self.turns.answered_by(self.provider["name"] if self.provider else label.get(model, "Claude"))
             self.turns.next_part()
+            if self.turn.get("released"):
+                self.turn.setdefault("route", "model")
         elif isinstance(frame, FunctionCallsStartedFrame):
             self.tools_running = True
+            self._before_tool()
         elif isinstance(frame, LLMTextFrame):
             self.reply_given = True
             self.claude_silent = False
             self.reply_text += frame.text
-            if self.turn and "llm" not in self.turn:
+            if self.turn.get("released") and "llm" not in self.turn:
                 self.turn["llm"] = self._ms_since_release()
+            if not self.tools_running:
+                self._answer_begins("model")
             self.turns.add_reply(frame.text)
             self.on_event({"type": "assistant", "text": frame.text})
         else:
@@ -1195,15 +1278,23 @@ class VoiceEngine:
 
     def _on_audio(self, frame):
         if isinstance(frame, TTSAudioRawFrame):
-            if (self.turn and "audio" not in self.turn
-                    and ("stt" in self.turn or self.turn.get("typed"))):
-                self.turn["audio"] = self._ms_since_release()
+            turn = self.contexts.get(getattr(frame, "context_id", None) or "", self.turn)
+            if turn is not self.turn or not ("stt" in turn or turn.get("typed")):
+                return
+            if "audio" not in turn:
+                turn["audio"] = self._ms_since_release()
                 if self.output:
-                    self.output.on_first_write = partial(self._first_write, self.turn)
-                self.turns.set(llm_ms=self.turn.get("llm"), audio_ms=self.turn["audio"])
-                if not self.turn.get("typed"):
-                    self.on_event({"type": "latency", **{k: v for k, v in self.turn.items()
-                                                          if k != "released"}})
+                    self.output.on_first_write = partial(self._first_write, turn)
+                self.turns.set(llm_ms=turn.get("llm"), audio_ms=turn["audio"])
+                if not turn.get("typed"):
+                    self.on_event({"type": "latency", **self._markers(turn)})
+            if "answer" not in turn and "answer_synthesis" in turn:
+                turn["answer"] = self._ms_since_release()
+                self._save_markers()
+                self.turns.set(**self._voice_details())
+            elif "answer" not in turn and "tool" in turn and "filler" not in turn:
+                turn["filler"] = self._ms_since_release()
+                self._save_markers()
         elif isinstance(frame, BotStartedSpeakingFrame):
             self.speaking = True
             self.on_event({"type": "status", "value": "speaking"})
@@ -1222,6 +1313,13 @@ class VoiceEngine:
             if not (self.gate and self.gate.held):
                 self._after_speaking()
 
+    def _voice_details(self) -> dict:
+        """Which build, language and voice made the answer's first sound: no text, no device."""
+        return {"build": build_id(), "language": self.language,
+                "tts_engine": voice_name(self.tts),
+                "cache_hit": getattr(self.tts, "from_cache", None),
+                "fallback": getattr(self.tts, "fallback", None) or None}
+
     def _after_speaking(self):
         """Jarvis is quiet. Claude may still use a tool, or write the part that is only shown."""
         self.on_event({"type": "status", "value": "thinking" if self.writing else "idle"})
@@ -1233,3 +1331,15 @@ class VoiceEngine:
             if self.conversation:
                 self.gate.always_open = True
                 self.gate.open_follow_up()
+
+
+def voice_name(tts) -> str | None:
+    """ "edge" for the online voice, else the local service's name ("kokoro", "piper")."""
+    if tts is None:
+        return None
+    if getattr(tts, "last_voice", None):
+        return tts.last_voice
+    for kind in type(tts).__mro__:
+        if kind.__name__.endswith("TTSService") and kind.__name__ != "TTSService":
+            return kind.__name__.removesuffix("TTSService").lower()
+    return type(tts).__name__.lower()

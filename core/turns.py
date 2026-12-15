@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from core.latency import NEW_TURN_MARKERS, ROUTE_TARGETS, breakdown
 from core.paths import DATA_DIR
 from core.privacy import logged_args
 from core.replies import spoken_part
@@ -25,7 +26,8 @@ RECORDINGS_DIR = DATA_DIR / "recordings"
 KEEP_RECORDINGS = 50
 WAVE_BARS = 60
 COLUMNS = ("id", "ts", "how", "secs", "heard", "text", "answered_by", "actions", "reply", "error",
-           "stt_ms", "llm_ms", "audio_ms")
+           "stt_ms", "llm_ms", "audio_ms", "endpoint_ms", "router_ms", "output_ms", "route",
+           *(f"{name}_ms" for name in NEW_TURN_MARKERS))
 
 STILL_RUNNING_SECS = 30
 REACTION_SECS = 60
@@ -69,6 +71,10 @@ class TurnLog:
         self.turn = {"id": row.lastrowid, "actions": []}
         if audio and self.keep_recordings():
             save_recording(self.folder, row.lastrowid, audio, sample_rate)
+
+    def current_id(self) -> int | None:
+        """The talk-log row of the open turn: its performance row points at it."""
+        return self.turn["id"] if self.turn else None
 
     def set(self, **values):
         if self.turn:
@@ -212,12 +218,17 @@ def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
 
 
 def slow_reason(turn: dict) -> str:
-    """Which part took longest: hearing, thinking (with its tools) or making the voice."""
-    stt = turn["stt_ms"] or 0
-    thinking = (turn["llm_ms"] or turn["audio_ms"]) - stt
-    speaking = turn["audio_ms"] - stt - thinking
-    parts = {"understanding your words": stt, "working out the answer": thinking,
-             "making the voice": speaking}
-    longest = max(parts, key=parts.get)
-    return (f"{turn['audio_ms'] / 1000:.1f} s until the first word, "
-            f"{parts[longest] / 1000:.1f} s of it {longest}.")
+    """Where the time until the first sound went, from the markers the turn has (see
+    core/latency.py). Time between markers that weren't recorded is called not measured, never
+    given to a step it can't be shown to belong to."""
+    info = breakdown(turn)
+    if not info or info["total"] is None:
+        return (f"{turn['audio_ms'] / 1000:.1f} s until the first sound; where the time went "
+                "was not measured.")
+    target = ROUTE_TARGETS.get(info["route"])
+    goal = f", target {target / 1000:.1f} s" if target else ""
+    what = "was sent to the speakers" if info["end"] == "output" else "was ready"
+    parts = "; ".join(f"{part['label']} {part['ms'] / 1000:.1f} s" for part in info["parts"]
+                      if part["ms"] is not None)
+    return (f"{info['total'] / 1000:.1f} s from {info['basis']} until the answer's first sound "
+            f"{what} ({info['route']} reply{goal}): {parts}.")

@@ -202,6 +202,16 @@ class EdgeFirst:
     edge_mode = "auto"
     online: Online | None = None
     local_reply = None
+    # For the timing log: who spoke the last piece ("edge", or None for the local voice) and
+    # why the local voice spoke instead (offline, timeout, error, earlier_failure; "" if not).
+    last_voice: str | None = None
+    fallback = ""
+
+    def why_local(self, context_id: str) -> str:
+        """Why the local voice speaks a piece: "" when it is simply the chosen voice."""
+        if self.edge is None or context_id == "warm-up":
+            return ""
+        return "earlier_failure" if context_id == self.local_reply else "offline"
 
     def speaker(self, context_id: str) -> str:
         """Who speaks this piece: "edge:<voice> <rate> <pitch>" or "local"."""
@@ -214,9 +224,11 @@ class EdgeFirst:
 
     async def run_tts(self, text: str, context_id: str):
         if self.speaker(context_id) == "local":
+            self.last_voice, self.fallback = None, self.why_local(context_id)
             async for frame in super().run_tts(text, context_id):
                 yield frame
             return
+        self.last_voice, self.fallback = "edge", ""
         started = False
         try:
             async for pcm in self.edge.stream(text):
@@ -228,6 +240,7 @@ class EdgeFirst:
             return
         except Exception as error:  # noqa: BLE001 - any failure means: use the local voice
             reason = f"no audio after {FIRST_AUDIO_TIMEOUT:g} s" if isinstance(error, TimeoutError) else repr(error)
+            self.fallback = "timeout" if isinstance(error, TimeoutError) else "error"
         self.online.check()
         if self.edge_mode == "edge":
             logger.warning(f"edge-tts failed ({reason})")
@@ -235,6 +248,7 @@ class EdgeFirst:
             return
         logger.warning(f"edge-tts failed ({reason}); the local voice speaks the rest of this reply")
         self.local_reply = context_id
+        self.last_voice = None
         if not started:
             async for frame in super().run_tts(text, context_id):
                 yield frame

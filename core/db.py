@@ -8,7 +8,8 @@ import time
 from pathlib import Path
 
 from core.conversations import add_conversations
-from core.migrations import migrate
+from core.latency import NEW_TURN_MARKERS, PERFORMANCE_DETAILS, TURN_DETAILS
+from core.migrations import add_column, migrate
 from core.paths import DATA_DIR
 from core.privacy import logged_args
 
@@ -151,6 +152,18 @@ def add_missing_turn_columns(db: sqlite3.Connection):
             db.execute(f"ALTER TABLE turns ADD COLUMN {column} INTEGER")
 
 
+def add_timing_details(db: sqlite3.Connection):
+    """Phase 04 (2026-12-15): the markers that explain a turn's time (core/latency.py MARKERS),
+    which route, build and voice answered, and on performance rows which turn they belong to and
+    where their total starts. Only adds columns: older rows keep their values, new ones are empty."""
+    for name in NEW_TURN_MARKERS:
+        add_column(db, "turns", f"{name}_ms", "INTEGER")
+    for column, kind in TURN_DETAILS:
+        add_column(db, "turns", column, kind)
+    for column, kind in PERFORMANCE_DETAILS:
+        add_column(db, "performance", column, kind)
+
+
 def add_history(db: sqlite3.Connection, role: str, text: str, conversation: int | None = None,
                 channel: str = ""):
     """channel: where a question came from when it wasn't the PC ("telegram", "phone")."""
@@ -213,4 +226,5 @@ def log_tool_call(db: sqlite3.Connection, plugin: str, tool: str, args: dict, st
 
 
 # The core database's changes, in order (core/migrations.py). Add new ones at the end.
-CORE_STEPS = [add_missing_usage_columns, add_missing_turn_columns, add_conversations, add_history_index]
+CORE_STEPS = [add_missing_usage_columns, add_missing_turn_columns, add_conversations, add_history_index,
+              add_timing_details]

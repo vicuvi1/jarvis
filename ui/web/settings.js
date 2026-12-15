@@ -183,8 +183,10 @@ async function refreshPerformance() {
     ["tts", "Speech synthesis"],
     ["output", "Audio ready to device write"],
   ];
+  const fromRelease = rows.filter((row) => row.basis === "release_to_write").length;
   $("performance-summary").textContent = rows.length
-    ? `Estimated average to output · ${ms(total)} across ${rows.length} recent voice replies`
+    ? `Estimated average to output · ${ms(total)} across ${rows.length} recent voice replies` +
+      (fromRelease ? ` (${fromRelease} counted from the end of the turn: end of speech not known)` : "")
     : "No new measurements yet. Ask a question by voice, then refresh.";
   $("performance-bars").replaceChildren(...stages.flatMap(([key, label]) => {
     const values = samples(key);

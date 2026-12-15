@@ -38,6 +38,7 @@ class ReplyCache:
 
     style = None
     cache_dir: Path | None = None
+    from_cache: bool | None = None
 
     async def run_tts(self, text: str, context_id: str):
         original = text
@@ -52,6 +53,7 @@ class ReplyCache:
                 self._settings.length_scale = 1 / speed
         if getattr(self, "english_delivery", False):
             text = spoken_english(text)
+        self.from_cache = False
         if original not in COMMON and not NUMBERED.fullmatch(original):
             async for frame in super().run_tts(text, context_id):
                 yield frame
@@ -68,6 +70,10 @@ class ReplyCache:
         if key in self._replies:
             chunks = self._replies[key]
             self._replies.move_to_end(key)
+            self.from_cache = True
+            if hasattr(self, "speaker"):
+                self.last_voice = "edge" if speaker.startswith("edge") else None
+                self.fallback = self.why_local(context_id) if speaker == "local" else ""
             await self.stop_ttfb_metrics()
             for audio, rate, channels in chunks:
                 yield TTSAudioRawFrame(audio=audio, sample_rate=rate, num_channels=channels,
