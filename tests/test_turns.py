@@ -134,8 +134,11 @@ def test_problems_the_rules_find():
                  turn(ts=4000.0, text="Open Notepad")) == []
     slow = find_problems(turn(text="Hi", reply="Hey.", stt_ms=100, llm_ms=2900, audio_ms=3200),
                          None, 5000.0)
-    assert slow == [{"kind": "Slow", "text": "3.2 s until the first word, 2.8 s of it "
-                                             "working out the answer."}]
+    assert slow == [{"kind": "Slow", "text": (
+        "3.2 s from the start of the turn until the answer's first sound was ready (model reply, "
+        "target 1.0 s): recognising your words 0.1 s; not split: handing your words to the model "
+        "and waiting for the model's text 2.8 s; not split: waiting for a whole phrase and "
+        "making the voice 0.3 s.")}]
 
 
 def test_speed_per_ai_counts_instant_commands_together(db):

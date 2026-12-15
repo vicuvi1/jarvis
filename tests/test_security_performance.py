@@ -83,7 +83,8 @@ def test_stage_timings_are_durations_and_missing_stages_remain_empty(tmp_path):
     instant, model = data["rows"]
     assert instant["model"] is None and instant["tts"] is None
     assert model == {"endpoint": 120, "stt": 150, "model": 550, "tts": 300,
-                     "output": 20, "total": 1240, "cpu": 15}
+                     "output": 20, "total": 1240, "cpu": 15, "basis": "speech_end_to_write"}
+    assert instant["basis"] == "release_to_write"
     db.close()
 
 
