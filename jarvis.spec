@@ -7,6 +7,7 @@
 import ast
 from pathlib import Path
 
+from core.build import stamp
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
 datas = [("ui/web", "ui/web"), ("ui/jarvis.ico", "ui"), ("plugins", "plugins")]
@@ -51,6 +52,7 @@ for plugin_file in Path("plugins").glob("*/plugin.py"):
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             hiddenimports.append(node.module)
 datas += collect_data_files("pipecat")
+datas.append((str(stamp(Path("build") / "stamp")), "."))
 for distribution in ["pipecat-ai", "jarvis", "piper-tts", "pywebview", "pycaw",
                      "onnx-asr", "kokoro-onnx", "google-api-python-client", "google-auth"]:
     datas += copy_metadata(distribution, recursive=True)

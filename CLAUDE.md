@@ -575,7 +575,8 @@ PluginManager:
   through `core/migrations.py` (`CORE_STEPS` in `core/db.py`). Tests: `no_internet` in
   `tests/conftest.py` refuses non-local connections (marker `network` to allow), markers `slow`,
   `needs_models`, `needs_hardware`; CI (`.github/workflows/tests.yml`) runs on Linux; a `v*` tag builds
-  the installer from `requirements.lock`
+  the installer from `requirements.lock`; `jarvis.spec` writes the commit ("+dirty" for uncommitted changes) into the
+  app's BUILD file (`core/build.py` `stamp`) and must never exclude a package it collects
 
 ## Conversation and privacy boundaries
 
