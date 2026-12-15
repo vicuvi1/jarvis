@@ -51,13 +51,13 @@ from core.work import ACTIVE
 from plugins.memory.plugin import MAX_FACT_LENGTH
 from plugins.watchers.plugin import emails, meetings_today
 from ui import STARTED_AT, autostart, single_instance
-from ui.everything import catalog
 from ui.appearance import save_appearance
-from ui.results import review_result
+from ui.everything import catalog
 from ui.explain import explain_request
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
 from ui.mini import MiniJarvis
 from ui.protocols import ProtocolPage
+from ui.results import review_result
 from ui.things import Things
 from ui.tray import Tray
 from voice.audio import input_devices

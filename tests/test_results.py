@@ -51,7 +51,7 @@ async def test_private_unavailable_and_declined_results_never_run():
     app.private = True
     await app.approvals.take(review["id"]).run()
     app.private = False
-    app.tools = lambda: {}
+    app.tools = dict
     assert "error" in await review_result(app, "word", fields)
     app.run_tool.assert_not_called()
 
