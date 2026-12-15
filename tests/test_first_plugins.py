@@ -53,7 +53,7 @@ async def jarvis(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(
         stdout=json.dumps(FAKE_APPS)))
     monkeypatch.setattr("pycaw.pycaw.AudioUtilities.GetSpeakers",
-                        lambda: SimpleNamespace(EndpointVolume=FakeSpeakers(),
+                        lambda: SimpleNamespace(EndpointVolume=FakeSpeakers(), id="test",
                                                 FriendlyName="Test speakers"))
     db = connect(tmp_path / "jarvis.db")
     manager = PluginManager(Settings(db), db, plugins_dir=PLUGINS_DIR, data_dir=tmp_path / "d")

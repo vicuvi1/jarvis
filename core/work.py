@@ -68,6 +68,7 @@ STEP_NAMES = {
     "system__close_app": "Close an app",
     "system__open_app": "Open an app",
     "system__open_website": "Open a website",
+    "system__restore_sound": "Put the sound back",
     "system__set_volume": "Set the volume",
     "media__play_song": "Play a song",
     "memory__update": "Correct what I know about you",

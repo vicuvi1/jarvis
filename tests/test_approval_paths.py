@@ -41,7 +41,7 @@ def speakers(jarvis, monkeypatch):  # noqa: F811
             fake.changes.append(("mute", muted, fake.name))
 
     monkeypatch.setattr("pycaw.pycaw.AudioUtilities.GetSpeakers", lambda: SimpleNamespace(
-        EndpointVolume=Endpoint(), FriendlyName=fake.name))
+        EndpointVolume=Endpoint(), FriendlyName=fake.name, id=fake.name))
     return fake
 
 
@@ -172,11 +172,11 @@ async def test_undo_of_a_volume_change_asks(speakers, talk):
     await talk.handle("Set the volume to 80", local=True)
     del speakers.changes[:]
     assert await talk.handle("Undo that", local=True) is False
-    assert 'system__set_volume with {"level": 50}' in await talk.call("undo__last", {})
-    await talk.call("system__set_volume", {"level": 50})
-    assert "the volume to 50 percent" in talk.said[-1] and speakers.changes == []
+    assert "system__restore_sound with {}" in await talk.call("undo__last", {})
+    await talk.call("system__restore_sound", {})
+    assert "50 percent, sound on, on Desk speakers" in talk.said[-1] and speakers.changes == []
     await talk.handle("yes", local=True)
-    assert speakers.changes == [("mute", 0, "Desk speakers"), ("level", 50, "Desk speakers")]
+    assert speakers.changes == [("level", 50, "Desk speakers"), ("mute", 0, "Desk speakers")]
 
 
 STEPS = [{"do": "volume", "level": 20},
@@ -321,4 +321,4 @@ def test_system_tools_that_change_the_pc_ask(jarvis):  # noqa: F811
     assert {name for name, tool in tools.items() if tool.risk == "safe"} == {
         "system__get_volume", "system__open_app", "system__open_website", "system__screenshot"}
     assert all(tools[name].target for name in (
-        "system__set_volume", "system__set_mute"))
+        "system__set_volume", "system__set_mute", "system__restore_sound"))

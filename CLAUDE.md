@@ -447,7 +447,9 @@ PluginManager:
   The tools are `"confirm"` with a `target` (level and device, checked again after the yes); the
   intents are "safe" with `Intent(own_words=True)`, which `Router.answer` matches only with
   `own_words=True`. Same flag on: start meeting notes, the wake-up alarm, "when I say X I mean Y".
-  Undo of a volume change goes through Claude and asks. Two bus topics of the system plugin, only for
+  Undo of a volume change goes through Claude and asks: `system__restore_sound` (no arguments) puts back the
+  exact level and mute that `change_sound` saved, once, only on the same device and only if nothing else
+  changed the sound since; the reply always comes from reading the speakers back. Two bus topics of the system plugin, only for
   the morning plugin: `"ask_volume"` (bedtime, asks) and `"alarm_volume"` (the ringing alarm, no yes
   because the user sleeps; they set the alarm and its "loudest" themselves).
 - `tests/test_approval_paths.py` lists every place that changes the PC itself; a new one fails it until

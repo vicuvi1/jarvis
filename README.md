@@ -406,8 +406,9 @@ sign-in, the weather city, the microphone and the speech model files, and says w
 It costs nothing.
 
 **Undo.** "Undo that" within five minutes. Do not disturb and text Jarvis just replaced go back
-at once. Undoing a volume or mute change, a note, timer or routine goes through Claude, and Jarvis
-asks for a yes first.
+at once. Undoing a note, timer or routine means deleting or re-saving something, so Jarvis asks
+for a yes first. Volume and mute ask too, then go back exactly as they were. If you changed the
+sound yourself since then, or switched speakers, Jarvis leaves it alone and says why.
 
 **Window control.** "Put this on the left half", "maximize this", "minimize this", "switch to
 the browser". "Close this window" asks for a yes. Jarvis never moves or closes its own window.

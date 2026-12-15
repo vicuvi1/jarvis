@@ -6,10 +6,12 @@ import json
 import os
 import re
 import subprocess
+import time
 import webbrowser
 from ctypes import wintypes
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from PIL import ImageGrab
@@ -56,6 +58,14 @@ SHORT_NAMES = {"vs code": "visual studio code", "vscode": "visual studio code",
 WINDOW_WITHIN_SECS = 6.0
 IN_FRONT, BEHIND, NOT_SEEN = "front", "behind", "not seen"
 WEB_ADDRESS = re.compile(r"(?:https://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?")
+# Two readings closer than half a percent are the same level.
+SAME_LEVEL = 0.005
+# Some devices only have coarse volume steps: this far from the asked level still counts as done.
+LEVEL_SLACK = 0.02
+# The undo plugin forgets after 5 minutes; one more for the question and the yes.
+RESTORE_WITHIN_SECS = 360
+NO_SPEAKERS = "I can't reach the speakers, so I left the sound as it is."
+UNCHECKED = "I couldn't check the speakers afterwards, so I don't know how the sound is set now."
 SCREENSHOT_DIR = Path.home() / "Pictures" / "Screenshots"
 
 
@@ -80,8 +90,34 @@ def set_volume(level: int) -> int:
     return level
 
 
-def set_mute(muted: bool):
-    speakers().SetMute(1 if muted else 0, None)
+class Sound(NamedTuple):
+    """How one sound device is set. level is the exact number Windows gave, 0.0 to 1.0."""
+
+    device_id: str
+    device: str
+    level: float
+    muted: bool
+
+    def __str__(self) -> str:
+        return f"{round(self.level * 100)} percent, {'muted' if self.muted else 'sound on'}"
+
+    def same_as(self, other: "Sound") -> bool:
+        return (self.device_id == other.device_id and self.muted == other.muted
+                and abs(self.level - other.level) < SAME_LEVEL)
+
+
+class SoundUndo(NamedTuple):
+    """The sound before and after Jarvis changed it, and when (time.monotonic())."""
+
+    before: Sound
+    after: Sound
+    at: float
+
+
+def read_sound(device) -> Sound:
+    volume = device.EndpointVolume
+    return Sound(device.id, device.FriendlyName or "", volume.GetMasterVolumeLevelScalar(),
+                 bool(volume.GetMute()))
 
 
 def take_screenshot() -> Path:
@@ -208,6 +244,7 @@ class SystemPlugin(BasePlugin):
     async def setup(self):
         self.apps = await asyncio.to_thread(start_menu_apps)
         self.showing: set[asyncio.Task] = set()
+        self.sound_undo: SoundUndo | None = None
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, target TEXT)")
         self.unsubscribe = [self.ctx.bus.subscribe("alarm_volume", self.volume),
@@ -342,6 +379,17 @@ class SystemPlugin(BasePlugin):
                 target=self.mute_target,
             ),
             Tool(
+                name="restore_sound",
+                description="Put the volume and mute back to how they were before Jarvis last "
+                            "changed them. Only when undo__last says to call it.",
+                input_schema={"type": "object", "properties": {}},
+                handler=self.restore_sound_tool,
+                risk="confirm",
+                confirm_prompt="Put the sound back to {verified_target}?",
+                preview=self.restore_preview,
+                target=self.restore_target,
+            ),
+            Tool(
                 name="open_app",
                 description="Open an installed app by name, using its Start menu shortcut. "
                             "Well-known websites (YouTube, Gmail...) and names the user "
@@ -460,46 +508,127 @@ class SystemPlugin(BasePlugin):
             used = True
             if await self.volume_target(wish) != target:
                 return "The speakers changed, so I left the volume."
-            return f"Volume {await self.change_volume(wish['level'])}."
+            return (await self.change_volume(wish["level"])).content
 
         await self.ctx.bus.publish("ask_yes", {
             "prompt": f"{wish['why']} Set {target}?", "run": run, "source": "schedule",
             "tool": "system__set_volume", "preview": self.volume_preview(wish)})
 
-    async def change_volume(self, level: int) -> int:
-        """Set the volume; "undo that" sets it back to what it was."""
-        before = get_volume()
-        level = set_volume(level)
-        await self.ctx.bus.publish("undoable", {
-            "what": f"the volume is back at {before}",
-            "tool": "system__set_volume", "args": {"level": before}})
-        return level
+    async def change_volume(self, level: int) -> ToolResult:
+        """Set the volume, with the sound on."""
+        return await self.change_sound(muted=False, level=max(0, min(100, level)) / 100)
 
-    async def change_mute(self, muted: bool):
-        """Mute or unmute; "undo that" does the opposite."""
-        set_mute(muted)
-        await self.ctx.bus.publish("undoable", {
-            "what": "the sound is back on" if muted else "the sound is muted again",
-            "tool": "system__set_mute", "args": {"muted": not muted}})
+    async def change_mute(self, muted: bool) -> ToolResult:
+        return await self.change_sound(muted)
+
+    async def change_sound(self, muted: bool, level: float | None = None) -> ToolResult:
+        """Change the sound, read it back and say what is true now. Only a real change can be
+        undone; one that changed nothing leaves the earlier undo as it was."""
+        try:
+            device = AudioUtilities.GetSpeakers()
+            before = read_sound(device)
+        except Exception as error:  # noqa: BLE001
+            self.ctx.log.warning(f"Can't reach the speakers: {error!r}")
+            return ToolResult(NO_SPEAKERS, is_error=True)
+        try:
+            device.EndpointVolume.SetMute(int(muted), None)
+            if level is not None:
+                device.EndpointVolume.SetMasterVolumeLevelScalar(level, None)
+        except Exception as error:  # noqa: BLE001
+            self.ctx.log.warning(f"The speakers refused a change: {error!r}")
+        try:
+            after = read_sound(device)
+        except Exception as error:  # noqa: BLE001
+            self.ctx.log.warning(f"Can't read the speakers back: {error!r}")
+            return ToolResult(UNCHECKED, is_error=True, transient=True)
+        changed = not after.same_as(before)
+        if changed:
+            self.sound_undo = SoundUndo(before, after, time.monotonic())
+            await self.ctx.bus.publish("undoable", {
+                "what": f"the sound is back at {before}", "tool": "system__restore_sound",
+                "args": {}, "refuse": self.why_not_restore})
+        if after.muted != muted or (level is not None and abs(after.level - level) > LEVEL_SLACK):
+            hint = ' Say "undo that" to go back.' if changed else ""
+            return ToolResult(f"That didn't work. The sound is at {after}.{hint}", is_error=True)
+        if level is None:
+            return ToolResult("Muted." if muted else "Sound is back on.")
+        return ToolResult(f"Volume {round(after.level * 100)}.")
+
+    def undo_left(self) -> SoundUndo | None:
+        if self.sound_undo and time.monotonic() - self.sound_undo.at > RESTORE_WITHIN_SECS:
+            self.sound_undo = None
+        return self.sound_undo
+
+    def why_not_restore(self, device=None) -> str:
+        """Why the old sound must not be put back now, or "" when it may."""
+        undo = self.undo_left()
+        if not undo:
+            return "There is no sound change to undo."
+        try:
+            now = read_sound(device or AudioUtilities.GetSpeakers())
+        except Exception:  # noqa: BLE001
+            return NO_SPEAKERS
+        if now.device_id != undo.after.device_id:
+            return f"The sound plays on another device now, {now.device}, so I left it as it is."
+        if not now.same_as(undo.after):
+            return f"The sound was changed since then, so I left it at {now}."
+        return ""
+
+    async def restore_target(self, args: dict) -> str:
+        undo = self.undo_left()
+        return f"{undo.before}, on {undo.before.device}" if undo else ""
+
+    def restore_preview(self, args: dict) -> str:
+        return f"Now: {self.sound_undo.after}\nAfter: {self.sound_undo.before}"
+
+    async def restore_sound_tool(self, args: dict) -> ToolResult:
+        """Put the old sound back, once. A muted sound is muted first and an audible one is
+        turned on last, so nothing is heard at the wrong level. It offers no undo itself."""
+        try:
+            device = AudioUtilities.GetSpeakers()
+        except Exception:  # noqa: BLE001
+            self.sound_undo = None
+            return ToolResult(NO_SPEAKERS, is_error=True)
+        reason = self.why_not_restore(device)
+        undo, self.sound_undo = self.sound_undo, None
+        if reason:
+            return ToolResult(reason, is_error=True)
+        before, volume = undo.before, device.EndpointVolume
+        try:
+            if before.muted:
+                volume.SetMute(1, None)
+            volume.SetMasterVolumeLevelScalar(before.level, None)
+            if not before.muted:
+                volume.SetMute(0, None)
+        except Exception as error:  # noqa: BLE001
+            self.ctx.log.warning(f"The speakers refused the undo: {error!r}")
+        try:
+            now = read_sound(device)
+        except Exception as error:  # noqa: BLE001
+            self.ctx.log.warning(f"Can't read the speakers back: {error!r}")
+            return ToolResult(UNCHECKED, is_error=True, transient=True)
+        if not now.same_as(before):
+            return ToolResult(f"I couldn't put the sound back completely. It is at {now}, and it "
+                              f'was {before}. Say "mute", "unmute" or a volume to set it.',
+                              is_error=True)
+        return ToolResult(f"The sound is back at {now}.")
 
     async def volume_up(self, match: IntentMatch) -> str:
         step = self.ctx.settings.get("volume_step")
-        return f"Volume {await self.change_volume(get_volume() + step)}."
+        return (await self.change_volume(get_volume() + step)).content
 
     async def volume_down(self, match: IntentMatch) -> str:
         step = self.ctx.settings.get("volume_step")
-        return f"Volume {await self.change_volume(get_volume() - step)}."
+        return (await self.change_volume(get_volume() - step)).content
 
     async def volume_to(self, match: IntentMatch) -> str:
-        return f"Volume {await self.change_volume(int(match.groups['level']))}."
+        return (await self.change_volume(int(match.groups["level"]))).content
 
     async def mute(self, match: IntentMatch) -> str:
-        await self.change_mute(True)
-        return "Muted."
+        return (await self.change_mute(True)).content
 
     async def unmute(self, match: IntentMatch) -> str:
-        await self.change_mute(False)
-        return "Sound is back on."
+        return (await self.change_mute(False)).content
 
     async def say_volume(self, match: IntentMatch) -> str:
         return f"The volume is {get_volume()} percent."
@@ -655,11 +784,10 @@ class SystemPlugin(BasePlugin):
         return ToolResult(f"{get_volume()}")
 
     async def set_volume_tool(self, args: dict) -> ToolResult:
-        return ToolResult(f"Volume is now {await self.change_volume(int(args['level']))}.")
+        return await self.change_volume(int(args["level"]))
 
     async def set_mute_tool(self, args: dict) -> ToolResult:
-        await self.change_mute(bool(args["muted"]))
-        return ToolResult("Muted." if args["muted"] else "Unmuted.")
+        return await self.change_mute(bool(args["muted"]))
 
     async def open_app_tool(self, args: dict) -> ToolResult:
         wanted = args["name"].strip().lower().removesuffix(" app")

@@ -68,7 +68,7 @@ def test_the_gate_hands_the_preview_to_the_window():
 
 
 async def test_the_undo_button_comes_and_goes(jarvis):  # noqa: F811
-    FakeSpeakers.level = 0.5
+    FakeSpeakers.level, FakeSpeakers.muted = 0.5, 0
     seen = []
 
     async def keep(undo):
@@ -78,7 +78,7 @@ async def test_the_undo_button_comes_and_goes(jarvis):  # noqa: F811
     await say(jarvis, "Set the volume to 80")
     assert await say(jarvis, "Undo that") is None and len(seen) == 1
     await jarvis.manager.run_tool("undo__last", {})
-    assert seen == ["the volume is back at 50", None]
+    assert seen == ["the sound is back at 50 percent, sound on", None]
 
 
 async def test_the_player_shows_the_song(jarvis, monkeypatch):  # noqa: F811

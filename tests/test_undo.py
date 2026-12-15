@@ -38,11 +38,11 @@ async def undo_with_a_yes(jarvis, words: str, tool: str, args: dict):  # noqa: F
 async def test_volume_and_mute_are_undone_with_a_yes_and_only_once(jarvis):  # noqa: F811
     FakeSpeakers.level, FakeSpeakers.muted = 0.5, 0
     assert await say(jarvis, "Set the volume to 80") == "Volume 80."
-    await undo_with_a_yes(jarvis, "Undo that", "system__set_volume", {"level": 50})
+    await undo_with_a_yes(jarvis, "Undo that", "system__restore_sound", {})
     assert round(FakeSpeakers.level * 100) == 50
 
     assert await say(jarvis, "Mute") == "Muted."
-    await undo_with_a_yes(jarvis, "Take that back", "system__set_mute", {"muted": False})
+    await undo_with_a_yes(jarvis, "Take that back", "system__restore_sound", {})
     assert FakeSpeakers.muted == 0
 
 
@@ -50,7 +50,7 @@ async def test_only_the_newest_action_is_kept_and_it_expires(jarvis):  # noqa: F
     FakeSpeakers.level, FakeSpeakers.muted = 0.5, 0
     await say(jarvis, "Volume up")
     await say(jarvis, "Mute")
-    await undo_with_a_yes(jarvis, "Undo that", "system__set_mute", {"muted": False})
+    await undo_with_a_yes(jarvis, "Undo that", "system__restore_sound", {})
     assert FakeSpeakers.muted == 0
     assert round(FakeSpeakers.level * 100) == 60
 

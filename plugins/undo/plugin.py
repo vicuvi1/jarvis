@@ -2,11 +2,12 @@
 
 A plugin that just did something reversible publishes an undo step on the bus:
 
-    await self.ctx.bus.publish("undoable", {"what": "the volume is back at 40",
-                                            "tool": "system__set_volume",
-                                            "args": {"level": 40}})
+    await self.ctx.bus.publish("undoable", {"what": "the note is deleted",
+                                            "tool": "notes__delete_note",
+                                            "args": {"id": 4}})
 
-A step is always one tool call, and "what" says how things are after it ran. There is one
+A step is always one tool call, and "what" says how things are after it ran. An optional
+"refuse" is a function that says why it can't be undone any more, or "". There is one
 slot: a newer step replaces the older one, and it is forgotten after five minutes.
 
 If the tool is "safe" it runs at once. If it is "confirm" (undoing a new note means deleting
@@ -51,6 +52,14 @@ class UndoPlugin(BasePlugin):
             self.step = None
         return self.step
 
+    async def refusal(self, step: dict) -> str:
+        """Why this step must not run any more, or "". A refused step is forgotten."""
+        reason = step["refuse"]() if "refuse" in step else ""
+        if reason:
+            self.step = None
+            await self.show(None)
+        return reason
+
     def is_safe(self, step: dict) -> bool:
         return step["tool"] in self.ctx.safe_tools()
 
@@ -91,6 +100,8 @@ class UndoPlugin(BasePlugin):
         step = self.fresh_step()
         if not step:
             return NOTHING_TO_UNDO
+        if reason := await self.refusal(step):
+            return reason
         if not self.is_safe(step):
             return None
         return f"Undone: {step['what']}." if await self.run(step) else FAILED
@@ -100,6 +111,8 @@ class UndoPlugin(BasePlugin):
         if not step:
             return ToolResult("Nothing can be undone: no reversible action in the last "
                               "five minutes.")
+        if reason := await self.refusal(step):
+            return ToolResult(f"Not undone: {reason}", is_error=True)
         if self.is_safe(step):
             if await self.run(step):
                 return ToolResult(f"Undone: {step['what']}.")

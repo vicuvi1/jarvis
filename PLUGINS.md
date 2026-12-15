@@ -164,7 +164,7 @@ Confirmation is enforced by Jarvis' code, not by Claude, so a plugin never needs
 | `self.ctx.secrets` | Keyring access (`get` / `set` / `delete`). `None` without the `secrets` permission. |
 | `self.ctx.run_tool(full_name, args)` | Call another plugin's `"safe"` tool. `None` without the `plugins` permission. |
 | `self.ctx.plugin_status()` | `(name, status, error)` for every plugin folder (the self-check uses it). `None` without the `plugins` permission. |
-| `await self.ctx.bus.publish("undoable", {"what", "tool", "args"})` | Say how to reverse what you just did: one tool call. "Undo that" runs it if that tool is `"safe"`, otherwise Claude calls it and the user is asked. |
+| `await self.ctx.bus.publish("undoable", {"what", "tool", "args"})` | Say how to reverse what you just did: one tool call. "Undo that" runs it if that tool is `"safe"`, otherwise Claude calls it and the user is asked. Optional `"refuse"`: a function that says why it can't be undone any more, or `""`. |
 | `self.ctx.safe_tools()` | The tools `run_tool` may call, as a dict of full name → `Tool`. `None` without the `plugins` permission. |
 | `self.ctx.user_messages(since)` | What the user said or typed since that time, oldest first, as `(time, text)`. `None` without the `history` permission. |
 | `self.ctx.log_usage(model, tokens_in, tokens_out, cache_read, cache_write)` | Record a Claude call the plugin made itself, so it counts in the cost (the tasks plugin does this after every step). |
