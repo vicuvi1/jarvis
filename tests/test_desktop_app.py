@@ -545,7 +545,10 @@ def test_google_cards_show_meetings_and_unread_email(tmp_path, monkeypatch):
 
     app.google_cache = (0.0, None)
     results["google__gmail_search"] = ToolResult("Not signed in to Google.", is_error=True)
-    assert app.google() is None
+    # Phase 07: a failure used to hide the cards (None); now they keep what could be read and
+    # give one short reason and one action.
+    assert app.google() == {"events": [{"time": "14:30", "title": "Dentist"}], "emails": [],
+                            "error": "Gmail couldn't be read.", "action": "retry"}
 
 
 def test_pywebview_does_not_overwrite_our_functions():

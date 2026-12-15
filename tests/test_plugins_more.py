@@ -169,9 +169,12 @@ async def test_weather_command_with_wrong_city_or_offline(jarvis, monkeypatch):
     assert await say(jarvis, "What's the weather?") == (
         "I couldn't find Nowhere. Check the city in the weather settings.")
 
+    # Phase 07: a timeout is told apart from being offline (both used to say "can't reach").
     use_fake_weather(jarvis, monkeypatch, forecast=TimeoutError())
     assert await say(jarvis, "Will it rain today?") == (
-        "I can't reach the weather service right now.")
+        "The weather service took too long to answer. Try again in a moment.")
+    use_fake_weather(jarvis, monkeypatch, forecast=aiohttp.ClientConnectionError())
+    assert "can't reach the weather service" in await say(jarvis, "Will it rain today?")
 
 
 async def test_weather_dashboard_card(jarvis, monkeypatch):
@@ -500,7 +503,9 @@ async def test_first_use_opens_google_sign_in_once(google, monkeypatch):
     started = []
     monkeypatch.setattr(google, "sign_in", lambda: started.append("sign in"))
     result = await google.calendar_today({})
-    assert "Google sign-in" in result.content and not result.is_error
+    # Phase 07: a sign-in that is still pending is not data (it used to count as a success).
+    assert "Google sign-in" in result.content and result.is_error
+    assert result.reason == "sign_in_pending" and not result.empty
     await google.gmail_search({})
     await asyncio.sleep(0.1)
     assert started == ["sign in"]
@@ -556,19 +561,28 @@ def test_saved_login_is_used_and_renewed_when_expired(google, monkeypatch):
     assert google.credentials() is None
 
 
-def test_expired_google_sign_in_is_forgotten_so_the_next_use_signs_in_again(google, monkeypatch):
+async def test_expired_google_sign_in_is_kept_and_the_next_use_signs_in_again(google, monkeypatch):
+    """Phase 07: Jarvis never deletes the saved login by itself (it used to on a refused
+    renewal); the next request the user makes offers the sign-in, which replaces it."""
     module = sys.modules["jarvis_plugin_google"]
 
     class RevokedCredentials(FakeCredentials):
         def refresh(self, request):
             raise module.RefreshError("invalid_grant")
 
+    started = []
+    monkeypatch.setattr(google, "sign_in", lambda: started.append("sign in"))
     monkeypatch.setattr(module, "Credentials", RevokedCredentials)
     monkeypatch.setattr(module, "Request", lambda: None)
     google.ctx.secrets.set("token", "{}")
     RevokedCredentials.saved = RevokedCredentials(valid=False, refresh_token="old")
-    assert google.credentials() is None
-    assert google.ctx.secrets.saved == {}
+    with pytest.raises(module.RefreshError):
+        google.credentials()
+    assert google.ctx.secrets.saved == {"token": "{}"}
+    result = await google.calendar_today({})
+    await asyncio.sleep(0.05)
+    assert result.reason == "sign_in_pending" and started == ["sign in"]
+    assert google.ctx.secrets.saved == {"token": "{}"}
 
 
 async def test_web_answer_lists_the_pages_it_read(jarvis, monkeypatch):

@@ -121,7 +121,8 @@ def no_private_bits(result: ToolResult):
 # ---------- the shared list ----------
 
 def test_every_reason_has_a_sentence_and_a_recovery_step():
-    names = {"service": "Gmail", "place": "Springfield", "options": "a, b", "name": "Notepad"}
+    names = {"service": "Gmail", "place": "Springfield", "options": "a, b", "name": "Notepad",
+             "age": "5 minutes"}
     for code, reason in REASONS.items():
         assert reason.say and reason.fix, code
         result = failure(code, **names)
@@ -429,10 +430,12 @@ def test_the_window_gets_one_short_reason_and_one_action():
     calendar = failure("sign_in_needed", service="Google Calendar")
     inbox = ToolResult("No emails found.", empty=True)
     card = google_card(calendar, inbox)
-    assert card == {"events": [], "emails": [], "error": REASONS["sign_in_needed"].say.format(
-        service="Google Calendar"), "action": "connect"}
+    assert card == {"events": [], "emails": [], "error": "Google needs you to sign in.",
+                    "action": "connect"}
+    outage = google_card(ToolResult("x", empty=True), failure("service_down", service="Gmail"))
+    assert outage["error"] == "Gmail is having problems right now." and outage["action"] == "retry"
     fine = google_card(ToolResult("No events.", empty=True), inbox)
-    assert fine == {"events": [], "emails": [], "error": "", "action": ""}
+    assert fine == {"events": [], "emails": []}
 
 
 # ---------- weather ----------
@@ -483,7 +486,7 @@ async def test_weather_service_failures_have_their_own_reason(jarvis, monkeypatc
     weather_with(jarvis, monkeypatch, error)
     result = await jarvis.manager.run_tool("weather__forecast", {})
     assert result.is_error and result.reason == code
-    assert await say(jarvis, "what's the weather") == explain(code, service="The weather service")
+    assert await say(jarvis, "what's the weather") == explain(code, service="the weather service")
 
 
 async def test_a_broken_forecast_is_a_bad_answer_not_a_plugin_crash(jarvis, monkeypatch):
@@ -495,7 +498,7 @@ async def test_a_broken_forecast_is_a_bad_answer_not_a_plugin_crash(jarvis, monk
         result = await jarvis.manager.run_tool("weather__forecast", {})
         assert result.reason == "bad_answer"
         assert await say(jarvis, "what's the weather") == explain("bad_answer",
-                                                                  service="The weather service")
+                                                                  service="the weather service")
     assert jarvis.manager.plugins["weather"].status == "loaded"
 
 
@@ -593,3 +596,17 @@ async def test_a_launch_with_its_window_in_front_is_verified(jarvis, monkeypatch
     monkeypatch.setattr(plugin, "show", in_front)
     result = await jarvis.manager.run_tool("system__open_app", {"name": "Notepad"})
     assert result.content == "Notepad is open and in front." and not result.reason
+
+
+# ---------- the optional smoke check ----------
+
+async def test_the_smoke_check_never_signs_in_and_prints_no_content(monkeypatch):
+    import runpy
+    from pathlib import Path
+
+    script = runpy.run_path(str(Path(__file__).parent.parent / "scripts" / "smoke_services.py"),
+                            run_name="smoke")
+    assert (await script["check_google"]())[0].startswith("google: not checked")
+    secret = ToolResult("09:00: Synthetic private meeting", untrusted=True)
+    assert script["outcome"]("calendar today", secret) == "calendar today: ok (1 lines)"
+    assert script["outcome"]("x", failure("timeout", service="Gmail")) == "x: error timeout (0 lines)"

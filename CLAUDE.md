@@ -415,6 +415,15 @@ Each plugin = folder `plugins/<name>/` with:
 - Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step. Also `source`, `job_id`, `tool`, `expires_in`, `declined`.
   `Intent(preview=...)` shows what a "confirm" intent will do on the yes card
 - `ui/things.py` is the "My things" page. A click in the window is the yes that voice asks for
+- Failure codes (`core/failures.py` `REASONS`, Phase 07): a tool that failed sets `ToolResult.reason`
+  (not_set_up, sign_in_needed/pending/cancelled, permission_denied, rate_limited, timeout, offline,
+  service_down, bad_answer, unknown_outcome, no/unknown/ambiguous location, unknown_app, launch_failed;
+  `not_verified` and `stale` on results that aren't errors) and says one sentence plus one recovery step,
+  never the provider's text. `empty=True` marks a successful empty answer ("No events."); the tool log
+  keeps status ok/empty/unverified/error and the code (`tool_calls.reason`). Google: codes come from
+  HTTP status and Google's error reasons, a foreground request offers the sign-in once (shared, not
+  again after one that didn't finish until Connect), background calls never; the saved login is never
+  deleted; reads retry only temporary failures within `READ_DEADLINE`, writes go through `write()` once
 - `not_ready()` on a plugin says why it can't work yet (Google not connected, no city). Calls with
   `"background": true` then stop before they run or get logged
 - `Intent(quick=True)` may be one of several commands in a sentence ("next one and volume down",

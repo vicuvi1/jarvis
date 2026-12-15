@@ -22,6 +22,7 @@ from core.approvals import Approvals
 from core.bus import EventBus
 from core.continuity import Continuity
 from core.db import log_tool_call, open_shared, search_history, user_messages
+from core.failures import log_status
 from core.llm import LLMUnavailable
 from core.manifest import ManifestError, load_manifest, value_problems
 from core.mistakes import add_idea, counts, repeated
@@ -218,7 +219,7 @@ class PluginManager:
             result = ToolResult(f"The tool failed: {error}", is_error=True)
         else:
             info.failures = 0
-        log_tool_call(self.db, info.name, tool.name, args, "error" if result.is_error else "ok")
+        log_tool_call(self.db, info.name, tool.name, args, log_status(result), result.reason)
         return result
 
     async def run_safe_tool(self, full_name: str, args: dict) -> ToolResult:

@@ -1313,6 +1313,12 @@ function offersFrom(data) {
       "Start with the outline from " + data.briefing + ".", "Draft request",
       () => startTyping("In the background, prepare a Word briefing in the same format as " + data.briefing + " about "));
   }
+  if (data.google?.error) {
+    const connect = data.google.action === "connect";
+    offer("mail", data.google.error, connect ? "Your calendar and email show here again after that"
+      : "Your calendar and email couldn't be read just now", connect ? "Connect" : "Try again",
+      connect ? () => openConnect("google") : ask("What's on my calendar today?"));
+  }
   if (coming.length) {
     offer("today", `${coming[0].title} ${inWords(minutesUntil(coming[0].time))}`,
       [`At ${coming[0].time}`, coming.length > 1 ? `then ${coming.length - 1} more today` : "the last thing in your calendar today"].join(", "),

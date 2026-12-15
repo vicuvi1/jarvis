@@ -21,9 +21,9 @@ class Reason:
 # Actions the window knows: "connect" opens the Connect panel for that plugin, "retry" asks
 # again, "" shows nothing to press.
 REASONS = {
-    "not_set_up": Reason("{service} isn't set up yet.", "Open Connect in Jarvis and set it up.",
+    "not_set_up": Reason("{service} isn't set up yet.", "Set it up under Connect in Jarvis settings.",
                          "connect"),
-    "sign_in_needed": Reason("{service} needs you to sign in again.",
+    "sign_in_needed": Reason("{service} needs you to sign in.",
                              "Press Connect in Jarvis and sign in.", "connect"),
     "sign_in_pending": Reason("I opened the {service} sign-in in your browser.",
                               "Finish it there, then ask me again."),
@@ -45,6 +45,8 @@ REASONS = {
     "refused": Reason("{service} refused that request.", "Check what you asked for, then try again."),
     "unknown_outcome": Reason("I couldn't tell whether {service} got it.",
                               "Nothing was repeated. Check before trying again."),
+    "stale": Reason("{service} isn't answering, so this is from earlier ({age} ago).",
+                    "Ask again later for a fresh one.", "retry"),
     "no_location": Reason("I don't know your city yet.", "Say: my city is, and its name.",
                           "connect"),
     "unknown_place": Reason("I couldn't find a place called {place}.",
@@ -55,16 +57,19 @@ REASONS = {
                           "Say its name as the Start menu shows it."),
     "launch_failed": Reason("Windows couldn't start {name}.",
                             "Check that it is still installed, then try again."),
-    "not_verified": Reason("{name} was started, but its window didn't show up.",
+    "not_verified": Reason("{name} was started, but no window showed up yet.",
                            "Look for it in the taskbar."),
 }
+# About a whole account (Google), not one of its services: said with the account's name.
+ACCOUNT_REASONS = {"not_set_up", "sign_in_needed", "sign_in_pending", "sign_in_cancelled"}
 
 
 def explain(code: str, **names) -> str:
     """The sentence to say and the recovery step, e.g. "Gmail took too long to answer. Try
     again in a moment." """
     reason = REASONS[code]
-    return f"{reason.say.format(**names)} {reason.fix.format(**names)}"
+    text = f"{reason.say.format(**names)} {reason.fix.format(**names)}"
+    return text[0].upper() + text[1:]
 
 
 def failure(code: str, *, transient: bool | None = None, **names) -> ToolResult:

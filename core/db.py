@@ -164,6 +164,12 @@ def add_timing_details(db: sqlite3.Connection):
         add_column(db, "performance", column, kind)
 
 
+def add_tool_call_reasons(db: sqlite3.Connection):
+    """Phase 07 (2026-12-15): why a tool call failed, as a stable code (core/failures.py).
+    Only adds a column: older rows keep their status and have no reason."""
+    add_column(db, "tool_calls", "reason", "TEXT")
+
+
 def add_history(db: sqlite3.Connection, role: str, text: str, conversation: int | None = None,
                 channel: str = ""):
     """channel: where a question came from when it wasn't the PC ("telegram", "phone")."""
@@ -213,18 +219,24 @@ def user_messages(db: sqlite3.Connection, since: float) -> list[tuple[float, str
 
 def recent_tool_calls(db: sqlite3.Connection, limit: int = 50) -> list[dict]:
     rows = db.execute(
-        "SELECT ts, plugin, tool, args, status FROM tool_calls ORDER BY id DESC LIMIT ?", (limit,)
+        "SELECT ts, plugin, tool, args, status, COALESCE(reason, '') FROM tool_calls "
+        "ORDER BY id DESC LIMIT ?", (limit,)
     ).fetchall()
-    return [dict(zip(("ts", "plugin", "tool", "args", "status"), row, strict=True)) for row in rows]
+    return [dict(zip(("ts", "plugin", "tool", "args", "status", "reason"), row, strict=True))
+            for row in rows]
 
 
-def log_tool_call(db: sqlite3.Connection, plugin: str, tool: str, args: dict, status: str):
+def log_tool_call(db: sqlite3.Connection, plugin: str, tool: str, args: dict, status: str,
+                  reason: str = ""):
+    """status: ok, empty, unverified, error, or what the bridge did ("asked for a yes").
+    reason: the stable code from core/failures.py, never the provider's own error text."""
     db.execute(
-        "INSERT INTO tool_calls (ts, plugin, tool, args, status) VALUES (?, ?, ?, ?, ?)",
-        (time.time(), plugin, tool, json.dumps(logged_args(f'{plugin}__{tool}', args)), status),
+        "INSERT INTO tool_calls (ts, plugin, tool, args, status, reason) VALUES (?, ?, ?, ?, ?, ?)",
+        (time.time(), plugin, tool, json.dumps(logged_args(f'{plugin}__{tool}', args)), status,
+         reason),
     )
 
 
 # The core database's changes, in order (core/migrations.py). Add new ones at the end.
 CORE_STEPS = [add_missing_usage_columns, add_missing_turn_columns, add_conversations, add_history_index,
-              add_timing_details]
+              add_timing_details, add_tool_call_reasons]

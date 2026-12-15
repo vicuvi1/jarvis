@@ -8,6 +8,7 @@ briefing, as if the user had said "Good morning".
 import asyncio
 from datetime import date, datetime
 
+from core.failures import REASONS
 from core.idle import seconds_since_input
 from core.plugin import BasePlugin, Tool, ToolResult
 
@@ -20,6 +21,7 @@ SECTIONS = [
     ("Noticed while Jarvis was quiet (night, do not disturb)", "watchers__missed"),
 ]
 TOOL_ARGS = {"todo__list": {"today": True}}
+NOT_SET_UP = ("not_set_up", "no_location")
 
 CHECK_EVERY_SECS = 60
 ACTIVE_WITHIN_SECS = 60
@@ -79,10 +81,14 @@ class BriefingPlugin(BasePlugin):
         ]
 
     async def today(self, args: dict) -> ToolResult:
-        """What isn't set up yet (no city, Google not connected) is left out."""
+        """What isn't set up yet (no city, no Google client) is left out. A part that failed
+        is named with its reason, so an unreadable calendar never sounds like a free day."""
         parts = [f"Now: {datetime.now():%A %d %B %Y, %H:%M}"]
         for title, tool in SECTIONS:
             result = await self.ctx.run_tool(tool, {"background": True, **TOOL_ARGS.get(tool, {})})
             if not result.is_error:
                 parts.append(f"{title}:\n{result.content}")
+            elif result.reason in REASONS and result.reason not in NOT_SET_UP:
+                parts.append(f"{title}: couldn't be read right now ({result.content}) "
+                             "Don't say it is empty.")
         return ToolResult("\n\n".join(parts), untrusted=True)

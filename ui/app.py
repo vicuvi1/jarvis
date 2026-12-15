@@ -30,6 +30,7 @@ from core.db import (
     find_requests,
     recent_tool_calls,
 )
+from core.failures import ACCOUNT_REASONS, REASONS
 from core.latency import (
     average_latency,
     performance,
@@ -137,6 +138,28 @@ def preview_url(path: Path, longest: int = 1400) -> str:
 NO_RESTART = {"dictation_key", "explain_key", "stop_key", "graphics", "intelligence",
               "trust_youtube", "trust_wikipedia", "speak_phone_questions", "alerts_phone"}
 LIVE = {"follow_up", "barge_in", "quiet_music"}
+
+
+def google_card(calendar, inbox) -> dict:
+    """The Today and Mail cards: today's events and unread emails, or, when Google couldn't be
+    read, one short reason and one action ("connect" or "retry"). Never an empty day then."""
+    card = {
+        "events": [] if calendar.is_error else [
+            {"time": start.strftime("%H:%M"), "title": title}
+            for start, title in meetings_today(calendar.content, datetime.now())],
+        "emails": [] if inbox.is_error else [
+            {"sender": sender, "subject": subject} for _, sender, subject in emails(inbox.content)],
+    }
+    for result, service in ((calendar, "Google Calendar"), (inbox, "Gmail")):
+        if result.is_error:
+            reason = REASONS.get(result.reason)
+            service = "Google" if result.reason in ACCOUNT_REASONS else service
+            card["error"] = (reason.say.format(service=service) if reason
+                             else f"{service} couldn't be read.")
+            card["action"] = (reason.action or "retry") if reason else "retry"
+            break
+    return card
+
 
 class Api:
     """Methods the web page calls through window.pywebview.api."""
@@ -1076,14 +1099,7 @@ class JarvisApp:
                 timeout=15)
         except Exception:  # noqa: BLE001
             return cached
-        found = None
-        if not calendar.is_error and not inbox.is_error:
-            found = {
-                "events": [{"time": start.strftime("%H:%M"), "title": title}
-                           for start, title in meetings_today(calendar.content, datetime.now())],
-                "emails": [{"sender": sender, "subject": subject}
-                           for _, sender, subject in emails(inbox.content)],
-            }
+        found = google_card(calendar, inbox)
         self.google_cache = (time.time(), found)
         return found
 
@@ -1244,6 +1260,8 @@ class JarvisApp:
                                 "text": "Connect Google for your calendar and email"})
             elif not Secrets("google").get("token"):
                 missing.append({"plugin": "google", "text": "Sign in to Google"})
+            elif self.plugin("google").problem():
+                missing.append({"plugin": "google", "text": "Sign in to Google again"})
         if self.plugin("todo") and self.plugin("todo").not_ready():
             missing.append({"plugin": "todo", "text": "Connect Todoist for your to-do list"})
         return missing

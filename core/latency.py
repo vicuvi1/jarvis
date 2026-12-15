@@ -123,8 +123,9 @@ def reliability(db, now=None):
         mean = db.execute("SELECT AVG(total_ms) FROM performance WHERE ts>=? AND ts<?",
                           period).fetchone()[0]
         calls, ok = db.execute(
-            "SELECT COUNT(*), SUM(status='ok') FROM tool_calls "
-            "WHERE ts>=? AND ts<? AND status IN ('ok','error')", period).fetchone()
+            "SELECT COUNT(*), SUM(status IN ('ok','empty','unverified')) FROM tool_calls "
+            "WHERE ts>=? AND ts<? AND status IN ('ok','empty','unverified','error')",
+            period).fetchone()
         background = db.execute(
             "SELECT COUNT(*) FROM turns WHERE ts>=? AND ts<? AND how='jarvis' "
             "AND COALESCE(error,'') != ''", period).fetchone()[0]

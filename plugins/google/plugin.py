@@ -2,6 +2,13 @@
 
 The first time a tool runs, Jarvis opens Google's sign-in page in the browser. The login
 token is kept in Windows Credential Manager and renewed automatically after that.
+
+Failures (Phase 07) get a stable code from core/failures.py, found from Google's structured
+error data (HTTP status, error reason), never from its message text. A request the user made can
+open the sign-in once; checks in the background never do, and after a sign-in that didn't finish
+only the Connect button starts another. Jarvis never deletes or changes the saved login by
+itself. Reads are retried within READ_DEADLINE when the failure is temporary; anything that
+writes (events, email, drafts) is sent once and never repeated.
 """
 import asyncio
 import base64
@@ -12,13 +19,15 @@ from datetime import datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 
-from google.auth.exceptions import RefreshError
+import httplib2
+from google.auth.exceptions import RefreshError, TransportError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
+from core.failures import ACCOUNT_REASONS, REASONS, failure
 from core.plugin import BasePlugin, Tool, ToolResult
 from core.receipts import receipt
 
@@ -31,6 +40,7 @@ SCOPES = [
 COMPOSE = SCOPES[-1]
 NEEDS_COMPOSE = ("Drafts need one more Google permission. Open Jarvis settings, google plugin, "
                  "and press Connect again.")
+SIGN_IN_AGAIN = "Google needs you to sign in again. Press Connect in Jarvis."
 READ_BACK_TRIES = 3
 READ_BACK_PAUSE = 1.0
 UNCHECKED = " Google didn't show it back yet, so I couldn't check it."
@@ -38,10 +48,101 @@ NO_CLIENT = ("Google isn't set up yet. Add the OAuth client ID and secret in Jar
              "under the google plugin.")
 CLIENT_FILES = "client_secret*.json"
 NO_CLIENT_FILE = "I can't find the file in your Downloads folder. Its name starts with client_secret."
-SIGN_IN_STARTED = "I opened Google sign-in in your browser. Finish it there, then ask me again."
 NOT_SIGNED_IN = "Not signed in to Google."
 MAX_EMAILS = 10
 MAX_EMAIL_CHARS = 4000
+SERVICE_NAMES = {"calendar": "Google Calendar", "gmail": "Gmail"}
+# A read and its retries end within READ_DEADLINE seconds (the tool timeout is 25 s).
+READ_DEADLINE = 12.0
+READ_TRIES = 3
+RETRY_DELAYS = (0.5, 1.5)
+# Google's error reasons (error.errors[].reason, error.status, details[].reason).
+RATE_REASONS = {"rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "quotaExceeded",
+                "RATE_LIMIT_EXCEEDED", "RESOURCE_EXHAUSTED"}
+SETUP_REASONS = {"accessNotConfigured", "SERVICE_DISABLED"}
+REFRESH_REASONS = {"invalid_client": "not_set_up", "unauthorized_client": "not_set_up",
+                   "deleted_client": "not_set_up", "invalid_scope": "permission_denied"}
+pause = asyncio.sleep
+
+
+class GoogleFailure(Exception):
+    """Stops a call with a code from core/failures.py."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+class Refused(GoogleFailure):
+    """Google answered a write with a 4xx error: nothing was made or sent."""
+
+
+class Unsure(Exception):
+    """A write failed in a way that doesn't say whether Google did it."""
+
+
+def error_reasons(error: HttpError) -> set[str]:
+    """The reasons in Google's JSON error body."""
+    try:
+        body = json.loads(getattr(error, "content", b"") or b"{}")["error"]
+    except (ValueError, KeyError, TypeError):
+        return set()
+    if not isinstance(body, dict):
+        return set()
+    items = (body.get("errors") or []) + (body.get("details") or [])
+    reasons = {str(item.get("reason", "")) for item in items if isinstance(item, dict)}
+    return (reasons | {str(body.get("status") or "")}) - {""}
+
+
+def google_reason(error: BaseException) -> str | None:
+    """The failure code for an error from Google's client, or None for any other error."""
+    if isinstance(error, HttpError):
+        status, reasons = error.resp.status, error_reasons(error)
+        if status == 401:
+            return "sign_in_needed"
+        if status == 429 or reasons & RATE_REASONS:
+            return "rate_limited"
+        if reasons & SETUP_REASONS:
+            return "not_set_up"
+        if status == 403:
+            return "permission_denied"
+        if status in (404, 410):
+            return "not_found"
+        if status == 408:
+            return "timeout"
+        return "service_down" if status >= 500 else "refused"
+    if isinstance(error, RefreshError):
+        if getattr(error, "retryable", False):
+            return "service_down"
+        data = error.args[1] if len(error.args) > 1 and isinstance(error.args[1], dict) else {}
+        return REFRESH_REASONS.get(data.get("error"), "sign_in_needed")
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if isinstance(error, (TransportError, httplib2.HttpLib2Error, OSError)):
+        return "offline"
+    return None
+
+
+def retry_after(error: BaseException) -> float | None:
+    """Seconds Google asked us to wait (Retry-After), when it said so."""
+    if not isinstance(error, HttpError):
+        return None
+    try:
+        return float(error.resp.get("retry-after", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def write(request):
+    """Run one request that makes, changes or sends something, exactly once."""
+    try:
+        return request.execute()
+    except HttpError as error:
+        if 400 <= error.resp.status < 500 and error.resp.status != 408:
+            raise Refused(google_reason(error)) from None
+        raise Unsure from None
+    except Exception:  # noqa: BLE001 - it may have reached Google: never repeat it
+        raise Unsure from None
 
 
 def event_line(event: dict) -> str:
@@ -108,8 +209,8 @@ def read_back(look) -> dict | None:
             time.sleep(READ_BACK_PAUSE)
         try:
             found = look()
-        except HttpError as error:
-            if error.resp.status not in (404, 410):
+        except Exception as error:
+            if google_reason(error) is None:
                 raise
             found = None
         if found:
@@ -125,10 +226,12 @@ def gone(look) -> bool:
         try:
             if look().get("status") == "cancelled":
                 return True
-        except HttpError as error:
-            if error.resp.status in (404, 410):
+        except Exception as error:
+            code = google_reason(error)
+            if code == "not_found":
                 return True
-            raise
+            if code is None:
+                raise
     return False
 
 
@@ -142,24 +245,29 @@ class GooglePlugin(BasePlugin):
 
     async def setup(self):
         self.signing_in = False
+        self.sign_in_failed = False
+        self.needs_sign_in = False
 
     def not_ready(self) -> str | None:
         if not (self.ctx.settings.get("client_id") and self.ctx.settings.get("client_secret")):
             return NO_CLIENT
-        return None if self.ctx.secrets.get("token") else NOT_SIGNED_IN
+        if not self.ctx.secrets.get("token"):
+            return NOT_SIGNED_IN
+        return SIGN_IN_AGAIN if self.needs_sign_in else None
+
+    def problem(self) -> str | None:
+        return SIGN_IN_AGAIN if self.needs_sign_in else None
 
     def credentials(self) -> Credentials | None:
+        """The saved login, renewed when it expired. A refused renewal raises RefreshError and
+        leaves the saved login as it is: only the user's own sign-in replaces it."""
         saved = self.ctx.secrets.get("token")
         if not saved:
             return None
         info = json.loads(saved)
         creds = Credentials.from_authorized_user_info(info, info.get("scopes") or SCOPES)
         if not creds.valid and creds.refresh_token:
-            try:
-                creds.refresh(Request())
-            except RefreshError:
-                self.ctx.secrets.delete("token")
-                return None
+            creds.refresh(Request())
             self.ctx.secrets.set("token", creds.to_json())
         return creds if creds.valid else None
 
@@ -172,10 +280,28 @@ class GooglePlugin(BasePlugin):
                 return NO_CLIENT_FILE
             for key, value in client.items():
                 self.ctx.secrets.set(key, value)
+        self.sign_in_failed = False
         if not self.signing_in:
             self.signing_in = True
-            threading.Thread(target=self.sign_in, daemon=True).start()
+            threading.Thread(target=self.run_sign_in, daemon=True).start()
         return None
+
+    def run_sign_in(self):
+        try:
+            self.sign_in()
+        except Exception as error:  # noqa: BLE001 - closed page, timeout, no browser
+            self.ctx.log.warning(f"Google sign-in didn't finish: {type(error).__name__}")
+
+    def start_sign_in(self) -> str:
+        """Open the sign-in for a request the user made: one at a time, and not again after
+        one that didn't finish (then only Connect starts it)."""
+        if self.signing_in:
+            return "sign_in_pending"
+        if self.sign_in_failed:
+            return "sign_in_cancelled"
+        self.signing_in = True
+        asyncio.get_running_loop().run_in_executor(None, self.run_sign_in)
+        return "sign_in_pending"
 
     def sign_in(self):
         client = {"installed": {
@@ -189,21 +315,32 @@ class GooglePlugin(BasePlugin):
             creds = InstalledAppFlow.from_client_config(client, SCOPES).run_local_server(
                 port=0, open_browser=True, timeout_seconds=300)
             self.ctx.secrets.set("token", creds.to_json())
+            self.needs_sign_in = self.sign_in_failed = False
+        except BaseException:
+            self.sign_in_failed = True
+            raise
         finally:
             self.signing_in = False
 
     async def service(self, name: str, version: str, sign_in: bool = True):
-        """The API client, or None when not signed in (after starting the browser sign-in,
-        unless sign_in is False)."""
+        """The API client. Raises GoogleFailure when there is none: not set up, not signed in
+        (after offering the sign-in, when sign_in is True) or Google can't be reached."""
         if not (self.ctx.settings.get("client_id") and self.ctx.settings.get("client_secret")):
-            raise PermissionError(NO_CLIENT)
-        creds = await asyncio.to_thread(self.credentials)
+            raise GoogleFailure("not_set_up")
+        creds = None
+        if not self.needs_sign_in:
+            try:
+                creds = await asyncio.to_thread(self.credentials)
+            except Exception as error:
+                code = google_reason(error)
+                if code is None:
+                    raise
+                if code != "sign_in_needed":
+                    raise GoogleFailure(code) from None
+                self.needs_sign_in = True
         if creds:
             return build(name, version, credentials=creds, cache_discovery=False)
-        if sign_in and not self.signing_in:
-            self.signing_in = True
-            asyncio.get_running_loop().run_in_executor(None, self.sign_in)
-        return None
+        raise GoogleFailure(self.start_sign_in() if sign_in else "sign_in_needed")
 
     def can_compose(self) -> bool:
         """Tokens from before drafts existed lack the compose permission."""
@@ -211,17 +348,41 @@ class GooglePlugin(BasePlugin):
         scopes = (json.loads(saved).get("scopes") if saved else None) or SCOPES
         return COMPOSE in scopes
 
-    async def call(self, work, name: str, version: str, sign_in: bool = True) -> ToolResult:
-        """Run work(api). sign_in False is for plugins checking in the background (their
-        tool args have "background": true): no browser window opens on its own."""
-        try:
-            api = await self.service(name, version, sign_in)
-            if api is None:
-                return ToolResult(SIGN_IN_STARTED if sign_in else NOT_SIGNED_IN,
-                                  is_error=not sign_in)
-            return await asyncio.to_thread(work, api)
-        except PermissionError as error:
-            return ToolResult(str(error), is_error=True)
+    async def call(self, work, name: str, version: str, sign_in: bool = True,
+                   read: bool = False) -> ToolResult:
+        """Run work(api). sign_in False is for checks in the background (their tool args have
+        "background": true): no browser window opens on its own. A read is retried while the
+        failure is temporary, within READ_DEADLINE; a write runs once."""
+        service = SERVICE_NAMES[name]
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + READ_DEADLINE
+        for attempt in range(READ_TRIES if read else 1):
+            wait = None
+            try:
+                api = await self.service(name, version, sign_in)
+                if not read:
+                    return await asyncio.to_thread(work, api)
+                return await asyncio.wait_for(asyncio.to_thread(work, api), deadline - loop.time())
+            except Unsure:
+                self.ctx.log.warning(f"Google {name}: a write may or may not have happened")
+                return failure("unknown_outcome", service=service, transient=True)
+            except GoogleFailure as failed:
+                code = failed.code
+            except Exception as error:
+                code = google_reason(error)
+                if code is None:
+                    raise
+                wait = retry_after(error)
+            self.ctx.log.warning(f"Google {name}: {code} (try {attempt + 1})")
+            if not (read and REASONS[code].transient) or attempt == READ_TRIES - 1:
+                break
+            wait = RETRY_DELAYS[attempt] if wait is None else wait
+            if loop.time() + wait >= deadline:
+                break
+            await pause(wait)
+        if code in ACCOUNT_REASONS:
+            service = "Google"
+        return failure(code, service=service, transient=read and REASONS[code].transient)
 
     def tools(self) -> list[Tool]:
         return [
@@ -303,7 +464,7 @@ class GooglePlugin(BasePlugin):
             timeMax=end.astimezone().isoformat(), singleEvents=True, orderBy="startTime",
         ).execute().get("items", [])
         if not found:
-            return ToolResult("No events.")
+            return ToolResult("No events.", empty=True)
         days = {}
         for event in found:
             day = (event["start"].get("dateTime") or event["start"]["date"])[:10]
@@ -314,13 +475,13 @@ class GooglePlugin(BasePlugin):
     async def calendar_today(self, args: dict) -> ToolResult:
         today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         return await self.call(lambda api: self.list_events(api, today, today + timedelta(days=1)),
-                               "calendar", "v3", sign_in=not args.get("background"))
+                               "calendar", "v3", sign_in=not args.get("background"), read=True)
 
     async def calendar_events(self, args: dict) -> ToolResult:
         today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         end = today + timedelta(days=args.get("days", 7) + 1)
         return await self.call(lambda api: self.list_events(api, today, end), "calendar", "v3",
-                               sign_in=not args.get("background"))
+                               sign_in=not args.get("background"), read=True)
 
     async def calendar_add_event(self, args: dict) -> ToolResult:
         def add(api):
@@ -329,14 +490,14 @@ class GooglePlugin(BasePlugin):
                 return ToolResult("An event at a time needs an end time.", is_error=True)
             event = {"summary": args["title"], "location": args.get("location", ""),
                      "start": when_field(args["start"]), "end": when_field(end)}
-            made = api.events().insert(calendarId="primary", body=event).execute()
+            made = write(api.events().insert(calendarId="primary", body=event))
             found = read_back(lambda: api.events().get(calendarId="primary",
                                                        eventId=made["id"]).execute())
             ok = bool(found and found.get("summary") == args["title"]
                       and found.get("status") != "cancelled")
             proof = receipt("event_created", made["id"], f"{args['title']} on {args['start']}", ok)
             return ToolResult(f"Added {args['title']}." + ("" if ok else UNCHECKED), receipt=proof)
-        return await self.call(add, "calendar", "v3")
+        return await self.call(add, "calendar", "v3", sign_in=not args.get("background"))
 
     async def calendar_update_event(self, args: dict) -> ToolResult:
         def update(api):
@@ -347,17 +508,18 @@ class GooglePlugin(BasePlugin):
                 change["start"] = when_field(args["start"])
             if args.get("end"):
                 change["end"] = when_field(args["end"])
-            api.events().patch(calendarId="primary", eventId=args["event_id"], body=change).execute()
+            write(api.events().patch(calendarId="primary", eventId=args["event_id"], body=change))
             found = read_back(lambda: api.events().get(calendarId="primary",
                                                        eventId=args["event_id"]).execute())
             ok = bool(found and found.get("summary") == args["title"])
             proof = receipt("event_changed", args["event_id"], f"Changed to {args['title']}", ok)
             return ToolResult(f"Changed {args['title']}." + ("" if ok else UNCHECKED), receipt=proof)
-        return await self.call(update, "calendar", "v3")
+        return await self.call(update, "calendar", "v3", sign_in=not args.get("background"))
 
     async def event_target(self, args: dict) -> str:
-        api = await self.service("calendar", "v3", sign_in=False)
-        if not api:
+        try:
+            api = await self.service("calendar", "v3", sign_in=False)
+        except GoogleFailure:
             return ""
         request = api.events().get(calendarId="primary", eventId=args["event_id"])
         event = await asyncio.to_thread(request.execute)
@@ -368,12 +530,12 @@ class GooglePlugin(BasePlugin):
 
     async def calendar_delete_event(self, args: dict) -> ToolResult:
         def delete(api):
-            api.events().delete(calendarId="primary", eventId=args["event_id"]).execute()
+            write(api.events().delete(calendarId="primary", eventId=args["event_id"]))
             ok = gone(lambda: api.events().get(calendarId="primary",
                                                eventId=args["event_id"]).execute())
             proof = receipt("event_deleted", args["event_id"], f"Deleted {args['title']}", ok)
             return ToolResult(f"Deleted {args['title']}." + ("" if ok else UNCHECKED), receipt=proof)
-        return await self.call(delete, "calendar", "v3")
+        return await self.call(delete, "calendar", "v3", sign_in=not args.get("background"))
 
     async def gmail_search(self, args: dict) -> ToolResult:
         def search(api):
@@ -381,7 +543,7 @@ class GooglePlugin(BasePlugin):
                 userId="me", q=args.get("query", "in:inbox"), maxResults=args.get("count", 3),
             ).execute().get("messages", [])
             if not ids:
-                return ToolResult("No emails found.")
+                return ToolResult("No emails found.", empty=True)
             lines = []
             for item in ids:
                 message = api.users().messages().get(
@@ -391,7 +553,7 @@ class GooglePlugin(BasePlugin):
                              f"Subject: {header(message, 'Subject')}\n"
                              f"Date: {header(message, 'Date')}\nPreview: {message.get('snippet', '')}")
             return ToolResult("\n\n".join(lines), untrusted=True)
-        return await self.call(search, "gmail", "v1", sign_in=not args.get("background"))
+        return await self.call(search, "gmail", "v1", sign_in=not args.get("background"), read=True)
 
     async def gmail_read(self, args: dict) -> ToolResult:
         def read(api):
@@ -400,7 +562,7 @@ class GooglePlugin(BasePlugin):
             return ToolResult(f"From: {header(message, 'From')}\nSubject: {header(message, 'Subject')}\n"
                               f"Date: {header(message, 'Date')}\n\n{body[:MAX_EMAIL_CHARS]}",
                               untrusted=True)
-        return await self.call(read, "gmail", "v1", sign_in=not args.get("background"))
+        return await self.call(read, "gmail", "v1", sign_in=not args.get("background"), read=True)
 
     @staticmethod
     def message_for(api, args: dict) -> dict:
@@ -422,7 +584,7 @@ class GooglePlugin(BasePlugin):
 
     async def gmail_send(self, args: dict) -> ToolResult:
         def send(api):
-            sent = api.users().messages().send(userId="me", body=self.message_for(api, args)).execute()
+            sent = write(api.users().messages().send(userId="me", body=self.message_for(api, args)))
             found = read_back(lambda: api.users().messages().get(
                 userId="me", id=sent["id"], format="metadata",
                 metadataHeaders=["To", "Subject"]).execute())
@@ -431,7 +593,7 @@ class GooglePlugin(BasePlugin):
             proof = receipt("email_sent", sent["id"],
                             f"Email to {args['to']}, subject {args['subject']}", ok)
             return ToolResult(f"Sent to {args['to']}." + ("" if ok else UNCHECKED), receipt=proof)
-        return await self.call(send, "gmail", "v1")
+        return await self.call(send, "gmail", "v1", sign_in=not args.get("background"))
 
     async def gmail_sent(self, args: dict) -> dict | None:
         """The email in Sent from the last day, when we can't tell whether it went out."""
@@ -441,18 +603,21 @@ class GooglePlugin(BasePlugin):
                 userId="me", q=f'in:sent to:{args["to"]} subject:"{subject}" newer_than:1d',
                 maxResults=1).execute().get("messages", [])
             return found[0]["id"] if found else None
-        api = await self.service("gmail", "v1", sign_in=False)
-        found = await asyncio.to_thread(look, api) if api else None
+        try:
+            api = await self.service("gmail", "v1", sign_in=False)
+        except GoogleFailure:
+            return None
+        found = await asyncio.to_thread(look, api)
         return receipt("email_sent", found, f"Email to {args['to']}, subject {args['subject']}",
                        True) if found else None
 
     async def gmail_draft(self, args: dict) -> ToolResult:
         if self.ctx.secrets.get("token") and not self.can_compose():
-            return ToolResult(NEEDS_COMPOSE, is_error=True)
+            return ToolResult(NEEDS_COMPOSE, is_error=True, reason="permission_denied")
 
         def draft(api):
-            made = api.users().drafts().create(
-                userId="me", body={"message": self.message_for(api, args)}).execute()
+            made = write(api.users().drafts().create(
+                userId="me", body={"message": self.message_for(api, args)}))
             found = read_back(lambda: api.users().drafts().get(
                 userId="me", id=made["id"], format="metadata").execute())
             proof = receipt("email_drafted", made["id"],

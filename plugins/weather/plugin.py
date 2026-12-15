@@ -1,8 +1,16 @@
-"""Weather from Open-Meteo: city name -> coordinates (geocoding API) -> forecast API."""
+"""Weather from Open-Meteo: city name -> coordinates (geocoding API) -> forecast API.
+
+Phase 07: what went wrong is told apart with the codes in core/failures.py: no city yet
+(no_location), a name several places share (ambiguous_location), no such place (unknown_place)
+and the service failing (offline, timeout, rate_limited, service_down, bad_answer). When the
+service fails, a forecast fetched in the last STALE_AFTER_SECS is given, said to be from earlier.
+"""
+import time
 from datetime import date
 
 import aiohttp
 
+from core.failures import explain, failure
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -23,10 +31,85 @@ WEATHER_WORDS = {
 
 
 RAIN_LINE = "Chance of rain in the next hours:"
+SERVICE = "the weather service"
+STALE_AFTER_SECS = 3 * 3600
+PLACES_ASKED = 5
+# A namesake this many times bigger is the place people mean ("Paris" is in France).
+CLEARLY_BIGGER = 5
 
 
 class PlaceNotFound(Exception):
     pass
+
+
+class Ambiguous(Exception):
+    """Several places have the name and none is clearly the one meant."""
+
+    def __init__(self, name: str, options: list[str]):
+        super().__init__(name)
+        self.name, self.options = name, options
+
+
+class BadAnswer(Exception):
+    """The forecast is missing what we read from it."""
+
+
+def place_label(found: dict) -> str:
+    return ", ".join(part for part in (found["name"], found.get("admin1") or found.get("country")) if part)
+
+
+def namesakes(asked: str, results: list[dict]) -> list[str]:
+    """The places sharing the first result's name when none of them is clearly the one meant;
+    empty when the name is clear. "Springfield, Illinois" is never ambiguous."""
+    if "," in asked:
+        return []
+    name = results[0]["name"].lower()
+    same = [found for found in results if found["name"].lower() == name]
+    labels = list(dict.fromkeys(place_label(found) for found in same))
+    if len(labels) < 2:
+        return []
+    first, second = (found.get("population") or 0 for found in same[:2])
+    return [] if second and first >= CLEARLY_BIGGER * second else labels[:3]
+
+
+def check_forecast(data: dict):
+    """Raises BadAnswer when a number we read is missing."""
+    try:
+        current, daily = data["current"], data["daily"]
+        needed = [current["temperature_2m"], current["weather_code"], current["wind_speed_10m"]]
+        for index in range(min(2, len(daily["time"]))):
+            needed += [daily["weather_code"][index], daily["temperature_2m_max"][index],
+                       daily["temperature_2m_min"][index]]
+        if not daily["time"]:
+            raise BadAnswer
+    except (KeyError, IndexError, TypeError) as error:
+        raise BadAnswer from error
+    if any(not isinstance(value, int | float) for value in needed):
+        raise BadAnswer
+
+
+def weather_reason(error: BaseException) -> str | None:
+    """The failure code for an error while asking the weather service."""
+    if isinstance(error, BadAnswer | aiohttp.ContentTypeError | ValueError):
+        return "bad_answer"
+    if isinstance(error, aiohttp.ClientResponseError):
+        if error.status == 429:
+            return "rate_limited"
+        return "service_down" if error.status >= 500 else "refused"
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if isinstance(error, aiohttp.ClientError | OSError):
+        return "offline"
+    return None
+
+
+def age_words(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    if minutes < 1:
+        return "less than a minute"
+    if minutes < 90:
+        return f"{minutes} minute{'s' if minutes != 1 else ''}"
+    return f"{round(minutes / 60)} hours"
 
 
 def describe_day(daily: dict, index: int) -> str:
@@ -52,6 +135,7 @@ class WeatherPlugin(BasePlugin):
 
     async def setup(self):
         self.places: dict[str, tuple] = {}
+        self.last_good: dict[str, tuple[float, tuple[str, dict]]] = {}
 
     def not_ready(self) -> str | None:
         return None if self.ctx.settings.get("city") else NO_CITY
@@ -59,7 +143,7 @@ class WeatherPlugin(BasePlugin):
     async def set_city(self, city: str) -> str | None:
         """Save the user's city if the weather service knows it; returns the official name."""
         try:
-            name, _, _ = await self.place(city)
+            name, _, _ = await self.place(city, saved=True)
         except PlaceNotFound:
             return None
         self.ctx.settings.set("city", name)
@@ -67,14 +151,27 @@ class WeatherPlugin(BasePlugin):
 
     async def city_intent(self, match: IntentMatch) -> str | None:
         """Not a known place: None lets Claude work out which city was meant."""
-        if not await self.set_city(match.groups["city"]):
-            return None
+        try:
+            if not await self.set_city(match.groups["city"]):
+                return None
+        except Ambiguous as found:
+            return explain("ambiguous_location", place=found.name, options=" or ".join(found.options))
+        except Exception as error:
+            if weather_reason(error) is None:
+                raise
+            return explain(weather_reason(error), service=SERVICE)
         return f"Got it. {await self.weather_intent(IntentMatch(match.text, {}))}"
 
     async def set_city_tool(self, args: dict) -> ToolResult:
-        name = await self.set_city(args["city"])
+        try:
+            name = await self.set_city(args["city"])
+        except Exception as error:
+            if weather_reason(error) is None:
+                raise
+            return failure(weather_reason(error), service=SERVICE)
         if not name:
-            return ToolResult(f"No place called {args['city']} was found.", is_error=True)
+            return ToolResult(f"No place called {args['city']} was found.", is_error=True,
+                              reason="unknown_place")
         forecast = await self.forecast_tool({})
         return ToolResult(f"Saved {name} as the user's city.\n{forecast.content}")
 
@@ -86,18 +183,25 @@ class WeatherPlugin(BasePlugin):
             response.raise_for_status()
             return await response.json()
 
-    async def place(self, city: str) -> tuple[str, float, float]:
+    async def place(self, city: str, saved: bool = False) -> tuple[str, float, float]:
+        """saved: the user's own city, or one they are saving: the first match is it."""
         key = city.strip().lower()
         if key not in self.places:
-            data = await self.get_json(GEOCODING_URL, {"name": city, "count": 1})
-            if not data.get("results"):
+            data = await self.get_json(GEOCODING_URL, {"name": city, "count": PLACES_ASKED})
+            results = [found for found in data.get("results") or []
+                       if isinstance(found, dict) and found.get("name")
+                       and found.get("latitude") is not None and found.get("longitude") is not None]
+            if not results:
                 raise PlaceNotFound(city)
-            found = data["results"][0]
+            options = [] if saved else namesakes(city, results)
+            if options:
+                raise Ambiguous(results[0]["name"], options)
+            found = results[0]
             self.places[key] = (found["name"], found["latitude"], found["longitude"])
         return self.places[key]
 
     async def forecast(self, city: str) -> tuple[str, dict]:
-        name, latitude, longitude = await self.place(city)
+        name, latitude, longitude = await self.place(city, saved=city == self.ctx.settings.get("city"))
         data = await self.get_json(FORECAST_URL, {
             "latitude": latitude,
             "longitude": longitude,
@@ -110,7 +214,28 @@ class WeatherPlugin(BasePlugin):
             "timezone": "auto",
             "forecast_days": 7,
         })
+        check_forecast(data)
+        self.last_good[city.strip().lower()] = (time.time(), (name, data))
         return name, data
+
+    async def forecast_or_earlier(self, city: str) -> tuple[str, dict, str]:
+        """(place, forecast, stale note). When the service fails, a forecast from the last
+        STALE_AFTER_SECS comes back with a note saying it is from earlier; otherwise the
+        error is raised. PlaceNotFound and Ambiguous are raised as they are."""
+        try:
+            name, data = await self.forecast(city)
+            return name, data, ""
+        except (PlaceNotFound, Ambiguous):
+            raise
+        except Exception as error:
+            if weather_reason(error) is None:
+                raise
+            fetched_at, found = self.last_good.get(city.strip().lower(), (0.0, None))
+            age = time.time() - fetched_at
+            if not found or age > STALE_AFTER_SECS:
+                raise
+            self.ctx.log.warning(f"Weather: {weather_reason(error)}, giving the forecast from earlier")
+            return *found, explain("stale", service=SERVICE, age=age_words(age))
 
     async def summary(self) -> dict:
         """Current weather for the user's city, for the dashboard card."""
@@ -118,13 +243,17 @@ class WeatherPlugin(BasePlugin):
         if not city:
             return {"error": NO_CITY_CARD}
         try:
-            name, data = await self.forecast(city)
+            name, data, stale = await self.forecast_or_earlier(city)
         except PlaceNotFound:
             return {"error": f"I couldn't find {city}."}
-        except (aiohttp.ClientError, TimeoutError):
-            return {"error": OFFLINE}
+        except Exception as error:
+            code = weather_reason(error)
+            if code is None:
+                raise
+            return {"error": OFFLINE if code == "offline" else explain(code, service=SERVICE)}
         current, daily = data["current"], data["daily"]
         return {
+            **({"stale": True} if stale else {}),
             "city": name,
             "unit": "F" if self.ctx.settings.get("units") == "fahrenheit" else "C",
             "temp": round(current["temperature_2m"]),
@@ -189,32 +318,43 @@ class WeatherPlugin(BasePlugin):
         if not city:
             return NO_CITY
         try:
-            _, data = await self.forecast(city)
+            _, data, stale = await self.forecast_or_earlier(city)
         except PlaceNotFound:
             if match.groups.get("place"):
                 return None
             return f"I couldn't find {city}. Check the city in the weather settings."
-        except (aiohttp.ClientError, TimeoutError):
-            return OFFLINE
+        except Ambiguous as found:
+            return explain("ambiguous_location", place=found.name, options=" or ".join(found.options))
+        except Exception as error:
+            if weather_reason(error) is None:
+                raise
+            return explain(weather_reason(error), service=SERVICE)
         daily = data["daily"]
+        note = f" {stale}" if stale else ""
         if match.groups.get("day") == "tomorrow":
-            return f"Tomorrow: {describe_day(daily, 1)}."
+            return f"Tomorrow: {describe_day(daily, 1)}.{note}"
         current = data["current"]
         words = WEATHER_WORDS.get(current["weather_code"], "mixed weather")
         return (f"It's {round(current['temperature_2m'])} degrees and {words}. "
-                f"Today: {describe_day(daily, 0)}.")
+                f"Today: {describe_day(daily, 0)}.{note}")
 
     async def forecast_tool(self, args: dict) -> ToolResult:
         city = args.get("city") or self.ctx.settings.get("city")
         if not city:
             return ToolResult("Jarvis doesn't know the user's city. Ask which city they are in, "
-                              "then save it with weather__set_city.", is_error=True)
+                              "then save it with weather__set_city.", is_error=True,
+                              reason="no_location")
         try:
-            name, data = await self.forecast(city)
+            name, data, stale = await self.forecast_or_earlier(city)
         except PlaceNotFound:
-            return ToolResult(f"No place called {city} was found.", is_error=True)
-        except (aiohttp.ClientError, TimeoutError):
-            return ToolResult(OFFLINE, is_error=True)
+            return ToolResult(f"No place called {city} was found.", is_error=True,
+                              reason="unknown_place")
+        except Ambiguous as found:
+            return failure("ambiguous_location", place=found.name, options=" or ".join(found.options))
+        except Exception as error:
+            if weather_reason(error) is None:
+                raise
+            return failure(weather_reason(error), service=SERVICE)
         current = data["current"]
         unit = "F" if self.ctx.settings.get("units") == "fahrenheit" else "C"
         words = WEATHER_WORDS.get(current["weather_code"], "mixed")
@@ -226,4 +366,6 @@ class WeatherPlugin(BasePlugin):
         rain = rain_by_hour(data.get("hourly") or {})
         if rain:
             lines.append(f"{RAIN_LINE} {rain}")
+        if stale:
+            return ToolResult("\n".join([stale, *lines]), reason="stale")
         return ToolResult("\n".join(lines))

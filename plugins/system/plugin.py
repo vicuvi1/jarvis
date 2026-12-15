@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from PIL import ImageGrab
 from pycaw.pycaw import AudioUtilities
 
+from core.failures import explain, failure
 from core.plugin import UNDO_WITHIN_SECS, BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 LIST_APPS = ["powershell.exe", "-NoProfile", "-Command", "Get-StartApps | ConvertTo-Json -Compress"]
@@ -265,6 +266,14 @@ def spoken_name(name: str) -> str:
 
 def is_site(name: str) -> bool:
     return any(site.lower() == name.strip().lower() for site in SITES)
+
+
+class LaunchFailed(Exception):
+    """Windows refused to start the app (os.startfile raised)."""
+
+    def __init__(self, app: str):
+        super().__init__(app)
+        self.app = app
 
 
 def find_app(name: str, apps: dict) -> tuple[str, str] | None:
@@ -846,7 +855,11 @@ class SystemPlugin(BasePlugin):
         if not app:
             return self.open_site(name)
         app_name, app_id = app
-        os.startfile(f"shell:AppsFolder\\{app_id}")
+        try:
+            os.startfile(f"shell:AppsFolder\\{app_id}")
+        except OSError as error:
+            self.ctx.log.warning(f"Opening {app_name} failed: {type(error).__name__}")
+            raise LaunchFailed(app_name) from None
         return app_name
 
     def open_site(self, name: str) -> str | None:
@@ -867,7 +880,10 @@ class SystemPlugin(BasePlugin):
             if len(names) > 1 and not all(self.known(name) for name in names):
                 return None
         before = {handle for handle, _, _ in open_windows()}
-        opened = [await self.open_app(name) for name in names]
+        try:
+            opened = [await self.open_app(name) for name in names]
+        except LaunchFailed as failed:
+            return explain("launch_failed", name=failed.app)
         if not all(opened):
             return None
         for name in opened:
@@ -918,7 +934,10 @@ class SystemPlugin(BasePlugin):
             return ToolResult("Jarvis doesn't open terminals or system administration tools automatically.",
                               is_error=True)
         before = {handle for handle, _, _ in open_windows()}
-        opened = await self.open_app(args["name"])
+        try:
+            opened = await self.open_app(args["name"])
+        except LaunchFailed as failed:
+            return failure("launch_failed", name=failed.app)
         if not opened:
             near = difflib.get_close_matches(args["name"].lower(), self.apps, n=3, cutoff=0.5)
             similar = f" Similar apps: {', '.join(near)}." if near else ""
@@ -926,16 +945,19 @@ class SystemPlugin(BasePlugin):
                               f"{similar} For a website, use system__open_website with its "
                               "address. If it is the user's own name for something, ask once "
                               "which app or website they mean, then save it with "
-                              "system__remember_name and open it.", is_error=True)
+                              "system__remember_name and open it.", is_error=True,
+                              reason="unknown_app")
         if opened.lower() not in self.apps:
             return ToolResult(f"Opened {opened} in the browser.")
+        shown = await self.show(opened, before)
+        if shown == NOT_SEEN:
+            return ToolResult(f"{explain('not_verified', name=opened)} Say it is starting; don't "
+                              "say it opened.", reason="not_verified")
         return ToolResult({
             IN_FRONT: f"{opened} is open and in front.",
             BEHIND: f"{opened} is open, but Windows kept it behind another window: its button "
                     "in the taskbar flashes.",
-            NOT_SEEN: f"{opened} was started, but no window showed up yet. Say it is starting, "
-                      "not that it is open.",
-        }[await self.show(opened, before)])
+        }[shown])
 
     async def open_website_tool(self, args: dict) -> ToolResult:
         url = args["url"].strip()
