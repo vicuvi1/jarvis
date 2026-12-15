@@ -103,7 +103,7 @@ async def test_claude_gets_the_old_conversation_before_the_next_question():
     from brain.confirm import ConfirmGate
     from brain.pipeline import RouterProcessor
 
-    async def no_answer(text):
+    async def no_answer(text, own_words):
         return None
 
     router = RouterProcessor(SimpleNamespace(answer=no_answer), ConfirmGate(None), lambda text: None)

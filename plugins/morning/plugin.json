@@ -81,7 +81,7 @@
     "wind_down": {
       "type": "boolean",
       "title": "Wind down at bedtime",
-      "description": "With the bedtime reminder: volume down to 30 % and music paused.",
+      "description": "With the bedtime reminder: music paused, and Jarvis asks whether to turn the volume down to 30 %.",
       "default": true
     },
     "challenge": {

@@ -497,7 +497,7 @@ class ProtocolsPlugin(BasePlugin):
                 return "A protocol can't run or change protocols this way."
             if tool not in allowed:
                 return (f"{tool!r} can't be a step: it doesn't exist or it needs the user's "
-                        "confirmation each time.")
+                        "confirmation each time. protocols__draft can use one that needs a yes.")
         return None
 
     async def save_tool(self, args: dict) -> ToolResult:
@@ -739,11 +739,16 @@ class ProtocolsPlugin(BasePlugin):
         said = triggers.phrase_of(match.groups["name"])
         return await self.run_and_tell(self.phrases.get(said, said), "voice")
 
+    def needs_tool_yes(self, step: dict) -> bool:
+        """A step that is another plugin's tool (volume, open an app), and that tool asks."""
+        safe = self.ctx.safe_tools() if self.ctx.safe_tools else {}
+        name = step["tool"] if step["do"] == "tool" else TOOL_STEPS.get(step["do"], ("",))[0]
+        return bool(name) and name not in safe
+
     def quick(self, protocol: dict) -> bool:
         """Only tools that need no yes and words: it runs at once and its report is the answer."""
-        safe = self.ctx.safe_tools() if self.ctx.safe_tools else {}
         return all(step["do"] in QUICK_KINDS and not step.get("ask")
-                   and (step["do"] != "tool" or step["tool"] in safe)
+                   and not self.needs_tool_yes(step)
                    for step in protocol["steps"])
 
     async def run_and_tell(self, name: str, trigger: str = "window") -> str | None:
@@ -824,9 +829,8 @@ class ProtocolsPlugin(BasePlugin):
     def acts_outward(self, protocol: dict) -> bool:
         """Whether an event may only start it after a yes: the mouse or keyboard, n8n, a job,
         another protocol, or a tool that isn't "safe"."""
-        safe = self.ctx.safe_tools() if self.ctx.safe_tools else {}
         return asks_first(protocol["steps"]) or any(
-            step["do"] in OUTWARD_KINDS or (step["do"] == "tool" and step["tool"] not in safe)
+            step["do"] in OUTWARD_KINDS or self.needs_tool_yes(step)
             for step in flat(protocol["steps"]))
 
     async def on_event(self, event: dict):
@@ -966,12 +970,15 @@ class ProtocolsPlugin(BasePlugin):
             title = (window_in_front() or (0, ""))[1]
         return must_ask(step, name_there, title)
 
-    async def do(self, step: dict, guard: Guard):
-        """A step that uses another plugin's tool, the mouse, the keyboard, n8n or waits."""
+    async def do(self, step: dict, guard: Guard, yes: bool = False):
+        """A step that uses another plugin's tool, the mouse, the keyboard, n8n or waits.
+        yes: the user just clicked this one step, so a tool that asks may run."""
         kind = step["do"]
         if kind in TOOL_STEPS:
             tool, field = TOOL_STEPS[kind]
-            result = await guard.during(self.ctx.run_tool(tool, {field: step[field]}))
+            run = (self.ctx.run_agent_tool if yes and self.needs_tool_yes(step)
+                   else self.ctx.run_tool)
+            result = await guard.during(run(tool, {field: step[field]}))
             if result.is_error:
                 raise CantDo(result.content)
         elif kind == "n8n":
@@ -1027,7 +1034,7 @@ class ProtocolsPlugin(BasePlugin):
         try:
             step = clean_step(step)
             await guard.wait_until_still()
-            await self.do(step, guard)
+            await self.do(step, guard, yes=True)
         except (CantDo, Stopped) as problem:
             return str(problem)
         finally:

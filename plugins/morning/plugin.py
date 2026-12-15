@@ -648,7 +648,8 @@ class MorningPlugin(BasePlugin):
             return
         level = await self.volume()
         if level is not None and level > WIND_DOWN_VOLUME:
-            await self.volume(WIND_DOWN_VOLUME)
+            await self.ctx.bus.publish("ask_volume", {"level": WIND_DOWN_VOLUME,
+                                                      "why": "It's nearly bedtime."})
         await self.tool("media__control", {"action": "pause"})
 
     def start_ringing(self):
@@ -755,7 +756,8 @@ class MorningPlugin(BasePlugin):
         if level is None:
             result = await self.tool("system__get_volume", {})
             return None if not result or result.is_error else int(result.content)
-        await self.tool("system__set_volume", {"level": level})
+        # Nobody can say yes while asleep. The user set this alarm and its "loudest" themselves.
+        await self.ctx.bus.publish("alarm_volume", level)
         return level
 
     def stop_ringing(self):
@@ -1169,18 +1171,18 @@ class MorningPlugin(BasePlugin):
                    handler=self.test_alarm, examples=["Test the alarm"]),
             Intent(patterns=[rf"(?:turn|switch) (?P<switch>on|off) {ALARM}",
                              rf"(?:turn|switch) {ALARM} (?P<switch>on|off)"],
-                   handler=self.alarm_on_off, examples=["Turn off the morning alarm"]),
+                   handler=self.alarm_on_off, own_words=True, examples=["Turn off the morning alarm"]),
             Intent(patterns=[(rf"(?:set|change|move|put) {ALARM} (?:to|for|at) {CLOCK}"
                              rf"(?: (?P<days>every day|on weekdays|every weekday))?"),
                              (rf"wake me(?: up)? (?:at )?{CLOCK} (?P<days>every (?:morning|day)|each morning|"
                              rf"daily|on weekdays|every weekday)")],
-                   handler=self.set_time,
+                   handler=self.set_time, own_words=True,
                    examples=["Wake me up at 6 every morning", "Set my wake-up time to 6:30"]),
             Intent(patterns=[rf"(?:skip|cancel) {ALARM} (?:for )?tomorrow",
                              r"(?:skip|cancel) tomorrow'?s? (?:morning )?alarm",
                              r"no (?:wake[- ]?up |morning )?alarm tomorrow",
                              r"(?:let me|i want to) sleep in tomorrow"],
-                   handler=self.skip_tomorrow, examples=["No alarm tomorrow"]),
+                   handler=self.skip_tomorrow, own_words=True, examples=["No alarm tomorrow"]),
             Intent(patterns=[r"how (?:did|long did|well did) i sleep(?: last night)?",
                              r"how much (?:did i sleep|sleep did i get)(?: last night)?"],
                    handler=self.how_did_i_sleep, examples=["How did I sleep?"]),

@@ -67,6 +67,11 @@ def get_volume() -> int:
     return round(speakers().GetMasterVolumeLevelScalar() * 100)
 
 
+def speaker_name() -> str:
+    """The device sound plays on now ("Headphones (Buds)")."""
+    return AudioUtilities.GetSpeakers().FriendlyName or ""
+
+
 def set_volume(level: int) -> int:
     level = max(0, min(100, level))
     volume = speakers()
@@ -205,8 +210,12 @@ class SystemPlugin(BasePlugin):
         self.showing: set[asyncio.Task] = set()
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, target TEXT)")
+        self.unsubscribe = [self.ctx.bus.subscribe("alarm_volume", self.volume),
+                            self.ctx.bus.subscribe("ask_volume", self.ask_volume)]
 
     async def teardown(self):
+        for unsubscribe in self.unsubscribe:
+            unsubscribe()
         for task in self.showing:
             task.cancel()
 
@@ -218,6 +227,7 @@ class SystemPlugin(BasePlugin):
                           r"(?:turn up|raise|increase) (?:the )?(?:volume|music|sound)"],
                 handler=self.volume_up,
                 quick=True,
+                own_words=True,
                 examples=["Volume up"],
             ),
             Intent(
@@ -226,24 +236,28 @@ class SystemPlugin(BasePlugin):
                           r"(?:turn down|lower|reduce|decrease) (?:the )?(?:volume|music|sound)"],
                 handler=self.volume_down,
                 quick=True,
+                own_words=True,
                 examples=["Volume down"],
             ),
             Intent(
                 patterns=[r"(?:set (?:the )?)?volume (?:to )?(?P<level>\d{1,3})(?: ?%| percent)?"],
                 handler=self.volume_to,
                 quick=True,
+                own_words=True,
                 examples=["Set the volume to 40"],
             ),
             Intent(
                 patterns=[r"mute(?: the)?(?: sound| volume| audio| speakers)?"],
                 handler=self.mute,
                 quick=True,
+                own_words=True,
                 examples=["Mute the sound"],
             ),
             Intent(
                 patterns=[r"unmute(?: the)?(?: sound| volume| audio| speakers)?"],
                 handler=self.unmute,
                 quick=True,
+                own_words=True,
                 examples=["Unmute"],
             ),
             Intent(
@@ -287,6 +301,7 @@ class SystemPlugin(BasePlugin):
             Intent(
                 patterns=[r"when i say (?P<name>.+?),? (?:i mean|open) (?P<target>.+)"],
                 handler=self.teach_intent,
+                own_words=True,
                 examples=["When I say my money app, I mean Excel"],
             ),
         ]
@@ -308,6 +323,10 @@ class SystemPlugin(BasePlugin):
                     "required": ["level"],
                 },
                 handler=self.set_volume_tool,
+                risk="confirm",
+                confirm_prompt="Set {verified_target}?",
+                preview=self.volume_preview,
+                target=self.volume_target,
             ),
             Tool(
                 name="set_mute",
@@ -318,6 +337,9 @@ class SystemPlugin(BasePlugin):
                     "required": ["muted"],
                 },
                 handler=self.set_mute_tool,
+                risk="confirm",
+                confirm_prompt="{verified_target}?",
+                target=self.mute_target,
             ),
             Tool(
                 name="open_app",
@@ -400,6 +422,49 @@ class SystemPlugin(BasePlugin):
         """The speaker volume for the window's slider, after setting it if a level is given.
         Moving a slider is not an action to undo."""
         return get_volume() if level is None else set_volume(level)
+
+    async def volume_target(self, args: dict) -> str:
+        """What a yes is for: this level on this device. "" when the level makes no sense."""
+        try:
+            level = int(args["level"])
+        except (KeyError, TypeError, ValueError):
+            return ""
+        device = speaker_name()
+        if not device or not 0 <= level <= 100:
+            return ""
+        return f"the volume to {level} percent, with the sound on, on {device}"
+
+    async def mute_target(self, args: dict) -> str:
+        device = speaker_name()
+        if not device or not isinstance(args.get("muted"), bool):
+            return ""
+        return f"Mute {device}" if args["muted"] else f"Turn on the sound of {device}"
+
+    @staticmethod
+    def volume_preview(args: dict) -> str:
+        muted = ", muted" if speakers().GetMute() else ""
+        return f"Now: {get_volume()} percent{muted}\nAfter: {int(args['level'])} percent, sound on"
+
+    async def ask_volume(self, wish: dict):
+        """Bus topic "ask_volume" {"level", "why"}: another plugin would like a volume. The
+        yes is for this device only and works once."""
+        target = await self.volume_target(wish)
+        if not target:
+            return
+        used = False
+
+        async def run() -> str:
+            nonlocal used
+            if used:
+                return "That is already done."
+            used = True
+            if await self.volume_target(wish) != target:
+                return "The speakers changed, so I left the volume."
+            return f"Volume {await self.change_volume(wish['level'])}."
+
+        await self.ctx.bus.publish("ask_yes", {
+            "prompt": f"{wish['why']} Set {target}?", "run": run, "source": "schedule",
+            "tool": "system__set_volume", "preview": self.volume_preview(wish)})
 
     async def change_volume(self, level: int) -> int:
         """Set the volume; "undo that" sets it back to what it was."""

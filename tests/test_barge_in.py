@@ -149,7 +149,7 @@ async def test_a_typed_question_survives_the_interruption_it_causes(engine, mana
     to Claude. The new turn's own interruption must not cancel that."""
     gate = WakeWordGate("off", None, FakeTurnModel(), lambda: None, lambda had: None)
     async with Talk(manager, gate, [["Opening both."]]) as talk:
-        async def slow(text):
+        async def slow(text, own_words):
             await asyncio.sleep(0.4)
 
         talk.brain.router.router.answer = slow
@@ -163,7 +163,7 @@ async def test_an_instant_reply_can_be_interrupted_at_once(manager):  # noqa: F8
     voice must silence Jarvis anyway."""
     gate = WakeWordGate("off", None, FakeTurnModel(), lambda: None, lambda had: None)
     async with Talk(manager, gate, []) as talk:
-        async def instant(text):
+        async def instant(text, own_words):
             return RouterReply("Set your city in the settings.")
 
         talk.brain.router.router.answer = instant

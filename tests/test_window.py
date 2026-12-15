@@ -76,7 +76,8 @@ async def test_the_undo_button_comes_and_goes(jarvis):  # noqa: F811
 
     jarvis.manager.bus.subscribe("can_undo", keep)
     await say(jarvis, "Set the volume to 80")
-    await say(jarvis, "Undo that")
+    assert await say(jarvis, "Undo that") is None and len(seen) == 1
+    await jarvis.manager.run_tool("undo__last", {})
     assert seen == ["the volume is back at 50", None]
 
 

@@ -315,7 +315,7 @@ async def test_claude_starts_fresh_after_a_long_break():
     from brain.pipeline import IDLE_RESET_SECS, RouterProcessor
 
     class NoRouter:
-        async def answer(self, text):
+        async def answer(self, text, own_words):
             return None
 
     processor = RouterProcessor(NoRouter(), ConfirmGate(), lambda text: None)

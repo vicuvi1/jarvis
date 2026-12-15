@@ -72,16 +72,22 @@ class Router:
             day = match[1]
         return "weather" + (f" in {city}" if city else "") + f" {day}"
 
-    def safe_match(self, text: str):
+    def match(self, text: str, own_words: bool):
+        """The intent for this sentence. One that needs the user's own words (Intent.own_words)
+        doesn't match a sentence from anywhere else: Claude gets it, and its tool asks."""
+        found = self.manager.match(text)
+        return found if found and (own_words or not found[1].own_words) else None
+
+    def safe_match(self, text: str, own_words: bool):
         """Only actions that need no yes: with words left out, "Okay, close it" could mean
         something other than the window in front, so Claude decides."""
-        found = self.manager.match(text)
+        found = self.match(text, own_words)
         return found if found and found[1].risk == "safe" else None
 
-    async def answer_several(self, text: str) -> RouterReply | None:
+    async def answer_several(self, text: str, own_words: bool) -> RouterReply | None:
         """ "Next one and volume down": runs both, if every part is a quick command."""
         parts = [without_small_words(part) for part in SEVERAL.split(text)]
-        found = [self.safe_match(part) for part in parts]
+        found = [self.safe_match(part, own_words) for part in parts]
         if len(parts) < 2 or not all(match and match[1].quick for match in found):
             return None
         replies = []
@@ -92,14 +98,16 @@ class Router:
             replies.append(reply or "")
         return RouterReply(" ".join(filter(None, replies)), plugin=found[0][0].name)
 
-    async def answer(self, text: str) -> RouterReply | None:
+    async def answer(self, text: str, own_words: bool = False) -> RouterReply | None:
         """The reply for a matching intent, or None when Claude should answer (no intent
-        matched, or the intent's handler returned None: "that's not for me after all")."""
+        matched, or the intent's handler returned None: "that's not for me after all").
+        own_words: the user said or typed it at this PC."""
         text = self.weather_follow_up(text)
-        found = (self.manager.match(text) or self.safe_match(without_small_words(text))
-                 or self.manager.match(fix_sound_alikes(text)))
+        found = (self.match(text, own_words)
+                 or self.safe_match(without_small_words(text), own_words)
+                 or self.match(fix_sound_alikes(text), own_words))
         if not found:
-            return await self.answer_several(without_small_words(text))
+            return await self.answer_several(without_small_words(text), own_words)
         info, intent, match = found
         if intent.risk == "confirm":
             if intent.prepare:

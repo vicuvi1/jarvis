@@ -147,7 +147,9 @@ both when listing tools and before running them. New tools are excluded by defau
   An empty label or changed target cancels the operation.
 
 **Rule:** anything that sends, deletes, spends money or changes system settings MUST be `"confirm"`.
-(The one exception, your decision: speaker volume and mute are `"safe"`.)
+Your decision for volume and mute (2026-12-15): the tools are `"confirm"`, but the intents carry
+`own_words=True`: they run at once when you say or type them at this PC. The same sentence from the
+phone or another plugin goes to Claude, whose tool asks.
 Confirmation is enforced by Jarvis' code, not by Claude, so a plugin never needs to ask itself.
 
 ## 6. What `self.ctx` gives you

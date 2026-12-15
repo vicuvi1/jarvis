@@ -92,13 +92,13 @@ async def test_a_protocol_with_clicks_asks_once_by_voice_and_shows_its_steps(pc)
 
 
 async def test_without_clicks_it_starts_at_once(pc):
-    pc.plugin.save("movie night", [{"do": "volume", "level": 60}])
+    pc.plugin.save("movie night", [{"do": "music", "action": "pause"}])
     for words in ("movie night protocol", "start movie night", "Movie night.", "protocol movie night"):
         assert await say(pc.jarvis, words) == "Movie night: done."
 
 
 async def test_a_short_name_alone_or_a_deleted_one_starts_nothing(pc):
-    pc.plugin.save("work", [{"do": "volume", "level": 10}])
+    pc.plugin.save("work", [{"do": "music", "action": "pause"}])
     assert await say(pc.jarvis, "work") is None
     pc.plugin.delete(pc.plugin.find("work")["id"])
     assert await say(pc.jarvis, "work protocol") is None
@@ -135,7 +135,7 @@ async def test_saying_stop_ends_it(pc, phrase):
 
 @pytest.mark.parametrize("step", [
     click("Send"), click("Buy now"), {"do": "keys", "keys": "ctrl+enter"},
-    {"do": "keys", "keys": "delete"}, {"do": "volume", "level": 5, "ask": True}])
+    {"do": "keys", "keys": "delete"}, {"do": "music", "action": "pause", "ask": True}])
 async def test_risky_steps_need_their_own_yes(pc, step):
     await run(pc, {"do": "wait", "seconds": 0}, step, {"do": "type", "text": "after"})
     assert pc.did == []

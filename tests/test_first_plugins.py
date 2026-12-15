@@ -41,14 +41,20 @@ class FakeSpeakers:
     def SetMute(self, muted, context):
         FakeSpeakers.muted = muted
 
+    def GetMute(self):
+        return FakeSpeakers.muted
+
 
 @pytest.fixture
 async def jarvis(tmp_path, monkeypatch):
-    """All real plugins loaded with a temporary database; no PowerShell, speakers or web."""
+    """All real plugins loaded with a temporary database; no PowerShell, speakers or web, and
+    a file a plugin makes is never opened on the screen."""
+    monkeypatch.setattr("os.startfile", lambda path: None, raising=False)
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(
         stdout=json.dumps(FAKE_APPS)))
     monkeypatch.setattr("pycaw.pycaw.AudioUtilities.GetSpeakers",
-                        lambda: SimpleNamespace(EndpointVolume=FakeSpeakers()))
+                        lambda: SimpleNamespace(EndpointVolume=FakeSpeakers(),
+                                                FriendlyName="Test speakers"))
     db = connect(tmp_path / "jarvis.db")
     manager = PluginManager(Settings(db), db, plugins_dir=PLUGINS_DIR, data_dir=tmp_path / "d")
     await manager.load_all()
@@ -68,7 +74,7 @@ async def jarvis(tmp_path, monkeypatch):
 
 
 async def say(jarvis, text: str) -> str:
-    reply = await jarvis.router.answer(text)
+    reply = await jarvis.router.answer(text, own_words=True)
     return reply.text if reply else None
 
 
@@ -437,7 +443,7 @@ async def test_look_sends_the_active_window_or_all_screens(jarvis, monkeypatch):
 
 
 WORK_MODE = {"name": "Work Mode", "steps": [
-    {"tool": "system__set_volume", "args": {"level": 30}},
+    {"tool": "notes__add_note", "args": {"text": "focus"}},
     {"tool": "system__open_app", "args": {"name": "notepad"}},
 ]}
 
@@ -455,7 +461,7 @@ async def test_routine_is_saved_and_runs_by_name_without_claude(jarvis, monkeypa
     assert await say(jarvis, "Work mode.") == "Work mode: done."
     assert await say(jarvis, "Start the work mode routine") == "Work mode: done."
     assert len(opened) == 2
-    assert await jarvis.manager.run_tool("system__get_volume", {}) == ToolResult("30")
+    assert jarvis.manager.plugins["notes"].plugin.count() == 2
     assert "work mode" in (await jarvis.manager.prompt_context())["protocols"]
 
     result = await jarvis.manager.run_tool("protocols__delete", {"name": "work mode"})
@@ -464,13 +470,13 @@ async def test_routine_is_saved_and_runs_by_name_without_claude(jarvis, monkeypa
 
 
 async def test_routine_steps_must_be_safe_tools_and_failures_are_said(jarvis):
-    for bad in ("system__lock_pc", "nothing__here", "protocols__run"):
+    for bad in ("system__lock_pc", "system__set_volume", "nothing__here", "protocols__run"):
         result = await jarvis.manager.run_tool(
             "protocols__save", {"name": "bad", "steps": [{"tool": bad}]})
         assert result.is_error
     assert await say(jarvis, "bad") is None
 
-    steps = [{"tool": "system__set_volume", "args": {"level": 10}},
+    steps = [{"tool": "notes__add_note", "args": {"text": "focus"}},
              {"tool": "system__open_app", "args": {"name": "no such app"}}]
     await jarvis.manager.run_tool("protocols__save", {"name": "movie night", "steps": steps})
     assert (await say(jarvis, "Movie night")).startswith(
@@ -1638,9 +1644,9 @@ async def test_common_local_phrasings(jarvis):
     assert (await say(jarvis, "What's my volume set to?")).startswith("The volume is ")
     for text in ("Skip to the next track", "Go back one song", "What song is playing right now?",
                  "What's the name of this song?"):
-        assert jarvis.router.safe_match(text)[0].name == "media"
-    assert not jarvis.router.safe_match("What time is it right now in Rome?")
-    assert not jarvis.router.safe_match("What song is playing right now in the movie?")
+        assert jarvis.router.safe_match(text, True)[0].name == "media"
+    assert not jarvis.router.safe_match("What time is it right now in Rome?", True)
+    assert not jarvis.router.safe_match("What song is playing right now in the movie?", True)
 
 
 async def test_index_yields_during_voice_and_resumes(jarvis, my_files):

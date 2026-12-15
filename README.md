@@ -183,10 +183,11 @@ typing, because Ctrl plus a letter would be a shortcut. Ctrl+2 no longer reaches
   and misheard words before typing. It adds about a second, and what you dictate is then
   sent to Anthropic. If Claude can't be reached within 4 s, the text is typed as heard.
 
-**Routines.** One phrase runs several actions. Say "when I say work mode, open VS Code, set
-the volume to 30 and play music" and answer yes; from then on "work mode" (or "start work
+**Routines.** One phrase runs several actions. Say "when I say work mode, open VS Code, open
+Spotify and play music" and answer yes; from then on "work mode" (or "start work
 mode") runs all of it at once, without Claude. Steps can be anything Jarvis does without
-asking first (so not locking the PC or sending email). "What routines do I have?" lists them,
+asking first (so not locking the PC, sending email or changing the
+volume; a protocol can do those, and asks at that step). "What routines do I have?" lists them,
 "delete the routine work mode" removes one (asks first).
 
 **Protocols.** For what a routine can't do: click a spot, type, press keys and wait. Open
@@ -233,7 +234,7 @@ protocol", or press Run.
 
 **Routine suggestions.** When you say the same two to four commands together (within a few
 minutes) on three different days, Jarvis offers once: "You often say "open Spotify" and
-"volume 30" together. Want one command for all of it?" Say "make that a routine", give it a
+"next song" together. Want one command for all of it?" Say "make that a routine", give it a
 name and answer yes. It offers right after you said them again, at most once a day, and
 never the same group twice. It only looks at your own sentences from the last 30 days, on
 this PC. Turn it off in ⚙ under the routines plugin.
@@ -404,9 +405,9 @@ instant commands still work."
 sign-in, the weather city, the microphone and the speech model files, and says what is broken.
 It costs nothing.
 
-**Undo.** "Undo that" within five minutes. Volume, mute, do not disturb and text Jarvis just
-replaced go back at once. Undoing a note, timer or routine means deleting or re-saving
-something, so Jarvis asks for a yes first.
+**Undo.** "Undo that" within five minutes. Do not disturb and text Jarvis just replaced go back
+at once. Undoing a volume or mute change, a note, timer or routine goes through Claude, and Jarvis
+asks for a yes first.
 
 **Window control.** "Put this on the left half", "maximize this", "minimize this", "switch to
 the browser". "Close this window" asks for a yes. Jarvis never moves or closes its own window.

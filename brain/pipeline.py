@@ -267,9 +267,9 @@ class RouterProcessor(FrameProcessor):
                     await self.say(text, "Which question should I think harder about?")
                     return True
                 text = f"Think harder about this: {self.last_question}"
-        reply = await self.router.answer(text)
+        reply = await self.router.answer(text, own_words=local or typed)
         if reply is None and (local or typed) and (fresh := without_repair(text)) != text and fresh:
-            reply = await self.router.answer(fresh)
+            reply = await self.router.answer(fresh, own_words=True)
         if reply is None:
             self.request = text
             if not THINK_HARDER.match(text):
@@ -316,7 +316,7 @@ class RouterProcessor(FrameProcessor):
         command = romanian.translate(text)
         if not command:
             return False
-        reply = await self.router.answer(command[0])
+        reply = await self.router.answer(command[0], own_words=True)
         if reply is None:
             return False
         self.on_handled("instant", reply.plugin)

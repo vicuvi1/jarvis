@@ -282,6 +282,9 @@ class Run:
             return "test run"
         if kind == "tool":
             return await self.tool(step, label)
+        if self.plugin.needs_tool_yes(step):
+            name, field = TOOL_STEPS[kind]
+            return await self.tool({"tool": name, "args": {field: step[field]}}, label)
         if kind in CLASSIC:
             if not self.test and await self.plugin.needs_yes(step, self.guard):
                 await self.yes_or_stop(f"{self.name}, step {label}: {describe(step)}?", label)
@@ -344,13 +347,18 @@ class Run:
         if tool is None:
             raise CantDo(f"{step_title(name)} isn't available (its plugin is off or missing).")
         if tool.risk != "safe":
-            question = question_for(tool, args)
+            target = await tool.target(args) if tool.target else ""
+            if tool.target and not target:
+                raise CantDo(f"{step_title(name)}: I couldn't check what it would change.")
+            question = question_for(tool, args | {"verified_target": target})
             if self.test:
                 self.would_do.append(f"{step_title(name)}: {short(question)} (asks you first)")
                 return "test run"
             await self.yes_or_stop(f"{self.name}, step {label}: {question}", label,
                                    preview_for(tool, args), name)
-            result = await self.outward(name, args, tool)
+            if tool.target and await tool.target(args) != target:
+                raise CantDo("It changed in the meantime, so I left it.")
+            result = await self.outward(name, args, tool, label)
         else:
             if self.test and not only_reads(name):
                 self.would_do.append(f"{step_title(name)}: {short(json.dumps(args, ensure_ascii=False))}")
@@ -362,14 +370,14 @@ class Run:
             raise CantDo(short(result.content))
         return self.keep(step, result.content)
 
-    async def outward(self, name: str, args: dict, tool) -> ToolResult:
-        """Through the action journal (core/actions.py): never twice in one run."""
+    async def outward(self, name: str, args: dict, tool, label: str) -> ToolResult:
+        """Through the action journal (core/actions.py): each step at most once in one run."""
         run = self.ctx.run_agent_tool
         if run is None:
             raise CantDo("Protocols can't run this kind of step.")
         if not self.ctx.actions:
             return await run(name, args)
-        key = action_key("protocol", f"run-{self.run_id}", name, args)
+        key = action_key("protocol", f"run-{self.run_id}-{label}", name, args)
         return await self.ctx.actions.run_once(key, name, args, lambda: run(name, args),
                                                tool.check, origin="protocol")
 

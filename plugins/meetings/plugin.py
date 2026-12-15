@@ -218,7 +218,7 @@ class MeetingsPlugin(BasePlugin):
         return [
             Intent(patterns=[r"(?:start|begin|take)(?: the)? meeting notes",
                              r"(?:start )?record(?:ing)? (?:this|the|my) (?:meeting|call)"],
-                   handler=self.start_intent,
+                   handler=self.start_intent, own_words=True,
                    examples=["Start meeting notes", "Record this meeting"]),
             Intent(patterns=[r"(?:stop|end|finish)(?: the)? meeting notes",
                              r"stop recording(?: (?:this|the|my) (?:meeting|call))?"],

@@ -193,6 +193,8 @@ Haiku, easy to add many plugins over time.
 - `plugins/` one folder per plugin
 - `spike/`   throwaway Pipecat experiments and benchmarks (not imported by the app)
 - `tests/`   pytest (asyncio_mode = auto)
+             `tests/conftest.py` `keep_off_the_real_pc`: no test opens, presses, plays or changes
+             anything on the real PC; one that tries fails. Tests put their own fakes in
 
 Request flow: speech → VAD → STT → TranscriptionFrame → **IntentRouter**: match (if the sentence
 as heard matches nothing, it retries once with known sound-alike words fixed, `SOUND_ALIKES` in
@@ -440,8 +442,16 @@ PluginManager:
   pastes into the window in front and Ctrl+Z undoes it. Our code allows it once per
   `selection__read`, in the same window, within two minutes.
   `selection__undo_replace` (Ctrl+Z, same guards as replace) is `"safe"` too.
-  Exception (the user's decision, 2026-12-11): speaker volume and mute are `"safe"`, because
-  they are instantly reversible and asking every time made the most common command slow.
+- Volume and mute (the user's decision, 2026-12-15, replaces the one of 2026-12-11): the user's own
+  words, said or typed at this PC, run at once; everything else (Claude, protocols, the phone) asks.
+  The tools are `"confirm"` with a `target` (level and device, checked again after the yes); the
+  intents are "safe" with `Intent(own_words=True)`, which `Router.answer` matches only with
+  `own_words=True`. Same flag on: start meeting notes, the wake-up alarm, "when I say X I mean Y".
+  Undo of a volume change goes through Claude and asks. Two bus topics of the system plugin, only for
+  the morning plugin: `"ask_volume"` (bedtime, asks) and `"alarm_volume"` (the ringing alarm, no yes
+  because the user sleeps; they set the alarm and its "loudest" themselves).
+- `tests/test_approval_paths.py` lists every place that changes the PC itself; a new one fails it until
+  somebody decided who may start it.
 - Windows navigation exceptions live in brain/tool_bridge.py. Only exact window
   switches, short vertical scrolls at the pointer and Alt+Left or Alt+Right pass
   directly. Keep the pending-action check first. Raw clicks, typed text and

@@ -1,9 +1,12 @@
+import json
 import sys
 import time
 
+from brain.tool_bridge import make_handler
+from tests.test_brain import FakeParams
 from tests.test_first_plugins import FakeSpeakers, confirm, jarvis, say, selection_with  # noqa: F401
 
-STEPS = [{"tool": "system__set_volume", "args": {"level": 30}}]
+STEPS = [{"tool": "notes__add_note", "args": {"text": "focus"}}]
 
 
 def undo_plugin(jarvis):  # noqa: F811
@@ -16,28 +19,39 @@ async def test_nothing_to_undo_is_said(jarvis):  # noqa: F811
     assert result.content.startswith("Nothing can be undone")
 
 
-async def test_volume_and_mute_are_undone_at_once_and_only_once(jarvis):  # noqa: F811
+async def undo_with_a_yes(jarvis, words: str, tool: str, args: dict):  # noqa: F811
+    """The tools ask since 2026-12-15, so an undo changes nothing by itself: Claude gets the
+    one call to make, the app asks, and only the yes does it. Offered only once."""
+    before = FakeSpeakers.level, FakeSpeakers.muted
+    assert await say(jarvis, words) is None
+    told = await jarvis.manager.run_tool("undo__last", {})
+    assert told.content == (f"Not undone yet. To undo it, call {tool} with {json.dumps(args)} "
+                            "now. The app asks the user for a yes.")
+    assert await say(jarvis, "Undo") == "There is nothing to undo."
+    assert (await jarvis.manager.run_safe_tool(tool, args)).is_error
+    await make_handler(tool, jarvis.manager.tools()[tool][1], jarvis.manager, jarvis.gate,
+                       [].append)(FakeParams(args))
+    assert (FakeSpeakers.level, FakeSpeakers.muted) == before
+    await confirm(jarvis)
+
+
+async def test_volume_and_mute_are_undone_with_a_yes_and_only_once(jarvis):  # noqa: F811
     FakeSpeakers.level, FakeSpeakers.muted = 0.5, 0
     assert await say(jarvis, "Set the volume to 80") == "Volume 80."
-    assert await say(jarvis, "Undo that") == "Undone: the volume is back at 50."
+    await undo_with_a_yes(jarvis, "Undo that", "system__set_volume", {"level": 50})
     assert round(FakeSpeakers.level * 100) == 50
-    assert await say(jarvis, "Undo") == "There is nothing to undo."
 
     assert await say(jarvis, "Mute") == "Muted."
-    assert await say(jarvis, "Take that back") == "Undone: the sound is back on."
+    await undo_with_a_yes(jarvis, "Take that back", "system__set_mute", {"muted": False})
     assert FakeSpeakers.muted == 0
-
-    await jarvis.manager.run_tool("system__set_volume", {"level": 10})
-    undone = await jarvis.manager.run_tool("undo__last", {})
-    assert undone.content == "Undone: the volume is back at 50."
-    assert round(FakeSpeakers.level * 100) == 50
 
 
 async def test_only_the_newest_action_is_kept_and_it_expires(jarvis):  # noqa: F811
     FakeSpeakers.level, FakeSpeakers.muted = 0.5, 0
     await say(jarvis, "Volume up")
     await say(jarvis, "Mute")
-    assert await say(jarvis, "Undo that") == "Undone: the sound is back on."
+    await undo_with_a_yes(jarvis, "Undo that", "system__set_mute", {"muted": False})
+    assert FakeSpeakers.muted == 0
     assert round(FakeSpeakers.level * 100) == 60
 
     await say(jarvis, "Volume up")
@@ -89,7 +103,7 @@ async def test_protocol_saved_replaced_and_deleted_offer_the_opposite(jarvis):  
     await run("protocols__save", {"name": "Work mode", "steps": STEPS})
     assert undo.step["tool"] == "protocols__delete" and undo.step["args"] == {"name": "work mode"}
 
-    louder = [{"tool": "system__set_volume", "args": {"level": 90}}]
+    louder = [{"tool": "notes__add_note", "args": {"text": "louder"}}]
     await run("protocols__save", {"name": "work mode", "steps": louder})
     assert undo.step["tool"] == "protocols__save"
     assert undo.step["args"] == {"name": "work mode", "steps": STEPS}

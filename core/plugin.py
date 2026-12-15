@@ -36,7 +36,10 @@ class Intent:
     that returns the spoken reply, or None to pass the sentence on to Claude. risk "confirm" makes Jarvis ask before running it, with
     confirm_prompt (it may use the pattern's named groups, like "Set the volume to {level}?").
     preview(match): for a "confirm" intent, what exactly will happen, shown on the yes card.
-    quick: may be one of several in a sentence ("next song and volume down")."""
+    quick: may be one of several in a sentence ("next song and volume down").
+    own_words: for a "safe" intent whose tool is "confirm": it runs at once only when the user
+    said or typed it at this PC. From anywhere else (the phone, a scheduled question) the
+    router leaves it to Claude, and the tool asks for a yes."""
 
     patterns: list[str]
     handler: Callable[[IntentMatch], Awaitable[str | None]]
@@ -44,6 +47,7 @@ class Intent:
     examples: list[str] = field(default_factory=list)
     confirm_prompt: str | None = None
     quick: bool = False
+    own_words: bool = False
     preview: Callable[[IntentMatch], str] | None = None
     prepare: Callable[[IntentMatch], str | None] | None = None
     compiled: list[re.Pattern] = field(default_factory=list, init=False, repr=False)
