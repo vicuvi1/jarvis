@@ -87,9 +87,19 @@ Haiku, easy to add many plugins over time.
   `voice/silence.py` takes that out before the voice and the window.
 - Noise (a turn without words): checking for words before interrupting doesn't work (the first
   second of a noise also transcribes to words), so Jarvis is cut off and then goes on:
-  `_on_nothing_heard` in `voice/engine.py` speaks the part not spoken yet, or asks Claude again
-  if it hadn't begun (never while a tool runs). After two false cuts in one reply it stops
-  listening until that reply is over.
+  `_on_nothing_heard` in `voice/engine.py` speaks the part already written but not spoken yet.
+  It never asks the model again (Phase 10: a second request could run a tool twice); if nothing
+  was written yet, or the written part was cut, the window says `NOISE_CUT_ANSWER`. A result for
+  a recording older than the newest turn is ignored (`waiting_for_words`). After two false cuts
+  in one reply it stops listening until that reply is over; the next turn resets the count.
+- Stop (Phase 10, states and cases in documentation/phases/phase-10-results.md): a Stop drops the
+  audio of every speech request made so far (`stopped_contexts`: late network chunks, cached
+  clips), forgets the replay and the noise recovery, and the router interrupts once more
+  (`interrupt_on_stop`). It interrupts playback only: background jobs go on, and a tool that was
+  running shows as "may have run" (work `uncertain`, step `unknown`), never "not done". A yes
+  heard by voice while Jarvis was speaking (`over_speech`) never approves anything (its own voice
+  can come back from the speakers); the key, the button or a yes after it finished do.
+  "Stop the timer" while a yes waits is a command, not a no.
 - Backchannels (`is_backchannel` in `brain/confirm.py`): "mm-hmm", "okay", "da" alone while Jarvis
   speaks cut it as usual, then `_go_on` in `voice/engine.py` speaks the unspoken rest (never while an
   approval waits; not a false cut). "Go on" / "continue" gets the cut-off rest once (`take_rest`).

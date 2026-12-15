@@ -105,7 +105,8 @@ def step_detail(args: dict) -> str:
 class Work:
     """One request and its steps.
     status: one of STATUSES (working, needs_you while it waits for the user's yes...).
-    A step's status: running, asking, ok, error or stopped.
+    A step's status: running, asking, ok, error, stopped (did not run) or unknown (was running
+    when the user interrupted: it may have finished).
     counts: numbers the window shows on a background card (cards, sources, step, steps).
     plan: the background worker's own checklist, as {"text", "done"}."""
 

@@ -61,7 +61,7 @@ from brain.navigation import Navigation
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
 from core import providers
-from core.approvals import new_id
+from core.approvals import SMALL_WORDS, new_id
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
 from core.usage import cost, log_usage
@@ -76,6 +76,11 @@ from voice.speech import (
 
 DECLINED_REPLY = "Okay, I won't."
 DECLINED_NOTE = "[The user said no. The action did not run.]"
+CONFIRM_AT_PC = "Please confirm at the PC using your voice or the Yes button."
+# A yes heard while Jarvis was speaking may be its own voice from the speakers (phase 10).
+YES_OVER_SPEECH = "I didn't take that as a yes because I was still talking. Say yes again, or press Yes."
+# "Stop the timer" while a yes waits: a command, not a no, unless its words name what waits.
+STOP_SOMETHING = re.compile(r"^(?:stop|cancel)\b[\s,]*(?P<words>.+)$", re.IGNORECASE)
 
 IDLE_RESET_SECS = 30 * 60
 
@@ -102,6 +107,11 @@ def system_prompt(base: str, contexts: dict[str, str]) -> str:
 
 
 OPEN_MICROPHONE_NOTE = "[Open microphone]"
+
+
+def words_left(words: str) -> bool:
+    """ "the timer" has a word of its own; "it", "that, please" have none."""
+    return any(word not in SMALL_WORDS for word in re.findall(r"\w+", words.lower()))
 
 
 class RouterProcessor(FrameProcessor):
@@ -168,6 +178,10 @@ class RouterProcessor(FrameProcessor):
         self.incoming_request_id = ""
         self.take_rest: Callable[[], str] = lambda: ""
         self.change_language: Callable[[str], None] | None = None
+        # In the running voice pipeline: a Stop also cuts whatever started to play after its
+        # turn opened (a slow instant reply that was already on its way).
+        self.interrupt_on_stop = False
+        self.over_speech = False
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
@@ -177,8 +191,9 @@ class RouterProcessor(FrameProcessor):
             origin = frame.metadata.get("origin")
             raw = frame.metadata.get("raw")
             local = origin in ("mic", "button")
+            self.over_speech = bool(frame.metadata.get("over_speech"))
             can_approve = origin == "button" or (
-                origin == "mic" and not frame.metadata.get("corrected")
+                origin == "mic" and not frame.metadata.get("corrected") and not self.over_speech
                 and (raw == frame.text.strip() or bool(frame.metadata.get("custom_fixed"))))
             request = frame.text.lower().strip().rstrip(".!?")
             if self.change_privacy and (local or origin == "typed") and request in (
@@ -221,6 +236,7 @@ class RouterProcessor(FrameProcessor):
         if self.private:
             if is_stop(text):
                 self.on_handled("stop", "")
+                await self.stop_playback()
                 return True
             return False
         if self.on_heard:
@@ -235,6 +251,7 @@ class RouterProcessor(FrameProcessor):
             if self.navigation:
                 self.navigation.reset()
             self.on_handled("stop", "")
+            await self.stop_playback()
             return True
         if wants_the_rest(text) and (rest := self.take_rest()):
             self.on_handled("instant", "resume")
@@ -303,6 +320,12 @@ class RouterProcessor(FrameProcessor):
         self.on_handled("instant", reply.plugin)
         await self.say(text, reply.text)
         return True
+
+    async def stop_playback(self):
+        """Stop: anything that began to play since the turn opened is cut too. Only playback:
+        a background job or an action already running is not cancelled here."""
+        if self.interrupt_on_stop:
+            await self.broadcast_interruption()
 
     async def romanian(self, text: str) -> bool:
         """ "Speak Romanian" / "vorbește în engleză", and the Romanian instant commands."""
@@ -391,6 +414,10 @@ class RouterProcessor(FrameProcessor):
             return True
         if CANCEL_JOB.search(said):
             return False
+        something = STOP_SOMETHING.match(said)
+        if (something and not is_stop(said) and words_left(something["words"])
+                and not self.confirm.approvals.find(something["words"])):
+            return False
         named = NAMED_YES.match(said) or NAMED_NO.match(said)
         found = self.confirm.approvals.find(named["words"]) if named else []
         pending = self.confirm.pending
@@ -407,7 +434,7 @@ class RouterProcessor(FrameProcessor):
         else:
             return False
         if yes and not local:
-            await self.say(text, "Please confirm at the PC using your voice or the Yes button.")
+            await self.say(text, YES_OVER_SPEECH if self.over_speech else CONFIRM_AT_PC)
             return True
         if self.confirm.take(action, "yes" if yes else "no", "voice"):
             await self.answer_confirmation(text, action, yes)

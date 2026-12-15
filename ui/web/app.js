@@ -270,7 +270,7 @@ function showConfirm(prompt, preview = "") {
 /* Work: the steps of what Jarvis does now stand under the request, a background job gets a
    card. works holds the newest snapshot of each kind, workCards the card of every work. */
 
-const STEP_STATE = { asking: "Waiting for your yes", stopped: "Not done", error: "Failed" };
+const STEP_STATE = { asking: "Waiting for your yes", stopped: "Not done", unknown: "May have run", error: "Failed" };
 const works = {};
 const workCards = {};
 const backgroundJobs = new Map();
@@ -503,7 +503,7 @@ function stepRow(step, index) {
   }
   const details = make("details");
   details.dataset.step = step.id ?? index;
-  details.open = ["asking", "error", "running", "stopped"].includes(step.status);
+  details.open = ["asking", "error", "running", "stopped", "unknown"].includes(step.status);
   details.append(head);
   if (detail) details.append(make("p", "step-detail", detail));
   details.append(...sources);
@@ -519,7 +519,7 @@ function replaceWorkCard(previous, card) {
   for (const item of card.querySelectorAll("details")) {
     const old = oldSteps.get(item.dataset.step);
     if (!old) continue;
-    if (!item.closest(".asking,.error,.stopped") || item.parentNode.className === old.parentNode.className) {
+    if (!item.closest(".asking,.error,.stopped,.unknown") || item.parentNode.className === old.parentNode.className) {
       item.open = old.open;
     }
     if (old.contains(focused)) {

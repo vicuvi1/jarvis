@@ -71,7 +71,7 @@ from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe
 from voice.profiles import device_pair, is_speaker_output
 from voice.push_to_talk import PushToTalkGate
 from voice.silence import SilentReply
-from voice.speech import make_tts, pronounce_english, voice_for, warm_phrases, warm_up
+from voice.speech import WARM_CONTEXT, make_tts, pronounce_english, voice_for, warm_phrases, warm_up
 from voice.stt import make_stt
 from voice.wake_word import BARGE_IN_VAD, WakeWordGate, load_turn_model
 from voice.written import WrittenPart
@@ -97,6 +97,10 @@ SPOKEN_ERROR_EVERY_SECS = 20
 OWN_WORK = "tasks__"
 LANGUAGE_CHANGED = {"ro": "Bine, vorbim în română.", "en": "Okay, English it is."}
 FALSE_CUTS_ALLOWED = 2
+# A noise cut off an answer that was not written yet (or its written part): asking the model
+# again could run a tool twice, so the user is told instead (phase 10).
+NOISE_CUT_ANSWER = "A noise cut off my answer. Please ask again."
+MAY_HAVE_RUN = "Interrupted while a step was running: it may have finished. Check before asking again."
 SAME_CLICK_SECS = 10
 CONVERSATION_ENDS_AFTER_SECS = 180
 CONVERSATION_OVER = "I'll stop listening now. Say let's talk when you need me."
@@ -220,6 +224,15 @@ class VoiceEngine:
         # a new turn starts or the user stops; and the turn that may no longer offer one.
         self.replay = ""
         self.no_replay_turn: dict | None = None
+        # Phase 10. inputs: turns opened so far; waiting_for_words: for each recording sent to
+        # speech recognition, the turn number it belongs to (results come back in order).
+        # stopped_contexts: speech requests of what the user stopped; their audio is dropped.
+        # played_by: who started what is playing (model, instant, question, announcement,
+        # recovery, replay).
+        self.inputs = 0
+        self.waiting_for_words: deque[int] = deque(maxlen=8)
+        self.stopped_contexts: set[str] = set()
+        self.played_by = ""
 
     def on_event(self, event: dict):
         if event["type"] == "status":
@@ -490,6 +503,7 @@ class VoiceEngine:
         )
         brain.router.change_privacy = self.set_private
         brain.router.take_rest = self.take_rest
+        brain.router.interrupt_on_stop = True
         brain.router.change_language = self.set_language
         self.dictation = DictationSwitch(self._on_dictated)
         self.clean_dictation = settings["dictation_cleanup"] and not self.private
@@ -575,6 +589,7 @@ class VoiceEngine:
 
     async def _stop(self):
         self._cancel_transcript_timeout()
+        self.waiting_for_words.clear()
         if self.warming:
             self.warming.cancel()
             self.warming = None
@@ -616,6 +631,7 @@ class VoiceEngine:
     async def _after_dictation(self, had_speech: bool):
         """Wait for the words to be typed; if the STT heard none, go back to idle quietly."""
         if had_speech:
+            self.waiting_for_words.append(self.inputs)
             self.on_event({"type": "status", "value": "thinking"})
             switch = self.dictation
             for _ in range(NO_TRANSCRIPT_TIMEOUT_SECS * 10):
@@ -752,10 +768,11 @@ class VoiceEngine:
             # A noise can be too short even to reach recognition. Resume only
             # already generated speech, never start a new tool or model request.
             if self.turn_opened_by == "voice" and self.cut_off and not self.muted and not self.write_again:
-                self._on_nothing_heard()
+                self._nothing_heard()
                 return
             self.on_event({"type": "status", "value": "idle"})
             return
+        self.waiting_for_words.append(self.inputs)
         self.cpu_started = time.process_time()
         self.turn = self._new_turn(released=self.gate.released_at,
                                    endpoint=getattr(self.gate, "trailing_ms", None))
@@ -772,6 +789,7 @@ class VoiceEngine:
 
     def _begin_input(self, dictate: bool, lead_secs: float = 0.0):
         """lead_secs: how long the user had been talking before the gate noticed it."""
+        self.inputs += 1
         self._cancel_transcript_timeout()
         self.no_replay_turn = self.turn
         self._forget_replay()
@@ -779,7 +797,7 @@ class VoiceEngine:
             self._remote_waits()
         self.interrupted_speech = self.speaking and not dictate
         if self.speaking:
-            self.on_event({"type": "audio_event", "kind": "cut"})
+            self.on_event({"type": "audio_event", "kind": "cut", "by": self.played_by})
             self.cut_at = time.perf_counter() - lead_secs
             if not self.claude_busy and self._unspoken():
                 self.rest = self._unspoken()
@@ -804,7 +822,10 @@ class VoiceEngine:
     def _on_speech_failed(self, context_id: str, text: str, category: str, replay: bool):
         """The voice couldn't say a phrase (voice/edge.py). The written answer stays as it is.
         If some of it was heard, the window offers to say it again with the local voice; a
-        failure of an older turn, or one after the user stopped, offers nothing."""
+        failure of an older turn, one after the user stopped, or of a phrase made ahead of
+        time (warming, never played) offers nothing."""
+        if (context_id or "").startswith(WARM_CONTEXT):
+            return
         turn = self.contexts.get(context_id or "", self.turn)
         if turn is not self.turn or turn is self.no_replay_turn:
             return
@@ -827,6 +848,7 @@ class VoiceEngine:
         if not text or not self.brain:
             return
         self._forget_replay()
+        self.played_by = "replay"
         await self.brain.router.push_frame(LocalReplayFrame(text, append_to_context=False))
 
     def _on_spoken(self, frame: TTSTextFrame):
@@ -855,7 +877,16 @@ class VoiceEngine:
         return " ".join(spoken_part(self.reply_text).split()[self.words_spoken:])
 
     def _on_nothing_heard(self):
-        """The sound had no words in it (a cough, a door, music)."""
+        """Speech recognition found no words in a recording (a cough, a door, music). If the
+        user opened another turn since that recording, this result is stale: the newer turn
+        decides what happens (it may be a Stop), so nothing is resumed."""
+        turn_number = self.waiting_for_words.popleft() if self.waiting_for_words else self.inputs
+        if turn_number != self.inputs:
+            return
+        self._nothing_heard()
+
+    def _nothing_heard(self):
+        """The sound had no words in it."""
         self._cancel_transcript_timeout()
         if self.dictation.on:
             return
@@ -866,10 +897,15 @@ class VoiceEngine:
 
     def _go_on(self, said: str = ""):
         """Carry on with the answer that was cut off: after a noise (a false cut), or after
-        "mm-hmm" (said), which is real speech and doesn't count as a false cut."""
+        "mm-hmm" (said), which is real speech and doesn't count as a false cut. After a noise
+        only text that was already written is spoken: the model is never asked again (a
+        second request could run a tool twice); the user is told the answer was cut off."""
         cut_off, ask_again, write_again = self.cut_off, self.ask_again, self.write_again
         go_on_writing = said and self.go_on_writing
         self.cut_off, self.ask_again, self.write_again, self.go_on_writing = "", False, False, False
+        if not said and (ask_again or write_again):
+            self.on_event({"type": "error", "message": NOISE_CUT_ANSWER})
+            ask_again = write_again = False
         if not cut_off and not ask_again and not write_again and not go_on_writing:
             self.on_event({"type": "status", "value": "idle"})
             return
@@ -891,6 +927,7 @@ class VoiceEngine:
         elif cut_off:
             self.reply_text, self.words_spoken = cut_off, 0
             frame = TTSSpeakFrame(cut_off, append_to_context=True)
+        self.played_by = "recovery"
         asyncio.create_task(self.brain.router.push_frame(frame))
 
     def _cancel_transcript_timeout(self):
@@ -900,6 +937,7 @@ class VoiceEngine:
 
     def _transcript_missing(self, turn: dict):
         self.transcript_timeout = None
+        self.waiting_for_words.clear()
         if self.turn is turn and "stt" not in turn:
             self.on_event({"type": "status", "value": "idle"})
             self.on_event({"type": "error", "message": "Didn't catch that. Try again."})
@@ -1026,6 +1064,8 @@ class VoiceEngine:
 
     def _on_heard(self, frame: TranscriptionFrame):
         """The words exactly as speech recognition heard them, before anything fixes them."""
+        if self.waiting_for_words:
+            self.waiting_for_words.popleft()
         if not self.dictation.on:
             frame.metadata.update(origin="mic", raw=without_name(frame.text.strip()))
             self.turns.set(heard=frame.text.strip())
@@ -1041,6 +1081,8 @@ class VoiceEngine:
                 self._show_work()
             return
         self.turns.answered_by(f"instant: {detail}" if kind == "instant" else kind)
+        if kind == "stop":
+            self._drop_stopped_speech()
         if kind == "quiet":
             self._after_stop()
         if kind == "confirmed":
@@ -1061,9 +1103,16 @@ class VoiceEngine:
         self.work = Work("now", text)
 
     def _stop_work(self):
-        """The user speaks or types again, which interrupts what Claude was doing."""
+        """The user speaks or types again, which interrupts what Claude was doing. A step that
+        was already running may still finish (or have finished): it is never shown as not done."""
         if self.work and self.work.status == "working":
-            self.work.finish("cancelled")
+            running = [step for step in self.work.steps if step["status"] == "running"]
+            for step in running:
+                step["status"] = "unknown"
+            if running:
+                self.work.finish("uncertain", MAY_HAVE_RUN)
+            else:
+                self.work.finish("cancelled")
             self._show_work()
 
     def _show_work(self):
@@ -1112,6 +1161,8 @@ class VoiceEngine:
                 frame.text = raw
             elif self.interrupted_speech and interruption_stop(raw):
                 frame.text = "Stop."
+            if self.interrupted_speech and self.turn_opened_by == "voice":
+                frame.metadata["over_speech"] = True
         self.interrupted_speech = False
         self.restarts_in_a_row = 0
         if frame.metadata.get("origin") == "mic":
@@ -1127,6 +1178,7 @@ class VoiceEngine:
         self._begin_work(frame.text)
         self.on_event({"type": "user", "text": frame.text, "spoken": True})
         if is_stop(frame.text):
+            self._drop_stopped_speech()
             self._after_stop()
 
     def _after_stop(self):
@@ -1138,6 +1190,11 @@ class VoiceEngine:
             if self.follow_up:
                 self.gate.open_follow_up()
 
+    def _drop_stopped_speech(self):
+        """Every speech request made so far belongs to what was stopped: its audio, however
+        late it comes (a network chunk, a cached clip), is never played."""
+        self.stopped_contexts = set(self.contexts)
+
     async def _notification(self, text: str):
         if allowed(self.manager.app_settings, "alerts_voice", text):
             await self._announce(text)
@@ -1146,6 +1203,7 @@ class VoiceEngine:
         """A plugin wants Jarvis to speak on its own (a timer is done, a reminder is due).
         While the engine is (re)starting, it is spoken as soon as the engine is ready."""
         self._on_say(text)
+        self.played_by = "announcement"
         if self.brain:
             await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
         else:
@@ -1240,6 +1298,7 @@ class VoiceEngine:
         self.turns.add_reply("[Confirmation requested]" if text == self.asked else text)
         self.turns.save()
         self._on_say(text)
+        self.played_by = "question" if text == self.asked else "instant"
         if text == self.asked:
             self.loop.call_soon_threadsafe(self._tell_reply, "Please check the confirmation on your PC.")
         else:
@@ -1265,6 +1324,7 @@ class VoiceEngine:
         after a tool call the reply isn't over, the real answer is still to come."""
         if isinstance(frame, LLMFullResponseStartFrame):
             self.rest = ""
+            self.played_by = "model"
             self.claude_busy = self.claude_silent = True
             self.writing = False
             self.tools_running = False
@@ -1331,8 +1391,12 @@ class VoiceEngine:
             self.gate.open_follow_up()
 
     def _on_audio(self, frame):
+        """False: audio of speech the user stopped; it goes no further."""
         if isinstance(frame, TTSAudioRawFrame):
-            turn = self.contexts.get(getattr(frame, "context_id", None) or "", self.turn)
+            context_id = getattr(frame, "context_id", None) or ""
+            if context_id in self.stopped_contexts:
+                return False
+            turn = self.contexts.get(context_id, self.turn)
             if turn is not self.turn or not ("stt" in turn or turn.get("typed")):
                 return
             now = self._ms_since_release()

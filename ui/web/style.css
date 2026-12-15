@@ -1012,6 +1012,8 @@ body[data-face="speak"] .mouth { animation: talk 1.5s ease-in-out infinite; }
 .step.error::before { content: "!"; }
 .step.stopped { --c: #5a606d; }
 .step.stopped::before { content: "–"; color: #fff; }
+.step.unknown { --c: #b9933f; }
+.step.unknown::before { content: "?"; color: #fff; }
 .step-head { display: flex; justify-content: space-between; gap: 12px; }
 .step-head b { font-weight: 600; }
 .step-time { flex: none; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
