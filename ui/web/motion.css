@@ -1,0 +1,34 @@
+/* Geometry is animated by motion.js, independently of the live canvas renderer. */
+body.stage-on .holo { transition-property:--gap,--hue; }
+body.stage-on .stage, body.stage-on .board, body.stage-on .confirm-card { animation:none; }
+body.stage-on .board-card { animation:signal-card-in .32s cubic-bezier(.22,.76,.2,1) backwards; }
+@keyframes signal-card-in {
+  from { opacity:.6; translate:0 8px; }
+  to { opacity:1; translate:0 0; }
+}
+body:is([data-graphics="minimal"],[data-motion="still"],[data-motion-budget="low"]) :is(.board-card,.stage-job,.voice-start i,.holo canvas,.rail) {
+  animation:none !important;
+  transition:none !important;
+}
+@media(prefers-reduced-motion:reduce) {
+  body.stage-on :is(.board-card,.stage-job,.voice-start i,.holo canvas,.rail) {
+    animation:none !important;
+    transition:none !important;
+  }
+}
+/* A report covers the open workspace without unmounting its conversation.
+   A pending decision remains on top until it has been answered. */
+body.stage-on.board-open:has(#confirm[hidden]) #conversation-pane {
+  z-index:5;
+  visibility:hidden;
+}
+body.stage-on.board-open .stage, body.stage-on.board-open .rail { visibility:hidden; }
+body.stage-on.board-open #holo { visibility:visible; }
+
+/* Composite only the luminous canvas above the drawer while it crosses the edge.
+   Its moving hit area must not intercept clicks on the incoming workspace. */
+body.stage-on #holo.luminous.in-transit {
+  z-index:11;
+  mix-blend-mode:screen;
+}
+body.stage-on #holo.luminous.in-transit #talk { pointer-events:none; }

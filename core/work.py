@@ -126,11 +126,13 @@ class Work:
         self.steps.append({"id": call_id, "title": step_title(tool), "detail": step_detail(args),
                            "status": "running", "started": time.time(), "secs": None})
 
-    def end_step(self, call_id: str, status: str, problem: str = ""):
+    def end_step(self, call_id: str, status: str, problem: str = "", *, sources: list[dict] | None = None):
         for step in self.steps:
             if step["id"] == call_id and step["status"] == "running":
                 step |= {"status": status, "secs": time.time() - step["started"]}
                 step["detail"] = problem or step["detail"]
+                if sources:
+                    step["sources"] = sources
                 if status == "asking":
                     self.status = "needs_you"
 

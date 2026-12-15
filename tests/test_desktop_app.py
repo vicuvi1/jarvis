@@ -620,3 +620,28 @@ def test_saving_settings_restarts_the_engine_only_when_needed():
     assert started == [] and len(live) == 1 and app.claude_knows == 1
     save(values | {"stt": "whisper"})
     assert len(started) == 1 and app.claude_knows is None
+
+
+def test_mini_handoff_respects_privacy_preferences_and_restores_on_failure():
+    from ui.app import Api
+
+    calls = []
+    window = SimpleNamespace(minimize=lambda: calls.append("minimize"),
+                             restore=lambda: calls.append("restore"))
+    mini = SimpleNamespace(enabled=False, approvals_only=False, asking=False, shown=False,
+                           window=SimpleNamespace(native=True), show=lambda: calls.append("show"))
+    app = SimpleNamespace(manager=SimpleNamespace(private=True), mini=mini, window=window)
+    api = Api(app)
+    assert api.enter_mini() == "unavailable"
+    app.manager.private = False
+    assert api.enter_mini() == "settings"
+    mini.enabled = mini.approvals_only = True
+    assert api.enter_mini() == "settings"
+    assert not calls
+    mini.approvals_only = False
+    assert api.enter_mini() == "unavailable"
+    assert calls == ["minimize", "show", "restore"]
+    calls.clear()
+    mini.show = lambda: setattr(mini, "shown", True)
+    assert api.enter_mini() == "shown"
+    assert calls == ["minimize"]

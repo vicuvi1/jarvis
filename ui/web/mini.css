@@ -28,3 +28,19 @@ p { margin:0; overflow-wrap:anywhere }
   body:is([data-state=listening],[data-state=speaking],[data-state=thinking]) i { animation:pulse 1.3s ease-in-out infinite alternate }
   @keyframes pulse { to { background:#9a88ff; box-shadow:0 0 15px #a395ff } }
 }
+
+/* The corner window never moves its buttons or requests focus. */
+#open i { position:relative; color:#b8a6ff; }
+#open i::before, #open i::after {
+  content:""; position:absolute; inset:-5px; border-radius:50%;
+  border:1px solid currentColor; border-block-color:transparent;
+}
+#open i::after { inset:3px; background:currentColor; border:none; }
+.asking #open i { color:#ffcb7e; border-color:currentColor; box-shadow:0 0 12px #ffbf6244; }
+body[data-motion=still] #open i, body.asking #open i { animation:none; }
+@media(prefers-reduced-motion:no-preference) {
+  body.arriving:not(.asking,[data-motion=still]) #open i::before { animation:mini-arrive .46s cubic-bezier(.22,.76,.2,1); }
+  body.arriving:not(.asking,[data-motion=still]) #open i::after { animation:mini-light .42s ease-out; }
+}
+@keyframes mini-arrive { from { transform:rotate(-125deg) scale(1.75); opacity:.2; } to { transform:rotate(0) scale(1); opacity:1; } }
+@keyframes mini-light { 0% { transform:scale(.15); } 55% { transform:scale(1.35); } 100% { transform:scale(1); } }

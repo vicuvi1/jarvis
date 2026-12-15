@@ -5,6 +5,10 @@
   <title>Jarvis</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="signal.css">
+  <link rel="stylesheet" href="results.css">
+  <link rel="stylesheet" href="appearance.css">
+  <link rel="stylesheet" href="motion.css">
+  <link rel="stylesheet" href="commands.css">
 </head>
 <body class="at-home" data-state="loading" data-face="sleep">
   <div class="glow" aria-hidden="true"></div>
@@ -21,6 +25,7 @@
     <div id="runs" class="runs"></div>
     <div class="places">
       <button id="setup-button" type="button" class="place" hidden><span class="place-dot"></span>Connect<b id="bar-setup"></b></button>
+      <button class="place" type="button" data-commands aria-label="Commands" aria-haspopup="dialog" aria-keyshortcuts="Control+Space" title="Commands (Ctrl + Space)">Commands</button>
       <button id="everything-button" type="button" class="place">Everything I can do</button>
       <button id="offline-brief" type="button" class="place">Inbox briefing · Sample</button>
       <button id="things-button" type="button" class="place">My things</button>
@@ -35,8 +40,13 @@
   </nav>
 
   <button id="privacy-banner" type="button" hidden>Private chat / Cloud AI can still receive messages / Tools off / Exit</button>
-  <div class="main">
-    <div class="drawer-title"><strong>Conversation</strong>
+  <div class="main" id="conversation-pane">
+    <div class="drawer-title">
+      <button id="drawer-views" type="button" popovertarget="signal-views" aria-label="Change view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14 4v16"/></svg><span id="view-name">Workspace</span> ▾</button>
+      <button id="task-toggle" type="button" popovertarget="task-picker" hidden>Tasks <span id="task-total"></span></button>
+      <button type="button" data-commands aria-label="Commands" aria-haspopup="dialog" aria-keyshortcuts="Control+Space" title="Commands (Ctrl + Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
+      <button type="button" id="drawer-appearance" popovertarget="signal-panel" aria-label="Appearance" title="Appearance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></button>
+      <button id="swap-panes" type="button" title="Swap panes" aria-label="Swap panes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-4-4m5 12H4l4 4"/></svg></button>
       <button id="dismiss-chat" type="button" aria-label="Close conversation" title="Close conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
     </div>
     <header>
@@ -767,19 +777,70 @@
     </div>
   </aside>
 
+  <div id="signal-divider" role="separator" aria-label="Conversation width" aria-orientation="vertical"
+       aria-controls="conversation-pane" aria-valuenow="62" tabindex="0" title="Drag or use arrow keys to resize. Double-click to reset."></div>
+  <div id="task-picker" popover aria-label="Switch task"></div>
+  <section id="signal-panel" popover aria-label="Appearance studio">
+    <header>
+      <div><small>PERSONALIZATION</small><h2>Appearance</h2></div>
+      <button type="button" popovertarget="signal-panel" popovertargetaction="hide" aria-label="Close appearance">×</button>
+    </header>
+    <canvas id="studio-preview" width="350" height="220" aria-label="Hologram preview"></canvas>
+    <div class="studio-looks" aria-label="Starting looks">
+      <button type="button" data-look="Signal"><i></i>Signal</button>
+      <button type="button" data-look="Iris"><i></i>Iris</button>
+      <button type="button" data-look="Glacier"><i></i>Glacier</button>
+      <button type="button" data-look="Quiet"><i></i>Quiet</button>
+    </div>
+    <div class="studio-tabs">
+      <button type="button" data-studio="core" aria-pressed="true">Hologram</button>
+      <button type="button" data-studio="layout" aria-pressed="false">Workspace</button>
+    </div>
+    <div id="studio-core">
+      <label>Light<select id="signal-tint"><option value="0">By state</option><option value="violet">Violet</option><option value="ice">Ice blue</option><option value="mint">Mint</option><option value="rose">Rose</option><option value="58">Violet shift</option><option value="-44">Mint shift</option></select></label>
+      <label>Ring shape<select id="signal-geometry"><option value="rings">Circular</option><option value="helix">Helix</option><option value="facets">Faceted</option></select></label>
+      <label>Detail<select id="signal-detail"><option value="fine">Minimal</option><option value="normal" selected>Classic</option><option value="rich">Detailed</option></select></label>
+      <label>Brightness<input type="range" id="signal-brightness" min="45" max="145" step="5" value="100"><output for="signal-brightness"></output></label>
+      <label>Motion<select id="signal-motion"><option value="auto">Adaptive</option><option value="still">Still</option></select></label>
+      <label>Intensity<input type="range" id="signal-strength" min="0" max="140" step="5" value="100"><output for="signal-strength"></output></label>
+      <label>Rotation<input type="range" id="signal-speed" min="25" max="175" step="5" value="100"><output for="signal-speed"></output></label>
+      <p id="studio-motion-note"></p>
+    </div>
+    <div id="studio-layout" hidden>
+      <label>Background<select id="signal-backdrop"><option value="midnight">Midnight</option><option value="ink">Black</option><option value="violet">Deep violet</option><option value="slate">Slate</option></select></label>
+      <label>Spacing<select id="signal-density"><option value="compact">Compact</option><option value="regular" selected>Standard</option><option value="airy">Spacious</option></select></label>
+      <label>Conversation side<select id="signal-side"><option value="left">Left</option><option value="right">Right</option></select></label>
+      <label>Workspace width<input id="signal-width" type="range" min="48" max="72" value="62"><output for="signal-width"></output></label>
+      <p>Pane settings apply to the split workspace. Narrow windows keep the conversation full width.</p>
+    </div>
+    <footer>
+      <div id="studio-saved" hidden>
+        <select id="studio-presets" aria-label="Load saved preset"></select>
+        <button id="studio-delete" type="button">Delete</button>
+      </div>
+      <form id="studio-save">
+        <input id="studio-name" type="text" maxlength="40" placeholder="Name this preset" aria-label="Preset name" required autocomplete="off">
+        <button type="submit">Save preset</button>
+      </form>
+      <div><span id="studio-status" role="status"></span><button type="button" id="studio-reset">Reset</button></div>
+    </footer>
+  </section>
+
+  <div id="signal-views" popover aria-label="Views">
+    <button type="button" data-view="presence"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/></svg>Presence<small>Voice and quick requests</small></button>
+    <button type="button" data-view="conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4zM7 9h10M7 13h6"/></svg>Conversation<small>Give the chat the full window</small></button>
+    <button type="button" data-view="workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14 4v16"/></svg>Workspace<small>Conversation and live activity</small></button>
+    <button type="button" data-view="ambient"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/></svg>Ambient<small>Clock and live status</small></button>
+    <button type="button" data-view="mini"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><rect x="11" y="11" width="8" height="6" rx="1"/></svg>Mini<small>Use Mini Jarvis over other apps</small></button>
+  </div>
   <section id="stage" class="stage" hidden aria-label="Big screen">
     <header class="stage-top">
       <button id="stage-menu" class="hud-button" type="button" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h13M3 18h18"/></svg><span>Menu</span></button>
       <span class="stage-name">Jarvis</span>
+      <button type="button" class="hud-button" id="stage-views" popovertarget="signal-views" aria-label="Change view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14 4v16"/></svg><span>Views ▾</span></button>
       <button type="button" id="signal-options" class="hud-button" popovertarget="signal-panel" aria-label="Appearance" title="Appearance">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
       </button>
-      <div id="signal-panel" popover>
-        <strong>Appearance</strong>
-        <label>Light<select id="signal-tint"><option value="0">By state</option><option value="58">Violet shift</option><option value="-44">Mint shift</option></select></label>
-        <label>Motion<select id="signal-motion"><option value="auto">Adaptive</option><option value="still">Still</option></select></label>
-        <label>Workspace width<input id="signal-width" type="range" min="48" max="72" value="62"></label>
-      </div>
       <span id="stage-clock" class="stage-clock"></span>
       <span class="stage-buttons">
         <button id="stage-alerts" class="hud-button alerts-shortcut" type="button" title="Notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg></button>
@@ -812,7 +873,9 @@
     <div class="voice-start" role="status"><i></i>Starting voice engine</div>
     <canvas id="signal-wave" aria-hidden="true"></canvas>
     <section class="signal-stack">
+      <div id="ambient-clock"><time id="ambient-time"></time><small id="ambient-date"></small></div>
       <span id="stage-state" class="stage-state" role="status">Starting Jarvis</span>
+      <button id="signal-step" type="button" title="Show task details" hidden></button>
       <p id="stage-said" class="stage-said" aria-live="polite"></p>
       <div id="signal-compose"></div>
       <div class="signal-actions">
@@ -826,6 +889,7 @@
       <span class="stage-meter"><i></i></span>
       <span id="stage-db" class="stage-db">– dB</span>
       <button id="stage-mute" class="hud-button" type="button">Mute</button></div>
+      <button id="command-launch" class="hud-button" type="button" data-commands aria-label="Commands" aria-haspopup="dialog" aria-keyshortcuts="Control+Space" title="Commands (Ctrl + Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Commands</span><kbd>Ctrl Space</kbd></button>
       <span id="stage-hint" class="stage-hint">Hold <kbd>Ctrl</kbd> + <kbd>1</kbd> to talk</span>
     </footer>
   </section>
@@ -860,6 +924,53 @@
     <div id="board-cards" class="board-cards"></div>
   </section>
 
+  <dialog id="result-studio" aria-labelledby="result-heading">
+    <header>
+      <div><small>JARVIS &nbsp; / &nbsp; WORKSPACE</small><h2 id="result-heading">Edit result</h2></div>
+      <button id="result-close" type="button" aria-label="Close result">×</button>
+    </header>
+    <nav id="result-modes" aria-label="Result view">
+      <button type="button" data-result="document">Document</button>
+      <button type="button" data-result="email">Email</button>
+      <button type="button" data-result="event">Calendar</button>
+      <button type="button" data-result="compare">Compare</button>
+      <button type="button" data-result="diff">Diff</button>
+      <button type="button" data-result="gallery">Gallery</button>
+    </nav>
+    <form id="result-form" autocomplete="off">
+      <section id="result-editor">
+        <label id="result-recipient">To<input type="email" maxlength="254" id="result-to" placeholder="One email address"></label>
+        <label><span id="result-title-label">Title</span><input id="result-title" required maxlength="200"></label>
+        <div id="result-dates">
+          <label>Starts · local time<input type="datetime-local" id="result-start"></label>
+          <label>Ends · local time<input type="datetime-local" id="result-end"></label>
+          <label>Location<input id="result-location" placeholder="Optional" maxlength="500"></label>
+        </div>
+        <label id="result-text"><span>Content</span><textarea id="result-body" maxlength="200000" spellcheck="true"></textarea></label>
+      </section>
+      <section id="result-paper" aria-label="Preview"></section>
+      <footer>
+        <span id="result-info" role="status"></span>
+        <button id="result-copy" type="button">Copy</button>
+        <select id="result-action" aria-label="Action to review"></select>
+        <button id="result-review" type="submit">Review</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="command-palette" aria-label="Commands">
+    <div class="command-shell">
+      <header><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input id="command-query" role="combobox" aria-label="Search commands" aria-expanded="false"
+               aria-controls="command-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" autofocus>
+        <button type="button" id="command-close" aria-label="Close commands">Esc</button>
+      </header>
+      <div id="command-list" role="listbox" aria-label="Matches"></div>
+      <footer><output id="command-status" aria-live="polite"></output>
+        <span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>Enter</kbd> Open</span>
+      </footer>
+    </div>
+  </dialog>
   <script src="answer.js"></script>
   <script src="stage.js"></script>
   <script src="settings.js"></script>
@@ -870,6 +981,10 @@
   <script src="protocol_parts.js"></script>
   <script src="protocols.js"></script>
   <script src="everything.js"></script>
+  <script src="appearance.js"></script>
+  <script src="commands.js"></script>
   <script src="signal.js"></script>
+  <script src="results.js"></script>
+  <script src="motion.js"></script>
 </body>
 </html>

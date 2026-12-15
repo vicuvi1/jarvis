@@ -7,6 +7,15 @@ let asking = false;
 
 const mini = {
   onEvent(event) {
+    if (event.type === "arrive") {
+      document.body.dataset.motion = event.still ? "still" : "auto";
+      document.body.classList.remove("arriving");
+      if (!event.still && !asking) {
+        void document.body.offsetWidth;
+        document.body.classList.add("arriving");
+      }
+      return;
+    }
     if (event.type === "reset") {
       $("heard").textContent = "";
       ask(null);

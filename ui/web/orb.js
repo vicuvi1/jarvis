@@ -19,8 +19,13 @@ document.addEventListener("pointermove",e=>{
  if(!body.classList.contains("stage-on"))return;
  px=e.clientX/innerWidth-.5;py=e.clientY/innerHeight-.5;
 });
-let offset=0;
-const ink=(h,l,a)=>'hsla('+(h+offset)+',98%,'+l+'%,'+a+')';
+const studio=document.getElementById("signal-panel");
+const preview=document.getElementById("studio-preview");
+const previewContext=preview.getContext("2d");
+const palettes={violet:270,ice:200,mint:163,rose:330};
+const backdrops={violet:"#090612",ink:"#000000",slate:"#08131a"};
+let offset=0, brightness=1;
+const ink=(h,l,a)=>'hsla('+(h+offset)+',98%,'+l+'%,'+clamp(a*brightness)+')';
 function glow(x,y,r,h,intensity){
  let f=ctx.createRadialGradient(x,y,0,x,y,r);
  for(const [p,a] of [[0,1],[.09,.72],[.23,.38],[.52,.1],[1,0]])f.addColorStop(p,ink(h,67,a*intensity));
@@ -98,11 +103,20 @@ function drawWave(h,energy){
 }
 function draw(dt,input,bands){
  advance(dt);let state=mode;
+ const semantic=state===6 || state===7 || state===8;
+ const options=body.dataset;
+ const strength=Number(options.strength ?? 100)/100;
+ const speed=Number(options.speed ?? 100)/100;
+ const detail=options.motionBudget==="low" ? .42 : options.detail==="fine" ? .35 : options.detail==="rich" ? 1.35 : 1;
+ const shape=semantic ? "rings" : options.geometry;
+ brightness=semantic ? 1 : Number(options.brightness ?? 100)/100;
  variation+=(goal-variation)*(1-exp(-dt*1.3));
 
  const quiet=body.classList.contains("resting") ? .55 : 0;
  const pointerX=spring('px',px,6,.83,dt),pointerY=spring('py',py,6,.83,dt);
- const ease=paused?1:1-exp(-dt*3.4);
+ // Keep the current blend on interruption. Settle promptly when a decision arrives.
+ const response=state===6 ? 9 : state===1 || state===7 ? 6 : 4.4;
+ const ease=paused?1:1-exp(-dt*response);
  for(let i=0;i<weights.length;i++)weights[i]+=((i===state?1:0)-weights[i])*ease;
  let [idle,listen,think,speak,search,work,ask,done,error,sleep,music]=weights;
  const [wake,recognize,curious,confused,understand,question,interrupt,remember,learn,opening,switching,read,type,move,down,up,volume,deep,compare,research,code,verify,multi,report,notice,reminder,privacy,offline,bed,click,scroll,calendar,mail,weather,checklist]=weights.slice(11);
@@ -139,15 +153,15 @@ function draw(dt,input,bands){
  const fault=error*(1-smooth((elapsed-1.12)/1.2));
  const fixed=error-fault;
  const cueAge=clock
- const kick=!paused?max(0,1-.93*sleep-.83*bed-.79*offline-.74*ask-.64*done-.44*idle):0
+ const kick=paused ? 0 : strength*max(0,1-.93*sleep-.83*bed-.79*offline-ask-.64*done-.44*idle);
  const surge=bell(cueAge-.28,.26),strike=bell(cueAge-.34,.12),impact=max(level*.56,strike*.85)
  const boost=kick*(1+.35*think+.26*deep+.2*work)
  const slow=(1-.86*sleep-.81*ask-.54*done-.85*bed-.7*offline-.5*question+.8*deep+.69*research+.7*multi+type+.55*intensity)*(1-.95*attention)*(1-quiet*.65)*(1+.1*variation);
  const [lo,mi,hi]=bands||[vol,.7*vol,vol*abs(sin(time*10))];
  const bass=spring("bass",lo*speak,24,.73,dt),mid=spring("mid",mi*speak,32,.75,dt),treble=spring("high",hi*speak,45,.8,dt);
  let amp=level*(speak+recognize*.65+listen*.38)+music*(bands?.[1]||0)*.5;
- phase+=dt*slow*(1+boost*.71+kick*(2.15*surge+impact*.6))*(1-2.2*interrupt*smooth(clock/.6))*(.38+.46*listen+1.15*think+.64*speak+amp+search*.86+work*1.32+music*.9+fault);
- turn+=dt*slow*(1+kick*(1.22+surge))*(.17+.21*think+.07*speak+.2*work+.09*music);
+ phase+=dt*speed*slow*(1+boost*.71+kick*(2.15*surge+impact*.6))*(1-2.2*interrupt*smooth(clock/.6))*(.38+.46*listen+1.15*think+.64*speak+amp+search*.86+work*1.32+music*.9+fault);
+ turn+=dt*speed*slow*(1+kick*(1.22+surge))*(.17+.21*think+.07*speak+.2*work+.09*music);
  const tones=[247+drift*12,196,260,233,188,218,39,154,352-114*(1-smooth((1.6-elapsed)/1.15)),236,281,36,190,250,275,170,220,200,258,172,213,246,189,224,210,185,273,253,265,230,218,174,168,240,212,42,46,274,216,248,182,216,224,256,198,161];
  let ca=0,sa=0;
  weights.forEach((k,j)=>{ca+=k*cos(tones[j]*PI/180);sa+=k*sin(tones[j]*PI/180)});
@@ -155,6 +169,11 @@ function draw(dt,input,bands){
 
  h+=variation*6+(new Date().getHours()>=18?4:-3);
 
+ // Rotation preferences never change listening latency or task timers.
+ const tint=options.tint;
+ offset=semantic ? 0 : palettes[tint] !== undefined ? palettes[tint]-h : Number(tint)||0;
+ // The ignition sequence yields immediately to input and decisions.
+ if(semantic || state===1 || state===3)epoch=min(epoch,time-3.4);
  const age=time-epoch;
  const ignite=smooth(age/.85),open=smooth((age-.35)/1.48),lock=smooth((age-1.7)/1.6);
  const breath=.5+.5*cos(turn*2.9);
@@ -187,13 +206,18 @@ function draw(dt,input,bands){
 
  axis+=kick*(.19*sin(turn*2.8+phase*.2)+.12*sin(phase*1.24)+.42*surge*(state%2?-1:1)+.15*pointerY)
  face+=kick*((.55-face)*.33+.16*cos(phase*1.24)-.34*surge+.16*pointerX+.17*report)
+ // Tilt toward speech, then align the projected rings for approval.
+ axis+=listen*(.32*level+.12*pointerX);
+ face+=listen*.18*level;
+ axis*=1-.94*ask;
+ face+=(.975-face)*ask;
  face=min(.98,max(.12,spring("face",face,8,.55,dt)));
  axis=spring("axis",axis,7,.64,dt);
  let depth=Math.sqrt(1-face*face),radius=138+3*sin(time*1.3)+bass*21+resolve*6+ask*ping*9+beat*16-sleep*19;
  radius+=volume*(loud*90-52)+question*12+music*30*(bands?.[1]||0);
  radius+=kick*(15*impact+8*sin(phase*2)+9*surge);radius+=8*field-22*gathering+12*release-18*seal;
  ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='source-over';
- ctx.fillStyle='#05070b';ctx.fillRect(0,0,width,height);
+ ctx.fillStyle=backdrops[options.backdrop] || "#05070b";ctx.fillRect(0,0,width,height);
 
  ctx.translate(width/2+pointerX*scale*19,height/2+pointerY*scale*13);
  ctx.scale(scale,scale);
@@ -217,6 +241,15 @@ function draw(dt,input,bands){
  // Coaxial circles projected through a perspective camera. Positive Z faces the viewer.
  const lensD=1210+180*sin(turn*.83)-155*focus;
  function project(x,r,a){
+  // Shape the outer bands before perspective projection. Leave the central lens round.
+  if(shape==="facets" && r>72){
+   const angle=a+turn*.24;
+   const sector=PI/3;
+   const normal=angle-sector*Math.round(angle/sector);
+   r*=1+min(1,(r-72)/68)*(.93/cos(normal)-1);
+  } else if(shape==="helix" && r>72){
+   x+=min(1,(r-72)/90)*42*sin(2*a+phase*.65+x*.009);
+  }
   const plane=x/(spread+18), hinge=flux*.84*sin(phase*1.5+plane*2.4)*Math.tanh(plane*2);const b=hinge+max(-1,min(1,x/(spread+1)))*fan*.44*sin(turn*2+.7);
   const u=r*cos(a),v=r*sin(a),vx=x+u*sin(b),vy=v*cos(b*.75)-u*cos(b)*sin(b*.75),vz=v*sin(b*.75)+u*cos(b)*cos(b*.75);
   const z=vz*depth-vx*face,k=lensD/(lensD-z);
@@ -234,6 +267,7 @@ function draw(dt,input,bands){
    stroke(p,ink(color,l,b*power),w);
  }
  function ticks(x,r,count,offset,density){
+  count=max(12,Math.round(count*detail/12)*12);
   for(let i=0;i<count;i++){
    const a=i*TAU/count+offset,big=i%12===0;
    let sweep=pow((1+cos(a-phase*1.35))/2,22),hot=(.68+.32*cos(a))*(.37+.6*sweep+(big?.38:0));
@@ -249,7 +283,7 @@ function draw(dt,input,bands){
  }
 
  // A sparse field of drifting motes behind the instrument.
- for(let j=0;j<255;j++){
+ for(let j=0;j<255*detail;j++){
   let a=j*2.39996+turn*(.04+.017*(j%9)),r=60+((j*23.39)%410),z=sin(j*43.27);
   let x=cos(a)*r*1.55+z*28*sin(turn),y=sin(a)*r*.74+z*15*cos(turn),size=.45+.8*(z+1)*.5;
   ctx.fillStyle=ink(h-20,84,(.075+.32*pow(.5+.5*cos(time*1.7+j),5))*ignite*(1-r/520));
@@ -291,6 +325,16 @@ function draw(dt,input,bands){
   ctx.restore()
  }
  drawWave(h,min(1,amp+.3*task+.23*think+.46*strike));
+ // Two short leads join the projected bands during startup.
+ if(!paused && age<1.14 && options.motionBudget!=="low"){
+  const q=smooth((age-.05)/1.05), power=sin(PI*q)*min(1,strength);
+  for(let j=0;j<2;j++){
+   const dir=j?1:-1, theta=dir*(q*PI*1.36-.6)+j*PI;
+   const r=72+132*q, x=dir*spread*(1-q);
+   filament(x,r,theta-.78,1.56,h+dir*15,2.2,power*.82);
+   glow(...project(x,r,theta+.78),25,h+dir*15,power*.62);
+  }
+ }
  const back=outer;
  if(search>.005){
   ctx.save();ctx.globalAlpha=search;
@@ -518,11 +562,11 @@ function draw(dt,input,bands){
  if(done>.005){
   ctx.save();ctx.globalAlpha=done;
   for(let j=0;j<3;j++){
-   let u=clamp((elapsed-.14*j)/1.75);
+   let u=paused ? 1 : clamp((elapsed-.14*j)/1.75);
    filament(0,40+219*(1-(1-u)**2),0,TAU,156,2.3*(1-u)+.5,(1-u)*.82)
   }
   let p=new Path2D();p.moveTo(-48,-1);p.lineTo(-15,31);p.lineTo(48,-36);
-  ctx.setLineDash([140]);ctx.lineDashOffset=140*(1-smooth((elapsed-.28)/.48));
+  ctx.setLineDash([140]);ctx.lineDashOffset=paused ? 0 : 140*(1-smooth((elapsed-.28)/.48));
   stroke(p,ink(156,68,.14),14);stroke(p,ink(154,88,.96),3);ctx.restore()
  }
  if(fault>.005){
@@ -666,12 +710,30 @@ function draw(dt,input,bands){
  show(volume,()=>{for(let i=0;i<55;i++)segment(0,0,222,PI*.72+i*.089,.052,h,9,i<55*loud?1:.15)});
  show(deep,()=>{for(let i=0;i<5;i++){ctx.save();ctx.rotate(p*.24+i*PI/5);ctx.scale(.32+.15*sin(i+time),1);segment(0,0,248,p,TAU,h+9*i,1.25,.77);pin(248*cos(p),248*sin(p),h,2.2);ctx.restore()}});
  show(compare,()=>{for(let j=-1;j<=1;j++){let k=1+.14*cos(time*2-j*2);satellite(212*j,0,78*k,p*(j===0?-1:1),231+27*j);if(j)link(j*105,0,j*120,0,u,h)}});
- show(research+multi,()=>{const n=research>multi?3:4;for(let i=0;i<n;i++){
-  let a=i*TAU/n+time*.47,dist=260+22*sin(phase+i),x=dist*cos(a),y=dist*sin(a)*.76;
-  link(x,y,0,0,(time*.71+i*.28)%1,h+28*i);
-  satellite(x,y,42+13*sin(p+i),p*(1+.15*i),h+20*i)
- }});
- show(code,()=>{for(let i=0;i<6;i++){let a=i*PI/3,r=83+66*(1-smooth((local-i*.23)/.77));path([[r*cos(a),r*sin(a)],[r*cos(a+PI/3),r*sin(a+PI/3)]],ink(166,82,.92),2.5);pin(r*cos(a),r*sin(a),170,3)}});
+ // Research paths extend from the core and return in staggered waves.
+ show(research+multi,()=>{
+  const count=research>multi?3:4;
+  for(let i=0;i<count;i++){
+   const q=paused ? .5 : (clock*.34+i/count)%1;
+   const reach=multi>research?1:smooth(q/.32)*(1-smooth((q-.74)/.26));
+   const a=i*TAU/count+turn*.62, distance=92+reach*(172+16*sin(phase+i));
+   const x=distance*cos(a),y=distance*sin(a)*.76;
+   link(x,y,0,0,smooth((q-.32)/.42),h+18*i);
+   satellite(x,y,19+reach*27,p*(1+.15*i),h+18*i);
+  }
+ });
+ // Six indexed movements, with a short dwell at each detent.
+ show(code,()=>{
+  const ticks=clock*1.6, index=Math.floor(ticks);
+  const rotation=(index+smooth((ticks-index)/.42))*PI/3;
+  for(let i=0;i<6;i++){
+   const a=rotation+i*PI/3, r=142+28*smooth((clock-i*.065)/.32);
+   const x=r*cos(a),y=r*sin(a);
+   path([[x,y],[r*cos(a+PI/3),r*sin(a+PI/3)]],ink(h,82,.8),2);
+   pin(x,y,h,i===0?4:2);
+   segment(0,0,r+17,a+.1,PI/3-.2,h,2,i===0 ? .98 : .32);
+  }
+ });
  show(verify,()=>{for(let j=0;j<3;j++){let a=j*TAU/3+.4,r=210*(1-smooth(local/2));link(210*cos(a),210*sin(a),r*cos(a),r*sin(a),1,159)}glow(0,0,112,h,smooth(local/2))});
  show(report,()=>{for(let j=0;j<5;j++){
   let x=42*(j-2)+190*(1-smooth((local-j*.36)/.8));
@@ -787,6 +849,11 @@ const steps=[
  [/verif|check result/i,32], [/report/i,34], [/remember|memory/i,18],
  [/write code|coding/i,31], [/reminder/i,36]
 ];
+let activity = {};
+document.addEventListener("stage-activity", event => {
+  activity = event.detail;
+  sync(); // Also repaint a stopped canvas in Still and reduced-motion modes.
+});
 function pose(){
  const {state,face}=body.dataset;
  if(face==="ask")return 6;
@@ -795,17 +862,17 @@ function pose(){
  if(state==="listening")return 1;
  if(state==="speaking")return 3;
  if(state==="loading")return 2;
- if(state==="thinking" && body.classList.contains("understanding"))return 15;
  if(body.classList.contains("waking")){
    return sunriseText?.textContent.startsWith("Snoozing") ? 39 : 11;
  }
- const jobs=document.querySelectorAll(".work-card.running .step.running .step-head b");
- if(jobs.length>1)return 33;
- const background=body.classList.contains("job-running");
- if(jobs.length || background){
-   const title=(jobs[0] || document.querySelector(".stage-job-step"))?.textContent || "";
-   return steps.find(([pattern])=>pattern.test(title))?.[1] ?? 5;
- }
+ if(activity.multiple)return 33;
+ if(activity.status==="verifying")return 32;
+ if(activity.status==="working")return steps.find(([pattern])=>pattern.test(activity.title))?.[1] ?? 5;
+ if(activity.status==="done")return 7;
+ if(activity.status==="failed")return 8;
+ if(activity.status==="needs_you" || activity.status==="uncertain")return 16;
+ if(activity.status)return 0;
+ if(state==="thinking" && body.classList.contains("understanding"))return 15;
  if(state==="thinking")return mode===28 || (mode===2 && time-cycle>6) ? 28 : 2;
  if(time<volumeUntil)return 27;
  if(face==="happy")return 7;
@@ -813,20 +880,28 @@ function pose(){
  if(player && !player.hidden && !player.classList.contains("paused"))return 10;
  return 0;
 }
-let frame=0,pressure=0,failed=false;
+let frame=0,pressure=0,failed=false,constrained=false;
 function update(now){
  frame=0;
  const quality=body.dataset.graphics, small=body.classList.contains("board-open");
  paused=body.dataset.motion==="still" ||
-   (body.classList.contains("resting") && body.dataset.state==="idle" && !body.classList.contains("job-running") && pose()===0) ||
+   (body.classList.contains("resting") && body.dataset.state==="idle" && !body.classList.contains("job-running") && [0,37].includes(pose())) ||
    reduced.matches || quality==="minimal" || body.dataset.state==="muted";
- const busy=pressure>8 || small || (body.dataset.state==="idle" && body.classList.contains("resting"));
+ const busy=constrained || small || (body.dataset.state==="idle" && body.classList.contains("resting"));
  const period=1000/(busy ? 18 : quality==="full" ? 60 : 30);
  if(!paused)frame=requestAnimationFrame(update);
  if(!paused && last && now-last<period-1)return;
  const elapsed=last ? now-last : period;
- pressure=clamp((pressure+(elapsed>period*1.7 ? 2 : -.08))/18)*18;
- last=now;
+ // Hysteresis avoids resizing the canvas every time a frame misses its budget.
+ // A wake-up or a backgrounded window is not evidence of slow graphics.
+ if(!paused && last && elapsed<500){
+   pressure=max(0,min(18,pressure+(elapsed>period*1.7 ? 2 : -.08)));
+   if(constrained ? pressure<2 : pressure>8){
+     constrained=!constrained;
+     body.dataset.motionBudget=constrained ? "low" : "normal";
+   }
+ }
+ last=paused ? 0 : now;
  const dt=paused ? 0 : min(.1,elapsed/1000);
  time+=dt;
  const next=pose();
@@ -844,21 +919,28 @@ function update(now){
  }
  const audio=mode===3 ? host.style.getPropertyValue("--voice") :
    mode===1 ? body.style.getPropertyValue("--level") : 0;
+ const previewing=studio.matches(":popover-open") && preview.clientWidth>0;
  const size=min(small ? 256 : busy ? 720 : quality==="full" ? 1440 : 1050,
-   Math.round(host.clientWidth*1.3*devicePixelRatio));
+   Math.round(max(previewing ? 360 : 0,host.clientWidth)*1.3*devicePixelRatio));
  if(!size)return;
  if(width!==size){
    width=height=canvas.width=canvas.height=size;
    scale=size/905;
  }
- offset=Number(body.dataset.tint)||0;
  draw(dt,clamp(Number(audio)||0));
+ if(previewing && previewContext){
+   const crop=width*.21;
+   previewContext.drawImage(canvas,0,crop,width,width-2*crop,0,0,preview.width,preview.height);
+ }
  host.querySelector(".holo-mark").hidden=true;
  host.classList.add("luminous");
 }
   function sync() {
     // Repeated status events must not keep cancelling the next paint.
-    if (document.hidden || !body.classList.contains("stage-on") || failed) {
+    const hiddenPane = body.classList.contains("chat-open") && !body.classList.contains("board-open") &&
+      (body.classList.contains("conversation-only") || innerWidth < 850);
+    if (document.hidden || document.getElementById("command-palette").open ||
+        (hiddenPane && !studio.matches(":popover-open")) || !body.classList.contains("stage-on") || failed) {
       cancelAnimationFrame(frame);
       frame=0;
       last=0;
@@ -887,10 +969,12 @@ function update(now){
   canvas.addEventListener("contextrestored", ()=>{ failed=false; sync(); });
   if(sunriseText)new MutationObserver(sync).observe(sunriseText,{childList:true,subtree:true});
   if(player)new MutationObserver(sync).observe(player,{attributeFilter:["hidden","class"]});
-  new MutationObserver(sync).observe(body,{attributeFilter:["class","data-graphics","data-state","data-face","data-motion","data-tint"]});
+  new MutationObserver(sync).observe(body,{attributeFilter:["class","data-graphics","data-state","data-face","data-motion","data-tint","data-detail","data-strength","data-speed","data-brightness","data-geometry","data-backdrop"]});
   document.addEventListener("visibilitychange",sync);
   window.addEventListener("resize",sync);
   new ResizeObserver(sync).observe(host);
+  studio.addEventListener("toggle",sync);
+  new MutationObserver(sync).observe(document.getElementById("command-palette"), {attributeFilter:["open"]});
   reduced.addEventListener("change",sync);
   sync();
 })();

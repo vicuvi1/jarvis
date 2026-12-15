@@ -86,6 +86,7 @@ class MiniJarvis:
         self.page, self.main_window = page, main_window
         self.api = MiniApi(send_text, open_jarvis, self.dismiss)
         self.dismissed = False
+        self.settings = None
         self.seconds = STAYS_SECS
         self.corner = "bottom-right"
         self.approvals_only = False
@@ -98,6 +99,7 @@ class MiniJarvis:
         threading.Thread(target=self.handle_events, daemon=True).start()
 
     def configure(self, settings):
+        self.settings = settings
         self.seconds = settings.get("mini_seconds")
         self.corner = settings.get("mini_corner")
         self.approvals_only = settings.get("mini_mode") == "approvals"
@@ -191,6 +193,10 @@ class MiniJarvis:
         user32.SetWindowPos(hwnd, TOPMOST, x, y, 0, 0, NO_SIZE_NO_ACTIVATE)
         user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
         self.shown = True
+        if self.settings is not None:
+            look = (self.settings.get("signal_appearance") or {}).get("current", {})
+            still = self.settings.get("graphics") == "minimal" or look.get("motion") == "still"
+            self.events.put({"type": "arrive", "still": still})
 
     def hide_soon(self):
         """Leave time to read the answer. A question stays until it is answered."""

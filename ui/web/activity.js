@@ -121,6 +121,16 @@ function showApprovals(list) {
     row.append(buttons);
     box.append(row);
   }
+  // A workspace review is also available when the voice pipeline is offline.
+  const newest = approvalList.at(-1);
+  if (newest?.source === "workspace") {
+    if ($("confirm").hidden || $("confirm").dataset.prompt !== newest.summary) {
+      showConfirm(newest.summary, newest.preview);
+    }
+    $("confirm").dataset.review = newest.id;
+  } else if ($("confirm").dataset.review) {
+    showConfirm(newest?.summary, newest?.preview);
+  }
   const more = approvalList.length - 1;
   $("confirm-more").hidden = more < 1;
   $("confirm-more").textContent = more === 1 ? "1 more waiting" : more + " more waiting";

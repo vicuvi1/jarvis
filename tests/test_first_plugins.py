@@ -1444,6 +1444,7 @@ async def test_research_task_builds_a_board_with_cards_and_sources(jarvis, monke
 
     assert await say(jarvis, "Show me the report on screen") == "Report's up: 2 cards, 2 sources."
     shown_board = boards[-1]
+    assert shown[-1]["steps"][0]["sources"] == shown_board["sources"]
     assert shown_board["title"] == "State of VR"
     assert [card["kind"] for card in shown_board["cards"]] == ["number", "bars"]
     assert shown_board["cards"][0]["value"] == "≈20m"

@@ -72,7 +72,6 @@ const jarvis = {
     else if (event.type === "privacy") showPrivacy(event.enabled);
     else if (event.type === "user") {
       document.body.classList.remove("understanding");
-      if ($("confirm").hidden) $("stage-state").textContent = STATUS_TEXT[lastStatus] || lastStatus;
       addUserMessage(event.text, event.spoken, event.channel);
       stageSay("you", event.text);
     }
@@ -118,7 +117,10 @@ const jarvis = {
       closePanels();
       if (!$("board").hidden) closeBoard();
       showHome(false);
-      if (stageOn) openDrawer("chat");
+      if (stageOn) {
+        openDrawer("chat");
+        document.dispatchEvent(new Event("mini-return"));
+      }
       scrollDown();
     }
     else if (event.type === "wakeup") showWakeup(event);
@@ -144,8 +146,7 @@ function setStatus(value) {
   const shown = muted && value === "idle" ? "muted" : value;
   if (document.body.dataset.state !== shown && stageOn && document.body.dataset.graphics === "full") flicker();
   document.body.dataset.state = shown;
-  $("stage-state").textContent = !$("confirm").hidden ? "Approval needed"
-    : understanding ? "Understanding" : STATUS_TEXT[shown] || shown;
+  refreshStageActivity();
   stayAwake();
   const wakeWord = state?.settings.listen_mode === "wake_word";
   const hint = shown === "idle" && talkingFreely ? FREE_TALK_HINT
@@ -219,15 +220,19 @@ function stayAwake() {
 }
 
 function blink() {
-  if (document.hidden || !document.body.classList.contains("resting")) return;
+  if (stageOn || document.hidden || !document.body.classList.contains("resting")) return;
   document.body.classList.add("blink");
   setTimeout(() => document.body.classList.remove("blink"), 160);
 }
 
 /* A risky action waits for a yes: the card stands at the end of the conversation. */
 function showConfirm(prompt, preview = "") {
+  if (prompt) document.dispatchEvent(new Event("command-dismiss"));
+  if (prompt && $("signal-panel").matches(":popover-open")) $("signal-panel").hidePopover();
+  if (prompt && $("result-studio").open) $("result-studio").close();
+  delete $("confirm").dataset.review;
   $("confirm").hidden = !prompt;
-  $("stage-state").textContent = prompt ? "Approval needed" : STATUS_TEXT[document.body.dataset.state] || lastStatus;
+  refreshStageActivity();
   showFace();
   showHeadline();
   if (!prompt) return;
@@ -253,14 +258,89 @@ const backgroundJobs = new Map();
 
 const isOpen = (work) => OPEN_STATUSES.includes(work?.status);
 
+// Keep the selection by ID. Work snapshots replace objects and arrive out of order across jobs.
+let selectedTaskId = null;
+
+function taskProgress(work) {
+  const planned = work.plan?.length > 0;
+  const items = planned ? work.plan : work.steps;
+  const completed = items.filter(item => planned ? item.done : item.status === "ok").length;
+  return {completed, total: items.length, planned};
+}
+
+function renderTaskPicker(live) {
+  const panel = $("task-picker");
+  const owner = $("task-toggle");
+  const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.job : null;
+  const jobs = [works.now, ...backgroundJobs.values()].filter(Boolean);
+  const recent = jobs.filter(job => !isOpen(job)).sort((a,b) =>
+    (b.started || 0) + (b.secs || 0) - (a.started || 0) - (a.secs || 0)).slice(0, 4);
+  owner.hidden = !jobs.length;
+  $("task-total").textContent = live.length || "";
+  if (!jobs.length && panel.matches(":popover-open")) panel.hidePopover();
+  const content = document.createDocumentFragment();
+  const groups = [
+    ["Needs you", live.filter(job => job.status === "needs_you")],
+    ["In progress", live.filter(job => ["working", "verifying"].includes(job.status))],
+    ["Waiting", live.filter(job => job.status === "waiting")],
+    ["Queued", live.filter(job => job.status === "queued")],
+    ["Recent", recent],
+  ];
+  let restore;
+  for (const [name, group] of groups) {
+    if (!group.length) continue;
+    content.append(make("h3", "", name + " · " + group.length));
+    for (const work of group) {
+      const button = make("button", "task-choice");
+      button.type = "button";
+      button.dataset.job = work.id;
+      button.setAttribute("aria-pressed", String(selectedTaskId === work.id));
+      const step = work.steps.find(item => item.status === "running");
+      const detail = work.status === "working" ? step?.title || work.step : "";
+      const {completed, total, planned} = taskProgress(work);
+      const meta = [detail || TASK_STATUS[work.status]];
+      if (total) meta.push(planned ? completed + "/" + total + " planned" : some(completed, "step done", "steps done"));
+      button.append(make("strong", "", work.goal || "Current request"), make("span", "", meta.join(" · ")));
+      if (planned) {
+        const meter = make("progress");
+        meter.max = total;
+        meter.value = completed;
+        meter.setAttribute("aria-label", "Plan progress");
+        button.append(meter);
+      }
+      button.onclick = () => {
+        panel.hidePopover();
+        showBackgroundWork(work.id);
+      };
+      if (focused === String(work.id)) restore = button;
+      content.append(button);
+    }
+  }
+  // Keep a pointer press or keyboard focus intact during identical status updates.
+  if (content.childNodes.length === panel.childNodes.length &&
+      [...content.childNodes].every((node, index) => node.isEqualNode(panel.childNodes[index]))) return;
+  panel.replaceChildren(content);
+  if (restore) restore.focus({preventScroll: true});
+  else if (focused) owner.focus({preventScroll: true});
+}
+
+$("task-picker").addEventListener("beforetoggle", event => {
+  if (event.newState !== "open") return;
+  const x = $("task-toggle").getBoundingClientRect().left;
+  $("task-picker").style.left = Math.max(12, Math.min(x, innerWidth - 392)) + "px";
+});
+
+
 function showWork(work) {
   if (work.kind === "background" && state?.private) return;
+  const previous = work.kind === "background" ? backgroundJobs.get(work.id) : works.now;
+  const finished = previous?.id === work.id && isOpen(previous) && !isOpen(work);
   works[work.kind] = work;
   const card = workCard(work);
   if (workCards[work.id]) {
     card.style.animation = "none";
-    workCards[work.id].replaceWith(card);
-    if (nearBottom()) scrollDown();
+    replaceWorkCard(workCards[work.id], card);
+    if (card.isConnected && nearBottom() && !selectedTaskId) scrollDown();
   } else if (work.kind === "now") {
     addToChat(card);
     currentReply = null;
@@ -270,21 +350,34 @@ function showWork(work) {
   workCards[work.id] = card;
   if (work.kind === "background") {
     backgroundJobs.set(work.id, work);
-    const active = [...backgroundJobs.values()].filter(isOpen);
-    showStageJob(active.find(j => j.status === "needs_you") ||
-      active.find(j => j.status === "working") || active[0] || work, active);
     refreshAutomation().catch(console.warn);
   } else $("thinking").hidden = true;
+  if (finished || isOpen(work)) stageWorkChanged(finished ? work.status : "");
+  else refreshStageActivity();
   renderRuns();
   showHeadline();
 }
 
 function workCard(work) {
   const card = make("section", `work-card ${work.kind} ${work.status}`);
+  card.classList.toggle("selected-task", work.id === selectedTaskId);
   if (work.kind === "background") {
-    card.append(make("p", "work-kind", work.id + " · " + (TASK_STATUS[work.status] || work.status)),
-      make("p", "work-goal", work.goal));
-    if (work.counts?.steps) card.append(jobGauges(work));
+    const header = make("button", "task-header");
+    header.type = "button";
+    header.append(make("span", "work-kind", work.id + " · " + (TASK_STATUS[work.status] || work.status)),
+      make("strong", "work-goal", work.goal));
+    header.setAttribute("aria-pressed", String(selectedTaskId === work.id));
+    header.onclick = () => {
+      if (selectedTaskId === work.id) {
+        selectedTaskId = null;
+        card.classList.remove("selected-task");
+        header.setAttribute("aria-pressed", "false");
+        refreshStageActivity();
+        card.scrollIntoView({block: "nearest"});
+      } else showBackgroundWork(work.id);
+    };
+    card.append(header);
+    if (work.plan?.length || work.counts?.steps || work.counts?.sources) card.append(jobGauges(work));
     if (work.plan?.length) card.append(planList(work.plan));
   }
   const steps = make("ol", "steps");
@@ -296,11 +389,12 @@ function workCard(work) {
   if (work.result && work.status !== "working") {
     const result = make("div", "work-result bubble");
     renderReply(result, work.result);
-    card.append(result);
+    card.append(result, resultButton(result, () => work.result));
   }
   if ((work.kind === "background" && isOpen(work)) ||
       (work.status === "working" && work.steps.length > 1)) {
-    const stop = make("button", "secondary small", "Stop");
+    const stop = make("button", "secondary small stop-task", work.kind === "background" ? "Stop task" : "Stop");
+    stop.setAttribute("aria-label", "Stop " + (work.goal || work.id));
     stop.type = "button";
     stop.addEventListener("click", () => stopWork(work));
     card.append(stop);
@@ -322,20 +416,28 @@ function planList(plan) {
 
 /* A background job's numbers: time so far, how far through its steps, cards and sources. */
 function jobGauges(work) {
-  const counts = work.counts;
+  const counts = work.counts || {};
   const gauges = make("div", "job-gauges");
   const head = make("div", "job-head");
   head.append(make("span", "job-state", TASK_STATUS[work.status] || work.status));
   const clock = make("span", "job-clock", clockText(isOpen(work) ? Date.now() / 1000 - work.started : work.secs));
   if (isOpen(work)) clock.dataset.started = work.started;
   head.append(clock);
-  const milestones = work.plan?.length ? work.plan : work.steps;
-  const completed = milestones.filter(item => item.done || item.status === "ok").length;
-  const bar = make("div", "job-numbers", milestones.length
-    ? `${completed} of ${milestones.length} steps complete` : "");
+  const {completed, total, planned} = taskProgress(work);
   const numbers = make("div", "job-numbers");
   gauges.append(head);
-  if (milestones.length) gauges.append(bar);
+  if (total) {
+    const label = planned ? completed + " of " + total + " planned steps complete"
+      : completed + " completed · " + total + " recorded";
+    gauges.append(make("div", "job-numbers", label));
+    if (planned) {
+      const meter = make("progress");
+      meter.max = total;
+      meter.value = completed;
+      meter.setAttribute("aria-label", label);
+      gauges.append(meter);
+    }
+  }
   if (counts.cards) numbers.append(make("span", "", some(counts.cards, "card", "cards")));
   if (counts.sources) numbers.append(make("span", "", some(counts.sources, "source", "sources")));
   if (numbers.children.length) gauges.append(numbers);
@@ -356,16 +458,62 @@ function tickJobClocks() {
   }
 }
 
-function stepRow(step) {
-  const row = make("li", `step ${step.status}`);
-  const head = make("div", "step-head");
-  head.append(make("b", "", step.title));
-  if (step.secs != null) head.append(make("span", "step-time", `${step.secs.toFixed(1)} s`));
-  row.append(head);
+function stepRow(step, index) {
+  const row = make("li", "step " + step.status);
+  const sources = [];
+  for (const source of step.sources || []) {
+    let url;
+    try { url = new URL(source.url); } catch { continue; }
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
+    const link = make("button", "step-source");
+    link.type = "button";
+    link.title = url.href;
+    link.append(make("b", "", source.title || url.hostname), make("span", "", url.hostname + " ↗"));
+    link.onclick = () => window.pywebview.api.open_link(url.href);
+    sources.push(link);
+  }
   const detail = [STEP_STATE[step.status], step.detail].filter(Boolean).join(" · ");
-  if (detail) row.append(make("span", "step-detail", detail));
+  const expandable = detail || sources.length;
+  const head = make(expandable ? "summary" : "div", "step-head");
+  head.append(make("b", "", step.title));
+  if (sources.length) head.append(make("span", "source-total", some(sources.length, "source", "sources")));
+  if (step.secs != null) head.append(make("span", "step-time", step.secs.toFixed(1) + " s"));
+  if (!expandable) {
+    row.append(head);
+    return row;
+  }
+  const details = make("details");
+  details.dataset.step = step.id ?? index;
+  details.open = ["asking", "error", "running", "stopped"].includes(step.status);
+  details.append(head);
+  if (detail) details.append(make("p", "step-detail", detail));
+  details.append(...sources);
+  row.append(details);
   return row;
 }
+
+function replaceWorkCard(previous, card) {
+  // Preserve disclosure choices and keyboard focus when an unrelated step changes.
+  const oldSteps = new Map(Array.from(previous.querySelectorAll("details"), item => [item.dataset.step, item]));
+  const focused = document.activeElement;
+  let restore;
+  for (const item of card.querySelectorAll("details")) {
+    const old = oldSteps.get(item.dataset.step);
+    if (!old) continue;
+    if (!item.closest(".asking,.error,.stopped") || item.parentNode.className === old.parentNode.className) {
+      item.open = old.open;
+    }
+    if (old.contains(focused)) {
+      restore = [...item.querySelectorAll("button")].find(link => link.title === focused.title) ||
+        item.querySelector("summary");
+    }
+  }
+  if (previous.contains(focused) && focused.matches(".stop-task")) restore = card.querySelector(".stop-task");
+  if (previous.contains(focused) && focused.matches(".task-header")) restore = card.querySelector(".task-header");
+  previous.replaceWith(card);
+  if (restore) restore.focus({preventScroll: true});
+}
+
 
 function finishedNote(work) {
   const done = work.steps.filter((step) => step.status === "ok").length;
@@ -375,12 +523,15 @@ function finishedNote(work) {
 }
 
 function stopWork(work) {
-  if (work.kind === "background") window.pywebview.api.cancel_task(work.id);
-  else window.pywebview.api.send_text("stop");
+  if (work.kind === "background") {
+    if (work.id && isOpen(backgroundJobs.get(work.id))) window.pywebview.api.cancel_task(work.id);
+  } else if (works.now?.id === work.id && isOpen(works.now)) window.pywebview.api.send_text("stop");
 }
 
 function answerConfirm(answer) {
+  const review = $("confirm").dataset.review;
   showConfirm(null);
+  if (review) return answerApproval(review, answer === "yes");
   const newest = approvalList.at(-1);
   if (newest) answerApproval(newest.id, answer === "yes");
   else window.pywebview.api.answer_button(answer);
@@ -449,7 +600,7 @@ async function openConversation(id, sentence) {
   if (isOpen(works.now) && id !== openId) return showBanner("Jarvis is still working. Say “stop”, or wait until it's done.");
   if (id !== openId) {
     const messages = await window.pywebview.api.open_conversation(id);
-    if (!messages.length) return;
+    if (!messages.length || state?.private) return;
     clearChat(id);
     for (const item of messages) addHistoryMessage(item);
   } else {
@@ -468,7 +619,15 @@ function markFound(node) {
 }
 
 function showBackgroundWork(id) {
+  if (!workCards[id]) return;
+  workCards[selectedTaskId]?.classList.remove("selected-task");
+  workCards[selectedTaskId]?.querySelector(".task-header")?.setAttribute("aria-pressed", "false");
+  selectedTaskId = id;
+  workCards[id].querySelector(".task-header")?.setAttribute("aria-pressed", "true");
+  workCards[id].classList.add("selected-task");
+  if (stageOn) openDrawer("chat");
   if (!workCards[id].isConnected) addToChat(workCards[id]);
+  refreshStageActivity();
   showHome(false);
   workCards[id].scrollIntoView({ block: "start" });
 }
@@ -476,8 +635,11 @@ function showBackgroundWork(id) {
 /* Empty the page for another conversation. The dots and the yes card live in the chat too. */
 function clearChat(id) {
   openId = id;
+  selectedTaskId = null;
   currentReply = null;
+  if (selectedTaskId === works.now?.id) selectedTaskId = null;
   delete works.now;
+  stageWorkChanged();
   for (const node of [...$("chat").children]) if (!node.id) node.remove();
 }
 
@@ -491,7 +653,7 @@ async function refreshPlayer() {
 
 function renderPlayer(now) {
   playing = now;
-  $("player").hidden = !now;
+  if ($("player").hidden !== !now) $("player").hidden = !now;
   if (!now) return;
   $("player-title").textContent = $("player-title").title = now.title;
   $("player-artist").textContent = now.artist;
@@ -602,6 +764,7 @@ function showMedia(media) {
   }
   const meta = make("div", "meta");
   meta.append(make("span", "", media.name), metaButton("Open", open));
+  if (shown.querySelector("img")) meta.append(resultButton(message, () => "", shown.querySelector("img")));
   message.append(shown, meta);
   addToChat(message);
   if (stageOn) openDrawer("chat");
@@ -660,9 +823,19 @@ function addMessage(kind, text, date = new Date(), open = true, channel = "") {
   } else {
     meta.append(metaButton("Not what I said? Fix it", () => fixMessage(message)));
   }
+  if (kind === "jarvis") meta.append(resultButton(message, () => message.raw));
   message.append(bubble, meta);
   addToChat(message, open);
   return message;
+}
+
+function resultButton(node, text, photo = null) {
+  const button = metaButton(photo ? "Gallery" : "Edit result", () => {
+    const detail = {node, text: text(), photo};
+    document.dispatchEvent(new CustomEvent("result-open", {detail}));
+  });
+  button.classList.add("result-launch");
+  return button;
 }
 
 function metaButton(text, action) {
@@ -719,7 +892,9 @@ function renderPins(pins) {
 function addUserMessage(text, spoken, channel) {
   if (!text) return;
   currentReply = null;
+  if (selectedTaskId === works.now?.id) selectedTaskId = null;
   delete works.now;
+  stageWorkChanged();
   lastMessage("user")?.classList.remove("newest");
   const message = addMessage("user", text, new Date(), true, channel);
   message.spoken = spoken;
@@ -1570,8 +1745,12 @@ async function saveProvider(event) {
 }
 
 function showPrivacy(enabled) {
+  document.dispatchEvent(new Event("result-clear"));
   state.private = enabled;
   backgroundJobs.clear();
+  selectedTaskId = null;
+  for (const id of Object.keys(workCards)) delete workCards[id];
+  document.body.classList.remove("job-running");
   renderRuns();
   lastTyped = "";
   clearChat(null);
@@ -1824,6 +2003,7 @@ window.addEventListener("pywebviewready", async () => {
     return;
   }
   $("stage").inert = $("talk").inert = false;
+  document.dispatchEvent(new CustomEvent("appearance-ready", {detail: state.appearance}));
   openId = state.conversation;
   if (state.private) showPrivacy(true);
   // Avoid a forced layout and scroll on every restored bubble.

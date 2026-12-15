@@ -1371,11 +1371,11 @@ class Worker:
                     if headings:
                         self.ctx.store.execute("UPDATE tasks SET outline=? WHERE id=?",
                                                (headings, self.task_id))
-        self.note_sources(result.content)
+        sources = self.note_sources(result.content)
         self.done_log.append(f"{call.name}: {result.content[:LOG_CHARS]}")
         self.save_progress()
         problem = result.content[:300] if result.is_error else ""
-        self.progress.end_step(call.id, "error" if result.is_error else "ok", problem)
+        self.progress.end_step(call.id, "error" if result.is_error else "ok", problem, sources=sources)
         await self.show()
         content = result_text(result)
         if result.image:
@@ -1529,14 +1529,18 @@ class Worker:
         return {"type": "tool_result", "tool_use_id": call_id, "is_error": False,
                 "content": f"Card {len(self.board['cards'])} is on the board."}
 
-    def note_sources(self, text: str):
-        """Keep each web page a tool read ("- title — url" lines), for the board's count."""
+    def note_sources(self, text: str) -> list[dict]:
+        """Keep the board unique, but credit a repeated source to each step that used it."""
         known = {source["url"] for source in self.board["sources"]}
+        step = {}
         for title, url in SOURCE_LINE.findall(text):
+            source = {"title": title[:120], "url": url}
+            step.setdefault(url, source)
             if url not in known:
                 known.add(url)
-                self.board["sources"].append({"title": title[:120], "url": url})
+                self.board["sources"].append(source)
         self.progress.counts["sources"] = len(self.board["sources"])
+        return list(step.values())
 
     async def add_picture(self, card: dict) -> str:
         """Fetch the picture a picture or video card shows. Returns what went wrong, if anything.

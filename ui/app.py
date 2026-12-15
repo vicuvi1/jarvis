@@ -52,6 +52,8 @@ from plugins.memory.plugin import MAX_FACT_LENGTH
 from plugins.watchers.plugin import emails, meetings_today
 from ui import STARTED_AT, autostart, single_instance
 from ui.everything import catalog
+from ui.appearance import save_appearance
+from ui.results import review_result
 from ui.explain import explain_request
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
 from ui.mini import MiniJarvis
@@ -276,6 +278,25 @@ class Api:
     def set_mini_window(self, on: bool):
         self._app.set_mini_window(on)
 
+    def enter_mini(self) -> str:
+        """Hand off to the existing no-focus window without changing notification preferences."""
+        app = self._app
+        mini = app.mini
+        if app.manager.private or not mini or not app.window:
+            return "unavailable"
+        if not mini.enabled or mini.approvals_only:
+            return "settings"
+        if mini.asking or not mini.window or not mini.window.native:
+            return "unavailable"
+        app.window.minimize()
+        try:
+            mini.dismissed = False
+            mini.show()
+            return "shown" if mini.shown else "unavailable"
+        finally:
+            if not mini.shown:
+                app.window.restore()
+
     def set_alert(self, key: str, value):
         app = self._app
         if key == "alerts_until" and value in (0, 15, 60, 240):
@@ -383,6 +404,14 @@ class Api:
 
     def cancel_task(self, task_id=None) -> dict:
         return self._app.cancel_task(task_id)
+
+    def save_appearance(self, data: dict) -> bool:
+        return save_appearance(self._app.settings, data)
+
+    def review_result(self, kind: str, fields: dict) -> dict:
+        if not self._app.engine:
+            return {"error": "Jarvis is still starting."}
+        return self._app.engine.run(review_result(self._app.manager, kind, fields))
 
     def answer_approval(self, approval_id: str, yes: bool):
         self._app.answer_approval(approval_id, yes)
@@ -802,6 +831,7 @@ class JarvisApp:
     def initial_state(self) -> dict:
         return {
             "settings": self.settings.all(),
+            "appearance": self.settings.get("signal_appearance"),
             "private": self.manager.private,
             "devices": input_devices(),
             "stt_options": available_stt_options(),

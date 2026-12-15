@@ -9,6 +9,7 @@ let stageWho = "";
 function setStage(on, forBoard = false) {
   if (on === stageOn) return;
   stageOn = on;
+  if (!on) document.body.classList.remove("ambient", "conversation-only");
   stageForBoard = on && forBoard;
   document.body.classList.toggle("stage-on", on);
   $("stage").hidden = !on;
@@ -61,10 +62,13 @@ function stageSay(who, text) {
    (typing opens it, and so does an answer with a written part), the menu from the left. */
 function openDrawer(which) {
   if (which !== "chat" && stageWho === "jarvis") $("stage-said").dataset.opened = "yes";
+  if (which === "chat") document.body.classList.remove("ambient");
+  else document.body.classList.remove("conversation-only");
   document.body.classList.toggle("chat-open", which === "chat");
   document.body.classList.toggle("menu-open", which === "menu");
   $("stage-chat").setAttribute("aria-expanded", which === "chat");
   $("stage-menu").setAttribute("aria-expanded", which === "menu");
+  document.dispatchEvent(new Event("drawer-change"));
 }
 
 function toggleDrawer(which) {
@@ -74,17 +78,18 @@ function toggleDrawer(which) {
 function showStageJob(work, active = []) {
   const box = $("stage-job");
   box.hidden = false;
-  document.body.classList.toggle("job-running", isOpen(work));
   const running = work.steps.find((step) => step.status === "running");
   box.replaceChildren(
     make("h3", "", work.goal),
     make("p", "stage-job-step", work.status === "working"
-      ? running?.title || "Planning next step" : TASK_STATUS[work.status] || work.status),
+      ? running?.title || work.step || "Planning next step" : TASK_STATUS[work.status] || work.status),
   );
-  if (work.counts?.steps && work.status === "working") box.append(jobGauges(work));
+  if ((work.plan?.length || work.counts?.steps) && work.status === "working") box.append(jobGauges(work));
   if (active.length > 1) {
+    const runningCount = active.filter(job => ["working", "verifying"].includes(job.status)).length;
     const queued = active.filter(job => job.status === "queued").length;
-    box.append(make("p", "stage-job-step", `${active.length - queued} active · ${queued} queued`));
+    const waiting = active.length - runningCount - queued;
+    box.append(make("p", "stage-job-step", runningCount + " running · " + waiting + " waiting · " + queued + " queued"));
   }
 }
 
@@ -123,11 +128,16 @@ function showWakeup(wakeup) {
     const stays = wakeup.slept || wakeup.rate;
     sunriseTimer = setTimeout(() => { box.hidden = true; }, stays ? 90000 : 0);
   }
+  refreshStageActivity();
   stayAwake();
 }
 
 function tickStageClock() {
-  if (stageOn) $("stage-clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (!stageOn) return;
+  const now = new Date();
+  $("stage-clock").textContent = $("ambient-time").textContent =
+    now.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  $("ambient-date").textContent = now.toLocaleDateString([], {weekday: "long", month: "long", day: "numeric"});
 }
 
 /* The report board: a background job's cards full screen. Esc, the cross or "close the
@@ -145,7 +155,7 @@ function showBoard(board) {
   const grid = $("board-cards");
   grid.replaceChildren(...board.cards.map(boardCard));
   if (board.sources.length) grid.append(sourcesCard(board.sources));
-  [...grid.children].forEach((card, index) => { card.style.animationDelay = `${index * 70}ms`; });
+  [...grid.children].forEach((card, index) => { card.style.animationDelay = `${Math.min(index, 5) * 34}ms`; });
   shown.scrollTop = 0;
 }
 
@@ -159,7 +169,9 @@ function focusCard(index) {
   const cards = [...$("board-cards").children];
   $("board").classList.toggle("presenting", index != null);
   cards.forEach((card, at) => card.classList.toggle("focus", at === index));
-  if (index != null) cards[index]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const still = document.body.matches('[data-motion="still"],[data-graphics="minimal"]') ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (index != null) cards[index]?.scrollIntoView({behavior: still ? "instant" : "smooth", block: "nearest"});
 }
 
 function boardCard(card) {
@@ -229,4 +241,57 @@ function sourcesCard(sources) {
   }
   node.append(list);
   return node;
+}
+
+
+// The stage and the canvas consume the same snapshot. Never infer activity from
+// a card's CSS class, which can also belong to a previous conversation.
+let stageResult = null;
+let stageResultTimer = 0;
+function refreshStageActivity() {
+  const body = document.body;
+  const shown = body.dataset.state;
+  const pending = !$("confirm").hidden;
+  const live = [works.now, ...backgroundJobs.values()].filter(isOpen);
+  const active = live.filter(job => ["working", "verifying"].includes(job.status));
+  const selected = live.find(job => job.id === selectedTaskId);
+  const job = selected || live.find(job => job.status === "needs_you") || active[0] || live[0];
+  renderTaskPicker(live);
+  const background = live.filter(item => item.kind === "background");
+  body.classList.toggle("job-running", background.length > 0);
+  if (job?.kind === "background") showStageJob(job, background);
+  else $("stage-job").hidden = true;
+  const step = job?.steps.find(item => item.status === "running");
+  const canShow = !pending && ["idle", "thinking"].includes(shown) && !body.classList.contains("waking");
+  const result = canShow && !job ? stageResult : null;
+  const multiple = !selected && active.length > 1 && job.status !== "needs_you";
+  const understanding = body.classList.contains("understanding") && !job && !result;
+  const status = pending ? "Approval needed"
+    : canShow && job ? multiple ? active.length + " tasks running"
+      : job.status === "working" ? "Working" : TASK_STATUS[job.status]
+    : result ? TASK_STATUS[result]
+    : understanding ? "Understanding" : STATUS_TEXT[shown] || shown;
+  if ($("stage-state").textContent !== status) $("stage-state").textContent = status;
+
+  const caption = $("signal-step");
+  const title = canShow && job ? step?.title || job.step || job.goal || "" : "";
+  caption.hidden = !title;
+  if (caption.textContent !== title) caption.textContent = title;
+  caption.onclick = title ? () => {
+    openDrawer("chat");
+    showBackgroundWork(job.id);
+  } : null;
+
+  document.dispatchEvent(new CustomEvent("stage-activity", {detail: {
+    status: canShow && job ? job.status : result || "",
+    title: canShow && job ? step?.title || job.step || "" : "", multiple: canShow && multiple
+  }}));
+}
+
+// Show a terminal result only for an observed transition, never on history restore.
+function stageWorkChanged(finished = "") {
+  clearTimeout(stageResultTimer);
+  stageResult = finished || null;
+  if (stageResult) stageResultTimer = setTimeout(() => stageWorkChanged(), 2200);
+  refreshStageActivity();
 }
