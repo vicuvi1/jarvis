@@ -6,8 +6,10 @@ import json
 import os
 import re
 import subprocess
+import time
 import webbrowser
 from ctypes import wintypes
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -15,7 +17,7 @@ from urllib.parse import urlsplit
 from PIL import ImageGrab
 from pycaw.pycaw import AudioUtilities
 
-from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.plugin import UNDO_WITHIN_SECS, BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 LIST_APPS = ["powershell.exe", "-NoProfile", "-Command", "Get-StartApps | ConvertTo-Json -Compress"]
 SKIP_WORDS = ("uninstall", "readme", "documentation", "website")
@@ -63,11 +65,14 @@ def speakers():
     return AudioUtilities.GetSpeakers().EndpointVolume
 
 
+def device_id(device) -> str:
+    return str(getattr(device, "id", "") or getattr(device, "FriendlyName", "") or "speakers")
+
+
 def speaker_id() -> str:
     """The Windows output device the volume belongs to, so a yes given for one device never
     changes another (headphones plugged in while Jarvis waited)."""
-    device = AudioUtilities.GetSpeakers()
-    return str(getattr(device, "id", "") or getattr(device, "FriendlyName", "") or "speakers")
+    return device_id(AudioUtilities.GetSpeakers())
 
 
 def speaker_name() -> str:
@@ -91,6 +96,8 @@ def unmute_words() -> str:
 
 
 def set_volume(level: int) -> int:
+    """For the window's slider and the morning alarm only (no undo): a spoken or Claude's
+    change goes through SystemPlugin.change_speakers."""
     level = max(0, min(100, level))
     volume = speakers()
     volume.SetMute(0, None)
@@ -98,14 +105,68 @@ def set_volume(level: int) -> int:
     return level
 
 
-def set_mute(muted: bool):
-    speakers().SetMute(1 if muted else 0, None)
+SAME_LEVEL = 0.005  # half a percent: Windows hands back 0.6000000238 for 60 %
+EXACT = 0.0001  # closer than this, a level is not written again
+
+
+@dataclass(frozen=True)
+class AudioState:
+    """One read of the speakers: which device, its exact level (0.0-1.0) and whether it's muted."""
+
+    device: str
+    scalar: float
+    muted: bool
+
+    @property
+    def level(self) -> int:
+        return round(self.scalar * 100)
+
+    def same(self, other: "AudioState") -> bool:
+        return (self.device == other.device and self.muted == other.muted
+                and abs(self.scalar - other.scalar) < SAME_LEVEL)
+
+    def words(self) -> str:
+        return f"{self.level} percent" + (", muted" if self.muted else ", sound on")
+
+
+def open_speakers() -> tuple[str, object]:
+    """The output device and its volume control, looked up once, so the snapshot before a
+    change, the change and the read-back all use the same endpoint."""
+    device = AudioUtilities.GetSpeakers()
+    return device_id(device), device.EndpointVolume
+
+
+def read_state(device: str, endpoint) -> AudioState:
+    return AudioState(device, float(endpoint.GetMasterVolumeLevelScalar()),
+                      bool(endpoint.GetMute()))
+
+
+def write_mute(endpoint, muted: bool):
+    endpoint.SetMute(1 if muted else 0, None)
+
+
+def write_level(endpoint, scalar: float):
+    endpoint.SetMasterVolumeLevelScalar(scalar, None)
+
+
+def writes_towards(now: AudioState, level: float | None, muted: bool) -> list:
+    """The writes that take the speakers from now to (level, muted), skipping what is already
+    so. Sound off goes first and sound on last, so the speakers never play at a level nobody
+    asked for (muting before the level changes, the level before unmuting)."""
+    level_write = ([] if level is None or abs(level - now.scalar) < EXACT
+                   else [(write_level, level)])
+    if muted == now.muted:
+        return level_write
+    return [(write_mute, True)] + level_write if muted else level_write + [(write_mute, False)]
 
 
 SPEAKERS_GONE = "I can't reach the speakers right now."
 SPEAKERS_CHANGED = ("The speakers changed since I asked, so I didn't change anything. "
                     "Ask me again.")
 VOLUME_QUESTION = "Set the volume to {level} percent{unmute}?"
+RESTORE_TOOL = "system__restore_speakers"
+NOTHING_TO_RESTORE = ("There is no speaker change to put back (it was already put back, "
+                      "replaced by a newer action or is older than five minutes).")
 
 
 def take_screenshot() -> Path:
@@ -235,9 +296,13 @@ class SystemPlugin(BasePlugin):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, target TEXT)")
         self.stop_alarm_volume = self.ctx.bus.subscribe("alarm_volume", self.alarm_volume)
+        self.snapshot: dict | None = None
+        self.undo_number = 0
+        self.stop_forgetting = self.ctx.bus.subscribe("undoable", self.forget_snapshot)
 
     async def teardown(self):
         self.stop_alarm_volume()
+        self.stop_forgetting()
         for task in self.showing:
             task.cancel()
 
@@ -390,6 +455,23 @@ class SystemPlugin(BasePlugin):
                 target=self.speaker_target,
             ),
             Tool(
+                name="restore_speakers",
+                description="Put the speakers back (level and mute) to how they were before "
+                            "Jarvis's last volume or mute change. Call it only when undo__last "
+                            "says so, with the number it gives. The app asks the user for a "
+                            "yes first.",
+                input_schema={
+                    "type": "object",
+                    "properties": {"undo": {"type": "integer"}},
+                    "required": ["undo"],
+                },
+                handler=self.restore_speakers_tool,
+                risk="confirm",
+                confirm_prompt=self.restore_question,
+                preview=self.restore_preview,
+                target=self.restore_target,
+            ),
+            Tool(
                 name="open_app",
                 description="Open an installed app by name, using its Start menu shortcut. "
                             "Well-known websites (YouTube, Gmail...) and names the user "
@@ -471,21 +553,125 @@ class SystemPlugin(BasePlugin):
         Moving a slider is not an action to undo."""
         return get_volume() if level is None else set_volume(level)
 
-    async def change_volume(self, level: int) -> int:
-        """Set the volume; "undo that" sets it back to what it was."""
-        before = get_volume()
-        level = set_volume(level)
-        await self.ctx.bus.publish("undoable", {
-            "what": f"the volume is back at {before}",
-            "tool": "system__set_volume", "args": {"level": before}})
-        return level
+    async def change_speakers(self, level: int | None, muted: bool
+                              ) -> tuple[AudioState, AudioState, str]:
+        """Set the speakers (level None keeps it) and offer "undo that" for exactly what changed.
+        Returns the state before, the state read back after and, when that isn't what was
+        asked, why. The snapshot is taken right before the writes, from the same endpoint, at
+        full precision. Nothing to change writes nothing and keeps the older undo."""
+        device, endpoint = open_speakers()
+        before = read_state(device, endpoint)
+        scalar = before.scalar if level is None else max(0, min(100, level)) / 100
+        wanted = AudioState(device, scalar, muted)
+        failed = False
+        try:
+            for write, value in writes_towards(before, scalar, muted):
+                write(endpoint, value)
+        except Exception as error:  # noqa: BLE001 - read back below and say what is true
+            self.ctx.log.warning(f"Speakers: a write failed: {error!r}")
+            failed = True
+        try:
+            after = read_state(device, endpoint)
+        except Exception:  # noqa: BLE001
+            return before, before, ("I tried to change the speakers but can't read them now, "
+                                    "so I'm not sure how they are.")
+        if not after.same(before):
+            await self.offer_undo(before, after)
+        if failed or not after.same(wanted):
+            return before, after, (f"I couldn't finish changing the speakers. They're now at "
+                                   f"{after.words()}.")
+        return before, after, ""
 
-    async def change_mute(self, muted: bool):
-        """Mute or unmute; "undo that" does the opposite."""
-        set_mute(muted)
+    async def offer_undo(self, before: AudioState, after: AudioState):
+        """One snapshot, kept here and never in the arguments Claude sends: "undo that" names it
+        by number only. A newer speaker change replaces it; any other undo step drops it."""
+        self.undo_number += 1
+        self.snapshot = {"number": self.undo_number, "before": before, "after": after,
+                         "at": time.monotonic()}
         await self.ctx.bus.publish("undoable", {
-            "what": "the sound is back on" if muted else "the sound is muted again",
-            "tool": "system__set_mute", "args": {"muted": not muted}})
+            "what": f"the speakers are back at {before.words()}",
+            "tool": RESTORE_TOOL, "args": {"undo": self.undo_number}})
+
+    async def forget_snapshot(self, step: dict):
+        if step.get("tool") != RESTORE_TOOL:
+            self.snapshot = None
+
+    def snapshot_for(self, args: dict) -> dict | None:
+        snapshot = self.snapshot
+        if (not snapshot or args.get("undo") != snapshot["number"]
+                or time.monotonic() - snapshot["at"] > UNDO_WITHIN_SECS):
+            return None
+        return snapshot
+
+    def why_not_restore(self, snapshot: dict | None, now: AudioState | None) -> str:
+        """Why the speakers can't be put back now, or "" when they can."""
+        if not snapshot:
+            return NOTHING_TO_RESTORE
+        if now is None:
+            return SPEAKERS_GONE + " Nothing was put back."
+        before, after = snapshot["before"], snapshot["after"]
+        if now.device != before.device:
+            return "Other speakers are in use now, so I didn't put anything back."
+        if not now.same(after):
+            return (f"The speakers were changed again since then (now {now.words()}), so I "
+                    f"didn't put them back to {before.words()}.")
+        return ""
+
+    @staticmethod
+    def read_now() -> tuple[AudioState | None, object]:
+        try:
+            device, endpoint = open_speakers()
+            return read_state(device, endpoint), endpoint
+        except Exception:  # noqa: BLE001 - the device vanished or Windows refused
+            return None, None
+
+    async def restore_target(self, args: dict) -> str:
+        """Checked before asking and again after the yes: the change can still be put back on
+        the same speakers. "" (nothing is asked or done) otherwise."""
+        now, _ = self.read_now()
+        return "" if self.why_not_restore(self.snapshot_for(args), now) else now.device
+
+    def restore_question(self, args: dict) -> str:
+        snapshot = self.snapshot_for(args)
+        if not snapshot:
+            return "Put the speakers back?"
+        before = snapshot["before"]
+        return (f"Put the speakers back to {before.level} percent"
+                + (" and muted?" if before.muted else " with the sound on?"))
+
+    def restore_preview(self, args: dict) -> str:
+        snapshot = self.snapshot_for(args)
+        if not snapshot:
+            return ""
+        return (f"{speaker_name()}: from {snapshot['after'].words()} back to "
+                f"{snapshot['before'].words()}.")
+
+    async def restore_speakers_tool(self, args: dict) -> ToolResult:
+        """Runs after the yes. The snapshot is used up first, so it runs once and its own
+        change is never offered as a new undo."""
+        snapshot = self.snapshot_for(args)
+        if snapshot:
+            self.snapshot = None
+        now, endpoint = self.read_now()
+        refused = self.why_not_restore(snapshot, now)
+        if refused:
+            return ToolResult(refused, is_error=True)
+        before = snapshot["before"]
+        try:
+            for write, value in writes_towards(now, before.scalar, before.muted):
+                write(endpoint, value)
+        except Exception as error:  # noqa: BLE001 - read back below and say what is true
+            self.ctx.log.warning(f"Speakers: putting back failed: {error!r}")
+        try:
+            final = read_state(now.device, endpoint)
+        except Exception:  # noqa: BLE001
+            return ToolResult("I tried to put the speakers back but can't read them now, so I "
+                              "don't know whether it worked.", is_error=True)
+        if final.same(before):
+            return ToolResult(f"The speakers are back at {before.words()}.")
+        return ToolResult(f"I couldn't fully put the speakers back: they're at {final.words()}, "
+                          f"not {before.words()}. You can ask me to set the volume or to mute.",
+                          is_error=True)
 
     def plan_volume(self, match: IntentMatch, direction: int) -> str | None:
         """Before Jarvis asks: the exact level, the device and (for up/down) the level it starts
@@ -533,14 +719,15 @@ class SystemPlugin(BasePlugin):
         """Runs only after the yes, with the level from plan_volume."""
         if not self.still_as_asked(match.groups):
             return SPEAKERS_CHANGED
-        return f"Volume {await self.change_volume(int(match.groups['level']))}."
+        _, after, problem = await self.change_speakers(int(match.groups["level"]), False)
+        return problem or f"Volume {after.level}."
 
     async def apply_mute(self, match: IntentMatch) -> str:
         if not self.still_as_asked(match.groups):
             return SPEAKERS_CHANGED
         muted = bool(match.groups["muted"])
-        await self.change_mute(muted)
-        return "Muted." if muted else "Sound is back on."
+        _, _, problem = await self.change_speakers(None, muted)
+        return problem or ("Muted." if muted else "Sound is back on.")
 
     async def say_volume(self, match: IntentMatch) -> str:
         return f"The volume is {get_volume()} percent."
@@ -707,11 +894,23 @@ class SystemPlugin(BasePlugin):
                 + (", sound on." if is_muted() else "."))
 
     async def set_volume_tool(self, args: dict) -> ToolResult:
-        return ToolResult(f"Volume is now {await self.change_volume(int(args['level']))}.")
+        before, after, problem = await self.change_speakers(int(args["level"]), False)
+        if problem:
+            return ToolResult(problem, is_error=True)
+        if after.same(before):
+            return ToolResult(f"The volume was already {after.level} percent with the sound on. "
+                              "Nothing changed.")
+        return ToolResult(f"Volume is now {after.level}.")
 
     async def set_mute_tool(self, args: dict) -> ToolResult:
-        await self.change_mute(bool(args["muted"]))
-        return ToolResult("Muted." if args["muted"] else "Unmuted.")
+        muted = bool(args["muted"])
+        before, after, problem = await self.change_speakers(None, muted)
+        if problem:
+            return ToolResult(problem, is_error=True)
+        if after.same(before):
+            return ToolResult(("The sound was already off." if muted
+                               else "The sound was already on.") + " Nothing changed.")
+        return ToolResult("Muted." if muted else "Unmuted.")
 
     async def open_app_tool(self, args: dict) -> ToolResult:
         wanted = args["name"].strip().lower().removesuffix(" app")

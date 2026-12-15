@@ -29,10 +29,12 @@ async def test_volume_and_mute_are_undone_through_a_yes_and_only_once(jarvis):  
     assert await say(jarvis, "Undo that") is None
     assert round(FakeSpeakers.level * 100) == 80
     told = await jarvis.manager.run_tool("undo__last", {})
-    assert told.content == ('Not undone yet. To undo it, call system__set_volume with '
-                            '{"level": 50} now. The app asks the user for a yes.')
+    number = jarvis.manager.plugins["system"].plugin.undo_number
+    assert told.content == ('Not undone yet. To undo it, call system__restore_speakers with '
+                            f'{{"undo": {number}}} now. The app asks the user for a yes.')
     assert round(FakeSpeakers.level * 100) == 80
-    assert (await jarvis.manager.run_safe_tool("system__set_volume", {"level": 50})).is_error
+    assert (await jarvis.manager.run_safe_tool("system__restore_speakers",
+                                               {"undo": number})).is_error
     assert round(FakeSpeakers.level * 100) == 80
     assert await say(jarvis, "Undo") == "There is nothing to undo."
 
@@ -40,7 +42,7 @@ async def test_volume_and_mute_are_undone_through_a_yes_and_only_once(jarvis):  
     assert await confirm(jarvis) == "Muted."
     assert await say(jarvis, "Take that back") is None
     told = await jarvis.manager.run_tool("undo__last", {})
-    assert '"muted": false' in told.content and FakeSpeakers.muted == 1
+    assert "system__restore_speakers" in told.content and FakeSpeakers.muted == 1
     assert await say(jarvis, "Take that back") == "There is nothing to undo."
 
 
@@ -51,7 +53,7 @@ async def test_only_the_newest_action_is_kept_and_it_expires(jarvis):  # noqa: F
     await say(jarvis, "Mute")
     await confirm(jarvis)
     told = await jarvis.manager.run_tool("undo__last", {})
-    assert "system__set_mute" in told.content
+    assert '"undo": 2' in told.content
     assert round(FakeSpeakers.level * 100) == 60 and FakeSpeakers.muted == 1
 
     FakeSpeakers.muted = 0

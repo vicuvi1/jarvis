@@ -293,7 +293,8 @@ REVIEWED_SAFE = {
 }
 SYSTEM = {
     ("tool", "get_volume"): "safe", ("tool", "set_volume"): "confirm",
-    ("tool", "set_mute"): "confirm", ("tool", "open_app"): "safe",
+    ("tool", "set_mute"): "confirm", ("tool", "restore_speakers"): "confirm",
+    ("tool", "open_app"): "safe",
     ("tool", "remember_name"): "confirm", ("tool", "close_app"): "confirm",
     ("tool", "open_website"): "safe", ("tool", "screenshot"): "safe",
     ("tool", "lock_pc"): "confirm",

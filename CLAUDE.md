@@ -489,6 +489,12 @@ PluginManager:
   plugin's alarm and wind-down volume, via bus topic `"alarm_volume"` (only `plugins/morning`
   publishes it; `tests/test_approval_paths.py` checks). "Test the alarm" asks too (it sleeps the PC).
   `tests/test_approval_paths.py` also lists every reviewed "safe" tool that sounds like a change.
+- Undoing a speaker change (Phase 03): `change_speakers` in `plugins/system/plugin.py` snapshots
+  device, exact level and mute from one endpoint right before writing, writes only what differs
+  (mute first, unmute last) and offers an undo only when the read-back differs. The snapshot stays
+  in the plugin; the undo step is `system__restore_speakers` ("confirm") with only its number. It
+  runs once, within `UNDO_WITHIN_SECS`, on the same device and only if nothing changed the speakers
+  since; it reads back and says what is true when a write fails. Tests: `tests/test_speaker_undo.py`.
 - Windows navigation exceptions live in brain/tool_bridge.py. Only exact window
   switches, short vertical scrolls at the pointer and Alt+Left or Alt+Right pass
   directly. Keep the pending-action check first. Raw clicks, typed text and

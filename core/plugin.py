@@ -19,6 +19,8 @@ from core.secrets import Secrets
 
 Risk = Literal["safe", "confirm"]
 RISKS = ("safe", "confirm")
+# How long "undo that" keeps the newest undo step (plugins/undo, and the speakers' snapshot).
+UNDO_WITHIN_SECS = 300
 
 
 @dataclass

@@ -2,23 +2,22 @@
 
 A plugin that just did something reversible publishes an undo step on the bus:
 
-    await self.ctx.bus.publish("undoable", {"what": "the volume is back at 40",
-                                            "tool": "system__set_volume",
-                                            "args": {"level": 40}})
+    await self.ctx.bus.publish("undoable", {"what": "do not disturb is off again",
+                                            "tool": "watchers__do_not_disturb",
+                                            "args": {"on": False}})
 
 A step is always one tool call, and "what" says how things are after it ran. There is one
 slot: a newer step replaces the older one, and it is forgotten after five minutes.
 
 If the tool is "safe" it runs at once. If it is "confirm" (undoing a new note means deleting
-it) it is never run from here: Claude is told which tool to call, and the app asks the user
+it, putting the speakers back is system__restore_speakers) it is never run from here: Claude is told which tool to call, and the app asks the user
 for a yes as it does for every such call.
 """
 import json
 import time
 
-from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.plugin import UNDO_WITHIN_SECS, BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
-UNDO_WITHIN_SECS = 300
 NOTHING_TO_UNDO = "There is nothing to undo."
 FAILED = "I couldn't undo that."
 
