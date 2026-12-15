@@ -82,8 +82,8 @@ YES_OVER_SPEECH = "I didn't take that as a yes because I was still talking. Say 
 # "Stop the timer" while a yes waits: a command, not a no, unless its words name what waits.
 STOP_SOMETHING = re.compile(r"^(?:stop|cancel)\b[\s,]*(?P<words>.+)$", re.IGNORECASE)
 # ...but "cancel, I changed my mind", "cancel everything", "stop, forget it" stay a no (review).
-DECLINING = re.compile(r"\b(?:mind|never|not|don'?t|forget|everything|all|whole|nothing)\b",
-                       re.IGNORECASE)
+DECLINING = re.compile(r"\b(?:mind|never|not|don'?t|forget|everything|whole|nothing)\b"
+                       r"|^(?:it )?all\W*$", re.IGNORECASE)
 
 IDLE_RESET_SECS = 30 * 60
 

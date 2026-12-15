@@ -321,7 +321,7 @@ async def test_stop_the_timer_does_not_answer_the_email_question(room):
 
 
 @pytest.mark.parametrize("text", ["Cancel, I changed my mind.", "Stop, never do that.",
-                                  "Cancel the whole thing.", "Cancel everything.",
+                                  "Cancel the whole thing.", "Cancel everything.", "Cancel it all.",
                                   "Stop, forget it.", "Cancel, not now."])
 async def test_a_stop_or_cancel_that_declines_is_still_a_no(room, text):
     """Final review: "cancel, I changed my mind" was a no before phase 10; it must not go on to
@@ -601,3 +601,10 @@ async def test_okay_thanks_over_jarvis_does_not_drop_new_speech(room):
     room.open_by_voice()
     await room.words("Okay, thanks.")
     assert voice.stopped_contexts == set()
+
+
+async def test_stop_all_the_timers_is_still_a_command_while_a_yes_waits(room):
+    room.ask_email()
+    room.open_by_voice()
+    await room.words("Cancel all the timers.")
+    assert room.runs == 0 and room.declined == 0 and room.engine.approvals.open
