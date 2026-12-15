@@ -575,6 +575,7 @@ class JarvisApp:
         self.media: list[Path] = []
         self.manager.bus.subscribe("board_focus", self.focus_card)
         self.manager.bus.subscribe("stage", self.show_stage)
+        self.manager.bus.subscribe("make_room", self.make_room)
         self.manager.bus.subscribe("wakeup", self.show_wakeup)
         self.manager.bus.subscribe("can_undo", self.show_undo)
         self.manager.bus.subscribe("project", self.on_project)
@@ -754,6 +755,12 @@ class JarvisApp:
         if on and not self.visible:
             self.show_window()
         self.send({"type": "stage", "on": on})
+
+    async def make_room(self, _):
+        """Live mode works on the screen: Jarvis's own window goes to the tray."""
+        if self.visible and self.window:
+            self.window.hide()
+            self.visible = False
 
     async def show_wakeup(self, wakeup: dict):
         """The morning alarm: the sunrise while it rings, then how long the user slept."""

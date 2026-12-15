@@ -752,3 +752,13 @@ Different from the spec: one shared connection with a lock is kept (another sess
 live in a plugin (report in the chat, settings page generated) because another session is editing
 the window's UI files; no code signing (spec default).
 
+## Live mode (the direction of OpenAI's Skydive, the user's decision 2026-12-15)
+
+### Step 1: the fast engine — done 2026-12-15
+- `scripts/screen_speed.py`: four small jobs on pretend apps, per model and way of working. Average per
+  job: Opus as background jobs work 17.3 s and $0.11; Haiku the same way 10.7 s; live mode 4.1 s and
+  $0.001 (20 of 20 right). Without the names of the controls Haiku misses the tiny unlabelled icon
+  each time (15 of 20). The pretend apps react at once: real apps and websites add their own time
+- `plugins/tasks/live.py` + tool `tasks__on_screen`; same hands, same rules, its own yes
+- Next: 2. gliding cursor, click ring, glow, small panel; 3. talking changes course instead of
+  stopping it; 4. drawing on the screen, starting before the sentence ends
