@@ -5,7 +5,7 @@ Date: 2026-12-15. Done in a Linux cloud session on the GitHub repository, not on
 ## Source revision
 
 - Start: `main` at `9a95564` (Phase 01 result). Work branch `claude/project-thread-jtwlgw`,
-  then fast-forwarded to `main` (commit listed at the end of this file).
+  then fast-forwarded to `main` (head `c24a631`, report commit; code checked at `ecab4c5`).
 - No Windows checkout, real speakers, microphone or Victor's data were used. Everything ran
   against fake speakers (pycaw replaced), temporary databases and stand-in services.
 
