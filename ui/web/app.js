@@ -101,7 +101,15 @@ const jarvis = {
     else if (event.type === "confirm") showConfirm(event.prompt, event.preview);
     else if (event.type === "approvals") showApprovals(event.approvals);
     else if (event.type === "undo") setUndo(event);
-    else if (event.type === "work") showWork(event.work);
+    else if (event.type === "work") {
+      const work = event.work;
+      if (stageOn && !workCards[work.id] && isOpen(work) &&
+          !(work.kind === "background" && state?.private) &&
+          !document.body.matches(".board-open, .menu-open, .waking") && $("scrim").hidden) {
+        openDrawer("chat");
+      }
+      showWork(work);
+    }
     else if (event.type === "board") showBoard(event.board);
     else if (event.type === "media") showMedia(event);
     else if (event.type === "board_focus") focusCard(event.index);
@@ -1782,7 +1790,7 @@ $("sunrise-rate").addEventListener("click", (event) => {
 $("stage-chat").addEventListener("click", () => toggleDrawer("chat"));
 $("stage-menu").addEventListener("click", () => toggleDrawer("menu"));
 $("stage").addEventListener("click", (event) => {
-  if (!event.target.closest("button")) openDrawer(null);
+  if (!event.target.closest("button, #ask, #signal-panel, #stage-job")) openDrawer(null);
 });
 document.querySelector(".rail").addEventListener("click", (event) => {
   if (!stageOn || !event.target.closest("button")) return;

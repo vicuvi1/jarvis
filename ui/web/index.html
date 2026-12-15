@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <title>Jarvis</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="signal.css">
 </head>
 <body class="at-home" data-state="loading" data-face="sleep">
   <div class="glow" aria-hidden="true"></div>
@@ -770,12 +771,20 @@
     <header class="stage-top">
       <button id="stage-menu" class="hud-button" type="button" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h13M3 18h18"/></svg><span>Menu</span></button>
       <span class="stage-name">Jarvis</span>
-      <span id="stage-state" class="stage-state" role="status">Starting Jarvis</span>
+      <button type="button" id="signal-options" class="hud-button" popovertarget="signal-panel" aria-label="Appearance" title="Appearance">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+      </button>
+      <div id="signal-panel" popover>
+        <strong>Appearance</strong>
+        <label>Light<select id="signal-tint"><option value="0">By state</option><option value="58">Violet shift</option><option value="-44">Mint shift</option></select></label>
+        <label>Motion<select id="signal-motion"><option value="auto">Adaptive</option><option value="still">Still</option></select></label>
+        <label>Workspace width<input id="signal-width" type="range" min="48" max="72" value="62"></label>
+      </div>
       <span id="stage-clock" class="stage-clock"></span>
       <span class="stage-buttons">
         <button id="stage-alerts" class="hud-button alerts-shortcut" type="button" title="Notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg></button>
         <button id="stage-private" class="hud-button" type="button" aria-pressed="false" title="New chat without local history. Cloud processing can still apply." aria-label="Private"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V8a6 6 0 0 1 12 0v2M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1M12 14v3"/></svg><span>Private</span></button>
-        <button id="stage-chat" class="hud-button" type="button" aria-expanded="false" aria-label="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H10l-6 4zM8 9h8M8 13h5"/></svg><span>Chat</span></button>
+        <button id="stage-chat" class="hud-button" type="button" aria-expanded="false" aria-label="Workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H10l-6 4zM8 9h8M8 13h5"/></svg><span>Workspace</span></button>
         <button id="stage-report" class="hud-button" type="button" aria-label="Report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v18H4zM8 16v-3m4 3V8m4 8v-5"/></svg><span>Report</span></button>
         <button id="stage-exit" class="hud-button" type="button" title="Exit full screen (Esc or F11)" aria-label="Exit full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6"/></svg><span>Exit full screen</span></button>
       </span>
@@ -801,7 +810,17 @@
       </div>
     </div>
     <div class="voice-start" role="status"><i></i>Starting voice engine</div>
-    <p id="stage-said" class="stage-said" aria-live="polite"></p>
+    <canvas id="signal-wave" aria-hidden="true"></canvas>
+    <section class="signal-stack">
+      <span id="stage-state" class="stage-state" role="status">Starting Jarvis</span>
+      <p id="stage-said" class="stage-said" aria-live="polite"></p>
+      <div id="signal-compose"></div>
+      <div class="signal-actions">
+        <button type="button" data-action="pick-file">Attach a file</button>
+        <button type="button" data-action="things-button">My things</button>
+        <button type="button" data-action="activity-button">Activity</button>
+      </div>
+    </section>
     <footer class="stage-bottom">
       <div class="mic-strip"><span class="stage-label">Mic</span>
       <span class="stage-meter"><i></i></span>
@@ -851,5 +870,6 @@
   <script src="protocol_parts.js"></script>
   <script src="protocols.js"></script>
   <script src="everything.js"></script>
+  <script src="signal.js"></script>
 </body>
 </html>

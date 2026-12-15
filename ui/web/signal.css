@@ -1,0 +1,170 @@
+/* Signal stage. The board, sunrise and windowed view keep their own layouts. */
+body.stage-on {
+  --drawer: clamp(420px, var(--workspace, 62vw), calc(100vw - 392px));
+  --signal-y: 33vh;
+  --signal-size: 70vh;
+}
+.stage {
+  grid-template-rows: auto minmax(0,1fr) auto auto;
+  background: radial-gradient(ellipse 46% 43% at 50% var(--signal-y), #101929 0%, transparent 95%), #05070b;
+}
+.stage-name { font-size: 14px; text-transform: uppercase; letter-spacing: .28em; }
+.stage-top { background: none; }
+.stage-buttons, .mic-strip { background: #10141bd9; border-color: #ffffff13; }
+.stage-top .hud-button, #stage-mute { color: #c0c9d8; }
+.stage-top #signal-options { width: 36px; padding: 0; }
+#signal-panel {
+  inset: 70px auto auto 20px;
+  margin: 0;
+  width: min(320px, 88vw);
+  padding: 20px;
+  color: #edf2ff;
+  background: #11151e;
+  border: 1px solid #ffffff24;
+  border-radius: 18px;
+  box-shadow: 0 14px 58px #000b;
+  color-scheme: dark;
+}
+#signal-panel label { display:flex; align-items:center; justify-content:space-between; margin-top:16px; font-size:13px; }
+#signal-panel :is(input,select) { width:120px; accent-color:#92ceff; }
+#signal-panel select { color:inherit; background:#202637; padding:6px; border:0; border-radius:6px; }
+body.stage-on:not(.board-open) .holo {
+  --holo: min(var(--signal-size), 90vw, 1050px);
+  top: var(--signal-y);
+}
+#signal-wave {
+  position:absolute;
+  width:100%;
+  height:128px;
+  top:var(--signal-y);
+  transform:translateY(-50%);
+  mask-image:linear-gradient(90deg,transparent,#000 24%,#000 76%,transparent);
+  pointer-events:none;
+}
+.signal-stack {
+  grid-row:3;
+  place-self:end center;
+  width:min(680px, calc(100% - 40px));
+  max-height:calc(100vh - 165px);
+  overflow:auto;
+  scrollbar-width:thin;
+  text-align:center;
+  padding:8px;
+}
+.signal-stack .stage-state {
+  display:block;
+  font: 500 clamp(28px,4.2vh,46px)/1.16 var(--display);
+  color:#f2f6ff;
+  letter-spacing:-.04em;
+}
+.signal-stack .stage-state::before { display:none; }
+.signal-stack .stage-said {
+  width:100%;
+  min-height:1.6em;
+  max-height:14vh;
+  overflow:auto;
+  font:400 16px/1.5 var(--font);
+  color:#b9c5d8;
+  margin:10px auto clamp(14px,2.8vh,32px);
+}
+body[data-state="idle"]:not(.job-running,[data-face="ask"]) .stage-said:empty::after {
+  content:"What would you like to work on?";
+}
+body.stage-on .ask { background:#111620; border:1px solid #ffffff24; text-align:left; }
+body.stage-on .ask:focus-within { border-color:#8abdd88c; box-shadow:inset 0 0 18px #7ea7ff09; }
+#signal-compose .ask {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:center;
+  padding:10px 12px;
+  width:100%;
+  margin:0;
+  box-shadow:none;
+}
+#signal-compose .files { grid-column:1/-1; }
+#signal-compose .ask-field { grid-column:2; grid-row:2; }
+#signal-compose .ask-tools { display:contents; }
+#signal-compose #pick-file { grid-area:2/1; }
+#signal-compose #ask-main { grid-area:2/3; }
+#signal-compose .pick { display:none; }
+.signal-actions { display:flex; justify-content:center; gap:10px; margin:16px 0 2vh; }
+.signal-actions button {
+  padding:8px 16px;
+  background:#ffffff05;
+  color:#b8c2d3;
+  border:1px solid #ffffff14;
+  border-radius:24px;
+  font:500 13px var(--font);
+}
+.signal-actions button:hover { color:white; background:#ffffff10; }
+body:is(.chat-open,[data-state="loading"],.waking) .signal-actions,
+body:is([data-state="loading"],.waking) .signal-stack { display:none; }
+body.stage-on .stage-job { max-height:32vh; overflow:auto; background:#0e141ef5; border-radius:18px; }
+body.stage-on.chat-open:not(.board-open) .holo {
+  --holo:min(38vh,calc(100vw - var(--drawer)));
+  top:32%;
+}
+body.chat-open #signal-wave { top:32%; }
+body.chat-open .stage-top { padding:12px; gap:4px; justify-content:center; }
+body.chat-open .stage-top :is(.stage-name,.stage-clock,button span), body.chat-open .stage-hint { display:none; }
+body.chat-open .stage-top button.hud-button { padding:0 9px; }
+body.chat-open .signal-stack { align-self:start; grid-row:2; margin-top:39vh; }
+body.chat-open .signal-stack .stage-state { font-size:28px; }
+body.chat-open .stage-said { max-height:11vh; }
+body.stage-on.chat-open:not(.board-open) #stage-job:not([hidden]) {
+  display:flex;
+  position:absolute;
+  left:50%;
+  top:auto;
+  bottom:90px;
+  transform:translateX(-50%);
+  width:min(90%,420px);
+  max-height:24vh;
+}
+body.chat-open .stage:has(#stage-job:not([hidden])) .stage-said { display:none; }
+body.stage-on .main { background:linear-gradient(150deg,#10141e,#0b0e15 55%); }
+body.stage-on .message.user .bubble { background:#1b2638; border-color:#99c8ff22; }
+@media(min-width:850px) {
+  body.stage-on.chat-open .main { left:0; right:auto; border:1px solid #ffffff18; border-radius:0 24px 24px 0; }
+  body.stage-on.chat-open .stage { left:var(--drawer); right:0; }
+  body.stage-on.chat-open:not(.board-open) .holo { left:calc((100% + var(--drawer))/2); }
+  body.chat-open #signal-panel { left:auto; right:24px; }
+}
+@media(max-width:849px) {
+  body.stage-on { --drawer:100vw; }
+  body.stage-on.chat-open .main { width:100vw; }
+  body.stage-on.chat-open .stage, body.stage-on.chat-open:not(.board-open) .holo { visibility:hidden; }
+  body.stage-on:not(.chat-open) .stage-job { left:12px; top:78px; transform:none; max-width:45vw; }
+}
+@media(max-height:680px), (max-width:540px) {
+  .signal-actions, .stage-hint { display:none; }
+  .stage-bottom { padding:8px; }
+  .signal-stack .stage-said { font-size:14px; margin:6px auto; }
+  body.chat-open .signal-stack { margin-top:34vh; }
+  body.stage-on.chat-open:not(.board-open) #stage-job:not([hidden]) { bottom:70px; max-height:22vh; }
+}
+body.stage-on.chat-open .confirm-card:not([hidden]) {
+  position:sticky;
+  flex:none;
+  inset:auto 0 0;
+  transform:none;
+  width:var(--column);
+  --lime:#ffce83;
+  box-shadow:0 12px 36px #0003;
+  max-height:min(50vh,100%);
+  overflow:auto;
+  background:#201c18;
+  border:1px solid #f5bd6a88;
+  border-radius:18px;
+}
+
+
+body.stage-on:not(.board-open) .holo canvas {
+  mask-image:radial-gradient(circle closest-side,#000 58%,transparent 96%),
+    linear-gradient(transparent 12%,#000 28%,#000 72%,transparent 86%) !important;
+}
+body.stage-on .signal-stack .stage-state { white-space:normal; overflow-wrap:anywhere; }
+body.stage-on .stage { transition:none; }
+body.stage-on .main { transition:none; }
+body.stage-on.chat-open .main { transition:none; }
+body[data-motion="still"] .holo, body[data-motion="still"] .holo * { animation:none !important; transition:none !important; }

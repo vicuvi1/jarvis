@@ -5,6 +5,8 @@ const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const canvas=document.createElement("canvas");
 canvas.setAttribute("aria-hidden","true");
 canvas.style.maskImage="radial-gradient(circle closest-side, #000 69%, transparent 100%)";
+const waves=document.getElementById("signal-wave");
+const waveContext=waves.getContext("2d");
 const ctx=canvas.getContext("2d");
 if(!ctx)return; // Keep the CSS fallback.
 const {sin,cos,PI,exp,abs,pow,min,max}=Math,TAU=PI*2;
@@ -17,7 +19,8 @@ document.addEventListener("pointermove",e=>{
  if(!body.classList.contains("stage-on"))return;
  px=e.clientX/innerWidth-.5;py=e.clientY/innerHeight-.5;
 });
-const ink=(h,l,a)=>'hsla('+h+',98%,'+l+'%,'+a+')';
+let offset=0;
+const ink=(h,l,a)=>'hsla('+(h+offset)+',98%,'+l+'%,'+a+')';
 function glow(x,y,r,h,intensity){
  let f=ctx.createRadialGradient(x,y,0,x,y,r);
  for(const [p,a] of [[0,1],[.09,.72],[.23,.38],[.52,.1],[1,0]])f.addColorStop(p,ink(h,67,a*intensity));
@@ -70,6 +73,29 @@ function advance(dt){
  drift+=((mode===0?variant:0)-drift)*(1-exp(-dt*.68));
  shift+=dt*(.36+.1*drift)
 }
+// Share the core clock, input envelope and pause policy with the side filaments.
+function drawWave(h,energy){
+ if(!waveContext || !waves.clientWidth)return;
+ const w=waves.clientWidth, d=min(devicePixelRatio,2);
+ if(waves.width!==Math.round(w*d) || waves.height!==Math.round(128*d)){
+   waves.width=Math.round(w*d); waves.height=Math.round(128*d);
+ }
+ const pen=waveContext;
+ pen.setTransform(d,0,0,d,0,0);
+ pen.clearRect(0,0,w,128);
+ for(let i=0;i<3;i++){
+   pen.beginPath();
+   for(let x=0;x<=w;x+=2){
+     const u=(x/w-.5)*2, k=abs(u);
+     const envelope=exp(-pow((k-.42)*5,2))*(.45+.55*pow(cos(k*12+phase),2));
+     const y=64+(8+energy*40)*envelope*sin(u*60+phase*3+i*.82)*cos(u*11-i*.35+turn);
+     pen.lineTo(x,y);
+   }
+   pen.strokeStyle=ink(h+i*9,77,i===0?.64:.24);
+   pen.lineWidth=i===0?1.15:.8;
+   pen.stroke();
+ }
+}
 function draw(dt,input,bands){
  advance(dt);let state=mode;
  variation+=(goal-variation)*(1-exp(-dt*1.3));
@@ -112,12 +138,16 @@ function draw(dt,input,bands){
  const resolve=(idle+done*1.5)*exp(-pow((elapsed-.64)*5,2));
  const fault=error*(1-smooth((elapsed-1.12)/1.2));
  const fixed=error-fault;
+ const cueAge=clock
+ const kick=!paused?max(0,1-.93*sleep-.83*bed-.79*offline-.74*ask-.64*done-.44*idle):0
+ const surge=bell(cueAge-.28,.26),strike=bell(cueAge-.34,.12),impact=max(level*.56,strike*.85)
+ const boost=kick*(1+.35*think+.26*deep+.2*work)
  const slow=(1-.86*sleep-.81*ask-.54*done-.85*bed-.7*offline-.5*question+.8*deep+.69*research+.7*multi+type+.55*intensity)*(1-.95*attention)*(1-quiet*.65)*(1+.1*variation);
  const [lo,mi,hi]=bands||[vol,.7*vol,vol*abs(sin(time*10))];
  const bass=spring("bass",lo*speak,24,.73,dt),mid=spring("mid",mi*speak,32,.75,dt),treble=spring("high",hi*speak,45,.8,dt);
  let amp=level*(speak+recognize*.65+listen*.38)+music*(bands?.[1]||0)*.5;
- phase+=dt*slow*(1-2.2*interrupt*smooth(clock/.6))*(.38+.46*listen+1.15*think+.64*speak+amp+search*.86+work*1.32+music*.9+fault);
- turn+=dt*slow*(.17+.21*think+.07*speak+.2*work+.09*music);
+ phase+=dt*slow*(1+boost*.71+kick*(2.15*surge+impact*.6))*(1-2.2*interrupt*smooth(clock/.6))*(.38+.46*listen+1.15*think+.64*speak+amp+search*.86+work*1.32+music*.9+fault);
+ turn+=dt*slow*(1+kick*(1.22+surge))*(.17+.21*think+.07*speak+.2*work+.09*music);
  const tones=[247+drift*12,196,260,233,188,218,39,154,352-114*(1-smooth((1.6-elapsed)/1.15)),236,281,36,190,250,275,170,220,200,258,172,213,246,189,224,210,185,273,253,265,230,218,174,168,240,212,42,46,274,216,248,182,216,224,256,198,161];
  let ca=0,sa=0;
  weights.forEach((k,j)=>{ca+=k*cos(tones[j]*PI/180);sa+=k*sin(tones[j]*PI/180)});
@@ -134,6 +164,7 @@ function draw(dt,input,bands){
  spread+=idle*(31+drift*39+12*sin(shift))+work*(104+15*cos(phase*2))+search*30+ask*6+fault*(63+14*sin(time*16))+music*32+beat*22;
  spread+=deep*(105+20*sin(turn*3))+compare*42+switching*115+move*120+confused*64+opening*55+volume*70*loud+research*40+report*110+up*52+type*30+variation*6;
  spread+=field*38+flux*46-24*seal-45*gathering+42*release;
+ spread+=kick*(48*surge+20*impact+11+18*sin(phase*1.55)+22*listen*pow(.5+.5*sin(phase*1.3),2))
  const target=max(6,spread+36*arrival-24*ear+42*dawn)*open+96*(open-lock)+bass*25;
  spread=max(10,spring('spread',target,10,.48,dt));
  const outer=spring('outer',target*.88+field*28+treble*14,8.3,.54,dt);
@@ -154,11 +185,13 @@ function draw(dt,input,bands){
  face+=.15*dawn+.45*(calendar+checklist+weather+mail+scroll+click);
  face+=focus*(.998-face-.2*attention)+.07*field-.21*nod-.08*flux+.12*gathering;
 
+ axis+=kick*(.19*sin(turn*2.8+phase*.2)+.12*sin(phase*1.24)+.42*surge*(state%2?-1:1)+.15*pointerY)
+ face+=kick*((.55-face)*.33+.16*cos(phase*1.24)-.34*surge+.16*pointerX+.17*report)
  face=min(.98,max(.12,spring("face",face,8,.55,dt)));
  axis=spring("axis",axis,7,.64,dt);
  let depth=Math.sqrt(1-face*face),radius=138+3*sin(time*1.3)+bass*21+resolve*6+ask*ping*9+beat*16-sleep*19;
  radius+=volume*(loud*90-52)+question*12+music*30*(bands?.[1]||0);
- radius+=8*field-22*gathering+12*release-18*seal;
+ radius+=kick*(15*impact+8*sin(phase*2)+9*surge);radius+=8*field-22*gathering+12*release-18*seal;
  ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='source-over';
  ctx.fillStyle='#05070b';ctx.fillRect(0,0,width,height);
 
@@ -176,6 +209,7 @@ function draw(dt,input,bands){
  zoom+=.07*sin(turn*1.45)+.095*gathering-.06*release-.058*flux+.05*nod;
  zoom*=1-.945*bed*collapse-wake*(1-emerge)*.38;
  zoom*=.27+.73*smooth(age/1.12)+.08*arrival+.045*ear;
+ zoom+=kick*(.051+.076*impact-.105*bell(cueAge-.10,.082)+.09*strike+.035*sin(phase*1.51))
  zoom=spring("zoom",zoom-.09*energy-.32*sleep-.12*work-.07*music-.04*search,6,.68,dt);
  zoom=max(.04,zoom);ctx.scale(zoom,zoom);ctx.rotate(axis);ctx.lineCap='round';ctx.lineJoin='round';
  ctx.save();ctx.scale(1.4,1);glow(0,0,460,207,.094);ctx.restore();
@@ -222,6 +256,41 @@ function draw(dt,input,bands){
   ctx.fillRect(x,y,size,size)
  }
  ctx.save();ctx.scale(1,.22);glow(0,0,440,h,.16*ignite);ctx.restore();
+// A pair of counter-rotating arcs share the projected coordinate system of the core.
+ if(kick>.01){
+  ctx.save()
+  const swirl=phase*1.52+.4*sin(phase*.73),rim=199+9*sin(turn*3)+19*strike
+  const power=kick*(.66+.23*impact+.11*sin(turn*2.7))
+  for(let j=0;j<2;j++){
+   const sign=j?1:-1,lead=sign*swirl+2.8*j+(j?-.64:.36)*surge
+   const ringX=sign*spread*.46,rr=rim+j*13,shade=h+(j?21:-23)
+   const chain=new Path2D()
+   const points=[]
+   for(let m=0;m<=70;m++){
+    const q=m/70,alpha=lead-sign*(1.72+.52*surge)*q
+    const warp=sign*(22+16*surge)*sin(alpha*2+phase*.9)*(.45+task*.4)
+    const pt=project(ringX+warp,rr+2*sin(q*8),alpha)
+    points.push(pt);chain.lineTo(...pt)
+   }
+   const grad=ctx.createLinearGradient(...points[0],...points[70])
+   grad.addColorStop(0,ink(shade,89,.97*power));grad.addColorStop(.38,ink(shade,70,.55*power));grad.addColorStop(1,ink(shade,56,0))
+   stroke(chain,ink(shade,59,.047*power),12);stroke(chain,grad,2.1)
+   glow(...points[0],23+impact*14,shade,.63*power);pin(...points[0],shade,2.25+1.1*impact)
+   for(let m=0;m<24;m++){
+    const q=(m/24+clock*.47)%1,angle=lead-sign*q*1.7
+    const pt=project(ringX+sign*(16+16*q)*sin(angle*2+phase*.9),rr+q*18*sin(m*9),angle)
+    ctx.fillStyle=ink(shade,88,.85*power*(1-q));ctx.fillRect(pt[0],pt[1],1.8,1.8)
+   }
+  }
+  for(let j=0;j<3;j++){
+   const q=(cueAge-j*.105)/1.11
+   if(q<0||q>1)continue
+   const rad=42+260*(1-(1-q)**2)
+   filament(0,rad,0,TAU,h-13+j*12,1.1+(1-q)*1.9,power*.84*(1-q)**1.7)
+  }
+  ctx.restore()
+ }
+ drawWave(h,min(1,amp+.3*task+.23*think+.46*strike));
  const back=outer;
  if(search>.005){
   ctx.save();ctx.globalAlpha=search;
@@ -623,7 +692,7 @@ function draw(dt,input,bands){
  ctx.globalAlpha=clamp(live);
  const cx=spring('gazeX',pointerX*(15+22*focus)+field*6+8*curious,9,.65,dt);
  const cy=spring('gazeY',pointerY*(14+16*focus)+nod*10-6*curious+3*sin(turn*4),10,.6,dt);
- const R=max(10,33+3*sin(time*2.18+sin(turn))+9*focus+9*charge-11*gathering-6*seal-7*tension+6*understand);
+ const R=max(10,33+kick*(5+10*impact+3*sin(phase*3))+3*sin(time*2.18+sin(turn))+9*focus+9*charge-11*gathering-6*seal-7*tension+6*understand);
  const spin=phase*.72+.37*sin(turn*2)+time*.53;
  // Charged streams move along curved field lines from one rim to the next.
  const exchange=clamp(.15+flux+task*.49+recognize*.6+gathering+release+learn+understand);
@@ -649,7 +718,7 @@ function draw(dt,input,bands){
   pin(...fieldPoint(outward?q:1-q),h-18,2.2);ctx.restore();
  }
  ctx.translate(cx,cy);
- glow(0,0,R*5.1,h,.34+.21*charge);
+ glow(0,0,R*5.1,h,.34+.21*charge+kick*(.1+.31*impact));
  ctx.save();ctx.globalCompositeOperation='source-over';
  const glass=ctx.createRadialGradient(-R*.19,-R*.24,0,0,0,R*1.36);
  for(const [t,c] of [[0,'#0b1124'],[.56,'#050814'],[.75,ink(h,12,.88)],[1,ink(h,8,0)]])glass.addColorStop(t,c);
@@ -748,7 +817,9 @@ let frame=0,pressure=0,failed=false;
 function update(now){
  frame=0;
  const quality=body.dataset.graphics, small=body.classList.contains("board-open");
- paused=reduced.matches || quality==="minimal" || body.dataset.state==="muted";
+ paused=body.dataset.motion==="still" ||
+   (body.classList.contains("resting") && body.dataset.state==="idle" && !body.classList.contains("job-running") && pose()===0) ||
+   reduced.matches || quality==="minimal" || body.dataset.state==="muted";
  const busy=pressure>8 || small || (body.dataset.state==="idle" && body.classList.contains("resting"));
  const period=1000/(busy ? 18 : quality==="full" ? 60 : 30);
  if(!paused)frame=requestAnimationFrame(update);
@@ -780,6 +851,7 @@ function update(now){
    width=height=canvas.width=canvas.height=size;
    scale=size/905;
  }
+ offset=Number(body.dataset.tint)||0;
  draw(dt,clamp(Number(audio)||0));
  host.querySelector(".holo-mark").hidden=true;
  host.classList.add("luminous");
@@ -815,9 +887,10 @@ function update(now){
   canvas.addEventListener("contextrestored", ()=>{ failed=false; sync(); });
   if(sunriseText)new MutationObserver(sync).observe(sunriseText,{childList:true,subtree:true});
   if(player)new MutationObserver(sync).observe(player,{attributeFilter:["hidden","class"]});
-  new MutationObserver(sync).observe(body,{attributeFilter:["class","data-graphics","data-state","data-face"]});
+  new MutationObserver(sync).observe(body,{attributeFilter:["class","data-graphics","data-state","data-face","data-motion","data-tint"]});
   document.addEventListener("visibilitychange",sync);
   window.addEventListener("resize",sync);
+  new ResizeObserver(sync).observe(host);
   reduced.addEventListener("change",sync);
   sync();
 })();

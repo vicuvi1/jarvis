@@ -375,6 +375,6 @@ for (const b of document.querySelectorAll(".alerts-shortcut")) b.onclick = () =>
 for (const b of document.querySelectorAll("[data-pause]")) b.onclick = () => saveAlert("alerts_until", Number(b.dataset.pause));
 for (const box of document.querySelectorAll("#alerts_phone input")) box.onchange = () =>
   saveAlert("alerts_phone", [...document.querySelectorAll("#alerts_phone input:checked")].map(b => b.value));
-$("speak-phone").onchange = () => saveAlert("speak_phone_questions", $("speak-phone").checked);
+document.getElementById("speak-phone").onchange = () => saveAlert("speak_phone_questions", $("speak-phone").checked);
 for (const c of document.querySelectorAll("[data-alert]")) c.onchange = () =>
   saveAlert(c.dataset.alert, c.id === "mini_seconds" ? Number(c.value) : c.value);
