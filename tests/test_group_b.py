@@ -111,7 +111,7 @@ async def test_opt_in_budget_and_reset(manager):  # noqa: F811
     assert not await proc.handle("What is a pear?", local=True)
     assert proc.selection == EVERYDAY
     changes = [f.delta for f in proc.pushed if isinstance(f, LLMUpdateSettingsFrame)]
-    assert [(d.model, d.effort) for d in changes] == [(SONNET, "medium"), (OPUS, "high"), (HAIKU, "low")]
+    assert [(d.model, d.effort) for d in changes] == [(SONNET, "medium"), (OPUS, "high"), (HAIKU, None)]
     assert not await proc.handle("Compare three cars")
     assert proc.selection == EVERYDAY
     log_usage(manager.db, "voice", OPUS, 100000, 0)

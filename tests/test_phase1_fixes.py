@@ -22,5 +22,6 @@ def test_player_backs_off_after_timeout():
 
 def test_orb_pauses_when_resting():
     src = Path("ui/web/orb.js").read_text(encoding="utf-8")
-    assert 'body.classList.contains("resting")' in src
-    assert "|| resting;" in src
+    paused = src[src.index(" paused="):src.index(";", src.index(" paused="))]
+    assert '(body.classList.contains("resting") && body.dataset.state==="idle"' in paused
+    assert '!body.classList.contains("job-running")' in paused
