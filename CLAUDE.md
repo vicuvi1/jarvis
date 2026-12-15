@@ -168,6 +168,16 @@ Haiku, easy to add many plugins over time.
   own window. Moving the mouse, any input, Esc or talking to Jarvis takes the hands back for the rest
   of the job (`GetLastInputInfo`; the user's answer to our own question doesn't count). Typed text is
   never shown or logged. Tests use a pretend screen (`tests/test_computer_use.py`)
+- Live mode (`plugins/tasks/live.py`, tool `tasks__on_screen`, "confirm"; the user's direction since 2026-12-15:
+  like OpenAI's Skydive): one job on the screen while the user watches, as a job with scope `live`, by
+  `claude-haiku-5-5` without thinking, through the same `Computer` and its rules. Fast because our code sends
+  a new screenshot after each turn once the screen is still (`settled`), never does Claude's own "wait 2 s"
+  after a click (70 % of the time before), and sends the names and places of the controls in the window in
+  front (`Computer.look`, UI Automation). Measured with `scripts/screen_speed.py` (pretend apps in an
+  invisible Edge, paid calls): 17 s → 4 s per job, 20 of 20 right; without the names tiny icons fail.
+  `"done"` here rests on the last screenshot only: Jarvis says what Claude saw, there is no receipt. Never
+  resumed after a restart. Bus topic `"make_room"` hides Jarvis's window first. Old screenshots go several
+  at once, because each change of the history costs the prompt cache
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
 - UI: pywebview (HTML/CSS/JS in `ui/web/`) + pystray tray; push-to-talk hotkey (Ctrl+1) and

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Pretend desktop</title><style>
+*{box-sizing:border-box} body{margin:0;font:14px "Segoe UI",sans-serif;background:#2b4a6b;height:100vh}
+.win{position:absolute;left:150px;top:60px;width:1060px;height:600px;background:#f6f6f6;border:1px solid #777;display:none}
+.win.open{display:block} .bar{background:#e2e2e2;padding:7px 12px;font-size:12px}
+.side{position:absolute;left:0;top:31px;bottom:0;width:200px;background:#ececec;padding:10px}
+.main{position:absolute;left:200px;top:31px;right:0;bottom:0;padding:22px;overflow:auto;background:#fff}
+button{font:inherit;padding:5px 14px;margin:3px;background:#fdfdfd;border:1px solid #bbb;border-radius:4px}
+.side button{display:block;width:100%;text-align:left} input,textarea{font:inherit;padding:6px;border:1px solid #999}
+label{display:block;margin:14px 0 4px} .task{position:absolute;bottom:0;left:0;right:0;background:#1d1d1d;padding:5px;text-align:center}
+.row{padding:9px;border-bottom:1px solid #eee;cursor:pointer} .menu{border:1px solid #999;width:120px;display:none;background:#fff}
+</style></head><body>
+<div class="win" id="notes"><div class="bar">Notes</div><div class="side"><button id="newnote">New note</button>
+<button>Shopping</button><button>Ideas</button></div><div class="main"><div id="editor" style="display:none">
+<label>Title</label><input id="title" aria-label="Title" style="width:400px"><label>Text</label>
+<textarea id="text" aria-label="Text" style="width:600px;height:220px"></textarea><br>
+<button id="savenote">Save note</button><button id="dropnote">Discard</button></div><p id="notestate">Choose or make a note.</p></div></div>
+
+<div class="win" id="settings"><div class="bar">Settings</div><div class="side"><button data-page="sound">Sound</button>
+<button data-page="display">Display</button><button data-page="power">Power</button></div><div class="main">
+<div class="page" id="sound">Output device: Speakers</div>
+<div class="page" id="display" style="display:none"><h3>Display</h3><button id="night" aria-label="Night light">Night light: Off</button>
+<label>Scale</label><button id="scale" aria-label="Scale">100%</button><div class="menu" id="scales"><div class="row" role="option">100%</div>
+<div class="row" role="option">125%</div><div class="row" role="option">150%</div></div><br><br><button id="apply">Apply</button></div>
+<div class="page" id="power" style="display:none">Sleep after 15 minutes</div></div></div>
+
+<div class="win" id="contacts"><div class="bar">Contacts</div><div class="side"><input id="find" aria-label="Search contacts" placeholder="Search" style="width:100%">
+<div id="people"></div></div><div class="main"><p id="who">Choose a person.</p><div id="card" style="display:none"><label>Phone</label>
+<input id="phone" aria-label="Phone"><label>City</label><input id="city" aria-label="City"><br><br><button id="savecard">Save changes</button></div></div></div>
+
+<div class="win" id="bills"><div class="bar">Bills</div><div style="padding:8px"><span id="icons"></span><span id="billstate"></span>
+<table style="font-size:11px;border-spacing:0 1px" id="bill"></table></div></div>
+
+<div class="task"><button data-open="notes">Notes</button><button data-open="settings">Settings</button><button data-open="contacts">Contacts</button><button data-open="bills">Bills</button></div>
+<script>
+const $ = id => document.getElementById(id);
+window.state = {note: null, display: {}, people: {}};
+document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".win").forEach(w => w.classList.toggle("open", w.id === b.dataset.open)); });
+document.querySelectorAll("[data-page]").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".page").forEach(p => p.style.display = p.id === b.dataset.page ? "" : "none"); });
+$("newnote").onclick = () => { $("editor").style.display = ""; $("notestate").textContent = "Not saved"; };
+$("savenote").onclick = () => { state.note = {title: $("title").value, text: $("text").value}; $("notestate").textContent = "Saved"; };
+$("night").onclick = e => { e.target.textContent = e.target.textContent.endsWith("Off") ? "Night light: On" : "Night light: Off"; };
+$("scale").onclick = () => $("scales").style.display = "block";
+document.querySelectorAll("#scales .row").forEach(r => r.onclick = () => { $("scale").textContent = r.textContent; $("scales").style.display = "none"; });
+$("apply").onclick = e => { state.display = {night: $("night").textContent, scale: $("scale").textContent}; e.target.textContent = "Applied"; };
+["Print","Export","Archive","Delete","Duplicate","Lock"].forEach((n, i) => { const b = document.createElement("button");
+  b.setAttribute("aria-label", n); b.textContent = "⎙⇪🗄🗑⧉🔒".match(/./gu)[i]; b.style.cssText = "width:20px;height:20px;padding:0;font-size:11px;margin:1px";
+  b.onclick = () => { state.bills = {did: n, rows: [...document.querySelectorAll("#bill input:checked")].map(c => c.dataset.name)}; $("billstate").textContent = " " + n + " done"; }; $("icons").append(b); });
+["Rent","Rent deposit","Water","Waste","Internet","Internet router","Gas","Gas check","Phone","Phone case","Power","Insurance","Insurance extra","Gym","Cinema","Books","Bus pass","Parking","Music","Cloud"].forEach(n => {
+  $("bill").insertAdjacentHTML("beforeend", `<tr><td><input type="checkbox" aria-label="${n}" data-name="${n}" style="margin:2px;width:12px;height:12px"></td><td>${n}</td></tr>`); });
+const names = ["Adam Frost","Alina Ionescu","Andrei Popa","Bianca Marin","Carla Stan","Dan Munteanu","Elena Radu","Emil Dobre","Ioana Pavel","Maria Enache","Mihai Lupu","Oana Vlad"];
+let open = "";
+function list() { $("people").innerHTML = ""; names.filter(n => n.toLowerCase().includes($("find").value.toLowerCase())).forEach(n => {
+  const row = document.createElement("div"); row.className = "row"; row.setAttribute("role", "option"); row.textContent = n;
+  row.onclick = () => { open = n; $("who").textContent = n; $("card").style.display = ""; $("phone").value = "0700 000 000"; $("city").value = "Iasi"; }; $("people").append(row); }); }
+$("find").oninput = list; list();
+$("savecard").onclick = () => { state.people[open] = {phone: $("phone").value, city: $("city").value}; $("who").textContent = open + " (saved)"; };
+</script></body></html>

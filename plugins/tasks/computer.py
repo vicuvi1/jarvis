@@ -22,6 +22,7 @@ import io
 import os
 import re
 import time
+from contextlib import asynccontextmanager
 from ctypes import wintypes
 
 TOOLSET = {"type": "computer_toolset_20260801",
@@ -39,6 +40,14 @@ SETTLE_SECS = 0.15
 CHARACTER_SECS, LINE_SECS = 0.012, 0.08  # typed at full speed, Notepad drops and mixes letters
 HEARD_AFTER_ASKING_SECS = 4
 MOST_SCROLL = 30
+GLANCE_SHRINK = 8  # a glance is the screen at an eighth of its size, in grey
+GLANCE_SHADES, GLANCE_PIXELS = 12, 5  # smaller differences (a blinking cursor) don't count
+MOST_CONTROLS, CONTROLS_WAIT_SECS = 150, 1.0
+# Windows' numbers for what can be clicked or typed in: button, check box, combo box, edit,
+# link, list item, menu item, radio button, tab, tree item, data item, split button
+CLICKABLE = (50000, 50002, 50003, 50004, 50005, 50007, 50011, 50013, 50019, 50024, 50029, 50031)
+ROWS = {50007, 50024, 50029}  # list, tree and data items: last, a chat list has hundreds
+NAME, BOUNDS, KIND, OFFSCREEN = 30005, 30001, 30003, 30022
 RISKY = re.compile(
     r"\b(send|delete|remove|erase|pay|buy|purchase|order|checkout|book|subscribe|unsubscribe|"
     r"submit|post|publish|share|transfer|confirm|accept|agree|install|uninstall|format|reset|"
@@ -67,6 +76,14 @@ ASK_FIRST_KEYS = {("alt", "f4"): "close the window in front with Alt+F4",
 
 MOUSE_BUTTONS = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010), "middle": (0x0020, 0x0040)}
 WHEEL, HORIZONTAL_WHEEL, WHEEL_STEP = 0x0800, 0x1000, 120
+
+
+def same_glance(one, other) -> bool:
+    """Whether two glances show the same screen."""
+    from PIL import ImageChops
+
+    shades = ImageChops.difference(one, other).histogram()
+    return sum(shades[GLANCE_SHADES:]) < GLANCE_PIXELS
 
 
 class HandsOff(Exception):
@@ -144,6 +161,16 @@ class Computer:
         self.expected = await self.call(self.desktop.mouse_position)
         self.last_input = await self.call(self.desktop.last_input)
 
+    @asynccontextmanager
+    async def our_own_input(self):
+        """Mouse and keyboard input in here is Jarvis's, not the user taking over."""
+        self.acting = True
+        try:
+            yield
+        finally:
+            await self.remember_where_things_are()
+            self.acting = False
+
     def heard(self):
         """The user talked to Jarvis: they're back. Not their answer to our own question."""
         if self.active and time.monotonic() > self.quiet_until:
@@ -210,16 +237,13 @@ class Computer:
         handler = getattr(self, f"do_{name}", None)
         if not handler:
             return f"{name} is not available.", True
-        self.acting = True
         try:
-            content = await handler(args)
+            async with self.our_own_input():
+                content = await handler(args)
         except HandsOff as refused:
             return str(refused), True
         except Exception as error:  # noqa: BLE001  (Windows said no; Claude can try another way)
             return f"That didn't work: {error}", True
-        finally:
-            await self.remember_where_things_are()
-            self.acting = False
         if not self.active:
             return f"Stopped: {self.stopped}", True
         return content, False
@@ -267,6 +291,38 @@ class Computer:
         image.convert("RGB").save(data, "PNG")
         return [{"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                              "data": base64.b64encode(data.getvalue()).decode()}}]
+
+    async def glance(self):
+        """The screen small and grey, only to see whether it changed."""
+        image = await self.call(self.desktop.screenshot)
+        return image.reduce(GLANCE_SHRINK).convert("L")
+
+    async def look(self) -> list:
+        """What live mode shows Claude after each turn: the screen, and the names and places of
+        the controls in the window in front."""
+        program = await self.call(self.desktop.foreground_program)
+        if program in NEVER_PROGRAMS - {"jarvis"}:
+            return [{"type": "text", "text": f"The window in front ({program}) is one I never "
+                                             "look at. Stop and say so."}]
+        picture, names = await asyncio.gather(self.picture(), self.control_names())
+        return [*picture, {"type": "text", "text": names}]
+
+    async def control_names(self) -> str:
+        """ "Save [640, 410]" for each control, in the screenshot's pixels."""
+        try:
+            controls = await asyncio.wait_for(self.call(self.desktop.controls), CONTROLS_WAIT_SECS)
+        except Exception:  # noqa: BLE001  (a slow app, or one that takes no part: the picture is enough)
+            controls = []
+        scale, lines = self.scale(), []
+        width, height = self.desktop.screen_size()
+        for name, x, y in controls:
+            name = " ".join(name.split())[:60]
+            line = f"{name} [{round(x * scale)}, {round(y * scale)}]"
+            if name and 0 <= x < width and 0 <= y < height and line not in lines:
+                lines.append(line)
+        if not lines:
+            return "Controls: this window doesn't name them."
+        return "Controls:\n" + "\n".join(lines[:MOST_CONTROLS])
 
     async def do_screenshot(self, args: dict):
         if await self.call(self.desktop.foreground_program) in NEVER_PROGRAMS - {"jarvis"}:
@@ -445,6 +501,32 @@ class WindowsDesktop:
 
     def control_name(self, x: int, y: int) -> str:
         return self.hands.name_at(x, y)
+
+    def controls(self) -> list[tuple[str, int, int]]:
+        """Name and middle of everything clickable in the window in front, in one question to
+        Windows (asking for each control by itself takes seconds). Rows of lists come last."""
+        with self.hands.real_pixels():
+            automation, _ = self.hands.accessibility()
+            kinds = automation.CreatePropertyCondition(KIND, CLICKABLE[0])
+            for kind in CLICKABLE[1:]:
+                kinds = automation.CreateOrCondition(
+                    kinds, automation.CreatePropertyCondition(KIND, kind))
+            wanted = automation.CreateAndCondition(
+                kinds, automation.CreatePropertyCondition(OFFSCREEN, False))
+            answer = automation.CreateCacheRequest()
+            for part in (NAME, BOUNDS, KIND):
+                answer.AddProperty(part)
+            window = automation.ElementFromHandle(ctypes.windll.user32.GetForegroundWindow())
+            found = window.FindAllBuildCache(self.hands.INSIDE_IT, wanted, answer)
+            controls, rows = [], []
+            for number in range(found.Length):
+                element = found.GetElement(number)
+                area = element.CachedBoundingRectangle
+                if area.right > area.left and area.bottom > area.top:
+                    kind = rows if element.CachedControlType in ROWS else controls
+                    kind.append((element.CachedName or "", (area.left + area.right) // 2,
+                                 (area.top + area.bottom) // 2))
+            return controls + rows
 
     def focused_field(self) -> tuple[str, str]:
         """("password" | "text" | "other" | "unknown", the field's name). "text" is a place to

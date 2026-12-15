@@ -645,3 +645,14 @@ English + Romanian, one language per conversation; "mm-hmm" while Jarvis talks i
   Expected from slice 2: Claude's first sound ~1 s earlier than the 1961 ms baseline (the first
   chunk no longer waits for up to 16 words); Claude's own first word (1374 ms p50) stays the floor,
   so the < 1 s p50 goal needs a faster first token (shorter prompt, the prompt cache) as well
+
+## Live mode (the direction of OpenAI's Skydive, the user's decision 2026-12-15)
+
+### Step 1: the fast engine — done 2026-12-15
+- `scripts/screen_speed.py`: four small jobs on pretend apps, per model and way of working. Average per
+  job: Opus as background jobs work 17.3 s and $0.11; Haiku the same way 10.7 s; live mode 4.1 s and
+  $0.001 (20 of 20 right). Without the names of the controls Haiku misses the tiny unlabelled icon
+  each time (15 of 20). The pretend apps react at once: real apps and websites add their own time
+- `plugins/tasks/live.py` + tool `tasks__on_screen`; same hands, same rules, its own yes
+- Next: 2. gliding cursor, click ring, glow, small panel; 3. talking changes course instead of
+  stopping it; 4. drawing on the screen, starting before the sentence ends

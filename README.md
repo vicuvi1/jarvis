@@ -353,6 +353,11 @@ runs, and a Do not disturb switch. "My things" has your routines with their step
 and × to delete one. To change a routine, say it again with the new
 steps; the new version replaces the old one.
 
+**Live mode.** "On my screen, turn on night light in Settings." Jarvis asks once, puts its own
+window away and then clicks and types while you watch, usually a few seconds for a small job and
+a fraction of a cent. Move the mouse, type, press Esc or talk to it and it stops. It asks again
+before send, delete and pay buttons and never types passwords or card numbers.
+
 **Background tasks.** "In the background, compare the three best robot vacuums under 400
 euros and make a report." Jarvis says it's on it and stays free for other
 questions; a more capable Claude model (Opus, or Sonnet if you choose it in ⚙) works alone
