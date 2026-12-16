@@ -16,7 +16,8 @@ keyboard (Claude's computer use, computer.py), for desktop apps and sites that n
 own login. Our code checks every action and takes the hands away as soon as the user is back.
 
 Live mode (the tool on_screen, live.py) is a job of another kind: a fast model does one thing on
-the screen while the user watches, with the same hands and the same rules.
+the screen while the user watches, with the same hands and the same rules. What the user says
+meanwhile goes to the job and changes it (steer); "stop" still ends it.
 
 Guide mode (the tool guide, guide.py) is not a job: Jarvis points at the place on the screen and says
 what to do, the user does it. Claude gets no mouse or keyboard there.
@@ -35,7 +36,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
-from brain.confirm import is_stop
+from brain.confirm import is_backchannel, is_stop, needs_no_answer, words_only
 from core import llm, receipts
 from core.actions import action_key
 from core.alerts import Alert
@@ -115,8 +116,19 @@ USE_COMPUTER = {
                                          "'fill in the form in the UTM app'."}},
                      "required": ["reason"]},
 }
-LIVE_PREVIEW = ("You can watch. Moving the mouse, typing, Esc or talking to me stops it at once. "
-                "I ask again before send, delete or pay buttons.")
+LIVE_PREVIEW = ("You can watch, and talk to me to change what I do. Saying stop, moving the mouse, "
+                "typing or Esc stops it at once. I ask again before send, delete or pay buttons.")
+# While live mode works, what the user says goes to it. Not these: they want their hands back...
+HANDS_BACK = re.compile(
+    r"(?:(?:no|okay|ok|hey|jarvis|please|just|now) )*(?:"
+    r"(?:stop|cancel|abort|quit|end)(?: (?:it|that|this|the|my|job|task|doing|what|you're|working|"
+    r"clicking|typing|scrolling|live|mode|everything|all|now|please))*|"
+    r"(?:let me|i'll|i will) (?:do|finish|take) (?:it|this|that|over)(?: myself)?|hands off|let go|"
+    r"(?:leave|that's) (?:it|enough)|give me (?:back )?(?:the|my) (?:mouse|keyboard|screen)(?: back)?)")
+# ...and these are for Jarvis itself: a question, or a timer.
+NOT_FOR_THE_HANDS = re.compile(
+    r"(?:(?:hey|jarvis|okay|ok) )*(?:what(?! about)|what's|who|who's|when|why|how(?! about)|where)\b|"
+    r".*\b(?:timer|alarm|remind me|reminder)\b")
 LIVE_WAIT_SECS = 30
 GUIDE_TOKENS = 1000
 HANDS_OFF = "Okay, I've let go of your mouse and keyboard."
@@ -271,6 +283,7 @@ class TasksPlugin(BasePlugin):
         self.guides = 0
         self.narrator = Narrator()
         self.unsubscribe = self.ctx.bus.subscribe("engine", self.on_engine)
+        self.stop_steering = self.ctx.bus.subscribe("steer", self.steer)
         self.watcher = asyncio.create_task(self.watch_queue())
         self.pump()
 
@@ -282,6 +295,7 @@ class TasksPlugin(BasePlugin):
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self.unsubscribe()
+        self.stop_steering()
         self.stop_presenting()
         await self.client.close()
 
@@ -516,13 +530,40 @@ class TasksPlugin(BasePlugin):
         to give the user their mouse and keyboard back as soon as they talk."""
         if event.get("type") == "status":
             self.narrator.voice = event["value"]
+            if job := self.live_job():
+                await job.user_talks(event["value"])
         if event.get("type") == "user":
             for job in self.active.values():
-                job.computer.heard()
+                if not job.live:
+                    job.computer.heard()
+                elif is_stop(event.get("text", "")):
+                    job.computer.stop("You said stop.")
             if is_stop(event.get("text", "")):
                 self.stop_guiding()
         if self.heard is not None:
             self.heard.put_nowait(event)
+
+    def live_job(self):
+        """The job using the screen in live mode right now, if any."""
+        return next((job for job in self.active.values() if job.live and job.computer.active), None)
+
+    async def steer(self, said: dict):
+        """Bus topic "steer": what the user said, before anything else answers it. While live
+        mode works, the words go to it; "reply" is then what Jarvis says ("" for nothing).
+        "question_of": the job whose yes-question is open, if one is."""
+        job = self.live_job()
+        text = said["text"].strip()
+        words = words_only(text)
+        if not job or said.get("question_of") not in (None, f"task-{job.task_id}"):
+            return
+        if HANDS_BACK.fullmatch(words):
+            job.computer.stop("You asked me to stop.")
+            job.no_to_question()
+            said["reply"] = ""
+        elif not (needs_no_answer(text, False) or is_backchannel(text)
+                  or NOT_FOR_THE_HANDS.match(words)):
+            await job.steer(text)
+            said["reply"] = "Okay."
 
     async def present(self, board: dict):
         """Speak about one card at a time and light it up; stop when the user talks."""
@@ -994,12 +1035,33 @@ class Worker:
         self.scope = json.loads(raw or "{}")
         self.computer = Computer(WindowsDesktop(), self.ask_for_computer, self.hands_taken)
         self.provider = self.ctx.jobs_provider()
+        self.computer.steerable = self.live
         self.computer_step = ""
+        self.question: asyncio.Future | None = None
         self.begin(goal, [], [])
 
     @property
     def live(self) -> bool:
         return bool(self.scope.get("live"))
+
+    async def user_talks(self, status: str):
+        """Live mode: hands still while the user talks."""
+        self.computer.voice(status)
+        if status == "listening":
+            await self.indicator("listen")
+
+    async def steer(self, text: str):
+        """Live mode: the user's words, for the next look at the screen. A yes-question that is
+        open was about the old plan, so it ends as a no."""
+        self.inbox.append(text[:500])
+        self.save_progress()
+        self.computer.words_are_in()
+        self.no_to_question()
+        await self.indicator("change")
+
+    def no_to_question(self):
+        if self.question and not self.question.done():
+            self.question.set_result(False)
 
     @property
     def closing(self):
@@ -1348,21 +1410,26 @@ class Worker:
                 await self.indicator(*hands.last_pointer)
             return result["content"], result["is_error"]
 
-        async def look():
+        async def steered():
+            await hands.rest()
             still_mine()
+            return bool(self.inbox)
+
+        async def look():
+            await steered()
             await self.indicator("look")
             await live.settled(hands.glance, same_glance, before)
             still_mine()
             blocks = await hands.look()
             while self.inbox:
-                blocks.append({"type": "text", "text": CHANGE_NOTE.format(text=self.inbox.pop(0))})
+                blocks.append({"type": "text", "text": live.USER_SAYS.format(text=self.inbox.pop(0))})
             still_mine()
             return blocks
 
         try:
             await self.indicator("start")
             answer, finished = await live.carry_out(
-                goal, ask, act, look, lambda: live.changed(hands.glance, same_glance))
+                goal, ask, act, look, lambda: live.changed(hands.glance, same_glance), steered)
             still_mine()
         except HandsTaken as taken:
             return Outcome("cancelled", f"Stopped before it was finished. {taken}")
@@ -1525,7 +1592,7 @@ class Worker:
         if not self.live:
             prompt = f"Job {self.task_id} ({self.progress.goal[:64]}). {prompt}"
         loop = asyncio.get_running_loop()
-        answer = loop.create_future()
+        answer = self.question = loop.create_future()
         expires = loop.time() + ASK_WAIT_SECS
         if action is not None:
             action["approval"] = "waiting"

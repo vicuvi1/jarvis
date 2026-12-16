@@ -149,18 +149,22 @@ class RouterProcessor(FrameProcessor):
         on_handled: Callable[[str, str], None] = lambda kind, detail: None,
         jarvis_asked: Callable[[], bool] = lambda: False,
         open_microphone: Callable[[], bool] = lambda: False,
+        steer: Callable[[str, str | None], Awaitable[str | None]] | None = None,
     ):
         """on_heard(text) runs first for everything the user says or types (a ringing
         alarm stops on it). on_handled(kind, detail) is told what was handled here without
         Claude, for the talk log: "stop", "quiet", "instant" (detail: the plugin), "confirmed" or
         "declined" (detail: the question that was asked), then "ran" (detail: the result).
         open_microphone(): an open conversation is on, so Claude is told it may be overhearing.
-        jarvis_asked(): the last thing Jarvis said was a question."""
+        jarvis_asked(): the last thing Jarvis said was a question.
+        steer(text, question_of): a job working on the screen takes the words; it gives what
+        Jarvis says ("" for nothing), or None when they aren't for it."""
         super().__init__()
         self.on_heard = on_heard
         self.on_handled = on_handled
         self.jarvis_asked = jarvis_asked
         self.open_microphone = open_microphone
+        self.steer = steer
         self.router = router
         self.confirm = confirm
         self.on_say = on_say
@@ -250,6 +254,10 @@ class RouterProcessor(FrameProcessor):
         waiting = self.confirm.waiting()
         if waiting or not (local or typed):
             self.conversation.reset()
+        # "No, the other one" to live mode's question says more than no.
+        more_than_no = waiting and is_no(text) and not is_stop(text) and len(text.split()) > 2
+        if more_than_no and (local or typed) and await self.steered(text):
+            return True
         if waiting and await self.answer_waiting(text, waiting, can_approve):
             return True
         if is_stop(text):
@@ -258,6 +266,8 @@ class RouterProcessor(FrameProcessor):
                 self.navigation.reset()
             self.on_handled("stop", "")
             await self.stop_playback()
+            return True
+        if (local or typed) and await self.steered(text):
             return True
         if wants_the_rest(text) and (rest := self.take_rest()):
             self.on_handled("instant", "resume")
@@ -325,6 +335,22 @@ class RouterProcessor(FrameProcessor):
             return False
         self.on_handled("instant", reply.plugin)
         await self.say(text, reply.text)
+        return True
+
+    async def steered(self, text: str) -> bool:
+        """Whether live mode took the words (plugins/tasks): no other answer, no Claude call."""
+        if not self.steer:
+            return False
+        pending = self.confirm.pending
+        reply = await self.steer(text, (pending.job_id or pending.source) if pending else None)
+        if reply is None:
+            return False
+        if reply:
+            self.on_handled("instant", "tasks")
+            await self.say(text, reply)
+        else:
+            self.on_handled("stop", "")
+            await self.add_to_context(text)
         return True
 
     async def stop_playback(self):
@@ -574,12 +600,17 @@ def build_brain(
             empty_user_turn=None,
         ),
     )
+    async def steer(text: str, question_of: str | None) -> str | None:
+        said = {"text": text, "question_of": question_of, "reply": None}
+        await manager.bus.publish("steer", said)
+        return said["reply"]
+
     brain = Brain(
         router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language),
                                on_heard=lambda text: manager.bus.publish("heard", text),
                                on_handled=on_handled,
                                jarvis_asked=lambda: ends_with_question(context.messages),
-                               open_microphone=open_microphone),
+                               open_microphone=open_microphone, steer=steer),
         user_aggregator=aggregators.user(),
         llm=llm,
         assistant_aggregator=aggregators.assistant(),

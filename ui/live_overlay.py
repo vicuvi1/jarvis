@@ -16,6 +16,7 @@ LABELS = {
     "look": "Reading screen", "think": "Planning", "type": "Typing", "key": "Using keys",
     "scroll": "Scrolling", "open_app": "Opening app", "approve": "Awaiting approval",
     "guide": "Your turn", "click": "Clicked", "move": "Pointer moved", "work": "Working", "wait": "Waiting",
+    "listen": "Listening", "change": "Changing course",
 }
 CARD_LINES = 4
 PULSE_SECS, GLIDE_SECS = .52, .14
