@@ -355,7 +355,13 @@ steps; the new version replaces the old one.
 **Live mode.** "On my screen, turn on night light in Settings." Jarvis asks once, puts its own
 window away and then clicks and types while you watch, usually a few seconds for a small job and
 a fraction of a cent. Move the mouse, type, press Esc or talk to it and it stops. It asks again
-before send, delete and pay buttons and never types passwords or card numbers.
+before send, delete and pay buttons and never types passwords or card numbers. A small bar at the
+top shows what it is doing and a ring shows where it clicked.
+
+**Guide mode.** "Show me on my screen how to turn on night light", or the "Show me how" button. Jarvis
+puts a ring around the right place, says what to do and waits; you click, and it shows the next step. It
+can't click or type itself. Say "next step" when it doesn't notice you are done, and press Esc or say
+"stop" to end it. It sends a screenshot to Claude after each of your steps (about $0.002 for a small job).
 
 **Background tasks.** "In the background, compare the three best robot vacuums under 400
 euros and make a report." Jarvis says it's on it and stays free for other

@@ -9,7 +9,7 @@ Tests never reach the internet (`tests/conftest.py` `no_internet`).
 
 | Service | What goes there | When | Where in the code |
 |---|---|---|---|
-| Anthropic (Claude) | What you say or type, the conversation, tool results, remembered facts, screenshots you ask about | Every question Claude answers; titles, journal, memory tidy, background jobs, dictation clean-up (if on), calls | `voice/speech.py` `make_llm`, `core/llm.py` `complete` |
+| Anthropic (Claude) | What you say or type, the conversation, tool results, remembered facts, screenshots you ask about, and one after each step in live and guide mode | Every question Claude answers; titles, journal, memory tidy, background jobs, dictation clean-up (if on), calls | `voice/speech.py` `make_llm`, `core/llm.py` `complete` |
 | Another AI service (if you picked one) | The same as Claude, for voice answers and jobs | Setting `brain` / `jobs_brain` | `core/providers.py`, `voice/speech.py` `OtherLLM` |
 | Microsoft (edge-tts) | The text Jarvis speaks | Setting `tts_engine` "auto" or "edge" (default auto); never with "kokoro" | `voice/edge.py` |
 | Deepgram | Your voice | Only if chosen as speech recognition | `voice/stt.py` |

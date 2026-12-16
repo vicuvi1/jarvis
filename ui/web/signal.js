@@ -169,6 +169,15 @@
   }, true);
 
 
+  for (const [button, prefix] of [["live-start", "Jarvis Live: "], ["guide-start", "Guide me: "]]) {
+    $(button).addEventListener("click", () => {
+      const input = $("ask-input");
+      if (input.disabled || state?.private) return;
+      const draft = prefix + input.value.trimStart().replace(/^(jarvis live|skydive|guide me)[:,]?\s+/i, "");
+      if (draft.length <= input.maxLength) startTyping(draft);
+    });
+  }
+
   document.querySelector(".signal-actions").addEventListener("click", event => {
     const action = event.target.closest("button")?.dataset.action;
     if (action) $(action).click();

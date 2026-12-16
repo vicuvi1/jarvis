@@ -576,6 +576,9 @@ class JarvisApp:
         self.manager.bus.subscribe("board_focus", self.focus_card)
         self.manager.bus.subscribe("stage", self.show_stage)
         self.manager.bus.subscribe("make_room", self.make_room)
+        from ui.live_overlay import LiveOverlay
+        self.live_overlay = LiveOverlay()
+        self.manager.bus.subscribe("live_indicator", self.live_overlay.update)
         self.manager.bus.subscribe("wakeup", self.show_wakeup)
         self.manager.bus.subscribe("can_undo", self.show_undo)
         self.manager.bus.subscribe("project", self.on_project)
