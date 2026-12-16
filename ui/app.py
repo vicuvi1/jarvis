@@ -913,12 +913,21 @@ class JarvisApp:
     def ask_to_explain(self):
         self.send_text(explain_request(self.plugin("selection") is not None))
 
+    def microphones(self) -> list[dict]:
+        """The list for the window; empty when Windows' sound system doesn't answer, so the
+        window still opens."""
+        try:
+            return input_devices()
+        except OSError as error:
+            logger.warning(f"Couldn't list the microphones: {error}")
+            return []
+
     def initial_state(self) -> dict:
         return {
             "settings": self.settings.all(),
             "appearance": self.settings.get("signal_appearance"),
             "private": self.manager.private,
-            "devices": input_devices(),
+            "devices": self.microphones(),
             "stt_options": available_stt_options(),
             "english_only": sorted(ENGLISH_ONLY),
             "languages": {code: name for code, (name, _) in LANGUAGES.items()},
@@ -1363,7 +1372,7 @@ class JarvisApp:
 
     def quick_setting(self, key: str, value) -> dict:
         """The microphone or the listening mode, changed under the typing box."""
-        allowed = {"input_device": [None, *(device["index"] for device in input_devices())],
+        allowed = {"input_device": [None, *(device["index"] for device in self.microphones())],
                    "listen_mode": list(LISTEN_MODES)}
         if value in allowed.get(key, []):
             self.settings.set(key, value)

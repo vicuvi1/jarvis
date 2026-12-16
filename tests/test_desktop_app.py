@@ -222,6 +222,18 @@ def test_the_bar_changes_the_microphone_and_listening_mode(tmp_path, monkeypatch
     assert len(started) == 2 and app.settings.get("input_device") == 3
 
 
+def test_the_window_still_opens_when_the_sound_system_is_down(tmp_path, monkeypatch):
+    def no_sound():
+        raise OSError(-9999, "Unanticipated host error")
+
+    app = make_app(tmp_path, monkeypatch)
+    monkeypatch.setattr("ui.app.input_devices", no_sound)
+    app.engine = SimpleNamespace(start=lambda settings, key: None)
+    state = app.initial_state()
+    assert state["devices"] == [] and state["settings"]["language"] == "en"
+    assert app.quick_setting("listen_mode", "wake_word")["listen_mode"] == "wake_word"
+
+
 def test_teaching_a_correction_and_forgetting_it(tmp_path, monkeypatch):
     app = make_app(tmp_path, monkeypatch)
     assert app.teach("Open the door.", "Open the door.")["error"]
