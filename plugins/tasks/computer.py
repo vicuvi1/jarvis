@@ -4,7 +4,8 @@ keyboard, through Claude's computer use toolset (computer_toolset_20260801).
 Our code decides what is allowed, not Claude:
 - nothing happens until the user said yes to this job using the computer (grant), and it ends
   with the job, after 30 minutes, or as soon as the user moves the mouse, uses the keyboard,
-  presses Esc or talks to Jarvis (they're back); after that the job can't ask again,
+  presses Esc or talks to Jarvis (they're back); after that the job can't ask again. In live
+  mode (steerable) talking only holds the hands still until the words have reached the job,
 - a click on a button whose words mean send, delete, pay... (RISKY), Enter outside a search or
   address field or the text of a plain editor like Notepad (EDITORS), opening things in File Explorer, Alt+F4 and Shift+Delete wait for the user's
   yes (away: no answer means no),
@@ -39,6 +40,8 @@ LONGEST_WAIT_SECS = 10
 SETTLE_SECS = 0.15
 CHARACTER_SECS, LINE_SECS = 0.012, 0.08  # typed at full speed, Notepad drops and mixes letters
 HEARD_AFTER_ASKING_SECS = 4
+LONGEST_TALK_SECS = 60  # then the hands go on, whatever the voice engine says
+TALK_KEY_SECS = 0.3  # the talk key's own message and its key-up may come a moment later
 MOST_SCROLL = 30
 GLANCE_SHRINK = 8  # a glance is the screen at an eighth of its size, in grey
 GLANCE_SHADES, GLANCE_PIXELS = 12, 5  # smaller differences (a blinking cursor) don't count
@@ -132,6 +135,11 @@ class Computer:
         self.acting = False
         self.quiet_until = 0.0
         self.watcher: asyncio.Task | None = None
+        # Live mode: talking changes the job instead of ending it.
+        self.steerable = False
+        self.talking = False
+        self.talk_began = float("-inf")
+        self.ctrl_since = self.ctrl_up = 0.0
 
     @property
     def active(self) -> bool:
@@ -177,6 +185,46 @@ class Computer:
         if self.active and time.monotonic() > self.quiet_until:
             self.stop("You talked to Jarvis.")
 
+    def voice(self, status: str):
+        """The voice engine's status. The hands rest from the first word until the words have
+        reached the job (words_are_in), or it turns out that they weren't for it."""
+        if status == "listening":
+            self.talking, self.talk_began = True, time.monotonic()
+        elif status != "thinking":
+            self.talking = False
+
+    def words_are_in(self):
+        self.talking = False
+
+    @property
+    def resting(self) -> bool:
+        """The user is talking, or holds Ctrl (our click would become a Ctrl+click)."""
+        lately = time.monotonic() - self.talk_began < LONGEST_TALK_SECS
+        return self.active and self.steerable and bool(self.ctrl_since or (self.talking and lately))
+
+    async def rest(self):
+        while self.resting:
+            await asyncio.sleep(LOOK_EVERY_SECS)
+
+    async def ctrl_is_for_talking(self) -> bool:
+        """Whether the newest input may be the talk key (Ctrl+1), which isn't taking over. Known
+        once Ctrl is up again: if nobody listened meanwhile, it was another shortcut."""
+        down = await self.call(self.desktop.ctrl_down)
+        now = time.monotonic()
+        if self.acting or not (down or self.ctrl_since):
+            return self.acting
+        self.last_input = await self.call(self.desktop.last_input)
+        if down:
+            self.ctrl_since, self.ctrl_up = self.ctrl_since or now, 0.0
+            return True
+        self.ctrl_up = self.ctrl_up or now
+        if now - self.ctrl_up >= TALK_KEY_SECS:
+            talked = self.talk_began > self.ctrl_since - 1
+            self.ctrl_since = self.ctrl_up = 0.0
+            if not talked:
+                self.stop("You used the keyboard or the mouse.")
+        return True
+
     async def ask_user(self, question: str) -> bool:
         """The user's yes for one action. Their answer (voice or a click on the yes card) is
         input of theirs, so it doesn't count as taking over; their hand must rest again after."""
@@ -218,6 +266,8 @@ class Computer:
                 continue
             if abs(x - self.expected[0]) + abs(y - self.expected[1]) > MOUSE_MOVED_PIXELS:
                 self.stop("You moved the mouse.")
+            elif self.steerable and await self.ctrl_is_for_talking():
+                continue
             elif await self.call(self.desktop.last_input) != self.last_input:
                 self.stop("You used the keyboard or the mouse.")
         if not self.stopped and self.until:
@@ -229,6 +279,7 @@ class Computer:
 
     async def run(self, name: str, args: dict) -> tuple[list | str, bool]:
         """One toolset action: (content for the tool_result, is_error)."""
+        await self.rest()
         if not self.active:
             reason = (f"You may not use the computer any more: {self.stopped} Don't try again; "
                       "finish what you can without it and say what is left."
@@ -318,7 +369,8 @@ class Computer:
         scale, lines = self.scale(), []
         width, height = self.desktop.screen_size()
         for name, x, y in controls:
-            name = " ".join(name.split())[:60]
+            # A page can't pass its own words off as the user's (<user_update>).
+            name = " ".join(name.replace("<", "(").split())[:60]
             line = f"{name} [{round(x * scale)}, {round(y * scale)}]"
             if name and 0 <= x < width and 0 <= y < height and line not in lines:
                 lines.append(line)
@@ -479,6 +531,9 @@ class WindowsDesktop:
     def esc_down(self) -> bool:
         return self.hands.is_down(self.hands.VK_ESCAPE)
 
+    def ctrl_down(self) -> bool:
+        return self.hands.is_down(self.hands.VK_CONTROL)
+
     def pressed(self) -> str:
         """Guide mode: "esc", "enter" or "click" when the user pressed it since the last call."""
         keys = {"esc": 0x1B, "enter": 0x0D, "click": 0x01}
@@ -600,7 +655,8 @@ class WindowsDesktop:
 
     def type_text(self, text: str):
         """A little slower than pynput's own typing, which some apps can't keep up with. A line
-        break is Shift+Enter: plain Enter would send the message in a chat app."""
+        break is Shift+Enter: plain Enter would send the message in a chat app. It stops when
+        the user holds Ctrl (to talk): with Ctrl, a letter or Enter means something else."""
         self.hands.wait_for_free_keys()
         keyboard = self.keys()
         keys = keyboard.Controller()
@@ -610,6 +666,9 @@ class WindowsDesktop:
                     keys.tap(keyboard.Key.enter)
                 time.sleep(LINE_SECS)
             for character in line:
+                if self.ctrl_down():
+                    raise HandsOff("The user held Ctrl, so only a part was typed. Look at what "
+                                   "is there before you type the rest.")
                 keys.type(character)
                 time.sleep(CHARACTER_SECS)
 

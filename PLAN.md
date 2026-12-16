@@ -766,4 +766,11 @@ the window's UI files; no code signing (spec default).
 - `plugins/tasks/guide.py` + tool `tasks__guide`: Jarvis points and explains, the user clicks (idea from
   walidboulanouar/freefall, own code). With real Claude on the pretend apps, a user who clicks exactly
   where the ring is got all jobs right: about 0.9 s per step and $0.002 per job
-- Next: 3. talking changes course instead of stopping it; 4. starting before the sentence ends
+
+### Step 3: talking changes course instead of stopping it — done 2026-12-16
+- What the user says while live mode works goes straight to the job (bus topic "steer", no extra Claude
+  call). The hands rest while they talk, also with Ctrl+1 held; actions still planned are dropped
+- "Stop", "let me do it", the mouse, Esc and typing still end it; questions and timers go to Jarvis as before
+- Real Claude on a shop drawn in memory: 20 of 20 right (a change early, late, an addition, words meant
+  for somebody else, Romanian), about 3.5 s per job. Not tried yet with a real microphone and real apps
+- Next: 4. starting before the sentence ends

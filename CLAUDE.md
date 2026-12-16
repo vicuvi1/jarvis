@@ -205,6 +205,14 @@ Haiku, easy to add many plugins over time.
   `"done"` here rests on the last screenshot only: Jarvis says what Claude saw, there is no receipt. Never
   resumed after a restart. Bus topic `"make_room"` hides Jarvis's window first. Old screenshots go several
   at once, because each change of the history costs the prompt cache
+- Steering live mode: `RouterProcessor.steered` offers the user's words (mic or typed at the PC, never the phone)
+  on bus topic `"steer"` `{"text", "question_of", "reply"}` before intents and Claude; `TasksPlugin.steer` puts them in
+  the job's inbox, `carry_out` drops the actions still planned (`steered()`), and Claude gets them as `<user_update>`
+  after the next screenshot. Not taken: `HANDS_BACK` ("stop clicking", "let me do it" end the job),
+  `NOT_FOR_THE_HANDS` (questions, timers), "okay, thanks". New words during its yes-question answer it with no, never
+  yes. `Computer.steerable`: the hands rest from status "listening" until the words are in (`rest`), and Ctrl held
+  for the talk key isn't taking over unless nobody listened (`ctrl_is_for_talking`); typing stops when Ctrl goes
+  down. Background jobs keep the old rule: talking takes the hands back. Tests: `tests/test_live_steering.py`
 - Guide mode (`plugins/tasks/guide.py`, tool `tasks__guide`, "safe": it only looks and points): "show me on
   my screen how to...". Claude gets only `show_step` and `not_yet`, never a mouse or keyboard, so keep it that
   way. The user does each step; a new screenshot goes out only after their click, Enter, a typing pause that

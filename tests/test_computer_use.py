@@ -17,6 +17,7 @@ class FakeDesktop:
     def __init__(self):
         self.mouse = (10, 10)
         self.esc = False
+        self.ctrl = False
         self.input_time = 1
         self.front = "notepad"
         self.programs: dict[tuple[int, int], str] = {}
@@ -35,6 +36,9 @@ class FakeDesktop:
 
     def esc_down(self):
         return self.esc
+
+    def ctrl_down(self):
+        return self.ctrl
 
     def last_input(self):
         return self.input_time
