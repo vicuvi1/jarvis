@@ -760,5 +760,10 @@ the window's UI files; no code signing (spec default).
   $0.001 (20 of 20 right). Without the names of the controls Haiku misses the tiny unlabelled icon
   each time (15 of 20). The pretend apps react at once: real apps and websites add their own time
 - `plugins/tasks/live.py` + tool `tasks__on_screen`; same hands, same rules, its own yes
-- Next: 2. gliding cursor, click ring, glow, small panel; 3. talking changes course instead of
-  stopping it; 4. drawing on the screen, starting before the sentence ends
+
+### Step 2: the live bar, the click ring and guide mode — done 2026-12-16
+- `ui/live_overlay.py`: a small bar with what Jarvis is doing and a ring where it clicked
+- `plugins/tasks/guide.py` + tool `tasks__guide`: Jarvis points and explains, the user clicks (idea from
+  walidboulanouar/freefall, own code). With real Claude on the pretend apps, a user who clicks exactly
+  where the ring is got all jobs right: about 0.9 s per step and $0.002 per job
+- Next: 3. talking changes course instead of stopping it; 4. starting before the sentence ends

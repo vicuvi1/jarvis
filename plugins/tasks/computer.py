@@ -124,6 +124,7 @@ class Computer:
         self.desktop = desktop
         self.ask = ask
         self.on_stop = on_stop
+        self.last_pointer = None
         self.until = 0.0
         self.stopped = ""
         self.expected = (0, 0)
@@ -234,6 +235,7 @@ class Computer:
                       if self.stopped else
                       "You may not use the computer yet: call use_computer first.")
             return reason, True
+        self.last_pointer = None
         handler = getattr(self, f"do_{name}", None)
         if not handler:
             return f"{name} is not available.", True
@@ -342,7 +344,9 @@ class Computer:
         return f"[{round(x * scale)}, {round(y * scale)}]"
 
     async def do_mouse_move(self, args: dict):
-        await self.call(self.desktop.move, *self.real(args.get("coordinate")))
+        point = self.real(args.get("coordinate"))
+        await self.call(self.desktop.move, *point)
+        self.last_pointer = ("move", point)
         return "OK"
 
     async def click(self, args: dict, button: str, count: int):
@@ -364,6 +368,7 @@ class Computer:
             raise HandsOff(f"The user didn't say yes to: {question}. It didn't happen. Don't "
                            "try it again.")
         await self.call(self.desktop.click, x, y, button, count, held)
+        self.last_pointer = ("click", (x, y))
         return "OK"
 
     async def do_left_click(self, args: dict):
@@ -473,6 +478,13 @@ class WindowsDesktop:
 
     def esc_down(self) -> bool:
         return self.hands.is_down(self.hands.VK_ESCAPE)
+
+    def pressed(self) -> str:
+        """Guide mode: "esc", "enter" or "click" when the user pressed it since the last call."""
+        keys = {"esc": 0x1B, "enter": 0x0D, "click": 0x01}
+        state = ctypes.windll.user32.GetAsyncKeyState
+        done = [name for name, key in keys.items() if state(key) & 0x8001]
+        return done[0] if done else ""
 
     def last_input(self) -> int:
         """When Windows last got a key press or mouse move, in its own clock."""

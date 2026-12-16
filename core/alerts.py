@@ -1,7 +1,8 @@
 """Preferences for unsolicited announcements, separate from replies and approvals.
 
 Each announcement has a category. A plugin marks it with Alert(text, category); a plain
-string counts as "other". Never classify by the message text."""
+string counts as "other". Never classify by the message text. "guide" is special: the steps of
+guide mode, which the user is following right now."""
 import time
 
 CATEGORIES = ("timer", "reminder", "alarm", "job_done", "approval", "email", "calendar",
@@ -60,6 +61,8 @@ def paused(settings) -> bool:
 
 
 def allowed(settings, channel, text):
+    if category(text) == "guide":  # the user asked to be shown: spoken, never a pop-up
+        return channel == "alerts_voice"
     if paused(settings):
         return False
     if channel == "alerts_phone":

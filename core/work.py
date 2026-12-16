@@ -76,6 +76,7 @@ STEP_NAMES = {
     "protocols__schedule": "Plan a protocol",
     "routines__schedule": "Plan this",
     "screen__look": "Look at your screen",
+    "tasks__guide": "Show you how",
     "tasks__on_screen": "Use your mouse and keyboard",
     "tasks__start": "Start a job in the background",
     "timers__set_alarm": "Set an alarm",

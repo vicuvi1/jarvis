@@ -205,6 +205,14 @@ Haiku, easy to add many plugins over time.
   `"done"` here rests on the last screenshot only: Jarvis says what Claude saw, there is no receipt. Never
   resumed after a restart. Bus topic `"make_room"` hides Jarvis's window first. Old screenshots go several
   at once, because each change of the history costs the prompt cache
+- Guide mode (`plugins/tasks/guide.py`, tool `tasks__guide`, "safe": it only looks and points): "show me on
+  my screen how to...". Claude gets only `show_step` and `not_yet`, never a mouse or keyboard, so keep it that
+  way. The user does each step; a new screenshot goes out only after their click, Enter, a typing pause that
+  changed the screen, or "next step". Esc, "stop" or 3 quiet minutes end it; not from the phone, not in private
+  chat, not beside live mode. Steps are `Alert(text, "guide")`: spoken, never a pop-up or on the phone
+- `ui/live_overlay.py` draws both modes (bus topic `"live_indicator"`): two click-through windows that never
+  take the keyboard and aren't in our own screenshots. Live mode sends it only the kind of action and the place,
+  never text; guide mode also sends the step's sentence
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
 - Window state (Phase 12): `stateLabel()` in `ui/web/app.js` is the one plain label (Mic ready, Listening,

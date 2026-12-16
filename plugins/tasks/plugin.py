@@ -18,6 +18,9 @@ own login. Our code checks every action and takes the hands away as soon as the 
 Live mode (the tool on_screen, live.py) is a job of another kind: a fast model does one thing on
 the screen while the user watches, with the same hands and the same rules.
 
+Guide mode (the tool guide, guide.py) is not a job: Jarvis points at the place on the screen and says
+what to do, the user does it. Claude gets no mouse or keyboard there.
+
 For research and reports the worker also has add_card, its own tool: each call puts one card
 (text, a number, bars, a list, a picture or a video) on a report board, which the window shows
 full screen. "Walk me through the report" presents it: Jarvis speaks about one card at a time
@@ -32,6 +35,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
+from brain.confirm import is_stop
 from core import llm, receipts
 from core.actions import action_key
 from core.alerts import Alert
@@ -43,7 +47,7 @@ from core.settings import env_var
 from core.usage import LIMIT_REACHED
 from core.work import ACTIVE as JOB_ACTIVE
 from core.work import Outcome, Work, step_title
-from plugins.tasks import live, pictures
+from plugins.tasks import guide, live, pictures
 from plugins.tasks.board import ADD_CARD, MAX_CARDS, SOURCE_LINE, make_card, spoken_card
 from plugins.tasks.computer import (
     NOT_RUN,
@@ -114,6 +118,7 @@ USE_COMPUTER = {
 LIVE_PREVIEW = ("You can watch. Moving the mouse, typing, Esc or talking to me stops it at once. "
                 "I ask again before send, delete or pay buttons.")
 LIVE_WAIT_SECS = 30
+GUIDE_TOKENS = 1000
 HANDS_OFF = "Okay, I've let go of your mouse and keyboard."
 SPOKEN_END = "\n---"
 SHOWN_FOR_SECS = 24 * 3600
@@ -262,6 +267,8 @@ class TasksPlugin(BasePlugin):
         self.asked_parent = set()
         self.closing = False
         self.presenting = self.heard = None
+        self.guide = self.guiding = None
+        self.guides = 0
         self.narrator = Narrator()
         self.unsubscribe = self.ctx.bus.subscribe("engine", self.on_engine)
         self.watcher = asyncio.create_task(self.watch_queue())
@@ -269,6 +276,7 @@ class TasksPlugin(BasePlugin):
 
     async def teardown(self):
         self.closing = True
+        self.stop_guiding()
         tasks = [self.watcher, *self.notices, *(job.running for job in self.active.values())]
         for task in tasks:
             task.cancel()
@@ -319,6 +327,20 @@ class TasksPlugin(BasePlugin):
                  handler=self.on_screen, risk="confirm",
                  confirm_prompt="May I use your mouse and keyboard to {goal}?",
                  preview=lambda args: LIVE_PREVIEW),
+            Tool(name="guide",
+                 description="Show the user how to do something on their own screen: Jarvis puts a "
+                             "ring around the right button, says what to do, waits until they "
+                             "did it and shows the next step. It never clicks or types. Use it "
+                             "when they want to do it themselves: \"show me how to...\", "
+                             "\"guide me\", \"where do I click?\", \"how do I ... in this "
+                             "app?\". To have it done for them, use on_screen. Then say only a "
+                             "few words, like \"Sure, follow me.\": the steps come by themselves.",
+                 input_schema={"type": "object", "properties": {"goal": {
+                     "type": "string", "description":
+                         "What they want to do or find, with every detail needed: the guide "
+                         "doesn't see this conversation."}},
+                               "required": ["goal"]},
+                 handler=self.start_guide),
             Tool(name="list",
                  description="List active, queued and recent jobs with their task IDs.",
                  input_schema={"type": "object", "properties": {}},
@@ -354,6 +376,23 @@ class TasksPlugin(BasePlugin):
     def intents(self) -> list[Intent]:
         report = r"(?:the |my |that |your )?(?:research |new )?(?:report|board)"
         return [
+            Intent(patterns=[r"(?:jarvis live|skydive)[:,]?\s+(?P<goal>[\s\S]+)"],
+                   handler=self.live_request, risk="confirm",
+                   confirm_prompt="May I use your mouse and keyboard to {goal}?",
+                   preview=lambda match: LIVE_PREVIEW),
+            Intent(patterns=[r"guide me:\s*(?P<goal>[\s\S]+)",
+                             (r"(?:please )?(?:show|guide) me on (?:my|the) screen "
+                              r"(?P<goal>(?:how|where)\b.+)"),
+                             (r"(?:please )?(?:show|guide) me (?P<goal>(?:how|where)\b.+) "
+                              r"on (?:my|the) screen(?: please)?")],
+                   handler=self.guide_request,
+                   examples=["show me on my screen how to turn on night light"]),
+            Intent(patterns=[r"(?:and )?(?:the )?next step(?: please)?",
+                             r"what(?:'s| is) the next step"],
+                   handler=self.next_step, examples=["next step"]),
+            Intent(patterns=[r"(?:please )?(?:stop|quit|end) (?:guiding(?: me)?|the guide|pointing)"
+                             r"(?: please)?"],
+                   handler=self.say_stop_guiding, examples=["stop guiding"]),
             Intent(patterns=[(rf"(?:please )?(?:show|open|put up) (?:me )?{report}"
                               r"(?: on (?:the )?screen)?(?: please)?"),
                              rf"put {report} on (?:the )?screen(?: please)?"],
@@ -480,6 +519,8 @@ class TasksPlugin(BasePlugin):
         if event.get("type") == "user":
             for job in self.active.values():
                 job.computer.heard()
+            if is_stop(event.get("text", "")):
+                self.stop_guiding()
         if self.heard is not None:
             self.heard.put_nowait(event)
 
@@ -672,6 +713,9 @@ class TasksPlugin(BasePlugin):
             await self.notify(number)
         return ToolResult(f"task-{number} · {status}.", is_error=status in ("failed", "cancelled"))
 
+    async def live_request(self, match: IntentMatch) -> str:
+        return result_text(await self.on_screen({"goal": match.groups["goal"]}))
+
     async def on_screen(self, args):
         """Live mode, after the user's yes: it starts at once or not at all."""
         goal = " ".join(str(args.get("goal", "")).split())
@@ -687,6 +731,7 @@ class TasksPlugin(BasePlugin):
         if len(self.active) >= 2 or any(job.computer.active or job.live
                                         for job in self.active.values()):
             return ToolResult("Another job is busy. Ask me again when it is done.", is_error=True)
+        self.stop_guiding()
         number = self.ctx.store.execute(
             "INSERT INTO tasks (goal,status,result,started,checkpoint,scope) "
             "VALUES (?, 'working', '', ?, '{}', ?)",
@@ -694,6 +739,84 @@ class TasksPlugin(BasePlugin):
         ).lastrowid
         self.launch(number, goal, "working")
         return ToolResult("On it.")
+
+    async def guide_request(self, match: IntentMatch) -> str:
+        started = await self.start_guide({"goal": match.groups["goal"]})
+        return str(started.content) if started.is_error else "Sure, follow me."
+
+    async def start_guide(self, args):
+        """Guide mode (guide.py). It only looks and points, so it needs no yes."""
+        goal = " ".join(str(args.get("goal", "")).split())
+        if not goal:
+            return ToolResult("Please say what to show.", is_error=True)
+        if self.ctx.current_request().get("channel") in ("telegram", "phone"):
+            return ToolResult("I can only point at things while you're at the PC.", is_error=True)
+        if reason := self.ctx.pause_reason():
+            return ToolResult(reason, is_error=True)
+        if not env_var("ANTHROPIC_API_KEY"):
+            return ToolResult("ANTHROPIC_API_KEY is not set.", is_error=True)
+        if any(job.computer.active or job.live for job in self.active.values()):
+            return ToolResult("I'm using the screen myself right now. Ask me again when that is "
+                              "done.", is_error=True)
+        self.stop_guiding()
+        self.guides += 1
+        number = f"guide-{self.guides}"
+
+        async def show(kind, point, text):
+            await self.ctx.bus.publish("live_indicator", {"job": number, "kind": kind,
+                                                          "point": point, "text": text})
+
+        async def say(text):
+            await self.ctx.bus.publish("announce", Alert(text, "guide"))
+
+        self.guide = guide.Guide(goal, Computer(WindowsDesktop(), None, None), self.ask_guide,
+                                 say, show)
+        self.guiding = asyncio.create_task(self.run_guide(self.guide, say, show))
+        return ToolResult("The guide is starting and speaks the steps itself.")
+
+    async def run_guide(self, current, say, show):
+        answer = ""
+        try:
+            await self.ctx.bus.publish("make_room", None)
+            await show("start", None, "")
+            answer = await current.run()
+        except JobPaused as reason:
+            answer = str(reason)
+        except (llm.LLMError, TimeoutError) as error:
+            self.ctx.log.error(f"Guide mode: {error!r}")
+            answer = "I couldn't reach Claude, so I've stopped guiding."
+        except Exception:
+            self.ctx.log.exception("Guide mode failed")
+            answer = "Something went wrong, so I've stopped guiding."
+        finally:
+            if self.guide is current:
+                self.guide = self.guiding = None
+            await show("end", None, "")
+        await say(answer)
+
+    async def ask_guide(self, messages):
+        if reason := self.ctx.pause_reason():
+            raise JobPaused(reason)
+        return await asyncio.wait_for(llm.complete(
+            messages, system=guide.SYSTEM, model=live.MODEL, max_tokens=GUIDE_TOKENS,
+            tools=guide.TOOLS, thinking=live.THINKING, cache=True, client=self.client,
+            log_usage=self.ctx.log_usage), LIVE_WAIT_SECS)
+
+    def stop_guiding(self) -> bool:
+        """Whether there was a guide to stop."""
+        running, self.guide, self.guiding = self.guiding, None, None
+        if running:
+            running.cancel()
+        return bool(running)
+
+    async def next_step(self, match: IntentMatch) -> str:
+        if not self.guide:
+            return "I'm not guiding you right now."
+        self.guide.next_asked.set()
+        return "Let me look."
+
+    async def say_stop_guiding(self, match: IntentMatch) -> str:
+        return guide.STOPPED if self.stop_guiding() else "I'm not guiding you right now."
 
     async def notify(self, number):
         job = next((j for j in self.overview() if j["id"] == f"task-{number}"), None)
@@ -1178,6 +1301,11 @@ class Worker:
             messages.append({"role": "user", "content": results})
         return Outcome("partial", f"I ran out of steps before finishing.{SPOKEN_END}\n{answer}")
 
+    async def indicator(self, kind: str, point=None):
+        # Never pass screen contents, keystrokes, app names or the task text to the overlay.
+        await self.ctx.bus.publish("live_indicator", {
+            "job": self.task_id, "kind": kind, "point": point})
+
     async def solve_live(self, goal: str) -> Outcome:
         """Live mode (live.py): the user said yes and watches. "done" rests on the last
         screenshot only, so Jarvis says what Claude saw there and never claims a receipt."""
@@ -1189,6 +1317,8 @@ class Worker:
 
         async def ask(messages):
             await self.check_pause()
+            still_mine()
+            await self.indicator("think")
             self.progress.counts["step"] += 1
             try:
                 reply = await asyncio.wait_for(llm.complete(
@@ -1208,14 +1338,21 @@ class Worker:
             nonlocal before
             still_mine()
             before = await hands.glance()
+            still_mine()
+            kind = call.name if call.name in ("type", "key", "scroll", "open_app") else "work"
+            await self.indicator(kind)
             if call.name == live.OPEN_APP["name"]:
                 return await self.open_app(call)
             result = await self.run_screen_action(call)
+            if not result["is_error"] and hands.last_pointer:
+                await self.indicator(*hands.last_pointer)
             return result["content"], result["is_error"]
 
         async def look():
             still_mine()
+            await self.indicator("look")
             await live.settled(hands.glance, same_glance, before)
+            still_mine()
             blocks = await hands.look()
             while self.inbox:
                 blocks.append({"type": "text", "text": CHANGE_NOTE.format(text=self.inbox.pop(0))})
@@ -1223,10 +1360,14 @@ class Worker:
             return blocks
 
         try:
+            await self.indicator("start")
             answer, finished = await live.carry_out(
                 goal, ask, act, look, lambda: live.changed(hands.glance, same_glance))
+            still_mine()
         except HandsTaken as taken:
             return Outcome("cancelled", f"Stopped before it was finished. {taken}")
+        finally:
+            await self.indicator("end")
         return Outcome("done" if finished else "partial", answer)
 
     async def open_app(self, call) -> tuple[str, bool]:
@@ -1335,6 +1476,7 @@ class Worker:
                        "Don't ask again; finish what you can without it and say what is left.")
         elif await self.ask(call_id, f"use your mouse and keyboard to {reason}? Moving the "
                                      "mouse, typing or pressing Escape stops me at once."):
+            self.owner.stop_guiding()
             await self.computer.grant()
             self.progress.counts["hands"] = self.computer.active
             problem, text = "", ("Yes: you may use the computer now. Start with a screenshot. "
@@ -1352,10 +1494,14 @@ class Worker:
 
     async def ask_for_computer(self, question: str) -> bool:
         """Computer needs the user's yes for one risky action on the screen."""
+        if self.live:
+            await self.indicator("approve")
         return await self.ask(self.computer_step, f"{question}?")
 
     def hands_taken(self, reason: str):
         """The user took the mouse and keyboard back."""
+        if self.live:
+            asyncio.ensure_future(self.indicator("end"))
         self.ctx.log.info(f"Background job: hands off ({reason})")
         if self.progress:
             self.progress.counts["hands"] = False

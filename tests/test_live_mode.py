@@ -171,6 +171,28 @@ def screen(jarvis, monkeypatch):
     return state
 
 
+async def test_live_indicator_only_reports_executed_positions(screen):
+    events = []
+
+    async def collect(event):
+        events.append(event)
+
+    screen.manager.bus.subscribe("live_indicator", collect)
+    screen.replies = [
+        claude_says(do("left_click", coordinate=[50, 50]), do("type", "c2", text="private"),
+                    stop_reason="tool_use"),
+        claude_says(text("Finished."))]
+    info, intent, match = screen.manager.match("Jarvis Live: make a Note")
+    assert intent.risk == "confirm" and match.groups["goal"] == "make a Note"
+    assert screen.manager.match("Skydive open Settings")[1].risk == "confirm"
+    assert not screen.desktop.done
+    await screen.manager.run_intent(info, intent, match)
+    await screen.plugin.latest.running
+    assert events[0]["kind"] == "start" and events[-1]["kind"] == "end"
+    assert [e["point"] for e in events if e["kind"] == "click"] == [(100, 100)]
+    assert "private" not in str(events) and "Note" not in str(events)
+
+
 async def test_live_mode_asks_first_and_does_the_job(screen):
     tool = screen.manager.tools()["tasks__on_screen"][1]
     assert tool.risk == "confirm", "the bridge asks before the handler ever runs"
@@ -189,6 +211,12 @@ async def test_live_mode_asks_first_and_does_the_job(screen):
 
 
 async def test_live_mode_still_asks_before_a_send_button(screen):
+    events = []
+
+    async def collect(event):
+        events.append(event["kind"])
+
+    screen.manager.bus.subscribe("live_indicator", collect)
     screen.desktop.names[(100, 100)] = "Send"
     screen.answers = [False]
     screen.replies = [claude_says(do("left_click", coordinate=[50, 50]), stop_reason="tool_use"),
@@ -196,6 +224,7 @@ async def test_live_mode_still_asks_before_a_send_button(screen):
     await screen.manager.run_tool("tasks__on_screen", {"goal": "answer the email"})
     await screen.plugin.latest.running
     assert screen.asked == ["May I click “Send”?"] and screen.desktop.done == []
+    assert "approve" in events and "click" not in events and events[-1] == "end"
 
 
 async def test_the_user_moving_the_mouse_stops_it_before_the_next_action(screen):

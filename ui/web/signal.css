@@ -78,7 +78,12 @@ body.stage-on .ask:focus-within { border-color:#8abdd88c; box-shadow:inset 0 0 1
 #signal-compose #pick-file { grid-area:2/1; }
 #signal-compose #ask-main { grid-area:2/3; }
 #signal-compose .pick { display:none; }
-.signal-actions { display:flex; justify-content:center; gap:10px; margin:16px 0 2vh; }
+body:has(#stage-private[aria-pressed="true"]) :is(#live-start, #guide-start) { display:none; }
+.signal-actions #live-start { color:#94f4e1; border-color:#74edda4d; background:#57deca0d; }
+.signal-actions #live-start::before { content:""; display:inline-block; width:7px; height:7px;
+  margin-right:8px; border-radius:50%; background:currentColor; }
+.signal-actions #live-start:hover { background:#57deca22; }
+.signal-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; margin:16px 0 2vh; }
 .signal-actions button {
   padding:8px 16px;
   background:#ffffff05;
