@@ -19,7 +19,7 @@ from core import llm
 from core.actions import action_key
 from core.plugin import ToolResult
 from core.usage import cost
-from core.work import Work, step_title
+from core.work import Work, only_reads, step_title
 from plugins.protocols import conditions, hands, n8n, steps
 from plugins.protocols.conditions import ConditionError
 from plugins.protocols.hands import CantDo
@@ -36,13 +36,7 @@ MAX_DEPTH = 3
 SHORT = 200
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 # A "safe" tool whose name says it only reads ("calendar_today", "gmail_search") runs in a test
-# run; any other one (a draft, a note, a reminder) is only written down.
-READS = re.compile(r"(?:^|_)(?:get|list|search|read|today|forecast|events|last|now|playing|"
-                   r"result|missed|commitments|status|find|show)(?:_|$)")
-
-
-def only_reads(name: str) -> bool:
-    return bool(READS.search(name.partition("__")[2]))
+# run; any other one (a draft, a note, a reminder) is only written down (only_reads, core/work.py).
 OUTWARD = {"click", "type", "keys", "n8n", "start_job"}
 CLASSIC = set(TOOL_STEPS) | {"n8n", "wait", "wait_window", "click", "type", "keys"}
 

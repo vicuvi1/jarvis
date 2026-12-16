@@ -494,6 +494,12 @@ def score_sheet(pairs: list[dict]) -> str:
     return "".join(out)
 
 
+def key_path(sheet: Path) -> Path:
+    """Where the answer key goes: its own folder beside the score sheet's, so whoever scores
+    never has it in front of them."""
+    return sheet.parent / f"{sheet.name}-key" / "listening-key.md"
+
+
 def answer_key(pairs: list[dict]) -> str:
     out = ["# Listening key (phase 09): open only after scoring\n\n",
            f"Seed {LISTENING_SEED}. current = whole reply, first_clause = the candidate.\n\n",
