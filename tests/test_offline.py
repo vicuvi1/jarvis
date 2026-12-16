@@ -58,7 +58,7 @@ def test_no_connection_is_said_as_offline(engine, monkeypatch):  # noqa: F811
     report(engine, ErrorFrame("Unknown error occurred: Connection error.",
                               exception=no_connection(), processor=engine.brain.llm))
     assert spoken == [OFFLINE]
-    assert engine.events == [{"type": "error", "message": OFFLINE, "reason": "offline"},
+    assert engine.events == [{"type": "error", "message": OFFLINE, "reason": "offline", "turn": True},
                              {"type": "status", "value": "idle"}]
 
 

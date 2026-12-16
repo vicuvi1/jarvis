@@ -119,6 +119,8 @@ class TurnLog:
     def save(self):
         if not self.turn:
             return
+        if self.turn["text_kept"] and not self._still_keeps_text():
+            self.turn["text_kept"] = 0
         values = {**self.turn, "actions": json.dumps(self.turn["actions"])}
         if not values["text_kept"]:
             values |= dict.fromkeys(WORDS) | {"actions": "[]"}
@@ -126,6 +128,12 @@ class TurnLog:
         turn_id = values.pop("id")
         fields = ", ".join(f"{name} = ?" for name in values)
         self.db.execute(f"UPDATE turns SET {fields} WHERE id = ?", (*values.values(), turn_id))
+
+
+    def _still_keeps_text(self) -> bool:
+        """False once "Delete talk log text" cleared this row while the turn was still open."""
+        row = self.db.execute("SELECT text_kept FROM turns WHERE id = ?", (self.turn["id"],)).fetchone()
+        return bool(row and row[0])
 
 
 def save_recording(folder: Path, turn_id: int, audio: bytes, sample_rate: int):

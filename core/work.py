@@ -4,6 +4,7 @@ The voice engine keeps a Work for what it is doing now, the tasks plugin one for
 job. Whoever changes it sends snapshot() to the window, which draws the whole list from it.
 """
 import itertools
+import re
 import time
 from dataclasses import dataclass
 
@@ -102,12 +103,23 @@ def step_detail(args: dict) -> str:
     return text if len(text) <= DETAIL_CHARS else text[:DETAIL_CHARS].rstrip() + "…"
 
 
+# A tool whose name says it only reads ("calendar_list", "gmail_search"). Any other one may write
+# (a draft, a note): after it fails the window never offers to ask again, as it may have run.
+READS = re.compile(r"(?:^|_)(?:get|list|search|read|today|forecast|events|last|now|playing|"
+                   r"result|missed|commitments|status|find|show)(?:_|$)")
+
+
+def only_reads(name: str) -> bool:
+    return bool(READS.search(name.partition("__")[2]))
+
+
 class Work:
     """One request and its steps.
     status: one of STATUSES (working, needs_you while it waits for the user's yes...).
     A step's status: running, asking, ok, error, stopped (did not run) or unknown (was running
     when the user interrupted: it may have finished). A failed step can carry its failure code
-    (reason); asked: the step waited for the user's yes (the window never offers to repeat it).
+    (reason); asked: the step waited for the user's yes (the window never offers to repeat it);
+    writes: the tool may change something (see only_reads).
     counts: numbers the window shows on a background card (cards, sources, step, steps).
     plan: the background worker's own checklist, as {"text", "done"}."""
 
@@ -126,7 +138,8 @@ class Work:
 
     def add_step(self, call_id: str, tool: str, args: dict):
         self.steps.append({"id": call_id, "title": step_title(tool), "detail": step_detail(args),
-                           "status": "running", "started": time.time(), "secs": None})
+                           "status": "running", "started": time.time(), "secs": None,
+                           "writes": not only_reads(tool)})
 
     def end_step(self, call_id: str, status: str, problem: str = "", *,
                  sources: list[dict] | None = None, reason: str = ""):

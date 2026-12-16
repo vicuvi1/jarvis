@@ -1050,6 +1050,8 @@ class VoiceEngine:
             self.work.finish("failed", message)
             self._show_work()
         error = {"type": "error", "message": message}
+        if from_claude or self.claude_busy or self.speaking or self.writing:
+            error["turn"] = True
         if offline:
             error["reason"] = "offline"
         self.on_event(error)

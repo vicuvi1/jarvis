@@ -173,7 +173,7 @@ def test_rejected_api_key_gets_its_own_message(engine, monkeypatch):
         await asyncio.sleep(0)
 
     engine.run(error())
-    assert engine.events == [{"type": "error", "message": engine_module.KEY_REJECTED},
+    assert engine.events == [{"type": "error", "message": engine_module.KEY_REJECTED, "turn": True},
                              {"type": "status", "value": "idle"}]
     assert spoken == ["Claude rejected my API key. Details are on screen."]
 

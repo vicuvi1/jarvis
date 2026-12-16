@@ -1108,10 +1108,13 @@ function setOutcome(next) {
   showHeadline();
 }
 
+// Never after a step that may have changed something: a write that failed (a draft that timed
+// out) may still have gone through, so asking again could make it twice.
 function canAskAgain(work = works.now) {
   if (!turnText || cannotAsk()) return false;
   if (!work || work.goal !== turnText) return true;
-  return !work.steps.some((step) => step.asked || ["ok", "unknown", "asking", "running"].includes(step.status));
+  return !work.steps.some((step) => step.asked || (step.writes && step.status === "error")
+    || ["ok", "unknown", "asking", "running"].includes(step.status));
 }
 
 const askAgainAction = () => ({ label: "Ask again", title: "Sends your request again as a new request. Anything that needs your yes asks again.",
@@ -1126,7 +1129,7 @@ function showError(event) {
     setOutcome({ kind: "not_heard", label: "Didn't catch that", text, action: null });
   } else if (event.reason === "offline") {
     setOutcome({ kind: "offline", label: "Offline", text, action: canAskAgain() ? askAgainAction() : null });
-  } else if (lastStatus !== "loading") {
+  } else if (event.turn && lastStatus !== "loading") {
     setOutcome({ kind: "error", label: "Something went wrong", text, action: null });
   }
 }
