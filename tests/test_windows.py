@@ -103,8 +103,7 @@ async def test_jarvis_own_window_and_the_desktop_are_never_touched(jarvis, desk)
         assert await say(jarvis, "Maximize this") == "No other app's window is in front."
         assert await say(jarvis, "Put this on the left") == "No other app's window is in front."
         assert (await jarvis.manager.run_tool("windows__arrange", {"how": "minimize"})).is_error
-        await say(jarvis, "Close this window")
-        assert await confirm(jarvis) == "No other app's window is in front."
+        assert await say(jarvis, "Close this window") == "No other app's window is in front."
     assert desk.calls == [] and desk.asked == []
 
 

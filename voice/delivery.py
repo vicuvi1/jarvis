@@ -46,16 +46,23 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
 SMALL = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
 TENS = ["zero", "ten", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
 DATE = re.compile(r"(?<![\w./-])(\d{4})-(\d{2})-(\d{2})(?![\w/-])")
-CLOCK = re.compile(r"(?<![\w:.])([01]?\d|2[0-3]):([0-5]\d)(?![:\w])(?:\s*([ap]m)\b)?", re.IGNORECASE)
-NUMBER = re.compile(r"(?<![\w./:+-])(\d{1,3}(?:,\d{3})+|\d{1,6})(?:\.(\d+))?(%|°C|°F|GB|MB|km)?(?!\w|[.:/]\d)")
+CLOCK = re.compile(r"(?<![\w:.])([01]?\d|2[0-3]):([0-5]\d)(?![:\w])(?:\s*([ap]m\b|[ap]\.m\.))?", re.IGNORECASE)
+# "Dinner is at 4:15 in the afternoon", "this evening at 8:00": the words already say which half.
+DAY_PART_AFTER = re.compile(r"\s*(?:in the (?:morning|afternoon|evening)|at night|tonight|"
+                            r"(?:this|tomorrow) (?:morning|afternoon|evening))\b", re.IGNORECASE)
+DAY_PART_BEFORE = re.compile(r"\b(?:morning|afternoon|evening|tonight) (?:at |around |by |from )?$",
+                             re.IGNORECASE)
+NUMBER = re.compile(r"(?<![\w./:+$€£-])(?<!\d,)(\d{1,3}(?:,\d{3})+|\d{1,6})(?:\.(\d+))?(%|°C|°F|GB|MB|km)?"
+                    r"(?!\w|[.:/]\d|,\d{3}|\s?[$€£])")  # the voices read money themselves
 
 
 def _number(n):
     if n < 20:
         return SMALL[n]
-    unit, label = (1000, " thousand") if n >= 1000 else (100, " hundred")
     if n < 100:
         return TENS[n // 10] + (" " + SMALL[n % 10] if n % 10 else "")
+    unit, label = next((size, name) for size, name in (
+        (10**9, " billion"), (10**6, " million"), (1000, " thousand"), (100, " hundred")) if n >= size)
     return _number(n // unit) + label + (" " + _number(n % unit) if n % unit else "")
 
 
@@ -71,15 +78,22 @@ def _date(match):
 def _time(match):
     hour, minute = int(match[1]), int(match[2])
     suffix = match[3]
+    sentence, end = match.string, match.end()
+    day_part = not suffix and (DAY_PART_AFTER.match(sentence, end)
+                               or DAY_PART_BEFORE.search(sentence, 0, match.start()))
     if suffix and not 1 <= hour <= 12:
         return match[0]
-    if not suffix and hour == minute == 0:
+    if not (suffix or day_part) and hour == minute == 0:
         return "midnight"
-    if not suffix and hour == 12 and minute == 0:
+    if not (suffix or day_part) and hour == 12 and minute == 0:
         return "noon"
-    period = suffix or ("pm" if hour >= 12 else "am")
     minutes = (" oh " if minute < 10 else " ") + _number(minute) if minute else ""
-    return _number(hour % 12 or 12) + minutes + " " + " ".join(period.upper())
+    clock = _number(hour % 12 or 12) + minutes
+    if day_part:
+        return clock
+    period = (suffix or ("pm" if hour >= 12 else "am")).upper()
+    ends = period.endswith(".") and not re.match(r"\s*[^\sA-Z]", sentence[end:])
+    return f"{clock} {period[0]} M" + ("." if ends else "")
 
 
 def _quantity(match):

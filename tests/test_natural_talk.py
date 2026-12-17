@@ -151,7 +151,7 @@ def test_a_noise_while_claude_thinks_never_asks_again_nor_while_a_tool_runs(talk
     assert talking.pushed == [] and not any(isinstance(frame, LLMRunFrame) for frame in talking.pushed)
 
 
-def test_real_words_drop_the_old_answer(talking):
+async def test_real_words_drop_the_old_answer(talking):
     claude_wrote(talking, "It will rain. Take an umbrella.")
     talking._on_wake()
     talking._on_transcript(TranscriptionFrame(text="And tomorrow?", user_id="", timestamp=""))

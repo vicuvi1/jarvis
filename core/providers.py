@@ -63,6 +63,8 @@ def add(settings: Settings, values: dict) -> dict:
                             for key in ("name", "base_url", "model"))
     if not name or not model:
         raise ValueError("Fill in a name and a model.")
+    if name.lower() == CLAUDE:
+        raise ValueError("Claude is already there. Pick another name.")
     url = urlparse(address)
     if not url.hostname or not (url.scheme == "https"
                                 or url.scheme == "http" and url.hostname in THIS_PC):

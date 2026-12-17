@@ -18,6 +18,12 @@ from voice.speech import KOKORO_FIRST_CHUNK_MAX_WORDS, FirstClauseAggregator
     ("API@example.test", "API@example.test"),
     ("192.168.1.1", "192.168.1.1"),
     ("Room 007", "Room 007"),
+    ("At 3:30 p.m. we go.", "At three thirty P M we go."),
+    ("It ends at 9:30 a.m.", "It ends at nine thirty A M."),
+    ("4:15 in the afternoon", "four fifteen in the afternoon"),
+    ("This evening at 8:05.", "This evening at eight oh five."),
+    ("1,500,000 people", "one million five hundred thousand people"),
+    ("$3.50, $1,299.99 and 2.50€", "$3.50, $1,299.99 and 2.50€"),
 ])
 def test_local_pronunciation(text, expected):
     assert spoken_english(text) == expected

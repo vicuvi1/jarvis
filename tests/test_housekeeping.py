@@ -83,6 +83,21 @@ def test_restore_refuses_a_zip_that_isnt_a_backup(tmp_path):
         restore(other, tmp_path / "data")
 
 
+def test_a_damaged_backup_changes_nothing(tmp_path):
+    folder = tmp_path / "data"
+    folder.mkdir()
+    (folder / "jarvis.db").write_bytes(b"mine")
+    backup = tmp_path / "backup.zip"
+    with zipfile.ZipFile(backup, "w") as archive:
+        archive.writestr("jarvis.db", b"old")
+        archive.writestr("plugins/notes.db", b"all my notes")
+    backup.write_bytes(backup.read_bytes().replace(b"all my notes", b"all my n0tes"))
+    with pytest.raises(ValueError, match="damaged"):
+        restore(backup, folder)
+    assert [path.name for path in folder.iterdir()] == ["jarvis.db"]
+    assert (folder / "jarvis.db").read_bytes() == b"mine"
+
+
 def test_trimming_keeps_the_history_and_new_rows(tmp_path):
     db, _ = data(tmp_path)
     old, new = time.time() - 100 * 86400, time.time()

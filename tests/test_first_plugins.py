@@ -1249,7 +1249,7 @@ async def test_watchers_keep_what_they_noticed_while_quiet_and_tell_it_later(jar
     await plugin.check(datetime(2026, 12, 14, 9, 42))
     assert jarvis.announced == []
     await plugin.check(datetime(2026, 12, 14, 9, 43))
-    assert jarvis.announced == [("While I was quiet: Standup at Room 2 started at 09:30. "
+    assert jarvis.announced == [("While I was quiet: Standup at Room 2, at 09:30. "
                                  "New email from Ana Pop: Lunch tomorrow?")]
     await plugin.check(datetime(2026, 12, 14, 9, 44))
     assert len(jarvis.announced) == 1

@@ -41,6 +41,7 @@ def test_english_and_longer_romanian_are_not_yes_no_or_stop(text):
     ("Pune-mi un timer de 1 minut", "set a timer for 1 minute"),
     ("Dă mai tare", "volume up"),
     ("Mai încet, te rog.", "volume down"),
+    ("Deschide Chrome, te rog.", "open Chrome"),
     ("Volumul la 30", "set the volume to 30"),
     ("Pauză.", "pause music"),
     ("Pornește muzica", "resume music"),

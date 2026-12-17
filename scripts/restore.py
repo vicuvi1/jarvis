@@ -33,7 +33,10 @@ def main():
         sys.exit("Jarvis is running. Close it (tray icon → Quit), then run this again.")
     if not args.backup.is_file():
         sys.exit(f"No such file: {args.backup}")
-    aside = restore(args.backup, args.data)
+    try:
+        aside = restore(args.backup, args.data)
+    except ValueError as problem:
+        sys.exit(str(problem))
     print(f"Restored. The replaced files are in {aside}.")
 
 

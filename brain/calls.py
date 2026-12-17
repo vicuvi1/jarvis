@@ -87,6 +87,8 @@ def make_plan(args: dict, *, user: str, max_minutes: int, may_commit_allowed: bo
         if fact not in forbidden:
             forbidden.append(fact)
     allowed = [str(fact).strip()[:120] for fact in args.get("facts_allowed") or []][:8]
+    allowed = [fact for fact in allowed  # "date of birth: 12 March" is never given to the call
+               if fact.partition(":")[0].strip().lower() not in forbidden]
     if not allowed:
         allowed = [f"name: {user}"]
     minutes = int(args.get("max_minutes") or max_minutes)
@@ -174,22 +176,31 @@ def weekday_of(day: str) -> str:
         return ""
 
 
+def clock(value) -> str:
+    """ "9:30" -> "09:30" and "9" -> "09:00", so times compare as text; "" without a time."""
+    text = str(value or "").strip()
+    return normal_time(text) or (f"{int(text):02d}:00" if re.fullmatch(r"\d{1,2}", text) else "")
+
+
 def fits(option: dict, limits: dict) -> bool:
     """Whether an option is inside the plan's limits (days, hours, dates, price)."""
     day = str(option.get("day") or "")
-    if weekday_of(day) in limits.get("not", []):
+    if weekday_of(day) and weekday_of(day) in {weekday_of(one) for one in limits.get("not", [])}:
         return False
-    when = str(option.get("time") or "")
-    if when and limits.get("after") and when < limits["after"]:
+    when, after, before = (clock(value) for value in (
+        option.get("time"), limits.get("after"), limits.get("before")))
+    if when and after and when < after:
         return False
-    if when and limits.get("before") and when > limits["before"]:
+    if when and before and when > before:
         return False
     if re.match(r"\d{4}-\d{2}-\d{2}", day):
         if limits.get("from") and day < limits["from"]:
             return False
         if limits.get("to") and day > limits["to"]:
             return False
-    price = re.sub(r"[^\d.]", "", str(option.get("price") or ""))
+    price = re.sub(r"[^\d.,]", "", str(option.get("price") or "")).strip(".,")
+    price = re.sub(r",(\d{1,2})$", r".\1", price)  # "40,50 €"
+    price = re.sub(r"[.,](?=\d{3}(?:[.,]|$))", "", price)  # "1.200" and "1,200"
     if price and limits.get("max_price"):
         try:
             return float(price) <= float(limits["max_price"])
@@ -258,6 +269,10 @@ class CallSession:
             self.messages.append({"role": "user", "content": "[Note from Jarvis's code: the time "
                                   "for this call is almost over. Wrap up now.]"})
         return None
+
+    def picked_up(self):
+        """The line is open: the ringing doesn't count as silence or as call time."""
+        self.started = self.last_heard = time.time()
 
     def silent_too_long(self) -> bool:
         return time.time() - self.last_heard > SILENCE_SECS

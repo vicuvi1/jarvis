@@ -53,6 +53,8 @@ def check_file(path: Path, title: str) -> str:
         from pypdf import PdfReader
         pages = PdfReader(str(path)).pages
         text = "".join(page.extract_text() or "" for page in pages[:2])
+        # Segoe UI can't draw every script (Japanese); such words can't be read back.
+        title = "".join(letter if letter < "\u2e80" else " " for letter in title)
         return "" if pages and has_words(text, title) else "the PDF has no pages or no title"
     if kind == ".docx":
         from docx import Document

@@ -159,7 +159,8 @@ class WindowsPlugin(BasePlugin):
             Intent(
                 patterns=[r"close (?:this|that|it|the window|this window|that window)"],
                 handler=self.close_intent,
-                risk="confirm",
+                risk="confirm", prepare=self.what_to_close,
+                preview=lambda match: match.targets[0][1],
                 confirm_prompt="Close the window in front?",
                 examples=["Close this window", "Close this"],
             ),
@@ -192,7 +193,7 @@ class WindowsPlugin(BasePlugin):
                              "its X. To close an app by name use system__close_app.",
                  input_schema={"type": "object", "properties": {}},
                  handler=self.close_tool,
-                 risk="confirm",
+                 risk="confirm", target=self.close_target,
                  confirm_prompt="Close the window in front?"),
         ]
 
@@ -276,13 +277,35 @@ class WindowsPlugin(BasePlugin):
         lines = [f"{title} ({program})" for _, title, program in open_windows()]
         return ToolResult("\n".join(lines) or "No windows are open.", untrusted=True)
 
-    async def close_front(self) -> tuple[bool, str]:
-        """Ask the window in front to close, then look again: it is only called closed
-        when it is really gone (with unsaved work it stays open and asks to save)."""
+    to_close: tuple[int, str] | None = None
+
+    def what_to_close(self, match: IntentMatch) -> str | None:
+        """Before the question: the window the user means. It is closed after the yes even when
+        another one (or Jarvis's own, for a click on Yes) is in front by then."""
         front = window_in_front()
         if not front:
+            return NOT_IN_AN_APP
+        match.targets = (front,)
+        return None
+
+    async def close_target(self, args: dict) -> str:
+        """The same for the tool; the bridge asks again after the yes and stops when another
+        app's window is in front."""
+        front = window_in_front()
+        if front:
+            self.to_close = front
+        elif not self.to_close:
+            return ""
+        return f"{app_name(self.to_close[1])} (window {self.to_close[0]})"
+
+    async def close(self, window: tuple[int, str] | None) -> tuple[bool, str]:
+        """Ask a window to close, then look again: it is only called closed when it is
+        really gone (with unsaved work it stays open and asks to save)."""
+        if not window:
             return False, NOT_IN_AN_APP
-        handle, title = front
+        handle, title = window
+        if all(handle != open_ for open_, _, _ in open_windows()):
+            return False, "That window is already closed."
         ask_to_close(handle)
         waited = 0.0
         while waited < CLOSE_WAIT_SECS and any(handle == open_ for open_, _, _ in open_windows()):
@@ -293,8 +316,9 @@ class WindowsPlugin(BasePlugin):
         return True, f"Closed {app_name(title)}."
 
     async def close_intent(self, match: IntentMatch) -> str:
-        return (await self.close_front())[1]
+        return (await self.close(match.targets[0] if match.targets else window_in_front()))[1]
 
     async def close_tool(self, args: dict) -> ToolResult:
-        closed, said = await self.close_front()
+        window, self.to_close = window_in_front() or self.to_close, None
+        closed, said = await self.close(window)
         return ToolResult("Closed." if closed else said, is_error=not closed)

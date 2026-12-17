@@ -350,7 +350,7 @@ def test_dictation_goes_through_the_clean_up_when_it_is_on(engine, monkeypatch):
     (False, "Okay, it's not", "Okay, it's not"),
     (True, "Okay, it's not ready", "Okay, it's not ready"),
 ])
-def test_known_stop_mishearing_only_during_speech(engine, during, phrase, expected):
+async def test_known_stop_mishearing_only_during_speech(engine, during, phrase, expected):
     engine.gate = SimpleNamespace(held=True)
     engine.dictation = DictationSwitch(engine._on_dictated)
     engine.speaking = during

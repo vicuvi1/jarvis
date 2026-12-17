@@ -36,7 +36,7 @@ from plugins.memory import folder
 MAX_FACT_LENGTH = 300
 OWN_WORDS_SHARE = 0.6
 REMEMBER_FACT = (r"(?:please )?remember(?: that)?[,:]? "
-              r"(?P<fact>(?!to )(?!when )(?!how )(?!(?:this|that|it|these|those)\b(?: \w+)?[.!?]*$).+)")
+              r"(?P<fact>(?!(?:to|when|how|what|who|where|why|which|whether|if) )(?!(?:this|that|it|these|those)\b(?: \w+)?[.!?]*$).+)")
 RELEVANT = 20
 COMMON_WORDS = {"the", "and", "for", "you", "your", "are", "was", "what", "who", "how", "when",
                 "where", "why", "can", "could", "would", "should", "with", "about", "this",
@@ -145,9 +145,7 @@ def fresh_suggestions(candidates, saved):
     found = []
     for text in candidates:
         normal = key(text)
-        if not normal or normal in seen or re.search(
-                r"\b(password|passcode|api[ _-]?key|access token|secret key|pin code|otp)\b|"
-                r"sk-[\w-]{12,}|(?:\d[ -]?){13,19}", normal):
+        if not normal or normal in seen or folder.looks_secret(text):
             continue
         seen.add(normal)
         found.append(text.strip())
@@ -303,9 +301,11 @@ class MemoryPlugin(BasePlugin):
             if current is not None and changed != mtime:
                 self.take_edits(folder.facts_in(current, MAX_FACT_LENGTH), written)
             shown = [text for _, _, text in self.facts() if not folder.looks_secret(text)]
-            if current is None or folder.facts_in(current, MAX_FACT_LENGTH) != shown:
+            wanted = folder.as_markdown(shown, time.time())
+            if current is None or (folder.facts_in(current, MAX_FACT_LENGTH)
+                                   != folder.facts_in(wanted, MAX_FACT_LENGTH)):
                 written = time.time()
-                mtime = await asyncio.to_thread(folder.write, path, folder.as_markdown(shown, written))
+                mtime = await asyncio.to_thread(folder.write, path, wanted)
             else:
                 mtime = changed
             self.ctx.store.execute("DELETE FROM folder_state")
@@ -319,12 +319,19 @@ class MemoryPlugin(BasePlugin):
 
     def take_edits(self, file_facts: list[str], written: float):
         """Make the saved facts what the file says. Kept anyway: facts saved since the file was
-        last written, and facts that never go into the file (they look like a password)."""
+        last written, and facts that aren't read from the file (they look like a password, are
+        too long, or the file is full)."""
         wanted = {fact.lower() for fact in file_facts}
+        known = set()
         for fact_id, ts, text in self.facts():
-            if text.lower() not in wanted and ts <= written and not folder.looks_secret(text):
+            known.add(text.rstrip(".").lower())
+            if (text.rstrip(".").lower() not in wanted and ts <= written
+                    and not folder.looks_secret(text) and len(text) <= MAX_FACT_LENGTH
+                    and len(file_facts) < folder.MAX_FACTS):
                 self.forget(fact_id, sync=False)
         for fact in file_facts:
+            if fact.lower() in known:  # perhaps as a project's memory or a commitment
+                continue
             self.remember(fact, source="folder", why="Written in About me.md", sync=False)
 
     def last_tidy(self) -> tuple[str | None, float]:
@@ -334,11 +341,13 @@ class MemoryPlugin(BasePlugin):
 
     async def tidy(self, now: float):
         """Merge facts that say the same or contradict each other. Does nothing when no fact is
-        new since the last time."""
+        new since the last time. A project's memories, commitments and decisions stay as they
+        are: a merged fact would lose whose they are and when they are due."""
         if self.ctx.pause_reason():
             return
         last = self.last_tidy()[1]
-        facts = self.facts()
+        facts = [(row["id"], row["created"], row["text"]) for row in self.memories()
+                 if row["kind"] == "fact" and not row["project"]]
         self.ctx.store.execute("INSERT INTO tidy_runs VALUES (?, ?)",
                                (date.fromtimestamp(now).isoformat(), now))
         if len(facts) < 2 or max(ts for _, ts, _ in facts) <= last or not env_var(
@@ -455,7 +464,7 @@ class MemoryPlugin(BasePlugin):
         """Save a fact with where it came from (source: said, suggested, folder, tidied) and why.
         project: shown only while that project is open. False if it is already saved or looks
         like a password, code or card number (those are never kept)."""
-        fact = fact.strip().rstrip(".")
+        fact = " ".join(fact.split()).rstrip(".")
         if folder.looks_secret(fact):
             return False
         known = self.ctx.store.execute(
@@ -521,7 +530,7 @@ class MemoryPlugin(BasePlugin):
         has that id."""
         changed = self.ctx.store.execute(
             "UPDATE memories SET updated = ?, text = ? WHERE id = ?",
-            (time.time(), fact.strip().rstrip("."), fact_id),
+            (time.time(), " ".join(fact.split()).rstrip("."), fact_id),
         ).rowcount > 0
         if changed:
             self.sync_soon()
@@ -826,8 +835,10 @@ class MemoryPlugin(BasePlugin):
         where = f" for {self.project}" if self.project else ""
         return ToolResult(f"Saved{where}." if saved else "Already saved.")
 
-    async def remember_intent(self, match: IntentMatch) -> str:
+    async def remember_intent(self, match: IntentMatch) -> str | None:
         fact = match.groups["fact"]
+        if len(fact) > MAX_FACT_LENGTH:
+            return None
         if folder.looks_secret(fact):
             return "I don't keep passwords, codes or card numbers."
         if self.remember(fact, why=f"You said: {match.text}"[:MAX_FACT_LENGTH]):
@@ -938,6 +949,9 @@ class MemoryPlugin(BasePlugin):
         fact = args["fact"].strip()
         if not fact or len(fact) > MAX_FACT_LENGTH:
             return ToolResult(f"A fact must be 1 to {MAX_FACT_LENGTH} characters.", is_error=True)
+        if folder.looks_secret(fact):
+            return ToolResult("Not saved: passwords, codes and card numbers are never kept.",
+                              is_error=True)
         if self.update(args["id"], fact):
             return ToolResult("Updated.")
         return ToolResult("No fact has that id.", is_error=True)

@@ -175,6 +175,7 @@ class RoutinesPlugin(BasePlugin):
         if "next_try" not in {r[1] for r in db.execute("PRAGMA table_info(due_jobs)")}:
             db.execute("ALTER TABLE due_jobs ADD COLUMN next_try REAL DEFAULT 0")
         self.failures = {}
+        self.said_at = 0.0  # when the habit offered last was said
         await self.move_routines()
         self.habits = asyncio.create_task(self.watch_habits())
         self.clock = asyncio.create_task(
@@ -318,6 +319,7 @@ class RoutinesPlugin(BasePlugin):
                 continue
             self.ctx.store.execute("INSERT INTO offered VALUES (?, ?)",
                                    (json.dumps([request]), now))
+            self.said_at = last_said
             await self.ctx.bus.publish(
                 "announce", f'You often say "{request}" around {clock_text(last_said)}. Want me '
                             "to do it by myself every day? Just say: yes, every day.")
@@ -367,7 +369,7 @@ class RoutinesPlugin(BasePlugin):
             return ""
         if len(offers[0][0]) == 1:
             return (f'You just offered to do "{offers[0][0][0]}" by yourself every day at '
-                    f"{clock_text(offers[0][1])}, because the user says it around then. If they "
+                    f"{clock_text(self.said_at or offers[0][1])}, because the user says it around then. If they "
                     "accept, call routines__schedule with kind \"ask\", their sentence as what, "
                     "and that time, or the time and days they say.")
         return (f"You just offered the user one command for things they often say together: "

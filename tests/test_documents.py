@@ -40,7 +40,7 @@ def test_markdown_becomes_blocks():
         ("ul", ["**Albert Einstein**: relativity", "Marie Curie: radioactivity"]),
         ("h", 2, "By century"),
         ("table", [["Name", "Century"], ["Leonardo da Vinci", "15th"], ["Ada Lovelace", "19th"]]),
-        ("ol", ["First", "Second"]),
+        ("ol", ["First", "Second"], 1),
     ]
     assert makers.bold_parts("a **b** c") == [("a ", False), ("b", True), (" c", False)]
 

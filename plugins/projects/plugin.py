@@ -148,7 +148,11 @@ class ProjectsPlugin(BasePlugin):
                              r"(?:let's )?(?:open|work on|go on with|switch to) (?P<name>.+ project)"],
                    handler=self.open_intent,
                    examples=["This is for the Rome project", "Open the kitchen project"]),
-            Intent(patterns=[r"(?:start|make|create) (?:a |the )?(?:new )?project (?:called |named |for )?(?P<name>.+)"],
+            Intent(patterns=[r"(?:start|make|create) (?:a |the )?(?:new )?project "
+                             # "Make a project plan for school" is a job for Claude
+                             r"(?!(?:plan|proposal|report|presentation|timeline|budget|summary|"
+                             r"description|outline|schedule|brief|document|update)s?\b)"
+                             r"(?:called |named |for )?(?P<name>.+)"],
                    handler=self.start_intent, examples=["Start a project called Rome"]),
             Intent(patterns=[r"(?:close|leave) (?:the|this|my) project",
                              r"(?:i'm |we're )?done with (?:the|this) project"],

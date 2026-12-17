@@ -16,6 +16,8 @@ from tests.test_windows import FIREFOX, NOTEPAD, desk  # noqa: F401
     ("Set a timer for five minutes, no, ten minutes.", "Set a timer for ten minutes"),
     ("Timer for 5 minutes actually 15 minutes", "Timer for 15 minutes"),
     ("What's the weather in Bucharest, actually Cluj?", "What's the weather in Cluj"),
+    ("What's the weather in Bucharest, no, Cluj?", "What's the weather in Cluj"),
+    ("What's the weather in a place with no rain", "What's the weather in a place with no rain"),
     ("Weather in Paris, no, in Rome", "Weather in Rome"),
 ])
 def test_the_last_correction_in_a_sentence_counts(said, meant):

@@ -141,7 +141,8 @@ class ProtocolPage:
         if self.plugin.is_running():
             return {"steps": [], "notes": [], "error": "A protocol is running."}
         own_keys = {f"ctrl+{digit}" for digit in (
-            "1", self.app.settings.get("dictation_key"), self.app.settings.get("explain_key"))}
+            "1", self.app.settings.get("dictation_key"), self.app.settings.get("explain_key"),
+            self.app.settings.get("stop_key"))}
         self.make_room(RECORDING)
         try:
             recorded = Recorder(own_keys).run()

@@ -8,6 +8,7 @@ then deleted. Only the text goes to Claude (one call). The text and the summary 
 the plugin's own database.
 """
 import asyncio
+import contextlib
 import threading
 import time
 from datetime import datetime
@@ -17,6 +18,7 @@ import numpy as np
 import pyaudio
 
 from core import llm
+from core.loops import spawn
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
 from core.settings import env_var
 from voice.audio import existing_input_device
@@ -129,6 +131,10 @@ def mix_loopback(mic_bytes: bytes, loop_bytes: bytes, loop_rate: int, loop_chann
     return mixed.tobytes()
 
 
+MIC_LOST = ("The microphone went away, so the meeting recording stopped. I'm writing the notes of "
+            "what I have.")
+
+
 class Recorder:
     """Writes the microphone (plus optional system-audio loopback) to a file until stop() is called."""
 
@@ -138,6 +144,7 @@ class Recorder:
         self.stopped = threading.Event()
         self.loop_stream = None
         self.loop_info = None
+        self.on_lost = None  # called from the recording thread when the microphone goes away
 
     def start(self):
         self.audio = pyaudio.PyAudio()
@@ -162,21 +169,32 @@ class Recorder:
             while not self.stopped.is_set():
                 try:
                     mic_data = self.stream.read(BLOCK_SAMPLES, exception_on_overflow=False)
-                    if self.loop_stream and self.loop_info:
-                        _, rate, channels = self.loop_info
-                        frames = max(1, int(BLOCK_SAMPLES * rate / SAMPLE_RATE))
-                        loop_data = self.loop_stream.read(frames, exception_on_overflow=False)
-                        mic_data = mix_loopback(mic_data, loop_data, rate, channels)
-                    file.write(mic_data)
                 except OSError:
+                    if self.on_lost and not self.stopped.is_set():
+                        self.on_lost()
                     return
+                file.write(self.with_system_audio(mic_data))
+
+    def with_system_audio(self, mic_data: bytes) -> bytes:
+        """Headphones unplugged: the recording goes on with the microphone alone."""
+        if not (self.loop_stream and self.loop_info):
+            return mic_data
+        _, rate, channels = self.loop_info
+        frames = max(1, int(BLOCK_SAMPLES * rate / SAMPLE_RATE))
+        try:
+            loop_data = self.loop_stream.read(frames, exception_on_overflow=False)
+        except OSError:
+            self.loop_info = None
+            return mic_data
+        return mix_loopback(mic_data, loop_data, rate, channels)
 
     def stop(self):
         self.stopped.set()
         self.thread.join()
-        self.stream.close()
-        if self.loop_stream:
-            self.loop_stream.close()
+        for stream in (self.stream, self.loop_stream):
+            if stream:
+                with contextlib.suppress(OSError):  # its device may be gone
+                    stream.close()
         self.audio.terminate()
 
 
@@ -289,6 +307,9 @@ class MeetingsPlugin(BasePlugin):
         self.folder().mkdir(parents=True, exist_ok=True)
         device = existing_input_device(self.ctx.settings.app_settings.get("input_device"))
         recorder = Recorder(self.folder() / f"meeting-{int(time.time())}.pcm", device)
+        loop = asyncio.get_running_loop()
+        recorder.on_lost = lambda: loop.call_soon_threadsafe(
+            lambda: spawn(self.microphone_lost(recorder), "meeting microphone lost"))
         try:
             await asyncio.to_thread(recorder.start)
         except OSError as error:
@@ -311,6 +332,11 @@ class MeetingsPlugin(BasePlugin):
         self.ctx.log.info("Meeting notes: recording stopped")
         self.write_up_finished()
         return STOPPED
+
+    async def microphone_lost(self, recorder: Recorder):
+        if self.recorder is recorder:
+            await self.stop()
+            await self.ctx.bus.publish("announce", MIC_LOST)
 
     async def stop_at_limit(self, minutes: int):
         await asyncio.sleep(minutes * 60)

@@ -138,8 +138,8 @@ def test_quit_closes_for_real_and_leaves_a_sound_database(tmp_path, monkeypatch)
     app, _ = start(tmp_path, monkeypatch)
     closed, hidden = [], []
     app.window = SimpleNamespace(destroy=lambda: closed.append(True), hide=lambda: hidden.append(True))
-    app.visible = True
-    assert app.on_closing() is False and hidden == [True]
+    app.visible = False  # a second start of Jarvis showed the window, which this one can't know
+    assert app.on_closing() is False and hidden == [True] and not app.visible
     app.quit()
     assert closed == [True] and app.on_closing() is True
     assert app.db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"

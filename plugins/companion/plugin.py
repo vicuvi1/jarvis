@@ -34,8 +34,12 @@ from voice.voice_note import words
 
 TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 PHONE_SOURCES = ("job", "protocol", "schedule")
-RISKY = re.compile(r"\b(pay|payment|paid|purchase|buy|order|checkout|transfer|money|delete|"
-                   r"deleting|remove|trash|erase|wipe|call|calls|dial|phone call)\b|__delete|__call",
+NEVER_FROM_PHONE = {"hidden_browser__press_final"}
+RISKY = re.compile(r"\b(pay|payment|paid|purchase|buy|order|checkout|check out|transfer|money|"
+                   r"donate|subscribe|subscription|delete|deleting|remove|trash|erase|wipe|"
+                   r"call|calls|dial|phone call|"
+                   r"pl[aă]t\w*|cump[aă]r\w*|comand\w*|doneaz\w*|abon\w*|"
+                   r"[sșş]terg\w*|elimin\w*|sun[aă])\b|__delete|__call",
                    re.IGNORECASE)
 CHAT_KEPT = 50
 FILES_SHOWN = 40
@@ -87,8 +91,9 @@ def bindable(address: str) -> bool:
 
 
 def phone_may_answer(approval: dict) -> bool:
+    words = " ".join(str(approval.get(key) or "") for key in ("tool", "summary", "target"))
     return (approval.get("source") in PHONE_SOURCES
-            and not RISKY.search(f"{approval.get('tool', '')} {approval.get('summary', '')}"))
+            and approval.get("tool") not in NEVER_FROM_PHONE and not RISKY.search(words))
 
 
 def file_id(path: Path) -> str:
@@ -150,17 +155,26 @@ class CompanionPlugin(BasePlugin):
         port = int(self.ctx.settings.get("port"))
         self.hosts = {f"{h}:{port}".lower() for h in (name, address) if h}
         self.url = f"https://{name or address}:{port}"
-        self.runner = web.AppRunner(make_app(self), access_log=None)
+        self.runner = web.AppRunner(make_app(self), access_log=None, shutdown_timeout=3)
         await self.runner.setup()
         await web.TCPSite(self.runner, address, port, ssl_context=context).start()
         self.ctx.log.info(f"Companion serving on {address}:{port}")
 
     async def stop(self):
-        for queue in list(self.listeners):
-            queue.put_nowait({"type": "bye"})
+        self.end_streams("closing")
         if self.runner:
             await self.runner.cleanup()
         self.runner = None
+
+    def end_streams(self, how: str, device_id: int | None = None):
+        """Close the open pages' event streams (of one device, or all). how: "bye" makes the
+        page forget this PC (unpaired); after "closing" it connects again later."""
+        for queue, owner in list(self.listeners.items()):
+            if device_id in (None, owner):
+                if queue.full():
+                    queue.get_nowait()
+                queue.put_nowait({"type": how})
+                self.stop_listening(queue)
 
     def host_allowed(self, host: str) -> bool:
         return (host or "").lower() in self.hosts
@@ -186,8 +200,7 @@ class CompanionPlugin(BasePlugin):
 
     async def unpair(self, match: IntentMatch) -> str:
         count = self.devices.revoke()
-        for queue in list(self.listeners):
-            queue.put_nowait({"type": "bye"})
+        self.end_streams("bye")
         return f"Unpaired {count} phone{'s' if count != 1 else ''}." if count else "No phone was paired."
 
     async def paired(self, match: IntentMatch) -> str:
@@ -333,6 +346,8 @@ class CompanionPlugin(BasePlugin):
                 and approval["phone_ok"]):
             return 403, NOT_FROM_PHONE
         if not self.devices.check_pin(device["id"], pin):
+            if any(d["id"] == device["id"] and d["revoked"] for d in self.devices.all()):
+                self.end_streams("bye", device["id"])
             return 403, WRONG_PIN
         await self.ctx.bus.publish("answer_approval", {"id": approval_id, "yes": yes})
         return 200, "Done." if yes else "Declined."

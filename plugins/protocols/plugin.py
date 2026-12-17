@@ -55,6 +55,7 @@ SCHEDULE_CHECK_SECS = 30
 QUICK_WAIT_SECS = 15
 QUICK_KINDS = {*TOOL_STEPS, "tool", "say"}
 EVENT_CHECK_SECS = 10
+UNDO_WITHIN_SECS = 10 * 60
 AWAY_SECS = 10 * 60
 EVENT_RUNS_KEPT_SECS = 3 * 24 * 3600
 MAX_WAITING = 5
@@ -111,6 +112,9 @@ class ProtocolsPlugin(BasePlugin):
                    "finished REAL, status TEXT, test INTEGER, report TEXT, would_do TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS protocol_run_steps (run_id INTEGER, step_id TEXT, "
                    "started REAL, finished REAL, status TEXT, result_short TEXT, error TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS protocol_schedule_runs (key TEXT PRIMARY KEY, "
+                   "last_run TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS protocol_event_runs (key TEXT PRIMARY KEY, at REAL)")
         self.upgrade_old()
         db.execute("UPDATE protocol_runs SET status='failed', finished=?, report='Jarvis closed "
                    "during the run.' WHERE finished IS NULL", (time.time(),))
@@ -124,9 +128,7 @@ class ProtocolsPlugin(BasePlugin):
         self.without_yes = Intent(patterns=[NEVER_MATCHES], handler=self.start_intent)
         self.phrases: dict[str, str] = {}
         self.draft: dict | None = None
-        db.execute("CREATE TABLE IF NOT EXISTS protocol_schedule_runs (key TEXT PRIMARY KEY, "
-                   "last_run TEXT)")
-        db.execute("CREATE TABLE IF NOT EXISTS protocol_event_runs (key TEXT PRIMARY KEY, at REAL)")
+        self.old_protocol: tuple[dict | None, float] = (None, 0.0)  # for "undo that"
         db.execute("DELETE FROM protocol_event_runs WHERE at < ?",
                    (time.time() - EVENT_RUNS_KEPT_SECS,))
         self.waiting: list[tuple[float, str, dict]] = []
@@ -182,6 +184,13 @@ class ProtocolsPlugin(BasePlugin):
                    "VALUES (?, ?, ?, ?, ?)", (number, version, json.dumps(body), time.time(), note))
         db.execute("UPDATE protocols SET name=?, steps=?, body=?, current_version=? WHERE id=?",
                    (body["name"], json.dumps(body["steps"]), json.dumps(body), version, number))
+        # A schedule that is gone forgets when it last ran: added again, it starts fresh.
+        keys = [triggers.schedule_key(number, trigger) for trigger in body["triggers"]
+                if trigger["kind"] == "schedule"]
+        for (key,) in db.execute("SELECT key FROM protocol_schedule_runs WHERE key LIKE ?",
+                                 (f"{number}|%",)).fetchall():
+            if key not in keys:
+                db.execute("DELETE FROM protocol_schedule_runs WHERE key=?", (key,))
 
     def all(self) -> list[dict]:
         rows = self.ctx.store.execute(
@@ -280,6 +289,8 @@ class ProtocolsPlugin(BasePlugin):
                    "(SELECT id FROM protocol_runs WHERE protocol_id=?)", (number,))
         for table in ("protocol_runs", "protocol_versions"):
             db.execute(f"DELETE FROM {table} WHERE protocol_id=?", (number,))
+        for table in ("protocol_schedule_runs", "protocol_event_runs"):  # ids are used again
+            db.execute(f"DELETE FROM {table} WHERE key LIKE ?", (f"{number}|%",))
         db.execute("DELETE FROM protocols WHERE id = ?", (number,))
         self.refresh_names()
 
@@ -510,23 +521,32 @@ class ProtocolsPlugin(BasePlugin):
         if before and old_steps is None:
             return ToolResult(f"The {name} protocol was made on the Protocols page; change it "
                               "there, or choose another name.", is_error=True)
+        whole = [{"do": "tool", "tool": step["tool"], "args": step.get("args") or {}}
+                 for step in steps]
+        extra = {"on_error": "skip"}
+        old, offered_at = self.old_protocol
+        if (old and time.monotonic() - offered_at < UNDO_WITHIN_SECS and old["name"] == name
+                and self.tool_steps(old) == self.tool_steps({"steps": whole})):
+            whole = old["steps"]
+            extra = {key: old[key] for key in ("triggers", "inputs", "on_error")}
         try:
-            self.save(name, [{"do": "tool", "tool": step["tool"], "args": step.get("args") or {}}
-                             for step in steps], before and before["id"], {"on_error": "skip"},
-                      note="saved by Jarvis")
+            self.save(name, whole, before and before["id"], extra, note="saved by Jarvis")
         except CantDo as problem:
             return ToolResult(str(problem), is_error=True)
         if before:
-            await self.offer_old(name, old_steps)
+            await self.offer_old(before)
         else:
             await self.ctx.bus.publish("undoable", {
                 "what": f"the protocol {name} is deleted", "tool": "protocols__delete",
                 "args": {"name": name}})
         return ToolResult(f"Saved. It runs when the user says \"{name}\".")
 
-    async def offer_old(self, name: str, steps: list[dict] | None):
-        """ "Undo that" saves it again as it was (after a yes, like every save)."""
+    async def offer_old(self, old: dict):
+        """ "Undo that" saves it again as it was (after a yes, like every save), with the
+        schedules, phrases and step options that save_tool itself can't be told."""
+        name, steps = old["name"], self.tool_steps(old)
         if steps:
+            self.old_protocol = (old, time.monotonic())
             await self.ctx.bus.publish("undoable", {
                 "what": f"the protocol {name} is as it was", "tool": "protocols__save",
                 "args": {"name": name, "steps": steps}})
@@ -536,7 +556,7 @@ class ProtocolsPlugin(BasePlugin):
         if not protocol:
             return ToolResult("No protocol has that name.", is_error=True)
         self.delete(protocol["id"])
-        await self.offer_old(protocol["name"], self.tool_steps(protocol))
+        await self.offer_old(protocol)
         return ToolResult("Deleted.")
 
     def delete_named(self, name: str):
@@ -698,6 +718,8 @@ class ProtocolsPlugin(BasePlugin):
         if not protocol:
             return ToolResult("No protocol has that name.", is_error=True)
         wanted = triggers.CLOCK.fullmatch(str(args.get("time") or "").strip())
+        if args.get("time") and not wanted:
+            return ToolResult("time must look like 07:30.", is_error=True)
         clock = f"{int(wanted[1]):02d}:{wanted[2]}" if wanted else None
         kind = "event" if args.get("events") else "schedule"
         kept = [t for t in protocol["triggers"] if t["kind"] != kind
@@ -743,6 +765,7 @@ class ProtocolsPlugin(BasePlugin):
         """Only tools that need no yes and words: it runs at once and its report is the answer."""
         safe = self.ctx.safe_tools() if self.ctx.safe_tools else {}
         return all(step["do"] in QUICK_KINDS and not step.get("ask")
+                   and (step["do"] not in TOOL_STEPS or TOOL_STEPS[step["do"]][0] in safe)
                    and (step["do"] != "tool" or step["tool"] in safe)
                    for step in protocol["steps"])
 

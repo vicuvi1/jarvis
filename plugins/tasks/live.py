@@ -6,11 +6,13 @@ What makes it fast (measured with scripts/screen_speed.py):
   waits only until the screen stops changing, and longer only when Claude has nothing else to do,
 - it puts every action it can foresee into one turn.
 What the user says meanwhile changes the job: the actions still planned are dropped, and Claude
-gets their words with the next screenshot.
+gets their words with the next screenshot. At a pause in their sentence Claude already gets the
+first part and plans; nothing is done with that plan until the whole sentence agrees with it.
 The loop knows nothing about Windows. look() gives the screen and act(call) runs one action; on
 the real PC every action goes through Computer (computer.py), which decides what is allowed."""
 import asyncio
 import operator
+import re
 import time
 
 from plugins.tasks.computer import NOT_RUN, TOOLSET, TOOLSET_NAME
@@ -34,6 +36,12 @@ USER_SAYS = (
     "the old version, the end result must be only what they want now: take back what you did "
     "yourself, also when that means clearing it and doing your part again, but never touch what was "
     "there before you began. If it clearly isn't about this job, ignore it and go on.")
+NEVER_MIND = ("The last <user_update> was not meant for this job after all. Ignore it and go on with "
+              "the job as it was before.")
+GOES_ON = re.compile(r"(?:and|then|also|plus|after that)\b.*")
+ONLY_POLITE = re.compile(r"(?:(?:please|thanks|thank you|jarvis) ?)*")
+TAKES_BACK = re.compile(r".*\b(?:no|not|never|wait|actually|instead|rather|sorry|stop|cancel|unless|but|"
+                        r"except|only|if|without|leave|\w+n't|dont)\b.*")
 SYSTEM = (
     "You are the hands of Jarvis, a voice assistant on the user's Windows PC. You carry out one "
     "job on the user's screen, fast, while they watch.\n"
@@ -99,22 +107,47 @@ def leave_out_old_screens(messages: list):
             content[index] = OLD_SCREEN
 
 
-async def nothing_new() -> bool:
+def plain_words(text: str) -> list[str]:
+    words = re.sub(r"[^\w']+", " ", text.lower().replace("’", "'")).split()
+    while words and words[0] in ("hey", "jarvis"):
+        words.pop(0)
+    return words
+
+
+def said_after(early: str, whole: str) -> str | None:
+    """What the user added to the first part of their sentence: "" for nothing new, "and make it
+    big" for an addition. None when the first part can't be relied on: they said something else,
+    or the rest may take it back."""
+    first, words = plain_words(early), plain_words(whole)
+    if not first or words[:len(first)] != first:
+        return None
+    rest = " ".join(words[len(first):])
+    if ONLY_POLITE.fullmatch(rest):
+        return ""
+    return rest if GOES_ON.fullmatch(rest) and not TAKES_BACK.fullmatch(rest) else None
+
+
+async def nothing_new(at_end: bool = False) -> bool:
     return False
 
 
 async def carry_out(goal: str, ask, act, look, loading, steered=nothing_new) -> tuple[str, bool]:
     """Work on the goal until Claude answers without an action: (what it says, whether it ended
-    by itself). ask(messages) is one Claude call, act(call) gives (content, is_error), look()
+    by itself). ask(messages) is one Claude call, or None when the user said something new before
+    it answered; act(call) gives (content, is_error), look()
     the blocks that show the screen, loading() waits for the screen to change,
-    steered() says whether the user said something that the next look() will bring."""
+    steered() says whether the user said something that the next look() will bring; at_end also
+    counts what can wait until the planned actions are done."""
     messages = [{"role": "user", "content": [{"type": "text", "text": goal}, *await look()]}]
     for _ in range(MOST_TURNS):
         reply = await ask(messages)
+        if reply is None:
+            messages[-1] = {"role": "user", "content": [*messages[-1]["content"], *await look()]}
+            continue
         if reply.stop_reason == "refusal":
             return "Claude declined to do this one.", False
         if not reply.tool_calls:
-            if not await steered():
+            if not await steered(at_end=True):
                 return reply.text, reply.stop_reason == "end_turn" and bool(reply.text)
             if reply.content:
                 messages.append({"role": "assistant", "content": reply.content})

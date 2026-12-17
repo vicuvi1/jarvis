@@ -117,8 +117,12 @@ class TurnLog:
             self.turn["reply"] = self.turn["reply"].rstrip() + " "
 
     def save(self):
+        """Once the user deleted this turn's words (core/retention.py), only its timings are saved."""
         if not self.turn:
             return
+        if self.turn["text_kept"] and not self.db.execute(
+                "SELECT 1 FROM turns WHERE id = ? AND text_kept = 1", (self.turn["id"],)).fetchone():
+            self.turn["text_kept"] = 0
         values = {**self.turn, "actions": json.dumps(self.turn["actions"])}
         if not values["text_kept"]:
             values |= dict.fromkeys(WORDS) | {"actions": "[]"}
@@ -136,7 +140,8 @@ def save_recording(folder: Path, turn_id: int, audio: bytes, sample_rate: int):
         file.setsampwidth(2)
         file.setframerate(sample_rate)
         file.writeframes(audio)
-    for old in sorted(folder.glob("*.wav"), key=lambda path: int(path.stem))[:-KEEP_RECORDINGS]:
+    ours = [path for path in folder.glob("*.wav") if path.stem.isdigit()]
+    for old in sorted(ours, key=lambda path: int(path.stem))[:-KEEP_RECORDINGS]:
         old.unlink()
 
 

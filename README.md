@@ -355,7 +355,8 @@ steps; the new version replaces the old one.
 **Live mode.** "On my screen, turn on night light in Settings." Jarvis asks once, puts its own
 window away and then clicks and types while you watch, usually a few seconds for a small job and
 a fraction of a cent. Talk to it while it works and it changes course: "no, the blue one", "and add a
-second one". Its hands rest while you speak. Say "stop" or "let me do it", move the mouse, type or press
+second one". Its hands rest while you speak, but at a pause in your sentence it already looks at the
+screen and plans; it acts when you are done, and only if the rest didn't change your mind. Say "stop" or "let me do it", move the mouse, type or press
 Esc and it stops. Questions ("what time is it?") and timers are answered as always. It asks again
 before send, delete and pay buttons and never types passwords or card numbers. A small bar at the
 top shows what it is doing and a ring shows where it clicked.

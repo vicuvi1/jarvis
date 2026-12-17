@@ -114,6 +114,7 @@ def open_shared(path: Path) -> SharedConnection:
     if str(path) != ":memory:":
         db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA busy_timeout=5000")
+    db.create_function("lower_all", 1, lambda text: (text or "").lower(), deterministic=True)
     return db
 
 
@@ -178,14 +179,15 @@ def add_history(db: sqlite3.Connection, role: str, text: str, conversation: int 
 
 
 def find_requests(db: sqlite3.Connection, query: str, limit: int = 30) -> list[dict]:
-    """What the user asked that contains the words as typed, newest first (the search box)."""
+    """What the user asked that contains the words as typed, newest first (the search box).
+    lower_all: SQLite's own lower() leaves "Ș" and "Î" as they are."""
     words = query.split()
     if not words:
         return []
     rows = db.execute(
         "SELECT conversation, ts, text FROM history WHERE role = 'user' "
-        + "AND instr(lower(text), lower(?)) " * len(words)
-        + "ORDER BY id DESC LIMIT ?", (*words, limit)).fetchall()
+        + "AND instr(lower_all(text), ?) " * len(words)
+        + "ORDER BY id DESC LIMIT ?", (*(word.lower() for word in words), limit)).fetchall()
     return [dict(zip(("conversation", "ts", "text"), row, strict=True)) for row in rows]
 
 

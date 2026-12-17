@@ -18,7 +18,7 @@ from loguru import logger
 
 from core import providers
 from core.actions import Actions
-from core.approvals import Approvals
+from core.approvals import Approvals, approved_request
 from core.bus import EventBus
 from core.continuity import Continuity
 from core.db import log_tool_call, open_shared, search_history, user_messages
@@ -335,7 +335,7 @@ class PluginManager:
             log_usage=partial(log_usage, self.db, info.name),
             pause_reason=self.pause_reason,
             is_private=lambda: self.private,
-            current_request=lambda: dict(self.current_request),
+            current_request=lambda: dict(approved_request.get() or self.current_request),
             open_approvals=(self.approvals.open_list if "plugins" in manifest["permissions"]
                             else list),
             plugin_problems=self.problems if "plugins" in manifest["permissions"] else list,

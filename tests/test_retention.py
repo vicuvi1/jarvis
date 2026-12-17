@@ -325,3 +325,16 @@ def test_find_problems_says_nothing_about_words_it_never_kept():
     turn = {"ts": 1000.0, "how": "voice", "secs": 2.0, "text": None, "reply": None, "error": None,
             "answered_by": None, "actions": [], "audio_ms": 400, "text_kept": 0}
     assert find_problems(turn, None, now=5000.0) == []
+
+
+def test_deleted_talk_log_text_does_not_come_back_with_the_next_turn(tmp_path, monkeypatch):
+    app, folder = profile(tmp_path, monkeypatch, settings={"keep_recordings": False})
+    turns = TurnLog(app.db, lambda: False, folder)
+    turns.begin("typed")
+    turns.set(text=f"say {MARKER}", reply=f"you said {MARKER}")
+    app.delete_saved("talk_log_text", app.plan_deletion("talk_log_text")["token"])
+    turns.set(audio_ms=900)
+    turns.begin("typed")
+    turns.set(text="next")
+    rows = app.db.execute("SELECT text, reply, text_kept, audio_ms FROM turns ORDER BY id").fetchall()
+    assert rows == [(None, None, 0, 900), ("next", None, 1, None)]

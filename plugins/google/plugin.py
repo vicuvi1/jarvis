@@ -153,6 +153,39 @@ def event_line(event: dict) -> str:
     return f"{when}: {event.get('summary', '(no title)')}{where}{ident}"
 
 
+def days_of(event: dict, start: datetime, end: datetime) -> list[str]:
+    """The days an event is listed under: an all-day one under each of its days between start
+    and end (Google's end date is the day after the last one)."""
+    first, last = event["start"], event.get("end") or {}
+    if "date" not in first or "date" not in last:
+        return [(first.get("dateTime") or first["date"])[:10]]
+    day = max(first["date"], start.date().isoformat())
+    days = []
+    while day < min(last["date"], end.date().isoformat()):
+        days.append(day)
+        day = next_day(day)
+    return days or [first["date"]]
+
+
+def end_field(end: str) -> dict:
+    """The end as Google wants it: for an all-day event the day after its last day."""
+    return when_field(end if "T" in end else next_day(end))
+
+
+def moved_end(event: dict, start: str) -> dict:
+    """The end of an event that moves to start and keeps its length. An all-day event that
+    gets a time lasts an hour; one at a time that becomes all-day lasts that day."""
+    was_all_day, all_day = "date" in event["start"], "T" not in start
+    if was_all_day != all_day:
+        return end_field(start) if all_day else when_field(
+            (datetime.fromisoformat(start) + timedelta(hours=1)).isoformat())
+    key = "date" if all_day else "dateTime"
+    length = (datetime.fromisoformat(event["end"][key])
+              - datetime.fromisoformat(event["start"][key]))
+    new = datetime.fromisoformat(start) + length
+    return when_field(new.date().isoformat() if all_day else new.isoformat())
+
+
 def when_field(value: str) -> dict:
     """"2026-12-12" is an all-day date; "2026-12-12T15:00" a local time."""
     if "T" not in value:
@@ -396,7 +429,7 @@ class GooglePlugin(BasePlugin):
             Tool(name="calendar_add_event",
                  description="Add an event to the user's Google Calendar. start and end are local "
                              "ISO date-times like 2026-12-12T15:00, or dates like 2026-12-12 for "
-                             "an all-day event (end may then be left out).",
+                             "an all-day event (end is then its last day, or left out).",
                  input_schema={"type": "object", "properties": {
                      "title": {"type": "string"}, "start": {"type": "string"},
                      "end": {"type": "string", "default": ""},
@@ -467,9 +500,9 @@ class GooglePlugin(BasePlugin):
             return ToolResult("No events.", empty=True)
         days = {}
         for event in found:
-            day = (event["start"].get("dateTime") or event["start"]["date"])[:10]
-            days.setdefault(day, []).append(event_line(event))
-        text = "\n".join(f"{day}:\n  " + "\n  ".join(lines) for day, lines in days.items())
+            for day in days_of(event, start, end):
+                days.setdefault(day, []).append(event_line(event))
+        text = "\n".join(f"{day}:\n  " + "\n  ".join(days[day]) for day in sorted(days))
         return ToolResult(text, untrusted=True)
 
     async def calendar_today(self, args: dict) -> ToolResult:
@@ -485,11 +518,11 @@ class GooglePlugin(BasePlugin):
 
     async def calendar_add_event(self, args: dict) -> ToolResult:
         def add(api):
-            end = args.get("end") or (next_day(args["start"]) if "T" not in args["start"] else "")
+            end = args.get("end") or (args["start"] if "T" not in args["start"] else "")
             if not end:
                 return ToolResult("An event at a time needs an end time.", is_error=True)
             event = {"summary": args["title"], "location": args.get("location", ""),
-                     "start": when_field(args["start"]), "end": when_field(end)}
+                     "start": when_field(args["start"]), "end": end_field(end)}
             made = write(api.events().insert(calendarId="primary", body=event))
             found = read_back(lambda: api.events().get(calendarId="primary",
                                                        eventId=made["id"]).execute())
@@ -504,10 +537,15 @@ class GooglePlugin(BasePlugin):
             change = {"summary": args["title"]}
             if args.get("location"):
                 change["location"] = args["location"]
+            # A patch merges fields: the kind that isn't used any more has to go.
+            empty = {"date": None, "dateTime": None}
             if args.get("start"):
-                change["start"] = when_field(args["start"])
+                change["start"] = empty | when_field(args["start"])
             if args.get("end"):
-                change["end"] = when_field(args["end"])
+                change["end"] = empty | end_field(args["end"])
+            elif args.get("start"):
+                before = api.events().get(calendarId="primary", eventId=args["event_id"]).execute()
+                change["end"] = empty | moved_end(before, args["start"])
             write(api.events().patch(calendarId="primary", eventId=args["event_id"], body=change))
             found = read_back(lambda: api.events().get(calendarId="primary",
                                                        eventId=args["event_id"]).execute())

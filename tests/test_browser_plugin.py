@@ -1,6 +1,7 @@
 """The browser plugin with a real hidden Edge and a small test site on this PC."""
+import asyncio
 import threading
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -139,3 +140,71 @@ async def test_requests_to_private_addresses_are_blocked_inside_pages(browser):
     await plugin.guard(Route("http://127.0.0.1:8080/admin"))
     await plugin.guard(Route("data:image/png;base64,AA"))
     assert seen == [("stop", "http://127.0.0.1:8080/admin"), ("go", "data:image/png;base64,AA")]
+
+
+def serve(answer):
+    """A small web server; answer(handler) writes the response."""
+    class Site(BaseHTTPRequestHandler):
+        def do_GET(self):
+            answer(self)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def send_page(handler, html):
+    body = html.encode()
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/html")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+async def test_redirects_and_websockets_never_reach_private_addresses(browser, monkeypatch):
+    manager, plugin = browser
+    reached = []
+
+    def router_page(handler):
+        reached.append(handler.path)
+        send_page(handler, "ROUTER ADMIN")
+
+    private = serve(router_page)
+    port = private.server_address[1]
+
+    def website(handler):
+        if handler.path == "/go":
+            handler.send_response(302)
+            handler.send_header("Location", f"http://127.0.0.1:{port}/admin")
+            handler.send_header("Content-Length", "0")
+            handler.end_headers()
+            return
+        send_page(handler, f"""<p>hello</p><img src="/go">
+            <button type=button aria-label="Continue">Pay now</button>
+            <button type=button>Place your order</button>
+            <script>new WebSocket("ws://127.0.0.1:{port}/ws")</script>""")
+
+    public = serve(website)
+    base = f"http://127.0.0.1:{public.server_address[1]}"
+
+    async def only_the_website(url):
+        return url.startswith(base)
+
+    monkeypatch.setattr(plugin, "public", only_the_website)
+    try:
+        redirected = await manager.run_tool("hidden_browser__open", {"url": base + "/go"})
+        assert "ROUTER" not in redirected.content
+        page = await manager.run_tool("hidden_browser__open", {"url": base + "/"})
+        assert "hello" in page.content
+        await asyncio.sleep(1)
+        assert reached == []
+        for number in (1, 2):
+            refused = await manager.run_tool("hidden_browser__click", {"number": number})
+            assert refused.is_error and "press_final" in refused.content
+    finally:
+        private.shutdown()
+        public.shutdown()

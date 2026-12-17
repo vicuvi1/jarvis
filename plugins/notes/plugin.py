@@ -1,4 +1,5 @@
 """Voice notes, kept in the plugin's own SQLite file."""
+import re
 import time
 from datetime import datetime
 
@@ -118,7 +119,11 @@ class NotesPlugin(BasePlugin):
             ),
         ]
 
-    async def add_intent(self, match: IntentMatch) -> str:
+    async def add_intent(self, match: IntentMatch) -> str | None:
+        """ "Add that to my notes": None, because only Claude knows what "that" is."""
+        if re.fullmatch(r"(?:all (?:of )?)?(?:it|that|this|them|these|those)", match.groups["text"],
+                        re.IGNORECASE):
+            return None
         await self.add_undoable(match.groups["text"])
         return "Noted."
 

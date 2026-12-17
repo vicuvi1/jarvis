@@ -8,7 +8,7 @@ Our code decides what is allowed, not Claude:
   mode (steerable) talking only holds the hands still until the words have reached the job,
 - a click on a button whose words mean send, delete, pay... (RISKY), Enter outside a search or
   address field or the text of a plain editor like Notepad (EDITORS), opening things in File Explorer, Alt+F4 and Shift+Delete wait for the user's
-  yes (away: no answer means no),
+  yes (away: no answer means no). Space and Shift+Enter on a focused button count as a click on it,
 - never: password fields, card numbers, the Windows key, Jarvis's own shortcuts (Ctrl+digit),
   opening programs and scripts by double click, and apps where one wrong move is dangerous
   (terminals, password managers, Windows security, the registry, Jarvis itself, so it can't
@@ -23,6 +23,7 @@ import io
 import os
 import re
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from ctypes import wintypes
 
@@ -139,6 +140,7 @@ class Computer:
         self.steerable = False
         self.talking = False
         self.talk_began = float("-inf")
+        self.new_words: Callable[[], bool] = lambda: False  # said while an action was waiting
         self.ctrl_since = self.ctrl_up = 0.0
 
     @property
@@ -146,11 +148,14 @@ class Computer:
         return time.monotonic() < self.until and not self.stopped
 
     async def grant(self):
-        """The user said yes: wait until their hand is off the mouse, then watch it."""
+        """The user said yes: wait until their hand is off the mouse, then watch it. A stop
+        meanwhile counts: then the hands never start."""
+        self.stopped = ""
         await self.wait_until_still()
         await self.remember_where_things_are()
+        if self.stopped:
+            return
         self.until = time.monotonic() + GRANT_SECS
-        self.stopped = ""
         self.watcher = asyncio.create_task(self.watch())
 
     async def wait_until_still(self):
@@ -279,7 +284,10 @@ class Computer:
 
     async def run(self, name: str, args: dict) -> tuple[list | str, bool]:
         """One toolset action: (content for the tool_result, is_error)."""
-        await self.rest()
+        if self.resting:
+            await self.rest()
+            if self.new_words():
+                return "Not done: the user said something new meanwhile.", True
         if not self.active:
             reason = (f"You may not use the computer any more: {self.stopped} Don't try again; "
                       "finish what you can without it and say what is left."
@@ -414,7 +422,7 @@ class Computer:
         question = ""
         if button == "left" and RISKY.search(name):
             question = f"click “{name}”"
-        elif count == 2 and await self.call(self.desktop.program_at, x, y) == "explorer":
+        elif count >= 2 and await self.call(self.desktop.program_at, x, y) == "explorer":
             question = f"open “{name or 'this item'}” in File Explorer"
         if question and not await self.ask_user(question):
             raise HandsOff(f"The user didn't say yes to: {question}. It didn't happen. Don't "
@@ -462,14 +470,22 @@ class Computer:
         await self.call(self.desktop.scroll, x, y, direction, amount, modifiers(args.get("text")))
         return "OK"
 
+    async def check_focused_button(self, kind: str, name: str):
+        """Space and Shift+Enter press the button that has the focus, like a click on it."""
+        name = name.strip()
+        if kind == "other" and RISKY.search(name) and not await self.ask_user(f"press “{name}”"):
+            raise HandsOff(f"The user didn't say yes to pressing “{name}”. Don't try it again.")
+
     async def do_type(self, args: dict):
         text = str(args.get("text", ""))
         await self.check_front()
-        kind, _ = await self.call(self.desktop.focused_field)
+        kind, field = await self.call(self.desktop.focused_field)
         if kind == "password":
             raise HandsOff("I never type into password fields. The user has to do that part.")
         if CARD_NUMBER.search(text):
             raise HandsOff("That looks like a card number: I never type those.")
+        if " " in text or "\n" in text:
+            await self.check_focused_button(kind, field)
         await self.call(self.desktop.type_text, text)
         return "OK"
 
@@ -480,8 +496,11 @@ class Computer:
         combo = (*sorted(held), last)
         if combo in ASK_FIRST_KEYS and not await self.ask_user(ASK_FIRST_KEYS[combo]):
             raise HandsOff("The user didn't say yes, so the keys weren't pressed.")
-        if last == "enter" and "shift" not in held:
+        if last in ("enter", "space", " "):
             kind, field = await self.call(self.desktop.focused_field)
+        if last in ("space", " ") or (last == "enter" and held == ["shift"]):
+            await self.check_focused_button(kind, field)
+        elif last == "enter":
             if kind == "password":
                 raise HandsOff("I never press Enter in a password field.")
             new_line = kind == "text" and program in EDITORS

@@ -144,6 +144,17 @@ class WakeWordGate(PushToTalkGate):
     def close_follow_up(self):
         self.follow_up_until = 0.0
 
+    async def press(self):
+        """The talk key while a turn is already open by itself: from now on the key decides when
+        it ends. What was said so far stays."""
+        if not self.by_wake:
+            await super().press()
+            return
+        self.by_wake = False
+        self.turn_model.clear()
+        if self.turn_task:
+            self.turn_task.cancel()
+
     async def release(self) -> bool:
         """The talk key was released. The gain that suits this recording is kept for the
         follow-up that may come without the key."""
@@ -215,13 +226,13 @@ class WakeWordGate(PushToTalkGate):
         self.extra_left = 0.0
         self.follow_up_until = 0.0
         self.recent = np.zeros(0, dtype=np.int16)
-        self.by_wake = True
         self.heard_speech = False
         self.speaking = False
         self.turn_model.clear()
         self.on_wake()
         self.pre_roll.clear()
         await self.press()
+        self.by_wake = True
         self.turn_task = asyncio.create_task(self.limit_turn())
 
     async def end_wake_turn(self):

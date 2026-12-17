@@ -199,3 +199,20 @@ async def test_private_mode_hides_jobs_files_and_approvals(companion, tmp_path):
     state = await (await companion.client.get("/api/state", headers=headers)).json()
     assert state["private"] and state["approvals"] == [] and state["files"] == [] and state["jobs"] == []
     await asyncio.sleep(0)
+
+
+async def test_stopping_is_quick_and_only_unpairing_forgets_the_phone(companion):
+    import time
+
+    device = {"id": 7}
+    queue = companion.listen(device)
+    started = time.monotonic()
+    await companion.stop()
+    assert queue.get_nowait() == {"type": "closing"} and time.monotonic() - started < 10
+    queue = companion.listen(device)
+    other = companion.listen({"id": 8})
+    for _ in range(100):
+        queue.put_nowait({"type": "job"})
+    companion.end_streams("bye", 7)
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert events[-1] == {"type": "bye"} and other.empty()

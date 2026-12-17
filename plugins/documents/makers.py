@@ -12,23 +12,25 @@ FONTS = [("segoeui.ttf", "segoeuib.ttf"), ("arial.ttf", "arialbd.ttf")]
 TABLE_LINE = re.compile(r"^\s*\|(.*)\|\s*$")
 TABLE_RULE = re.compile(r"^\s*\|?[\s:|-]+\|?\s*$")
 BULLET = re.compile(r"^\s*[-*•]\s+(.*)$")
-NUMBERED = re.compile(r"^\s*\d{1,3}[.)]\s+(.*)$")
+NUMBERED = re.compile(r"^\s*(\d{1,3})[.)]\s+(.*)$")
 HEADING = re.compile(r"^(#{1,4})\s+(.*)$")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
 SAFE_FORMULA = re.compile(
     r"^=(?:(?:SUM|AVERAGE|MIN|MAX|COUNT|COUNTA|ROUND|ABS|MEDIAN|PRODUCT|IF)\(|"
-    r"[A-Z]{1,3}\$?\d{1,7}|[\d.:$+\-*/(),<>= ]|\))+$")
-NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
+    r"[A-Z]{1,3}\$?\d{1,7}|[\d.:$+\-*/(),<>= ])++$")  # "++": never tries another way to read it
+# Not a phone number or code with a zero in front; Excel keeps only 15 digits.
+NUMBER = re.compile(r"^-?(?!0\d)(?=\D*(?:\d\D?){1,15}$)\d+(?:\.\d+)?$")
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK = "{http://www.w3.org/1999/xlink}href"
 SVG_NOT_ALLOWED = {"script", "foreignObject", "iframe", "embed", "object", "audio", "video"}
 
 
 def parse_blocks(text: str) -> list[tuple]:
-    """Markdown -> [("h", level, text), ("p", text), ("ul", items), ("ol", items),
+    """Markdown -> [("h", level, text), ("p", text), ("ul", items), ("ol", items, first number),
     ("table", rows)]. Anything else is a paragraph."""
     blocks: list[tuple] = []
     paragraph: list[str] = []
+    rule_seen = False
 
     def end_paragraph():
         if paragraph:
@@ -45,20 +47,25 @@ def parse_blocks(text: str) -> list[tuple]:
             blocks.append(("h", len(heading.group(1)), heading.group(2).strip()))
         elif table:
             end_paragraph()
-            if TABLE_RULE.match(line):
-                continue
             cells = [cell.strip() for cell in table.group(1).split("|")]
-            if blocks and blocks[-1][0] == "table":
+            in_table = blocks and blocks[-1][0] == "table"
+            if TABLE_RULE.match(line) and not (in_table and rule_seen):
+                rule_seen = True  # only the line under the header; a later "| - | - |" is data
+                continue
+            if in_table:
                 blocks[-1][1].append(cells)
             else:
                 blocks.append(("table", [cells]))
+                rule_seen = False
         elif bullet or numbered:
             end_paragraph()
-            kind, item = ("ul", bullet.group(1)) if bullet else ("ol", numbered.group(1))
+            kind, item = ("ul", bullet.group(1)) if bullet else ("ol", numbered.group(2))
             if blocks and blocks[-1][0] == kind:
                 blocks[-1][1].append(item.strip())
-            else:
+            elif bullet:
                 blocks.append((kind, [item.strip()]))
+            else:
+                blocks.append((kind, [item.strip()], int(numbered.group(1))))
         else:
             paragraph.append(line.strip())
     end_paragraph()
@@ -99,6 +106,15 @@ def write_pdf(path: Path, title: str, content: str) -> int:
         font = "helvetica"
         title = title.encode("latin-1", "replace").decode("latin-1")
         content = content.encode("latin-1", "replace").decode("latin-1")
+
+    def write_text(text: str):
+        """One paragraph; only **bold** is markup (fpdf2 would also read __, -- and ~~)."""
+        for part, strong in bold_parts(text):
+            pdf.set_font(font, "B" if strong else "", 11)
+            pdf.write(6, part)
+        pdf.set_font(font, "", 11)
+        pdf.ln(6)
+
     pdf.add_page()
     pdf.set_font(font, "B", 20)
     pdf.multi_cell(0, 10, title, new_x="LMARGIN", new_y="NEXT")
@@ -110,16 +126,17 @@ def write_pdf(path: Path, title: str, content: str) -> int:
             pdf.multi_cell(0, 8, block[2], new_x="LMARGIN", new_y="NEXT")
             pdf.ln(1)
         elif block[0] == "p":
-            pdf.set_font(font, "", 11)
-            pdf.multi_cell(0, 6, block[1], markdown=True, new_x="LMARGIN", new_y="NEXT")
+            write_text(block[1])
             pdf.ln(3)
         elif block[0] in ("ul", "ol"):
             pdf.set_font(font, "", 11)
-            for number, item in enumerate(block[1], start=1):
+            for number, item in enumerate(block[1], start=block[2] if block[0] == "ol" else 1):
                 mark = "•" if block[0] == "ul" and regular else ("-" if block[0] == "ul" else f"{number}.")
                 pdf.set_x(26)
                 pdf.cell(7, 6, mark)
-                pdf.multi_cell(0, 6, item, markdown=True, new_x="LMARGIN", new_y="NEXT")
+                pdf.set_left_margin(33)
+                write_text(item)
+                pdf.set_left_margin(20)
             pdf.ln(3)
         elif block[0] == "table":
             pdf.set_font(font, "", 10)
@@ -150,9 +167,12 @@ def write_word(path: Path, title: str, content: str):
         elif block[0] == "p":
             add_text(document.add_paragraph(), block[1])
         elif block[0] in ("ul", "ol"):
-            style = "List Bullet" if block[0] == "ul" else "List Number"
-            for item in block[1]:
-                add_text(document.add_paragraph(style=style), item)
+            for number, item in enumerate(block[1], start=block[2] if block[0] == "ol" else 1):
+                if block[0] == "ol" and block[2] > 1:  # Word's own list would start at 1 or go on
+                    add_text(document.add_paragraph(style="List"), f"{number}. {item}")
+                else:
+                    add_text(document.add_paragraph(
+                        style="List Bullet" if block[0] == "ul" else "List Number"), item)
         elif block[0] == "table":
             rows = even_rows(block[1])
             table = document.add_table(rows=len(rows), cols=len(rows[0]), style="Table Grid")
@@ -260,6 +280,13 @@ def write_chart(path: Path, title: str, kind: str, labels: list, series: list[di
     figure.savefig(str(path))
 
 
+def loads_outside(css: str) -> bool:
+    """Whether a style (or attribute) could fetch something: a url( that isn't a part of the
+    drawing itself (#name), an @import, or an escape that could spell one."""
+    css = re.sub(r"\s", "", css.lower())
+    return "\\" in css or "@import" in css or bool(re.search(r"url\((?![\"']?#)", css))
+
+
 def clean_svg(svg: str) -> str:
     """Claude's drawing, without anything that could run or load something when the picture is
     opened in a browser: no scripts, no event handlers, no outside links. Raises ValueError
@@ -285,12 +312,10 @@ def clean_svg(svg: str) -> str:
             value = element.attrib[name].strip().lower()
             plain = name.split("}")[-1].lower()
             if plain.startswith("on") or (name == XLINK or plain == "href") and not (
-                    value.startswith(("#", "data:image/"))) or "url(" in value and "url(#" not in value.replace(" ", "") or "javascript:" in value:
+                    value.startswith(("#", "data:image/"))) or loads_outside(value) or "javascript:" in value:
                 del element.attrib[name]
     for parent in list(root.iter()):
         for child in list(parent):
-            style = (child.text or "").lower().replace(" ", "")
-            if child.tag.split("}")[-1] == "style" and (
-                    "@import" in style or style.replace("url(#", "").count("url(")):
+            if child.tag.split("}")[-1] == "style" and loads_outside("".join(child.itertext())):
                 parent.remove(child)
     return ET.tostring(root, encoding="unicode")

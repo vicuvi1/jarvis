@@ -366,7 +366,7 @@ class Run:
             result = await self.ctx.run_tool(name, args | {"background": True})
         if result.is_error:
             raise CantDo(short(result.content))
-        return self.keep(step, result.content)
+        return self.keep(step, "" if result.empty else result.content)
 
     @staticmethod
     async def target_of(tool, args: dict) -> str:

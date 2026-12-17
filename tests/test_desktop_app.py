@@ -532,11 +532,13 @@ def test_window_shows_and_controls_routines_task_and_do_not_disturb(monkeypatch)
 
 
 def test_google_cards_show_meetings_and_unread_email(tmp_path, monkeypatch):
+    from datetime import date
+
     from core.plugin import ToolResult
 
     app = make_app(tmp_path, monkeypatch)
     results = {
-        "google__calendar_today": ToolResult("2026-12-12:\n  14:30: Dentist [id e1]"),
+        "google__calendar_today": ToolResult(f"{date.today()}:\n  14:30: Dentist [id e1]"),
         "google__gmail_search": ToolResult(
             "[id m1]\nFrom: Ana Pop <ana@example.com>\nSubject: Dinner\nDate: today\nPreview: hi"),
     }

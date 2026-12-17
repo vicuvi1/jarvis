@@ -110,8 +110,15 @@ def is_quiet(hour: int, quiet_from: int, quiet_until: int) -> bool:
 
 
 def meetings_today(calendar_text: str, today: datetime) -> list[tuple[datetime, str]]:
-    """(start, title) for every timed event in the google plugin's "HH:MM: Title" lines."""
+    """(start, title) for every timed event in the google plugin's "HH:MM: Title" lines. Events
+    under another day's heading (one that runs past midnight) are not today's."""
     found = []
+    heading = re.search(rf"^{today:%Y-%m-%d}:$", calendar_text, re.MULTILINE)
+    if heading:
+        calendar_text = re.split(r"^\d{4}-\d\d-\d\d:$", calendar_text[heading.end():],
+                                 maxsplit=1, flags=re.MULTILINE)[0]
+    elif re.search(r"^\d{4}-\d\d-\d\d:$", calendar_text, re.MULTILINE):
+        return []
     for start, title in EVENT_LINE.findall(calendar_text):
         hour, minute = map(int, start.split(":"))
         found.append((today.replace(hour=hour, minute=minute, second=0, microsecond=0), title))
@@ -223,7 +230,7 @@ class WatchersPlugin(BasePlugin):
                 minutes = max(1, round((meeting[0] - now).total_seconds() / 60))
                 unit = "minute" if minutes == 1 else "minutes"
                 await self.say(now, Alert(sentence(f"In {minutes} {unit}: {meeting[1]}"), "calendar"),
-                               later=sentence(f"{meeting[1]} started at {meeting[0]:%H:%M}"))
+                               later=sentence(f"{meeting[1]}, at {meeting[0]:%H:%M}"))
         if (setting("email") or setting("travel") or events) and fetch:
             new = await self.new_emails(setting("email_query"))
             if events:

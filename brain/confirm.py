@@ -27,9 +27,11 @@ SAME_ACTION = [
     {"delete", "remove", "forget", "clear"},
     {"open", "start", "run", "launch"},
 ]
+# "Okay, don't send it" is a no; "don't forget to add milk" is a new request.
 NO = re.compile(
-    r"^(no|nope|nah|don't|do not|cancel|stop|never ?mind|not now|nu|las-o|lasă|lasa|anulează|anuleaza|"
-    r"renunță|renunta)(\b|$)", re.IGNORECASE
+    r"^(no|nope|nah|cancel|stop|not now|nu|las-o|lasă|lasa|anulează|anuleaza|renunță|renunta|"
+    r"((yes|yeah|ok|okay),? (but )?)?(never ?mind|(don['’]t|do not)(?! (let me )?forget\b)))(\b|$)",
+    re.IGNORECASE
 )
 # Words around a stop command that don't change it: "Okay, just stop talking and listen."
 FILLER = re.compile(
@@ -63,9 +65,14 @@ GO_ON = re.compile(r"((sorry|okay|ok|yes|yeah|please|jarvis|so) )*(go on|continu
 # "Cancel the job" while a yes waits: the user means the job, not "no" (goes on to Claude).
 CANCEL_JOB = re.compile(r"\b(cancel|stop|abort|kill)\b.*\b(job|task|research|briefing|background|"
                         r"report|work)\b", re.IGNORECASE)
-# "Yes to the email", "approve the dentist one", "no to the file cleanup".
-NAMED_YES = re.compile(r"^(?:yes|yeah|ok|okay|approve|go ahead with|do)(?:,)? (?:to |with |for )?"
-                       r"(?P<words>.+?)(?: one)?[.!]?$", re.IGNORECASE)
+# "Yes to the email", "approve the dentist one", "yes, the email", "no to the file cleanup".
+# "Okay, what does the email say?" and "okay, don't send the email" are not a yes (named_yes).
+NAMED_YES = re.compile(
+    r"^(?:(?:(?:yes|yeah|ok|okay),? )?(?:approve|go ahead with)|(?:yes|yeah|ok|okay),? (?:to|for)|"
+    r"(?:yes|yeah),?(?= the \w+(?:(?: \w+){0,3} one)?[.!]?$))"
+    r" (?P<words>.+?)(?: one)?[.!]?$", re.IGNORECASE)
+NOT_QUITE_YES = re.compile(r"\b(?:no|not|never|don't|do not|doesn't|isn't|but|wait|mind|unless|except|"
+                           r"until|without|instead|cancel|stop|change)\b")
 NAMED_NO = re.compile(r"^(?:no|decline|reject|refuse|don't do)(?:,)? (?:to |for )?"
                       r"(?P<words>.+?)(?: one)?[.!]?$", re.IGNORECASE)
 WHATS_WAITING = re.compile(r"^(?:what(?:'s| is| are)|which (?:things|approvals) are) "
@@ -162,6 +169,14 @@ def is_yes(text: str, question: str = "") -> bool:
     asked_verb = next((word for word in re.findall(r"\w+", question.lower())
                        if word not in QUESTION_START), "")
     return asked_verb in same
+
+
+def named_yes(text: str) -> re.Match | None:
+    """A yes that names one of the waiting actions. Any doubt in the sentence makes it no yes."""
+    text = text.strip()
+    if text.endswith("?") or NOT_QUITE_YES.search(text.lower().replace("’", "'")):
+        return None
+    return NAMED_YES.match(text)
 
 
 def words_only(text: str) -> str:

@@ -3,6 +3,7 @@
 Adding and ticking off run at once, because "undo that" reverses them. Deleting can't be
 undone, so it asks for a yes.
 """
+import re
 from datetime import date
 from difflib import SequenceMatcher
 
@@ -27,6 +28,11 @@ TASK_ID = {"type": "object", "properties": {"id": {"type": "string"}, "name": {"
 
 class TodoistError(Exception):
     """Something to tell the user. Never holds the token."""
+
+
+# "I did it", "add that to my list": only Claude knows what is meant.
+POINTING = re.compile(r"(?:all (?:of )?)?(?:it|that|this|them|these|those)(?: one)?|all|everything",
+                      re.IGNORECASE)
 
 
 def day_of(task: dict) -> str:
@@ -57,7 +63,9 @@ def same_task(words: str, tasks: list[dict]) -> dict | None:
     """The one task the words name ("the report" finds "Finish the report"), or None when no
     task or more than one fits."""
     words = words.lower().removeprefix("the ").removeprefix("my ")
-    found = [task for task in tasks if words in task["content"].lower()
+    if POINTING.fullmatch(words):
+        return None
+    found = [task for task in tasks if re.search(rf"(?<!\w){re.escape(words)}(?!\w)", task["content"].lower())
              or SequenceMatcher(None, words, task["content"].lower()).ratio() >= SAME_TASK]
     return found[0] if len(found) == 1 else None
 
@@ -145,7 +153,9 @@ class TodoPlugin(BasePlugin):
             return "Nothing for today." if due_now else "Your to-do list is empty."
         return spoken(tasks)
 
-    async def add_intent(self, match: IntentMatch) -> str:
+    async def add_intent(self, match: IntentMatch) -> str | None:
+        if POINTING.fullmatch(match.groups["task"]):
+            return None
         try:
             return f"Added: {(await self.add(match.groups['task']))['content']}."
         except TodoistError as error:
