@@ -71,7 +71,7 @@ def test_an_instant_reply_and_the_windows_sign_are_timed(engine):  # noqa: F811
     assert engine.turns.values["router_ms"] >= 100 and engine.turns.values["ack_ms"] >= 100
 
 
-def test_talking_over_jarvis_is_timed_until_it_is_silent(engine):  # noqa: F811
+async def test_talking_over_jarvis_is_timed_until_it_is_silent(engine):  # noqa: F811
     engine.turns = Saved()
     engine.gate = FakeGate()
     engine.dictation = SimpleNamespace(on=False)

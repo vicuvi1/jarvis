@@ -28,7 +28,7 @@ DURATION = rf"{NUMBER} (?:seconds?|minutes?|hours?)"
 DURATION_REPAIR = re.compile(rf"(?P<command>.*?)(?P<old>{DURATION}),? (?:no|actually|sorry|i mean),? "
                              rf"(?:make it )?(?P<new>{DURATION})", re.IGNORECASE)
 # "What's the weather in Bucharest, actually Cluj".
-CITY_REPAIR = re.compile(r"(?P<command>.*\bweather (?:in|for)) [\w .'-]+?,? (?:actually|i mean|no|sorry),? "
+CITY_REPAIR = re.compile(r"(?P<command>.*\bweather (?:in|for)) [\w .'-]+?(?:,? (?:actually|i mean)|, (?:no|sorry)),? "
                          r"(?:in )?(?P<city>[A-Za-z\u00c0-\u024f .'-]{2,40})", re.IGNORECASE)
 BLOCKED = re.compile(r"\b(?:yes|no|cancel|stop|never mind|actually|don't|not|and|or|then|"
                      r"delete|send|buy|pay|close|open|launch|instead|please|wait|forget)\b")

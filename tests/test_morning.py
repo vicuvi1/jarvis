@@ -8,7 +8,6 @@ import pytest
 from core.plugin import ToolResult
 from plugins.morning.plugin import (
     greeting,
-    next_wake,
     parse_time,
     plain_lines,
     say_length,
@@ -26,10 +25,6 @@ def test_times_and_days():
     assert parse_time("6:30 pm") == (18, 30)
     assert parse_time("06.45") == (6, 45)
     assert parse_time("25") is None
-    friday_night = datetime(2026, 12, 11, 23, 0)
-    assert next_wake(friday_night, "06:00", "every day") == datetime(2026, 12, 12, 6, 0)
-    assert next_wake(friday_night, "06:00", "weekdays") == datetime(2026, 12, 14, 6, 0)
-    assert next_wake(friday_night, "06:00", "every day", skip="2026-12-12") == datetime(2026, 12, 13, 6, 0)
     assert say_length(7.5 * 3600) == "7 hours 30 minutes"
     assert say_length(1800) == "30 minutes"
     assert "-Daily -At 06:30" in windows_wake_script(datetime(2026, 12, 14, 6, 30), "every day")
@@ -218,8 +213,8 @@ async def test_a_morning_without_the_alarm_is_logged_too(jarvis, morning, monkey
     plugin.put("last_active", datetime(2026, 12, 12, 23, 0).timestamp())
     monkeypatch.setattr(module, "seconds_since_input", lambda: 0)
     await plugin.check(datetime(2026, 12, 13, 7, 0))
-    assert await say(jarvis, "How did I sleep?") == (
-        "Last night you slept 8 hours, from 23:00 to 07:00.")
+    assert (await say(jarvis, "How did I sleep?")).endswith(
+        "you slept 8 hours, from 23:00 to 07:00.")
 
 
 async def test_good_night_and_the_alarm_by_voice(jarvis, morning):  # noqa: F811
@@ -232,6 +227,7 @@ async def test_good_night_and_the_alarm_by_voice(jarvis, morning):  # noqa: F811
     await asyncio.sleep(0.05)
     assert slept == [True]
     module.SLEEP_AFTER_SECS = 30
+    plugin.ctx.settings.set("days", "every day")
     assert (await say(jarvis, "No alarm tomorrow")).startswith("Okay, no alarm on")
     assert plugin.get("skip")
     assert await say(jarvis, "Turn off the morning alarm") == (

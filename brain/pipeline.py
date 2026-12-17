@@ -3,6 +3,7 @@
     transcript -> RouterProcessor -> user aggregator -> Claude Haiku (plugin tools) -> ...
                                                                    ... -> assistant aggregator
 """
+import asyncio
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -34,13 +35,13 @@ from brain import romanian
 from brain.confirm import (
     CANCEL_JOB,
     NAMED_NO,
-    NAMED_YES,
     WHATS_WAITING,
     ConfirmGate,
     PendingAction,
     is_no,
     is_stop,
     is_yes,
+    named_yes,
     needs_no_answer,
     waiting_list,
     wants_the_rest,
@@ -61,7 +62,9 @@ from brain.navigation import Navigation
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
 from core import providers
-from core.approvals import SMALL_WORDS, new_id
+from core.actions import STILL_GOING
+from core.approvals import SMALL_WORDS, approved_request, new_id
+from core.loops import spawn
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
 from core.usage import cost, log_usage
@@ -450,14 +453,15 @@ class RouterProcessor(FrameProcessor):
         if (something and not is_stop(said) and words_left(something["words"])
                 and not self.confirm.approvals.find(something["words"])):
             return False
-        named = NAMED_YES.match(said) or NAMED_NO.match(said)
+        approved = named_yes(said)
+        named = approved or NAMED_NO.match(said)
         found = self.confirm.approvals.find(named["words"]) if named else []
         pending = self.confirm.pending
         if found:
             if len(found) > 1:
                 await self.say(text, waiting_list(found))
                 return True
-            action, yes = found[0], bool(NAMED_YES.match(said))
+            action, yes = found[0], bool(approved)
         elif pending and (is_yes(said, pending.prompt) or is_no(said)):
             action, yes = pending, is_yes(said, pending.prompt)
         elif is_yes(said) or is_no(said):
@@ -485,7 +489,13 @@ class RouterProcessor(FrameProcessor):
             note = f"{text}\n{DECLINED_NOTE}" if action.from_tool else text
             await self.say(note, DECLINED_REPLY)
             return
-        result = await action.run()
+        running = asyncio.ensure_future(self.run_approved(action))
+        try:
+            result = await asyncio.shield(running)
+        except asyncio.CancelledError:
+            # A new turn interrupts what Jarvis says, not an action the user approved.
+            spawn(self.tell_outcome(text, running), "outcome of an approved action")
+            raise
         self.on_handled("ran", result)
         if action.from_tool:
             await self.select_model(EVERYDAY)
@@ -496,6 +506,23 @@ class RouterProcessor(FrameProcessor):
             )
         else:
             await self.say(text, result)
+
+    async def run_approved(self, action: PendingAction) -> str:
+        """Run it as part of the turn that asked for it, not of the "yes": a picture asked
+        from Telegram still goes to Telegram."""
+        if action.request_id:
+            approved_request.set({**self.router.manager.current_request,
+                                  "request_id": action.request_id})
+        return await action.run()
+
+    async def tell_outcome(self, text: str, running: asyncio.Future):
+        """The user spoke again while the action they approved was running."""
+        result = await running
+        await self.add_to_context(f"{text}\n[The user confirmed. The action ran. Result: {result}]")
+        said = result if result == STILL_GOING else (
+            "Something went wrong with what you approved. Ask me for the details."
+            if result.startswith("Error: ") else "What you approved is done.")
+        await self.router.manager.bus.publish("announce", said)
 
     async def refresh_system_prompt(self):
         if not self.base_prompt:

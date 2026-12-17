@@ -36,19 +36,19 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
-from brain.confirm import is_backchannel, is_stop, needs_no_answer, words_only
+from brain.confirm import CUT_SHORT, is_backchannel, is_stop, needs_no_answer, words_only
 from core import llm, receipts
 from core.actions import action_key
 from core.alerts import Alert
 from core.continuity import same_scope, worker_scope
-from core.loops import keep_running
+from core.loops import keep_running, spawn
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
 from core.resources import busy, hold, holder, resource_for
 from core.settings import env_var
 from core.usage import LIMIT_REACHED
 from core.work import ACTIVE as JOB_ACTIVE
 from core.work import Outcome, Work, step_title
-from plugins.tasks import guide, live, pictures
+from plugins.tasks import computer, guide, live, pictures
 from plugins.tasks.board import ADD_CARD, MAX_CARDS, SOURCE_LINE, make_card, spoken_card
 from plugins.tasks.computer import (
     NOT_RUN,
@@ -118,6 +118,15 @@ USE_COMPUTER = {
 }
 LIVE_PREVIEW = ("You can watch, and talk to me to change what I do. Saying stop, moving the mouse, "
                 "typing or Esc stops it at once. I ask again before send, delete or pay buttons.")
+EARLY_MIN_WORDS = 3
+# "On my screen, open Notepad and...": asked at once, without a Claude call. Only a plain order;
+# what points back at the conversation, or is also about a timer, goes to Claude as before.
+ON_MY_SCREEN = (
+    r"(?:please )?on (?:my|the) screen[:,]? (?:please |can you |could you )*"
+    r"(?!.*\b(?:timer|alarm|remind|reminder|earlier|before|again|same|we|you)\b)"
+    r"(?!\w+ (?:it|that|this|them|those)\b)"
+    r"(?P<goal>(?:open|close|turn|switch|click|press|type|write|change|set|find|go|scroll|select|pick|"
+    r"add|remove|search|fill|create|make|put|move|rename|enable|disable|start|play)\b.+)")
 # While live mode works, what the user says goes to it. Not these: they want their hands back...
 HANDS_BACK = re.compile(
     r"(?:(?:no|okay|ok|hey|jarvis|please|just|now) )*(?:"
@@ -284,6 +293,7 @@ class TasksPlugin(BasePlugin):
         self.narrator = Narrator()
         self.unsubscribe = self.ctx.bus.subscribe("engine", self.on_engine)
         self.stop_steering = self.ctx.bus.subscribe("steer", self.steer)
+        self.stop_early = self.ctx.bus.subscribe("early_words", self.on_early_words)
         self.watcher = asyncio.create_task(self.watch_queue())
         self.pump()
 
@@ -296,6 +306,7 @@ class TasksPlugin(BasePlugin):
         await asyncio.gather(*tasks, return_exceptions=True)
         self.unsubscribe()
         self.stop_steering()
+        self.stop_early()
         self.stop_presenting()
         await self.client.close()
 
@@ -394,6 +405,10 @@ class TasksPlugin(BasePlugin):
                    handler=self.live_request, risk="confirm",
                    confirm_prompt="May I use your mouse and keyboard to {goal}?",
                    preview=lambda match: LIVE_PREVIEW),
+            Intent(patterns=[ON_MY_SCREEN], handler=self.live_request, risk="confirm",
+                   confirm_prompt="May I use your mouse and keyboard to {goal}?",
+                   preview=lambda match: LIVE_PREVIEW,
+                   examples=["on my screen, turn on night light in Settings"]),
             Intent(patterns=[r"guide me:\s*(?P<goal>[\s\S]+)",
                              (r"(?:please )?(?:show|guide) me on (?:my|the) screen "
                               r"(?P<goal>(?:how|where)\b.+)"),
@@ -564,6 +579,20 @@ class TasksPlugin(BasePlugin):
                   or NOT_FOR_THE_HANDS.match(words)):
             await job.steer(text)
             said["reply"] = "Okay."
+
+    async def on_early_words(self, said: dict):
+        """Bus topic "early_words": the user's sentence so far, at a pause in it. "wanted" tells
+        the voice engine that live mode listens along."""
+        job = self.live_job()
+        if not job or (job.question and not job.question.done()):
+            return
+        said["wanted"] = True
+        text = said["text"].strip()
+        words = words_only(text)
+        if (len(live.plain_words(text)) >= EARLY_MIN_WORDS and not CUT_SHORT.fullmatch(words)
+                and not HANDS_BACK.fullmatch(words) and not NOT_FOR_THE_HANDS.match(words)
+                and not needs_no_answer(text, False)):
+            job.hear_early(text)
 
     async def present(self, board: dict):
         """Speak about one card at a time and light it up; stop when the user talks."""
@@ -1038,6 +1067,12 @@ class Worker:
         self.computer.steerable = self.live
         self.computer_step = ""
         self.question: asyncio.Future | None = None
+        # Live mode. early: the first part of a sentence the user hasn't finished, planned with
+        # but not acted on. additions: what they added to it, for after the planned actions.
+        self.early = ""
+        self.additions: list[str] = []
+        self.news = asyncio.Event()
+        self.computer.new_words = lambda: bool(self.inbox)
         self.begin(goal, [], [])
 
     @property
@@ -1053,11 +1088,31 @@ class Worker:
     async def steer(self, text: str):
         """Live mode: the user's words, for the next look at the screen. A yes-question that is
         open was about the old plan, so it ends as a no."""
-        self.inbox.append(text[:500])
+        text = text[:500]
+        early, self.early = self.early, ""
+        more = live.said_after(early, text) if early else None
+        if early in self.inbox:
+            self.inbox.remove(early)  # Claude hasn't seen the first part yet
+            more = None
+        if more is None:
+            self.tell(text)
+        elif more:
+            self.additions.append(more)
         self.save_progress()
         self.computer.words_are_in()
         self.no_to_question()
         await self.indicator("change")
+
+    def tell(self, text: str):
+        """For Claude's next look at the screen; a Claude call that is under way is left behind."""
+        self.inbox.append(text)
+        self.news.set()
+
+    def hear_early(self, text: str):
+        """The user is still talking: once per sentence, Claude starts planning with the words so far."""
+        if self.computer.talking and not self.early and not self.inbox:
+            self.early = text[:500]
+            self.tell(self.early)
 
     def no_to_question(self):
         if self.question and not self.question.done():
@@ -1381,7 +1436,26 @@ class Worker:
             await self.check_pause()
             still_mine()
             await self.indicator("think")
+            self.news.clear()
+            if self.inbox:
+                return None
             self.progress.counts["step"] += 1
+            call = asyncio.create_task(think(list(messages)))
+            news = asyncio.create_task(self.news.wait())
+            try:
+                await asyncio.wait({call, news}, return_when=asyncio.FIRST_COMPLETED)
+            except asyncio.CancelledError:
+                call.cancel()
+                raise
+            finally:
+                news.cancel()
+            if not self.news.is_set():
+                return await call
+            # Not cancelled: it costs the same, and this way its tokens are still counted.
+            spawn(call, "live mode: an answer that came too late")
+            return None
+
+        async def think(messages):
             try:
                 reply = await asyncio.wait_for(llm.complete(
                     messages, system=live.SYSTEM, model=live.MODEL, max_tokens=MAX_TOKENS,
@@ -1410,10 +1484,14 @@ class Worker:
                 await self.indicator(*hands.last_pointer)
             return result["content"], result["is_error"]
 
-        async def steered():
-            await hands.rest()
+        async def steered(at_end=False):
+            while hands.resting and not self.inbox:
+                await asyncio.sleep(computer.LOOK_EVERY_SECS)
             still_mine()
-            return bool(self.inbox)
+            if self.early and not self.inbox:  # the sentence wasn't for this job, or was only noise
+                self.early = ""
+                self.inbox.append(live.NEVER_MIND)
+            return bool(self.inbox or (at_end and self.additions))
 
         async def look():
             await steered()
@@ -1421,8 +1499,11 @@ class Worker:
             await live.settled(hands.glance, same_glance, before)
             still_mine()
             blocks = await hands.look()
-            while self.inbox:
-                blocks.append({"type": "text", "text": live.USER_SAYS.format(text=self.inbox.pop(0))})
+            said = [*self.inbox, *self.additions]
+            self.inbox.clear()
+            self.additions.clear()
+            blocks += [{"type": "text", "text": words if words == live.NEVER_MIND
+                        else live.USER_SAYS.format(text=words)} for words in said]
             still_mine()
             return blocks
 

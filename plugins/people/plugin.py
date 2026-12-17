@@ -199,7 +199,7 @@ class PeoplePlugin(BasePlugin):
             Intent(
                 patterns=[r"(?:delete|remove|forget) (?P<who>.+) from (?:my )?(?:contacts|people)"],
                 handler=self.delete_intent,
-                risk="confirm",
+                risk="confirm", prepare=self.who_to_delete,
                 confirm_prompt="Remove {who} from your contacts?",
                 examples=["Remove Ana from my contacts"],
             ),
@@ -226,6 +226,13 @@ class PeoplePlugin(BasePlugin):
             if not email:
                 return None
         relation = groups.get("relation", "").lower() or None
+        of_relation = re.fullmatch(rf"my {RELATION}", groups["name"], re.IGNORECASE)
+        if of_relation:  # "My sister's email is...": the person who is the sister
+            known = [p for p in self.people() if p[5] == "user"
+                     and (p[2] or "").lower() == of_relation["relation"].lower()]
+            if len(known) != 1:
+                return None
+            groups = {**groups, "name": known[0][1]}
         self.save_stated(groups["name"], relation, email)
         name = clean_name(groups["name"]).title()
         if relation and "memory__remember" in self.ctx.safe_tools():
@@ -244,13 +251,28 @@ class PeoplePlugin(BasePlugin):
             return None
         return f"{found[0][1]} last emailed you on {time.strftime('%A, %d %B', time.localtime(when))}."
 
-    async def delete_intent(self, match: IntentMatch) -> str:
-        found = self.find(match.groups["who"])
-        for person in found:
-            self.ctx.store.execute("DELETE FROM people WHERE id = ?", (person[0],))
+    def who_to_delete(self, match: IntentMatch) -> str | None:
+        """Before the question: exactly one person, so a yes never removes every Ana."""
+        who = match.groups["who"]
+        found = self.find(who)
+        exact = [person for person in found if person[1].lower() == who.strip().lower()]
+        if len(exact) == 1:
+            found = exact
         if not found:
             return "I don't have anyone by that name."
-        return f"Removed {', '.join(person[1] for person in found)}."
+        if len(found) > 1:
+            names = " and ".join(person[1] + (f" ({person[3]})" if person[3] else "")
+                                 for person in found)
+            return f"Which one? I have {names}. Say the full name or the email address."
+        match.targets = (found[0][0],)
+        match.groups["who"] = found[0][1]
+        return None
+
+    async def delete_intent(self, match: IntentMatch) -> str:
+        if not match.targets and (problem := self.who_to_delete(match)):
+            return problem
+        gone = self.ctx.store.execute("DELETE FROM people WHERE id = ?", match.targets)
+        return f"Removed {match.groups['who']}." if gone.rowcount else "They were already removed."
 
     async def lookup_tool(self, args: dict) -> ToolResult:
         found = self.find(args["who"])

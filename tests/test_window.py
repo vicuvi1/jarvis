@@ -23,6 +23,8 @@ def test_search_finds_every_old_request_with_all_the_words(tmp_path):
     assert [found["text"][:6] for found in find_requests(db, "restaurant")] == ["A 100%", "Find a"]
     assert [found["conversation"] for found in find_requests(db, "0%")] == [7]
     assert find_requests(db, "  ") == []
+    add_history(db, "user", "Școala de azi", 8)
+    assert [found["text"] for found in find_requests(db, "școala")] == ["Școala de azi"]
 
 
 def test_a_fixed_sentence_is_learned_and_asked_again(tmp_path, monkeypatch):
@@ -154,3 +156,12 @@ def test_mini_dismiss_and_approval_preference(mini):
     assert mini.shown
     mini.show_or_hide({"type": "confirm", "prompt": None})
     assert not mini.shown
+
+
+def test_a_long_notice_fits_in_a_windows_notification():
+    from ui.tray import LONGEST_NOTICE, fit_notice
+
+    assert fit_notice("Done.") == "Done."
+    for message in ("word " * 100, "🙂" * 200):
+        short = fit_notice(message)
+        assert short.endswith("…") and len(short.encode("utf-16-le")) // 2 <= LONGEST_NOTICE

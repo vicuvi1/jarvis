@@ -85,7 +85,7 @@ class MediaPlugin(BasePlugin):
         """Open the song on YouTube and wait until it really plays: (playing, what to say)."""
         song = await self.find_song(query)
         if not song:
-            return False, NOT_FOUND
+            return False, self.ctx.pause_reason() or NOT_FOUND
         video, title = song
         before = await self.session()
         if before and before.get_playback_info().playback_status == Status.PLAYING:
@@ -136,7 +136,8 @@ class MediaPlugin(BasePlugin):
                 return "Playing."
             return NOTHING_PLAYING
         method, reply = ACTIONS[action]
-        await getattr(session, method)()
+        if await getattr(session, method)() is False:
+            return "The player didn't react to that."
         return reply
 
     async def playing(self) -> dict | None:

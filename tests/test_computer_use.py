@@ -226,3 +226,38 @@ async def test_after_the_job_the_hands_are_off():
     computer_.end()
     _, is_error = await computer_.run("screenshot", {})
     assert is_error and stopped == []
+
+
+async def test_a_triple_click_opens_things_too():
+    computer_, desktop, asked, _ = hands(answers=[False])
+    await computer_.grant()
+    desktop.programs[(100, 100)] = "explorer"
+    desktop.names[(100, 100)] = "Exam dates"
+    _, is_error = await computer_.run("triple_click", {"coordinate": [50, 50]})
+    assert is_error and asked == ["open “Exam dates” in File Explorer"] and desktop.done == []
+    computer_.end()
+
+
+@pytest.mark.parametrize("action, words", [
+    ("key", "space"), ("key", "shift+Return"), ("key", "ctrl+shift+Return"),
+    ("type", "two words"), ("type", "\n")])
+async def test_the_keyboard_is_no_way_around_the_question_for_a_send_button(action, words):
+    computer_, desktop, asked, _ = hands(answers=[False])
+    await computer_.grant()
+    desktop.field = ("other", "Send")
+    _, is_error = await computer_.run(action, {"text": words})
+    assert is_error and len(asked) == 1 and desktop.done == []
+    desktop.field = ("text", "Reply")
+    if words != "ctrl+shift+Return":
+        assert await computer_.run(action, {"text": words}) == ("OK", False), "in a text it is only text"
+        assert len(asked) == 1
+    computer_.end()
+
+
+async def test_a_stop_before_the_hands_have_started_counts():
+    computer_, _, _, _ = hands()
+    starting = asyncio.create_task(computer_.grant())
+    await asyncio.sleep(0.02)
+    computer_.stop("You said stop.")
+    await starting
+    assert not computer_.active and computer_.stopped == "You said stop."

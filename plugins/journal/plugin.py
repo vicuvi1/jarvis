@@ -101,6 +101,15 @@ class JournalPlugin(BasePlugin):
             "SELECT text FROM journal WHERE day = ?", (day.isoformat(),)).fetchone()
         return row[0] if row else None
 
+    def complete(self, day: date) -> bool:
+        """Whether the saved journal was written in the evening or later, not in the middle of
+        the day ("what did I do today?" at noon)."""
+        row = self.ctx.store.execute(
+            "SELECT written FROM journal WHERE day = ?", (day.isoformat(),)).fetchone()
+        evening = datetime.combine(day, datetime.min.time()).replace(
+            hour=self.ctx.settings.get("evening_hour"))
+        return bool(row) and row[0] >= evening.timestamp()
+
     async def gather(self, day: date) -> tuple[list[str], str, list[str]]:
         """What the user said that day, the calendar (only for today) and that day's notes."""
         start = datetime.combine(day, datetime.min.time()).timestamp()
@@ -135,6 +144,7 @@ class JournalPlugin(BasePlugin):
             as_data("user_sentences", "\n".join(said)),
             as_data("calendar", calendar or "(nothing)"),
             as_data("notes", "\n".join(notes) or "(nothing)"),
+            as_data("journal_written_earlier_that_day", self.saved(day) or "(nothing)"),
         ])
         try:
             response = await llm.complete(
@@ -190,6 +200,9 @@ class JournalPlugin(BasePlugin):
         if day == today:
             return await self.today_intent(match)
         text = self.saved(day)
+        if text and not self.complete(day):
+            lines = await self.write(day)
+            text = ". ".join(lines) + "." if lines else text
         if text:
             return f"{day_label(day, today).capitalize()}: {text}"
         return self.tell(day, await self.write(day))

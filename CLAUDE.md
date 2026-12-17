@@ -184,8 +184,9 @@ Haiku, easy to add many plugins over time.
   no logins) that the background agent uses for websites. Pages come back as untrusted text plus
   numbered links/buttons/fields. Our code decides the risk: words like buy/send/book/delete or a form's
   submit button can't be `click`ed, only `press_final` ("confirm"); `download` is "confirm" and never
-  saves programs; password/card/code fields are never typed into; every request (also redirects and
-  scripts, via `context.route`) may only go to public internet addresses. Closes after 5 quiet minutes
+  saves programs; password/card/code fields are never typed into; every request may only go to
+  public internet addresses: `context.route` checks what a page asks for, and all traffic (redirects and
+  WebSockets too) goes through our own `FilterProxy` (`proxy.py`), which connects only to checked addresses. Closes after 5 quiet minutes
 - Hands (`plugins/tasks/computer.py`): with the user's yes (`use_computer`, setting `use_computer`) a
   background job sees the main screen and uses the real mouse and keyboard through Claude's
   `computer_toolset_20260801` (screenshots scaled to 1366 px wide, results carry `toolset_name`; in a
@@ -213,6 +214,13 @@ Haiku, easy to add many plugins over time.
   yes. `Computer.steerable`: the hands rest from status "listening" until the words are in (`rest`), and Ctrl held
   for the talk key isn't taking over unless nobody listened (`ctrl_is_for_talking`); typing stops when Ctrl goes
   down. Background jobs keep the old rule: talking takes the hands back. Tests: `tests/test_live_steering.py`
+- Early start in live mode: `_hear_early` in `voice/engine.py` transcribes the recording at a pause (Parakeet only,
+  never in private mode or dictation) and publishes bus topic `"early_words"` `{"text", "wanted"}`; the tasks plugin
+  sets `wanted` while live mode runs. `Worker.hear_early` gives them to Claude once per sentence; the hands keep
+  resting. Never act on early words: the plan counts only when `live.said_after` finds the whole sentence to be the same
+  or a plain addition (which waits in `additions`); else it is dropped, or `NEVER_MIND` takes it back when the sentence
+  wasn't for the job. `ask` leaves a Claude call behind when new words come, and its tokens still count.
+  `ON_MY_SCREEN` is the instant intent; it still asks for the yes. Tests: `tests/test_live_early_start.py`
 - Guide mode (`plugins/tasks/guide.py`, tool `tasks__guide`, "safe": it only looks and points): "show me on
   my screen how to...". Claude gets only `show_step` and `not_yet`, never a mouse or keyboard, so keep it that
   way. The user does each step; a new screenshot goes out only after their click, Enter, a typing pause that
@@ -318,7 +326,7 @@ Each plugin = folder `plugins/<name>/` with:
   asked). Switches never delete: "Delete recordings…" / "Delete talk log text…" plan first (count,
   scope, token) and delete only that, never the other. `keep_history` off: no `history` rows and
   talk log rows keep timings only (`text_kept = 0`); the open conversation still goes on
-- Learning by itself: `plugins/memory` merges its facts once a day (`tidy`; the old ones stay in
+- Learning by itself: `plugins/memory` merges its facts once a day (`tidy`; only plain facts, never project memories, commitments or decisions; the old ones stay in
   `old_facts` for "Put back"), `plugins/routines` offers a schedule (kind `"ask"`) for what is asked
   at the same time on three days, `plugins/mistakes` asks about a sentence that went wrong twice
 - Memory folder (`plugins/memory/folder.py`, memory setting `folder`): the facts are also kept as
@@ -387,6 +395,9 @@ Each plugin = folder `plugins/<name>/` with:
   such a protocol always needs a yes to start by voice, because the workflow can do anything
 - `recorder.py` turns what the user does once into steps: pynput's listener threads only fill a queue,
   `run()` makes the steps. Typed text is kept only when Windows says it is a normal text field
+- An approved action runs as part of the turn that asked for it (`approved_request` in `core/approvals.py`), so
+  a picture asked from Telegram and approved by voice still goes to Telegram. A new turn interrupts speech only,
+  never an approved action (`tell_outcome`)
 - Bus topic `"reply"`: the engine publishes the whole answer to each question once it is complete,
   as `{"text", "request_id", "channel"}` (`_reply_done` in `voice/engine.py`). Every turn has a request id
   (frame metadata, the confirm gate, `ctx.current_request()`). Phone questions are `"ask"` dicts
@@ -403,7 +414,7 @@ Each plugin = folder `plugins/<name>/` with:
   one-time 6-digit code; devices (`devices.py`) keep only token and PIN hashes; 5 wrong PINs lock one.
   API: state, ask, SSE events, voice, files (only files directly in Documents\Jarvis, by id), approvals,
   job cancel. Phone approvals (the user's decision, 2026-12-14): only job/protocol/schedule ones, never
-  payments, deleting or calls (`phone_may_answer`), with the PIN; the engine takes them on bus topic
+  payments, deleting, calls or the hidden browser's `press_final` (`phone_may_answer`), with the PIN; the engine takes them on bus topic
   `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js` as is
 - Phone calls (`plugins/calls`, `brain/calls.py`, `voice/call_pipeline.py`; roadmap phase 7): `calls__plan`
   (safe) checks the number (`check_number`: E.164, never emergency/short or premium-rate numbers) and fills
@@ -413,8 +424,8 @@ Each plugin = folder `plugins/<name>/` with:
   The plugin publishes `"call_start"`; the engine runs a separate Pipecat pipeline per call (Telnyx media
   stream on a local WebSocket behind Tailscale Funnel, audio only after the start event names the call we
   dialled). Our code says the AI disclosure first; `CallSession` gives the call LLM only note_option,
-  dtmf, ask_user and end, wraps the other side as `<other_side>` data, and `guard` replaces forbidden
-  facts and commitments before TTS. Voicemail by its words (hang up, no message), 20 s silence, the
+  dtmf, ask_user and end, wraps the other side as `<other_side>` data, and `guard` replaces
+  commitments (and forbidden values, when given) before TTS; a forbidden fact never gets into the plan. Voicemail by its words (hang up, no message), 20 s silence, the
   minute cap. The summary's times must be recorded options (`only_recorded`). No audio is kept;
   transcripts 30 days. Real calls need Telnyx (setting `provider`, off by default); tests use
   `tests/calls/fake_business.py`. Calling Jarvis yourself is free: the companion's 📞 call mode

@@ -22,6 +22,12 @@ DURATION = rf"{NUMBER} (?P<unit>second|minute|hour)s?"
 # "1 hour and 30 minutes", "an hour and a half": only for a timer's length.
 TIMER_LENGTH = (rf"{DURATION}(?: and (?:(?P<half>a half)|"
                 rf"(?P<amount2>\d+|[a-z]+(?:[ -][a-z]+)?) (?P<unit2>second|minute)s?))?")
+# "Remind me to pay rent on Friday at 9": a day we don't read here, so Claude sets the reminder.
+OTHER_DAY = re.compile(r"\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|tomorrow|today|tonight|every|"
+                       r"each|next|daily|weekly|this (?:morning|afternoon|evening)|"
+                       r"in the (?:morning|afternoon|evening)|weekends?|weekdays?|"
+                       r"(?:january|february|march|april|may|june|july|august|september|october|"
+                       r"november|december) \d|\d{1,2}(?:st|nd|rd|th))\b", re.IGNORECASE)
 CLOCK_TIME = r"(?P<time>\d{1,2}(?:[:.]\d{2})?(?: ?[ap]\.? ?m\.?)?)"
 DAY = r"(?:(?P<day>today|tomorrow) )?"
 REPEAT = (r"(?: (?P<repeat>every day|daily|every morning|every weekday|on weekdays|"
@@ -69,7 +75,7 @@ def clock_time(text: str, day: str | None, now: datetime,
         start += timedelta(days=1)
         return start.replace(hour=hour, minute=minute)
     candidates = [start.replace(hour=hour, minute=minute)]
-    if not half and hour <= 12 and not repeats:
+    if not half and 1 <= hour <= 12 and not repeats:
         candidates.append(start.replace(hour=(hour + 12) % 24, minute=minute))
     future = [moment for moment in candidates if moment > now]
     if future:
@@ -445,11 +451,14 @@ class TimersPlugin(BasePlugin):
         return self.start_alarm(due, repeat)
 
     async def snooze_intent(self, match: IntentMatch) -> str:
-        self.stop_ringing()
-        if not self.last_fired or time.time() - self.last_fired[0] > SNOOZE_WITHIN_SECS:
+        if not self.ringing:  # the morning alarm may be the one that rings
             request = {"reply": None}
             await self.ctx.bus.publish("snooze", request)
-            return request["reply"] or "There's nothing to snooze."
+            if request["reply"]:
+                return request["reply"]
+        self.stop_ringing()
+        if not self.last_fired or time.time() - self.last_fired[0] > SNOOZE_WITHIN_SECS:
+            return "There's nothing to snooze."
         seconds = SNOOZE_MINUTES * 60
         if match.groups.get("amount"):
             seconds = duration_seconds(match.groups["amount"], match.groups["unit"]) or seconds
@@ -486,7 +495,9 @@ class TimersPlugin(BasePlugin):
         self.add(time.time() + seconds, "reminder", what, f"Reminder: {what}.")
         return f"Okay, in {say_duration(seconds)} I'll remind you to {what}."
 
-    async def reminder_at_intent(self, match: IntentMatch) -> str:
+    async def reminder_at_intent(self, match: IntentMatch) -> str | None:
+        if OTHER_DAY.search(match.groups["what"]):
+            return None
         due = clock_time(match.groups["time"], match.groups.get("day"), datetime.now())
         if not due:
             return "Sorry, I didn't get the time."
@@ -511,7 +522,8 @@ class TimersPlugin(BasePlugin):
         return "; ".join(lines).capitalize() + "."
 
     async def cancel_all_intent(self, match: IntentMatch) -> str:
-        count = self.ctx.store.execute("DELETE FROM alarms").rowcount
+        count = self.ctx.store.execute(
+            "DELETE FROM alarms WHERE kind IN ('timer', 'reminder')").rowcount
         return f"Cancelled {count}." if count else "There was nothing to cancel."
 
     async def set_timer_tool(self, args: dict) -> ToolResult:
@@ -525,6 +537,8 @@ class TimersPlugin(BasePlugin):
             due = datetime.fromisoformat(args["when"])
         except ValueError:
             return ToolResult("when must look like 2026-12-24T18:30", is_error=True)
+        if due.tzinfo:
+            due = due.astimezone().replace(tzinfo=None)
         if due <= datetime.now():
             return ToolResult("That time has already passed.", is_error=True)
         label = args["text"]
@@ -540,10 +554,11 @@ class TimersPlugin(BasePlugin):
         try:
             hour, minute = (int(part) for part in args["time"].split(":"))
             day = datetime.fromisoformat(args["date"]) if args.get("date") else None
+            now = datetime.now()
+            due = (day or now).replace(hour=hour, minute=minute, second=0, microsecond=0,
+                                       tzinfo=None)
         except ValueError:
             return ToolResult("time must look like 07:30 and date like 2026-12-24", is_error=True)
-        now = datetime.now()
-        due = (day or now).replace(hour=hour, minute=minute, second=0, microsecond=0)
         if due <= now:
             if day:
                 return ToolResult("That time has already passed.", is_error=True)

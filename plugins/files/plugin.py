@@ -13,6 +13,7 @@ Files the user dropped on the window (give) may be read wherever they are, until
 go of them: Claude sees their paths, and "this file" means the newest one.
 """
 import asyncio
+import html
 import os
 import re
 import sqlite3
@@ -129,7 +130,8 @@ def word_text(path: Path) -> str:
     """The text of a .docx: it is a zip file whose document.xml holds the paragraphs."""
     with zipfile.ZipFile(path) as archive:
         xml = archive.read(WORD_XML).decode("utf-8", "replace")
-    return re.sub(r"<[^>]+>", "", xml.replace("</w:p>", "\n"))
+    xml = re.sub(r"<w:tab/>|<w:tab [^>]*/>", "\t", re.sub(r"<w:(?:br|cr)(?: [^>]*)?/>|</w:p>", "\n", xml))
+    return html.unescape(re.sub(r"<[^>]+>", "", xml))
 
 
 def file_text(path: Path, max_chars: int = MAX_CHARS,

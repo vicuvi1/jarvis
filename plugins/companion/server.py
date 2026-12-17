@@ -126,6 +126,8 @@ def make_app(companion) -> web.Application:
                 try:
                     event = await asyncio.wait_for(queue.get(), 20)
                     await response.write(f"data: {json.dumps(event)}\n\n".encode())
+                    if event.get("type") in ("bye", "closing"):
+                        break
                 except TimeoutError:
                     await response.write(b": still here\n\n")
         except (ConnectionResetError, asyncio.CancelledError):

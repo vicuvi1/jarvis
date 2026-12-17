@@ -50,8 +50,10 @@ async def latest_version() -> tuple[int, ...]:
         aiohttp.ClientSession(timeout=TIMEOUT, headers=HEADERS) as session,
         session.get(LATEST_RELEASE_URL) as response,
     ):
-        if response.status != 200:
+        if response.status == 404:
             return ()
+        if response.status != 200:
+            raise aiohttp.ClientError(f"GitHub answered {response.status}")
         release = await response.json()
         return version_numbers(str(release.get("tag_name", "")))
 

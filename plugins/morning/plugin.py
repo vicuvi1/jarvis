@@ -71,6 +71,7 @@ CHECK_EVERY_SECS = 20
 ACTIVE_WITHIN_SECS = 60
 NIGHT_PAUSE_SECS = 3 * 3600
 MIN_NIGHT_SECS = 3600
+MAX_NIGHT_SECS = 16 * 3600  # longer: the PC was off for a weekend, not a night
 MORNING_HOURS = range(3, 13)
 PLAN_HOURS = (17, 3)
 PLAN_EVERY_SECS = 3600
@@ -143,16 +144,6 @@ def rings_on(day: date, days: str) -> bool:
 def wake_moment(day: date, wake_time: str) -> datetime:
     hour, minute = parse_time(wake_time) or (6, 0)
     return datetime(day.year, day.month, day.day, hour, minute)
-
-
-def next_wake(now: datetime, wake_time: str, days: str, skip: str = "") -> datetime:
-    """The next time the usual alarm is set for after now."""
-    day = now.date()
-    while True:
-        moment = wake_moment(day, wake_time)
-        if moment > now and rings_on(day, days) and day.isoformat() != skip:
-            return moment
-        day += timedelta(days=1)
 
 
 def greeting(now: datetime, name: str, weather: str) -> str:
@@ -374,6 +365,8 @@ class MorningPlugin(BasePlugin):
                 "Friday\", \"How did I sleep?\", \"Show my sleep\", \"Sleep report\".")
 
     async def on_settings_changed(self, key: str, value):
+        if key in ("wake_up", "wake_time"):
+            self.new_alarm_time()
         if key in ("wake_up", "wake_time", "days", "smart_wake"):
             await self.schedule_windows_wake()
 
@@ -440,7 +433,8 @@ class MorningPlugin(BasePlugin):
             if self.get("plan_kind") == "off":
                 return None
             if self.get("plan_kind") == "early":
-                return datetime.fromisoformat(self.get("plan_time"))
+                return min(datetime.fromisoformat(self.get("plan_time")),
+                           wake_moment(day, self.setting("wake_time")))
         return wake_moment(day, self.setting("wake_time"))
 
     def away(self, day: date) -> bool:
@@ -497,7 +491,7 @@ class MorningPlugin(BasePlugin):
         if self.get("screen_before") and now.hour in MORNING_HOURS:
             await self.restore_screen()
         last = float(self.get("last_active", "0"))
-        if (last and stamp - last >= NIGHT_PAUSE_SECS and now.hour in MORNING_HOURS
+        if (last and NIGHT_PAUSE_SECS <= stamp - last < MAX_NIGHT_SECS and now.hour in MORNING_HOURS
                 and not self.night(now.date())):
             self.log_night(last, stamp - seconds_since_input(), alarm=False)
         self.put("last_active", stamp)
@@ -551,13 +545,16 @@ class MorningPlugin(BasePlugin):
         return self.plan_words(day)
 
     def plan_words(self, day: date) -> str:
-        if self.get("plan_day") != day.isoformat():
+        """Nothing when that alarm is off, skipped or already earlier than the plan."""
+        if self.get("plan_day") != day.isoformat() or not self.setting("wake_up"):
             return ""
         why = self.get("plan_why")
         if self.get("plan_kind") == "off":
             return f"Tomorrow is a day off in your calendar ({why}), so no alarm."
         if self.get("plan_kind") == "early":
             wake = datetime.fromisoformat(self.get("plan_time"))
+            if self.alarm_for(day) != wake:
+                return ""
             return f"Early start tomorrow: {why}. I'll wake you at {wake:%H:%M}."
         return ""
 
@@ -791,7 +788,8 @@ class MorningPlugin(BasePlugin):
         self.put("briefed", today)
         now = time.time()
         bed = float(self.get("last_active", "0"))
-        slept = self.log_night(bed, now, alarm=True) if now - bed >= MIN_NIGHT_SECS else None
+        slept = self.log_night(bed, now, alarm=True) if (
+            MIN_NIGHT_SECS <= now - bed < MAX_NIGHT_SECS) else None
         self.put("last_active", now)
         if self.setting("still_up") and not from_phone:
             self.still_up_at = now + STILL_UP_AFTER_SECS
@@ -959,7 +957,9 @@ class MorningPlugin(BasePlugin):
         now = datetime.now()
         self.ctx.store.execute("INSERT INTO drinks VALUES (?, ?)", (now.timestamp(), what))
         self.ctx.store.execute("DELETE FROM drinks WHERE at < ?", (now.timestamp() - 30 * 86400,))
-        alarm = self.next_alarm(now)
+        # In the morning the bedtime that counts is tonight's, not the one before today's alarm.
+        alarm = self.next_alarm(now if now.hour < PLAN_HOURS[1]
+                                else now + timedelta(hours=self.goal_hours()))
         if not alarm:
             return f"Noted, a {what} at {now:%H:%M}."
         bed = alarm - timedelta(hours=self.goal_hours())
@@ -979,8 +979,8 @@ class MorningPlugin(BasePlugin):
         return f"Noted: {say_length(minutes * 60)} to fall asleep."
 
     async def latency_intent(self, match: IntentMatch) -> str | None:
-        """A bare "ten minutes" counts only right after the briefing asked for it."""
-        if not match.groups.get("asked") and time.time() > self.latency_until:
+        """ "It took me an hour" or a bare "ten minutes" counts only right after the briefing asked for it."""
+        if "fall asleep" not in match.text.lower() and time.time() > self.latency_until:
             return None
         minutes = minutes_said(match.groups["amount"])
         return None if minutes is None else self.save_latency(minutes)
@@ -1012,8 +1012,8 @@ class MorningPlugin(BasePlugin):
         parts = ["Good night."]
         alarm = self.next_alarm(now)
         day = self.morning_after(now)
-        if self.get("plan_day") == day.isoformat() and self.get("plan_kind"):
-            parts.append(self.plan_words(day))
+        if plan := self.plan_words(day):
+            parts.append(plan)
         elif alarm:
             soon = alarm.date() <= date.today() + timedelta(days=1)
             parts.append(f"I'll wake you at {alarm:%H:%M}" + ("." if soon else f" on {alarm:%A}."))
@@ -1052,6 +1052,7 @@ class MorningPlugin(BasePlugin):
     async def alarm_on_off(self, match: IntentMatch) -> str:
         on = match.groups["switch"].lower() == "on"
         self.ctx.settings.set("wake_up", on)
+        self.new_alarm_time()
         await self.schedule_windows_wake()
         if not on:
             return "Okay, no wake-up alarm until you turn it back on."
@@ -1071,20 +1072,38 @@ class MorningPlugin(BasePlugin):
         if days:
             self.ctx.settings.set("days", days)
         self.ctx.settings.set("wake_up", True)
+        self.new_alarm_time()
         await self.schedule_windows_wake()
         return f"I'll wake you at {wake_time} {self.setting('days')}."
 
+    def new_alarm_time(self):
+        """After the user changed the alarm: a time that just passed doesn't ring now, and the
+        calendar is read again for the new time."""
+        self.planned_at = 0.0
+        now = datetime.now()
+        if wake_moment(now.date(), self.setting("wake_time")) <= now:
+            self.put("rang", now.date().isoformat())
+
     async def skip_tomorrow(self, match: IntentMatch) -> str:
-        wake = next_wake(datetime.now(), self.setting("wake_time"), self.setting("days"))
-        self.put("skip", wake.date().isoformat())
-        return f"Okay, no alarm on {wake:%A}. Sleep in."
+        """Shortly after midnight "tomorrow" is the morning that comes."""
+        now = datetime.now()
+        day = now.date() if now.hour < PLAN_HOURS[1] else now.date() + timedelta(days=1)
+        if not self.alarm_for(day):
+            return f"There's no alarm on {day:%A} anyway. Sleep in."
+        return self.skip(day)
+
+    def skip(self, day: date) -> str:
+        self.put("skip", day.isoformat())
+        return f"Okay, no alarm on {day:%A}. Sleep in."
 
     async def how_did_i_sleep(self, match: IntentMatch) -> str:
         nights = self.nights(7)
         if not nights:
             return "I have no nights yet. I start counting from your next one."
-        _, bed, up = nights[0]
-        said = (f"Last night you slept {say_length(up - bed)}, from "
+        day, bed, up = nights[0]
+        night = "Last night" if day == date.today().isoformat() else (
+            f"The last night I logged, before {date.fromisoformat(day):%A %d %B},")
+        said = (f"{night} you slept {say_length(up - bed)}, from "
                 f"{datetime.fromtimestamp(bed):%H:%M} to {datetime.fromtimestamp(up):%H:%M}.")
         if len(nights) > 1:
             average = sum(up - bed for _, bed, up in nights) / len(nights)
@@ -1271,5 +1290,6 @@ class MorningPlugin(BasePlugin):
         if "on" in args:
             said.append(await self.alarm_on_off(IntentMatch("", {"switch": "on" if args["on"] else "off"})))
         if args.get("skip_next"):
-            said.append(await self.skip_tomorrow(IntentMatch("", {})))
+            alarm = self.next_alarm(datetime.now())
+            said.append(self.skip(alarm.date()) if alarm else "There's no alarm to skip.")
         return ToolResult(" ".join(said) or "Nothing changed.")

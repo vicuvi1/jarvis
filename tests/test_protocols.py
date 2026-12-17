@@ -418,7 +418,7 @@ def test_the_page_records_and_comes_back(pc, monkeypatch):
     app = SimpleNamespace(
         plugin=lambda name: pc.plugin, window=SimpleNamespace(minimize=lambda: done.append("away")),
         show_window=lambda: done.append("back"), manager=pc.jarvis.manager,
-        settings={"dictation_key": "2", "explain_key": "off"}, engine=SimpleNamespace(loop=None))
+        settings={"dictation_key": "2", "explain_key": "off", "stop_key": "off"}, engine=SimpleNamespace(loop=None))
     monkeypatch.setattr("ui.protocols.asyncio.run_coroutine_threadsafe",
                         lambda coroutine, loop: coroutine.close())
     monkeypatch.setattr("ui.protocols.Recorder", lambda keys: SimpleNamespace(

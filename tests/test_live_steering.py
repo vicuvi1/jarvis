@@ -87,7 +87,7 @@ async def until(check):
 async def test_the_loop_drops_planned_actions_and_goes_on_after_a_final_answer():
     news, did = [False, True, False, True, False], []
 
-    async def steered():
+    async def steered(at_end=False):
         return news.pop(0)
 
     async def act(call):

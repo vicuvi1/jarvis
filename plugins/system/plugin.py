@@ -281,13 +281,13 @@ class LaunchFailed(Exception):
 
 
 def find_app(name: str, apps: dict) -> tuple[str, str] | None:
-    """Exact name first, then names containing it as a whole word, then anywhere in the
-    name. The shortest name wins, so "chrome" finds "Google Chrome" before
+    """Exact name first, then names containing it as a whole word, then (from 4 letters on)
+    anywhere in the name. The shortest name wins, so "chrome" finds "Google Chrome" before
     "Chrome Remote Desktop"."""
     wanted = name.strip().lower().removesuffix(" app")
     wanted = SHORT_NAMES.get(wanted, wanted)
     whole_word = re.compile(rf"\b{re.escape(wanted)}\b")
-    for test in (lambda app: app == wanted, whole_word.search, lambda app: wanted in app):
+    for test in (lambda app: app == wanted, whole_word.search, lambda app: len(wanted) >= 4 and wanted in app):
         matches = sorted((app for app in apps if test(app)), key=len)
         if matches:
             return apps[matches[0]]
@@ -420,7 +420,7 @@ class SystemPlugin(BasePlugin):
                 examples=["Close Notepad"],
             ),
             Intent(
-                patterns=[r"(?:open|launch) (?P<app>(?!" + REPORT + r").+)"],
+                patterns=[r"(?:open|launch) (?P<app>(?!(?:it|this|that)\b)(?!" + REPORT + r").+)"],
                 handler=self.open_intent,
                 examples=["Open Spotify", "Launch Notepad"],
             ),

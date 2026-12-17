@@ -60,7 +60,8 @@ from core.turns import TurnLog
 from core.usage import log_usage
 from core.work import Work
 from voice.audio import existing_input_device, input_devices
-from voice.custom_words import CustomWords, parse_words
+from voice.corrections import apply_corrections
+from voice.custom_words import CustomWords, fix_words, parse_words
 from voice.delivery import speak_names
 from voice.dictation import DictationSwitch, clean_up, spoken_commands
 from voice.ducking import MusicDucker
@@ -77,6 +78,8 @@ from voice.stt import make_stt
 from voice.wake_word import BARGE_IN_VAD, WakeWordGate, load_turn_model
 from voice.written import WrittenPart
 
+EARLY_LOOK_SECS = 0.1
+EARLY_PAUSE_MS = 350  # longer than the pause that can end a turn, so the last words are not heard twice
 NO_TRANSCRIPT_TIMEOUT_SECS = 10
 KEPT_CONTEXTS = 64
 MIC_SILENT_RESTART_SECS = 8
@@ -232,6 +235,7 @@ class VoiceEngine:
         # played_by: who started what is playing (model, instant, question, announcement,
         # recovery, replay).
         self.inputs = 0
+        self.answering: Work | None = None  # the request Claude is writing the answer to
         self.waiting_for_words: deque[int] = deque(maxlen=8)
         self.stopped_contexts: set[str] = set()
         self.played_by = ""
@@ -392,9 +396,9 @@ class VoiceEngine:
                 self._new_reply()
                 self.rest = ""
                 self.last_sent = ("", "")
-                self.claude_busy = self.speaking = self.writing = False
                 self._on_confirm(None)
                 self.on_event({"type": "privacy", "enabled": privacy})
+            self.claude_busy = self.speaking = self.writing = self.tools_running = False
             self.started_with = (settings, api_key)
             self.on_event({"type": "status", "value": "loading"})
             began = time.perf_counter()
@@ -620,6 +624,29 @@ class VoiceEngine:
             self._stop_work()
             self.on_event({"type": "status", "value": "listening"})
             await self.gate.press()
+            if not dictate:
+                spawn(self._hear_early(), "early words")
+
+    async def _hear_early(self):
+        """Live mode plans while the user still talks: at each pause it gets the words so far
+        (bus topic "early_words"). They are never a turn, and never shown or logged."""
+        gate, turn = self.gate, self.inputs
+        bus, prefs = self.manager.bus, self.manager.app_settings
+        said = {"text": "", "wanted": False}
+        await bus.publish("early_words", said)
+        if not said["wanted"] or not gate.hear or self.private:
+            return
+        heard = 0
+        while gate.held and self.gate is gate and self.inputs == turn:
+            await asyncio.sleep(EARLY_LOOK_SECS)
+            samples, heard = gate.at_pause(heard, EARLY_PAUSE_MS)
+            if samples is None:
+                continue
+            text = await asyncio.to_thread(gate.hear, samples)
+            text = apply_corrections(fix_words(text, parse_words(prefs.get("custom_words"))),
+                                     prefs.get("corrections"))
+            if gate.held and self.gate is gate and self.inputs == turn and not self.private:
+                await bus.publish("early_words", {"text": text, "wanted": False})
 
     async def _release(self):
         if not self.gate or not self.gate.held:
@@ -635,11 +662,13 @@ class VoiceEngine:
         if had_speech:
             self.waiting_for_words.append(self.inputs)
             self.on_event({"type": "status", "value": "thinking"})
-            switch = self.dictation
+            switch, turn = self.dictation, self.inputs
             for _ in range(NO_TRANSCRIPT_TIMEOUT_SECS * 10):
                 if not switch.on:
                     return
                 await asyncio.sleep(0.1)
+                if self.inputs != turn:  # they pressed a key again: that turn decides now
+                    return
         if self.dictation:
             self.dictation.on = False
         self.on_event({"type": "status", "value": "idle"})
@@ -814,6 +843,7 @@ class VoiceEngine:
         self.dictation.on = False
         self._stop_work()
         self.on_event({"type": "status", "value": "listening"})
+        spawn(self._hear_early(), "early words")
 
     def _new_reply(self):
         """The user really said something: whatever was cut off no longer matters."""
@@ -909,6 +939,7 @@ class VoiceEngine:
             self.on_event({"type": "error", "message": NOISE_CUT_ANSWER, "outcome": "incomplete"})
             ask_again = write_again = False
         if not cut_off and not ask_again and not write_again and not go_on_writing:
+            self._answer_is_over()
             self.on_event({"type": "status", "value": "idle"})
             return
         if said:
@@ -1191,10 +1222,18 @@ class VoiceEngine:
         """The user said "stop", or "okay, thanks": Jarvis is silent already; listen for what they want instead."""
         self.no_replay_turn = self.turn
         self._forget_replay()
+        self._answer_is_over()
         if not self.gate.held:
             self.on_event({"type": "status", "value": "idle"})
             if self.follow_up:
                 self.gate.open_follow_up()
+
+    def _answer_is_over(self):
+        """The new turn ended the answer, with its tools, and no other comes: Jarvis is free for
+        the phone's questions, and an open conversation listens again."""
+        self.claude_busy = self.tools_running = False
+        if self.conversation and isinstance(self.gate, WakeWordGate):
+            self.gate.always_open = True
 
     def _drop_stopped_speech(self):
         """Every speech request made so far belongs to what was stopped: its audio, however
@@ -1334,6 +1373,7 @@ class VoiceEngine:
             self.claude_busy = self.claude_silent = True
             self.writing = False
             self.tools_running = False
+            self.answering = self.work
             self.reply_text += " "
             choice = getattr(getattr(self.brain, "router", None), "selection", None)
             label = {"claude-sonnet-5-5": "Claude Sonnet", "claude-opus-5-5": "Claude Opus"}
@@ -1358,11 +1398,12 @@ class VoiceEngine:
         else:
             self.turns.save()
             self.claude_busy = self.tools_running
-            if self.work and self.work.status == "working" and not self.claude_busy:
+            ours = self.work is self.answering  # not the end of an answer a new request cut off
+            if ours and self.work and self.work.status == "working" and not self.claude_busy:
                 self.work.finish("done")
                 self._show_work()
             end = {"type": "assistant_end"}
-            if not self.claude_busy:
+            if ours and not self.claude_busy:
                 self._reply_done()
                 cost_line = getattr(getattr(self.brain, "router", None), "cost_line", None)
                 if cost_line and not self.private:

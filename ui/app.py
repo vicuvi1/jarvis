@@ -639,7 +639,8 @@ class JarvisApp:
         """Closing the window hides it to the tray; only Quit ends Jarvis."""
         if self.quitting:
             return True
-        self.toggle_window()
+        self.window.hide()  # whatever `visible` says: a second start shows the window behind our back
+        self.visible = False
         if not self.told_about_tray and alerts.allowed(self.settings, "alerts_desktop", STILL_RUNNING_MESSAGE):
             self.told_about_tray = True
             self.tray.notify(STILL_RUNNING_MESSAGE)
@@ -761,7 +762,7 @@ class JarvisApp:
 
     async def make_room(self, _):
         """Live mode works on the screen: Jarvis's own window goes to the tray."""
-        if self.visible and self.window:
+        if self.window:
             self.window.hide()
             self.visible = False
 

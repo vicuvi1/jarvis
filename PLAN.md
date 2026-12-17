@@ -773,4 +773,11 @@ the window's UI files; no code signing (spec default).
 - "Stop", "let me do it", the mouse, Esc and typing still end it; questions and timers go to Jarvis as before
 - Real Claude on a shop drawn in memory: 20 of 20 right (a change early, late, an addition, words meant
   for somebody else, Romanian), about 3.5 s per job. Not tried yet with a real microphone and real apps
-- Next: 4. starting before the sentence ends
+
+### Step 4: starting before the sentence ends — done 2026-12-17
+- While live mode works, the first pause (0.35 s) in the user's sentence gives Claude the words so far, so it
+  plans while they talk. Nothing is clicked before the sentence is over, and the plan is thrown away when
+  the rest isn't a plain addition ("and make it size M"). Once per sentence; a wrong guess costs one call
+- New words no longer wait for Claude's answer to the old plan
+- "On my screen, open Notepad and..." is recognised without a Claude call; the yes is asked at once
+- Tested with a pretend screen, Claude and microphone only: the time it saves is not measured yet

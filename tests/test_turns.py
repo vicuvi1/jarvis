@@ -103,6 +103,7 @@ def test_tool_results_are_not_kept_unless_they_failed(engine, db, tmp_path):  # 
 
 
 def test_recordings_can_be_played_are_limited_and_can_be_deleted(tmp_path):
+    (tmp_path / "my copy.wav").write_bytes(b"not a turn")
     for turn_id in range(1, KEEP_RECORDINGS + 4):
         save_recording(tmp_path, turn_id, SOUND, 16000)
     assert load_recording(3, tmp_path) is None
@@ -110,7 +111,7 @@ def test_recordings_can_be_played_are_limited_and_can_be_deleted(tmp_path):
     assert recording["src"].startswith("data:audio/wav;base64,")
     assert 0.4 < max(recording["peaks"]) < 0.6
     delete_recordings(tmp_path)
-    assert list(tmp_path.iterdir()) == []
+    assert [path.name for path in tmp_path.iterdir()] == ["my copy.wav"]
 
 
 def test_recordings_are_only_kept_when_the_setting_is_on(db, tmp_path):

@@ -10,6 +10,7 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from core.db import log_tool_call
@@ -17,7 +18,12 @@ from core.db import log_tool_call
 VOICE_SECS = 60
 BACKGROUND_SECS = 30 * 60
 SMALL_WORDS = {"the", "a", "an", "one", "to", "for", "my", "that", "this", "it", "please", "yes",
-               "no", "approve", "decline", "reject", "of", "about", "and"}
+               "no", "approve", "decline", "reject", "of", "about", "and", "or", "i", "you", "me",
+               "we", "us", "should", "shall", "may", "do", "with", "in", "on", "at", "is"}
+
+
+# While an approved action runs: the turn that asked for it ({"request_id", "channel"}).
+approved_request: ContextVar[dict | None] = ContextVar("approved_request", default=None)
 
 
 def new_id() -> str:

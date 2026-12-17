@@ -62,6 +62,8 @@ class CallTurns(FrameProcessor):
         if isinstance(frame, TranscriptionFrame):
             await self.hear(frame.text)
             return
+        if isinstance(frame, BotStoppedSpeakingFrame):
+            self.session.last_heard = time.time()  # their turn: the silence starts now
         if isinstance(frame, BotStoppedSpeakingFrame) and self.speaking_last:
             if self.after_last == "handover":
                 await self.events("handover", {})
@@ -79,6 +81,7 @@ class CallTurns(FrameProcessor):
             reply = await self.session.heard(text)
         finally:
             self.thinking = False
+            self.session.last_heard = time.time()
         if reply:
             await self.events("turn", {"who": "jarvis", "text": reply,
                                        "ms": round((time.monotonic() - started) * 1000)})
@@ -185,6 +188,7 @@ async def run_call(call: dict, session: CallSession, events, *, stt=None, tts=No
 
     @transport.event_handler("on_client_connected")
     async def connected(_transport, _client):
+        session.picked_up()
         turns.connected.set()
         await events("status", {"status": "talking"})
 

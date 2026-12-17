@@ -38,6 +38,7 @@ from tests.test_follow_up import FakeGate, make_gate
 from tests.test_interrupt import Seen, Talk
 from tests.test_wake_word import FakeTurnModel, FakeVad, frame
 from voice.engine import FALSE_CUTS_ALLOWED, NOISE_CUT_ANSWER
+from voice.push_to_talk import PushToTalkGate
 from voice.speech import WARM_CONTEXT
 from voice.wake_word import WakeWordGate
 
@@ -608,3 +609,125 @@ async def test_stop_all_the_timers_is_still_a_command_while_a_yes_waits(room):
     room.open_by_voice()
     await room.words("Cancel all the timers.")
     assert room.runs == 0 and room.declined == 0 and room.engine.approvals.open
+
+
+# Bug hunt of 2026-12-17.
+
+@pytest.mark.parametrize("text", [
+    "Okay, don't send the email.", "Yes, but don't send it to Dana.", "Okay, never mind the email.",
+    "Do I have any new email?", "Okay, what does the contract say?", "Do you know who Dana is?",
+    "Yes to the email, but change the date.", "Okay, the email is wrong."])
+async def test_a_sentence_about_the_question_is_not_a_yes_to_it(room, text):
+    room.ask_email()
+    room.open_by_key()
+    await room.words(text)
+    assert room.runs == 0
+    assert room.declined == ("don't send" in text or "never mind" in text)
+
+
+@pytest.mark.parametrize("text", ["Yes to the email.", "Approve the email one.", "Yes, the email.",
+                                  "Okay, go ahead with the email.", "Yes, the contract one."])
+async def test_a_yes_can_name_what_it_is_for(room, text):
+    room.ask_email()
+    room.open_by_key()
+    await room.words(text)
+    assert room.runs == 1
+
+
+async def test_dont_forget_is_a_request_and_not_a_no(room):
+    room.ask_email()
+    room.open_by_key()
+    await room.words("Don't forget to add milk to my shopping list.")
+    assert room.declined == 0 and room.model_calls == 1
+
+
+async def test_a_new_turn_does_not_lose_the_outcome_of_an_approved_action(manager):  # noqa: F811
+    started, done, announced = [], [], []
+
+    async def run():
+        started.append(True)
+        await asyncio.sleep(0.2)
+        done.append(True)
+        return "Email sent."
+
+    async def announce(text):
+        announced.append(text)
+
+    manager.bus.subscribe("announce", announce)
+    async with Talk(manager, PushToTalkGate(gain="off"), [["Okay."]]) as talk:
+        talk.brain.router.last_turn = time.monotonic()
+        talk.brain.router.confirm.ask(PendingAction(EMAIL_QUESTION, run, True))
+        yes = TranscriptionFrame(text="yes", user_id="", timestamp="", finalized=True)
+        yes.metadata.update(origin="mic", raw="yes")
+        await talk.gate.push_frame(yes)
+        await talk.until(lambda: started)
+        await talk.gate.press()
+        await talk.until(lambda: announced)
+        await talk.until(lambda: "Result: Email sent." in str(
+            talk.brain.user_aggregator._context.get_messages()))
+    assert done == [True] and announced == ["What you approved is done."]
+
+
+async def test_the_key_takes_over_a_turn_that_opened_by_itself():
+    events = []
+    gate = make_gate(events, FakeTurnModel())
+    await gate.start_wake_turn()
+    await gate.process_frame(frame(1000), DOWN)
+    limit = gate.turn_task
+    await gate.press()
+    gate.vad = FakeVad([VADState.SPEAKING, VADState.QUIET, VADState.QUIET])
+    for _ in range(3):
+        await gate.process_frame(frame(1000), DOWN)
+    assert gate.held and not gate.by_wake, "a pause doesn't end it while the key is down"
+    await settle()
+    assert limit.cancelled()
+    await gate.release()
+    assert not gate.held and "end:False" not in events
+
+
+async def test_after_a_stop_jarvis_is_free_and_an_open_conversation_listens_again(room):
+    voice = room.engine
+    gate = voice.gate = WakeWordGate("off", None, FakeTurnModel(), lambda: None, lambda had: None)
+    voice.barge_in, voice.conversation, gate.always_open = False, True, True
+    room.answering()
+    voice.claude_busy = voice.tools_running = True
+    assert not gate.always_open
+    gate.held = True
+    room.open_by_key()
+    gate.held = False
+    await room.words("Stop.")
+    assert gate.always_open and not voice.claude_busy and not voice.tools_running
+
+
+async def test_the_end_of_a_cut_off_answer_does_not_finish_the_next_request(room):
+    voice = room.engine
+    voice._begin_work("first")
+    voice._on_llm(LLMFullResponseStartFrame())
+    voice._stop_work()
+    voice._begin_work("second")
+    voice._on_llm(LLMFullResponseEndFrame())
+    assert voice.work.status == "working"
+
+
+async def test_a_second_dictation_is_not_switched_off_by_the_first(room, monkeypatch):
+    monkeypatch.setattr("voice.engine.NO_TRANSCRIPT_TIMEOUT_SECS", 1)
+    voice = room.engine
+    voice.dictation.on = True
+    first = asyncio.create_task(voice._after_dictation(True))
+    await asyncio.sleep(0.05)
+    voice._begin_input(True)
+    await first
+    assert voice.dictation.on
+
+
+async def test_a_restart_while_jarvis_speaks_leaves_nothing_behind(room):
+    voice = room.engine
+    room.answering()
+    voice.claude_busy = voice.tools_running = True
+
+    async def nothing(*_):
+        pass
+
+    voice._start = voice._stop = nothing
+    await voice._restart({}, "key")
+    assert not (voice.speaking or voice.claude_busy or voice.tools_running)

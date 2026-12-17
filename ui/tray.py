@@ -5,6 +5,16 @@ from pathlib import Path
 import pystray
 from PIL import Image
 
+LONGEST_NOTICE = 255  # Windows' limit, in UTF-16 units; pystray raises above it
+
+
+def fit_notice(message: str) -> str:
+    """The message, shortened to what Windows shows."""
+    units = message.encode("utf-16-le")
+    if len(units) <= LONGEST_NOTICE * 2:
+        return message
+    return units[:(LONGEST_NOTICE - 1) * 2].decode("utf-16-le", "ignore").rstrip() + "…"
+
 
 class Tray:
     """The tray icon and its menu. Clicking the icon shows or hides the window."""
@@ -37,4 +47,4 @@ class Tray:
         self.icon.update_menu()
 
     def notify(self, message: str):
-        self.icon.notify(message, "Jarvis")
+        self.icon.notify(fit_notice(message), "Jarvis")

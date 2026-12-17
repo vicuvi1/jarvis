@@ -6,7 +6,8 @@ fields). It clicks or types by number. Our code decides what is risky, not Claud
   can't be pressed with click; press_final asks the user first ("confirm"),
 - downloads ask first too, and programs (.exe, scripts...) are never saved,
 - password, card and code fields are never typed into,
-- every request, also from scripts and redirects, may only go to the public internet.
+- every request, also from scripts, redirects and WebSockets, may only go to the public
+  internet: the browser reaches it only through our own FilterProxy (proxy.py).
 Page text is untrusted: it comes from websites.
 """
 import asyncio
@@ -21,6 +22,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import async_playwright
 
 from core.plugin import BasePlugin, Tool, ToolResult
+from plugins.hidden_browser.proxy import FilterProxy
 
 PART_CHARS = 6000
 MAX_THINGS = 120
@@ -30,10 +32,11 @@ LOAD_MS = 20000
 PUBLIC_HOST_TTL_SECS = 60
 MAX_QUERY_CHARS = 200
 RISKY = re.compile(
-    r"\b(buy|pay|place order|order now|checkout|check out|purchase|book|reserve|subscribe|"
+    r"\b(buy|pay|place (?:your |my |the |an )?order|order (?:now|and pay)|complete|finali[sz]e|"
+    r"checkout|check out|purchase|book|reserve|subscribe|"
     r"sign up|register|send|submit|post|publish|delete|remove|cancel|confirm|donate|transfer|"
     r"apply now|accept|agree|unsubscribe|log ?out|sign out|"
-    r"trimite|cump[aă]r[aă]|pl[aă]te[sș]te|[sș]terge|comand[aă]|rezerv[aă]|anuleaz[aă]|"
+    r"trimite|finalizeaz[aă]|cump[aă]r[aă]|pl[aă]te[sș]te|[sș]terge|comand[aă]|rezerv[aă]|anuleaz[aă]|"
     r"confirm[aă]|public[aă]|deconectare|ie[sș]ire)\b", re.IGNORECASE)
 SECRET_FIELD = re.compile(r"pass|pwd|card|cc-|cvc|cvv|iban|ssn|security|otp|one-time|"
                           r"\bpin\b|verification|2fa|token", re.IGNORECASE)
@@ -58,7 +61,11 @@ THINGS_SCRIPT = """(max) => {
     e.setAttribute('data-jarvis', String(n));
     const tag = e.tagName.toLowerCase();
     const type = (e.getAttribute('type') || (tag === 'input' ? 'text' : '')).toLowerCase();
-    const label = (e.getAttribute('aria-label') || e.innerText || e.value || e.placeholder ||
+    const spoken = (e.getAttribute('aria-label') || '').trim(), seen = (e.innerText || '').trim();
+    // A label for screen readers must not hide other words on the button ("Pay now").
+    const both = spoken && seen && !spoken.toLowerCase().includes(seen.toLowerCase()) ?
+                 seen + ' (' + spoken + ')' : '';
+    const label = (both || spoken || seen || e.value || e.placeholder ||
                    e.getAttribute('title') || e.getAttribute('name') ||
                    (e.querySelector('img') && e.querySelector('img').alt) || '').trim();
     const field = tag === 'textarea' || tag === 'select' ||
@@ -69,6 +76,7 @@ THINGS_SCRIPT = """(max) => {
             ['checkbox', 'radio'].includes(type) ? 'tick box' : 'button',
       name: (e.getAttribute('name') || '') + ' ' + (e.id || '') + ' ' + (e.getAttribute('autocomplete') || ''),
       role: e.getAttribute('role') || '',
+      more: field ? '' : ((e.value || '') + ' ' + (e.getAttribute('title') || '')).trim(),
       submits: !!e.form && (type === 'submit' || type === 'image' || (tag === 'button' && type !== 'button' && type !== 'reset')),
       download: tag === 'a' && e.hasAttribute('download'),
       href: tag === 'a' ? e.href : '',
@@ -80,7 +88,7 @@ THINGS_SCRIPT = """(max) => {
 
 def is_risky(thing: dict) -> bool:
     """Pressing it may buy, send, book, delete or submit something."""
-    return bool(RISKY.search(thing["label"])) or thing["submits"]
+    return bool(RISKY.search(f"{thing['label']} {thing.get('more', '')}")) or thing["submits"]
 
 
 def is_secret(thing: dict) -> bool:
@@ -108,7 +116,8 @@ class BrowserPlugin(BasePlugin):
         self.playwright = self.browser = self.page = None
         self.things: dict[int, dict] = {}
         self.text = ""
-        self.public_hosts: dict[str, tuple[bool, float]] = {}
+        self.proxy: FilterProxy | None = None
+        self.public_hosts: dict[str, tuple[list[str], float]] = {}  # its addresses, until when
         self.lock = asyncio.Lock()
         self.last_used = 0.0
         self.closer: asyncio.Task | None = None
@@ -181,10 +190,18 @@ class BrowserPlugin(BasePlugin):
                     host, parts.port or 443, type=socket.SOCK_STREAM)
             except OSError:
                 return False
-            allowed = bool(found) and all(
-                ipaddress.ip_address(info[4][0]).is_global for info in found)
-            self.public_hosts[host] = (allowed, now + PUBLIC_HOST_TTL_SECS)
-        return self.public_hosts[host][0]
+            addresses = list(dict.fromkeys(info[4][0] for info in found))
+            if not all(ipaddress.ip_address(address).is_global for address in addresses):
+                addresses = []
+            self.public_hosts[host] = (addresses, now + PUBLIC_HOST_TTL_SECS)
+        return bool(self.public_hosts[host][0])
+
+    async def resolve(self, url: str) -> list[str]:
+        """For the proxy: the addresses that were checked, so it connects to exactly those."""
+        if not await self.public(url):
+            return []
+        host = urlparse(url).hostname
+        return self.public_hosts[host][0] if host in self.public_hosts else [host]
 
     async def guard(self, route):
         url = route.request.url
@@ -197,9 +214,14 @@ class BrowserPlugin(BasePlugin):
         if self.page and not self.page.is_closed():
             return
         await self.close()
+        self.proxy = FilterProxy(self.resolve)
+        address = await self.proxy.start()
         self.playwright = await async_playwright().start()
-        self.browser = await self.playwright.chromium.launch(channel="msedge", headless=True)
+        self.browser = await self.playwright.chromium.launch(
+            channel="msedge", headless=True, proxy={"server": address},
+            args=["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"])
         context = await self.browser.new_context(accept_downloads=True, locale="en-US",
+                                                 service_workers="block",
                                                  viewport={"width": 1280, "height": 900})
         await context.route("**/*", self.guard)
         context.on("page", self.switch_to)
@@ -214,7 +236,9 @@ class BrowserPlugin(BasePlugin):
             await self.browser.close()
         if self.playwright:
             await self.playwright.stop()
-        self.playwright = self.browser = self.page = None
+        if self.proxy:
+            self.proxy.stop()
+        self.playwright = self.browser = self.page = self.proxy = None
         self.things = {}
 
     async def close_when_quiet(self):
@@ -270,7 +294,13 @@ class BrowserPlugin(BasePlugin):
             self.used()
             await self.start()
             try:
-                await self.page.goto(url, wait_until="domcontentloaded", timeout=LOAD_MS)
+                try:
+                    await self.page.goto(url, wait_until="domcontentloaded", timeout=LOAD_MS)
+                except PlaywrightError as error:
+                    if "interrupted by another navigation" not in str(error):
+                        raise
+                    # The error page of the last address was still loading.
+                    await self.page.goto(url, wait_until="domcontentloaded", timeout=LOAD_MS)
             except PlaywrightError as error:
                 return ToolResult(f"The page didn't open: {str(error).splitlines()[0]}",
                                   is_error=True)

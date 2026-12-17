@@ -14,6 +14,7 @@ import sqlite3
 import tempfile
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 from loguru import logger
@@ -161,16 +162,28 @@ class Housekeeping:
                            Path(second) if second else None, now)
 
 
+def is_damaged(archive: zipfile.ZipFile) -> bool:
+    try:
+        return archive.testzip() is not None
+    except (zipfile.BadZipFile, zlib.error, EOFError):
+        return True
+
+
 def restore(zip_path: Path, data_dir: Path) -> Path:
     """Puts a backup's databases in place; the replaced files go to data/replaced-<time>/.
+    A zip that is damaged or isn't a backup raises ValueError before anything is touched.
     Jarvis must not be running (scripts/restore.py checks)."""
-    aside = data_dir / f"replaced-{time.strftime('%Y%m%d-%H%M%S')}"
-    aside.mkdir(parents=True)
+    if not zipfile.is_zipfile(zip_path):
+        raise ValueError("That isn't a Jarvis backup (not a zip file).")
     with zipfile.ZipFile(zip_path) as archive:
         names = [name for name in archive.namelist() if name.endswith(".db")
                  and ".." not in name and not name.startswith("/")]
         if "jarvis.db" not in names:
             raise ValueError("That isn't a Jarvis backup (no jarvis.db inside).")
+        if is_damaged(archive):
+            raise ValueError("This backup is damaged. Nothing was changed; try an older one.")
+        aside = data_dir / f"replaced-{time.strftime('%Y%m%d-%H%M%S')}"
+        aside.mkdir(parents=True)
         for name in names:
             target = data_dir / name
             for old in (target, target.with_name(target.name + "-wal"), target.with_name(target.name + "-shm")):

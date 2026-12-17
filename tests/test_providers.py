@@ -56,6 +56,7 @@ def test_the_key_goes_to_the_keyring_and_not_into_the_settings(settings):
     ({"price_in": "cheap"}, "must be numbers"),
     ({"price_in": "nan"}, "must be numbers"),
     ({"price_out": ""}, "both prices"),
+    ({"name": "Claude"}, "another name"),
 ])
 def test_a_wrong_form_is_explained(settings, change, message):
     with pytest.raises(ValueError, match=message):
