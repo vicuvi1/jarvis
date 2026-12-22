@@ -1,7 +1,7 @@
 import asyncio
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -393,14 +393,21 @@ def test_report_nap_away_dates_and_minutes(tmp_path):
         assert path.stat().st_size > 400_000 and sound_file(name, tmp_path) == path
 
 
-async def test_caffeine_latency_and_away(jarvis, morning):  # noqa: F811
-    plugin, _module, *_ = morning
+async def test_caffeine_latency_and_away(jarvis, morning, monkeypatch):  # noqa: F811
+    plugin, module, *_ = morning
+
+    class Monday(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 14)
+
+    monkeypatch.setattr(module, "date", Monday)
     plugin.ctx.settings.set("wake_time", "06:00")
     reply = await say(jarvis, "I just had a coffee")
     assert reply.startswith("Noted")
     assert plugin.ctx.store.execute("SELECT what FROM drinks").fetchone() == ("coffee",)
     assert await say(jarvis, "ten minutes") is None
-    up = datetime.now()
+    up = datetime(2026, 12, 14, 7, 0)
     plugin.log_night((up - timedelta(hours=7)).timestamp(), up.timestamp(), alarm=True)
     assert await say(jarvis, "It took me about 25 minutes to fall asleep") == (
         "Noted: 25 minutes to fall asleep.")
