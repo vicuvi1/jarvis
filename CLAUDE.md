@@ -544,6 +544,9 @@ Each plugin = folder `plugins/<name>/` with:
   drawers (`openDrawer`); typing or an answer with a written part opens the chat. "Window" or F11 goes
   back to the normal layout. A report board puts the hologram in the corner. Never put a CSS `filter`
   or `opacity` below 1 on `.holo-drift`/`.holo-turn`: it flattens the 3D. Rings pause when the page rests
+- The look (`documentation/design.md`): colours, text sizes and corners come from `ui/web/tokens.css`; other
+  stylesheets use the names, never their own values (`tests/test_design.py`). `scripts/ui_tour.py <folder>` takes
+  a picture of every screen with made-up data
 - Mini Jarvis (`ui/mini.py`, `mini.html`, setting `mini_window`): a second pywebview window, made with
   `focus=False` and shown with Windows' ShowWindow(SW_SHOWNOACTIVATE); pywebview's `show()` would take
   the keyboard. Never set `on_top` from a thread (it can freeze the app) and never make it

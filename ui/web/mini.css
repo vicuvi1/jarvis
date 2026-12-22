@@ -1,42 +1,42 @@
 * { box-sizing:border-box }
 [hidden] { display:none !important }
 body { margin:0; height:100vh; overflow:hidden; padding:10px 14px 12px;
-  font:14px/1.4 "Segoe UI",sans-serif; color:#f5f5fb; border:1px solid #39394b; border-radius:9px;
-  display:grid; grid-template-rows:32px 1fr 32px; gap:7px; background:radial-gradient(ellipse at 0 0,#26233d,transparent 65%),#14151d; }
+  font:var(--fs-ui)/1.4 var(--font); color:var(--text); border:1px solid var(--line-strong); border-radius:var(--r-md);
+  display:grid; grid-template-rows:32px 1fr 32px; gap:7px; background:var(--surface-1); }
 header,footer,#buttons,button { display:flex; align-items:center; gap:8px }
 header { gap:12px }
-button { border:1px solid transparent; font:600 13px "Segoe UI",sans-serif; cursor:pointer;
-  background:#252631; color:#e8e8f6; border-radius:9px; padding:0 12px; height:32px }
-button:hover { filter:brightness(1.25); border-color:#767594 }
-button:focus-visible { outline:2px solid #c3acff; outline-offset:1px }
+button { border:1px solid transparent; font:600 var(--fs-small) var(--font); cursor:pointer;
+  background:var(--surface-3); color:var(--text); border-radius:var(--r-md); padding:0 12px; height:32px }
+button:hover { filter:brightness(1.25); border-color:var(--accent) }
+button:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
 #open,#dismiss,#expand { background:transparent; padding:0 4px }
-#open { font-size:16px; letter-spacing:-.4px }
-i { width:17px; height:17px; border-radius:50%; border:2px solid #b8a6ff; box-shadow:0 0 13px #9072ff77,inset 0 0 6px #9072ff }
-#status { font-size:12px; color:#c9bcff; font-weight:600 }
-.asking #status { color:#ffcf8a }
-#dismiss { margin-left:auto; justify-content:center; font-size:22px; font-weight:400; color:#b4b6c8; width:32px }
+#open { font-size:var(--fs-body); letter-spacing:-.4px }
+i { width:17px; height:17px; border-radius:50%; border:2px solid var(--accent); box-shadow:0 0 10px var(--accent-line) }
+#status { font-size:var(--fs-caption); color:var(--accent); font-weight:600 }
+.asking #status { color:var(--warning) }
+#dismiss { margin-left:auto; justify-content:center; font-size:var(--fs-heading); font-weight:400; color:var(--muted); width:32px }
 main { min-height:0; overflow:hidden; padding:0 4px }
 p { margin:0; overflow-wrap:anywhere }
-#heard { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; color:#b3b5c8; margin-bottom:4px }
+#heard { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:var(--fs-small); color:var(--muted); margin-bottom:4px }
 #heard:empty,.asking #heard { display:none }
-#said { font-size:15px; line-height:20px; max-height:60px; overflow:hidden }
+#said { font-size:var(--fs-body); line-height:20px; max-height:60px; overflow:hidden }
 #heard:empty + #said,.asking #said { max-height:80px }
-#expand { color:#c1bfda }
+#expand { color:var(--muted) }
 #stop,#buttons { margin-left:auto }
-#yes,#look { background:#c8baff; color:#21183f }
+#yes,#look { background:var(--accent); color:var(--ink) }
 @media (prefers-reduced-motion:no-preference) {
   body:is([data-state=listening],[data-state=speaking],[data-state=thinking]) i { animation:pulse 1.3s ease-in-out infinite alternate }
-  @keyframes pulse { to { background:#9a88ff; box-shadow:0 0 15px #a395ff } }
+  @keyframes pulse { to { background:var(--accent) } }
 }
 
 /* The corner window never moves its buttons or requests focus. */
-#open i { position:relative; color:#b8a6ff; }
+#open i { position:relative; color:var(--accent); }
 #open i::before, #open i::after {
   content:""; position:absolute; inset:-5px; border-radius:50%;
   border:1px solid currentColor; border-block-color:transparent;
 }
 #open i::after { inset:3px; background:currentColor; border:none; }
-.asking #open i { color:#ffcb7e; border-color:currentColor; box-shadow:0 0 12px #ffbf6244; }
+.asking #open i { color:var(--warning); border-color:currentColor; box-shadow:0 0 10px var(--warning-line); }
 body[data-motion=still] #open i, body.asking #open i { animation:none; }
 @media(prefers-reduced-motion:no-preference) {
   body.arriving:not(.asking,[data-motion=still]) #open i::before { animation:mini-arrive .46s cubic-bezier(.22,.76,.2,1); }

@@ -276,13 +276,19 @@ function switchInput(checked, onChange) {
   return wrapper;
 }
 
+/* A plugin's settings stay folded until you open them, and stay open when the list redraws. */
+const openPlugins = new Set();
+
 function pluginCard(plugin) {
   const card = make("div", "card plugin");
   card.id = `plugin-${plugin.name}`;
   const top = make("div", "plugin-top");
-  top.append(make("span", "plugin-name", plugin.name));
+  top.append(make("span", "plugin-name", plugin.name.replaceAll("_", " ")));
   if (plugin.version) top.append(make("span", "plugin-version", `v${plugin.version}`));
-  top.append(make("span", `badge ${plugin.status}`, STATUS_NAMES[plugin.status] || plugin.status));
+  // The switch already says on or off
+  if (!["loaded", "disabled"].includes(plugin.status)) {
+    top.append(make("span", `badge ${plugin.status}`, STATUS_NAMES[plugin.status] || plugin.status));
+  }
   if (plugin.enabled !== undefined) {
     const toggle = switchInput(plugin.enabled, async (checked) => {
       const result = await window.pywebview.api.set_plugin_enabled(plugin.name, checked);
@@ -294,10 +300,19 @@ function pluginCard(plugin) {
   card.append(top);
   if (plugin.description) card.append(make("p", "plugin-description", plugin.description));
   if (plugin.error) card.append(make("p", "plugin-problem", plugin.error));
+  const fields = plugin.settings || [];
+  if (!fields.length && !plugin.permissions?.length) return card;
+  const more = make("details", "plugin-more");
+  more.open = openPlugins.has(plugin.name);
+  more.addEventListener("toggle", () => openPlugins[more.open ? "add" : "delete"](plugin.name));
+  more.append(make("summary", "", fields.length ? some(fields.length, "setting", "settings") : "Permissions"));
+  const inside = make("div", "plugin-fields");
+  inside.append(...fields.map((field) => settingField(plugin.name, field)));
   if (plugin.permissions?.length) {
-    card.append(make("p", "plugin-description", `Permissions: ${plugin.permissions.join(", ")}`));
+    inside.append(make("p", "note", `Permissions: ${plugin.permissions.join(", ")}`));
   }
-  for (const field of plugin.settings || []) card.append(settingField(plugin.name, field));
+  more.append(inside);
+  card.append(more);
   return card;
 }
 

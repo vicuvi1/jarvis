@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>Jarvis</title>
+  <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="signal.css">
   <link rel="stylesheet" href="results.css">
@@ -22,21 +23,27 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h2v4H3zm4-4h2v12H7zm4-3h2v18h-2zm4 5h2v8h-2zm4 2h2v4h-2z"/></svg>
       <span><b id="talk-freely-title">Let's talk</b><small id="talk-freely-note">No key, no “Jarvis”. Just speak</small></span>
     </button>
-    <input id="find" class="find" type="search" placeholder="Find something you asked" aria-label="Find something you asked">
+    <div class="find-row">
+      <input id="find" class="find" type="search" placeholder="Find a question" aria-label="Find something you asked">
+      <button type="button" class="find-commands" data-commands aria-label="Commands" aria-haspopup="dialog" aria-keyshortcuts="Control+Space" title="Commands (Ctrl + Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6 15 12 9 18"/></svg></button>
+    </div>
     <div id="runs" class="runs"></div>
     <div class="places">
-      <button id="setup-button" type="button" class="place" hidden><span class="place-dot"></span>Connect<b id="bar-setup"></b></button>
-      <button class="place" type="button" data-commands aria-label="Commands" aria-haspopup="dialog" aria-keyshortcuts="Control+Space" title="Commands (Ctrl + Space)">Commands</button>
-      <button id="everything-button" type="button" class="place">Everything I can do</button>
-      <button id="offline-brief" type="button" class="place" hidden>Inbox briefing · Sample</button>
-      <button id="things-button" type="button" class="place">My things</button>
-      <button id="protocols-button" type="button" class="place">Protocols</button>
-      <button id="about-button" type="button" class="place">About you<b id="about-count"></b></button>
-      <button id="activity-button" type="button" class="place">Activity</button>
-      <button id="talk-log-button" type="button" class="place">Talk log<b id="bar-questions"></b></button>
-      <button id="spending-button" type="button" class="place">Spent today<b id="bar-spent"></b></button>
-      <button id="privacy-button" type="button" class="place" aria-pressed="false">Private chat</button>
-      <button id="settings-button" type="button" class="place">Settings</button>
+      <button id="setup-button" type="button" class="place" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></svg>Connect<b id="bar-setup"></b></button>
+      <button id="offline-brief" type="button" class="place" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 7l8 6 8-6"/></svg>Inbox briefing · Sample</button>
+      <button id="things-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v13H4zM8 7V4h8v3M4 12h16"/></svg>My things</button>
+      <button id="protocols-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h4m4 0h6M5 12h9m4 0h1M5 18h2m4 0h8"/></svg>Protocols</button>
+      <button id="activity-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Activity</button>
+      <button id="everything-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M18 6l-2.5 2.5m-7 7L6 18"/></svg>Everything I can do</button>
+    </div>
+    <div class="places">
+      <button id="about-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0"/></svg>About you<b id="about-count"></b></button>
+      <button id="talk-log-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5"/></svg>Talk log<b id="bar-questions"></b></button>
+      <button id="spending-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M16.5 7.5C15.5 6 14 5.5 12 5.5c-2.5 0-4.5 1-4.5 3.200 0 4.300 9.5 2.300 9.5 6.600 0 2.200-2.200 3.200-5 3.200-2.300 0-4-.8-5-2.5"/></svg>Spent today<b id="bar-spent"></b></button>
+    </div>
+    <div class="places places-row">
+      <button id="privacy-button" type="button" class="place" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V8a6 6 0 0 1 12 0v2M5 10h14v10H5z"/></svg>Private chat</button>
+      <button id="settings-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9m6 0h3M3 17h3m6 0h9M15 4.5v5M9 14.5v5"/></svg>Settings</button>
     </div>
   </nav>
 
@@ -108,7 +115,7 @@
       <h2 id="things-title">My things</h2>
       <p id="things-message" class="things-message" role="status"></p>
       <div class="things-cards">
-        <div id="notes-card" class="thing-card" style="--c: var(--notes)">
+        <div id="notes-card" class="thing-card">
           <h3>Notes</h3>
           <form id="note-form" class="inline-form" autocomplete="off">
             <input id="new-note" type="text" maxlength="2000" placeholder="Write a note" aria-label="Write a note">
@@ -116,7 +123,7 @@
           </form>
           <ul id="notes" class="memories"></ul>
         </div>
-        <div id="todos-card" class="thing-card" style="--c: var(--today)">
+        <div id="todos-card" class="thing-card">
           <h3>To-dos</h3>
           <form id="todo-form" class="inline-form" autocomplete="off">
             <input id="new-todo" type="text" maxlength="300" placeholder="Call the bank tomorrow at 9" aria-label="New to-do">
@@ -124,7 +131,7 @@
           </form>
           <ul id="todo-list" class="memories"></ul>
         </div>
-        <div class="thing-card" style="--c: var(--mail)">
+        <div class="thing-card">
           <h3>Projects</h3>
           <form id="project-form" class="inline-form" autocomplete="off">
             <input id="new-project" type="text" maxlength="60" placeholder="Rome trip" aria-label="Name of a new project">
@@ -132,16 +139,16 @@
           </form>
           <ul id="projects" class="memories"></ul>
         </div>
-        <div id="pins-card" class="thing-card" style="--c: var(--job)">
+        <div id="pins-card" class="thing-card">
           <h3>Pinned answers</h3>
           <ul id="pin-list" class="memories"></ul>
         </div>
-        <div class="thing-card" style="--c: var(--files)">
+        <div class="thing-card">
           <h3>Timers and reminders</h3>
           <ul id="alarm-list" class="memories"></ul>
           <button id="new-reminder" type="button" class="idea">Remind me…</button>
         </div>
-        <div class="thing-card" style="--c: var(--memory)">
+        <div class="thing-card">
           <h3>Protocols</h3>
           <ul id="routines" class="memories"></ul>
           <button id="new-routine" type="button" class="idea">New routine…</button>
@@ -229,7 +236,7 @@
         <svg class="when-playing" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/></svg>
         <svg class="when-paused" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
       </button>
-      <button type="button" data-play="next" aria-label="Next" title="Next"><svg viewBox="0 0 24 24"><path d="M15.500 5H18v14h-2.500zM5 5v14l9.500-7z"/></svg></button>
+      <button type="button" data-play="next" aria-label="Next" title="Next"><svg viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5zM5 5v14l9.5-7z"/></svg></button>
       <input id="player-volume" type="range" min="0" max="100" aria-label="Volume" title="Volume">
     </section>
     <div id="timers" class="glance"></div>
@@ -243,13 +250,13 @@
         <button id="pick-file" type="button" class="ask-tool" title="Give Jarvis a file. You can also drop one on the window." aria-label="Give Jarvis a file">
           <svg viewBox="0 0 24 24"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg>
         </button>
-        <label class="pick" title="The AI that answers you"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500 14.100 9.900 21.500 12l-7.400 2.100L12 21.500l-2.100-7.400L2.500 12l7.400-2.100z"/></svg><select id="bar-brain" aria-label="AI that answers"></select></label>
+        <label class="pick" title="The AI that answers you"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 14.100 9.900 21.5 12l-7.400 2.100L12 21.5l-2.100-7.400L2.5 12l7.400-2.100z"/></svg><select id="bar-brain" aria-label="AI that answers"></select></label>
         <label class="pick" title="Microphone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg><select id="bar-mic" aria-label="Microphone"></select></label>
         <label class="pick" title="How Jarvis listens"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h2v4H3zm4-4h2v12H7zm4-3h2v18h-2zm4 5h2v8h-2zm4 2h2v4h-2z"/></svg><select id="bar-mode" aria-label="How Jarvis listens"></select></label>
         <button id="ask-main" type="button" class="ask-main" aria-label="Hold to talk">
           <svg class="for-talk" viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg>
-          <svg class="for-send" viewBox="0 0 24 24"><path d="M11 20V7.800l-5.300 5.300L4.300 11.700 12 4l7.700 7.700-1.400 1.400L13 7.800V20z"/></svg>
-          <svg class="for-stop" viewBox="0 0 24 24"><rect x="6.500" y="6.500" width="11" height="11" rx="2.500"/></svg>
+          <svg class="for-send" viewBox="0 0 24 24"><path d="M11 20V7.8l-5.300 5.300L4.300 11.700 12 4l7.700 7.700-1.400 1.400L13 7.8V20z"/></svg>
+          <svg class="for-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/></svg>
           <span class="stop-label" aria-hidden="true">Stop</span>
         </button>
       </div>
@@ -272,9 +279,9 @@
         <button type="button" data-tab="alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg>Alerts</button>
         <button type="button" data-tab="voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg>Voice</button>
         <button type="button" data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zm2 2v8h14V8zm1 1h2v2H6zm3 0h2v2H9zm3 0h2v2h-2zm3 0h2v2h-2zM7 13h10v2H7z"/></svg>Keys</button>
-        <button type="button" data-tab="ai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500 14.100 9.900 21.500 12l-7.400 2.100L12 21.500l-2.100-7.400L2.500 12l7.400-2.100z"/></svg>AI</button>
+        <button type="button" data-tab="ai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 14.100 9.900 21.5 12l-7.400 2.100L12 21.5l-2.100-7.400L2.5 12l7.400-2.100z"/></svg>AI</button>
         <button type="button" data-tab="plugins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/></svg>Plugins</button>
-        <button type="button" data-tab="speed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16v2H4zM5 11h3v6H5zm5.500-5h3v11h-3zM16 8h3v9h-3z"/></svg>Speed</button>
+        <button type="button" data-tab="speed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16v2H4zM5 11h3v6H5zm5.5-5h3v11h-3zM16 8h3v9h-3z"/></svg>Speed</button>
       </nav>
       <div id="settings-body" class="panel-body settings-body">
         <section class="card" data-tab="general">
@@ -760,7 +767,7 @@
           <input id="limit" type="text" inputmode="decimal" placeholder="No limit" aria-label="Daily limit in dollars">
           <button type="submit" class="secondary">Save</button>
         </form>
-        <label><input id="pause-jobs" type="checkbox"> Pause paid background jobs at the limit</label>
+        <label class="checkbox"><input id="pause-jobs" type="checkbox"> Pause paid background jobs at the limit</label>
         <p id="limit-note" class="note"></p>
       </section>
       <section class="card"><h3>What it went to</h3><div id="spend-sources" class="bars"></div></section>
@@ -828,7 +835,7 @@
   <div id="task-picker" popover aria-label="Switch task"></div>
   <section id="signal-panel" popover aria-label="Appearance studio">
     <header>
-      <div><small>PERSONALIZATION</small><h2>Appearance</h2></div>
+      <div><h2>Appearance</h2></div>
       <button type="button" popovertarget="signal-panel" popovertargetaction="hide" aria-label="Close appearance">×</button>
     </header>
     <canvas id="studio-preview" width="350" height="220" aria-label="Hologram preview"></canvas>
@@ -977,7 +984,7 @@
 
   <dialog id="result-studio" aria-labelledby="result-heading">
     <header>
-      <div><small>JARVIS &nbsp; / &nbsp; WORKSPACE</small><h2 id="result-heading">Edit result</h2></div>
+      <div><h2 id="result-heading">Edit result</h2></div>
       <button id="result-close" type="button" aria-label="Close result">×</button>
     </header>
     <nav id="result-modes" aria-label="Result view">

@@ -244,7 +244,7 @@ function boardBars(bars) {
   for (const bar of bars) {
     const column = make("div", "board-bar");
     const fill = make("span", "board-fill");
-    fill.style.height = `${Math.max(3, (100 * Math.abs(bar.value)) / top)}%`;
+    fill.style.height = `${Math.max(3, (100 * Math.abs(bar.value)) / top)}px`;
     column.append(make("b", "", bar.value.toLocaleString()), fill, make("small", "", bar.label));
     chart.append(column);
   }

@@ -15,6 +15,7 @@ from core.settings import DEFAULTS
 PAGE = (PROJECT_DIR / "ui" / "web" / "index.html").as_uri()
 
 # Every API call the page makes is recorded in window.calls; unknown calls answer null.
+# window.sampleAnswers (scripts/ui_tour.py) answers with sample data instead.
 API_STUB = """(() => {
   window.calls = [];
   const answers = {
@@ -40,6 +41,7 @@ API_STUB = """(() => {
     if (name === "then") return undefined;
     return (...args) => {
       window.calls.push([name, ...args]);
+      if (name in (window.sampleAnswers || {})) return Promise.resolve(structuredClone(window.sampleAnswers[name]));
       return name in answers ? answers[name](...args) : Promise.resolve(null);
     };
   }});
@@ -87,7 +89,7 @@ def initial_state(**changes) -> dict:
 
 
 def open_page(browser, *, width=1280, height=820, scale=1.0, reduced=False, state=None,
-              clock=False):
+              clock=False, answers=None):
     """A new page with the app started (status idle). Returns (page, errors).
     clock: the page's timers only move with page.clock.run_for (to test the page resting)."""
     context = browser.new_context(viewport={"width": width, "height": height},
@@ -97,6 +99,7 @@ def open_page(browser, *, width=1280, height=820, scale=1.0, reduced=False, stat
     errors: list[str] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script(f"window.initialState = {json.dumps(state or initial_state())};")
+    page.add_init_script(f"window.sampleAnswers = {json.dumps(answers or {})};")
     page.add_init_script(API_STUB)
     if clock:
         page.clock.install()

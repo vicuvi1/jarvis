@@ -16,7 +16,6 @@ const EVERYTHING_PLACES = [
   ["settings-button", "Settings", "Voice, keys, plugins and connections"],
 ];
 
-const EVERYTHING_COLOURS = ["job", "notes", "memory", "files", "today", "mail", "lime"];
 let everythingData = [];
 
 async function openEverything() {
@@ -73,16 +72,14 @@ function renderEverything() {
     const commands = plugin.commands.filter((text) => whole || everythingFits(words, text));
     const features = plugin.features.filter((feature) => whole || everythingFits(words, feature.title, feature.text));
     if (!whole && !commands.length && !features.length) continue;
-    cards.push(everythingCard(plugin, commands, features, cards.length));
+    cards.push(everythingCard(plugin, commands, features));
   }
   if (!cards.length) cards.push(make("p", "note", "Nothing found. Try another word, or just ask Jarvis."));
   $("everything-list").replaceChildren(...cards);
 }
 
-function everythingCard(plugin, commands, features, place) {
+function everythingCard(plugin, commands, features) {
   const card = make("div", plugin.on ? "thing-card" : "thing-card off");
-  const colour = EVERYTHING_COLOURS[place % EVERYTHING_COLOURS.length];
-  card.style.setProperty("--c", plugin.on ? `var(--${colour})` : "var(--muted)");
   card.append(make("h3", "", plugin.title), make("p", "", plugin.description));
   if (!plugin.on) {
     const label = plugin.enabled ? "Failed to start. Turn on again" : "Off. Turn on";

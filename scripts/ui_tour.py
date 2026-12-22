@@ -1,0 +1,315 @@
+"""Pictures of every screen of the desktop window, filled with made-up data (no engine, no
+account, no microphone). Run: python scripts/ui_tour.py <folder> [1440x900 ...] [--only name]
+Sizes run side by side. It also says when text sticks out of the window or a page has an error."""
+import json
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+
+NOW = time.time()
+SIZES = ["1440x900", "1024x768"]
+LONG = "Compare the three apartments near the university by rent, commute, noise and what the contract says about leaving early"
+
+
+def job(number, goal, status, **more):
+    return {"id": f"task-{number}", "kind": "background", "goal": goal, "status": status, "started": NOW - 340,
+            "secs": 340, "priority": 0, "result": "", "receipts": [], "sources": [], "step": "",
+            "steps": [], "plan": [], "counts": {}} | more
+
+
+WORKING = job(12, "Find a quiet weekend trip under 300 euro", "working", step="Comparing trains to Brașov",
+              plan=[{"text": "Find places within four hours", "done": True},
+                    {"text": "Compare trains and hotels", "done": False},
+                    {"text": "Write a one-page plan", "done": False}],
+              counts={"steps": 7, "sources": 4},
+              steps=[{"id": "1", "title": "Web search", "detail": "Four hours from Bucharest by train",
+                      "status": "ok", "secs": 1.8},
+                     {"id": "2", "title": "Read a page", "detail": "Timetable, Bucharest to Brașov",
+                      "status": "running"}])
+JOBS = [WORKING, job(11, LONG, "queued"),
+        job(10, "Summarise the operating systems lecture", "done", result="Saved Lecture 9.docx in Documents\\Jarvis.",
+            board=True)]
+
+
+def memories(*texts):
+    return [{"id": number, "text": text, "pinned": number == 1} for number, text in enumerate(texts, 1)]
+
+
+THINGS = {
+    "message": "", "has_todos": True,
+    "notes": [{"id": 1, "text": "Ask the landlord about the heating before Friday", "ts": NOW - 4000},
+              {"id": 2, "text": "Book idea: Thinking in Systems", "ts": NOW - 90000}],
+    "pins": [{"id": 1, "title": "Exam dates", "text": "Algebra on 14 January, Databases on 21 January."}],
+    "timers": [{"id": 1, "label": "Pasta", "due": NOW + 540}, {"id": 2, "label": "Call the dentist", "due": NOW + 9000}],
+    "projects": [{"id": 1, "name": "Apartment search", "open": True, "items": [], "pins": []},
+                 {"id": 2, "name": "Rome trip", "open": False, "items": [
+                     {"id": 5, "kind": "task", "text": "Book the train to the airport", "title": "", "done": 0}], "pins": []}],
+    "routines": [{"name": "study", "steps": ["Open Notion", "Play lo-fi", "Set a 50-minute timer"]},
+                 {"name": "good night", "steps": ["Pause the music", "Turn the PC to sleep"]}],
+}
+PROTOCOLS = {
+    "error": "", "message": "", "running": False, "tools": {}, "sources": {},
+    "templates": [{"key": key, "title": key, "description": ""} for key in
+                  ("Morning", "End of day", "Meeting prep", "Important university email")],
+    "protocols": [
+        {"id": 1, "name": "study", "words": ["Open Notion", "Play lo-fi", "Set a timer for 50 minutes"],
+         "when": ["every weekday at 17:00"], "steps": [{"do": "open_app", "name": "Notion"}, {"do": "say", "text": "Good luck"},
+                                                      {"do": "wait", "seconds": 5}],
+         "triggers": [], "last_run": NOW - 80000, "last_result": "all three steps done"},
+        {"id": 2, "name": "good night", "words": ["Pause the music", "Dim the screen"], "when": [], "steps": [],
+         "triggers": [], "last_run": None, "last_result": ""}],
+}
+
+
+def turn(number, text, reply, problems=(), **more):
+    return {"id": number, "ts": NOW - number * 900, "how": "key", "text": text, "heard": text, "reply": reply,
+            "problems": list(problems), "actions": [], "answered_by": "Claude Haiku", "text_kept": 1,
+            "recording": False, "stt_ms": 210, "llm_ms": 640, "audio_ms": 910} | more
+
+
+TALK_LOG = {
+    "turns": [turn(1, "What's the weather tomorrow?", "Light rain, nine degrees."),
+              turn(2, "Set a chimer for ten minutes", "I can't set a chimer.",
+                   [{"kind": "Misheard", "text": "“chimer” is probably “timer”."}]),
+              turn(3, "Next song", "Skipped.", answered_by="instant: media", llm_ms=None)],
+    "speeds": [{"name": "Claude Haiku", "ms": 910, "turns": 48}, {"name": "Claude Sonnet", "ms": 1700, "turns": 6}],
+    "keep_recordings": True, "recordings_asked": True, "recordings_count": 31, "keep_history": True,
+}
+
+
+def cost(name, dollars, calls):
+    return {"name": name, "dollars": dollars, "calls": calls, "tokens_in": calls * 2100, "tokens_out": calls * 160,
+            "unpriced": 0}
+
+
+SPENDING = {
+    "total": cost("", 1.84, 412),
+    "by_source": [cost("Voice", 0.92, 350), cost("Background jobs", 0.81, 40), cost("Titles", 0.11, 22)],
+    "by_model": [cost("Claude Haiku", 1.03, 372), cost("Claude Opus", 0.81, 40)],
+    "by_day": [cost(f"2026-12-{day}", 0.1 + day % 4 * 0.12, 30) for day in range(16, 23)],
+    "recent": [{"ts": NOW - 60 * n, "source": "Voice", "model": "Claude Haiku", "tokens_in": 2140, "tokens_out": 96,
+                "dollars": 0.0021} for n in range(4)],
+}
+ACTIVITY = {
+    "average": {"turns": 48, "stt": 210, "llm": 640, "audio": 910},
+    "latency": [{"ts": NOW - 60 * n, "stt": "parakeet", "stt_ms": 200 + n * 9, "llm_ms": 610, "audio_ms": 890}
+                for n in range(4)],
+    "tool_calls": [{"ts": NOW - 90, "plugin": "weather", "tool": "forecast", "status": "ok", "reason": ""},
+                   {"ts": NOW - 400, "plugin": "google", "tool": "calendar_today", "status": "error", "reason": "timeout"}],
+}
+ABOUT = {
+    "name": "Alex", "facts": memories("Studies computer science, second year", "Prefers trains to flying",
+                                      "Works best in the evening, with quiet music"),
+    "suggestions": [{"id": 9, "text": "Your parents live in Cluj"}], "tidied": [],
+    "lessons": [{"id": 1, "text": "“The usual” means the study protocol"}],
+}
+DASHBOARD = {
+    "timers": [{"id": 1, "label": "Pasta", "kind": "timer", "due": NOW + 540}],
+    "weather": {"temp": 4, "now": "light rain", "city": "Bucharest", "high": 6, "low": 1, "tomorrow": "cloudy"},
+    "google": {"emails": [{"sender": "Dana"}, {"sender": "University library"}], "events": [
+        {"time": "23:58", "title": "Study group"}]},
+    "todos": ["Call the bank", "Finish the algebra sheet"], "name": "Alex", "noticed": 1,
+    "routines": ["study", "good night"], "task": None, "briefing": None, "pins": THINGS["pins"],
+    "today": {"questions": 1, "spent": cost("", 0.42, 61), "limit": 3}, "setup": [],
+}
+CONVERSATIONS = [{"id": n, "title": title, "ts": NOW - age * 3600, "asked": 3} for n, (title, age) in enumerate([
+    ("Weekend trip under 300 euro", 1), ("Explain page replacement", 3), ("Email to the library", 5),
+    ("Dinner with what's in the fridge", 27), ("Algebra: eigenvalues", 30), (LONG, 52)], 2)]
+BOARD = {"title": "Three quiet weekend trips under 300 euro", "sources": [
+    {"title": "CFR timetable", "url": "https://example.org/a"}, {"title": "Brașov guide", "url": "https://example.org/b"}],
+    "cards": [{"kind": "number", "value": "214 €", "title": "Cheapest whole trip", "text": "Brașov, two nights"},
+              {"kind": "bars", "title": "Total cost", "bars": [{"label": "Brașov", "value": 214},
+                                                               {"label": "Sinaia", "value": 251}, {"label": "Sibiu", "value": 288}]},
+              {"kind": "list", "title": "Why Brașov", "points": ["2 h 40 min by train, no changes",
+                                                                 "Hotel with breakfast in the old town", "Trails start in the city"]},
+              {"kind": "text", "title": "What to watch", "text": "The 18:10 train sells out on Fridays. Book by Wednesday."}]}
+ANSWER = """Brașov is the best fit: 214 euro for two nights.
+---
+| Place | Train | Two nights | Total |
+|---|---|---|---|
+| **Brașov** | 2 h 40 | 142 € | **214 €** |
+| Sinaia | 1 h 50 | 189 € | 251 € |
+| Sibiu | 5 h 10 | 168 € | 288 € |
+
+1. Book the 18:10 train by Wednesday.
+2. Pick the hotel with free cancelling.
+"""
+APPROVAL = {"id": "a1", "summary": "Send the email to Dana Example about the budget?",
+            "preview": "To: dana@example.org\nSubject: Budget\n\nHi Dana, the numbers are attached.\n\nAlex",
+            "source": "voice", "job_id": None, "tool": "google__gmail_send", "target": "dana@example.org",
+            "expires": NOW + 3000}
+
+
+def plugins():
+    found = []
+    for path in sorted((ROOT / "plugins").glob("*/plugin.json")):
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        fields = [{"key": key, "value": field.get("default"), **field} for key, field in
+                  manifest.get("settings", {}).items()]
+        found.append({"name": manifest["name"], "version": manifest["version"], "status": "loaded", "enabled": True,
+                      "description": manifest["description"], "permissions": manifest.get("permissions", []),
+                      "settings": fields, "error": None})
+    return found
+
+
+def answers(empty=False):
+    given = {"plugins": plugins()}
+    if empty:
+        return given
+    everything = [{"name": one["name"], "title": one["name"].replace("_", " ").capitalize(), "on": number != 3,
+                   "enabled": number != 3, "description": one["description"],
+                   "commands": ["Set a timer for ten minutes", "Next song"][: number % 3],
+                   "features": [{"title": "Send an email", "text": "Writes it and sends it after your yes.", "asks": True}]}
+                  for number, one in enumerate(plugins()[:10])]
+    return given | {
+        "dashboard": DASHBOARD, "conversations": CONVERSATIONS, "things": THINGS, "protocols": PROTOCOLS,
+        "change_thing": THINGS, "todo_list": {"tasks": [{"id": 1, "text": "Call the bank", "due": "2026-12-22"}], "error": ""},
+        "talk_log": TALK_LOG, "questions": [{"key": "q", "kind": "misheard", "heard": "chimer", "meant": "timer"}],
+        "spending": SPENDING, "activity": ACTIVITY, "about_you": ABOUT, "everything": everything,
+        "automation": {"jobs": JOBS, "quiet": {"available": True, "on": False, "until": None}},
+        "player": {"title": "Weightless", "artist": "Marconi Union", "paused": False, "volume": 40},
+        "corrections": [{"heard": "chimer", "meant": "timer", "whole": False}],
+    }
+
+
+def say(page, words, reply, send):
+    send(page, {"type": "status", "value": "listening"}, {"type": "status", "value": "thinking"},
+         {"type": "user", "text": words, "spoken": True})
+    if reply:
+        send(page, {"type": "status", "value": "speaking"}, {"type": "assistant", "text": reply},
+             {"type": "assistant_end"}, {"type": "status", "value": "idle"})
+
+
+def screens(send):
+    """name -> (stage?, empty data?, what to do)"""
+    def click(selector):
+        return lambda page: page.evaluate("one => document.querySelector(one).click()", selector)
+
+    def run(code):
+        return lambda page: page.evaluate(code)
+
+    def answer(page):
+        say(page, "Find me a quiet weekend trip under 300 euro", ANSWER, send)
+
+    def approval(page):
+        say(page, "Email Dana that the numbers are attached", "", send)
+        send(page, {"type": "approvals", "approvals": [APPROVAL]},
+             {"type": "confirm", "prompt": APPROVAL["summary"] + " Say yes or no.", "preview": APPROVAL["preview"]},
+             {"type": "status", "value": "idle"})
+
+    def working(page):
+        say(page, "Plan a quiet weekend trip in the background", "I'm on it. I'll tell you when it's done.", send)
+        send(page, {"type": "work", "work": WORKING})
+        page.evaluate("showBackgroundWork('task-12')")
+
+    def failed(page):
+        say(page, "What's on my calendar tomorrow?", "", send)
+        step = {"id": "c1", "title": "Calendar", "detail": "Google Calendar took too long to answer.",
+                "status": "error", "reason": "timeout", "secs": 2.0}
+        send(page, {"type": "work", "work": job(0, "What's on my calendar tomorrow?", "failed", steps=[step])
+                    | {"id": 7, "kind": "now"}},
+             {"type": "assistant", "text": "Google Calendar took too long to answer."}, {"type": "assistant_end"},
+             {"type": "status", "value": "idle"})
+
+    def listening(page):
+        send(page, {"type": "status", "value": "listening"}, {"type": "level", "value": -22})
+
+    def speaking(page):
+        say(page, "What's the weather like tomorrow?", "", send)
+        send(page, {"type": "status", "value": "speaking"},
+             {"type": "assistant", "text": "Tomorrow in Bucharest: light rain and nine degrees, so take a jacket."})
+
+    def edit_protocol(page):
+        page.evaluate("openProtocols()")
+        page.wait_for_timeout(200)
+        page.evaluate("editProtocol(window.sampleAnswers.protocols.protocols[0])")
+
+    nothing = run("0")
+    found = {
+        "home": (False, False, nothing), "home-empty": (False, True, nothing),
+        "chat-answer": (False, False, answer), "chat-approval": (False, False, approval),
+        "chat-working": (False, False, working), "chat-failed": (False, False, failed),
+        "home-listening": (False, False, listening),
+        "loading": (False, True, lambda page: send(page, {"type": "status", "value": "loading"})),
+        "things": (False, False, click("#things-button")),
+        "things-empty": (False, True, run("document.body.classList.remove('at-home'); document.body.classList.add('at-things');"
+                                          "renderThings({message:'',has_todos:false,notes:[],pins:[],timers:[],projects:[],routines:[]})")),
+        "protocols": (False, False, click("#protocols-button")), "protocol-edit": (False, False, edit_protocol),
+        "everything": (False, False, click("#everything-button")),
+        "about": (False, False, click("#about-button")), "activity": (False, False, click("#activity-button")),
+        "talk-log": (False, False, click("#talk-log-button")), "spending": (False, False, click("#spending-button")),
+        "connect": (False, False, run("renderSetup(['weather','todo','google'].map(plugin=>({plugin}))); openConnect()")),
+        "commands": (False, False, click("[data-commands]")),
+        "stage-idle": (True, False, nothing), "stage-listening": (True, False, listening),
+        "stage-speaking": (True, False, speaking), "stage-answer": (True, False, answer),
+        "stage-approval": (True, False, approval), "stage-working": (True, False, working),
+        "stage-menu": (True, False, click("#stage-menu")),
+        "stage-appearance": (True, False, click("#signal-options")),
+        "stage-views": (True, False, click("#stage-views")),
+        "stage-ambient": (True, False, run("document.querySelector('[data-view=ambient]').click()")),
+        "board": (True, False, lambda page: page.evaluate("board => showBoard(board)", BOARD)),
+        "sunrise": (True, False, run("showWakeup({ringing:true,time:'07:30'})")),
+        "stage-error": (True, False, lambda page: send(page, {"type": "error", "reason": "offline",
+            "message": "I'm offline. Timers, volume, protocols and other instant commands still work."},
+            {"type": "status", "value": "idle"})),
+    }
+    for tab in ("general", "alerts", "voice", "keys", "ai", "plugins", "speed"):
+        found[f"settings-{tab}"] = (False, False, run(f"openSettings('{tab}')"))
+    return found
+
+
+# Text wider than its own box without an ellipsis or a scrollbar, and things outside the window.
+CUT_OFF = """() => [...document.querySelectorAll('button, h1, h2, h3, p, b, small, span, label, li, td')].filter(node => {
+  if (!node.checkVisibility({visibilityProperty: true, opacityProperty: true}) || node.closest('.holo, .only-read-aloud, .eclipse')) return false;
+  const box = node.getBoundingClientRect(), style = getComputedStyle(node);
+  if (!box.width || !node.textContent.trim()) return false;
+  const sideways = box.right > innerWidth + 1 && box.left < innerWidth && box.width > 1;
+  const cut = node.scrollWidth > node.clientWidth + 2 && style.overflowX === 'hidden' && style.textOverflow !== 'ellipsis';
+  return sideways || cut;
+}).slice(0, 5).map(node => node.id || node.className + ': ' + node.textContent.trim().slice(0, 40))"""
+
+
+def shoot(folder, size, names):
+    from desktop_page import chromium, initial_state, open_page, send
+    from playwright.sync_api import sync_playwright
+
+    width, height = map(int, size.split("x"))
+    problems = []
+    with sync_playwright() as playwright:
+        browser = chromium(playwright)
+        for name, (stage, empty, act) in screens(send).items():
+            if name not in names:
+                continue
+            page, errors = open_page(browser, width=width, height=height, reduced=not stage, answers=answers(empty),
+                                     state=initial_state())
+            if stage:
+                page.evaluate("setStage(true)")
+                page.wait_for_timeout(1300)
+            act(page)
+            page.wait_for_timeout(900 if stage else 450)
+            page.screenshot(path=Path(folder) / f"{name}-{size}.jpg", type="jpeg", quality=88)
+            problems += [f"{name} {size}: {text}" for text in errors + page.evaluate(CUT_OFF)]
+            page.context.close()
+        browser.close()
+    return problems
+
+
+def main():
+    words = sys.argv[1:]
+    only = words[words.index("--only") + 1].split(",") if "--only" in words else None
+    sizes = [word for word in words[1:] if word[0].isdigit()] or SIZES
+    Path(words[0]).mkdir(parents=True, exist_ok=True)
+    names = [name for name in screens(None) if not only or any(one in name for one in only)]
+    parts = [(size, names[start::2]) for size in sizes for start in range(2)]
+    with ProcessPoolExecutor(4) as pool:
+        for problems in pool.map(shoot, [words[0]] * len(parts), *zip(*parts)):
+            for problem in problems:
+                print(problem)
+
+
+if __name__ == "__main__":
+    main()

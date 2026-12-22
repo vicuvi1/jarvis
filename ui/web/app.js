@@ -1469,10 +1469,18 @@ function inWords(minutes) {
     : `in ${some(Math.round(minutes / 60), "hour", "hours")}`;
 }
 
+const OFFER_ICONS = {
+  job: '<svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>',
+  today: '<svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v5m8-5v5"/></svg>',
+  mail: '<svg viewBox="0 0 24 24"><path d="M4 6h16v12H4zM4 7l8 6 8-6"/></svg>',
+  memory: '<svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0"/></svg>',
+  notes: '<svg viewBox="0 0 24 24"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20 20"/></svg>',
+};
+
 /* What matters now, the most important first. The first one gets the big card. */
 function offersFrom(data) {
   const offers = [];
-  const offer = (colour, title, note, action, run) => offers.push({ colour, title, note, action, run });
+  const offer = (icon, title, note, action, run) => offers.push({ icon, title, note, action, run });
   const { emails = [], events = [] } = data.google || {};
   const todos = data.todos || [];
   const coming = events.filter((event) => minutesUntil(event.time) >= 0);
@@ -1541,12 +1549,13 @@ function renderOffers(data) {
   $("offers").replaceChildren(...offers.map((offer, index) => {
     const button = make("button", index ? "offer" : "offer main-offer");
     button.type = "button";
-    button.style.setProperty("--c", `var(--${offer.colour})`);
     button.style.animationDelay = `${index * 0.06}s`;
     button.disabled = cannotAsk();
     const text = make("div", "offer-text");
     text.append(make("b", "", offer.title), make("small", "", offer.note));
-    button.append(text, make("span", "", offer.action));
+    const icon = make("i", "offer-icon");
+    icon.innerHTML = OFFER_ICONS[offer.icon];
+    button.append(icon, text, make("span", "", offer.action));
     button.addEventListener("click", offer.run);
     return button;
   }));
@@ -2253,14 +2262,6 @@ setInterval(tickJobClocks, 1000);
 $("dismiss-chat").addEventListener("click", () => {
   openDrawer(null);
   $("stage-chat").focus();
-});
-$("stage-ask")?.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const input = $("stage-ask-input");
-  const text = input.value.trim();
-  if (!text || cannotAsk()) return;
-  input.value = "";
-  window.pywebview?.api?.send_text(text);
 });
 document.querySelectorAll("[data-stage-open]").forEach((button) => {
   button.addEventListener("click", () => {

@@ -1,0 +1,65 @@
+/* The design tokens: every colour, text size, corner and shadow of the window (index.html) and
+   Mini Jarvis (mini.html). The rules are in documentation/design.md. The other stylesheets use
+   these names and never their own values; the hologram, the eclipse, the sunrise and the
+   Appearance backdrops are the exceptions, because they are light and not interface. */
+:root {
+  /* Graphite, darkest at the back */
+  --bg: #090b10;
+  --surface-1: #0f1219;
+  --surface-2: #161a23;
+  --surface-3: #1f2430;
+  --fill: rgba(190, 204, 255, 0.05);
+  --fill-strong: rgba(190, 204, 255, 0.1);
+  --line: rgba(190, 204, 255, 0.09);
+  --line-strong: rgba(190, 204, 255, 0.17);
+  --scrim: rgba(4, 5, 9, 0.66);
+
+  --text: #f1f3f9;
+  --muted: #aeb6c7;
+  --faint: #8d96a9;
+  --ink: #10131f;
+
+  /* The one accent: what you can press, what is chosen, what has the keyboard */
+  --accent: #a9b8ff;
+  --accent-hover: #c2cdff;
+  --accent-soft: rgba(169, 184, 255, 0.13);
+  --accent-line: rgba(169, 184, 255, 0.36);
+
+  /* Meanings. Amber only for "waiting for you", coral only for "went wrong". */
+  --success: #7fd9a9;
+  --warning: #ffc670;
+  --warning-soft: rgba(255, 198, 112, 0.09);
+  --warning-line: rgba(255, 198, 112, 0.4);
+  --danger: #ff937d;
+  --danger-soft: rgba(255, 147, 125, 0.11);
+  --danger-line: rgba(255, 147, 125, 0.36);
+
+  /* What Jarvis is doing */
+  --listening: #8fe6b4;
+  --thinking: #b9a3ff;
+  --speaking: #86ccff;
+  --loading: var(--thinking);
+
+  /* Text: caption, small, buttons, reading, titles, headings, page titles, greeting */
+  --fs-caption: 12px;
+  --fs-small: 13px;
+  --fs-ui: 14px;
+  --fs-body: 15px;
+  --fs-title: 18px;
+  --fs-heading: 24px;
+  --fs-display: 32px;
+  --fs-hero: 44px;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, monospace;
+
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+  --r-full: 999px;
+
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  --shadow-float: 0 24px 64px -16px rgba(0, 0, 0, 0.75), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
