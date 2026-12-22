@@ -216,7 +216,7 @@ async function refreshPerformance() {
 
 
 function showSettingsTab(tab) {
-  document.querySelector(".settings-footer").hidden = tab === "alerts";
+  document.querySelector(".settings-footer").hidden = ["alerts", "speed"].includes(tab);
   for (const button of document.querySelectorAll(".settings-tabs [data-tab]")) {
     if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");

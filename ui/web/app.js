@@ -416,7 +416,7 @@ function workCard(work) {
   if (work.kind === "background") {
     const header = make("button", "task-header");
     header.type = "button";
-    header.append(make("span", "work-kind", work.id + " · " + (TASK_STATUS[work.status] || work.status)),
+    header.append(make("span", "work-kind", TASK_STATUS[work.status] || work.status),
       make("strong", "work-goal", work.goal));
     header.setAttribute("aria-pressed", String(selectedTaskId === work.id));
     header.onclick = () => {

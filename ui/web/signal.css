@@ -80,10 +80,6 @@ body.stage-on .ask:focus-within { border-color:var(--accent-line); }
 #signal-compose #ask-main { grid-area:2/3; }
 #signal-compose .pick { display:none; }
 body:has(#stage-private[aria-pressed="true"]) :is(#live-start, #guide-start) { display:none; }
-.signal-actions #live-start { color:var(--success); border-color:var(--accent-line); background:var(--accent-soft); }
-.signal-actions #live-start::before { content:""; display:inline-block; width:7px; height:7px;
-  margin-right:8px; border-radius:50%; background:currentColor; }
-.signal-actions #live-start:hover { background:var(--accent-soft); }
 .signal-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; margin:16px 0 2vh; }
 .signal-actions button {
   padding:8px 16px;
@@ -108,17 +104,8 @@ body.chat-open .stage-top button.hud-button { padding:0 9px; }
 body.chat-open .signal-stack { align-self:start; grid-row:2; margin-top:39vh; }
 body.chat-open .signal-stack .stage-state { font-size:var(--fs-display); }
 body.chat-open .stage-said { max-height:11vh; }
-body.stage-on.chat-open:not(.board-open) #stage-job:not([hidden]) {
-  display:flex;
-  position:absolute;
-  left:50%;
-  top:auto;
-  bottom:90px;
-  transform:translateX(-50%);
-  width:min(90%,420px);
-  max-height:24vh;
-}
-body.chat-open .stage:has(#stage-job:not([hidden])) .stage-said { display:none; }
+/* The open chat already shows the job and its steps */
+body.chat-open :is(#stage-job, #signal-step) { display:none !important; }
 body.stage-on .main { background:var(--surface-1); }
 body.stage-on .message.user .bubble { background:var(--surface-3); border-color:var(--line-strong); }
 @media(min-width:850px) {
@@ -137,7 +124,6 @@ body.stage-on .message.user .bubble { background:var(--surface-3); border-color:
   .stage-bottom { padding:8px; }
   .signal-stack .stage-said { font-size:var(--fs-ui); margin:6px auto; }
   body.chat-open .signal-stack { margin-top:34vh; }
-  body.stage-on.chat-open:not(.board-open) #stage-job:not([hidden]) { bottom:70px; max-height:22vh; }
 }
 body.stage-on.chat-open .confirm-card:not([hidden]) {
   position:sticky;

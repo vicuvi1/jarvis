@@ -151,7 +151,7 @@
         <div class="thing-card">
           <h3>Protocols</h3>
           <ul id="routines" class="memories"></ul>
-          <button id="new-routine" type="button" class="idea">New routine…</button>
+          <button id="new-routine" type="button" class="idea">New protocol…</button>
         </div>
       </div>
     </section>
@@ -172,9 +172,16 @@
         <div id="protocol-templates" class="protocol-templates" aria-label="Ready-made protocols"></div>
       </div>
       <div id="protocol-editor" class="protocol-editor" hidden>
+        <div class="protocol-bar">
         <label class="protocol-name">Name
           <input id="protocol-name" type="text" maxlength="40" placeholder="work" autocomplete="off">
         </label>
+        <div class="protocol-end">
+          <button id="protocol-save" type="button" class="primary">Save</button>
+          <button id="protocol-test" type="button" class="secondary" title="Saves it, then runs it: reads run for real, everything outward is only written down in History.">Test run</button>
+          <button id="protocol-cancel" type="button" class="secondary">Cancel</button>
+        </div>
+        </div>
         <p id="protocol-say" class="note"></p>
         <div id="protocol-tabs" class="protocol-tabs" role="tablist" aria-label="Protocol">
           <button id="protocol-tab-steps" type="button" role="tab" class="on">Steps</button>
@@ -194,11 +201,6 @@
         </div>
         <p class="note">Or add a step yourself:</p>
         <div id="protocol-add" class="ideas" aria-label="Add a step"></div>
-        </div>
-        <div class="protocol-end">
-          <button id="protocol-save" type="button" class="primary">Save</button>
-          <button id="protocol-test" type="button" class="secondary" title="Saves it, then runs it: reads run for real, everything outward is only written down in History.">Test run</button>
-          <button id="protocol-cancel" type="button" class="secondary">Cancel</button>
         </div>
       </div>
     </section>
@@ -297,8 +299,8 @@
             </select>
           </label>
           <div class="setting">
-            <span class="setting-text"><span class="setting-title">Backup my data</span><span id="backup-status" role="status" class="note">Saves a zip of your memories, notes, protocols and history (no recordings).</span></span>
-            <span class="setting-actions"><button type="button" id="backup-data" class="secondary small">Backup now</button></span>
+            <span class="setting-text"><span class="setting-title">Back up my data</span><span id="backup-status" role="status" class="note">Saves a zip of your memories, notes, protocols and history (no recordings).</span></span>
+            <span class="setting-actions"><button type="button" id="backup-data" class="secondary small">Back up now</button></span>
           </div>
         </section>
         <section class="card alert-card" data-tab="alerts" hidden>
@@ -521,12 +523,12 @@
           <p class="note" id="performance-summary" aria-live="polite"></p>
           <div class="bars" id="performance-bars"></div>
           <p class="note" id="performance-health"></p>
-          <p class="note">Speech end is estimated from quiet audio. Output means the first completed device write. Bluetooth and speaker delay can add time.</p>
+          <p class="note">Speech end is estimated from quiet audio. Output is when the first sound is sent to the speakers. Bluetooth and speaker delay can add time.</p>
           <div class="setting-actions"><button type="button" class="secondary small" id="performance-refresh">Refresh measurements</button></div>
         </section>
         <section class="card" data-tab="speed">
           <h3>Reliability</h3>
-          <table><thead><tr><th>Measure</th><th>Last 7 days</th><th>Previous 7</th></tr></thead>
+          <table><thead><tr><th>Measure</th><th>Last 7 days</th><th>Previous 7 days</th></tr></thead>
             <tbody id="reliability"></tbody>
           </table>
           <p class="note">Rates use logged turns and completed tool calls. Private chat is excluded. Missed speech counts empty voice transcripts.</p>
@@ -642,7 +644,7 @@
         <h3>Your city</h3>
         <form id="city-form" class="inline-form" autocomplete="off">
           <input id="city" type="text" placeholder="Chisinau" aria-label="Your city">
-          <button type="submit" class="primary">Save</button>
+          <button type="submit" class="secondary">Save</button>
         </form>
         <p id="city-note" class="note" role="status">For “What's the weather?” and rain warnings.</p>
       </section>
@@ -654,7 +656,7 @@
         </ol>
         <form id="todoist-form" class="inline-form" autocomplete="off">
           <input id="todoist-token" type="password" placeholder="API token" aria-label="Todoist API token">
-          <button type="submit" class="primary">Connect</button>
+          <button type="submit" class="secondary">Connect</button>
         </form>
         <p id="todoist-note" class="note" role="status"></p>
       </section>

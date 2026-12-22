@@ -59,7 +59,7 @@ function renderAutomation(data) {
     const head = make("div", "queue-heading");
     const when = new Date(job.started * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
     head.append(make("span", "task-status " + job.status, label),
-      make("span", "queue-time", "#" + job.id.replace("task-", "") + " · " + when));
+      make("span", "queue-time", when));
     row.append(head, make("p", "task-goal", job.goal));
     const references = [job.project, job.format_from && "Format from " + job.format_from];
     for (const kind of ["Preference", "Project note"]) {
@@ -78,7 +78,7 @@ function renderAutomation(data) {
       if (stageOn) openDrawer("chat");
       $("confirm-no").focus();
     });
-    if (isOpen(job)) action("Cancel", () => window.pywebview.api.cancel_task(job.id));
+    if (isOpen(job)) action("Stop task", () => window.pywebview.api.cancel_task(job.id));
     if (job.board) action("Open report", async () => {
       if (await window.pywebview.api.show_report(job.id)) closePanels();
       else throw new Error("Report unavailable");

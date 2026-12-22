@@ -63,6 +63,7 @@ function showProtocols(answer) {
   const { protocols, error, message, running } = answer;
   rememberProtocolInfo(answer);
   drawTemplates();
+  $("protocols-title").textContent = "Protocols";
   editing = null;
   $("protocol-editor").hidden = true;
   $("protocol-home").hidden = false;
@@ -78,7 +79,7 @@ function protocolCard(protocol) {
   const title = make("div", "protocol-title");
   title.append(make("h3", "", protocol.name), make("small", "", [`Say “start ${protocol.name} protocol”`,
     ...(protocol.when || [])].join(" · ")));
-  const run = make("button", "primary small", "Run");
+  const run = make("button", "secondary small", "Run");
   run.type = "button";
   run.addEventListener("click", async () => {
     run.disabled = true;
@@ -103,6 +104,7 @@ function editProtocol(protocol) {
     triggers: protocolTriggersFrom(protocol), inputs: protocol?.inputs || {} };
   $("protocol-home").hidden = true;
   $("protocol-editor").hidden = false;
+  $("protocols-title").textContent = protocol ? "Edit protocol" : "New protocol";
   $("protocol-name").value = editing.name;
   $("protocol-tab-history").disabled = $("protocol-tab-versions").disabled = editing.id === null;
   $("protocol-test").disabled = false;
