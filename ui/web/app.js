@@ -1858,6 +1858,20 @@ async function saveCity(event) {
   refreshDashboard();
 }
 
+async function connectClaude(event) {
+  event.preventDefault();
+  const typed = $("claude-key").value.trim();
+  if (!typed) return;
+  tell("claude-note", "Checking with Claude…", true);
+  const result = await window.pywebview.api.connect_claude(typed);
+  if (result.error) return tell("claude-note", result.error, false);
+  $("claude-key").value = "";
+  tell("claude-note", result.restart ? "Saved. Quit Jarvis and start it again to use it everywhere."
+    : "Saved. Jarvis is starting; the first time it downloads its speech models.", true);
+  hideBanner();
+  refreshDashboard();
+}
+
 async function connectTodoist(event) {
   event.preventDefault();
   const token = $("todoist-token").value.trim();
@@ -2087,6 +2101,8 @@ $("limit-form").addEventListener("submit", async (event) => {
 $("setup-button").addEventListener("click", () => openConnect());
 $("connect-close").addEventListener("click", closePanels);
 $("city-form").addEventListener("submit", saveCity);
+$("claude-form").addEventListener("submit", connectClaude);
+$("claude-key-change").addEventListener("click", () => openConnect("claude"));
 $("todoist-form").addEventListener("submit", connectTodoist);
 $("google-connect").addEventListener("click", connectGoogle);
 document.querySelectorAll("[data-page]").forEach((button) => {
@@ -2315,5 +2331,7 @@ window.addEventListener("pywebviewready", async () => {
   if (state.error) {
     setStatus("error");
     showBanner(state.error);
+    openConnect("claude");
+    $("claude-key").focus();
   }
 });

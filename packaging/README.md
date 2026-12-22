@@ -38,8 +38,8 @@ Start menu shortcut and an uninstaller (Windows Settings → Apps → Jarvis).
 
 - Settings, notes, history and logs are in `%LOCALAPPDATA%\Jarvis`. Installing a newer version
   or uninstalling does not touch them. Delete that folder by hand to remove everything.
-- Plugin keys and the Google login are in Windows Credential Manager, and
-  `ANTHROPIC_API_KEY` is a Windows environment variable: both are also untouched.
+- The Claude key you paste in Connect, plugin keys and the Google login are in Windows Credential
+  Manager: also untouched.
 - The speech models are not in the installer: Jarvis downloads them on first start.
 - The installer is not signed, so Windows SmartScreen will warn ("More info" → "Run anyway").
 - The update check only works while the GitHub repository is public: for a private one

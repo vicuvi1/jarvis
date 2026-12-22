@@ -180,6 +180,9 @@ async def test_the_setup_reminder_goes_away_step_by_step(tmp_path, monkeypatch):
         app = make_app(tmp_path, monkeypatch)
         app.manager.data_dir = tmp_path / "plugins"
         await app.manager.load_all()
+        app.api_key = None
+        assert [item["plugin"] for item in app.missing_setup()] == ["claude", "weather", "google", "todo"]
+        app.api_key = "test"
         assert [item["plugin"] for item in app.missing_setup()] == ["weather", "google", "todo"]
         app.settings.set("plugin.weather.city", "Chisinau")
         Secrets("todo").set("token", "test")

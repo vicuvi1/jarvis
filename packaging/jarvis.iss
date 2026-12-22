@@ -32,7 +32,7 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
+Name: "desktopicon"; Description: "Create a desktop shortcut"
 
 [InstallDelete]
 ; Files of an older version that the new one no longer has would otherwise stay behind.

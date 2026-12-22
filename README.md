@@ -33,11 +33,9 @@ Open PowerShell in the project folder.
 
    All commands below use `.\.venv\Scripts\python`, so you don't need to activate the venv.
 
-3. Set your Anthropic API key for your user account (open a new terminal afterwards):
-
-   ```powershell
-   setx ANTHROPIC_API_KEY "sk-ant-..."
-   ```
+3. Start Jarvis (below) and paste your Claude API key in its window. It is checked with Claude and
+   kept in the Windows Credential Manager. To change it: ⚙ → AI that answers → Claude API key.
+   An `ANTHROPIC_API_KEY` environment variable also works when no key was pasted.
 
    Other secrets (for example a Deepgram key, or plugin API keys) are entered in the
    settings page and stored in the Windows Credential Manager via `keyring`, never in files.
@@ -61,7 +59,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 This makes `dist\Jarvis\Jarvis.exe` (a folder of about 1 GB; copy the whole folder if you
 move it). The exe keeps your settings, notes and history in `%LOCALAPPDATA%\Jarvis`, so
-rebuilding never loses them. The API key still comes from `ANTHROPIC_API_KEY`.
+rebuilding never loses them. Paste the Claude API key in its window once.
 
 ### Option B: run from the source folder
 
@@ -133,7 +131,7 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
   UK voices and is English-only: in other languages Jarvis uses Piper. Its model (~120 MB with
   the voices) downloads the first time you pick it.
   Saved in `data/jarvis.db`.
-- If `ANTHROPIC_API_KEY` is missing, the window says so instead of starting.
+- Without a Claude API key the window opens Connect, where you paste it.
 - Logs: `logs/jarvis.log`. To run with a console for debugging: `.\.venv\Scripts\python -m ui.app`.
 
 Closing the window hides Jarvis to the tray (bottom right of the taskbar); Ctrl+1 keeps

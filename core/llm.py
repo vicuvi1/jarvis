@@ -71,6 +71,21 @@ def claude_client(timeout: float = 60, retries: int = 2,
                                     timeout=timeout, max_retries=retries)
 
 
+def key_problem(key: str) -> str | None:
+    """Ask Claude's server whether the key works (listing models is free). None when it does,
+    else one sentence for the user."""
+    try:
+        with anthropic.Anthropic(api_key=key, timeout=15, max_retries=1) as client:
+            client.models.list(limit=1)
+    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
+        return "Claude rejected this key. Copy it again and paste all of it."
+    except anthropic.APIConnectionError:
+        return "Can't reach Claude to check the key. Check your internet and try again."
+    except anthropic.APIError:
+        return "Claude couldn't check the key right now. Try again in a minute."
+    return None
+
+
 async def complete(messages: list, *, system: str, model: str, max_tokens: int,
                    log_usage: Callable[..., None] | None = None, tools: list | None = None,
                    effort: str | None = None, thinking: dict | None = None,

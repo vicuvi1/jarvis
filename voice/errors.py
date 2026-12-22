@@ -4,8 +4,8 @@ import re
 import anthropic
 from pipecat.utils.errors import ErrorCategory
 
-KEY_REJECTED = ("Claude rejected the API key. Check ANTHROPIC_API_KEY "
-                "(setx ANTHROPIC_API_KEY \"sk-ant-...\") and restart Jarvis.")
+KEY_REJECTED = ("Claude rejected the API key. Paste a new one in the settings, under "
+                "AI that answers.")
 NO_CREDIT = "Your Anthropic account is out of credit. Add credit at console.anthropic.com."
 OTHER_KEY_REJECTED = ("{name} rejected its API key. Remove it and add it again in the settings, "
                       "under AI that answers.")

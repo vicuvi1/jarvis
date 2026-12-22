@@ -20,7 +20,7 @@ from webview.dom import DOMEventHandler
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from brain.pipeline import IDLE_RESET_SECS
-from core import alerts, backup, mistakes, providers, retention
+from core import alerts, backup, llm, mistakes, providers, retention
 from core.clipboard import set_clipboard_text
 from core.continuity import pin, pinned
 from core.conversations import Conversations, write_titles
@@ -45,7 +45,7 @@ from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
 from core.questions import open_questions, settle
 from core.secrets import Secrets
-from core.settings import Settings, env_var
+from core.settings import CLAUDE_KEY, Settings, env_var
 from core.turns import RECORDINGS_DIR, load_recording, recent_turns, speed_per_ai
 from core.usage import log_usage, spend_report
 from core.work import ACTIVE
@@ -81,10 +81,7 @@ WEB_DIR = PROJECT_DIR / "ui" / "web"
 ICON = PROJECT_DIR / "ui" / "jarvis.ico"
 GAIN_OPTIONS = {"off": "Off", "auto": "Auto (recommended)", "12": "+12 dB", "20": "+20 dB",
                 "28": "+28 dB"}
-MISSING_KEY_MESSAGE = (
-    "ANTHROPIC_API_KEY is not set. Open PowerShell, run "
-    'setx ANTHROPIC_API_KEY "sk-ant-..." and then restart Jarvis.'
-)
+MISSING_KEY_MESSAGE = "Paste your Claude API key in Connect and Jarvis can start."
 LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)",
                 "wake_word": "Wake word: start with \"Jarvis\""}
 WEATHER_EVERY_SECS = 600
@@ -98,6 +95,7 @@ GOODBYE_SECS = 2.5
 DICTATION_NOT_TYPED = "Nothing was typed: let go of Ctrl after dictating."
 # The only pages the Connect buttons may open.
 SETUP_PAGES = {
+    "claude": "https://console.anthropic.com/settings/keys",
     "google_project": "https://console.cloud.google.com/projectcreate",
     "google_calendar": "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
     "google_gmail": "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
@@ -261,6 +259,9 @@ class Api:
 
     def connect_google(self) -> dict:
         return self._app.connect_google()
+
+    def connect_claude(self, key: str) -> dict:
+        return self._app.connect_claude(key)
 
     def connect_todoist(self, token: str) -> dict:
         return self._app.connect_todoist(token)
@@ -584,7 +585,7 @@ class JarvisApp:
         self.manager.bus.subscribe("project", self.on_project)
         self.mcp = McpManager(self.settings, self.db)
         self.reply = ""
-        self.api_key = env_var("ANTHROPIC_API_KEY")
+        self.api_key = env_var(CLAUDE_KEY)
         self.window = None
         self.mini: MiniJarvis | None = None
         self.to_page = queue.Queue()
@@ -1278,6 +1279,19 @@ class JarvisApp:
         self.google_cache = (0.0, None)
         return {"error": problem}
 
+    def connect_claude(self, key: str) -> dict:
+        """Save the Claude key only if Claude accepts it, then start (or restart) the engine.
+        Plugins that are already loaded keep the old key until Jarvis is started again."""
+        key = key.strip()
+        problem = llm.key_problem(key)
+        if problem:
+            return {"error": problem}
+        already_running = self.engine is not None
+        Secrets("app").set(CLAUDE_KEY, key)
+        self.api_key = key
+        self.restart_engine()
+        return {"error": None, "restart": already_running}
+
     def connect_todoist(self, token: str) -> dict:
         """Save the token only if Todoist accepts it."""
         plugin = self.plugin("todo")
@@ -1296,8 +1310,11 @@ class JarvisApp:
         return {"error": None}
 
     def missing_setup(self) -> list[dict]:
-        """What the plugins that are on still need from the user, as {plugin, text}."""
+        """What the plugins that are on still need from the user, as {plugin, text}.
+        First of all the Claude key, when nobody else answers."""
         missing = []
+        if not self.someone_can_answer():
+            missing.append({"plugin": "claude", "text": "Paste your Claude API key"})
         if self.plugin("weather") and not self.plugin_settings("weather").get("city"):
             missing.append({"plugin": "weather", "text": "Type your city for the weather"})
         if self.plugin("google"):

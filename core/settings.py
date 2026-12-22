@@ -3,10 +3,14 @@ import json
 import os
 import sqlite3
 
+from core.secrets import Secrets
+
 try:
     import winreg
 except ImportError:
     winreg = None
+
+CLAUDE_KEY = "ANTHROPIC_API_KEY"
 
 DEFAULTS = {
     "input_device": None,
@@ -98,11 +102,14 @@ class Settings:
 
 
 def env_var(name: str) -> str | None:
-    """Read an environment variable, falling back to the user's saved Windows variables.
+    """Read an environment variable, falling back to the user's saved Windows variables. A Claude
+    key pasted in the Connect window (Windows Credential Manager) comes first.
 
     `setx` saves to the registry but only programs started afterwards see it, so a Jarvis
     started from an old Explorer or terminal would otherwise miss a freshly set key.
     """
+    if name == CLAUDE_KEY and (saved := Secrets("app").get(CLAUDE_KEY)):
+        return saved
     value = os.environ.get(name)
     if value or winreg is None:
         return value or None

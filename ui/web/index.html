@@ -482,7 +482,7 @@
             </select>
           </label>
           <ul id="providers" class="memories"></ul>
-          <div class="setting-actions"><button id="provider-new" type="button" class="secondary small">Add a provider</button></div>
+          <div class="setting-actions"><button id="claude-key-change" type="button" class="secondary small">Claude API key</button><button id="provider-new" type="button" class="secondary small">Add a provider</button></div>
           <form id="provider-form" class="provider-form" autocomplete="off" hidden>
             <label>Service <select id="provider-preset"></select></label>
             <label>Name <input id="provider-name" type="text"></label>
@@ -640,6 +640,18 @@
       </button>
     </div>
     <div class="panel-body">
+      <section id="connect-claude" class="card">
+        <h3>Claude API key</h3>
+        <ol class="guide">
+          <li><span>Open the Anthropic Console and create an <b>API key</b>. The account needs credit.</span><button type="button" class="secondary small" data-page="claude">Open Console</button></li>
+          <li><span>Paste it here. It is kept in Windows Credential Manager.</span></li>
+        </ol>
+        <form id="claude-form" class="inline-form" autocomplete="off">
+          <input id="claude-key" type="password" placeholder="sk-ant-…" aria-label="Claude API key">
+          <button type="submit" class="secondary">Save</button>
+        </form>
+        <p id="claude-note" class="note" role="status"></p>
+      </section>
       <section id="connect-weather" class="card">
         <h3>Your city</h3>
         <form id="city-form" class="inline-form" autocomplete="off">

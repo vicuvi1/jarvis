@@ -156,7 +156,7 @@ class SelfCheckPlugin(BasePlugin):
         checks = [Check(True, "the internet works") if internet
                   else Check(False, "I can't reach Claude's server, so the internet may be down")]
         checks.append(Check(True, "the Claude key is set") if env_var("ANTHROPIC_API_KEY")
-                      else Check(False, "the Claude key is missing", "ANTHROPIC_API_KEY is not set"))
+                      else Check(False, "the Claude key is missing", "Paste your Claude API key in Connect"))
         checks += self.plugin_checks()
         tools = self.ctx.safe_tools()
         if "google__calendar_today" in tools and internet:
