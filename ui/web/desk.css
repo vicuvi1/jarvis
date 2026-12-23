@@ -72,5 +72,7 @@ body:is([data-motion="still"], [data-graphics="minimal"]) .desk { animation: non
   body.stage-on.desk-open .stage-top { gap: 4px; padding-inline: 12px; }
   body.stage-on.desk-open :is(.stage-name, .stage-clock, .stage-hint) { display: none; }
   body.stage-on.desk-open .stage-top button.hud-button span { display: none; }
+  /* It has its own rule by id in style.css; its icon and tooltip stay */
+  body.stage-on.desk-open.chat-open #stage-exit span { display: none; }
   body.stage-on.desk-open .stage-top .hud-button { padding-inline: 9px; }
 }
