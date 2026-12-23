@@ -481,6 +481,7 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 .media-card.video { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: var(--surface-2); color: var(--text); font-size: var(--fs-body); }
 .media-play { font-size: var(--fs-title); color: var(--accent); }
 .media-card.video-player { display: block; width: min(520px, 100%); background: #000; }
+.media-card.video-player video { display: block; width: 100%; }
 .message.found .bubble { animation: found 1.6s ease-out; }
 @keyframes found { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 3px transparent; } }
 .message.overheard { opacity: 0.55; }

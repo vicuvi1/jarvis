@@ -181,6 +181,7 @@ function decorateConfirm() {
 }
 
 function answerApproval(id, yes) {
+  if (yes) document.dispatchEvent(new Event("approval-given")); // the hologram's ripple
   window.pywebview.api.answer_approval(id, yes);
 }
 

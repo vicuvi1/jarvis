@@ -21,6 +21,10 @@ interface.
 7. **What is long folds or scrolls.** Plugin settings are folded, lists fade out at the edge.
 8. **Movement only with `transform` and `opacity`**, and nothing endless while Jarvis rests (no graphics card).
 
+Two movements have a meaning, run once and are off with Still, Minimal or reduced motion. A new picture or
+video is uncovered while it zooms out (`.reveal` in `motion.css`). One ring runs through the hologram when
+Jarvis starts listening, also when you interrupt, and when you press yes in the window (`ripple` in `orb.js`).
+
 ## Values
 
 | What | Values |

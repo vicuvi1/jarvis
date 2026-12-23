@@ -587,7 +587,10 @@ function answerConfirm(answer) {
   if (review) return answerApproval(review, answer === "yes");
   const newest = approvalList.at(-1);
   if (newest) answerApproval(newest.id, answer === "yes");
-  else window.pywebview.api.answer_button(answer);
+  else {
+    if (answer === "yes") document.dispatchEvent(new Event("approval-given"));
+    window.pywebview.api.answer_button(answer);
+  }
 }
 
 /* The list on the left: background work, then your conversations, newest first. The one on
@@ -809,8 +812,11 @@ function showMedia(media) {
   const open = () => window.pywebview.api.open_media(media.number);
   let shown;
   if (media.kind === "video" && media.src) {
-    shown = make("video", "media-card video-player");
-    Object.assign(shown, { src: media.src, controls: true, preload: "metadata", playsInline: true });
+    shown = make("div", "media-card video-player");
+    const player = make("video");
+    Object.assign(player, { src: media.src, controls: true, preload: "metadata", playsInline: true });
+    player.addEventListener("loadedmetadata", () => shown.classList.add("reveal"), { once: true });
+    shown.append(player);
   } else {
     shown = make("button", `media-card ${media.kind}`);
     shown.title = `Open ${media.name}`;
@@ -818,6 +824,7 @@ function showMedia(media) {
       const picture = make("img");
       picture.src = media.src;
       picture.alt = media.name;
+      picture.addEventListener("load", () => shown.classList.add("reveal"), { once: true });
       shown.append(picture);
     } else {
       shown.append(make("span", "media-play", "▶"), make("span", "", media.name));

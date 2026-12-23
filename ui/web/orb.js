@@ -50,6 +50,11 @@ function pin(x,y,h,r){
 
 let epoch=paused?-5:-.18,echoes=[],hit=-1,previous=0;
 const clamp=x=>max(0,min(1,x));
+// One wave runs outwards when Jarvis starts listening or gets a yes in the window. Then it is gone.
+const RIPPLE_SECS=1;
+let ripples=[],heardState="";
+function ripple(){if(frame&&!paused)ripples=[...ripples.slice(-1),time]}
+document.addEventListener("approval-given",ripple);
 function smooth(x){x=clamp(x);return x*x*(3-2*x)}
 const springs=new Map();
 function spring(key,target,hz,drag,dt){
@@ -191,6 +196,11 @@ function draw(dt,input,bands){
  const energy=min(1,abs(springs.get('spread').v)/250);
  if(amp>.24&&amp>previous+.018&&time-hit>.19){echoes.push([time,amp]);hit=time}
  previous=amp;echoes=echoes.filter(e=>time-e[0]<1.17);
+ ripples=ripples.filter(start=>time-start<RIPPLE_SECS);
+ const rippling=ripples.map(start=>{
+  const age=(time-start)/RIPPLE_SECS;
+  return {radius:30+390*(1-(1-age)**2),power:(1-age)**1.4*strength}
+ });
 
  let axis=-.39+.14*sin(turn*1.7)+.28*listen-.65*(1-open)+.13*(open-lock);
  let face=.32+.37*idle+.62*listen+.22*speak+.55*sweep+.06*sin(turn*1.63)+.17*(1-open);
@@ -241,6 +251,8 @@ function draw(dt,input,bands){
  // Coaxial circles projected through a perspective camera. Positive Z faces the viewer.
  const lensD=1210+180*sin(turn*.83)-155*focus;
  function project(x,r,a){
+  // Lines are pushed outwards for a moment while a ripple passes them.
+  for(const wave of rippling)r+=26*wave.power*exp(-(((r-wave.radius)/34)**2));
   // Shape the outer bands before perspective projection. Leave the central lens round.
   if(shape==="facets" && r>72){
    const angle=a+turn*.24;
@@ -748,6 +760,13 @@ function draw(dt,input,bands){
  }});
  show(offline,()=>{for(let i=0;i<7;i++)filament(0,234,i*.91,.55,210,3,.7)});
 
+ for(const {radius,power} of rippling){
+  const ring=new Path2D();ring.arc(0,0,radius,0,TAU);
+  stroke(ring,ink(h,70,.1*power),26);
+  stroke(ring,ink(h,78,.3*power),8);
+  stroke(ring,ink(h,92,.95*power),2.2);
+ }
+
  // The nucleus floats in the common focal plane, behind the nearest rim.
  ctx.save();ctx.globalCompositeOperation='lighter';
  const live=ignite*(1-.97*compare-.8*switching-.88*move-.66*report-.43*multi-.4*privacy-.65*offline);
@@ -902,6 +921,8 @@ function update(now){
    }
  }
  last=paused ? 0 : now;
+ if(body.dataset.state==="listening" && heardState!=="listening")ripple();
+ heardState=body.dataset.state;
  const dt=paused ? 0 : min(.1,elapsed/1000);
  time+=dt;
  const next=pose();

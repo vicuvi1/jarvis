@@ -6,6 +6,30 @@ body.stage-on .board-card { animation:signal-card-in .32s cubic-bezier(.22,.76,.
   from { opacity:.6; translate:0 8px; }
   to { opacity:1; translate:0 0; }
 }
+/* A new picture is uncovered from the top while it zooms out. The cover has the colour of what
+   is behind it and is gone (scaleY(0)) whenever the animation doesn't run. */
+.reveal { position:relative; }
+.reveal::after {
+  content:"";
+  position:absolute;
+  inset:-1px; /* no hairline of the picture at the edge */
+  background:var(--bg);
+  transform:scaleY(0);
+  transform-origin:bottom;
+  pointer-events:none;
+  animation:reveal-cover .7s cubic-bezier(.65,0,.2,1) backwards;
+}
+body.stage-on .reveal::after, .board-card .reveal::after { background:var(--surface-1); }
+.reveal :is(img,video) { animation:reveal-zoom 1s cubic-bezier(.22,.76,.2,1) backwards; }
+/* On a report the pictures follow their cards, one after the other. */
+.board-card .reveal, .board-card .reveal::after, .board-card .reveal img { animation-delay:inherit; }
+@keyframes reveal-cover { from { transform:scaleY(1); } }
+@keyframes reveal-zoom { from { transform:scale(1.22); } }
+body:is([data-graphics="minimal"],[data-motion="still"],[data-motion-budget="low"]) .reveal :is(img,video) { animation:none !important; }
+body:is([data-graphics="minimal"],[data-motion="still"],[data-motion-budget="low"]) .reveal::after { animation:none !important; }
+@media(prefers-reduced-motion:reduce) {
+  .reveal::after, .reveal :is(img,video) { animation:none !important; }
+}
 body:is([data-graphics="minimal"],[data-motion="still"],[data-motion-budget="low"]) :is(.board-card,.stage-job,.voice-start i,.holo canvas,.rail) {
   animation:none !important;
   transition:none !important;

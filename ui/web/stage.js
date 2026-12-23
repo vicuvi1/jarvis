@@ -225,6 +225,7 @@ function pictureCard(node, card) {
     const picture = make("img");
     picture.src = card.picture;
     picture.alt = card.title;
+    frame.classList.add("reveal");
     frame.append(picture);
   }
   if (card.kind === "video") {
