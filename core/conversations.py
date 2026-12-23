@@ -101,7 +101,7 @@ class Conversations:
 
     def first_request(self, conversation: int) -> str:
         """The first thing the user said that is more than a yes or thanks."""
-        said = [text for (text,) in self.db.execute(
+        said = [text.replace(" (Automatic morning briefing.)", "") for (text,) in self.db.execute(
             "SELECT text FROM history WHERE conversation = ? AND role = 'user' ORDER BY id",
             (conversation,))]
         return next((text for text in said if not SHORT_ANSWER.fullmatch(text)), said[0])

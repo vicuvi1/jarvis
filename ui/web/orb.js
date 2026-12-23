@@ -217,7 +217,7 @@ function draw(dt,input,bands){
  radius+=volume*(loud*90-52)+question*12+music*30*(bands?.[1]||0);
  radius+=kick*(15*impact+8*sin(phase*2)+9*surge);radius+=8*field-22*gathering+12*release-18*seal;
  ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='source-over';
- ctx.fillStyle=backdrops[options.backdrop] || "#05070b";ctx.fillRect(0,0,width,height);
+ ctx.fillStyle=backdrops[options.backdrop] || "#090b10";ctx.fillRect(0,0,width,height);
 
  ctx.translate(width/2+pointerX*scale*19,height/2+pointerY*scale*13);
  ctx.scale(scale,scale);
@@ -607,7 +607,7 @@ function draw(dt,input,bands){
   ctx.restore()
  }
  function dim(k){
-  ctx.save();ctx.globalCompositeOperation='source-over';ctx.fillStyle='rgba(5,7,11,'+clamp(k)+')';
+  ctx.save();ctx.globalCompositeOperation='source-over';ctx.fillStyle='rgba(9,11,16,'+clamp(k)+')';
   ctx.fillRect(-3000,-3000,6000,6000);ctx.restore()
  }
  function link(x,y,X,Y,t,k){
@@ -821,9 +821,9 @@ function draw(dt,input,bands){
  if(bed>.005){let f=bed*smooth((time-since[39]-1.05)/.8);dim(f);ctx.save();ctx.scale(1/zoom,1/zoom);if(f>.05)pin(0,0,245,f*(2.1+.65*sin(time*2)));ctx.restore()}
  dim(quiet*.54);
  if(sleep>.001){
-  ctx.fillStyle='rgba(5,7,11,'+sleep*(.73+.1*sin(time*1.28))+')';ctx.fillRect(-1600,-1600,3200,3200)
+  ctx.fillStyle='rgba(9,11,16,'+sleep*(.73+.1*sin(time*1.28))+')';ctx.fillRect(-1600,-1600,3200,3200)
  }
- if(!paused&&age<.78){ctx.fillStyle='rgba(5,7,11,'+(1-smooth((age+.15)/.93))+')';ctx.fillRect(-1500,-1500,3000,3000)}
+ if(!paused&&age<.78){ctx.fillStyle='rgba(9,11,16,'+(1-smooth((age+.15)/.93))+')';ctx.fillRect(-1500,-1500,3000,3000)}
 }
 
 // State numbers follow the Axis VI poses. Only real app events select them.

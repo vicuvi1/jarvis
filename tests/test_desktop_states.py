@@ -521,3 +521,59 @@ def test_rapid_state_changes_end_on_the_last_one_and_are_said_once(page):
     page.wait_for_timeout(700)
     assert label(page) == "Mic ready"
     assert page.evaluate("window.announced") in ([], ["Mic ready"])
+
+
+def test_a_failure_is_explained_once(page):
+    failed_turn(page, reason="not_found")
+    assert page.locator("#chat .outcome-card").count() == 0, "the failed step already says it"
+    assert page.locator("#chat .step.error").is_visible()
+    assert page.locator("#headline").text_content() == "What's next?"
+    page.evaluate("setStage(true)")
+    page.evaluate("openDrawer(null)")
+    assert label(page) == "Action failed"
+    assert not page.locator("#stage-outcome .outcome-text").is_visible()
+    assert "took too long" in page.locator("#stage-said").text_content()
+
+
+def test_the_chat_stays_at_its_end_when_the_view_changes(page):
+    page.evaluate("setStage(true)")
+    for number in range(8):
+        voice_turn(page, f"Question {number}")
+        send(page, {"type": "assistant", "text": "A longer answer. " * 20}, {"type": "assistant_end"},
+             {"type": "status", "value": "idle"})
+    page.evaluate("scrollDown()")
+    left = "chat => chat.scrollHeight - chat.scrollTop - chat.clientHeight"
+    page.evaluate("setStage(false)")
+    page.set_viewport_size({"width": 1100, "height": 620})
+    page.wait_for_timeout(300)
+    assert page.locator("#chat").evaluate(left) < 2
+    page.locator("#chat").hover()
+    page.mouse.wheel(0, -900)
+    page.wait_for_timeout(100)
+    page.set_viewport_size({"width": 1100, "height": 560})
+    page.wait_for_timeout(300)
+    assert page.locator("#chat").evaluate(left) > 400, "reading older messages"
+
+
+@pytest.mark.parametrize("width", [1024, 1920])
+def test_messages_line_up_with_the_typing_box_and_times_with_their_bubble(browser, width):
+    page, errors = open_page(browser, width=width, height=700)
+    page.add_style_tag(content=".chat { overflow-y: scroll; }")
+    for words in ("Change it.", "Not that one.", "The other one."):
+        voice_turn(page, words)
+    send(page, {"type": "assistant", "text": "Done."}, {"type": "assistant_end"},
+         {"type": "status", "value": "idle"})
+    page.wait_for_timeout(500)
+    boxes = page.evaluate("""() => {
+      const box = node => { const {left, right} = node.getBoundingClientRect(); return {left, right}; };
+      const said = [...document.querySelectorAll('.message.user')];
+      return {ask: box(document.getElementById('ask')), row: box(said.at(-1)),
+              bubble: box(said.at(-1).querySelector('.bubble')), time: box(said.at(-1).querySelector('.meta span')),
+              times: said.map(node => node.querySelector('.meta span').checkVisibility())};
+    }""")
+    assert abs(boxes["row"]["left"] - boxes["ask"]["left"]) <= 1
+    assert abs(boxes["row"]["right"] - boxes["ask"]["right"]) <= 1
+    assert abs(boxes["bubble"]["right"] - boxes["time"]["right"]) <= 8
+    assert boxes["times"] == [False, False, True], "said in one go: one time"
+    page.context.close()
+    assert errors == []

@@ -547,6 +547,11 @@ Each plugin = folder `plugins/<name>/` with:
 - The look (`documentation/design.md`): colours, text sizes and corners come from `ui/web/tokens.css`; other
   stylesheets use the names, never their own values (`tests/test_design.py`). `scripts/ui_tour.py <folder>` takes
   a picture of every screen with made-up data
+  A failure is explained once: the failed step in the chat, Jarvis's own words on the big screen; the red card
+  only when there is something to do ("Ask again", "Open Connect"). The stage is one flat colour, the same as
+  the hologram's canvas (`backdrops` in `orb.js`), or a dark patch shows behind the rings
+- Closing by name (`close_apps`, `plugins/system`): a document is also found by the title its window shows
+  (without ".pdf"), and a page in a browser closes with Ctrl+W in that window, never the whole browser
 - Mini Jarvis (`ui/mini.py`, `mini.html`, setting `mini_window`): a second pywebview window, made with
   `focus=False` and shown with Windows' ShowWindow(SW_SHOWNOACTIVATE); pywebview's `show()` would take
   the keyboard. Never set `on_top` from a thread (it can freeze the app) and never make it

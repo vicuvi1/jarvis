@@ -1,5 +1,5 @@
 """Pictures of every screen of the desktop window, filled with made-up data (no engine, no
-account, no microphone). Run: python scripts/ui_tour.py <folder> [1440x900 ...] [--only name]
+account, no microphone). Run: python scripts/ui_tour.py <folder> [1920x1080 ...] [--only name]
 Sizes run side by side. It also says when text sticks out of the window or a page has an error."""
 import json
 import sys
@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 NOW = time.time()
-SIZES = ["1440x900", "1024x768"]
+SIZES = ["1920x1080", "1440x900", "1024x768"]
 LONG = "Compare the three apartments near the university by rent, commute, noise and what the contract says about leaving early"
 
 

@@ -13,7 +13,7 @@ import time
 from ctypes import wintypes
 
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
-from plugins.system.plugin import ask_to_close, open_windows, windows_of
+from plugins.system.plugin import BROWSERS, ask_to_close, open_windows, windows_of
 
 SW_MAXIMIZE = 3
 SW_MINIMIZE = 6
@@ -25,7 +25,6 @@ MONITOR_NEAREST = 2
 ALT = 0x12
 KEY_UP = 2
 DESKTOP_TITLE = "Program Manager"
-BROWSERS = ("chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc")
 CLOSE_WAIT_SECS = 2.0
 THIS = r"(?:this|that|it|the|this window|that window|the window|my window)"
 NOT_IN_AN_APP = "No other app's window is in front."

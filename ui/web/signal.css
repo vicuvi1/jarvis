@@ -6,7 +6,8 @@ body.stage-on {
 }
 .stage {
   grid-template-rows: auto minmax(0,1fr) auto auto;
-  background: radial-gradient(ellipse 50% 46% at 50% var(--signal-y), #121830 0%, transparent 95%), var(--bg);
+  /* One flat colour, the same as the hologram's canvas (orb.js): the light comes from the hologram */
+  background: var(--bg);
 }
 .stage-name { font-size: var(--fs-ui); text-transform: uppercase; letter-spacing: .2em; }
 .stage-top { background: none; }
@@ -48,6 +49,8 @@ body.stage-on:not(.board-open) .holo {
 .stage-heard q { quotes:"“" "”"; }
 .stage-outcome { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px 12px; margin:10px auto 0; color:var(--danger); font:500 var(--fs-body)/1.45 var(--font); overflow-wrap:anywhere; }
 .stage-outcome .outcome-text { min-width:0; max-width:100%; }
+/* Jarvis says in its own words what went wrong; the technical line is in the chat */
+.stage-outcome.failed:has(~ .stage-said:not(:empty)) .outcome-text { display:none; }
 .stage-heard[hidden], .stage-outcome[hidden] { display:none; }
 .signal-stack .stage-said {
   width:100%;

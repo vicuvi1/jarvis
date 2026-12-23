@@ -95,6 +95,8 @@ def choose(text: str, settings, spent: float, cheapest: bool = False) -> Choice:
 
 
 def money(dollars: float) -> str:
+    if 0 < dollars < 0.0005:
+        return "under $0.001"
     return f"${dollars:.3f}" if dollars < 0.01 else f"${dollars:.2f}"
 
 

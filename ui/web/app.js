@@ -205,7 +205,7 @@ function showHeadline() {
   const running = works.now?.status === "working" && shown !== "listening";
   $("headline").textContent = !$("confirm").hidden ? stateLabel()
     : running ? "Working on it"
-      : shown !== "idle" || outcome ? stateLabel()
+      : shown !== "idle" || (outcome && outcome.kind !== "failed") ? stateLabel()
         : talkingFreely ? "I'm here, just talk"
           : atHome() ? greeting() : "What's next?";
 }
@@ -529,7 +529,7 @@ function stepRow(step, index) {
   const head = make(expandable ? "summary" : "div", "step-head");
   head.append(make("b", "", step.title));
   if (sources.length) head.append(make("span", "source-total", some(sources.length, "source", "sources")));
-  if (step.secs != null) head.append(make("span", "step-time", step.secs.toFixed(1) + " s"));
+  if (step.secs >= 0.1) head.append(make("span", "step-time", step.secs.toFixed(1) + " s"));
   if (!expandable) {
     row.append(head);
     return row;
@@ -836,9 +836,28 @@ function lastMessage(kind) {
   return [...$("chat").querySelectorAll(`.message.${kind}`)].pop();
 }
 
+let chatAtEnd = true;
+
 function scrollDown() {
+  chatAtEnd = true;
   $("chat").scrollTop = $("chat").scrollHeight;
 }
+
+/* At the end of the conversation it stays at the end when the window or the view changes size.
+   On the way down (it glides) it isn't there yet; the wheel turned up means somebody reads. */
+$("chat").addEventListener("wheel", (event) => {
+  if (event.deltaY < 0) chatAtEnd = false;
+}, { passive: true });
+let chatSize = "";
+const sizeOfChat = () => `${$("chat").clientWidth} ${$("chat").clientHeight}`;
+$("chat").addEventListener("scrollend", () => {
+  // With a new size the place is only right after the observer below has run
+  if (sizeOfChat() === chatSize) chatAtEnd = nearBottom();
+});
+new ResizeObserver(() => {
+  chatSize = sizeOfChat();
+  if (chatAtEnd && $("confirm").hidden) $("chat").scrollTo({ top: $("chat").scrollHeight, behavior: "instant" });
+}).observe($("chat"));
 
 /* Goes down with a growing answer until the question is at the top, so a long one can be read
    from its beginning. */
@@ -848,6 +867,7 @@ function followReply() {
   const above = question ? question.getBoundingClientRect().top - chat.getBoundingClientRect().top : Infinity;
   const down = Math.min(chat.scrollHeight - chat.clientHeight - chat.scrollTop, above - 10);
   if (down > 0) chat.scrollTop += down;
+  chatAtEnd = nearBottom();
 }
 
 function timeLabel(date) {
@@ -1153,6 +1173,7 @@ function outcomeOfWork(work) {
 
 function renderOutcome() {
   const box = $("stage-outcome");
+  box.classList.toggle("failed", outcome?.kind === "failed");
   document.querySelector("#chat .outcome-card")?.remove();
   box.hidden = !outcome;
   box.replaceChildren();
@@ -1172,10 +1193,12 @@ function renderOutcome() {
   };
   if (!sameAsBanner) box.append(make("span", "outcome-text", outcome.text));
   if (outcome.action) box.append(button());
-  if (!["failed", "uncertain"].includes(outcome.kind)) return;
+  // The failed step is already in the chat with its reason: a card only when there is something to do.
+  if (outcome.kind !== "uncertain" && !(outcome.kind === "failed" && outcome.action)) return;
   const card = make("section", `outcome-card ${outcome.kind}`);
   card.setAttribute("aria-label", "What happened");
-  card.append(make("b", "", outcome.label), make("p", "", outcome.text));
+  card.append(make("b", "", outcome.label));
+  if (outcome.kind === "uncertain") card.append(make("p", "", outcome.text));
   if (outcome.action) card.append(button());
   addToChat(card, false);
 }

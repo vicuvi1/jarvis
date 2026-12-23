@@ -20,6 +20,7 @@ from pycaw.pycaw import AudioUtilities
 from core.failures import explain, failure
 from core.numbers import NUMBER_WORDS, spoken_number
 from core.plugin import UNDO_WITHIN_SECS, BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.resources import hold
 
 LIST_APPS = ["powershell.exe", "-NoProfile", "-Command", "Get-StartApps | ConvertTo-Json -Compress"]
 SKIP_WORDS = ("uninstall", "readme", "documentation", "website")
@@ -48,6 +49,11 @@ LIST_INTRO = re.compile(r"^(?:the |these |those )?(?:following )?(?:apps|program
 PROGRAM_NAMES = {"vscode": "code", "vs code": "code", "visual studio code": "code",
                  "word": "winword", "powerpoint": "powerpnt", "edge": "msedge",
                  "terminal": "windowsterminal", "calculator": "calculatorapp"}
+BROWSERS = ("chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc")
+# "report.pdf": a document, not an app.
+DOCUMENT = re.compile(r"\.(?:pdf|docx?|xlsx?|pptx?|csv|txt|md|html?|png|jpe?g|svg)$", re.IGNORECASE)
+CTRL, KEY_W, KEY_UP = 0x11, 0x57, 2
+HELD_KEYS = (0x10, 0x11, 0x12, 0x5B, 0x5C)  # Shift, Ctrl, Alt and both Windows keys
 NEVER_CLOSED = ("explorer", "textinputhost", "shellexperiencehost", "searchhost",
                 "startmenuexperiencehost")
 BLOCKED_APPS = {"powershell", "windows powershell", "command prompt", "cmd",
@@ -230,23 +236,74 @@ def ask_to_close(handle: int):
     ctypes.windll.user32.PostMessageW(handle, WM_CLOSE, 0, 0)
 
 
+def plain_app_name(app: str) -> str:
+    return app.strip().lower().rstrip(".").removesuffix(" app").removeprefix("the ")
+
+
+def program_called(wanted: str, windows: list[tuple[int, str, str]]) -> str | None:
+    """The program behind a name: "code" for "vs code", also for a slightly misheard one."""
+    known = {**{program: program for _, _, program in windows}, **PROGRAM_NAMES}
+    near = difflib.get_close_matches(wanted.replace(" ", ""), known, n=1, cutoff=0.8)
+    return known.get(wanted) or (known[near[0]] if near else None)
+
+
 def windows_of(app: str, windows: list[tuple[int, str, str]]) -> list[int]:
     """Handles of the windows that belong to the app the user named: the program is called
     that ("notepad", or "code" for "VS Code"), or the name is a whole word in the window's
     title. A slightly misheard name ("VSCod") still finds its program. "everything" means
-    every app window, but never the desktop and taskbar (explorer)."""
-    wanted = app.strip().lower().rstrip(".").removesuffix(" app").removeprefix("the ")
+    every app window, but never the desktop and taskbar (explorer). A document ("report.pdf")
+    is also found when the window shows its name without the ending."""
+    wanted = plain_app_name(app)
     if not wanted:
         return []
     if EVERYTHING.fullmatch(wanted):
         return [handle for handle, _, program in windows if program not in NEVER_CLOSED]
-    programs = {program for _, _, program in windows}
-    known = {**{program: program for program in programs}, **PROGRAM_NAMES}
-    near = difflib.get_close_matches(wanted.replace(" ", ""), known, n=1, cutoff=0.8)
-    program_wanted = known.get(wanted) or (known[near[0]] if near else None)
-    word = re.compile(rf"\b{re.escape(wanted)}\b")
-    return [handle for handle, title, program in windows
-            if program == program_wanted or word.search(title.lower())]
+    program_wanted = None if DOCUMENT.search(wanted) else program_called(wanted, windows)
+    word = re.compile(rf"(?<!\w){re.escape(wanted)}(?!\w)")
+    found = [handle for handle, title, program in windows
+             if program == program_wanted or word.search(title.lower())]
+    if found or not DOCUMENT.search(wanted):
+        return found
+    return document_window(wanted, windows)
+
+
+def document_window(name: str, windows: list[tuple[int, str, str]]) -> list[int]:
+    """The topmost window that shows this document. Browsers and PDF readers show a document's
+    title, not its file name: "report (2).pdf" is "Report - Microsoft Edge", or with more tabs
+    "Report and 3 more pages - Microsoft Edge". The whole title has to fit, so "notes.txt"
+    never finds "Notes about the exam - Word"."""
+    title = re.sub(r" \(\d+\)$", "", DOCUMENT.sub("", name))
+    shown = re.compile(rf"{re.escape(title)}(?: and \d+ more pages?)?(?: [-\u2013\u2014] .*)?")
+    return [handle for handle, window, _ in windows if shown.fullmatch(window.lower())][:1]
+
+
+def is_browser_tab(app: str, window: tuple[int, str, str], windows: list[tuple[int, str, str]]) -> bool:
+    """True when the name is the page a browser shows ("YouTube", a PDF), not the browser itself."""
+    _, title, program = window
+    wanted = plain_app_name(app)
+    if program not in BROWSERS or EVERYTHING.fullmatch(wanted):
+        return False
+    if not DOCUMENT.search(wanted) and program_called(wanted, windows) == program:
+        return False
+    browser = re.split(r" [-\u2013\u2014] ", title)[-1].replace("\u200b", "").lower()
+    return wanted not in browser
+
+
+def close_tab(handle: int, title: str) -> bool:
+    """Ctrl+W in that browser window. Nothing is pressed unless the window is really in front,
+    still shows that page, and the user holds no other key."""
+    from plugins.windows.plugin import bring_to_front
+
+    api = ctypes.windll.user32
+    if not bring_to_front(handle) or (handle, title) not in [window[:2] for window in open_windows()]:
+        return False
+    if any(api.GetAsyncKeyState(key) & 0x8000 for key in HELD_KEYS):
+        return False
+    api.keybd_event(CTRL, 0, 0, 0)
+    api.keybd_event(KEY_W, 0, 0, 0)
+    api.keybd_event(KEY_W, 0, KEY_UP, 0)
+    api.keybd_event(CTRL, 0, KEY_UP, 0)
+    return True
 
 
 def start_menu_apps() -> dict[str, tuple[str, str]]:
@@ -522,7 +579,10 @@ class SystemPlugin(BasePlugin):
                             "user is asked only once, or \"everything\" for all open apps. "
                             "The result says which really closed; an app with unsaved work "
                             "stays open. Tell the user exactly that result. Use this, "
-                            "never a keyboard shortcut or another tool, to close apps.",
+                            "never a keyboard shortcut or another tool, to close apps. Also for a "
+                            "document or web page you opened: give its name; in a browser only "
+                            "that tab closes. If it isn't found, look at windows__list and use "
+                            "the name shown there.",
                 input_schema={
                     "type": "object",
                     "properties": {"name": {"type": "string"}},
@@ -755,23 +815,50 @@ class SystemPlugin(BasePlugin):
         lock_pc()
         return "Locked."
 
+    def names_to_close(self, names: str) -> list[str]:
+        """The apps in "Obsidian, Notion and Word". A document's own name can have commas and
+        "and" in it, so the whole text is tried first."""
+        whole = LIST_INTRO.sub("", names.strip(" .\n"))
+        parts = [part.strip(" .") for part in re.split(r",| and ", whole) if part.strip(" .")]
+        windows = open_windows()
+        if windows_of(whole, windows) or (
+                DOCUMENT.search(whole) and not any(windows_of(part, windows) for part in parts)):
+            parts = [whole]
+        parts = [self.taught(part) for part in parts]
+        return ["everything" if EVERYTHING.fullmatch(part.lower())
+                else part if DOCUMENT.search(part) else part.lower().title() for part in parts]
+
     async def close_apps(self, names: str) -> tuple[bool, str]:
         """Ask the windows of each named app ("Obsidian, Notion", or "everything") to close,
         then look again: an app is only called closed when its windows are really gone (one
-        with unsaved work stays open and asks to save)."""
-        names = LIST_INTRO.sub("", names.strip().lower())
-        apps = [self.taught(name.strip(" .")).lower()
-                for name in re.split(r",| and ", names) if name.strip(" .")]
-        apps = ["everything" if EVERYTHING.fullmatch(app) else app.title() for app in apps]
-        asked = [app for app in apps if windows_of(app, open_windows())]
-        for app in asked:
-            for handle in windows_of(app, open_windows()):
-                ask_to_close(handle)
+        with unsaved work stays open and asks to save). A page in a browser closes only its
+        own tab, never the whole browser."""
+        apps = self.names_to_close(names)
+        tabs: dict[int, str] = {}
+        asked: dict[str, list[int]] = {}
+        for app in apps:
+            windows = open_windows()
+            handles = windows_of(app, windows)
+            if not handles:
+                continue
+            asked[app] = handles
+            for window in [window for window in windows if window[0] in handles]:
+                if is_browser_tab(app, window, windows):
+                    tabs[window[0]] = window[1]
+                    async with hold("hands", "Closing a tab"):
+                        await asyncio.to_thread(close_tab, window[0], window[1])
+                else:
+                    ask_to_close(window[0])
+
+        def still_open(app: str) -> bool:
+            return any(handle in asked[app] and tabs.get(handle, title) == title
+                       for handle, title, _ in open_windows())
+
         waited = 0.0
-        while waited < CLOSE_WAIT_SECS and any(windows_of(app, open_windows()) for app in asked):
+        while waited < CLOSE_WAIT_SECS and any(still_open(app) for app in asked):
             await asyncio.sleep(0.2)
             waited += 0.2
-        stuck = [app for app in asked if windows_of(app, open_windows())]
+        stuck = [app for app in asked if still_open(app)]
         closed = [app for app in asked if app not in stuck]
         parts = []
         if closed:
