@@ -484,6 +484,8 @@ Each plugin = folder `plugins/<name>/` with:
 - Bus topic `"ask_yes"` (`{"prompt", "run"}`): a plugin already at work asks for a yes for its next step. Also `source`, `job_id`, `tool`, `expires_in`, `declined`.
   `Intent(preview=...)` shows what a "confirm" intent will do on the yes card
 - `ui/things.py` is the "My things" page. A click in the window is the yes that voice asks for
+- `ui/made_files.py`: the newest files Jarvis made, listed on "My things" (ids, never paths) with a small
+  preview; `ui/web/previews.js` `showOnHover` shows it next to the row under the mouse
 - Failure codes (`core/failures.py` `REASONS`, Phase 07): a tool that failed sets `ToolResult.reason`
   (not_set_up, sign_in_needed/pending/cancelled, permission_denied, rate_limited, timeout, offline,
   service_down, bad_answer, unknown_outcome, no/unknown/ambiguous location, unknown_app, launch_failed;

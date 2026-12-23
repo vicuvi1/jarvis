@@ -143,3 +143,37 @@
   });
   schedule();
 })();
+
+// The name settles out of random letters once: in the menu when Jarvis starts, and on the big
+// screen the first time it opens.
+(() => {
+  const body = document.body;
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+  function settle(name) {
+    if (body.dataset.motion === "still" || body.dataset.graphics === "minimal" ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches || !name.offsetWidth) return;
+    const word = name.textContent;
+    name.style.width = name.getBoundingClientRect().width + "px"; // what stands next to it stays put
+    let step = 0;
+    const timer = setInterval(() => {
+      step++;
+      const settled = Math.floor((step - 3) / 2);
+      name.textContent = [...word].map((letter, at) =>
+        at < settled ? letter : letters[Math.floor(Math.random() * letters.length)]).join("");
+      if (settled < word.length) return;
+      clearInterval(timer);
+      name.style.width = "";
+    }, 40);
+  }
+
+  document.addEventListener("appearance-ready", () => {
+    settle(document.querySelector(".rail h1"));
+    const bigScreen = new MutationObserver(() => {
+      if (!body.classList.contains("stage-on")) return;
+      bigScreen.disconnect();
+      settle(document.querySelector(".stage-name"));
+    });
+    bigScreen.observe(body, {attributeFilter:["class"]});
+  }, {once:true});
+})();

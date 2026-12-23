@@ -21,9 +21,11 @@ interface.
 7. **What is long folds or scrolls.** Plugin settings are folded, lists fade out at the edge.
 8. **Movement only with `transform` and `opacity`**, and nothing endless while Jarvis rests (no graphics card).
 
-Two movements have a meaning, run once and are off with Still, Minimal or reduced motion. A new picture or
+These movements have a meaning, run once and are off with Still, Minimal or reduced motion. A new picture or
 video is uncovered while it zooms out (`.reveal` in `motion.css`). One ring runs through the hologram when
-Jarvis starts listening, also when you interrupt, and when you press yes in the window (`ripple` in `orb.js`).
+Jarvis starts listening, also when you interrupt, and when you press yes in the window (`ripple` in `orb.js`). The name settles out of random letters when Jarvis starts
+and when the big screen first opens; no other text does, because it would be slower to read. The preview next to a row in My things
+(`previews.js`) glides from row to row; without motion it just appears.
 
 ## Values
 

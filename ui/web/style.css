@@ -354,6 +354,18 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 .thing-card[hidden] { display: none; }
 .thing-card h3 { margin: 0; font: 600 var(--fs-body)/1.35 var(--display); }
 .thing-card .idea { align-self: flex-start; }
+.thing-card .memory-edit { cursor: pointer; }
+#notes .memory-edit { cursor: text; }
+
+/* The preview next to the row under the mouse (previews.js) */
+.hover-preview { position: fixed; z-index: 8; left: 0; top: 0; box-sizing: border-box; width: 280px; max-height: 240px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface-3); box-shadow: var(--shadow-float); color: var(--text); font-size: var(--fs-small); line-height: 1.5; opacity: 0; visibility: hidden; pointer-events: none; transition: transform 0.3s var(--ease), opacity 0.16s, visibility 0s 0.16s; }
+.hover-preview[data-shown] { opacity: 1; visibility: visible; transition: transform 0.3s var(--ease), opacity 0.16s; }
+.hover-preview :is(img, video) { display: block; width: 100%; max-height: 238px; object-fit: contain; }
+.hover-preview:is(.text, .markdown) { padding: 14px 16px; }
+.hover-preview.long { mask-image: linear-gradient(#000 78%, transparent); }
+.hover-preview p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+body:is([data-motion="still"], [data-graphics="minimal"], [data-motion-budget="low"]) .hover-preview { transition: none; }
+
 .thing-when { flex: none; color: var(--faint); font-size: var(--fs-caption); }
 .memory-forget.worded { width: auto; padding: 0 10px; border-radius: var(--r-lg); font-size: var(--fs-small); }
 .memory-forget.sure { width: auto; padding: 0 10px; border-radius: var(--r-lg); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-small); font-weight: 600; }

@@ -1740,6 +1740,7 @@ async function changeThing(kind, action, id = null, text = "") {
 }
 
 function renderThings(things) {
+  hidePreview();
   $("things-message").textContent = things.message || "";
   fillList($("notes"), things.notes, "None yet. Say “take a note…”, or write it above.", (note) => [
     editableText(note.text, 2000, (text) => changeThing("note", "edit", note.id, text)),
@@ -1751,13 +1752,28 @@ function renderThings(things) {
     const open = make("button", "memory-edit", project.name);
     open.type = "button";
     open.addEventListener("click", () => openProject(project.name));
+    const items = project.items.slice(0, 6).map((item) => item.title || item.text).join("\n");
+    showOnHover(open, `project-${project.id}-${items}`, () => ({ kind: "text", text: items }));
     return [open, make("small", "thing-when", project.open ? "open" : some(project.items.length, "thing", "things"))];
   });
   fillList($("pin-list"), things.pins, "", (pin) => {
     const open = make("button", "memory-edit", pin.title);
     open.type = "button";
     open.addEventListener("click", () => openPin(pin));
+    showOnHover(open, `pin-${pin.id}`, () => ({ kind: "markdown", text: pin.text }));
     return [open, deleteButton(`Unpin ${pin.title}`, () => changeThing("pin", "delete", pin.id))];
+  });
+  $("made-card").hidden = !things.files?.length;
+  fillList($("made-list"), things.files || [], "", (file) => {
+    const open = make("button", "memory-edit", file.name);
+    open.type = "button";
+    open.title = `Open ${file.name}`;
+    open.addEventListener("click", async () => {
+      const problem = await window.pywebview.api.open_made_file(file.id);
+      if (problem) $("things-message").textContent = problem;
+    });
+    showOnHover(open, `file-${file.id}-${file.made}`, () => window.pywebview.api.file_preview(file.id));
+    return [open, make("small", "thing-when", shortTimeLabel(new Date(file.made * 1000)))];
   });
   fillList($("alarm-list"), things.timers, "Nothing is running.", (timer) => [
     make("span", "memory-text", timer.label),

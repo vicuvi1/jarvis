@@ -143,6 +143,10 @@
           <h3>Pinned answers</h3>
           <ul id="pin-list" class="memories"></ul>
         </div>
+        <div id="made-card" class="thing-card">
+          <h3>Files Jarvis made</h3>
+          <ul id="made-list" class="memories"></ul>
+        </div>
         <div class="thing-card">
           <h3>Timers and reminders</h3>
           <ul id="alarm-list" class="memories"></ul>
@@ -900,6 +904,7 @@
     <button type="button" data-view="ambient"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/></svg>Ambient<small>Clock and live status</small></button>
     <button type="button" data-view="mini"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><rect x="11" y="11" width="8" height="6" rx="1"/></svg>Mini<small>Use Mini Jarvis over other apps</small></button>
   </div>
+  <div id="hover-preview" class="hover-preview" aria-hidden="true"></div>
   <section id="stage" class="stage" hidden aria-label="Big screen">
     <header class="stage-top">
       <button id="stage-menu" class="hud-button" type="button" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h13M3 18h18"/></svg><span>Menu</span></button>
@@ -1050,6 +1055,7 @@
   <script src="spending.js"></script>
   <script src="orb.js"></script>
   <script src="app.js"></script>
+  <script src="previews.js"></script>
   <script src="protocol_parts.js"></script>
   <script src="protocols.js"></script>
   <script src="everything.js"></script>

@@ -41,6 +41,7 @@ def memories(*texts):
 
 THINGS = {
     "message": "", "has_todos": True,
+    "files": [{"id": "1", "name": "Lecture 9.docx", "made": NOW - 3000}, {"id": "2", "name": "A cat on the moon.png", "made": NOW - 90000}],
     "notes": [{"id": 1, "text": "Ask the landlord about the heating before Friday", "ts": NOW - 4000},
               {"id": 2, "text": "Book idea: Thinking in Systems", "ts": NOW - 90000}],
     "pins": [{"id": 1, "title": "Exam dates", "text": "Algebra on 14 January, Databases on 21 January."}],

@@ -155,7 +155,7 @@ async def test_a_short_video_plays_in_the_window(tmp_path, monkeypatch):
     other = tmp_path / "clip.avi"
     other.write_bytes(b"x")
     assert video_url(other) is None
-    monkeypatch.setattr("ui.app.LARGEST_VIDEO_BYTES", 50)
+    monkeypatch.setattr("ui.made_files.LARGEST_VIDEO_BYTES", 50)
     assert video_url(video) is None
     monkeypatch.undo()
     app = make_app(tmp_path, monkeypatch)

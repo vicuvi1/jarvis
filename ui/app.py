@@ -3,8 +3,6 @@
 Run with:  .venv\\Scripts\\pythonw -m ui.app   (or the "Jarvis" shortcut)
 """
 import asyncio
-import base64
-import io
 import json
 import os
 import queue
@@ -56,6 +54,7 @@ from ui.appearance import save_appearance
 from ui.everything import catalog
 from ui.explain import explain_request
 from ui.hotkey import DICTATION_KEYS, HoldHotkey, number_key_vk, type_text
+from ui.made_files import preview_url, video_url
 from ui.mini import MiniJarvis
 from ui.protocols import ProtocolPage
 from ui.results import review_result
@@ -110,30 +109,6 @@ def main_screen():
     """The Windows main display: the one whose top-left corner is at 0,0."""
     return next((screen for screen in webview.screens if screen.x == 0 and screen.y == 0),
                 webview.screens[0])
-
-
-VIDEO_TYPES = {".mp4": "video/mp4", ".webm": "video/webm", ".m4v": "video/mp4"}
-LARGEST_VIDEO_BYTES = 15_000_000
-
-
-def video_url(path: Path) -> str | None:
-    """A short video as a data: URL the chat can play, or None when it is too big or of a kind
-    the window can't play (then the chat shows a card that opens it)."""
-    kind = VIDEO_TYPES.get(path.suffix.lower())
-    if not kind or path.stat().st_size > LARGEST_VIDEO_BYTES:
-        return None
-    return f"data:{kind};base64," + base64.b64encode(path.read_bytes()).decode()
-
-
-def preview_url(path: Path, longest: int = 1400) -> str:
-    """A picture as a small JPEG data: URL, light enough to send to the page."""
-    from PIL import Image
-
-    with Image.open(path) as picture:
-        picture.thumbnail((longest, longest))
-        out = io.BytesIO()
-        picture.convert("RGB").save(out, "JPEG", quality=85)
-    return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
 
 
 # Settings the voice engine doesn't need a restart for: the hotkeys are set again on their
@@ -404,6 +379,12 @@ class Api:
 
     def todo_list(self) -> dict:
         return self._app.things.todos()
+
+    def file_preview(self, wanted: str) -> dict:
+        return self._app.things.file_preview(wanted)
+
+    def open_made_file(self, wanted: str) -> str:
+        return self._app.things.open_file(wanted)
 
     def change_thing(self, kind: str, action: str, item=None, text: str = "") -> dict:
         return self._app.things.change(kind, action, item, text)

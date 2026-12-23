@@ -2,11 +2,14 @@
 
 A click in the window is the yes that voice would ask for (deleting takes two clicks).
 """
+import os
 import time
+from pathlib import Path
 
 from loguru import logger
 
 from core.continuity import pin
+from ui import made_files
 
 MAX_TEXT = 20_000
 RUN_TIMEOUT_SECS = 120
@@ -26,6 +29,8 @@ class Things:
             "routines": protocols.overview() if protocols else [],
             "pins": self.pins(),
             "projects": projects.overview() if projects else [],
+            "files": [{"id": made_files.file_id(path), "name": path.name, "made": path.stat().st_mtime}
+                      for path in self.files()],
             "has_todos": bool(todo and not todo.not_ready()),
         }
 
@@ -42,6 +47,36 @@ class Things:
             logger.warning(f"My things: {action} {kind} failed: {type(error).__name__}")
             message = str(error) or "That didn't work. Try again."
         return self.all() | {"message": message or ""}
+
+    def files(self) -> list[Path]:
+        """The newest files Jarvis made. A folder that can't be read never costs the whole page."""
+        try:
+            return made_files.newest(made_files.made_folders(self.app.plugin("documents")))
+        except Exception as error:  # noqa: BLE001
+            logger.warning(f"The files Jarvis made weren't listed: {type(error).__name__}")
+            return []
+
+    def file(self, wanted: str) -> Path | None:
+        return next((path for path in self.files() if made_files.file_id(path) == wanted), None)
+
+    def file_preview(self, wanted: str) -> dict:
+        path = self.file(wanted)
+        try:
+            return made_files.preview(path) if path else {}
+        except Exception as error:  # noqa: BLE001
+            logger.warning(f"No preview of a file: {type(error).__name__}")
+            return {}
+
+    def open_file(self, wanted: str) -> str:
+        """Open it in its own app. Returns what went wrong, or ""."""
+        path = self.file(wanted)
+        if not path:
+            return "That file isn't there any more."
+        try:
+            os.startfile(path)
+        except OSError:
+            return f"Windows couldn't open {path.name}."
+        return ""
 
     def pins(self) -> list[dict]:
         """Answers the user pinned to the start page, newest first."""
