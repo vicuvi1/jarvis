@@ -1,7 +1,9 @@
 """Watchers: Jarvis speaks up on its own about meetings, new important email and rain.
 
 Once a minute the plugin looks at what other plugins' tools return (calendar, Gmail search,
-weather forecast) and announces only what is new. No Claude involved. Nothing is said during
+weather forecast) and announces only what is new, without Claude. Every few hours the check-in
+(checkin.py) also looks at unanswered email and promises that are due, with one or two small
+Claude calls, and only when there is something new. Nothing is said during
 the quiet hours or while "do not disturb" is on. New email and meetings that started then
 are kept and told later (the catch-up): when the user is back at the PC after the quiet
 time, when they ask "what did I miss?", or in the morning briefing. Rain warnings are dropped.
@@ -21,11 +23,14 @@ import re
 import time
 from datetime import datetime, timedelta
 
+from core import llm
 from core.alerts import Alert
 from core.idle import seconds_since_input
-from core.loops import keep_running
+from core.loops import keep_running, spawn
 from core.numbers import spoken_number
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.settings import env_var
+from plugins.watchers.checkin import MODEL, CheckIn
 
 CHECK_EVERY_SECS = 60
 FETCH_EVERY_CHECKS = 5
@@ -44,6 +49,7 @@ ACTIVE_WITHIN_SECS = 60
 PRESENT_CHECKS = 3
 SEEN_KEPT = 500
 EVENT_MINUTES_AHEAD = 120
+NOTHING_SLIPPING = "I looked: nobody is waiting for you and no promise is due."
 NOTHING_MISSED = "Nothing: no meetings or important email while I was quiet."
 # A label of the sender's email domain ("dhl" in news@mail.dhl.com) -> (kind, name said aloud).
 TRAVEL_SENDERS = {
@@ -206,10 +212,51 @@ class WatchersPlugin(BasePlugin):
         self.announced: set[tuple[datetime, str]] = set()
         self.previews: dict[str, str] = {}
         self.rain_warned_at = 0.0
+        self.client = llm.claude_client()
+        self.checkin = CheckIn(self.ctx.store, lambda name, args: self.ctx.run_tool(name, args),
+                               self.ask_haiku)
+        self.looking = False
+        if self.checkin.last() is None:  # not in the first minutes after it was installed
+            self.checkin.started(time.time())
         self.task = asyncio.create_task(self.watch())
 
     async def teardown(self):
         self.task.cancel()
+        await self.client.close()
+
+    async def ask_haiku(self, system: str, text: str) -> str:
+        reply = await llm.complete(
+            [{"role": "user", "content": text}], system=system, model=MODEL, max_tokens=700,
+            thinking={"type": "disabled"}, effort="low", client=self.client,
+            log_usage=self.ctx.log_usage)
+        return reply.text if reply.stop_reason == "end_turn" else ""
+
+    def check_in_due(self, now: datetime) -> bool:
+        """Every few hours, only while the user is at the PC and nothing keeps Jarvis quiet."""
+        every = self.ctx.settings.get("checkin_hours") * 3600
+        return (self.ctx.settings.get("checkin") and now.timestamp() - self.checkin.last() >= every
+                and not self.quiet_now(now) and seconds_since_input() < ACTIVE_WITHIN_SECS
+                and not self.ctx.pause_reason() and bool(env_var("ANTHROPIC_API_KEY")))
+
+    async def check_in(self, now: datetime, asked: bool = False):
+        """Look at what may be slipping and say it. asked: the user wants an answer either way."""
+        if self.looking:
+            return
+        self.looking = True
+        self.checkin.started(now.timestamp())
+        try:
+            said = await self.checkin.look(now, self.ctx.settings.get("checkin_drafts"))
+        except llm.LLMError as error:
+            self.ctx.log.warning(f"Check-in: {error.kind}")
+            said = "I couldn't reach Claude to look." if asked else ""
+        finally:
+            self.looking = False
+        if self.ctx.is_private():
+            return
+        if asked:
+            await self.ctx.bus.publish("announce", said or NOTHING_SLIPPING)
+        elif said:
+            await self.say(now, said, later=said)
 
     async def watch(self):
         await keep_running("watchers", lambda: self.check(datetime.now()), CHECK_EVERY_SECS)
@@ -246,6 +293,8 @@ class WatchersPlugin(BasePlugin):
                     await self.ctx.bus.publish("event", {"source": "weather", "data": {
                         "kind": "rain", "hour": hour, "key": f"rain {now:%Y-%m-%d %H}"}})
         await self.catch_up(now)
+        if self.check_in_due(now):
+            await self.check_in(now)
 
     async def fetch_meetings(self, now: datetime):
         result = await self.ctx.run_tool("google__calendar_today", {"background": True})
@@ -388,6 +437,14 @@ class WatchersPlugin(BasePlugin):
                 handler=self.missed_intent,
                 examples=["What did I miss?"],
             ),
+            Intent(
+                patterns=[r"(?:please )?check in(?: with me)?(?: now)?",
+                          r"(?:is there )?anything i should (?:know|know about|take care of)"
+                          r"(?: right now| now| today)?",
+                          r"(?:is )?(?:anybody|anyone|somebody|someone) waiting for (?:me|my answer)"],
+                handler=self.check_in_intent,
+                examples=["Is there anything I should know?"],
+            ),
         ]
 
     def tools(self) -> list[Tool]:
@@ -423,6 +480,14 @@ class WatchersPlugin(BasePlugin):
     async def loud_intent(self, match: IntentMatch) -> str:
         await self.change_do_not_disturb(None)
         return "Okay, I'll speak up again."
+
+    async def check_in_intent(self, match: IntentMatch) -> str:
+        if reason := self.ctx.pause_reason():
+            return reason
+        if not env_var("ANTHROPIC_API_KEY"):
+            return "I need the Claude key for that. You can add it under Connect."
+        spawn(self.check_in(datetime.now(), asked=True), "check-in")
+        return "Let me look."
 
     async def missed_intent(self, match: IntentMatch) -> str:
         missed = self.take_missed()

@@ -158,12 +158,12 @@ Haiku, easy to add many plugins over time.
   written part back to Claude before the next question (`written` in `brain/pipeline.py`).
   `ui/web/answer.js` draws it, with the same split rule as `core/replies.py`: change both together.
 - Spoken job progress (`plugins/tasks/narration.py`, tasks setting `spoken_progress`): at most one
-  line per job a minute, after 20 s, only while the engine is idle; never private or paused.
+  line a minute for all jobs together, after 20 s, only while the engine is idle; never private or paused.
 - Background tasks (`plugins/tasks`) are the one place a second model runs: `claude-opus-5-5`
   (the user can pick `claude-sonnet-5-5` in settings) in a plain Messages API tool loop inside
   the plugin, not through Pipecat. It is an agent (permission `"agent"`: `ctx.agent_tools`,
   `ctx.run_agent_tool`): every tool except screen/window/selection/protocols/system ones
-  (`NOT_FOR_WORKER`), its own `update_plan` checklist (shown on the job card), two jobs at a time,
+  (`NOT_FOR_WORKER`), its own `update_plan` checklist (shown on the job card), four jobs at a time,
   a step limit (default 40, up to 150), effort medium, and the server-side refusal fallback
   (`fallbacks="default"`). A "confirm" tool runs only after our code gets a yes on bus topic
   `"ask_yes"` (`declined` tells the worker no; 30 minutes without an answer is a no, `ASK_WAIT_SECS`). Plan and a short
@@ -180,6 +180,18 @@ Haiku, easy to add many plugins over time.
   documents, timers/reminders/alarms, todo and notes return `receipt(...)` with `verified` only when our
   code read the result back. `google__gmail_draft` ("safe") needs the `gmail.compose` permission: older
   sign-ins keep their own scopes and are asked to Connect again.
+- Working side by side (`plugins/tasks`, 2026-12-23, after Claude Duet): `JOBS_AT_ONCE` 4; a job that waits for a yes
+  gives up its place (`places_taken`), never more than 8 open. Results go through `news.py` `News`: said at once when
+  nobody talks, else after 1.5 quiet seconds, those that ended together in one announcement. "How's the hotel one going?" and
+  "what are you working on?" are instant intents (`status_line`); one that names no job goes to Claude. Each job has a thread
+  (table `thread`), a review mark (`reviewed`: null = "Ready for review", kept 7 days) and follow-ups: `follow_up` queues
+  the same row again with an empty checkpoint, what was said before goes along as untrusted data, and the action journal
+  still stops a repeated send. The window: `ui/web/desk.js`, `desk.css` (right column; on the big screen
+  opposite the chat). The open thread is `plugin.focus`, told to Claude in `prompt_context`
+- Check-in (`plugins/watchers/checkin.py`, settings `checkin`, `checkin_hours`): every 3 hours at the PC, never in quiet
+  time, private chat or past the daily limit. Our code finds important email without an answer (asks Gmail's Sent) and promises due by
+  tomorrow; one Haiku call decides whether to speak, and nothing new means no call. A draft reply is written by a second
+  call that sees only that email; the address comes from our code, it is saved with `google__gmail_draft`, never sent
 - Hidden browser (`plugins/hidden_browser`; not the visible Playwright MCP browser in `brain/mcp_servers.py`): a hidden Microsoft Edge (Playwright, `channel="msedge"`, empty profile,
   no logins) that the background agent uses for websites. Pages come back as untrusted text plus
   numbered links/buttons/fields. Our code decides the risk: words like buy/send/book/delete or a form's
@@ -633,10 +645,10 @@ TurnLog; both switches clear the reply, the cut-off rest and the replay phrase. 
 The selected AI service can process private requests. Keep token accounting active.
 A fresh normal conversation also discards the previous context before routing.
 Background jobs should check PluginContext.pause_reason before costly requests.
-The daily limit is $3 and paid jobs pause at it (the user's decision, 2026-12-14): a running job
+The daily limit is $6 ($3 until 2026-12-23, raised by the user with the four jobs at once) and paid jobs pause at it (the user's decision, 2026-12-14): a running job
 asks once whether it may go on (`check_pause` in `plugins/tasks/plugin.py`). See README for the covered operations.
 
-The desktop loads answer.js, stage.js, settings.js, activity.js, spending.js and orb.js before app.js.
+The desktop loads answer.js, stage.js, settings.js, activity.js, spending.js and orb.js before app.js (desk.js last).
 These are shared scripts. Keep event bindings that use app.js helpers in app.js.
 Voice error mapping lives in voice/errors.py. Use the tests for privacy, follow-ups
 and navigation in tests/test_final_phases.py when modifying the bridge.

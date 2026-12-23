@@ -1,5 +1,5 @@
 """Spoken progress of a background job: "Still on the hotels in Cluj: comparing prices, 3 sources
-so far." At most one line per job every SPOKEN_EVERY_SECS, only once a job has run
+so far." At most one line every SPOKEN_EVERY_SECS, whatever the number of jobs, only once a job has run
 QUIET_FIRST_SECS, and only while Jarvis is idle (nobody talking, Jarvis not speaking or thinking).
 """
 import time
@@ -29,6 +29,7 @@ class Narrator:
     def __init__(self, clock=time.time):
         self.clock = clock
         self.said_at: dict[str, float] = {}
+        self.last_line = float("-inf")
         self.voice = "idle"
 
     def line(self, job: dict) -> str | None:
@@ -40,5 +41,7 @@ class Narrator:
             return None
         if now - self.said_at.get(job["id"], job["started"]) < SPOKEN_EVERY_SECS:
             return None
-        self.said_at[job["id"]] = now
+        if now - self.last_line < SPOKEN_EVERY_SECS:
+            return None
+        self.said_at[job["id"]] = self.last_line = now
         return progress_line(job)

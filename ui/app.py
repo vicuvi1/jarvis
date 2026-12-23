@@ -449,6 +449,21 @@ class Api:
     def show_report(self, task_id=None) -> bool:
         return self._app.show_report(task_id)
 
+    def tasks_list(self) -> list[dict]:
+        return self._app.tasks_list()
+
+    def task_thread(self, task_id: str) -> dict | None:
+        return self._app.task_thread(task_id)
+
+    def message_task(self, task_id: str, text: str) -> dict:
+        return self._app.message_task(task_id, text)
+
+    def review_task(self, task_id: str, done: bool = True) -> list[dict]:
+        return self._app.review_task(task_id, bool(done))
+
+    def look_at_task(self, task_id=None):
+        self._app.look_at_task(task_id)
+
     def board_closed(self):
         self._app.board_closed()
 
@@ -778,6 +793,33 @@ class JarvisApp:
         plugin = self.plugin("tasks")
         if plugin and self.engine:
             self.engine.loop.call_soon_threadsafe(plugin.stop_presenting)
+
+    def tasks_list(self) -> list[dict]:
+        """The jobs for the window's Tasks list; none in private chat."""
+        plugin = self.plugin("tasks")
+        return plugin.overview() if plugin and not self.manager.private else []
+
+    def task_thread(self, task_id: str) -> dict | None:
+        plugin = self.plugin("tasks")
+        return plugin.thread(str(task_id)) if plugin and not self.manager.private else None
+
+    def message_task(self, task_id: str, text: str) -> dict:
+        """What the user typed in a job's thread. "error" says why it didn't get there."""
+        plugin = self.plugin("tasks")
+        if not plugin or not self.engine or self.manager.private:
+            return {"error": "Jarvis can't take that right now."}
+        result = self.engine.run(plugin.message(str(task_id), str(text)))
+        return {"error": result.content if result.is_error else ""}
+
+    def review_task(self, task_id: str, done: bool) -> list[dict]:
+        plugin = self.plugin("tasks")
+        if plugin:
+            plugin.review(str(task_id), done)
+        return self.tasks_list()
+
+    def look_at_task(self, task_id):
+        if plugin := self.plugin("tasks"):
+            plugin.look_at(str(task_id) if task_id else None)
 
     def show_report(self, task_id=None) -> bool:
         """The window's "Show the report" button."""

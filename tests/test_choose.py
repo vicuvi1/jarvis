@@ -52,15 +52,15 @@ def test_harder_sentences_are_recognised(sentence, kind):
 
 def test_the_rules_and_their_order():
     automatic = dict(DEFAULTS)
-    assert DEFAULTS["intelligence"] == "adaptive" and DEFAULTS["daily_limit"] == 3
+    assert DEFAULTS["intelligence"] == "adaptive" and DEFAULTS["daily_limit"] == 6
     assert choose("Compare three monitors", automatic, 0).model == SONNET
     assert choose("Research weather patterns in Europe", automatic, 0).mode == "research"
     think = choose("Think harder about the mortgage", automatic, 0)
     assert (think.model, think.effort, think.reason) == (OPUS, "high", "You asked me to think harder.")
 
-    reached = choose("Compare three monitors", automatic, 3.5)
-    assert reached.model == HAIKU and "$3 limit is reached" in reached.reason
-    assert choose("Think harder about it", automatic, 3.5).model == HAIKU
+    reached = choose("Compare three monitors", automatic, 6.5)
+    assert reached.model == HAIKU and "$6 limit is reached" in reached.reason
+    assert choose("Think harder about it", automatic, 6.5).model == HAIKU
     cheap = choose("Think harder about it", automatic, 0, cheapest=True)
     assert cheap.model == HAIKU and cheap.reason == "You asked for the cheapest model."
 

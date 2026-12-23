@@ -18,7 +18,7 @@ LONG = "Compare the three apartments near the university by rent, commute, noise
 def job(number, goal, status, **more):
     return {"id": f"task-{number}", "kind": "background", "goal": goal, "status": status, "started": NOW - 340,
             "secs": 340, "priority": 0, "result": "", "receipts": [], "sources": [], "step": "",
-            "steps": [], "plan": [], "counts": {}} | more
+            "steps": [], "plan": [], "counts": {}, "done": 0, "total": 0, "reviewed": False} | more
 
 
 WORKING = job(12, "Find a quiet weekend trip under 300 euro", "working", step="Comparing trains to Brașov",
@@ -30,9 +30,18 @@ WORKING = job(12, "Find a quiet weekend trip under 300 euro", "working", step="C
                       "status": "ok", "secs": 1.8},
                      {"id": "2", "title": "Read a page", "detail": "Timetable, Bucharest to Brașov",
                       "status": "running"}])
-JOBS = [WORKING, job(11, LONG, "queued"),
+WORKING |= {"done": 1, "total": 3}
+JOBS = [WORKING, job(13, "Email Dana the numbers from the lab report", "needs_you", done=2, total=3), job(11, LONG, "queued"),
         job(10, "Summarise the operating systems lecture", "done", result="Saved Lecture 9.docx in Documents\\Jarvis.",
-            board=True)]
+            board=True),
+        job(9, "Find a cheaper phone plan", "done", result="Saved the comparison.", reviewed=True)]
+THREAD = {"id": "task-10", "goal": JOBS[3]["goal"], "messages": [
+    {"who": "user", "text": JOBS[3]["goal"], "ts": NOW - 900},
+    {"who": "jarvis", "text": "The lecture is about scheduling: round robin, priorities and starvation.\n---\n"
+                              "## Main points\n- **Round robin** gives each process a slice\n- **Aging** prevents starvation",
+     "ts": NOW - 600},
+    {"who": "user", "text": "Add three exam questions", "ts": NOW - 300},
+    {"who": "jarvis", "text": "Added three questions at the end of Lecture 9.docx.", "ts": NOW - 100}]}
 
 
 def memories(*texts):
@@ -167,6 +176,7 @@ def answers(empty=False):
                    "features": [{"title": "Send an email", "text": "Writes it and sends it after your yes.", "asks": True}]}
                   for number, one in enumerate(plugins()[:10])]
     return given | {
+        "tasks_list": JOBS, "task_thread": THREAD, "message_task": {"error": ""},
         "dashboard": DASHBOARD, "conversations": CONVERSATIONS, "things": THINGS, "protocols": PROTOCOLS,
         "change_thing": THINGS, "todo_list": {"tasks": [{"id": 1, "text": "Call the bank", "due": "2026-12-22"}], "error": ""},
         "talk_log": TALK_LOG, "questions": [{"key": "q", "kind": "misheard", "heard": "chimer", "meant": "timer"}],
@@ -206,6 +216,18 @@ def screens(send):
         say(page, "Plan a quiet weekend trip in the background", "I'm on it. I'll tell you when it's done.", send)
         send(page, {"type": "work", "work": WORKING})
         page.evaluate("showBackgroundWork('task-12')")
+
+    def desk(page):
+        working(page)
+        page.evaluate("openDrawer(null); if (document.getElementById('desk').hidden) toggleDesk(true)")
+
+    def desk_and_chat(page):
+        desk(page)
+        page.evaluate("openDrawer('chat')")
+
+    def thread(page):
+        desk(page)
+        page.evaluate("openTask('task-10')")
 
     def failed(page):
         say(page, "What's on my calendar tomorrow?", "", send)
@@ -248,6 +270,8 @@ def screens(send):
         "stage-idle": (True, False, nothing), "stage-listening": (True, False, listening),
         "stage-speaking": (True, False, speaking), "stage-answer": (True, False, answer),
         "stage-approval": (True, False, approval), "stage-working": (True, False, working),
+        "tasks": (False, False, desk), "task-thread": (False, False, thread),
+        "stage-tasks": (True, False, desk), "stage-tasks-chat": (True, False, desk_and_chat),
         "stage-menu": (True, False, click("#stage-menu")),
         "stage-appearance": (True, False, click("#signal-options")),
         "stage-views": (True, False, click("#stage-views")),

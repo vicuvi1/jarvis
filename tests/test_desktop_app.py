@@ -355,7 +355,7 @@ async def test_dashboard_without_engine(tmp_path, monkeypatch):
     assert data["weather"] is None and data["timers"] == []
     assert data["google"] is None and data["todos"] is None and data["task"] is None
     assert data["noticed"] == 0 and data["routines"] == []
-    assert data["today"] == {"questions": 0, "spent": None, "limit": 3}
+    assert data["today"] == {"questions": 0, "spent": None, "limit": 6}
     await app.manager.teardown_all()
 
 

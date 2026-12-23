@@ -402,6 +402,7 @@ function showWork(work) {
   if (work.kind === "background") {
     backgroundJobs.set(work.id, work);
     refreshAutomation().catch(console.warn);
+    document.dispatchEvent(new CustomEvent("jobs-changed", {detail: {started: !previous && isOpen(work)}}));
   } else $("thinking").hidden = true;
   if (work.kind === "now") outcomeOfWork(work);
   if (finished || isOpen(work)) stageWorkChanged(finished ? work.status : "");
@@ -609,7 +610,7 @@ function renderRuns() {
   if ($("find").value.trim()) return;
   const rows = [];
   const jobs = [...backgroundJobs.values()].reverse();
-  if (jobs.length && !state?.private) {
+  if (jobs.length && !state?.private && !document.body.classList.contains("desk-open")) {
     rows.push(make("p", "runs-label", "In the background"));
     for (const {goal, status, id} of [...jobs.filter(isOpen), ...jobs.filter(j => !isOpen(j)).slice(0, 3)]) {
       rows.push(runRow(goal, status, TASK_STATUS[status] || status, () => showBackgroundWork(id)));
@@ -2039,6 +2040,7 @@ async function saveProvider(event) {
 function showPrivacy(enabled) {
   document.dispatchEvent(new Event("result-clear"));
   state.private = enabled;
+  document.dispatchEvent(new Event("privacy-changed"));
   backgroundJobs.clear();
   selectedTaskId = null;
   for (const id of Object.keys(workCards)) delete workCards[id];

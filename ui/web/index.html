@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="appearance.css">
   <link rel="stylesheet" href="motion.css">
   <link rel="stylesheet" href="commands.css">
+  <link rel="stylesheet" href="desk.css">
 </head>
 <body class="at-home" data-state="loading" data-face="sleep">
   <div class="glow" aria-hidden="true"></div>
@@ -61,6 +62,7 @@
       <div id="weather" class="weather"></div>
       <div class="now"><span id="clock" class="clock">--:--</span><span id="today" class="date"></span></div>
       <button id="alerts-button" class="icon-button alerts-shortcut" type="button" title="Notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg></button>
+      <button id="desk-button" class="icon-button desk-button" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 1.500 1.500L8 5m-4 7 1.500 1.500L8 11m-4 7 1.500 1.500L8 17M12 6.500h8m-8 6h8m-8 6h8"/></svg><span>Tasks</span><b id="desk-count"></b></button>
       <button id="stage-button" class="icon-button" type="button" title="Big screen (F11)" aria-label="Big screen">
         <svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"/></svg>
       </button>
@@ -848,6 +850,26 @@
     </div>
   </aside>
 
+  <aside id="desk" class="desk" hidden aria-label="Tasks">
+    <header class="desk-head">
+      <h2 id="desk-title">Tasks</h2>
+      <button id="desk-back" type="button" hidden>‹ All tasks</button>
+      <button id="desk-close" class="icon-button" type="button" aria-label="Close tasks" title="Close tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div id="desk-list" class="desk-list"></div>
+    <section id="desk-thread" class="desk-thread" hidden>
+      <div id="desk-messages" class="desk-messages"></div>
+      <div class="desk-foot">
+        <div id="desk-actions" class="desk-actions"></div>
+        <form id="desk-form" autocomplete="off">
+          <input id="desk-input" type="text" maxlength="500">
+          <button id="desk-send" class="secondary small" type="submit">Send</button>
+        </form>
+        <p id="desk-error" class="note" role="status"></p>
+        <p class="note">Or just say it: while this is open, Jarvis knows which task you mean.</p>
+      </div>
+    </section>
+  </aside>
   <div id="signal-divider" role="separator" aria-label="Conversation width" aria-orientation="vertical"
        aria-controls="conversation-pane" aria-valuenow="62" tabindex="0" title="Drag or use arrow keys to resize. Double-click to reset."></div>
   <div id="task-picker" popover aria-label="Switch task"></div>
@@ -918,6 +940,7 @@
         <button id="stage-alerts" class="hud-button alerts-shortcut" type="button" title="Notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg></button>
         <button id="stage-private" class="hud-button" type="button" aria-pressed="false" title="New chat without local history. Cloud processing can still apply." aria-label="Private"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V8a6 6 0 0 1 12 0v2M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1M12 14v3"/></svg><span>Private</span></button>
         <button id="stage-chat" class="hud-button" type="button" aria-expanded="false" aria-label="Workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H10l-6 4zM8 9h8M8 13h5"/></svg><span>Workspace</span></button>
+        <button id="stage-tasks" class="hud-button" type="button" aria-expanded="false" aria-label="Tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 1.500 1.500L8 5m-4 7 1.500 1.500L8 11m-4 7 1.500 1.500L8 17M12 6.500h8m-8 6h8m-8 6h8"/></svg><span>Tasks</span><b id="stage-tasks-count"></b></button>
         <button id="stage-report" class="hud-button" type="button" aria-label="Report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v18H4zM8 16v-3m4 3V8m4 8v-5"/></svg><span>Report</span></button>
         <button id="stage-exit" class="hud-button" type="button" title="Exit full screen (Esc or F11)" aria-label="Exit full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6"/></svg><span>Exit full screen</span></button>
       </span>
@@ -1064,5 +1087,6 @@
   <script src="signal.js"></script>
   <script src="results.js"></script>
   <script src="motion.js"></script>
+  <script src="desk.js"></script>
 </body>
 </html>

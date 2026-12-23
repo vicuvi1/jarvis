@@ -1,11 +1,30 @@
 {
   "name": "watchers",
-  "version": "1.0.0",
-  "description": "Jarvis speaks up on its own: a meeting is about to start, a new important email arrived, a package is out for delivery (off by default), rain is coming. Say \"do not disturb\" to silence it (\"do not disturb off\" to undo). Meetings and email need the google plugin set up, rain needs your city in the weather plugin. It also tells protocols with an event trigger what it saw.",
+  "version": "1.1.0",
+  "description": "Jarvis speaks up on its own: a meeting is about to start, a new important email arrived, a package is out for delivery (off by default), rain is coming. Say \"do not disturb\" to silence it (\"do not disturb off\" to undo). Meetings and email need the google plugin set up, rain needs your city in the weather plugin. Every few hours it also checks in: when someone is still waiting for your answer or a promise is due, it says so and can put a draft reply in Gmail (it never sends one). It also tells protocols with an event trigger what it saw.",
   "class": "WatchersPlugin",
   "enabled": true,
-  "permissions": ["plugins"],
+  "permissions": ["plugins", "network"],
   "settings": {
+    "checkin": {
+      "type": "boolean",
+      "title": "Check in with me",
+      "description": "Every few hours, while you are at the PC, Jarvis looks for important email you haven't answered and promises that are due, and speaks up only when something matters. Costs well under a cent each time, and nothing when there is nothing new.",
+      "default": true
+    },
+    "checkin_hours": {
+      "type": "integer",
+      "title": "Hours between check-ins",
+      "default": 3,
+      "min": 1,
+      "max": 12
+    },
+    "checkin_drafts": {
+      "type": "boolean",
+      "title": "Prepare draft replies",
+      "description": "A check-in may save a draft reply in your Gmail for an email that waits. It is never sent. Needs Gmail connected with drafts allowed.",
+      "default": true
+    },
     "meetings": {
       "type": "boolean",
       "title": "Announce meetings",

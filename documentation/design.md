@@ -27,6 +27,9 @@ Jarvis starts listening, also when you interrupt, and when you press yes in the 
 and when the big screen first opens; no other text does, because it would be slower to read. The preview next to a row in My things
 (`previews.js`) glides from row to row; without motion it just appears.
 
+The Tasks list (`desk.js`) stands on the right, the conversation on the left or in the middle. On the big
+screen the hologram stays between them: it is Jarvis's face. Its groups say the state, so its rows don't.
+
 ## Values
 
 | What | Values |

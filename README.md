@@ -368,10 +368,22 @@ can't click or type itself. Say "next step" when it doesn't notice you are done,
 euros and make a report." Jarvis says it's on it and stays free for other
 questions; a more capable Claude model (Opus, or Sonnet if you choose it in ⚙) works alone
 with Jarvis's tools and Jarvis announces a short result when it is done. "Tell me the
-details" gives the rest, "cancel the background task" stops it. One task at a time, at most
-12 steps (change it in ⚙). The worker has a limited list of research tools. It can read notes and
+details" gives the rest, "cancel the background task" stops it. Up to four tasks work at the same
+time, and you can ask for several in one sentence; only one can use your screen. Each has at most
+40 steps (change it in ⚙). The worker has a limited list of research tools. It can read notes and
 create report cards. Ask Jarvis directly to write a note or change a task. Each task costs Claude credit: a few cents for a small one,
 more for long research.
+
+**Tasks list.** The Tasks button shows every task: what needs you, what is working, what is ready for
+review and what is done. Open one to see its own conversation, change it while it works, go on with it
+afterwards ("make it cheaper") or mark it as done. While a task is open, "it" means that task when you
+talk. Ask "how's the hotel one going?" or "what are you working on?" at any time. Results wait until you
+stop talking, and tasks that finish together are told in one go.
+
+**Check-in.** Every three hours while you are at the PC, Jarvis looks for important email you haven't
+answered and promises that are due. It speaks up only when something matters and can put a draft reply in
+your Gmail; it never sends one. Ask for it with "is there anything I should know?". Turn it off or change
+the hours in ⚙ under watchers.
 
 **Screen.** Ask about what you are looking at: "what's this error?", "summarize this page",
 "what does this setting do?". Jarvis takes a picture of the window you are working in (all
@@ -803,7 +815,7 @@ because Deepgram bills it separately.
 **Automatic** (the default) answers with Haiku and picks a stronger model only when the
 question needs it: Sonnet for comparisons, trade-offs and careful reasoning; a background
 research job for "research …", "investigate …" or "fact-check …". Upgrades happen only while
-today's spending is under the daily limit ($3 by default, in Spending). Each answer shows what
+today's spending is under the daily limit ($6 by default, in Spending). Each answer shows what
 answered it and what it cost, like "Haiku · $0.002". Settings → **Haiku unless I ask** turns
 the automatic upgrades off.
 

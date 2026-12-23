@@ -136,6 +136,7 @@ function showApprovals(list) {
   $("confirm-more").hidden = more < 1;
   $("confirm-more").textContent = more === 1 ? "1 more waiting" : more + " more waiting";
   watchExpiry();
+  document.dispatchEvent(new Event("approvals-changed"));
 }
 
 /* An approval has its own end time: at that moment its buttons stop working, before the

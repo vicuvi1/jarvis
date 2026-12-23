@@ -61,13 +61,15 @@ DEFAULTS = {
     "recordings_asked": False,
     "keep_history": True,
     "corrections": [],
-    "daily_limit": 3,
+    "daily_limit": 6,
     "pause_paid_jobs": True,
 }
 # The user's decision on 2026-12-14: Automatic model choice, $3 a day, paid jobs pause and ask.
-CHANGED_DEFAULTS = {"intelligence": ("standard", "adaptive"), "daily_limit": (0, 3),
+CHANGED_DEFAULTS = {"intelligence": ("standard", "adaptive"), "daily_limit": (0, 6),
                     "pause_paid_jobs": (False, True)}
 CHANGED_DEFAULTS_KEY = "defaults_2026_12_14"
+# The user's decision on 2026-12-23: twice the jobs at once, so twice the daily limit.
+RAISED_LIMIT_KEY = "daily_limit_2026_12_23"
 
 
 class Settings:
@@ -93,6 +95,10 @@ class Settings:
     def update_old_defaults(self):
         """Once: a setting still at its old default moves to the new one. A value the user
         chose themselves stays."""
+        if not self.get(RAISED_LIMIT_KEY):
+            if self.get("daily_limit") == 3:
+                self.set("daily_limit", DEFAULTS["daily_limit"])
+            self.set(RAISED_LIMIT_KEY, True)
         if self.get(CHANGED_DEFAULTS_KEY):
             return
         for key, (old, new) in CHANGED_DEFAULTS.items():

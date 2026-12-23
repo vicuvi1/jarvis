@@ -937,6 +937,7 @@ async def test_background_interrupt_during_write(jarvis, monkeypatch):
 
 
 async def test_background_queue_priority_and_isolation(jarvis, monkeypatch):
+    monkeypatch.setattr("jarvis_plugin_tasks.JOBS_AT_ONCE", 2)
     plugin, _ = tasks_with(jarvis, monkeypatch, [])
     entered = asyncio.Queue()
     gates = {name: asyncio.Event() for name in ("Inbox", "Research", "Document", "Urgent")}
@@ -1033,6 +1034,7 @@ async def test_background_queue_restart_and_dependencies(jarvis, monkeypatch):
 
 
 async def test_background_schedule_survives_busy_queue(jarvis, monkeypatch):
+    monkeypatch.setattr("jarvis_plugin_tasks.JOBS_AT_ONCE", 2)
     plugin, _ = tasks_with(jarvis, monkeypatch, [])
     async def hold(**request):
         await asyncio.Event().wait()
