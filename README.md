@@ -385,10 +385,14 @@ second one". Its hands rest while you speak, but at a pause in your sentence it 
 screen and plans; it acts when you are done, and only if the rest didn't change your mind. Say "stop" or "let me do it", move the mouse, type or press
 Esc and it stops. Questions ("what time is it?") and timers are answered as always. It asks again
 before send, delete and pay buttons and never types passwords or card numbers. A small bar at the
-top shows what it is doing and a ring shows where it clicked.
+top shows what it is doing, and Jarvis's own pointer flies to the place it is about to use. When it
+needs a yes, the bar grows into a card with Yes and No that you can click, or just say it; no answer
+means no. If the button changed while you were deciding, it isn't clicked. Password managers are black
+in every screenshot Claude gets (not their little pop-up inside a browser). The idea of the bar and the
+pointer comes from [Opensky](https://github.com/saadkamal/opensky) (MIT license).
 
 **Guide mode.** "Show me on my screen how to turn on night light", or the "Show me how" button. Jarvis
-puts a ring around the right place, says what to do and waits; you click, and it shows the next step. It
+points at the right place with a ring around it, says what to do and waits; you click, and it shows the next step. It
 can't click or type itself. Say "next step" when it doesn't notice you are done, and press Esc or say
 "stop" to end it. It sends a screenshot to Claude after each of your steps (about $0.002 for a small job).
 

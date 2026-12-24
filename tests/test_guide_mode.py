@@ -209,5 +209,5 @@ def test_steps_are_spoken_but_never_pop_up_or_reach_the_phone():
 
 def test_the_card_grows_with_the_step_and_stays_small():
     short, long = live_overlay.card("Click Save."), live_overlay.card("word " * 200)
-    assert short.width == long.width == 600
-    assert short.height < long.height <= 46 + 26 * live_overlay.CARD_LINES
+    assert short.width == long.width == 632, "600 and room for the shadow"
+    assert short.height < long.height <= 78 + 26 * live_overlay.CARD_LINES

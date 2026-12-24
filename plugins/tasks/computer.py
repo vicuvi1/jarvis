@@ -13,6 +13,7 @@ Our code decides what is allowed, not Claude:
   opening programs and scripts by double click, and apps where one wrong move is dangerous
   (terminals, password managers, Windows security, the registry, Jarvis itself, so it can't
   answer its own yes card),
+- after a yes the button or the window must still be the one that was asked about,
 - only the main screen is seen and used; screenshots go to Claude and are not kept.
 All the Windows work is in WindowsDesktop, so the rules can be tested with a pretend screen.
 """
@@ -27,10 +28,13 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from ctypes import wintypes
 
+from plugins.screen.private_windows import PASSWORD_MANAGERS, grab
+
 TOOLSET = {"type": "computer_toolset_20260801",
            "configs": {"hold_key": {"enabled": False}, "left_mouse_down": {"enabled": False},
                        "left_mouse_up": {"enabled": False}}}
 TOOLSET_NAME = "computer"
+CHANGED_MEANWHILE = ("The screen changed while the user was asked, so it didn't happen. Look again.")
 NOT_RUN = "Not executed: an earlier computer action in this turn failed."
 LONG_EDGE = 1366
 GRANT_SECS = 30 * 60
@@ -63,9 +67,10 @@ EDITORS = {"notepad", "wordpad", "winword", "notepad++", "obsidian", "onenote"}
 SEARCH_FIELD = re.compile(r"search|address|find|url|filter|look up", re.IGNORECASE)
 NEVER_PROGRAMS = {
     "jarvis", "cmd", "powershell", "pwsh", "windowsterminal", "wt", "conhost", "bash", "wsl",
-    "regedit", "mmc", "taskmgr", "consent", "credentialuibroker", "securityhealthui",
-    "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "enpass",
-}
+    "regedit", "mmc", "taskmgr", "consent", "securityhealthui",
+} | PASSWORD_MANAGERS
+POINTED = {"left_click", "right_click", "middle_click", "double_click", "triple_click",
+           "left_click_drag", "mouse_move", "scroll"}
 MODIFIERS = {"ctrl", "shift", "alt"}
 KEY_NAMES = {"return": "enter", "escape": "esc", "pagedown": "pagedown", "pageup": "pageup",
              "control": "ctrl", "del": "delete", "backspace": "backspace", "space": "space",
@@ -335,6 +340,19 @@ class Computer:
             raise HandsOff(f"I never type into {program}.")
         return program
 
+    async def still_in_front(self, program: str):
+        """After a yes to keys: they go to the app in front, which may be another one by now."""
+        if await self.check_front() != program:
+            raise HandsOff(CHANGED_MEANWHILE)
+
+    def aim(self, name: str, args: dict) -> tuple[int, int] | None:
+        """Where on the real screen an action is about to happen, only to show it."""
+        place = args.get("start_coordinate") or args.get("coordinate")
+        try:
+            return self.real(place) if name in POINTED and place is not None else None
+        except (HandsOff, TypeError, ValueError):
+            return None
+
     async def picture(self, region=None) -> list:
         image = await self.call(self.desktop.screenshot)
         if region:
@@ -424,9 +442,13 @@ class Computer:
             question = f"click “{name}”"
         elif count >= 2 and await self.call(self.desktop.program_at, x, y) == "explorer":
             question = f"open “{name or 'this item'}” in File Explorer"
-        if question and not await self.ask_user(question):
-            raise HandsOff(f"The user didn't say yes to: {question}. It didn't happen. Don't "
-                           "try it again.")
+        if question:
+            if not await self.ask_user(question):
+                raise HandsOff(f"The user didn't say yes to: {question}. It didn't happen. Don't "
+                               "try it again.")
+            await self.check_place(x, y)
+            if await self.call(self.desktop.control_name, x, y) != name:
+                raise HandsOff(CHANGED_MEANWHILE)
         await self.call(self.desktop.click, x, y, button, count, held)
         self.last_pointer = ("click", (x, y))
         return "OK"
@@ -494,8 +516,10 @@ class Computer:
         repeat = max(1, min(int(args.get("repeat") or 1), 100))
         program = await self.check_front()
         combo = (*sorted(held), last)
-        if combo in ASK_FIRST_KEYS and not await self.ask_user(ASK_FIRST_KEYS[combo]):
-            raise HandsOff("The user didn't say yes, so the keys weren't pressed.")
+        if combo in ASK_FIRST_KEYS:
+            if not await self.ask_user(ASK_FIRST_KEYS[combo]):
+                raise HandsOff("The user didn't say yes, so the keys weren't pressed.")
+            await self.still_in_front(program)
         if last in ("enter", "space", " "):
             kind, field = await self.call(self.desktop.focused_field)
         if last in ("space", " ") or (last == "enter" and held == ["shift"]):
@@ -507,9 +531,11 @@ class Computer:
             searching = kind == "text" and program != "explorer" and SEARCH_FIELD.search(field)
             question = (f"press Enter in {program or 'the app in front'} (it may send, open or "
                         "confirm something)")
-            if not (new_line or searching) and not await self.ask_user(question):
-                raise HandsOff("The user didn't say yes to Enter. Click a clearly named button "
-                               "instead, or say what is left.")
+            if not (new_line or searching):
+                if not await self.ask_user(question):
+                    raise HandsOff("The user didn't say yes to Enter. Click a clearly named button "
+                                   "instead, or say what is left.")
+                await self.still_in_front(program)
         await self.call(self.desktop.press, held, last, repeat)
         return "OK"
 
@@ -538,11 +564,9 @@ class WindowsDesktop:
             return (ctypes.windll.user32.GetSystemMetrics(0), ctypes.windll.user32.GetSystemMetrics(1))
 
     def screenshot(self):
-        from PIL import ImageGrab
-
         width, height = self.screen_size()
         with self.hands.real_pixels():
-            return ImageGrab.grab(bbox=(0, 0, width, height))
+            return grab(bbox=(0, 0, width, height))
 
     def mouse_position(self) -> tuple[int, int]:
         return self.hands.mouse_position()

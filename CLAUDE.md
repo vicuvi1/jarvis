@@ -244,9 +244,15 @@ Haiku, easy to add many plugins over time.
   way. The user does each step; a new screenshot goes out only after their click, Enter, a typing pause that
   changed the screen, or "next step". Esc, "stop" or 3 quiet minutes end it; not from the phone, not in private
   chat, not beside live mode. Steps are `Alert(text, "guide")`: spoken, never a pop-up or on the phone
-- `ui/live_overlay.py` draws both modes (bus topic `"live_indicator"`): two click-through windows that never
-  take the keyboard and aren't in our own screenshots. Live mode sends it only the kind of action and the place,
-  never text; guide mode also sends the step's sentence
+- `ui/live_overlay.py` shows both modes (bus topic `"live_indicator"`), pictures in `ui/live_pictures.py` (colours
+  equal to `tokens.css`, a test checks): `LiveView` decides what is seen when (no Windows in it, tests choose the
+  time), `LiveOverlay` has two click-through windows that never take the keyboard and aren't in our own screenshots.
+  Live mode sends only the kind of action and the place (`Computer.aim`, before it happens), never text; guide mode
+  also the step's sentence. A third window, `Card`, can be clicked: Yes/No for the job on the screen only, answered
+  by approval id; a question with a preview or too long to read whole is asked in the window or as a notification
+- After a yes `Computer` looks again: another button there or another app in front means it doesn't happen
+  (`CHANGED_MEANWHILE`). Screenshots for Claude go through `plugins/screen/private_windows.py` `grab`, which paints
+  password managers black; never call `ImageGrab.grab` for a picture that goes to Claude
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
 - Window state (Phase 12): `stateLabel()` in `ui/web/app.js` is the one plain label (Mic ready, Listening,

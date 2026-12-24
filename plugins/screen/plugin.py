@@ -5,10 +5,9 @@ import os
 import sys
 from ctypes import wintypes
 
-from PIL import ImageGrab
-
 from core.pictures import to_jpeg
 from core.plugin import BasePlugin, Tool, ToolResult
+from plugins.screen import private_windows
 
 MIN_WINDOW_SIDE = 50
 PER_MONITOR_DPI = -4
@@ -45,7 +44,7 @@ def active_window_box() -> tuple[int, int, int, int] | None:
 
 def capture(area: str) -> tuple[bytes, str]:
     """A JPEG of the active window or of all screens, and which of the two it shows."""
-    picture = ImageGrab.grab(all_screens=True)
+    picture = private_windows.grab(all_screens=True)
     box = active_window_box() if area == "window" else None
     if box:
         window = picture.crop(box)

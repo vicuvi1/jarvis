@@ -782,6 +782,15 @@ the window's UI files; no code signing (spec default).
 - "On my screen, open Notepad and..." is recognised without a Claude call; the yes is asked at once
 - Tested with a pretend screen, Claude and microphone only: the time it saves is not measured yet
 
+### Step 5: Jarvis's own pointer, and a yes on the screen — built 2026-12-24
+- The user wanted freefall and then Opensky built in. Both are whole assistants of their own (freefall's
+  looks exist only on the Mac), so the ideas are rebuilt here, in Jarvis's colours and under its rules
+- A pointer that flies to the place before it is used, a new bar (voice, busy, finished), and a card with
+  Yes and No that grows out of the bar. After a yes the button must still be the same one
+- Password managers are black in every screenshot Claude gets
+- Tested with pretend windows and pictures only: not seen on a real Windows PC yet
+- Not built: working without taking the user's mouse (Opensky presses buttons through Windows' accessibility)
+
 ## Quick answers, study coach and PC health — built 2026-12-24
 Chosen by comparing the plugins with what people ask an assistant for every day; everything else on that
 list existed already.

@@ -436,7 +436,7 @@ async def test_web_search_uses_tavily_when_a_key_is_set(jarvis, monkeypatch):
 async def test_look_sends_the_active_window_or_all_screens(jarvis, monkeypatch):
     module = sys.modules["jarvis_plugin_screen"]
     screens = Image.new("RGB", (4000, 2000), "white")
-    monkeypatch.setattr(module.ImageGrab, "grab", lambda all_screens: screens)
+    monkeypatch.setattr(module.private_windows, "grab", lambda all_screens: screens)
     monkeypatch.setattr(module, "active_window_box", lambda: (100, 100, 900, 500))
     result = await jarvis.manager.run_tool("screen__look", {})
     assert "window the user is working in" in result.content

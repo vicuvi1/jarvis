@@ -668,7 +668,7 @@ class JarvisApp:
         self.manager.bus.subscribe("stage", self.show_stage)
         self.manager.bus.subscribe("make_room", self.make_room)
         from ui.live_overlay import LiveOverlay
-        self.live_overlay = LiveOverlay()
+        self.live_overlay = LiveOverlay(self.answer_approval)
         self.manager.bus.subscribe("live_indicator", self.live_overlay.update)
         self.manager.bus.subscribe("wakeup", self.show_wakeup)
         self.manager.bus.subscribe("can_undo", self.show_undo)
@@ -865,15 +865,17 @@ class JarvisApp:
         picture["problem"] = await asyncio.to_thread(self.chat.keep_picture, picture["data"])
 
     async def show_approvals(self, approvals: list[dict]):
-        """Every action waiting for a yes, for the window's list. While the window is hidden, what
-        a job asks comes as a Windows notification with buttons (a spoken question has Mini Jarvis)."""
+        """Every action waiting for a yes, for the window's list. What live mode asks is a card on
+        the screen. While the window is hidden, what another job asks comes as a Windows
+        notification with buttons (a spoken question has Mini Jarvis)."""
         self.open_approvals = approvals
+        on_screen = self.live_overlay.show_question(approvals)
         self.send({"type": "approvals", "approvals": approvals})
         self.toasts.keep_only({one["id"] for one in approvals})
         if self.visible or self.manager.private or alerts.must_wait(self.settings, ""):
             return
         for one in approvals:
-            if one.get("job_id") and not self.toasts.ask(one):
+            if one.get("job_id") and one["id"] != on_screen and not self.toasts.ask(one):
                 self.tray.notify(one["summary"])
 
     def tray_facts(self) -> dict:
@@ -1241,6 +1243,8 @@ class JarvisApp:
             self.claude_knows = None
         elif event.get("type") == "status" and self.claude_knows is None:
             self.recall_after_restart()
+        if event.get("type") == "level":
+            self.live_overlay.set_level(event["value"])
         self.remember(event)
         self.to_page.put(event)
         if self.mini and not event.get("private"):

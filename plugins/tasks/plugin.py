@@ -201,6 +201,13 @@ def preview_for(tool: Tool, args: dict) -> str:
 
 
 
+def arguments(call) -> dict:
+    """The input of one of Claude's screen actions, without what it left empty."""
+    if hasattr(call.input, "model_dump"):
+        return call.input.model_dump(exclude_none=True)
+    return {key: value for key, value in dict(call.input).items() if value is not None}
+
+
 class ClaudeTimeout(Exception):
     """The worker's Claude call hung twice."""
 
@@ -1776,7 +1783,7 @@ class Worker:
             before = await hands.glance()
             still_mine()
             kind = call.name if call.name in ("type", "key", "scroll", "open_app") else "work"
-            await self.indicator(kind)
+            await self.indicator(kind, hands.aim(call.name, arguments(call)))
             if call.name == live.OPEN_APP["name"]:
                 return await self.open_app(call)
             result = await self.run_screen_action(call)
@@ -1812,6 +1819,7 @@ class Worker:
             answer, finished = await live.carry_out(
                 goal, ask, act, look, lambda: live.changed(hands.glance, same_glance), steered)
             still_mine()
+            await self.indicator("done" if finished else "problem")
         except HandsTaken as taken:
             return Outcome("cancelled", f"Stopped before it was finished. {taken}")
         finally:
@@ -1888,8 +1896,7 @@ class Worker:
 
     async def run_screen_action(self, call) -> dict:
         """One computer use action, checked by Computer. What is typed is never shown or kept."""
-        args = (call.input.model_dump(exclude_none=True) if hasattr(call.input, "model_dump")
-                else {key: value for key, value in dict(call.input).items() if value is not None})
+        args = arguments(call)
         self.progress.add_step(call.id, f"computer__{call.name}",
                                {} if call.name == "type" else args)
         await self.show()
