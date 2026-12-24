@@ -559,6 +559,15 @@ Each plugin = folder `plugins/<name>/` with:
   the same": hypo/hyperglycemia), "I don't know", "skip", "I was right". Everything else goes on as usual; Claude
   sees the card in `prompt_context` and judges other wordings with `study__mark` (card number checked). A handler
   that takes "steer" words sets `"plugin"` for the talk log, and never overwrites a `"reply"` that is there
+- `plugins/updates` (self-update, version 0.3.0): `release.py` reads GitHub's newest release (version as numbers only; the
+  installer must be `JarvisSetup-<version>.exe` of our repository with GitHub's size and SHA-256, checked after the
+  download; the release text is shown in the window as plain text, never spoken or given to Claude), `install.py` starts
+  a hidden PowerShell helper that waits for Jarvis to close, runs the installer `/SILENT`, writes its exit code to
+  `result.txt` and starts Jarvis again; only the built app can (`why_not`). "Update Jarvis" and "reinstall Jarvis"
+  (force: the newest release even when not newer) are "confirm"; nothing downloads by itself. At the next start `settle`
+  records the update in table `history` or says it didn't finish. `notes.py` `NOTES` has one entry per version (a test
+  checks pyproject's version has one; `scripts/release_notes.py` gives it to the release workflow). The window:
+  `ui/web/updates.js` (Settings > General > Updates, panel "What's new", shown once after an update)
 - `plugins/pc_health`: "why is my PC slow?" from psutil and plain rules (`problems`); only looks, never closes anything
 - `plugins/clock/dates.py`: other cities' time (zoneinfo + `tzdata`), named days and countdowns; places with several
   time zones, Easter and unknown days go to Claude
@@ -661,7 +670,7 @@ Background jobs should check PluginContext.pause_reason before costly requests.
 The daily limit is $6 ($3 until 2026-12-23, raised by the user with the four jobs at once) and paid jobs pause at it (the user's decision, 2026-12-14): a running job
 asks once whether it may go on (`check_pause` in `plugins/tasks/plugin.py`). See README for the covered operations.
 
-The desktop loads answer.js, stage.js, settings.js, activity.js, spending.js and orb.js before app.js (desk.js last).
+The desktop loads answer.js, stage.js, settings.js, activity.js, spending.js and orb.js before app.js (desk.js and updates.js last).
 These are shared scripts. Keep event bindings that use app.js helpers in app.js.
 Voice error mapping lives in voice/errors.py. Use the tests for privacy, follow-ups
 and navigation in tests/test_final_phases.py when modifying the bridge.

@@ -1,0 +1,25 @@
+"""Print the "What's new" notes of one Jarvis version, for its GitHub release page.
+
+    python scripts\\release_notes.py v0.3.0
+
+The release workflow runs this for the tag it builds. It stops with an error when the tag is
+not the version in pyproject.toml (the updater looks for JarvisSetup-<tag's version>.exe) or
+when plugins/updates/notes.py has no entry for it.
+"""
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from plugins.updates.notes import notes_of
+
+version = sys.argv[1].lstrip("vV") if len(sys.argv) > 1 else ""
+project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+if version != project:
+    sys.exit(f"The tag says {version or 'nothing'}, pyproject.toml says {project}. Make them the same.")
+note = notes_of(version)
+if not note:
+    sys.exit(f"plugins/updates/notes.py has no entry for {version}. Add one.")
+print("\n".join(f"- {item}" for item in note["items"]))

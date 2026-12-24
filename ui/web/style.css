@@ -1923,3 +1923,21 @@ body.stage-on .stage-state { white-space:nowrap; }
 
 /* A field and its button are one line of the same height */
 .inline-form :is(input, .primary, .secondary) { min-height: 40px; height: 40px; padding-block: 0; }
+
+/* Updates (updates.js): the card in Settings > General and the "What's new" panel */
+#update-progress { width: 100%; height: 4px; margin-bottom: 12px; border: 0; border-radius: var(--r-full); overflow: hidden; background: var(--fill-strong); appearance: none; }
+#update-progress::-webkit-progress-bar { background: var(--fill-strong); }
+#update-progress::-webkit-progress-value { background: var(--accent); }
+.update-new { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); }
+.update-text { max-height: 220px; overflow-y: auto; padding: 12px 14px; border-radius: var(--r-md); background: var(--fill); color: var(--muted); font-size: var(--fs-small); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; scrollbar-width: thin; }
+.whats-new-version h3 { display: flex; align-items: baseline; gap: 10px; }
+.whats-new-version h3 span { color: var(--faint); font-size: var(--fs-small); font-weight: 400; }
+.whats-new-version.fresh { border-color: var(--accent-line); }
+.whats-new-version ul { display: grid; gap: 8px; margin: 0; padding-left: 18px; color: var(--muted); font-size: var(--fs-ui); line-height: 1.55; }
+.update-history { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-small); }
+.update-history li { display: flex; justify-content: space-between; gap: 16px; }
+.update-history time { color: var(--faint); white-space: nowrap; }
+.update-new[hidden] { display: none; }
+.primary.small { min-height: 28px; padding: 4px 12px; font-size: var(--fs-caption); flex: none; }
+#whats-new-notes { display: grid; gap: 14px; }
+:is(#update-check, #update-install, #update-force):disabled { opacity: 0.5; cursor: default; }

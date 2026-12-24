@@ -72,7 +72,10 @@ let faceTimer = null;
 const jarvis = {
   onEvent(event) {
     if (event.type === "status") {
-      if (lastStatus === "loading" && event.value === "idle") refreshDashboard();
+      if (lastStatus === "loading" && event.value === "idle") {
+        refreshDashboard();
+        showUnseenUpdate();
+      }
       if (event.value === "listening" && lastStatus !== "listening") beginTurn(true);
       setStatus(event.value);
     }

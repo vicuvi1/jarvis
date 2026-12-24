@@ -535,7 +535,15 @@ numbers. The tool names were taken from the server's documentation and never run
 
 **Installer and updates.** `packaging\build_installer.ps1` builds a setup program (needs Inno
 Setup; steps in `packaging/README.md`). Once a day Jarvis asks GitHub whether a newer release
-is out and tells you once. It downloads nothing. "Check for updates" asks at once.
+is out and tells you once. "Check for updates" asks at once. Nothing is downloaded by itself:
+"Update Jarvis" (asks for a yes) or Settings → General → Updates → "Update now" downloads the
+installer, checks its size and SHA-256 against what GitHub lists, installs it and starts Jarvis
+again. "Reinstall Jarvis" / "Install again" does that with the newest release even when it isn't
+newer. After an update the window shows what changed, once; all notes
+(`plugins/updates/notes.py`, one entry per version) and the updates installed on this PC are
+under "What's new". The installed app can update itself; a copy run from the source code can't.
+While the repository is private, save a GitHub token that can only read it in Settings →
+Plugins → updates.
 
 **Tool cost.** `python scripts\tool_cost.py` shows the tokens each plugin's tools cost; the
 tools are cached, so their number does not slow answers (448 ms to the first word with all 60,
