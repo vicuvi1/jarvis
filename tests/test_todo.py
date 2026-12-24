@@ -3,6 +3,7 @@ Google with the downloaded file."""
 import json
 import os
 import sys
+from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp import web
@@ -89,6 +90,19 @@ async def test_says_what_is_wrong_without_the_token(todoist, keys, jarvis):  # n
     keys.clear()
     assert "isn't connected" in await say(jarvis, "What's on my to-do list?")
     assert await say(jarvis, "I finished the report") is None
+
+
+async def test_done_with_an_app_goes_to_claude_when_todoist_is_down(todoist, jarvis, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(sys.modules["jarvis_plugin_todo"], "API", "http://127.0.0.1:1")
+    assert await say(jarvis, "I'm done with Obsidian and Notion, you can shut both of them") is None
+    assert "can't reach Todoist" in await say(jarvis, "What's on my to-do list?")
+
+
+async def test_a_task_that_could_not_be_ticked_off_is_said(todoist, jarvis, monkeypatch):  # noqa: F811
+    plugin = jarvis.manager.plugins["todo"].plugin
+    monkeypatch.setattr(plugin, "finish", AsyncMock(
+        side_effect=sys.modules["jarvis_plugin_todo"].TodoistError("I can't reach Todoist right now.")))
+    assert "can't reach Todoist" in await say(jarvis, "I finished the report")
 
 
 def test_google_finds_the_downloaded_file(keys, tmp_path, monkeypatch):
