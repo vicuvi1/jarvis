@@ -16,7 +16,7 @@ from ui.made_files import made_folders
 from voice.corrections import learn
 from voice.custom_words import parse_words
 
-ACTIONS = {"page", "insights", "words", "star", "rate", "note", "delete", "copy", "export", "day", "reviewed",
+ACTIONS = {"page", "ids", "sums", "insights", "words", "star", "rate", "note", "delete", "copy", "export", "day", "reviewed",
            "find", "compare", "ask", "add_word", "save_look", "make_instant", "drop_instant"}
 INSIGHT_DAYS = 30
 SPEED_DAYS = 7
@@ -59,6 +59,13 @@ class TalkPage:
             answer["undo"] = self.open_undo()
             answer["look"] = self.app.settings.get("talk_look")
         return answer
+
+    def ids(self, query: dict) -> list[int]:
+        """Every turn that fits, also the ones the page hasn't loaded yet (Ctrl+A)."""
+        return [turn["id"] for turn in talk_log.fitting(self.turns(), query)]
+
+    def sums(self, ids: list[int]) -> dict:
+        return talk_log.sums(self.picked(ids))
 
     def titles(self, conversations: set[int]) -> dict[int, str]:
         found = {}
@@ -145,8 +152,7 @@ class TalkPage:
 
     def export(self, query: dict, kind: str) -> dict:
         """What the filters show, as a table (csv) or text file in Documents\\Jarvis."""
-        turns = [turn for turn in self.turns() if talk_log.matches(turn, query)
-                 and (not query.get("day") or talk_log.day_of(turn["ts"]) <= query["day"])]
+        turns = talk_log.fitting(self.turns(), query)
         if not turns:
             return {"error": "There is nothing to save."}
         folder = made_folders(self.app.plugin("documents"))[-1]

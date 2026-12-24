@@ -122,3 +122,70 @@ def test_a_note_is_saved_when_the_log_closes(log):
     assert log.page.locator("#talk-log").is_hidden()
     log.page.wait_for_timeout(100)
     assert log.value("note", 0) == "the other one"
+
+
+# Selecting from the keyboard
+
+def picked(log) -> list[int]:
+    return log.page.evaluate("[...talkPicked]")
+
+
+def test_ctrl_a_selects_every_turn_that_fits_also_those_not_loaded_yet(log):
+    log = log(*["Next song"] * 130, *["Volume to 30"] * 5)
+    log.page.fill("#talk-find", "song")
+    log.page.wait_for_function("talkInfo.found === 130")
+    log.keys("Escape")
+    assert log.page.input_value("#talk-find") == "" and log.page.locator("#talk-log").is_visible()
+    log.page.fill("#talk-find", "song")
+    log.page.wait_for_function("talkInfo.found === 130")
+    log.keys("ArrowDown", "Control+a")
+    log.page.wait_for_function("document.getElementById('talk-sums').textContent.startsWith('130 selected · ')")
+    assert log.page.locator(".talk-row.picked").count() == log.page.locator(".talk-row[data-turn]").count() < 130
+    assert log.page.evaluate("String(getSelection())") == "", "the text of the page is not selected"
+    log.page.click("#talk-protocol")
+    log.says("Select at most 20 turns")
+
+
+def test_ctrl_a_in_a_field_still_selects_its_text(log):
+    log = log("Next song")
+    log.page.fill("#talk-find", "next")
+    log.keys("Control+a")
+    log.page.keyboard.type("song")
+    assert log.page.input_value("#talk-find") == "song" and picked(log) == []
+
+
+def test_shift_and_the_arrows_select_a_range_that_can_shrink_again(log):
+    log = log(*[f"Question {number}" for number in range(12)])
+    log.keys("ArrowDown", "x", "ArrowDown", "ArrowDown", "Shift+ArrowDown", "Shift+ArrowDown")
+    assert picked(log) == [log.ids[0], log.ids[2], log.ids[3], log.ids[4]]
+    log.keys("Shift+ArrowUp")
+    assert picked(log) == [log.ids[0], log.ids[2], log.ids[3]]
+    log.keys("Shift+End")
+    assert picked(log) == [log.ids[0], *log.ids[2:]]
+
+
+def test_home_end_and_page_keys_move_the_chosen_row(log):
+    log = log(*[f"Question {number}" for number in range(60)])
+    chosen = lambda: log.ids.index(log.page.evaluate("talkChosen"))
+    log.keys("End")
+    assert chosen() == 0, "the first key starts at the top"
+    log.keys("End")
+    assert chosen() == 59
+    log.keys("PageUp")
+    assert 30 < chosen() < 50
+    log.keys("Home")
+    assert chosen() == 0
+
+
+def test_esc_goes_back_one_step_at_a_time(log):
+    log = log("Next song", "Volume to 30")
+    log.keys("ArrowDown", "ArrowDown", "x", "n", "Escape")
+    assert log.page.locator("#talk-picked").is_visible(), "first out of the note"
+    log.keys("Escape")
+    assert log.page.locator("#talk-picked").is_hidden() and log.page.locator("#talk-detail").is_visible()
+    log.keys("Escape")
+    assert log.page.locator("#talk-detail").is_hidden()
+    log.keys("ArrowUp")
+    assert log.page.evaluate("talkChosen") == log.ids[0], "the arrows go on from the same row"
+    log.keys("Escape", "Escape")
+    assert log.page.locator("#talk-log").is_hidden()

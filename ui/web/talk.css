@@ -44,6 +44,8 @@
 .talk-row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talk-row:hover { background: var(--fill); }
 .talk-row[aria-selected="true"] { background: var(--accent-soft); }
+.talk-row.picked { background: var(--fill-strong); }
+.talk-row.picked[aria-selected="true"] { background: var(--accent-soft); }
 .talk-head { position: sticky; top: 0; z-index: 2; background: var(--surface-2); color: var(--faint); font-size: var(--fs-caption); content-visibility: visible; }
 .talk-head:hover { background: var(--surface-2); }
 .talk-head button { max-width: 100%; padding: 4px 0; overflow: hidden; border: 0; background: none; color: inherit; font: inherit; text-overflow: ellipsis; cursor: pointer; }

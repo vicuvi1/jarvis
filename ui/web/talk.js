@@ -416,7 +416,7 @@ const TALK_CELLS = {
 };
 
 function talkRow(turn, columns) {
-  const row = make("div", "talk-row");
+  const row = make("div", talkPicked.has(turn.id) ? "talk-row picked" : "talk-row");
   row.dataset.turn = turn.id;
   row.setAttribute("role", "row");
   row.setAttribute("aria-selected", turn.id === talkChosen);
@@ -444,7 +444,7 @@ function talkRow(turn, columns) {
   }));
   row.addEventListener("click", (event) => {
     if (event.target.closest("input")) return;
-    if (event.ctrlKey) pickTurn(turn.id);
+    if (event.ctrlKey || event.shiftKey) pickTurn(turn.id, event.shiftKey);
     else chooseTurn(turn.id);
   });
   return row;
@@ -477,12 +477,26 @@ function chooseTurn(id) {
   renderTalkDetail(turn);
 }
 
-function moveChosen(step) {
-  const rows = [...document.querySelectorAll(".talk-row[data-turn]")].map((row) => Number(row.dataset.turn));
+const rowIds = () => [...document.querySelectorAll(".talk-row[data-turn]")].map((row) => Number(row.dataset.turn));
+
+/* step: how many rows down (or up, below 0). extend: with Shift, the rows on the way are selected. */
+function moveChosen(step, extend = false) {
+  const rows = rowIds();
   const place = rows.indexOf(talkChosen);
-  const next = rows[place < 0 ? 0 : place + step];
-  if (next) chooseTurn(next);
-  if (rows.length - place < 8) loadMoreTalk();
+  const next = place < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, place + step));
+  if (!rows.length) return;
+  if (extend) extendPicked(rows, Math.max(place, 0), next);
+  else talkRange = null;
+  chooseTurn(rows[next]);
+  if (rows.length - next < 8) loadMoreTalk();
+}
+
+const rowsOnScreen = () => Math.max(1, Math.floor($("turns").clientHeight / 32) - 2);
+
+/* Closes the details, and keeps the row: the arrow keys go on from there. */
+function closeTalkDetail() {
+  $("talk-detail").hidden = true;
+  $("turns").focus({ preventScroll: true });
 }
 
 function detailRow(label, value, className) {
@@ -509,7 +523,7 @@ function pressedButton(text, pressed, title, action) {
 function renderTalkDetail(turn) {
   const spokenTurn = turn.text && ["key", "voice"].includes(turn.how);
   const head = make("div", "talk-detail-head");
-  head.append(make("h3", "", saidIn(turn)), crossButton("Close the details", () => { chooseTurn(null); $("turns").focus(); }));
+  head.append(make("h3", "", saidIn(turn)), crossButton("Close the details", closeTalkDetail));
   const buttons = make("div", "filters");
   buttons.append(
     pressedButton("★ Star", turn.starred, "Star: keeps the recording (S)", () => starTurn(turn.id)),
@@ -730,7 +744,7 @@ async function playTurn(id) {
   const player = new Audio(recording.src);
   talkSound = { id, player };
   player.addEventListener("ended", () => {
-    const rows = [...document.querySelectorAll(".talk-row[data-turn]:has(.talk-play)")].map((row) => Number(row.dataset.turn));
+    const rows = rowIds().filter((one) => talkTurn(one).recording);
     const next = rows[rows.indexOf(id) + 1];
     stopTurnSound();
     if (next && talkOpen()) playTurn(next);
@@ -784,41 +798,80 @@ async function showRecording(box, turn) {
 /* Selecting several */
 
 let lastPicked = null;
+let talkRange = null; // {from, before}: the row where Shift+arrows began, and what was selected then
 
 function pickTurn(id, upTo = false) {
-  const rows = [...document.querySelectorAll(".talk-row[data-turn]")].map((row) => Number(row.dataset.turn));
+  const rows = rowIds();
   if (upTo && lastPicked && rows.includes(lastPicked)) {
     const [from, to] = [rows.indexOf(lastPicked), rows.indexOf(id)].sort((a, b) => a - b);
     for (const one of rows.slice(from, to + 1)) talkPicked.add(one);
   } else if (!talkPicked.delete(id)) talkPicked.add(id);
   lastPicked = id;
+  talkRange = null;
+  drawPicks();
+}
+
+/* Shift and a moving key: everything between where it began and here, plus what was selected before */
+function extendPicked(rows, from, to) {
+  talkRange ??= { from: rows[from], before: [...talkPicked] };
+  const ends = [rows.indexOf(talkRange.from), to].sort((a, b) => a - b);
+  talkPicked.clear();
+  for (const id of [...talkRange.before, ...rows.slice(ends[0], ends[1] + 1)]) talkPicked.add(id);
+  drawPicks();
+}
+
+/* Ctrl+A: every turn that fits the filters, also those further down that aren't loaded yet */
+async function pickAll() {
+  for (const id of await talk("ids", talkQuery)) talkPicked.add(id);
+  talkRange = null;
+  drawPicks();
+}
+
+function drawPicks() {
   for (const row of document.querySelectorAll(".talk-row[data-turn]")) {
-    row.querySelector(".talk-pick input").checked = talkPicked.has(Number(row.dataset.turn));
+    const on = talkPicked.has(Number(row.dataset.turn));
+    if (on === row.classList.contains("picked")) continue;
+    row.classList.toggle("picked", on);
+    row.querySelector(".talk-pick input").checked = on;
   }
   renderPicked();
 }
 
 const pickedTurns = () => talkRows.filter((turn) => talkPicked.has(turn.id));
 
-function renderPicked() {
-  const turns = pickedTurns();
-  $("talk-picked").hidden = !turns.length;
-  $("turns").classList.toggle("picking", turns.length > 0);
-  if (!turns.length) return;
-  const times = turns.filter((turn) => turn.audio_ms != null).map((turn) => turn.audio_ms);
-  const parts = [`${turns.length} selected`];
-  if (times.length) parts.push(`average ${(times.reduce((a, b) => a + b, 0) / times.length / 1000).toFixed(1)} s`);
-  parts.push(`$${turns.reduce((sum, turn) => sum + (turn.dollars || 0), 0).toFixed(3)}`);
+let talkSumsAsked = 0;
+
+async function renderPicked() {
+  const count = talkPicked.size, asked = ++talkSumsAsked;
+  $("talk-picked").hidden = !count;
+  $("turns").classList.toggle("picking", count > 0);
+  if (!count) return;
+  $("talk-sums").textContent = `${count} selected`;
+  const sums = await talk("sums", [...talkPicked]);
+  if (asked !== talkSumsAsked || !sums) return;
+  const parts = [`${count} selected`];
+  if (sums.average_ms != null) parts.push(`average ${(sums.average_ms / 1000).toFixed(1)} s`);
+  parts.push(`$${sums.dollars.toFixed(3)}`);
   $("talk-sums").textContent = parts.join(" · ");
 }
 
 function clearPicked() {
   talkPicked.clear();
+  talkRange = null;
   $("talk-question").value = "";
-  renderTalkTable();
+  drawPicks();
+}
+
+/* Claude and a protocol take a handful of turns, not a whole filter. */
+const MOST_ASKED = 20;
+function tooManyPicked(what) {
+  if (talkPicked.size <= MOST_ASKED) return false;
+  talkNote(`Select at most ${MOST_ASKED} turns to ${what}.`);
+  return true;
 }
 
 function protocolFromTurns() {
+  if (tooManyPicked("make a protocol")) return;
   const steps = pickedTurns().reverse().map((turn) => turn.text).filter(Boolean);
   if (!steps.length) return;
   const name = $("talk-question").value.trim();
@@ -957,6 +1010,7 @@ for (const button of document.querySelectorAll("[data-export]")) {
 }
 $("talk-ask").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (tooManyPicked("ask about them")) return;
   const problem = await talk("ask", [...talkPicked], $("talk-question").value);
   if (problem) return talkNote(problem);
   clearPicked();
@@ -975,21 +1029,53 @@ $("turns").addEventListener("scroll", () => {
   if (table.scrollHeight - table.scrollTop - table.clientHeight < 600) loadMoreTalk();
 }, { passive: true });
 
+const MOVE_KEYS = {
+  ArrowDown: () => 1, ArrowUp: () => -1, PageDown: rowsOnScreen, PageUp: () => -rowsOnScreen(),
+  Home: () => -Infinity, End: () => Infinity,
+};
 const TALK_KEYS = {
-  ArrowDown: () => moveChosen(1), ArrowUp: () => moveChosen(-1),
   " ": () => talkTurn(talkChosen)?.recording && playTurn(talkChosen),
   e: () => editWords(talkChosen), x: () => talkChosen && pickTurn(talkChosen), s: () => talkChosen && starTurn(talkChosen),
   g: () => talkChosen && rateTurn(talkChosen, 1), b: () => talkChosen && rateTurn(talkChosen, -1),
   n: () => $("talk-turn-note")?.focus(), "/": () => $("talk-find").focus(),
 };
-$("talk-log").addEventListener("keydown", (event) => {
-  if (event.target.closest("input:not([type=checkbox]), textarea, select") || event.ctrlKey || event.altKey || event.metaKey) return;
-  if (event.key === " " && event.target.closest("button")) return;
-  const action = TALK_KEYS[event.key];
-  if (!action || document.querySelector("[data-talk-view=turns]").hidden) return;
+
+/* What a key does here, or nothing when it isn't for the table */
+function talkKey(event) {
+  const typing = event.target.closest?.("input:not([type=checkbox]), textarea, select");
+  if (event.key === "Escape") return !typing?.closest(".talk-row") && talkStepBack(typing);
+  if (typing?.id === "talk-find" && ["ArrowDown", "Enter"].includes(event.key)) {
+    return () => { $("turns").focus({ preventScroll: true }); moveChosen(0); };
+  }
+  if (typing) return null;
+  if (event.ctrlKey) return event.key.toLowerCase() === "a" && !event.shiftKey ? pickAll : null;
+  if (event.key === " " && event.target.closest?.("button")) return null;
+  const reading = event.target.closest?.("#talk-detail") && !event.key.startsWith("Arrow");
+  if (event.key in MOVE_KEYS) return reading ? null : () => moveChosen(MOVE_KEYS[event.key](), event.shiftKey);
+  return TALK_KEYS[event.key];
+}
+
+/* Esc goes back one step: out of a field, then the selection, then the details, then the log. */
+function talkStepBack(typing) {
+  if (typing) {
+    return () => {
+      if (typing.id === "talk-find" && typing.value) { typing.value = ""; setTalkQuery({ text: "" }); }
+      $("turns").focus({ preventScroll: true });
+    };
+  }
+  if (talkPicked.size) return clearPicked;
+  return $("talk-detail").hidden ? null : closeTalkDetail;
+}
+
+/* Before anything else hears the key: Ctrl+A would select the text of the whole page. */
+document.addEventListener("keydown", (event) => {
+  if (!talkOpen() || document.querySelector("[data-talk-view=turns]").hidden) return;
+  if (event.altKey || event.metaKey || document.querySelector("dialog[open], :popover-open")) return;
+  const action = talkKey(event);
+  if (!action) return;
   event.preventDefault();
   action();
-});
+}, true);
 /* Ctrl+L opens it from anywhere in the window, and again (or Esc) goes back. */
 document.addEventListener("keydown", (event) => {
   if (!event.ctrlKey || event.shiftKey || event.altKey || event.key.toLowerCase() !== "l" || event.repeat) return;

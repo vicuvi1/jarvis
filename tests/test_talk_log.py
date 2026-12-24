@@ -266,6 +266,10 @@ def test_the_talk_log_in_the_window(browser):
     assert page.locator("#talk-sums").inner_text().startswith("4 selected")
 
     page.keyboard.press("Escape")
+    assert page.locator("#talk-picked").is_hidden() and page.locator("#talk-detail").is_visible()
+    page.keyboard.press("Escape")
+    assert page.locator("#talk-detail").is_hidden() and page.locator("#talk-log").is_visible()
+    page.keyboard.press("Escape")
     assert page.locator("#talk-log").is_hidden()
     assert not errors
 

@@ -113,6 +113,19 @@ def day_of(ts: float) -> str:
     return datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
 
 
+def fitting(turns: list[dict], query: dict) -> list[dict]:
+    """The turns the table shows for this query: those that fit, from its day back."""
+    return [turn for turn in turns if matches(turn, query)
+            and (not query.get("day") or day_of(turn["ts"]) <= query["day"])]
+
+
+def sums(turns: list[dict]) -> dict:
+    """What the line under the table says about the selected turns."""
+    sounds = [turn["audio_ms"] for turn in turns if turn["audio_ms"] is not None]
+    return {"average_ms": sum(sounds) / len(sounds) if sounds else None,
+            "dollars": sum(turn["dollars"] or 0 for turn in turns)}
+
+
 def page(turns: list[dict], query: dict, size: int = PAGE) -> dict:
     """One page of the turns that fit, and the counts for the filters, the strip of days and the
     day headers. The counts come with the first page only: scrolling on doesn't change them."""
