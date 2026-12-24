@@ -436,11 +436,11 @@ async def test_a_lost_microphone_ends_the_meeting(jarvis, tmp_path):  # noqa: F8
 async def test_a_refusal_from_github_is_not_the_newest_version(jarvis, monkeypatch):  # noqa: F811
     import aiohttp
 
-    async def refused():
+    async def refused(token=""):
         raise aiohttp.ClientError("GitHub answered 403")
 
     updates = plugin_of(jarvis, "updates")
-    monkeypatch.setattr(module_of(updates), "latest_version", refused)
+    monkeypatch.setattr(module_of(updates), "latest_release", refused)
     assert await updates.check_intent(None) == module_of(updates).NOT_REACHED
 
 

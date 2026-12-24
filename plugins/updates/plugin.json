@@ -1,9 +1,17 @@
 {
   "name": "updates",
-  "version": "1.0.0",
-  "description": "Update check: once a day Jarvis asks GitHub whether a newer Jarvis is out and tells you once, with where to get it. It never downloads or installs anything, and sends nothing about you. Turn this plugin off to stop the check.",
+  "version": "2.0.0",
+  "description": "Updates: once a day Jarvis asks GitHub whether a newer Jarvis is out and tells you once. It installs one only when you say \"update Jarvis\" or click Update now in Settings > General: it downloads the installer from the Jarvis repository, checks it, installs it and starts Jarvis again. It sends nothing about you. Turn this plugin off to stop the check.",
   "class": "UpdatesPlugin",
   "enabled": true,
-  "permissions": ["network"],
-  "settings": {}
+  "permissions": ["network", "secrets", "system"],
+  "settings": {
+    "github_token": {
+      "type": "string",
+      "title": "GitHub token",
+      "description": "Only needed while the Jarvis repository is private: a fine-grained token that can read the contents of vicuvi1/jarvis and nothing else. Kept in Windows Credential Manager.",
+      "default": "",
+      "secret": true
+    }
+  }
 }

@@ -230,6 +230,7 @@ async function openSettings(tab = "general") {
   showSettingsTab(tab);
   showProfile();
   refreshPerformance();
+  refreshUpdates();
   renderCorrections(await window.pywebview.api.corrections());
   renderProviders(await window.pywebview.api.providers());
   renderPlugins(await window.pywebview.api.plugins());

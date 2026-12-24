@@ -339,6 +339,19 @@ class Api:
         except OSError as error:
             return {"path": "", "error": str(error)}
 
+    def updates(self) -> dict | None:
+        return self._app.updates()
+
+    def check_updates(self) -> dict | None:
+        return self._app.updates("check")
+
+    def install_update(self, force: bool = False) -> dict | None:
+        return self._app.updates("reinstall" if force else "install")
+
+    def update_notes_seen(self):
+        if plugin := self._app.plugin("updates"):
+            plugin.notes_seen()
+
     def plugins(self) -> list[dict]:
         return self._app.plugin_list()
 
@@ -1124,6 +1137,22 @@ class JarvisApp:
     def plugin(self, name: str):
         info = self.manager.plugins.get(name)
         return info.plugin if info else None
+
+    def updates(self, action: str = "") -> dict | None:
+        """The Updates card in Settings: its state, after "check", "install" or "reinstall"
+        (a click there is the yes that voice asks for). None while the plugin isn't running."""
+        plugin = self.plugin("updates")
+        if not plugin or not self.engine or not hasattr(plugin, "stage"):
+            return None
+        reply = ""
+        try:
+            if action == "check":
+                reply = self.engine.run(plugin.check_now())
+            elif action:
+                reply = self.engine.run(plugin.update(force=action == "reinstall"))
+        except TimeoutError:
+            reply = "GitHub took too long to answer."
+        return plugin.state() | {"reply": reply}
 
     def timers(self) -> list[dict]:
         """Running timers and reminders, for the dashboard."""

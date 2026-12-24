@@ -309,6 +309,29 @@
             <span class="setting-actions"><button type="button" id="backup-data" class="secondary small">Back up now</button></span>
           </div>
         </section>
+        <section class="card" data-tab="general">
+          <h3>Updates</h3>
+          <div class="setting">
+            <span class="setting-text"><span id="update-version" class="setting-title">Jarvis</span><span id="update-status" role="status" class="note">Looking…</span></span>
+            <span class="setting-actions">
+              <button type="button" id="update-check" class="secondary small">Check now</button>
+              <button type="button" id="update-install" class="primary small" hidden>Update now</button>
+            </span>
+          </div>
+          <progress id="update-progress" max="100" value="0" aria-label="Download" hidden></progress>
+          <div id="update-new" class="update-new" hidden>
+            <span class="setting-title">What the new version says about itself</span>
+            <div id="update-new-notes" class="update-text"></div>
+          </div>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">What's new</span><span class="note">What changed in each version, and the updates installed on this PC.</span></span>
+            <span class="setting-actions"><button type="button" id="update-notes-open" class="secondary small">Show</button></span>
+          </div>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">Install again</span><span class="note">Downloads the newest release and installs it over this one, even when it isn't newer. For when the app's own files are broken. Your settings and data stay.</span></span>
+            <span class="setting-actions"><button type="button" id="update-force" class="secondary small">Install again</button></span>
+          </div>
+        </section>
         <section class="card alert-card" data-tab="alerts" hidden>
           <h3>Notifications</h3>
           <div class="quiet-controls">
@@ -595,6 +618,22 @@
     <div class="panel-body">
       <div id="pin-text" class="bubble pin-text"></div>
       <div id="pin-buttons" class="filters"></div>
+    </div>
+  </aside>
+
+  <aside id="whats-new" class="panel" aria-labelledby="whats-new-title" hidden>
+    <div class="panel-header">
+      <h2 id="whats-new-title">What's new</h2>
+      <button id="whats-new-close" class="icon-button" aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+      </button>
+    </div>
+    <div class="panel-body">
+      <div id="whats-new-notes"></div>
+      <section id="update-history-card" class="card" hidden>
+        <h3>Installed on this PC</h3>
+        <ul id="update-history" class="update-history"></ul>
+      </section>
     </div>
   </aside>
 
@@ -1088,5 +1127,6 @@
   <script src="results.js"></script>
   <script src="motion.js"></script>
   <script src="desk.js"></script>
+  <script src="updates.js"></script>
 </body>
 </html>
