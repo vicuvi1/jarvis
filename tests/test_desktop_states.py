@@ -110,6 +110,10 @@ def label(page) -> str:
     return page.locator("#stage-state").text_content()
 
 
+# What the page asks by itself every few seconds (setInterval in app.js), whatever the user does
+ROUTINE = {"player", "dashboard", "tasks_list"}
+
+
 def calls(page, name=None) -> list:
     made = page.evaluate("window.calls")
     return [call for call in made if name is None or call[0] == name]
@@ -350,8 +354,8 @@ def test_say_it_again_only_replays_audio(page):
          {"type": "assistant_end"}, {"type": "status", "value": "idle"})
     before = len(calls(page))
     page.locator("#stage-outcome button", has_text="Say it again").click()
-    made = [call[0] for call in calls(page)[before:] if call[0] != "tasks_list"]  # the task list only reads
-    assert made == ["replay_speech"]
+    made = [call[0] for call in calls(page)[before:] if call[0] not in ROUTINE]
+    assert made == ["replay_speech"], "no new request, no tool, no yes"
     assert not page.locator("#stage-outcome button").count()
 
 

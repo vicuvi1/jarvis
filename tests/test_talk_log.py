@@ -289,7 +289,7 @@ def test_the_talk_log_in_the_window(browser):
     page, errors = open_page(browser, width=1440, height=900, answers=answers())
     page.keyboard.press("Control+l")
     page.wait_for_selector(".talk-row[data-turn]")
-    assert page.locator(".talk-row[data-turn]").count() == 60
+    assert page.evaluate("rowIds().length") == 60 and page.locator(".talk-row[data-turn]").count() < 60, "only those near the screen are drawn"
     assert page.locator(".talk-row[data-turn]:visible").nth(18).bounding_box()["y"] < 900, "about 20 turns on a screen"
 
     page.keyboard.press("ArrowDown")
