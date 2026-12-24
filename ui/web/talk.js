@@ -22,6 +22,7 @@ const TALK_FLAGS = {
   typed: "Typed", starred: "Starred", note: "With your mark",
 };
 const SPEED_SCALE_MS = 3000;
+const TALK_PAGE = 100; // how many more turns each time
 const SLOW_MS = 2500;
 const STRIP_DAYS = 35;
 
@@ -117,13 +118,16 @@ async function loadMoreTalk() {
   if (!talkMore || !talkRows.length) return;
   const asked = talkAsked;
   talkMore = false;
-  const answer = await talk("page", { ...talkQuery, after: talkRows.at(-1).id });
+  // A change can move a row of a sorted list, so that one is read again from the top.
+  const sorted = Boolean(talkQuery.sort);
+  const answer = await talk("page", { ...talkQuery, ...(sorted ? { size: talkRows.length + TALK_PAGE } : { after: talkRows.at(-1).id }) });
   if (asked !== talkAsked) return;
-  talkRows.push(...answer.turns);
+  talkRows = sorted ? answer.turns : [...talkRows, ...answer.turns];
   talkMore = answer.more;
   Object.assign(talkTitles, answer.titles);
   talkLines = linesOfTable();
   drawLines();
+  if (talkChosen && !talkTurn(talkChosen)) chooseTurn(null);
 }
 
 /* A turn just ended: show it, unless the user is reading further down or typing. */
