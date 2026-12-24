@@ -245,12 +245,12 @@ class UpdatesPlugin(BasePlugin):
             installer = await download(release, self.folder, token, self.downloaded)
             self.stage = "installing"
             self.save("pending", json.dumps({"version": version, "from": own}))
-            start_installer(installer)
+            await asyncio.to_thread(start_installer, installer)
         except (UpdateError, OSError) as error:
             self.save("pending", "")
             self.stage = "failed"
             self.message = str(error) if isinstance(error, UpdateError) else (
-                "I couldn't start the installer.")
+                "I couldn't start the installer, so I didn't close. Try again in a moment.")
             self.ctx.log.info(f"Update to {version} failed: {error!r}")
             await self.ctx.bus.publish("announce", self.message)
             return
