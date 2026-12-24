@@ -155,7 +155,7 @@ let panelOpener = null;
 
 function openPanel(id) {
   const active = document.activeElement;
-  if (!active?.closest(".panel")) panelOpener = active;
+  if (!active?.closest(".panel")) panelOpener = active?.closest("#more-menu") ? $("more-button") : active;
   document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = panel.id !== id));
   $("scrim").hidden = false;
   $(id).querySelector("button, input, select, textarea, [href]")?.focus({preventScroll: true});

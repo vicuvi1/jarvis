@@ -212,6 +212,7 @@ def test_an_answer_offers_steps_sources_and_folds_a_long_table(browser):
 
 def test_the_menu_of_a_conversation(browser):
     page, errors = open_page(browser, answers=answers())
+    page.click("#more-button")
     page.locator(".run[data-conversation]").first.click(button="right")
     menu = page.locator("#context-menu")
     assert menu.get_by_text("Rename").is_visible()
@@ -227,6 +228,7 @@ def test_what_you_typed_stays_with_its_conversation(browser):
     page, _ = open_page(browser, state=initial_state(conversation=1), answers=answers() | {
         "open_conversation": [{"ts": NOW, "role": "user", "text": "Old", "channel": ""}]})
     page.fill("#ask-input", "half a thought")
+    page.click("#more-button")
     page.locator(".run[data-conversation]").nth(1).click()
     page.wait_for_selector(".message.user")
     assert page.input_value("#ask-input") == ""

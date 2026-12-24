@@ -1,7 +1,7 @@
-/* The big screen: the window goes full screen, the eclipse moves into the middle of a
-   hologram (rings of light that turn with what Jarvis does) and the chat makes way for one
-   line of what was said. A report board puts the hologram in the corner. Esc, Exit, F11 or
-   "back to normal" leave it. The rings stop turning when the page rests, like the eclipse. */
+/* Full screen. It has two sides: the conversation, exactly as in the window (body.chat-open), and
+   voice mode, where only Jarvis, what is said and the tasks around him are left. An answer with a
+   written part, a question that needs a yes, or typing goes to the conversation; the button with
+   the voice goes back. A report board puts the hologram in the corner. Esc or F11 leaves. */
 let stageOn = false;
 let stageForBoard = false;
 let stageWho = "";
@@ -9,17 +9,14 @@ let stageWho = "";
 function setStage(on, forBoard = false) {
   if (on === stageOn) return;
   stageOn = on;
-  if (!on) document.body.classList.remove("ambient", "conversation-only");
+  if (!on) document.body.classList.remove("ambient");
   stageForBoard = on && forBoard;
   document.body.classList.toggle("stage-on", on);
-  $("stage").hidden = !on;
+  drawSimple();
   if (on) {
-    $("holo-core").append($("talk"));
     openDrawer($("confirm").hidden ? null : "chat");
-    unfold();
     tickStageClock();
   } else {
-    document.querySelector(".hero").prepend($("talk"));
     if (!$("board").hidden) closeBoard();
     openDrawer(null);
   }
@@ -27,95 +24,55 @@ function setStage(on, forBoard = false) {
   window.pywebview?.api.set_big_screen(on);
 }
 
-/* Arriving: the hologram starts in pieces and folds into the badge. */
-function unfold() {
-  $("holo").classList.add("apart");
-  setTimeout(() => $("holo").classList.remove("apart"), 1300);
-}
-
-function flicker() {
-  const holo = $("holo");
-  holo.classList.remove("flicker");
-  void holo.offsetWidth;
-  holo.classList.add("flicker");
-}
-
-/* One line under the hologram: what you said, then what Jarvis says (the spoken part only). */
+/* The big words in voice mode: what Jarvis says (the spoken part only). */
 function stageSay(who, text) {
   const line = $("stage-said");
-  if (who !== stageWho || who === "you") {
+  if (who !== stageWho) {
     line.dataset.raw = "";
     line.dataset.opened = "";
   }
   stageWho = who;
+  line.dataset.who = who === "you" ? "You" : "Jarvis";
   line.dataset.raw = (line.dataset.raw || "") + text;
   const [spoken, written] = line.dataset.raw.split("\n---");
-  if (who === "jarvis" && written?.trim() && stageOn && !line.dataset.opened) {
+  if (written?.trim() && stageOn && !line.dataset.opened) {
     line.dataset.opened = "yes";
-    if (!document.body.classList.contains("menu-open")) openDrawer("chat");
+    openDrawer("chat");
   }
-  line.dataset.who = who === "you" ? "You" : "Jarvis";
   line.textContent = spoken.trim().length > 240 ? `…${spoken.trim().slice(-240)}` : spoken.trim();
 }
 
-/* On the big screen the chat and the menu are drawers: the chat slides in from the right
-   (typing opens it, and so does an answer with a written part), the menu from the left.
-   Opened from its button (focus), a drawer takes the keyboard; closing gives it back to that
-   button. A closed drawer is hidden (CSS visibility) and the closed menu is also inert, so Tab
-   never reaches it, not even while it slides away. */
-let drawerOpener = null;
-
+/* Which side of the full screen is shown: "chat" or null (voice mode). In the window there is only
+   the conversation. With focus, the keyboard goes along: to the typing box, or to the way back. */
 function openDrawer(which, focus = false) {
-  const before = ["chat", "menu"].find((name) => document.body.classList.contains(`${name}-open`)) || null;
   if (which !== "chat" && stageWho === "jarvis") $("stage-said").dataset.opened = "yes";
+  const voice = stageOn && which !== "chat";
+  const lost = voice && document.querySelector(".main, .rail, #desk").contains(document.activeElement);
   if (which === "chat") document.body.classList.remove("ambient");
-  else document.body.classList.remove("conversation-only");
   document.body.classList.toggle("chat-open", which === "chat");
-  document.body.classList.toggle("menu-open", which === "menu");
-  $("stage-chat").setAttribute("aria-expanded", which === "chat");
-  $("stage-menu").setAttribute("aria-expanded", which === "menu");
-  document.querySelector(".rail").inert = stageOn && which !== "menu";
+  $("stage").hidden = !voice;
   document.dispatchEvent(new Event("drawer-change"));
-  if (which && focus) {
-    drawerOpener = document.activeElement;
-    queueMicrotask(() => drawerEntry(which)?.focus({preventScroll: true}));
-  } else if (before && before !== which) {
-    const drawer = document.querySelector(before === "chat" ? ".main" : ".rail");
-    const active = document.activeElement;
-    if (!active || active === document.body || drawer.contains(active)) {
-      const back = drawerOpener?.isConnected && drawerOpener.checkVisibility?.({visibilityProperty: true})
-        ? drawerOpener : $(before === "chat" ? "stage-chat" : "stage-menu");
-      if (stageOn) back.focus({preventScroll: true});
-    }
-    drawerOpener = null;
+  if (voice && (focus || lost)) $("stage-chat").focus({preventScroll: true});
+  else if (which === "chat" && focus && !$("ask-input").disabled) $("ask-input").focus({preventScroll: true});
+  if (which === "chat" && stageOn) scrollDown();
+}
+
+/* The other views: the big clock, and the small window over other apps */
+async function showView(name) {
+  if (name === "conversation") return openDrawer("chat", true);
+  if (name !== "mini") {
+    setStage(true);
+    openDrawer(null, true);
+    document.body.classList.toggle("ambient", name === "ambient");
+    return tickStageClock();
   }
-}
-
-function drawerEntry(which) {
-  if (which === "menu") return document.querySelector(".rail button:not([hidden])");
-  return $("ask-input").disabled ? $("dismiss-chat") : $("ask-input");
-}
-
-function toggleDrawer(which, focus = false) {
-  openDrawer(document.body.classList.contains(`${which}-open`) ? null : which, focus);
-}
-
-function showStageJob(work, active = []) {
-  const box = $("stage-job");
-  box.hidden = false;
-  const running = work.steps.find((step) => step.status === "running");
-  box.replaceChildren(
-    make("h3", "", work.goal),
-    make("p", "stage-job-step", work.status === "working"
-      ? running?.title || work.step || "Planning next step" : TASK_STATUS[work.status] || work.status),
-  );
-  if ((work.plan?.length || work.counts?.steps) && work.status === "working") box.append(jobGauges(work));
-  if (active.length > 1) {
-    const runningCount = active.filter(job => ["working", "verifying"].includes(job.status)).length;
-    const queued = active.filter(job => job.status === "queued").length;
-    const waiting = active.length - runningCount - queued;
-    box.append(make("p", "stage-job-step", runningCount + " running · " + waiting + " waiting · " + queued + " queued"));
-  }
+  if (!$("confirm").hidden) return openDrawer("chat");
+  if (state?.private) return showBanner("Mini is unavailable during private chat.");
+  try {
+    const result = await window.pywebview.api.enter_mini();
+    if (result === "settings") await openSettings("alerts");
+    else if (result !== "shown") showBanner("Mini is unavailable. Your workspace is still open.");
+  } catch { showBanner("Could not open Mini. Your workspace is still open."); }
 }
 
 /* The morning alarm: while it rings, a sunrise rises behind the hologram (warm light, once,
@@ -160,8 +117,7 @@ function showWakeup(wakeup) {
 function tickStageClock() {
   if (!stageOn) return;
   const now = new Date();
-  $("stage-clock").textContent = $("ambient-time").textContent =
-    now.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  $("ambient-time").textContent = now.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
   $("ambient-date").textContent = now.toLocaleDateString([], {weekday: "long", month: "long", day: "numeric"});
 }
 
@@ -270,7 +226,7 @@ function sourcesCard(sources) {
 }
 
 
-// The stage and the canvas consume the same snapshot. Never infer activity from
+// Voice mode and the hologram read the same snapshots of the work. Never infer activity from
 // a card's CSS class, which can also belong to a previous conversation.
 let stageResult = null;
 let stageResultTimer = 0;
@@ -280,20 +236,17 @@ function refreshStageActivity() {
   const pending = !$("confirm").hidden;
   const live = [works.now, ...backgroundJobs.values()].filter(isOpen);
   const active = live.filter(job => ["working", "verifying"].includes(job.status));
-  const selected = live.find(job => job.id === selectedTaskId);
+  const selected = live.find(job => job.id === deskTask);
   const job = selected || live.find(job => job.status === "needs_you") || active[0] || live[0];
-  renderTaskPicker(live);
   const background = live.filter(item => item.kind === "background");
-  body.classList.toggle("job-running", background.length > 0);
-  if (job?.kind === "background") showStageJob(job, background);
-  else $("stage-job").hidden = true;
+  if (background.length) showTasksAround();
   const step = job?.steps.find(item => item.status === "running");
   const canShow = !pending && ["idle", "thinking"].includes(shown) && !body.classList.contains("waking");
   const result = canShow && !job && !outcome ? stageResult : null;
   const multiple = !selected && active.length > 1 && job.status !== "needs_you";
   const understanding = body.classList.contains("understanding") && !job && !result;
   const status = pending ? stateLabel()
-    : canShow && job ? multiple ? active.length + " tasks running"
+    : canShow && job ? multiple && workingLabel() ? workingLabel()
       : job.status === "working" ? "Working" : TASK_STATUS[job.status]
     : result ? TASK_STATUS[result]
     : understanding ? "Understanding" : stateLabel();
@@ -307,13 +260,8 @@ function refreshStageActivity() {
   if (caption.textContent !== title) caption.textContent = title;
   caption.onclick = title ? () => {
     openDrawer("chat");
-    showBackgroundWork(job.id);
+    if (job.kind === "background") openTask(job.id, true);
   } : null;
-
-  document.dispatchEvent(new CustomEvent("stage-activity", {detail: {
-    status: canShow && job ? job.status : result || "",
-    title: canShow && job ? step?.title || job.step || "" : "", multiple: canShow && multiple
-  }}));
 }
 
 // Show a terminal result only for an observed transition, never on history restore.

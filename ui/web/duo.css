@@ -1,0 +1,312 @@
+/* The main window: the menu on the left, the conversation in the middle, voice mode, and the "More"
+   menu. The tasks on the right are in desk.css. Values come from tokens.css. */
+
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.look-needs { --look: var(--warning); }
+.look-work { --look: var(--speaking); }
+:is(.look-ready, .look-done) { --look: var(--success); }
+.look-failed { --look: var(--danger); }
+.look-idea { --look: var(--idea); }
+:is(.look-paused, .look-next, .look-sched, .look-stopped) { --look: var(--soft); }
+.look-ink { color: var(--look); font-weight: 500; }
+
+/* Buttons and icons they all share */
+:is(.nav, .icon, .tab, .small, .keep, .yes, .chip, .link) { cursor: pointer; }
+:is(.nav, .icon, .tab, .small, .keep, .yes, .chip) { transition: background 0.2s, filter 0.15s; }
+:is(.nav, .icon, .small, .keep, .yes):hover:not(:disabled) { filter: brightness(1.18); }
+:is(.nav, .icon, .tab, .small, .keep, .yes):active:not(:disabled) { transform: scale(0.97); }
+:is(.rail, .main, .right, .stage) :is(button, input, textarea):focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+:is(.rail, .main, .right, .stage) svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+:is(.main, .right) .secondary.small, .small:not(.primary, .secondary) { min-height: 36px; padding: 0 13px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); background: none; color: var(--text); font: 500 var(--fs-ui)/1.2 var(--font); white-space: nowrap; }
+:is(.keep, .yes) { min-height: 36px; padding: 0 15px; border: 0; border-radius: var(--r-md); background: var(--success); color: var(--ink); font: 600 var(--fs-ui)/1.2 var(--font); white-space: nowrap; }
+.yes { background: var(--warning); }
+:is(.small, .keep, .yes):disabled { opacity: 0.5; cursor: default; }
+.icon { position: relative; flex: none; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--soft); font-size: var(--fs-message); }
+.icon:hover:not(:disabled) { background: var(--fill-strong); }
+.tab { flex: none; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 13px; border: 0; border-radius: var(--r-md); background: none; color: var(--soft); font-weight: 500; white-space: nowrap; }
+.tab:hover { background: var(--fill); }
+.tab[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
+.link { padding: 0; border: 0; background: none; color: var(--accent-hover); font-weight: 500; text-align: left; text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; }
+
+/* The hologram lies under everything, its sparks over everything (holo.js) */
+:is(.holo-light, .holo-sparks) { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.holo-light { z-index: 0; }
+.holo-sparks { z-index: 11; }
+.holo-sparks[hidden] { display: none; }
+body.board-open .holo-light { z-index: 8; }
+
+/* Left */
+.rail { position: relative; z-index: 2; flex: none; display: flex; flex-direction: column; gap: 2px; width: clamp(196px, 16.5vw, 264px); padding: 20px 12px 14px; overflow-y: auto; scrollbar-width: none; border-right: 1px solid var(--hairline); }
+.brand { margin: 0; padding: 0 12px 14px; font: 600 21px/1.5 var(--display); letter-spacing: -0.02em; }
+.nav { flex: none; display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 12px; border: 0; border-radius: 11px; background: none; color: var(--soft); font-weight: 500; text-align: left; }
+.nav:hover, .nav[aria-expanded="true"] { background: var(--fill); }
+.nav svg { flex: none; }
+.nav .cut { flex: 1; min-width: 0; }
+.nav b { margin-left: auto; color: var(--warning); font-weight: 600; }
+.nav small { color: var(--faint); font-size: inherit; }
+body:not(.at-things, .in-project) #home-button, .at-things:not(.at-protocols, .at-everything) #things-button, .channels .nav[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
+.cap { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding: 20px 4px 4px 12px; color: var(--faint); }
+.cap .icon { width: 32px; height: 32px; }
+.cap:has(+ .channels:empty) { display: none; }
+.channels { flex: none; display: flex; flex-direction: column; gap: 2px; }
+.channels svg { width: 18px; margin-left: -1px; color: var(--faint); }
+.channel-dot { --dot: var(--accent); flex: none; width: 9px; height: 9px; margin: 0 5px; border-radius: 3px; background: var(--dot); }
+.channel-dot[data-colour="1"] { --dot: var(--speaking); }
+.channel-dot[data-colour="2"] { --dot: var(--success); }
+.channel-dot[data-colour="3"] { --dot: var(--warning); }
+.channel-dot[data-colour="4"] { --dot: var(--idea); }
+.channel-name { flex: none; margin: 4px 0; }
+.idea-card { display: flex; align-items: center; gap: 10px; margin: 6px 0; padding: 12px; border-radius: var(--r-lg); background: var(--surface-2); line-height: 1.35; }
+.idea-words { flex: 1; min-width: 0; }
+.idea-words b { display: block; font-weight: 600; }
+.idea-words small { color: var(--faint); font-size: var(--fs-ui); }
+.more-row { margin-top: auto; }
+body.rail-hidden .rail { display: none; }
+@media (max-width: 1240px) { body.task-open .rail { display: none; } }
+@media (max-width: 760px) { .rail { width: 62px; padding-inline: 10px; } .rail :is(.brand, .cap, .channels, .nav span, .nav b) { display: none; } .nav { padding: 0 11px; } }
+
+/* "More": earlier chats and everything that isn't needed all day */
+.more-menu { inset: auto auto 14px 14px; width: min(720px, calc(100vw - 28px)); height: min(620px, calc(100vh - 28px)); margin: 0; padding: 0; border: 1px solid var(--edge); border-radius: var(--r-xl); background: var(--surface-1); box-shadow: var(--shadow-float); color: var(--text); overflow: hidden; }
+.more-menu:popover-open { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); animation: pop 0.4s cubic-bezier(0.2, 1.1, 0.4, 1); transform-origin: 0 100%; }
+.more-chats { display: flex; flex-direction: column; min-height: 0; padding: 16px 8px 0 16px; border-right: 1px solid var(--hairline); }
+.more-places { min-height: 0; padding: 16px 12px; overflow-y: auto; scrollbar-width: thin; }
+.more-now { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px 8px; color: var(--muted); font-size: var(--fs-small); }
+.more-now .weather { margin-right: auto; }
+.places + .places { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hairline); }
+.more-picks { display: grid; gap: 8px; margin-top: 8px; padding: 12px 8px 0; border-top: 1px solid var(--hairline); }
+.more-picks label { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; }
+.more-picks label[hidden] { display: none; }
+.find-row { display: flex; flex: none; gap: 4px; padding-right: 8px; }
+.find { flex: 1; min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid var(--edge); border-radius: var(--r-md); background: var(--surface-2); color: var(--text); font: var(--fs-ui) var(--font); }
+.find::placeholder { color: var(--faint); }
+.runs { flex: 1; min-height: 60px; margin-top: 10px; padding: 0 6px 16px 0; overflow-y: auto; }
+@media (max-width: 620px) { .more-menu:popover-open { grid-template-columns: 1fr; } .more-chats { display: none; } }
+
+/* Middle */
+.main { --column: min(860px, calc(100% - 32px)); position: relative; z-index: 1; flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; }
+.hero { position: relative; flex: none; width: 100%; height: 23%; min-height: 158px; }
+.talk-here { position: absolute; left: 50%; top: 50%; width: min(200px, 60%); height: 86%; padding: 0; border: 0; border-radius: 50%; background: none; transform: translate(-50%, -50%); cursor: pointer; }
+.talk-here:disabled { cursor: default; }
+.hero-row .now { flex: none; min-height: 26px; margin: 0; padding: 0 20px 8px; color: var(--soft); font: 500 var(--fs-body)/1.5 var(--font); text-align: center; }
+.hint { flex: none; max-width: 90%; margin: -4px 0 6px; color: var(--faint); font-size: var(--fs-ui); text-align: center; }
+.hint:empty, #unmute[hidden] { display: none; }
+#unmute { flex: none; margin-bottom: 8px; }
+.at-things :is(.hero, .now, .hint, #unmute), body[data-state="speaking"] .hero-row .hint, :not(.at-home) > .main > .start, .at-home .chat, .at-things .chat { display: none; }
+.glance { position: absolute; z-index: 3; left: 16px; top: 14px; width: auto; max-width: 40%; flex-direction: column; margin: 0; }
+.desk-button { position: absolute; z-index: 3; right: 14px; top: 11px; display: flex; align-items: center; gap: 8px; }
+.desk-button b { color: var(--warning); }
+.desk-button b:empty, body.desk-open .desk-button { display: none; }
+body.stage-on .desk-button { right: 60px; }
+.stage-exit svg { fill: none; stroke: currentColor; }
+.stage-exit { position: fixed; z-index: 7; right: 12px; top: 11px; display: none; }
+body.stage-on:not(.board-open, .waking) .stage-exit { display: grid; }
+body.stage-on .right > * > .top { padding-right: 60px; }
+
+/* The conversation */
+.chat { flex: 1 1 0; width: 100%; min-height: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 26px clamp(16px, 4vw, 56px) 20px; overflow-y: auto; scroll-behavior: smooth; scrollbar-width: none; mask-image: linear-gradient(transparent, #000 30px, #000 calc(100% - 18px), transparent); }
+.chat::before { content: ""; margin-top: auto; }
+.chat > * { flex: none; }
+.message { position: relative; line-height: 1.5; }
+:is(.message.jarvis, .start .say, .confirm-card, .work-card, .chat > .dots) { align-self: flex-start; max-width: min(640px, 94%); margin-bottom: 14px; border-radius: 6px 22px 22px 22px; background: var(--bubble); transform-origin: 0 0; animation: pop 0.5s cubic-bezier(0.2, 1.3, 0.4, 1); }
+:is(.message.jarvis, .start .say) { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 4px 12px; padding: 13px 18px; font-size: var(--fs-message); }
+.message.jarvis > :not(.say-wave, .answer-bar, .flip) { grid-column: 2; min-width: 0; }
+.message.jarvis:has(.has-written, .media-card, table, pre) { max-width: min(760px, 96%); }
+.message.jarvis:has(> .bubble:empty):not(.media) { display: none; }
+.message.user { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; max-width: min(520px, 84%); margin: 4px 0 16px; transform-origin: 100% 100%; animation: pop2 0.42s cubic-bezier(0.2, 1.3, 0.4, 1); }
+.bubble { overflow-wrap: anywhere; user-select: text; }
+.message.user .bubble { padding: 11px 18px; border-radius: 22px 22px 6px 22px; background: var(--bubble-mine); font-size: var(--fs-message); white-space: pre-wrap; }
+.asked-about { display: block; margin-bottom: 4px; padding-left: 9px; border-left: 2px solid var(--accent-line); color: var(--soft); font-size: var(--fs-small); }
+.say-wave { display: flex; align-items: center; gap: 2px; height: 24px; color: var(--faint); }
+.say-wave i { width: 2px; height: 7px; border-radius: 2px; background: currentColor; }
+.say-wave i:nth-child(2) { height: 16px; }
+.say-wave i:nth-child(3) { height: 11px; }
+.say-wave i:nth-child(4) { height: 5px; }
+body[data-state="speaking"] .message.jarvis.newest .say-wave { color: var(--speaking); }
+body[data-state="speaking"]:not(.resting) .message.jarvis.newest .say-wave i { animation: bar 0.62s ease-in-out infinite alternate; }
+.say-wave i:nth-child(2) { animation-delay: -0.3s !important; }
+.say-wave i:nth-child(3) { animation-delay: -0.55s !important; }
+.message.user.said .bubble { padding-left: 40px; }
+.message.user > .say-wave { position: absolute; left: 18px; top: 11px; color: var(--text); }
+/* What belongs to a message: its time and small buttons, under it when the mouse is there */
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--faint); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.message > .meta:not(:has(.undo, .say-again)) { position: absolute; top: 100%; flex-wrap: nowrap; white-space: nowrap; opacity: 0; transition: opacity 0.15s; }
+.message.jarvis > .meta { left: 18px; }
+.message.user > .meta { right: 8px; flex-direction: row-reverse; }
+.message:is(:hover, :focus-within) > .meta { opacity: 1; }
+.wrong { padding: 1px 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font-size: var(--fs-caption); cursor: pointer; }
+.wrong:hover { background: var(--fill-strong); color: var(--text); }
+:is(.undo, button.say-again) { color: var(--accent); font-weight: 600; }
+.message.fixing { width: 100%; align-items: stretch; }
+.fixing .meta { display: none; }
+.fix { display: flex; align-items: center; gap: 8px; }
+.fix input { flex: 1; min-width: 0; min-height: 42px; margin: 0; }
+.message.overheard { opacity: 0.55; }
+.message.found { animation: found 1.6s ease-out; }
+@keyframes found { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 3px transparent; } }
+.answer-bar { position: absolute; right: 12px; top: -20px; display: flex; padding: 1px 3px; border: 1px solid var(--edge); border-radius: 12px; background: var(--surface-3); opacity: 0; transition: opacity 0.18s; }
+.message:is(:hover, :focus-within) > .answer-bar { opacity: 1; }
+.answer-bar .icon { width: 34px; height: 34px; }
+.answer-bar [aria-pressed="true"] { color: var(--danger); }
+.answer-bar [aria-pressed="true"] svg { fill: currentColor; }
+/* The written part of an answer, and the round arrow that opens an older one */
+.message .written { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--raised); color: var(--soft); font-size: var(--fs-body); animation: open-more 0.36s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.flip { position: absolute; right: 12px; top: 10px; width: 30px; height: 30px; border-radius: 50%; background: var(--raised); }
+.message:has(> .flip) .spoken { padding-right: 34px; }
+.flip svg { transition: transform 0.3s; }
+.flip[aria-expanded="true"] svg { transform: rotate(180deg); }
+.answer-folded :is(.written, .next-steps) { display: none; }
+.chat > .dots { padding: 18px 20px; }
+.dots { display: flex; gap: 6px; }
+.dots[hidden] { display: none; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--thinking); animation: dot 1.2s ease-in-out infinite; }
+.dots i:nth-child(2) { animation-delay: 0.15s; }
+.dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes dot { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+.chip { display: flex; align-items: center; gap: 9px; max-width: 94%; margin-left: 8px; padding: 4px 8px 4px 0; border: 0; border-radius: var(--r-md); background: none; color: var(--muted); text-align: left; animation: rise 0.5s; }
+.chip b { font-weight: 500; }
+.chip svg { flex: none; color: var(--edge-strong); }
+.chip:has(+ .message.jarvis) { margin-bottom: -2px; }
+.chip span { white-space: nowrap; }
+.to-newest-row { position: relative; flex: none; width: 100%; height: 0; }
+.to-newest { position: absolute; z-index: 6; right: 24px; bottom: 16px; width: 44px; height: 44px; border-radius: 50%; background: var(--raised); box-shadow: var(--shadow-float); }
+
+/* The start page: Jarvis's first words, then what it can do for you now */
+.start { flex: 1 1 0; width: 100%; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 26px clamp(16px, 4vw, 56px) 20px; overflow-y: auto; scrollbar-width: none; mask-image: linear-gradient(transparent, #000 30px, #000 calc(100% - 18px), transparent); }
+.start::before { content: ""; margin-top: auto; }
+.start > * { flex: none; }
+.say-text p { margin: 0; white-space: pre-line; }
+.offers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px; margin-top: 4px; }
+.offer { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 13px; background: var(--surface-1); text-align: left; cursor: pointer; animation: rise 0.5s both; transition: background 0.2s; }
+.offer:hover:not(:disabled) { background: var(--bubble); }
+/* The tasks on the right offer the same things */
+body.desk-open .offer:not([data-icon="notes"]) { display: none; }
+.offer:disabled { opacity: 0.55; cursor: default; }
+.offer-icon { flex: none; color: var(--accent-hover); }
+.offer-icon svg { display: block; width: 20px; height: 20px; stroke-width: 1.7; }
+.offer-text { flex: 1; min-width: 0; }
+.offer-text b { display: block; font-weight: 600; }
+.offer-text small { display: block; overflow: hidden; color: var(--faint); font-size: var(--fs-ui); text-overflow: ellipsis; white-space: nowrap; }
+.offer > span:last-child { flex: none; padding: 7px 13px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); font-size: var(--fs-ui); font-weight: 500; }
+.ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.main .idea { min-height: 36px; padding: 0 13px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); background: none; color: var(--text); font: 500 var(--fs-ui)/1.2 var(--font); cursor: pointer; }
+.main .idea:hover:not(:disabled) { background: var(--fill-strong); }
+.main .idea:disabled { opacity: 0.5; cursor: default; }
+.pins { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin-top: 8px; }
+.pins:empty { display: none; }
+.pin-card { min-width: 0; padding: 10px 13px; border: 1px solid var(--edge); border-radius: var(--r-md); background: var(--surface-1); color: var(--muted); font-size: var(--fs-small); text-align: left; cursor: pointer; }
+.pin-card:hover { background: var(--bubble); }
+.pin-card b { display: block; color: var(--text); overflow: hidden; font-size: var(--fs-ui); text-overflow: ellipsis; white-space: nowrap; }
+.pin-card small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: inherit; line-height: 1.4; }
+
+/* The typing box */
+.makes { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 4px 16px 12px; animation: rise 0.3s; }
+.makes[hidden] { display: none; }
+.makes .small { min-height: 40px; }
+.comp { position: relative; flex: none; width: calc(100% - 32px); max-width: 860px; margin: 0 16px 16px; padding: 9px; border: 1px solid var(--edge); border-radius: 22px; background: var(--surface-2); transition: border-color 0.3s; }
+.comp:focus-within { border-color: var(--accent-line); }
+body[data-state="listening"] #ask { border-color: color-mix(in srgb, var(--listening) 50%, var(--surface-2)); }
+.comp-row { display: flex; align-items: flex-end; gap: 6px; }
+.big-icon { width: 44px; height: 44px; }
+.comp textarea { flex: 1; min-width: 0; height: 44px; min-height: 44px; max-height: min(220px, 34vh); margin: 0; padding: 10px 8px; border: 0; outline: 0; resize: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; background: none; color: var(--text); font: 400 var(--fs-message)/24px var(--font); }
+.comp textarea:focus-visible { outline: 0; }
+.comp ::placeholder { color: var(--faint); }
+.comp textarea:disabled { opacity: 0.6; }
+.ctx { display: flex; align-items: center; gap: 8px; margin: 0 0 7px; padding: 3px 3px 3px 12px; border-radius: var(--r-md); background: var(--surface-3); color: var(--soft); font-size: var(--fs-ui); }
+.ctx[hidden] { display: none; }
+.ctx .cut { flex: 1; }
+.ctx .icon { width: 32px; height: 32px; }
+.ask-main span { display: none; }
+.ask-main[data-job="talk"] .for-talk, .ask-main[data-job="send"] .for-send, .ask-main[data-job="stop"] .for-stop { display: grid; }
+.ask-main:disabled { opacity: 0.4; cursor: default; }
+body[data-state="listening"] .ask-main { color: var(--listening); }
+.voice-mode { border-radius: var(--r-lg); background: var(--accent); color: var(--ink); }
+.voice-mode:hover:not(:disabled) { background: var(--accent-hover); }
+
+/* A yes or no, standing in the conversation like something Jarvis says */
+.confirm-card { width: min(640px, 94%); padding: 16px 20px 18px; font-size: var(--fs-message); }
+.confirm-card[hidden] { display: none; }
+.confirm-label { margin: 0 0 4px; color: var(--warning); font-size: var(--fs-body); font-weight: 500; }
+.confirm-text { margin: 0; overflow-wrap: anywhere; user-select: text; }
+.confirm-preview { max-height: 34vh; margin-top: 10px; padding: 12px 14px; overflow-y: auto; border: 1px solid var(--edge); border-radius: 13px; background: var(--surface-1); font-size: var(--fs-body); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.confirm-target { margin: 8px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+:is(.confirm-target, .confirm-expiry, .confirm-preview)[hidden] { display: none; }
+.confirm-card .confirm-expiry { margin: 10px 0 0; }
+.confirm-card[data-expired] .confirm-expiry { color: var(--danger); font-weight: 600; }
+.confirm-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.confirm-buttons .note { margin-left: 4px; }
+.chat:has(.confirm-card:not([hidden])) { mask-image: linear-gradient(transparent, #000 30px); }
+
+/* Voice mode: only you and Jarvis, with the tasks around the hologram (body.stage-on without
+   chat-open). A report covers it; the conversation in full screen looks like in the window. */
+.stage { position: relative; z-index: 1; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: 0 24px 26px; }
+.stage[hidden], body.stage-on:not(.chat-open) :is(.rail, .right) { display: none; }
+/* Only an error may still stand over voice mode (style.css shows .banner and .broken again) */
+body.stage-on:not(.chat-open) .main { position: fixed; z-index: 7; inset: 0; visibility: hidden; pointer-events: none; }
+/* A question that waits for your yes stays in front of you in voice mode too */
+body.stage-on:not(.chat-open):has(#confirm:not([hidden])) .stage-orb { margin-bottom: 24vh; }
+body.stage-on:not(.chat-open) #confirm:not([hidden]) { position: fixed; left: 50%; bottom: 96px; width: min(620px, calc(100% - 48px)); max-height: 46vh; margin: 0; overflow-y: auto; visibility: visible; pointer-events: auto; transform: translateX(-50%); animation: none; }
+body.stage-on:not(.chat-open) .chat { mask-image: none; }
+body.stage-on:not(.chat-open):has(#confirm:not([hidden])) :is(.stage-earlier, .stage-heard, .stage-said) { display: none; }
+.stage-top { position: absolute; z-index: 6; left: 24px; right: 60px; top: 10px; display: flex; align-items: center; gap: 12px; min-height: 40px; }
+#stage-chat { background: var(--surface-2); color: var(--text); }
+.stage-timers { display: flex; gap: 8px; }
+.stage-orb { flex: 1 1 0; width: 100%; min-height: 0; margin-top: 56px; }
+.stage-words { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; max-width: 100%; min-height: 98px; margin: 0 0 20px; text-align: center; }
+.stage-words p { margin: 0; }
+.stage-said { max-width: 21em; max-height: 34vh; overflow-y: auto; scrollbar-width: none; font: 600 var(--fs-hero)/1.16 var(--display); letter-spacing: -0.025em; text-wrap: balance; }
+.stage-said:empty { display: none; }
+.stage-said[data-long] { font-size: var(--fs-heading); line-height: 1.35; letter-spacing: -0.01em; max-width: 34em; }
+.stage-said[data-who="You"] { color: var(--soft); }
+.stage-state { font: 600 var(--fs-hero)/1.16 var(--display); letter-spacing: -0.025em; }
+.stage-words:has(.stage-said:not(:empty), .stage-heard:not([hidden])) .stage-state { margin-bottom: 10px; color: var(--soft); font: 500 var(--fs-body)/1.5 var(--font); letter-spacing: 0; }
+.stage-heard { order: -1; color: var(--muted); font-size: var(--fs-message); overflow-wrap: anywhere; }
+.stage-heard .heard-label { margin-right: 8px; color: var(--success); font-weight: 500; }
+.stage-heard q { quotes: "“" "”"; }
+.stage-earlier { order: -2; max-width: 44em; margin-bottom: 10px; color: var(--faint); }
+.stage-earlier p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.stage-said:not(:empty) ~ .stage-outcome .outcome-text { display: none; } /* he says it himself, right above */
+#signal-step { max-width: 40em; margin-top: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-outcome { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 12px; margin-top: 12px; color: var(--danger); }
+.stage-outcome.uncertain { color: var(--warning); }
+:is(.stage-heard, .stage-outcome, #signal-step)[hidden] { display: none; }
+.stage-talk { min-height: 50px; padding: 0 26px; border: 0; border-radius: 16px; background: var(--accent); color: var(--ink); font-size: var(--fs-message); font-weight: 600; cursor: pointer; }
+.stage-talk:hover:not(:disabled) { background: var(--accent-hover); }
+.stage-talk:disabled { opacity: 0.5; cursor: default; }
+.stage .hint { margin: 10px 0 -14px; }
+.stage-tag { position: absolute; z-index: 2; left: 28px; top: 20%; max-width: 240px; padding: 6px 0; border: 0; background: none; line-height: 1.35; text-align: left; cursor: pointer; }
+.stage-tag b { display: block; font-size: 17px; font-weight: 600; }
+.stage-tag .look-ink { font-weight: 400; }
+.stage-tag:nth-child(2), .stage-tag:nth-child(3) { left: auto; right: 28px; text-align: right; }
+.stage-tag:nth-child(3), .stage-tag:nth-child(4) { top: 50%; }
+@media (max-width: 1100px) { .stage-tag { max-width: 170px; } }
+@media (max-width: 800px), (max-height: 560px) { #stage-tags { display: none; } .stage-said, .stage-state { font-size: var(--fs-heading); } }
+body.board-open .stage { visibility: hidden; }
+.board-orb { position: fixed; z-index: 1; right: 6px; bottom: 6px; width: 170px; height: 150px; pointer-events: none; }
+
+/* The big clock, for when Jarvis stands by */
+#ambient-clock { display: none; }
+body.ambient #ambient-clock { display: grid; gap: 4px; text-align: center; font: 600 clamp(64px, 12vw, 150px)/1 var(--display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+body.ambient #ambient-clock small { color: var(--muted); font: 400 var(--fs-title) var(--font); letter-spacing: 0; }
+body.ambient :is(.stage-talk, .stage .hint, .stage-earlier) { display: none; }
+body.ambient .stage-words { min-height: 40px; margin: 20px 0 0; }
+body.ambient .stage-words .stage-state { margin: 0; color: var(--muted); font: 400 var(--fs-body)/1.5 var(--font); letter-spacing: 0; }
+
+/* The morning alarm: only the light, the time and its buttons */
+body.waking :is(.stage-top, .stage-words, .stage-talk, .stage .hint, #stage-tags) { display: none; }
+body.waking .stage-orb { flex: none; width: 100%; height: 52vh; margin-top: auto; }
+
+@keyframes pop { from { transform: scale(0.72) translateY(16px); opacity: 0; } }
+@keyframes pop2 { from { transform: scale(0.72) translateY(20px); opacity: 0; } }
+@keyframes open-more { from { max-height: 0; opacity: 0; } to { max-height: 260px; } }
+@keyframes bar { from { transform: scaleY(0.35); } to { transform: scaleY(1.25); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes breathe-ink { 50% { opacity: 0.45; } }
+@keyframes blink { 50% { opacity: 0.2; } }
+@keyframes rowin { from { max-height: 0; opacity: 0; transform: translateX(40px); } to { max-height: 110px; } }
+@keyframes flash { 0% { background: color-mix(in srgb, var(--success) 25%, transparent); } }
+@keyframes slide-in { from { transform: translateX(60px); opacity: 0; } }
+
+/* Still, Minimal, or reduced motion in Windows: everything simply appears. At rest nothing moves. */
+body:is([data-motion="still"], [data-graphics="minimal"]) :is(.rail, .main, .right, .stage, .more-menu, .board) :is(*, *::before, *::after) { animation: none !important; transition: none !important; }
+body.resting :is(.main, .right, .stage) * { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

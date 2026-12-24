@@ -276,6 +276,7 @@ REVIEWED_SAFE = {
     "calls__hang_up": "ends a call the user already said yes to",
     "calls__tell": "passes the user's own words into that call",
     "calls__transfer": "hands that call to the user's own phone",
+    "documents__suggest_change": "changes no file: the user clicks Keep or Undo on each change",
     "clipboard__put_back": "the user's own copied text, back on their clipboard",
     "coding__stop": "stops Jarvis's own coding job",
     "companion__send_to_phone": "only to the user's own paired phone",

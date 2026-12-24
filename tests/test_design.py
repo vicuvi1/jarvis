@@ -8,7 +8,8 @@ import pytest
 from core.paths import PROJECT_DIR
 
 WEB = PROJECT_DIR / "ui" / "web"
-SHEETS = ["style.css", "signal.css", "results.css", "appearance.css", "motion.css", "commands.css", "mini.css", "desk.css", "talk.css", "chat.css", "look.css"]
+SHEETS = ["style.css", "duo.css", "desk.css", "results.css", "appearance.css", "commands.css", "mini.css", "talk.css", "chat.css",
+          "look.css", "prefs.css"]
 
 
 def read(name: str) -> str:
@@ -36,7 +37,7 @@ def test_every_name_in_the_stylesheets_exists():
     styles = {name: read(name) for name in SHEETS}
     scripts = "".join(path.read_text(encoding="utf-8") for path in WEB.glob("*.js"))
     known = set(tokens()) | set(re.findall(r"--([\w-]+)\s*:", "".join(styles.values())))
-    known |= set(re.findall(r"[\"'`]--([\w-]+)[\"'`]", scripts)) | set(re.findall(r"@property --([\w-]+)", styles["style.css"]))
+    known |= set(re.findall(r"[\"'`]--([\w-]+)[\"'`]", scripts))
     for name, text in styles.items():
         # var(--name, fallback) may be missing on purpose
         missing = set(re.findall(r"var\(--([\w-]+)\)", text)) - known

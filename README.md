@@ -77,8 +77,8 @@ To point the same shortcuts at the built `dist\Jarvis\Jarvis.exe` instead (Optio
 powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 ```
 
-- Hold the eclipse, or hold **Ctrl+1** anywhere in Windows, and speak. Release to send.
-- Or say **"Let's talk"** (or click it, top left) and speak freely: see Open conversation below.
+- Hold the hologram, or hold **Ctrl+1** anywhere in Windows, and speak. Release to send.
+- Or say **"Let's talk"** (or click it in **More**) and speak freely: see Open conversation below.
 - Or switch ⚙ → "How to talk to Jarvis" to **Wake word**: start with the name
   and keep going: "Jarvis, what time is it?". It answers when you stop talking (Ctrl+1 keeps
   working too). To hear its name, Jarvis transcribes the first words of anything said near
@@ -120,7 +120,13 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 - **Mini Jarvis:** while you work in another app, a small Jarvis in the corner of the screen shows
   what it heard, its answer and its yes/no questions. It never takes the keyboard, and stays away
   from full-screen games and videos. Turn it off in ⚙ → General.
-- While you talk, the light around the eclipse follows your voice, so you can see it hears you.
+- **Two looks.** *Full*: the hologram, your chats, and your tasks with their steps and files on the right.
+  *Simple chat*: only your chats and the conversation. Change it with **Ctrl+Shift+S**, in **More**, or in
+  ⚙ → General → Look. F11 is full screen; the round button in the typing box is voice mode.
+- **Work on a file together.** Open a task and click its Word or text file. Click a line to change it, or press
+  "Tell Jarvis about it". What Jarvis wants to change stands there as old and new words, and the file changes only
+  when you press **Keep**; **Undo** takes it back. Tables and other files are only shown.
+- While you talk, the light through the hologram follows your voice, so you can see it hears you.
 - ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
   (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram
   if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins.
@@ -136,8 +142,8 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 
 Closing the window hides Jarvis to the tray (bottom right of the taskbar); Ctrl+1 keeps
 working. Use the tray icon to show it again, mute the microphone, or quit. In the window:
-🎙 mutes the microphone. On the left are "About you", "Activity" (also the speed of
-recent answers and tool calls), the talk log, spending and the settings with every plugin.
+**More** (bottom left) has your earlier chats, "About you", "Activity" (also the speed of
+recent answers and tool calls), the talk log, spending, mute and the settings with every plugin.
 
 What you can ask (instant answers, no Claude needed):
 

@@ -7,7 +7,7 @@ Old plugins may still return a plain string; it counts as not verified.
 from datetime import datetime
 
 KINDS = ("email_sent", "email_drafted", "event_created", "event_changed", "event_deleted",
-         "file_written", "reminder_set", "timer_set", "alarm_set", "todo_added", "note_saved",
+         "file_written", "change_suggested", "reminder_set", "timer_set", "alarm_set", "todo_added", "note_saved",
          "call_placed", "answer")
 
 

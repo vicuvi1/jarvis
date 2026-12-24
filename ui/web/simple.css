@@ -1,0 +1,92 @@
+/* The simple chat window (simple.js): the same page without the hologram, the task column and the
+   bubbles. Everything here only counts with body.simple. */
+
+.simple-top, .simple-tools { display: none; }
+.hero-row, .hero-words { display: contents; }
+.simple { --ring: conic-gradient(from 90deg, var(--speaking), var(--accent-hover), var(--idea), var(--accent), var(--speaking)); }
+.simple :is(.holo-light, .holo-sparks) { display: none; }
+.simple .simple-top { position: absolute; z-index: 3; right: 20px; top: 12px; display: flex; align-items: center; gap: 4px; }
+.simple .simple-top .place { width: auto; min-height: 38px; padding: 0 10px; color: var(--soft); }
+.simple .simple-top .place svg { margin: 0; }
+.simple .simple-top :is(#alerts-button, #stage-button, #mute-button) { width: 38px; padding: 0; justify-content: center; font-size: 0; }
+.simple .simple-top .place b { display: none; }
+.simple .more-now { min-height: 0; padding: 0 8px 0 0; }
+.simple .more-now .clock { color: var(--text); font-weight: 600; }
+.simple .more-now .weather { margin: 0; }
+.simple .desk-button { position: static; padding: 0 10px; border: 0; color: var(--soft); font-weight: 400; }
+.simple .desk-button:hover { background: var(--fill); }
+body.simple.desk-open .more-now { display: none; }
+
+/* Left: the chats, then every place */
+.simple .rail { width: 264px; padding: 16px 12px 12px; gap: 0; border-color: var(--edge); background: var(--surface-1); overflow: hidden; }
+.simple .rail > :is(#home-button, #tasks-button, #make-button, .cap, .channels, .channel-name, #more-button), .simple .more-places :is([data-view], #signal-options, #simple-button) { display: none; }
+.simple .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; font-size: 18px; cursor: pointer; }
+.simple .brand::before { content: ""; width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(closest-side, var(--surface-1) 85%, transparent 88%), var(--ring); }
+.simple #talk-freely { flex: none; min-height: 56px; margin-bottom: 12px; padding: 0 16px; gap: 12px; border: 1px solid var(--accent-line); border-radius: var(--r-lg); background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.simple #talk-freely::after { content: "Just speak"; margin-left: auto; color: var(--muted); font-size: var(--fs-caption); font-weight: 400; }
+.simple #talk-freely[aria-pressed="true"] { background: var(--accent); color: var(--ink); }
+.simple #talk-freely[aria-pressed="true"]::after { content: ""; }
+.simple .more-chats { flex: 1 1 0; min-height: 90px; padding: 0; border: 0; }
+.simple .find-row { padding: 0; }
+.simple .find-row .icon { width: 40px; height: 40px; border: 1px solid var(--edge); }
+.simple .more-places { flex: none; max-height: 56%; padding: 8px 0 0; border-top: 1px solid var(--hairline); }
+.simple .places + .places { display: flex; }
+.simple .more-places .place, .simple #things-button { min-height: 34px; }
+.simple .places + .places .place { width: auto; }
+.simple #things-button { width: 100%; padding: 0 8px; gap: 10px; border-radius: var(--r-md); color: var(--muted); font: 400 var(--fs-small) var(--font); }
+.simple #things-button svg { width: 17px; height: 17px; margin: 0; }
+
+/* Middle: one column, a small ring and plain text */
+.simple .main { --column: min(920px, calc(100% - 48px)); background: radial-gradient(60vw 60vh at 50% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 75%); }
+.simple .hero-row { flex: none; display: flex; align-items: center; gap: 22px; width: var(--column); padding: 60px 0 14px; }
+.simple .hero { width: 66px; height: 66px; min-height: 0; border-radius: 50%; }
+.simple .hero::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(closest-side, var(--bg) 93%, transparent 96%), var(--ring); box-shadow: 0 0 18px -4px var(--idea); }
+.simple:is([data-state="listening"], [data-state="thinking"], [data-state="speaking"]):not(.resting) .hero::before { animation: spin 3s linear infinite; }
+.simple[data-state="listening"] { --ring: conic-gradient(from 90deg, var(--listening), var(--speaking), var(--listening)); }
+.simple[data-state="speaking"] { --ring: conic-gradient(from 90deg, var(--speaking), var(--accent-hover), var(--speaking)); }
+.simple .talk-here { width: 100%; height: 100%; }
+.simple .hero-words { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.simple .hero-row .now { min-height: 0; padding: 0; color: var(--text); font: 600 var(--fs-heading)/1.35 var(--display); letter-spacing: -0.02em; text-align: left; }
+.simple .hero-row .hint { max-width: none; margin: 2px 0 0; text-align: left; }
+.simple #unmute { margin: 8px 0 0; }
+.simple.at-things .hero-row { display: none; }
+.simple.at-things .things { margin-top: 44px; }
+.simple .glance { left: 24px; top: 12px; }
+.simple :is(.chat, .start) { width: var(--column); padding: 20px 0; }
+.simple .chat::before, .simple .start::before { display: none; }
+.simple .message.jarvis, .simple .start .say { display: block; max-width: 100%; padding: 0; border-radius: 0; background: none; font-size: var(--fs-body); animation: rise 0.3s; }
+.simple .message.jarvis { margin-bottom: 18px; }
+.simple :is(.message.jarvis, .start .say) > .say-wave, .simple .message.user > .say-wave { display: none; }
+.simple .message.user { animation: rise 0.3s; }
+.simple .message.user .bubble { padding: 10px 17px; background: var(--surface-3); font-size: var(--fs-body); }
+.simple .message.jarvis > .meta:not(:has(.undo, .say-again)) { left: 0; }
+.simple .message.jarvis.newest > .meta { opacity: 1; }
+.simple .answer-bar { top: auto; bottom: -26px; right: 0; }
+.simple .offers { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+.simple .flip { position: static; display: inline-grid; margin-top: 4px; }
+
+/* The typing card with its row of choices */
+.simple .comp { width: var(--column); max-width: none; margin: 0 0 18px; padding: 12px; border-radius: var(--r-xl); }
+.simple .voice-mode { display: none; }
+.simple .simple-tools { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--hairline); }
+.simple .simple-tools #pick-file { width: 32px; height: 32px; border: 1px solid var(--edge); background: var(--surface-3); }
+.simple .more-picks { flex: 1; min-width: 0; display: flex; gap: 8px; margin: 0; padding: 0; border: 0; }
+.simple .more-picks label:not([hidden]) { display: block; min-width: 0; font-size: 0; }
+.simple .more-picks select { width: auto; max-width: 190px; min-height: 32px; padding: 0 28px 0 12px; border: 1px solid var(--edge); border-radius: var(--r-md); background-color: var(--surface-3); color: var(--soft); font: 500 var(--fs-small) var(--font); text-overflow: ellipsis; }
+.simple .ask-main { width: 40px; height: 40px; border-radius: var(--r-lg); background: var(--accent); color: var(--ink); }
+.simple .ask-main:hover:not(:disabled) { background: var(--accent-hover); }
+.simple[data-state="listening"] .ask-main { background: var(--listening); color: var(--ink); }
+
+@media (max-width: 1100px) {
+  .simple .more-now, .simple #full-button { font-size: 0; }
+  .simple .more-now > :not(.clock) { display: none; }
+  .simple .more-now .clock { font-size: var(--fs-small); }
+  .simple #full-button { width: 38px; padding: 0; justify-content: center; }
+}
+@media (max-width: 900px) {
+  .simple .rail { width: 210px; }
+  .simple .rail :is(.brand, .nav span) { display: flex; }
+  .simple .more-picks select { max-width: 120px; }
+  .simple .more-now .date { display: none; }
+}
+@media (max-width: 620px) { .simple .rail { display: none; } }

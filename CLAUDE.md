@@ -186,12 +186,11 @@ Haiku, easy to add many plugins over time.
   "what are you working on?" are instant intents (`status_line`); one that names no job goes to Claude. Each job has a thread
   (table `thread`), a review mark (`reviewed`: null = "Ready for review", kept 7 days) and follow-ups: `follow_up` queues
   the same row again with an empty checkpoint, what was said before goes along as untrusted data, and the action journal
-  still stops a repeated send. The window: `ui/web/desk.js`, `desk.css` (right column; on the big screen
-  opposite the chat). The open thread is `plugin.focus`, told to Claude in `prompt_context`
+  still stops a repeated send. The window: `ui/web/desk.js`, `desk.css` (right column). The open thread is `plugin.focus`, told to Claude in `prompt_context`
 - The user's hand on a job (`plugins/tasks/desk.py` `Desk`, API method `task(action, ...)`): pause (status `paused`; the
   worker waits between two steps with its whole conversation, gives up its place, and stays paused after a restart), resume,
   run again with other words, order of the waiting ones (`priority`), repeat (routines plugin), find any old job. Each
-  checkpoint keeps `spent`, `secs` and `steps` ("How it was done"). A file dropped on a job is lent to that job only (bus topic
+  checkpoint keeps `spent`, `secs` and `steps`. A file dropped on a job is lent to that job only (bus topic
   `"lend_file"`, `FilesPlugin.lent`). A new job that will probably cost more than setting `ask_above` (median of
   the user's own jobs like it) asks for a yes first (`ask_about_price`); scheduled ones and those with a budget don't
 - Check-in (`plugins/watchers/checkin.py`, settings `checkin`, `checkin_hours`): every 3 hours at the PC, never in quiet
@@ -249,7 +248,7 @@ Haiku, easy to add many plugins over time.
   never text; guide mode also sends the step's sentence
 - Prompt caching on for Haiku. Haiku 5.5 caches only prefixes ≥ 512 tokens (tools + system).
   Pipecat already sends `effort: low` for Haiku 5.5.
-- Window state (Phase 12): `stateLabel()` in `ui/web/app.js` is the one plain label (Mic ready, Listening,
+- Window state (Phase 12): `stateLabel()` in `ui/web/app.js` is the one plain label (Ready when you are, Listening,
   Working, Speaking, Waiting for your approval, Speech incomplete, Action failed, May have run, Offline,
   Microphone muted) for the big screen, the headline and `#state-announcer` (said once it settles, never per
   streamed word). How the last turn ended (`outcome`) clears when the next turn begins; an older `now` work
@@ -402,9 +401,9 @@ Each plugin = folder `plugins/<name>/` with:
   "ai" without running anything; pasted pictures live a day in `data/pasted`. The last line of a written part may be
   `Next: a | b` (`core/replies.py` `NEXT_STEPS`, same rule in `answer.js`): buttons in the window, taken out everywhere else.
   Pages a web tool read come as event `"sources"`
-- What the user arranges (dragged widths, wide views, theme, folded menu, big screen cards) is one setting, `layout`
+- What the user arranges (dragged widths, look, theme, hidden menu, closed task list) is one setting, `layout`
   (`ui/web/layout.js` `saveLayout`). Light theme: `body.light:not(.stage-on)` in `tokens.css`, contrast checked in both themes.
-  `ui/web/look.js`: keys sheet ("?"), Ctrl+letter for every place (`PLACES_KEYS`), cards round the hologram (`WIDGETS`).
+  `ui/web/look.js`: keys sheet ("?"), Ctrl+letter for every place (`PLACES_KEYS`).
   Never give a button a class that the body also uses as a state (`desk-open`, `stage-on`...)
 - Settings helpers (`ui/settings_tools.py`, API method `prefs(action, ...)`; `ui/web/prefs.js`): find any setting, what differs
   from the default (never secrets), connections with a test (`BasePlugin.test_connection`), export/import (values checked with
@@ -649,19 +648,27 @@ Each plugin = folder `plugins/<name>/` with:
   time zones, Easter and unknown days go to Claude
 - `plugins/personality`: style (friendly, cheeky, calm, formal) and what Jarvis calls the user,
   added to Claude's context
-- Big screen (`setStage` in `app.js`, `plugins/stage`, bus topic `"stage"`, F11) is the main view (the
-  user's decision, 2026-12-13): Jarvis opens full screen in it. The talk button (the eclipse, unseen) moves
-  under the JARVIS mark in the hologram (`#holo`: one colour `--hue` per state, six ring layers in CSS 3D that come apart along a beam while Jarvis thinks or a background
-  job runs) with HUD bars, the spoken line and the job card. The chat column and the menu become
-  drawers (`openDrawer`); typing or an answer with a written part opens the chat. "Window" or F11 goes
-  back to the normal layout. A report board puts the hologram in the corner. Never put a CSS `filter`
-  or `opacity` below 1 on `.holo-drift`/`.holo-turn`: it flattens the 3D. Rings pause when the page rests
+- The window (`ui/web/`, the user's pick of design 37-39, 2026-12-24, after Claude Duet): menu, conversation under the
+  hologram, tasks on the right (`desk.js`). Three views from two body classes: none = the window; `stage-on` with `chat-open`
+  = the same full screen; `stage-on` alone = voice mode (`#stage`: hologram, big words, up to four tasks round it, `duo.js`
+  `showTasksAround`). `setStage`, `openDrawer` in `stage.js`; F11; bus topic `"stage"`. An answer with a written part opens the
+  conversation. A question waiting for a yes stays visible in voice mode (`#confirm` in `duo.css`): keep that
+  `holo.js` draws the hologram on one canvas (`#holo-light`) at the `.orb-place` that is shown, no WebGL; time stands still
+  while the page rests. Channels are projects. What isn't needed all day is in `#more-menu`
+- The simple chat window (`simple.js`, `simple.css`, `body.simple`, layout value `simple`, Ctrl+Shift+S; the user wants both):
+  the same page without hologram and tasks. `SIMPLE_PLACES` moves the existing buttons and puts them back, so there is never a
+  second copy of a button. The big screen always has the full look. Tests: `tests/test_simple_window.py`
+- Working on a file together (`files.js`, API method `file(action, id, ...)`, `plugins/documents/lines.py`): Word (.docx), .md and
+  .txt files a task made or was given, by id, never by path. Claude only suggests (`documents__suggest_change`, "safe": the
+  file stays as it is, table `suggestions`); the user's Keep writes it. A line is only changed when it still has the words it
+  had, the version before is kept for Undo, tables are read-only
+- A task's steps show the worker's own short thoughts between them (`Work.add_thought`, status `"thought"`), never spoken
 - The look (`documentation/design.md`): colours, text sizes and corners come from `ui/web/tokens.css`; other
   stylesheets use the names, never their own values (`tests/test_design.py`). `scripts/ui_tour.py <folder>` takes
   a picture of every screen with made-up data
   A failure is explained once: the failed step in the chat, Jarvis's own words on the big screen; the red card
   only when there is something to do ("Ask again", "Open Connect"). The stage is one flat colour, the same as
-  the hologram's canvas (`backdrops` in `orb.js`), or a dark patch shows behind the rings
+  the page (`--bg`), because the hologram's canvas is see-through
 - Closing by name (`close_apps`, `plugins/system`): a document is also found by the title its window shows
   (without ".pdf"), and a page in a browser closes with Ctrl+W in that window, never the whole browser
 - Mini Jarvis (`ui/mini.py`, `mini.html`, setting `mini_window`): a second pywebview window, made with
@@ -746,7 +753,8 @@ Background jobs should check PluginContext.pause_reason before costly requests.
 The daily limit is $6 ($3 until 2026-12-23, raised by the user with the four jobs at once) and paid jobs pause at it (the user's decision, 2026-12-14): a running job
 asks once whether it may go on (`check_pause` in `plugins/tasks/plugin.py`). See README for the covered operations.
 
-The desktop loads answer.js, stage.js, settings.js, activity.js, spending.js and orb.js before app.js (desk.js and updates.js last).
+The desktop loads answer.js, stage.js, settings.js, activity.js and spending.js before app.js, and holo.js right after it (it needs `$`);
+desk.js, duo.js, files.js and simple.js come later. The order is in index.html.
 These are shared scripts. Keep event bindings that use app.js helpers in app.js.
 Voice error mapping lives in voice/errors.py. Use the tests for privacy, follow-ups
 and navigation in tests/test_final_phases.py when modifying the bridge.

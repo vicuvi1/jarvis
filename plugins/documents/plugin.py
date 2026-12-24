@@ -3,22 +3,30 @@
 Every file is new: it goes into the Jarvis folder in Documents (or the folder in settings),
 with a number added when the name is taken, so nothing the user has is ever changed or
 replaced. That is why the tools are "safe". The file opens when it is ready.
+
+Working on a file together (lines.py): Claude can only suggest a change (suggest_change). It is
+kept in table suggestions and the window shows it in the file as old and new words; the file
+changes when the user clicks Keep, or edits a line themselves (work_on, only from the window).
 """
 import asyncio
 import ctypes
+import hashlib
 import os
 import re
+import time
 from pathlib import Path
 
 from core.plugin import BasePlugin, Tool, ToolResult
 from core.receipts import receipt
-from plugins.documents import makers
+from plugins.documents import lines, makers
 
 MAX_NAME = 80
 MAX_TEXT = 200_000
 MAX_CELLS = 100_000
 MAX_SLIDES = 60
 MAX_SVG = 300_000
+MAX_SUGGESTIONS = 30
+UNDO_KEPT = 20
 DOCUMENT_CONTENT = (
     "The document in simple Markdown: # headings, paragraphs, - bullet lists, 1. numbered "
     "lists, tables as | a | b | lines (the first row is the header), **bold**. "
@@ -95,8 +103,17 @@ def free_path(folder: Path, title: str, extension: str) -> Path:
     return path
 
 
+def file_hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 class DocumentsPlugin(BasePlugin):
-    """Tools that write a new file and open it."""
+    """Tools that write a new file and open it, and the changes suggested in one of them."""
+
+    async def setup(self):
+        self.before = {}  # file -> [(its bytes before a change, the hash after it)], for Undo
+        self.ctx.store.execute("CREATE TABLE IF NOT EXISTS suggestions (id INTEGER PRIMARY KEY, path TEXT, "
+                               "old TEXT, new TEXT, why TEXT, ts REAL)")
 
     def folder(self) -> Path:
         chosen = (self.ctx.settings.get("folder") or "").strip().strip('"')
@@ -183,7 +200,125 @@ class DocumentsPlugin(BasePlugin):
                                                                      "with a viewBox."}},
                                "required": ["title", "svg"]},
                  handler=self.make_drawing),
+            Tool(name="read_lines",
+                 description="Read a Word, Markdown or text file you made before, line by line, "
+                             "to change something in it with suggest_change.",
+                 input_schema={"type": "object",
+                               "properties": {"file": {"type": "string", "description": "Its name, like Plan.docx."}},
+                               "required": ["file"]},
+                 handler=self.read_lines),
+            Tool(name="suggest_change",
+                 description="Change lines in a Word, Markdown or text file you made before, instead of "
+                             "making a new file. The file stays as it is: the user sees the old and "
+                             "the new words in it and clicks Keep or Undo. Read it with read_lines first.",
+                 input_schema={"type": "object",
+                               "properties": {
+                                   "file": {"type": "string"},
+                                   "changes": {"type": "array", "items": {
+                                       "type": "object",
+                                       "properties": {
+                                           "old": {"type": "string", "description": "The whole line, exactly as read."},
+                                           "new": {"type": "string", "description": "The new line. Several lines add "
+                                                                                    "lines after it, empty takes it out."},
+                                           "why": {"type": "string", "description": "The reason in a few words."}},
+                                       "required": ["old", "new"]}}},
+                               "required": ["file", "changes"]},
+                 handler=self.suggest_change),
         ]
+
+    def named(self, name) -> Path | None:
+        """One of the files in the folder by its name; never a path."""
+        folder, wanted = self.folder(), Path(str(name)).name.lower()
+        if not folder.is_dir():
+            return None
+        return next((path for path in folder.iterdir() if path.name.lower() == wanted and path.is_file()
+                     and not path.is_symlink() and path.suffix.lower() in lines.EDITABLE), None)
+
+    async def read_lines(self, args: dict) -> ToolResult:
+        path = self.named(args["file"])
+        if not path:
+            return ToolResult(f"There is no Word or text file called {args['file']} in {self.folder()}.", is_error=True)
+        try:
+            found = await asyncio.to_thread(lines.read, path)
+        except Exception as error:  # noqa: BLE001
+            return ToolResult(f"Couldn't read {path.name}: {error}", is_error=True)
+        text = "\n".join(line["text"] for line in found)[:MAX_TEXT]
+        return ToolResult(text or "No text.", untrusted=True, empty=not text)
+
+    async def suggest_change(self, args: dict) -> ToolResult:
+        path = self.named(args["file"])
+        if not path:
+            return ToolResult(f"There is no Word or text file called {args['file']} in {self.folder()}.", is_error=True)
+        try:
+            there = {line["text"] for line in await asyncio.to_thread(lines.read, path) if line["kind"] != "fixed"}
+        except Exception as error:  # noqa: BLE001
+            return ToolResult(f"Couldn't read {path.name}: {error}", is_error=True)
+        changes = [(str(one["old"]).strip(), str(one["new"]).strip(), str(one.get("why", ""))[:200])
+                   for one in args["changes"][:MAX_SUGGESTIONS]]
+        missing = [old for old, _, _ in changes if old not in there]
+        if missing or not changes:
+            return ToolResult("Nothing was suggested. These lines aren't in the file word for word: "
+                              + "; ".join(missing), is_error=True)
+        db = self.ctx.store
+        for old, new, why in changes:
+            db.execute("DELETE FROM suggestions WHERE path=? AND old=?", (str(path), old))
+            db.execute("INSERT INTO suggestions (path, old, new, why, ts) VALUES (?, ?, ?, ?, ?)",
+                       (str(path), old, new, why, time.time()))
+        count = f"{len(changes)} change{'s' if len(changes) != 1 else ''}"
+        return ToolResult(f"{count} suggested in {path.name}. The file itself is unchanged: the user sees "
+                          "them in the file and keeps or undoes each one.",
+                          receipt=receipt("change_suggested", str(path), f"{count} to check in {path.name}", True))
+
+    def look(self, path: Path) -> dict:
+        """The file for the window: its lines and the suggestions that still fit."""
+        found = lines.read(path)
+        db, changes = self.ctx.store, []
+        for number, old, new, why in db.execute("SELECT id, old, new, why FROM suggestions WHERE path=? ORDER BY id",
+                                                (str(path),)).fetchall():
+            line = next((at for at, one in enumerate(found) if one["text"] == old and one["kind"] != "fixed"), None)
+            if line is None:  # you changed that line yourself since then
+                db.execute("DELETE FROM suggestions WHERE id=?", (number,))
+            else:
+                changes.append({"id": number, "line": line, "old": old, "new": new, "why": why})
+        undo = self.before.get(path)
+        return {"kind": "lines", "lines": found, "changes": changes,
+                "can_undo": bool(undo) and undo[-1][1] == file_hash(path)}
+
+    def work_on(self, path: Path, action: str, *args) -> str:
+        """What the user does with a file in the window. The click is their yes. Returns what went wrong."""
+        db = self.ctx.store
+        waiting = db.execute("SELECT id, old, new FROM suggestions WHERE path=? ORDER BY id", (str(path),)).fetchall()
+        try:
+            if action == "write":
+                near, old, new = args
+                self.keep_before(path, lambda: lines.change(path, str(old), str(new)[:MAX_TEXT], int(near)))
+            elif action in ("keep", "keep_all"):
+                for number, old, new in waiting:
+                    if action == "keep_all" or number == args[0]:
+                        self.keep_before(path, lambda old=old, new=new: lines.change(path, old, new))
+                        db.execute("DELETE FROM suggestions WHERE id=?", (number,))
+            elif action == "undo":
+                db.execute("DELETE FROM suggestions WHERE path=? AND id=?", (str(path), args[0]))
+            elif action == "undo_all":
+                db.execute("DELETE FROM suggestions WHERE path=?", (str(path),))
+            elif action == "take_back" and self.before.get(path):
+                saved, after = self.before[path][-1]
+                if file_hash(path) != after:
+                    return "The file changed since then, so I left it alone."
+                lines.replace_file(path, lambda target: target.write_bytes(saved))
+                self.before[path].pop()
+        except lines.Moved:
+            return "That line has changed since then, so I left the file alone."
+        except PermissionError:
+            return f"{path.name} is open in another app. Close it there and try again."
+        except OSError as error:
+            return f"Couldn't save {path.name}: {error.strerror or error}"
+        return ""
+
+    def keep_before(self, path: Path, change):
+        saved = path.read_bytes()
+        change()
+        self.before[path] = [*self.before.get(path, []), (saved, file_hash(path))][-UNDO_KEPT:]
 
     async def save(self, title: str, extension: str, write) -> ToolResult:
         """Find a free name, write a temporary file on a worker thread, reopen it to check it,

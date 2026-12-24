@@ -1,6 +1,7 @@
 """The files Jarvis made (documents, pictures, videos), for the "My things" page: the list, and a
 small preview of one. The page only ever gets and gives ids, never a path."""
 import base64
+import csv
 import hashlib
 import io
 from itertools import islice
@@ -18,6 +19,9 @@ LARGEST_DOCUMENT_BYTES = 20_000_000
 LARGEST_DRAWING_BYTES = 1_000_000
 PREVIEW_SIDE = 560
 PREVIEW_CHARS = 600
+PAGE_CHARS = 20_000
+TABLE_ROWS = 200
+TABLE_COLUMNS = 20
 
 
 def video_url(path: Path) -> str | None:
@@ -52,8 +56,8 @@ def made_folders(documents) -> list[Path]:
     return folders
 
 
-def newest(folders: list[Path]) -> list[Path]:
-    """The newest files of the kinds Jarvis makes, directly in these folders."""
+def newest(folders: list[Path], count: int | None = SHOWN) -> list[Path]:
+    """The newest files of the kinds Jarvis makes, directly in these folders (count=None: all)."""
     kinds = PICTURE_TYPES | TEXT_TYPES | set(VIDEO_TYPES)
     found = []
     for folder in folders:
@@ -61,7 +65,7 @@ def newest(folders: list[Path]) -> list[Path]:
             found += [(path.stat().st_mtime, path) for path in folder.iterdir()
                       if path.suffix.lower() in kinds and ".tmp." not in path.name
                       and path.is_file() and not path.is_symlink()]
-    return [path for _, path in sorted(found, reverse=True)[:SHOWN]]
+    return [path for _, path in sorted(found, reverse=True)[:count]]
 
 
 def excel_text(path: Path) -> str:
@@ -78,6 +82,23 @@ def excel_text(path: Path) -> str:
         book.close()
 
 
+def excel_rows(path: Path) -> list[list[str]]:
+    """The first sheet as a table of words, for the panel of a task. Formulas show as they are."""
+    from openpyxl import load_workbook
+
+    book = load_workbook(path, read_only=True)
+    try:
+        rows = islice(book.worksheets[0].iter_rows(values_only=True, max_col=TABLE_COLUMNS), TABLE_ROWS)
+        return [["" if value is None else str(value) for value in row] for row in rows]
+    finally:
+        book.close()
+
+
+def csv_rows(path: Path) -> list[list[str]]:
+    with open(path, encoding="utf-8-sig", errors="replace", newline="") as file:
+        return [row[:TABLE_COLUMNS] for row in islice(csv.reader(file), TABLE_ROWS)]
+
+
 def slides_text(path: Path) -> str:
     from pptx import Presentation
 
@@ -85,7 +106,7 @@ def slides_text(path: Path) -> str:
                      for shape in slide.shapes if shape.has_text_frame)
 
 
-def preview(path: Path) -> dict:
+def preview(path: Path, chars: int = PREVIEW_CHARS) -> dict:
     """What the page shows next to the file's name: {"kind": "picture" | "video", "src"},
     {"kind": "text", "text"}, or {} when there is nothing to show."""
     kind, size = path.suffix.lower(), path.stat().st_size
@@ -106,7 +127,7 @@ def preview(path: Path) -> dict:
     elif kind == ".pptx":
         text = slides_text(path)
     else:
-        text = file_text(path, PREVIEW_CHARS, max_pages=1) or ""
+        text = file_text(path, chars, max_pages=1 if chars == PREVIEW_CHARS else 20) or ""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    text = "\n".join(lines)[:PREVIEW_CHARS]
+    text = "\n".join(lines)[:chars]
     return {"kind": "text", "text": text} if text else {}

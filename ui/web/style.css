@@ -1,24 +1,8 @@
-/* The Jarvis window. Colours, sizes and corners come from tokens.css; the rules behind them are
-   in documentation/design.md. The body's data-state (loading / idle / listening / thinking /
-   speaking / muted / error) sets the light, data-face sets the eyes and mouth of the eclipse,
-   and --level (0..1) is the mic volume. Only transform and opacity are animated, because this
-   PC has no graphics card. */
-
-:root {
-  --state: var(--muted);
-  --level: 0;
-  --spark: -45deg;
-  --size: 92px;
-  /* The light of the eclipse, starting on the right and going clockwise: the hologram's colours */
-  --colours: conic-gradient(from 90deg, #86ccff, #a9b8ff, #b9a3ff, #e3a5e6, #b9a3ff, #8fa8ff, #86ccff);
-}
-
-body[data-state="loading"] { --state: var(--loading); }
-body[data-state="listening"] { --state: var(--listening); }
-body[data-state="thinking"] { --state: var(--thinking); }
-body[data-state="speaking"] { --state: var(--speaking); }
-body[data-state="error"] { --state: var(--danger); }
-body[data-state="muted"] { --state: var(--faint); }
+/* What the whole window shares, its pages and panels. The main window itself is in duo.css, the tasks
+   in desk.css. Colours, sizes and corners come from tokens.css; the rules behind them are in
+   documentation/design.md. The body's data-state (loading / idle / listening / thinking /
+   speaking / muted / error) says what Jarvis is doing. Only transform and opacity are animated,
+   because this PC has no graphics card. */
 
 * { box-sizing: border-box; }
 
@@ -34,40 +18,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* One soft light, high in the middle. A plain gradient: it costs nothing once drawn. */
-.glow {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(60vw 60vh at 58% 0%, rgba(74, 88, 160, 0.2), transparent 75%);
-}
-
 button { font: inherit; color: inherit; }
 
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* The logo, small: the moon with its rim of light and the spark */
-.mark {
-  position: relative;
-  flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, #0b0c11 80%, transparent 84%), var(--colours);
-}
-.mark::after {
-  content: "";
-  position: absolute;
-  right: 1px;
-  top: 3px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 6px 1px #fff;
-}
 
 h1 { margin: 0; font: 700 var(--fs-title)/1.2 var(--display); letter-spacing: -0.2px; }
 h2 { margin: 0; font: 600 var(--fs-title)/1.3 var(--display); }
@@ -93,22 +47,6 @@ h3 { margin: 0; font: 600 var(--fs-ui)/1.35 var(--display); color: var(--text); 
 .icon-button svg { width: 20px; height: 20px; fill: currentColor; }
 .icon-button:hover { background: var(--fill-strong); color: var(--text); }
 .icon-button:active { transform: scale(0.94); }
-.icon-button .icon-mic-off, .mute-label { display: none; }
-.icon-button.muted {
-  display: flex;
-  gap: 6px;
-  width: auto;
-  padding: 0 14px 0 11px;
-  border-radius: var(--r-full);
-  background: var(--danger);
-  color: var(--ink);
-  font-size: var(--fs-small);
-  font-weight: 600;
-}
-.icon-button.muted:hover { background: var(--danger); filter: brightness(1.1); color: var(--ink); }
-.icon-button.muted .icon-mic { display: none; }
-.icon-button.muted .icon-mic-off, .icon-button.muted .mute-label { display: block; }
-
 .banner {
   display: flex;
   align-items: flex-start;
@@ -141,63 +79,6 @@ h3 { margin: 0; font: 600 var(--fs-ui)/1.35 var(--display); color: var(--text); 
 }
 .banner[hidden] { display: none; }
 
-/* Left: the requests, like an agent's list of jobs, and the other pages */
-
-.rail {
-  width: 264px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 16px 12px 12px;
-  border-right: 1px solid var(--line);
-  background: var(--surface-1);
-}
-.brand { display: flex; align-items: center; gap: 10px; min-height: 40px; margin-bottom: 12px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; cursor: pointer; }
-
-.talk-freely {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 12px;
-  min-height: 56px;
-  padding: 8px 14px;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--r-lg);
-  background: var(--accent-soft);
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.talk-freely:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-.talk-freely:disabled { opacity: 0.5; cursor: default; }
-.talk-freely svg { flex: none; width: 22px; height: 22px; fill: var(--accent); }
-.talk-freely b { display: block; font: 600 var(--fs-ui)/1.4 var(--display); }
-.talk-freely small { display: block; color: var(--muted); font-size: var(--fs-caption); line-height: 1.4; }
-.talk-freely[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--ink); }
-.talk-freely[aria-pressed="true"] svg { fill: var(--ink); animation: breathe 1.6s ease-in-out infinite; }
-.talk-freely[aria-pressed="true"] small { color: var(--ink); }
-
-.find-row { display: flex; flex: none; gap: 6px; margin-top: 12px; }
-.find {
-  flex: 1;
-  min-width: 0;
-  min-height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--fill);
-  color: var(--text);
-  font: var(--fs-small) var(--font);
-}
-.find:hover { border-color: var(--line-strong); }
-.find:focus { border-color: var(--accent); }
-.find::placeholder { color: var(--faint); }
-.find::-webkit-search-cancel-button { filter: invert(0.7); cursor: pointer; }
-.find-commands { flex: none; width: 40px; padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--fill); color: var(--muted); cursor: pointer; }
-.find-commands:hover { border-color: var(--line-strong); color: var(--text); }
-
-.runs { flex: 1; min-height: 60px; margin: 12px -6px 8px 0; padding-right: 6px; overflow-y: auto; mask-image: linear-gradient(#000 calc(100% - 20px), transparent); }
 .runs-label { margin: 12px 8px 4px; color: var(--faint); font-size: var(--fs-caption); }
 .runs-label:first-child { margin-top: 0; }
 .run {
@@ -228,8 +109,6 @@ h3 { margin: 0; font: 600 var(--fs-ui)/1.35 var(--display); color: var(--text); 
 .run.failed i { background: var(--danger); }
 
 .places { display: flex; flex: none; flex-direction: column; padding: 8px 0; border-top: 1px solid var(--line); }
-.places-row { flex-direction: row; gap: 4px; padding-bottom: 0; }
-.places-row .place { flex: 1; }
 .place {
   display: flex;
   align-items: center;
@@ -253,92 +132,6 @@ h3 { margin: 0; font: 600 var(--fs-ui)/1.35 var(--display); color: var(--text); 
 .place b.warn { color: var(--warning); }
 .place b.bad { color: var(--danger); }
 
-/* Right: Jarvis at the top, then the offers or the conversation, then the typing box.
-   Everything in the middle keeps to one column (--column). */
-
-.main { --column: min(780px, calc(100% - 56px)); flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; }
-header { width: 100%; display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 12px 18px 0; }
-.now { display: flex; align-items: baseline; gap: 8px; margin-right: 10px; font-variant-numeric: tabular-nums; }
-.clock { font: 600 var(--fs-body)/1 var(--display); }
-.date { color: var(--muted); font-size: var(--fs-small); }
-
-.hero { flex: none; width: var(--column); display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
-.hero .eclipse { margin-left: calc(var(--size) * -0.13); transition: width 0.45s var(--ease), height 0.45s var(--ease), transform 0.2s var(--ease); }
-.hero-text { min-width: 0; }
-.hero h2 { font: 600 var(--fs-heading)/1.2 var(--display); letter-spacing: -0.5px; }
-.at-home .hero { gap: 18px; margin-top: auto; }
-.at-home .hero h2 { font-size: clamp(30px, 5vh, 42px); letter-spacing: -1.3px; line-height: 1.1; }
-.at-home { --size: clamp(170px, 30vh, 250px); }
-.hint { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-ui); }
-.hint:empty { display: none; }
-.at-home .hint { margin-top: 9px; font-size: var(--fs-body); }
-
-/* Start page: things Jarvis can do for you right now */
-
-.start { display: none; width: var(--column); flex-direction: column; gap: 14px; margin: 16px 0 auto; padding-bottom: 12px; }
-/* On a low window, or with a long text in the typing box, the cards scroll */
-.at-home .start { display: flex; min-height: 0; overflow-y: auto; scrollbar-width: none; mask-image: linear-gradient(#000 calc(100% - 12px), transparent); }
-.start > * { flex: none; }
-.offers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.offer {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--surface-1);
-  text-align: left;
-  cursor: pointer;
-  animation: rise 0.4s var(--ease) both;
-  transition: border-color 0.15s, background 0.15s;
-}
-.offer:only-child, .offer:last-child:nth-child(2) { grid-column: 1 / -1; }
-.offer-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--fill-strong); color: var(--muted); }
-.offer-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.offer-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-/* The one thing that matters most now: the only card with a filled button */
-.main-offer { grid-column: 1 / -1; padding: 20px; border-color: var(--line-strong); border-radius: var(--r-xl); background: var(--surface-2); }
-.main-offer .offer-icon { width: 44px; height: 44px; background: var(--accent-soft); color: var(--accent); }
-.offer.main-offer b { font-size: var(--fs-title); letter-spacing: -0.2px; }
-.offer.main-offer small { font-size: var(--fs-ui); }
-.offer.main-offer > span:last-child { flex: none; padding: 10px 18px; border-radius: var(--r-md); background: var(--accent); color: var(--ink); }
-.ideas { display: flex; flex-wrap: wrap; gap: 8px; }
-.pins { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
-.pins:empty { display: none; }
-.pin-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-1); text-align: left; cursor: pointer; }
-.pin-card:hover { background: var(--fill-strong); }
-.pin-card b, .pin-card small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow-wrap: anywhere; }
-.pin-card small { -webkit-line-clamp: 2; color: var(--muted); font-size: var(--fs-small); line-height: 1.45; }
-.pin-text { max-width: 100%; white-space: normal; font-size: var(--fs-body); }
-.idea { padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--fill); color: var(--text); font-size: var(--fs-small); cursor: pointer; transition: background 0.15s; }
-.idea:hover:not(:disabled) { background: var(--fill-strong); color: var(--text); }
-.idea:disabled { opacity: 0.5; cursor: default; }
-.offer:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-2); }
-.offer:disabled { opacity: 0.55; cursor: default; }
-.offer b { font: 600 var(--fs-body)/1.4 var(--display); }
-.offer small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--muted); font-size: var(--fs-small); line-height: 1.45; }
-.offer > span:last-child { flex: none; color: var(--accent); font-size: var(--fs-small); font-weight: 600; }
-.grow { flex: 1; }
-
-/* The conversation: what you said, the steps Jarvis took, and its answers */
-
-.chat {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 0 18px;
-  overflow-y: auto;
-  scroll-behavior: smooth;
-  mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 18px), transparent);
-}
-.at-home .chat, .at-things .chat, .at-things .hero { display: none; }
-
 /* My things */
 .things { display: none; flex: 1; min-height: 0; width: 100%; flex-direction: column; align-items: center; padding: 6px 0 18px; overflow-y: auto; }
 .at-things:not(.at-protocols, .at-everything) #things, .at-protocols #protocols, .at-everything #everything { display: flex; }
@@ -353,6 +146,9 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
 .thing-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--surface-1); }
 .thing-card[hidden] { display: none; }
 .thing-card h3 { margin: 0; font: 600 var(--fs-body)/1.35 var(--display); }
+.idea { padding: 8px 14px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); background: none; color: var(--text); font-size: var(--fs-small); cursor: pointer; }
+.idea:hover:not(:disabled) { background: var(--fill-strong); }
+.idea:disabled { opacity: 0.5; cursor: default; }
 .thing-card .idea { align-self: flex-start; }
 .thing-card .memory-edit { cursor: pointer; }
 #notes .memory-edit { cursor: text; }
@@ -479,91 +275,13 @@ body:is([data-motion="still"], [data-graphics="minimal"], [data-motion-budget="l
 .run-steps .error { color: var(--danger); }
 .protocol-templates { display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* Room for the scrollbar on both sides, so the messages stay in line with the typing box */
-.chat { scrollbar-gutter: stable both-edges; --column: min(780px, calc(100% - 40px)); }
-.chat > * { width: var(--column); flex: none; }
-.message { display: flex; flex-direction: column; animation: rise 0.3s var(--ease); }
-.message.user { align-items: flex-end; }
-.message.jarvis { align-items: flex-start; }
-.bubble { max-width: 88%; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.message.user .bubble { padding: 10px 17px; border-radius: var(--r-xl) var(--r-xl) var(--r-sm) var(--r-xl); background: var(--surface-3); font-size: var(--fs-body); }
-.message.jarvis .bubble { max-width: 100%; white-space: normal; font-size: var(--fs-body); color: var(--text); }
 .media-card { border: 0; padding: 0; background: none; cursor: pointer; max-width: min(520px, 100%); border-radius: 14px; overflow: hidden; }
 .media-card img { display: block; width: 100%; height: auto; }
 .media-card.video { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: var(--surface-2); color: var(--text); font-size: var(--fs-body); }
 .media-play { font-size: var(--fs-title); color: var(--accent); }
 .media-card.video-player { display: block; width: min(520px, 100%); background: #000; }
 .media-card.video-player video { display: block; width: 100%; }
-.message.found .bubble { animation: found 1.6s ease-out; }
-@keyframes found { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 3px transparent; } }
-.message.overheard { opacity: 0.55; }
-.meta > span:first-child { flex: none; order: -2; }
-.meta .result-launch { order: -1; }
-/* Your own words: the time stands under the right edge, the hidden button left of it */
-.message.user .meta { flex-direction: row-reverse; padding-right: 4px; }
-/* Said in several goes: one time, under the last one. "Fix it" is left of the bubble */
-.message.user:has(+ .message.user, + .dots[hidden] + .message.user) { flex-direction: row-reverse; align-items: center; justify-content: flex-start; gap: 6px; }
-.message.user:has(+ .message.user, + .dots[hidden] + .message.user) .meta { flex: none; margin: 0; }
-.message.user:has(+ .message.user, + .dots[hidden] + .message.user) .meta > span:first-child { display: none; }
-.meta { display: flex; align-items: center; gap: 10px; min-height: 20px; margin-top: 3px; color: var(--faint); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
-.wrong { padding: 1px 7px; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font-size: var(--fs-caption); cursor: pointer; opacity: 0; transition: opacity 0.15s; }
-:is(.message, .code-block):hover .wrong, .wrong:focus-visible, .newest .wrong, .undo, .say-again { opacity: 1; }
-.undo { color: var(--accent); font-weight: 600; }
-button.say-again { color: var(--accent); }
-.message.fixing { align-items: stretch; }
-.fixing .meta { display: none; }
-.fix { display: flex; align-items: center; gap: 8px; }
-.fix input { flex: 1; min-width: 0; min-height: 42px; margin: 0; font-size: var(--fs-body); }
 .only-read-aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.wrong:hover { background: var(--fill-strong); color: var(--text); }
-
-:is(.chat, .runs, .things)::-webkit-scrollbar { width: 8px; }
-:is(.chat, .runs, .things)::-webkit-scrollbar-thumb { border-radius: var(--r-md); background: var(--line-strong); }
-
-.dots { display: flex; gap: 6px; padding: 4px 0; }
-.dots[hidden] { display: none; }
-.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--thinking); animation: dot 1.2s ease-in-out infinite; }
-.dots i:nth-child(2) { animation-delay: 0.15s; }
-.dots i:nth-child(3) { animation-delay: 0.3s; }
-@keyframes dot { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
-@keyframes blink { 50% { opacity: 0.35; } }
-
-/* "Waiting for your approval": a risky action waits here, with its target and its end time */
-
-.confirm-card {
-  padding: 18px 22px 20px;
-  border: 1px solid color-mix(in srgb, var(--warning) 55%, transparent);
-  border-radius: var(--r-xl);
-  background: var(--surface-1);
-  box-shadow: 0 0 0 4px var(--warning-soft);
-  animation: rise 0.3s var(--ease);
-}
-.confirm-card[hidden] { display: none; }
-.confirm-label { margin: 0 0 4px; color: var(--warning); font-weight: 600; }
-.confirm-text { margin: 0; font: 500 var(--fs-title)/1.35 var(--display); letter-spacing: -0.3px; overflow-wrap: anywhere; user-select: text; }
-.confirm-preview {
-  max-height: 38vh;
-  margin-top: 12px;
-  padding: 12px 15px;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--fill);
-  color: var(--text);
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-.confirm-preview[hidden] { display: none; }
-.confirm-target { margin: 8px 0 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
-.confirm-card .confirm-expiry { margin: 12px 0 0; font-size: var(--fs-small); }
-.confirm-target[hidden], .confirm-expiry[hidden] { display: none; }
-.confirm-card[data-expired] .confirm-expiry { color: var(--danger); font-weight: 600; }
-.confirm-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
-.confirm-buttons .note { font-size: var(--fs-small); }
-.confirm-card button:disabled { opacity: 0.5; cursor: default; }
-
 /* How the last turn ended: what failed and one way on (words, not only a colour) */
 .outcome-card { display: grid; gap: 4px; justify-items: start; margin: 6px 0 12px; padding: 12px 16px; border: 1px solid var(--danger-line); border-radius: var(--r-lg); background: var(--danger-soft); }
 .outcome-card.uncertain { border-color: var(--warning-line); background: var(--warning-soft); }
@@ -726,309 +444,41 @@ button.say-again { color: var(--accent); }
 }
 .glance-chip button:hover { background: var(--line); color: var(--text); }
 
-.ask {
-  position: relative;
-  z-index: 1;
-  flex: none;
-  width: var(--column);
-  margin: 10px 0 18px;
-  padding: 16px 12px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--r-xl);
-  /* The card, and behind it the edge: the same six colours of light as the eclipse */
-  background: linear-gradient(var(--surface-2), var(--surface-2)) padding-box, linear-gradient(var(--edge), var(--edge)) border-box, var(--colours) border-box;
-  --edge: color-mix(in srgb, var(--accent) 20%, var(--surface-2));
-  cursor: text;
-}
-.ask:focus-within { --edge: rgba(20, 22, 27, 0.25); }
-body:is([data-state="listening"], [data-state="thinking"], [data-state="speaking"]) .ask { --edge: var(--state); }
-.ask::before { content: ""; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; box-shadow: 0 0 36px -14px var(--state); opacity: 0; transition: opacity 0.3s; }
-body:is([data-state="listening"], [data-state="thinking"], [data-state="speaking"]) .ask::before { opacity: 0.75; }
-.ask-field { position: relative; padding: 0 10px; }
-.ask textarea {
-  display: block;
-  width: 100%;
-  min-height: 28px;
-  max-height: min(220px, 34vh);
-  margin: 0;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  resize: none;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-  background: transparent;
-  color: var(--text);
-  font: 400 var(--fs-title)/28px var(--font);
-}
-.ask textarea::placeholder { color: var(--faint); }
-.ask textarea:disabled { opacity: 0.5; }
-
-/* Your voice, in place of the words while you talk */
-.voice { position: absolute; inset: 0 10px; display: flex; align-items: center; justify-content: space-between; opacity: 0; pointer-events: none; }
-body[data-state="listening"] .ask.empty .voice { opacity: 1; }
-.voice i { width: 4px; height: 26px; border-radius: 4px; background: var(--state); transform: scaleY(calc(0.16 + var(--level) * var(--tall, 0.6))); transition: transform 0.12s; }
-.voice i:nth-child(3n + 2) { --tall: 0.84; }
-.voice i:nth-child(5n + 3) { --tall: 0.4; }
-.voice i:nth-child(4n + 1) { --tall: 0.7; }
-.voice i:nth-child(7n + 4) { --tall: 0.28; }
-
-.ask-tools { display: flex; align-items: center; gap: 2px; margin-top: 14px; }
-.ask-tool { flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-right: 4px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: none; color: var(--text); cursor: pointer; }
-.ask-tool:hover { background: var(--fill-strong); color: var(--text); }
-.ask-tool svg { width: 16px; height: 16px; fill: currentColor; }
-.ask-main { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-left: auto; padding: 0; border: 0; border-radius: 50%; background: var(--text); color: var(--ink); cursor: pointer; touch-action: none; transition: transform 0.15s var(--ease), background 0.2s; }
-.ask-main:hover:not(:disabled) { transform: scale(1.06); }
-.ask-main:active:not(:disabled) { transform: scale(0.94); }
-.ask-main:disabled { opacity: 0.35; cursor: default; }
-.ask-main svg { grid-area: 1 / 1; width: 21px; height: 21px; fill: currentColor; opacity: 0; transform: scale(0.5); transition: opacity 0.15s, transform 0.2s var(--ease); }
-.ask-main[data-job="talk"] .for-talk, .ask-main[data-job="send"] .for-send, .ask-main[data-job="stop"] .for-stop { opacity: 1; transform: none; }
-.ask-main[data-job="stop"], body[data-state="listening"] .ask-main[data-job="talk"] { background: var(--state); }
-.ask-main .stop-label { display: none; grid-area: 1 / 2; font: 600 var(--fs-ui)/1 var(--font); }
-.ask-main[data-job="stop"] { grid-template-columns: auto auto; column-gap: 6px; width: auto; padding: 0 14px 0 10px; }
-.ask-main[data-job="stop"] .stop-label { display: block; }
 .files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 4px 14px; cursor: default; }
 .files[hidden] { display: none; }
 .file { display: flex; align-items: center; gap: 4px; max-width: 300px; padding: 4px 5px 4px 14px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 12%, var(--surface-1)); font-size: var(--fs-small); font-weight: 600; overflow-wrap: anywhere; }
 .open-project { border-color: color-mix(in srgb, var(--warning) 50%, transparent); background: color-mix(in srgb, var(--warning) 14%, var(--surface-1)); }
 .open-project button:first-child { padding: 0; border: 0; background: none; font-weight: 600; cursor: pointer; }
-body:not(.in-project) .keep { display: none; }
 .memory-text.done { color: var(--faint); text-decoration: line-through; }
 .memory-text summary { cursor: pointer; }
 .drop-here { position: fixed; inset: 14px; z-index: 8; display: grid; place-content: center; gap: 4px; border: 2px dashed var(--accent); border-radius: var(--r-xl); background: var(--surface-1); text-align: center; pointer-events: none; }
 .drop-here[hidden] { display: none; }
 .drop-here p { margin: 0; font: 600 var(--fs-display)/1.2 var(--display); letter-spacing: -0.5px; }
 .drop-here small { color: var(--muted); font-size: var(--fs-body); }
-/* The AI, the microphone and the key: quiet until you point at them */
-label.pick { flex-direction: row; align-items: center; gap: 6px; min-width: 0; padding: 0 2px 0 10px; border-radius: var(--r-full); color: var(--muted); cursor: pointer; transition: background 0.15s, color 0.15s; }
-label.pick:hover, label.pick:focus-within { background: var(--fill-strong); color: var(--text); }
-.pick svg { flex: none; width: 14px; height: 14px; fill: currentColor; }
-.pick select {
-  field-sizing: content;
-  margin: 0;
-  width: auto;
-  max-width: 190px;
-  min-height: 34px;
-  padding: 0 26px 0 0;
-  border: 0;
-  background-color: transparent;
-  background-position: right 4px center;
-  color: inherit;
-  font: 500 var(--fs-small) var(--font);
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.pick select:focus { box-shadow: none; }
-.pick select:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: var(--r-full); }
-.pick option { background: var(--surface-2); color: var(--text); }
+/* Work: the steps of one request, in the conversation. Background tasks have their own panel (desk.css). */
 
-kbd {
-  display: inline-block;
-  padding: 0 6px;
-  border: 1px solid var(--line-strong);
-  border-bottom-width: 2px;
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-  color: var(--text);
-  font: 600 var(--fs-caption)/1.6 var(--font);
-}
-
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-
-/* The eclipse. Bottom to top: halo (soft light), waves (when it talks), rim (the thin ring),
-   moon, orbit (the spark, and the arc that runs round when it thinks), face. */
-
-.eclipse {
-  position: relative;
-  flex: none;
-  width: var(--size);
-  height: var(--size);
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  cursor: pointer;
-  touch-action: none;
-  transition: transform 0.2s var(--ease);
-}
-.eclipse:disabled { cursor: default; }
-.eclipse:focus-visible { outline-offset: -8px; }
-.eclipse.held { transform: scale(0.97); }
-.eclipse > * { position: absolute; border-radius: 50%; pointer-events: none; }
-
-.halo {
-  inset: 13%;
-  background: var(--colours);
-  filter: blur(calc(var(--size) * 0.05));
-  opacity: 0.7;
-  will-change: transform, opacity;
-  transition: opacity 0.5s, transform 0.5s var(--ease);
-}
-.rim { inset: 15.3%; background: var(--colours); transition: opacity 0.4s, transform 0.4s var(--ease); }
-.moon { inset: 16.3%; background: radial-gradient(circle at 30% 25%, #23262f, #0b0c11 60%); }
-
-body[data-state="idle"] .halo { animation: breathe 5s ease-in-out infinite; }
-@keyframes breathe { 50% { opacity: 0.45; } }
-
-/* Listening: the light grows, and follows your voice */
-body[data-state="listening"] .halo {
-  opacity: 1;
-  transform: scale(calc(1.12 + var(--level) * 0.16));
-  transition: opacity 0.3s, transform 0.09s linear;
-}
-body[data-state="listening"] .rim { transform: scale(1.035); }
-
-/* Thinking: the ring goes dark and a tail of light runs round the moon */
-body[data-state="thinking"] .halo, body[data-state="loading"] .halo { opacity: 0.16; animation: none; }
-body[data-state="thinking"] .rim, body[data-state="loading"] .rim { opacity: 0.3; }
-
-.orbit { inset: 0; transform: rotate(var(--spark)); transition: transform 0.9s var(--ease); }
-body:is([data-state="thinking"], [data-state="loading"]) .orbit { animation: orbit 3.2s linear infinite; }
-body[data-state="loading"] .orbit { animation-duration: 6s; }
-@keyframes orbit { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-
-.arc {
-  position: absolute;
-  inset: 13.6%;
-  border-radius: 50%;
-  background: var(--colours);
-  mask: radial-gradient(closest-side, transparent 93%, #000 94%), conic-gradient(from 90deg, transparent 150deg, #000 360deg);
-  mask-composite: intersect;
-  opacity: 0;
-  transition: opacity 0.4s;
-}
-body:is([data-state="thinking"], [data-state="loading"]) .arc { opacity: 1; }
-
-.spark {
-  position: absolute;
-  left: 85.2%;
-  top: 50%;
-  width: 6.4%;
-  height: 6.4%;
-  margin: -3.2% 0 0 -3.2%;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 calc(var(--size) * 0.06) calc(var(--size) * 0.022) rgba(255, 255, 255, 0.85);
-  transition: opacity 0.4s;
-}
-body:is([data-state="listening"], [data-state="speaking"], [data-state="muted"], [data-state="error"]) .spark { opacity: 0; }
-
-/* Talking: waves of light leave the moon */
-.waves { inset: 0; }
-.waves i {
-  position: absolute;
-  inset: 14.6%;
-  border-radius: 50%;
-  background: var(--colours);
-  mask: radial-gradient(closest-side, transparent 96.4%, #000 97.4%);
-  opacity: 0;
-}
-body[data-state="speaking"] .waves i { animation: wave 2.1s ease-out infinite; }
-body[data-state="speaking"] .waves i:nth-child(2) { animation-delay: 0.7s; }
-body[data-state="speaking"] .waves i:nth-child(3) { animation-delay: 1.4s; }
-@keyframes wave { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.34); } }
-body[data-state="speaking"] .halo { opacity: 0.95; animation: breathe 1.6s ease-in-out infinite; }
-
-/* Muted: no light. Something wrong: only a piece of orange light is left. */
-body[data-state="muted"] .halo { opacity: 0; }
-body[data-state="muted"] .rim { background: #565c69; }
-body[data-state="error"] .rim { background: conic-gradient(from 90deg, #4a4f5a 95deg, var(--danger) 100deg 170deg, #4a4f5a 175deg); }
-body[data-state="error"] .halo { background: conic-gradient(from 90deg, transparent 95deg, var(--danger) 110deg 160deg, transparent 175deg); opacity: 0.9; }
-
-/* Needs your yes: all the light turns lime. Job done: a white ring. */
-body[data-face="ask"] :is(.halo, .rim) { background: var(--warning); }
-body[data-face="ask"] { --spark: -90deg; }
-body[data-face="happy"] .rim { background: #fff; transform: scale(1.03); }
-body[data-face="happy"] .halo { opacity: 1; transform: scale(1.08); animation: none; }
-
-/* The face: eyes and a mouth of white light. It is only there when Jarvis reacts or talks. */
-
-.face { inset: 0; width: 100%; height: 100%; border-radius: 0; opacity: 0; transition: opacity 0.6s; }
-body.awake .face { opacity: 1; }
-body[data-face="sleep"] .face { opacity: 0.4; }
-
-.part { fill: #fff; opacity: 0; transition: opacity 0.25s; }
-.part.line { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
-.part.thin { stroke-width: 3.6; }
-body[data-face="idle"] .part.idle, body[data-face="listen"] .part.listen,
-body[data-face="think"] .part.think, body[data-face="speak"] .part.speak,
-body[data-face="ask"] .part.ask, body[data-face="happy"] .part.happy,
-body[data-face="deaf"] .part.deaf, body[data-face="sleep"] .part.sleep { opacity: 1; }
-
-.look { transform-origin: 100px 100px; transition: transform 0.45s var(--ease); }
-body[data-face="think"] .look { transform: translate(9px, -13px); }
-body[data-face="ask"] .look { transform: rotate(-6deg); }
-body[data-face="deaf"] .look, body[data-face="sleep"] .look { transform: translateY(4px); }
-
-.eye { transform-box: fill-box; transform-origin: center; transition: scale 0.3s var(--ease); animation: wink 5.5s infinite; }
-body.resting .halo, body.resting .eye { animation: none; }
-body.blink .eye { transform: scaleY(0.08); }
-@keyframes wink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.08); } }
-body[data-face="listen"] .eye { scale: 1.3 1.24; }
-body[data-face="think"] .eye, body[data-face="deaf"] .eye { scale: 0.95 0.78; }
-body[data-face="ask"] .eye.right { scale: 1 1.14; }
-
-.mouth { transform-box: fill-box; transform-origin: 50% 12%; }
-body[data-face="speak"] .mouth { animation: talk 1.5s ease-in-out infinite; }
-@keyframes talk {
-  0%, 100% { transform: scale(1, 0.35); }
-  12% { transform: scale(0.9, 1); }
-  25% { transform: scale(1, 0.3); }
-  38% { transform: scale(0.72, 0.85); }
-  52% { transform: scale(1, 0.55); }
-  66% { transform: scale(0.85, 1.05); }
-  82% { transform: scale(0.95, 0.4); }
-}
-
-/* Work: the steps of one request, in the conversation. Background jobs get their own card. */
-
-.work-card { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; animation: rise 0.3s var(--ease); }
-.work-card.background .task-header { padding-right: 110px; }
-.work-card.background .stop-task { position: absolute; top: 18px; right: 18px; }
-.work-card.background { position: relative; padding: 20px 22px; border: 1px solid var(--line-strong); border-radius: var(--r-xl); background: var(--surface-1); }
-.work-kind { margin: 0 0 -10px; color: var(--accent); font-size: var(--fs-small); font-weight: 600; }
-.work-goal {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  font-size: var(--fs-body);
-  overflow-wrap: anywhere;
-}
-.work-result { align-self: stretch; max-width: none; white-space: normal; }
-
-.steps { position: relative; align-self: stretch; display: flex; flex-direction: column; gap: 15px; margin: 0; padding: 0 0 0 32px; list-style: none; }
-.steps::before { content: ""; position: absolute; left: 10px; top: 10px; bottom: 10px; width: 1px; background: var(--line-strong); }
-.step { --c: var(--success); position: relative; display: flex; flex-direction: column; min-width: 0; }
-.step::before {
-  content: "✓";
-  position: absolute;
-  left: -32px;
-  top: 0;
-  box-sizing: border-box;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--c);
-  color: var(--ink);
-  font: 700 var(--fs-caption)/22px var(--font);
-  text-align: center;
-}
-.step.running::before { content: ""; border: 3px solid var(--accent); border-right-color: transparent; background: var(--surface-2); animation: orbit 0.9s linear infinite; }
-.step.asking { --c: var(--warning); }
-.step.asking::before { content: "?"; }
-.step.error { --c: var(--danger); }
-.step.error::before { content: "!"; }
-.step.stopped { --c: var(--surface-3); }
-.step.stopped::before { content: "–"; color: var(--text); }
-.step.unknown { --c: var(--warning); }
-.step.unknown::before { content: "?"; }
+.work-card { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 14px 18px; }
+.work-result { align-self: stretch; }
+.work-card .steps { align-self: stretch; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.work-card .step { --c: var(--success); position: relative; min-width: 0; padding-left: 32px; }
+.work-card .step::before { content: "✓"; position: absolute; left: 0; top: 2px; width: 18px; height: 18px; border: 1.7px solid var(--c); border-radius: 50%; color: var(--c); font: 700 11px/15px var(--font); text-align: center; }
+.work-card .step.running { --c: var(--speaking); }
+.work-card .step.running::before { content: ""; border-right-color: transparent; animation: spin 2.6s linear infinite; }
+.work-card .step:is(.asking, .unknown) { --c: var(--warning); }
+.work-card .step:is(.asking, .unknown)::before { content: "?"; }
+.work-card .step.error { --c: var(--danger); }
+.work-card .step.error::before { content: "!"; }
+.work-card .step.stopped { --c: var(--faint); }
+.work-card .step.stopped::before { content: "–"; }
 .step-head { display: flex; justify-content: space-between; gap: 12px; }
-.step-head b { font-weight: 600; }
-.step-time { flex: none; color: var(--muted); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
-.step-detail { color: var(--muted); font-size: var(--fs-small); line-height: 1.45; overflow-wrap: anywhere; }
+summary.step-head { cursor: pointer; }
+.step-head b { flex: 1; min-width: 0; font-weight: 400; overflow-wrap: anywhere; }
+.work-card .step-time, .source-total { flex: none; color: var(--faint); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.step-detail { margin: 2px 0 0; color: var(--faint); font-size: var(--fs-ui); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.step-source { display: flex; justify-content: space-between; gap: 12px; width: 100%; margin-top: 6px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: var(--r-md); background: none; text-align: left; cursor: pointer; }
+.step-source:hover { background: var(--fill); }
+.step-source b { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.step-source span { flex: none; color: var(--faint); font-size: var(--fs-small); }
 
 /* Panels (settings, activity) slide in over a dimmed window */
 
@@ -1041,6 +491,7 @@ body[data-face="speak"] .mouth { animation: talk 1.5s ease-in-out infinite; }
 }
 .scrim[hidden] { display: none; }
 @keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
 .panel {
   position: fixed;
@@ -1176,7 +627,6 @@ select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px c
 .plugin-top { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .plugin-name { font-weight: 600; font-size: var(--fs-body); }
 .plugin-name::first-letter { text-transform: uppercase; }
-.plugin-version { color: var(--faint); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
 .badge {
   padding: 1px 9px;
   border-radius: var(--r-full);
@@ -1269,33 +719,21 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 
 /* Activity panel: background task, routines */
 .secondary.small { min-height: 28px; padding: 4px 12px; font-size: var(--fs-caption); flex: none; }
-.task { display: flex; flex-direction: column; gap: 6px; }
-.task-status { font-size: var(--fs-caption); font-weight: 600; color: var(--muted); }
-.task-status.working { color: var(--accent); }
-.task-status.failed, .work-card.failed .job-state { color: var(--danger); }
-.task-status:is(.partial,.uncertain), .work-card:is(.partial,.uncertain) .job-state { color: var(--warning); }
 .task-goal { margin: 0; font-size: var(--fs-ui); overflow-wrap: anywhere; user-select: text; }
 .task-result { user-select: text; }
 #activity .panel-body > .card:first-child { background: transparent; padding: 0; border: none; gap: 9px; }
 #activity #job-summary { font-size: var(--fs-ui); margin: 0 0 8px; }
-#activity .task { gap: 12px; }
+#activity .task { flex-direction: column; gap: 12px; margin: 0; padding: 0; }
 .queue-job { padding: 15px 17px; background: var(--fill); border: 1px solid var(--line); border-radius: var(--r-lg); display: grid; gap: 9px; }
 .queue-job.needs_you { border-color: var(--warning-line); background: var(--warning-soft); }
-.queue-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.queue-time { font-size: var(--fs-caption); font-variant-numeric: tabular-nums; color: var(--muted); }
-.queue-job .task-status::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 7px; }
 .queue-job .job-actions button { min-height: 34px; padding: 6px 13px; }
 .queue-job.needs_you .job-actions button:first-child { background: var(--warning); color: var(--ink); }
 .memory .job-pin { min-height: 34px; white-space: nowrap; flex-shrink: 0; }
 .memory .job-pin[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
 .memory .job-pin[aria-pressed="true"]::before { content: "✓ "; }
-.job-context { font-size: var(--fs-small); color: var(--accent); margin: 0; overflow-wrap: anywhere; }
 .queue-job .task-goal { font-weight: 600; font-size: var(--fs-body); }
 .queue-job .task-result { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .queue-job .job-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.queue-job .task-status { font-size: var(--fs-small); }
-.queue-job .task-status.needs_you { color: var(--warning); }
-.queue-job .task-status.queued, .queue-job .task-status.waiting { color: var(--accent); }
 .queue-job button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .routine-text { flex: 1; min-width: 0; }
 .routine-name { font-size: var(--fs-ui); text-transform: capitalize; }
@@ -1315,7 +753,6 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 }
 .filter:hover { background: var(--fill-strong); }
 .filter[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--ink); font-weight: 600; }
-.turn-body { display: flex; flex-direction: column; gap: 8px; padding: 2px 14px 14px; font-size: var(--fs-small); user-select: text; }
 .turn-detail { display: grid; grid-template-columns: 92px 1fr; gap: 10px; }
 .turn-detail span { overflow-wrap: anywhere; }
 .turn-label { color: var(--faint); }
@@ -1360,42 +797,15 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 .note.good { color: var(--success); }
 .note.bad { color: var(--danger); }
 
-/* Small windows: the list on the left goes first, then the size of things */
+/* Small windows */
 @media (max-width: 900px) {
-  .rail { width: 210px; }
-  .offers, .things-cards, .everything-list { grid-template-columns: 1fr; }
-  .pick select { max-width: 130px; }
+  .things-cards, .everything-list { grid-template-columns: 1fr; }
   .protocol-step { flex-wrap: wrap; }
   .step-tools { width: 100%; padding-left: 38px; }
 }
-@media (max-height: 860px) {
-  .at-home:has(.pin-card) { --size: 150px; }
-}
-@media (max-height: 700px) {
-  .at-home, .at-home:has(.pin-card) { --size: 120px; }
-  .offer small { -webkit-line-clamp: 1; }
-  .offer:not(.main-offer) span, .pins { display: none; }
-  .ideas { max-height: 37px; overflow: hidden; }
-  .start { min-height: 0; overflow-y: auto; scrollbar-width: none; }
-}
-@media (max-height: 700px) and (max-width: 900px) {
-  .offer:nth-child(n + 3) { display: none; }
-}
-@media (min-width: 1800px) {
-  body { font-size: var(--fs-body); }
-  .main { --column: min(920px, calc(100% - 56px)); }
-  .chat { --column: min(920px, calc(100% - 40px)); }
-}
+@media (max-height: 700px) { .pins { display: none; } }
 
 /* A background job's gauges: time, steps, cards and sources */
-.job-gauges { width: 100%; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; }
-.job-gauges .job-head { grid-area: 1 / 2; }
-.job-gauges .job-state { display: none; }
-.job-gauges :is(progress, .job-hands) { grid-column: 1 / -1; }
-.job-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.job-state { color: var(--accent); font-size: var(--fs-caption); font-weight: 600; }
-.job-clock { color: var(--muted); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
-.job-numbers { display: flex; gap: 18px; color: var(--muted); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
 
 /* The report board, full screen over the window */
 .board { position: fixed; inset: 0; z-index: 7; overflow-y: auto; padding: 40px 40px 170px; background: var(--bg); animation: fade 0.25s ease-out; }
@@ -1435,47 +845,10 @@ button.board-picture { cursor: pointer; }
 button.board-picture:hover .board-play { background: var(--accent); color: var(--ink); }
 @media (max-width: 640px) { .board-card.bars, .board-card.sources { grid-column: auto; } }
 
-/* The big screen: a dark stage with the hologram in the middle, a quiet bar at the top and
-   bottom, and one line of what is being said. The hologram is the one loud thing on it. */
-.stage {
-  position: fixed;
-  inset: 0;
-  z-index: 6;
-  display: grid;
-  grid-template-rows: auto 1fr auto auto;
-  background: var(--bg);
-  animation: fade 0.35s ease-out;
-}
-.stage[hidden] { display: none; }
-.stage-top, .stage-bottom { display: flex; align-items: center; gap: 16px; padding: 14px 24px; font-size: var(--fs-small); color: var(--muted); }
-.stage-bottom { grid-row: 4; }
-.stage-name { font: 600 var(--fs-body)/1 var(--display); color: var(--text); }
-.stage-state { display: flex; align-items: center; gap: 7px; }
-.stage-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--state, var(--accent)); box-shadow: 0 0 10px var(--state, var(--accent)); }
-.stage-clock { margin-left: auto; font: 600 var(--fs-body)/1 var(--display); font-variant-numeric: tabular-nums; color: var(--text); }
-.stage-buttons { display: flex; gap: 8px; }
 .hud-button { padding: 6px 12px; border: 1px solid var(--accent-line); border-radius: var(--r-full); background: var(--fill); color: var(--text); font: 500 var(--fs-caption)/1 var(--font); cursor: pointer; }
 .hud-button:hover { border-color: var(--accent); background: var(--accent-soft); }
 .hud-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hud-button.on { border-color: var(--danger); color: var(--danger); }
-.stage-label { color: var(--muted); }
-.stage-meter { width: 150px; height: 5px; border-radius: 3px; background: var(--fill-strong); overflow: hidden; }
-.stage-meter i { display: block; height: 100%; width: calc(var(--level) * 100%); border-radius: inherit; background: var(--accent); transition: width 0.09s linear; }
-.stage-db { min-width: 62px; font-variant-numeric: tabular-nums; color: var(--text); }
-.stage-hint { margin-left: auto; color: var(--faint); }
-.stage-said { grid-row: 3; justify-self: center; width: min(760px, calc(100% - 60px)); min-height: 3.4em; margin: 0 0 20px; text-align: center; font: 500 var(--fs-heading)/1.45 var(--display); color: var(--text); text-wrap: balance; }
-.stage-said:not(:empty)::before { content: attr(data-who); display: block; margin-bottom: 6px; font: 600 var(--fs-caption)/1 var(--font); color: var(--accent); }
-.stage-said[data-who="You"] { color: var(--muted); }
-.stage-said[data-who="You"]::before { color: var(--accent); }
-.stage-job { position: fixed; z-index: 8; left: 28px; top: 50%; transform: translateY(-50%); width: 290px; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--surface-1); box-shadow: var(--shadow-float); animation: rise 0.4s var(--ease); }
-.stage-job[hidden], body:not(.stage-on) .stage-job, body.board-open .stage-job { display: none; }
-.stage-job h3 { margin: 0; font: 600 var(--fs-body)/1.25 var(--display); }
-.stage-job-step { margin: 0; font-size: var(--fs-caption); color: var(--muted); }
-.stage-job .job-gauges { padding: 0; border: 0; background: none; }
-body.stage-on .confirm-card:not([hidden]) { position: fixed; z-index: 9; left: 50%; bottom: 96px; width: min(520px, calc(100% - 40px)); transform: translateX(-50%); }
-body.stage-on.chat-open .confirm-card:not([hidden]) { position: static; width: var(--column); transform: none; }
-.stage-audio { padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--surface-1); color: var(--muted); font-size: var(--fs-caption); }
-.stage-audio[hidden] { display: none; }
 .broken { width: 100%; max-width: 780px; margin: 0 auto 16px; padding: 20px 22px; border: 1px solid var(--danger); border-radius: var(--r-lg); background: var(--surface-2); }
 .broken[hidden] { display: none; }
 .broken h2 { margin: 0 0 8px; font-size: var(--fs-title); }
@@ -1483,184 +856,15 @@ body.stage-on.chat-open .confirm-card:not([hidden]) { position: static; width: v
 .broken .setting-actions { justify-content: flex-start; margin: 14px 0 10px; }
 .broken summary { color: var(--muted); font-size: var(--fs-caption); cursor: pointer; }
 .broken pre { max-height: 220px; margin: 10px 0 0; overflow: auto; font-size: var(--fs-caption); white-space: pre-wrap; user-select: text; }
-body.stage-on .broken { position: fixed; z-index: 9; top: 76px; left: 50%; width: min(720px, calc(100% - 48px)); transform: translateX(-50%); }
-body.stage-on .banner { background: color-mix(in srgb, var(--danger) 12%, var(--surface-2)); text-wrap: balance; width: fit-content; max-width: min(720px, calc(100% - 48px)); position: fixed; z-index: 9; top: 76px; left: 50%; transform: translateX(-50%); }
-
-/* On the big screen the chat column and the menu become drawers over the stage. Closed, they
-   wait off screen (moved with right/left, not transform, so the yes card inside the chat can
-   still float over the stage), and the stage makes room for an open chat. */
-body.stage-on { --drawer: min(560px, 46vw); }
-body.stage-on .rail { position: fixed; z-index: 9; top: 0; bottom: 0; left: -290px; visibility: hidden; background: var(--surface-1); transition: left 0.35s var(--ease), visibility 0s 0.35s; }
-body.stage-on.menu-open .rail { left: 0; visibility: visible; transition: left 0.35s var(--ease); }
-body.stage-on .main { position: fixed; z-index: 9; top: 0; bottom: 0; right: calc(-20px - var(--drawer)); width: var(--drawer); padding-top: 12px; visibility: hidden; border-left: 1px solid var(--accent-line); background: var(--bg); transition: right 0.35s var(--ease), visibility 0s 0.35s; }
-body.stage-on.chat-open .main { right: 0; visibility: visible; transition: right 0.35s var(--ease); }
-body.stage-on .main > header, body.stage-on .hero { display: none; }
-body.stage-on :is(.confirm-card, .banner, .broken) { visibility: visible; }
-/* No fade while an approval waits: its buttons stand at the bottom edge */
-body.stage-on .chat:has(.confirm-card:not([hidden])) { mask-image: none; }
-.stage { transition: right 0.35s var(--ease); }
-@media (min-width: 1240px) {
-  body.menu-open:not(.chat-open, .board-open) .stage { left: 264px; }
-  body.stage-on.menu-open:not(.chat-open, .board-open) .holo { left: calc((100% + 264px) / 2); }
-}
-/* No room for both: the stage steps back behind the menu */
-@media (max-width: 1239px) {
-  body.menu-open:not(.chat-open, .board-open) :is(.stage, .holo) { opacity: 0.35; }
-}
-body.stage-on.chat-open .stage { right: var(--drawer); }
-body.stage-on.chat-open .holo { left: calc((100% - var(--drawer)) / 2); }
-body.stage-on.chat-open .stage-job { display: none; }
-
-/* The hologram: layers of light in 3D round the name JARVIS. One bright colour (--hue) and
-   white, with a strong glow. At rest the layers lie flat, one inside the other, as a badge.
-   While Jarvis thinks or works they come apart: the stack turns sideways, the layers slide
-   apart along a beam of light and each one turns on its own, then they fold back. The colour
-   follows the state: blue at rest, lime while listening, violet while thinking. */
-@property --gap { syntax: "<length>"; inherits: true; initial-value: 0px; }
-@property --hue { syntax: "<color>"; inherits: true; initial-value: #3fd0ff; }
-.holo {
-  --holo: min(70vmin, 820px);
-  --gap: 0px;
-  --hue: #3fd0ff;
-  --soft: color-mix(in srgb, var(--hue) 45%, transparent);
-  position: fixed;
-  z-index: 8;
-  left: 50%;
-  top: 45%;
-  width: var(--holo);
-  height: var(--holo);
-  display: none;
-  transform: translate(-50%, -50%);
-  perspective: 1400px;
-  pointer-events: none;
-  transition: left 0.9s var(--ease), top 0.9s var(--ease), transform 0.9s var(--ease), --gap 1.1s var(--ease), --hue 0.6s;
-}
-body.stage-on .holo { display: block; }
-body.stage-on.chat-open .holo { --holo: min(56vmin, 640px); }
-body.stage-on.board-open .holo { left: calc(100% - 78px); top: calc(100% - 78px); transform: translate(-50%, -50%) scale(0.2); }
-.holo-drift, .holo-turn { position: absolute; inset: 0; transform-style: preserve-3d; }
-.holo-turn { transition: transform 1.1s var(--ease), scale .32s ease; }
-.layer { position: absolute; inset: var(--in); translate: 0 0 calc(var(--gap) * var(--z)); transition: translate 1.1s var(--ease), opacity 0.6s; }
-.layer i { position: absolute; inset: 0; border-radius: 50%; animation: turn var(--speed) linear infinite var(--way, normal); }
-@keyframes turn { to { rotate: 360deg; } }
-
-/* Outside in: a dotted dial with ticks and striped blocks, white arcs, a dashed ring with a
-   bright dot, the wide glowing band, a thin hot ring, and brackets with a crosshair. */
-.l-dial { --in: -5%; --z: -3; --speed: 90s; --way: reverse; }
-.l-dial i { background: repeating-conic-gradient(var(--hue) 0 1.2deg, transparent 1.2deg 30deg), repeating-conic-gradient(var(--soft) 0 0.6deg, transparent 0.6deg 3deg); mask: radial-gradient(closest-side, transparent 93%, #000 94% 99%, transparent 100%); }
-.l-dial::before, .l-dial::after, .l-dial i::before, .l-dial i::after { content: ""; position: absolute; width: 5.5%; height: 2.2%; margin: -1.1% 0 0 -2.75%; background: repeating-linear-gradient(90deg, #fff 0 2px, transparent 2px 5px); opacity: 0.85; filter: drop-shadow(0 0 4px var(--hue)); }
-.l-dial::before { left: 14.6%; top: 14.6%; rotate: -45deg; }
-.l-dial::after { left: 85.4%; top: 85.4%; rotate: -45deg; }
-.l-dial i::before { left: 85.4%; top: 14.6%; rotate: 45deg; }
-.l-dial i::after { left: 14.6%; top: 85.4%; rotate: 45deg; }
-.l-arcs { --in: 2%; --z: -2; --speed: 30s; }
-.l-arcs i { border: 2px solid; border-color: #fff transparent rgba(255, 255, 255, 0.7) transparent; box-shadow: 0 0 10px -2px var(--hue), inset 0 0 10px -2px var(--hue); }
-.l-ring { --in: 7.5%; --z: -1; --speed: 46s; --way: reverse; }
-.l-ring i { border: 2px dashed var(--soft); }
-.l-ring i::after { content: ""; position: absolute; top: -5px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 12px 3px var(--hue); }
-.l-core { --in: 11%; --z: 0; --speed: 22s; }
-.l-core i { background: radial-gradient(closest-side, transparent 87%, var(--soft) 90%, var(--hue) 93%, #fff 94.2%, var(--hue) 95.4%, var(--soft) 97.5%, transparent 99.5%); mask: conic-gradient(#000 0 156deg, transparent 156deg 160deg, #000 160deg 336deg, transparent 336deg); filter: drop-shadow(0 0 14px var(--hue)) drop-shadow(0 0 34px var(--soft)); }
-.l-thin { --in: 20%; --z: 1; --speed: 15s; --way: reverse; }
-.l-thin i { border: 2px solid; border-color: #fff #fff var(--hue) transparent; box-shadow: 0 0 14px -3px var(--hue), inset 0 0 14px -3px var(--hue); }
-.l-frag { --in: 25%; --z: 2; --speed: 60s; }
-.l-frag i { border: 2px solid rgba(255, 255, 255, 0.9); mask: conic-gradient(from -24deg, #000 0 48deg, transparent 48deg 180deg, #000 180deg 228deg, transparent 228deg); filter: drop-shadow(0 0 5px var(--hue)); }
-.l-frag::before { content: ""; position: absolute; left: 50%; top: -6%; bottom: -6%; width: 2px; margin-left: -1px; background: linear-gradient(var(--hue) 0 7%, transparent 7% 93%, var(--hue) 93%); opacity: 0.8; }
-.axis { position: absolute; left: -45%; right: -45%; top: 50%; height: 2px; margin-top: -1px; background: linear-gradient(90deg, transparent, var(--hue) 25%, #fff 50%, var(--hue) 75%, transparent); box-shadow: 0 0 10px var(--hue); transform: rotateY(90deg); opacity: 0; transition: opacity 0.8s; }
-.holo-wave { position: absolute; inset: 14%; border-radius: 50%; border: 2px solid var(--hue); box-shadow: 0 0 18px var(--hue); opacity: 0; }
-
-/* The middle: the name, white-hot with the colour round it. The talk button sits under it,
-   unseen (hold it to talk, like the eclipse in the normal window). */
-.holo-core { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: auto; }
-.holo-core .eclipse { --size: calc(var(--holo) * 0.44); grid-area: 1 / 1; border-radius: 50%; }
-.holo-core .eclipse > * { visibility: hidden; }
-.holo-mark { grid-area: 1 / 1; pointer-events: none; font: italic 900 calc(var(--holo) * 0.118) / 1 "Segoe UI Black", var(--display); letter-spacing: 0.01em; color: #fff; text-shadow: 0 0 4px #fff, 0 0 16px var(--hue), 0 0 40px var(--hue), 0 0 80px var(--soft); transform: skewX(-8deg); transition: opacity 0.6s, scale 0.9s var(--ease); }
-
-/* Coming apart: thinking, starting up, a background job at work, or just arrived. */
-:is(body.stage-on:is([data-state="thinking"], [data-state="loading"]), body.stage-on.job-running:not(.board-open)) .holo,
-.holo.apart { --gap: calc(var(--holo) * 0.085); }
-:is(body.stage-on:is([data-state="thinking"], [data-state="loading"]), body.stage-on.job-running:not(.board-open)) .holo-turn,
-.holo.apart .holo-turn { transform: rotateZ(-24deg) rotateY(-64deg); }
-:is(body.stage-on:is([data-state="thinking"], [data-state="loading"]), body.stage-on.job-running:not(.board-open)) .holo-drift,
-.holo.apart .holo-drift { animation: drift 9s ease-in-out infinite alternate; }
-@keyframes drift { from { transform: rotateY(-7deg) rotateX(4deg); } to { transform: rotateY(9deg) rotateX(-5deg); } }
-:is(body.stage-on:is([data-state="thinking"], [data-state="loading"]), body.stage-on.job-running:not(.board-open)) :is(.axis, .layer),
-.holo.apart :is(.axis, .layer) { opacity: 1; }
-:is(body.stage-on:is([data-state="thinking"], [data-state="loading"]), body.stage-on.job-running:not(.board-open)) .layer i,
-.holo.apart .layer i { animation-duration: calc(var(--speed) / 4); }
-:is(body.stage-on:is([data-state="thinking"], [data-state="loading"]), body.stage-on.job-running:not(.board-open)) .holo-mark,
-.holo.apart .holo-mark { opacity: 0; scale: 0.5; }
-
-/* The colour of each state. Listening: the badge also grows with your voice. Speaking:
-   light leaves it in waves. */
-body.stage-on[data-state="listening"] .holo, body.stage-on[data-face="ask"] .holo { --hue: #9cf56a; }
-body.stage-on:is([data-state="thinking"], [data-state="loading"]) .holo { --hue: #a98bff; }
-body.stage-on[data-state="error"] .holo { --hue: var(--danger); }
-body.stage-on[data-state="muted"] .holo { --hue: #687080; }
-body.stage-on[data-state="listening"] .holo-turn { scale: calc(1.02 + var(--level) * 0.12); transition: transform 1.1s var(--ease), scale 0.1s linear; }
-body.stage-on[data-state="speaking"] .holo-wave {
-  opacity: calc(0.14 + 0.68 * var(--voice, 0));
-  transform: scale(calc(1 + 0.42 * var(--voice, 0)));
-  transition: opacity 120ms linear, transform 120ms ease-out;
-}
-body.stage-on[data-state="speaking"] .holo-wave + .holo-wave {
-  inset: 18%;
-  transition-duration: 240ms;
-}
-body.stage-on[data-state="thinking"] .holo-turn { scale: 0.94; }
-body.stage-on.understanding[data-state="thinking"] .holo-turn { scale: .86; transform: none; }
-body.stage-on.understanding[data-state="thinking"] .holo { --gap: 0px; --hue: #3fd0ff; }
-body.stage-on[data-face="ask"] .holo { --hue: #ffc261; }
-body.stage-on[data-face="ask"] .stage-state { color: var(--warning); }
-body.stage-on[data-state="muted"] .holo * { animation-play-state: paused !important; }
-body.stage-on[data-state="muted"] .holo { opacity: 0.54; }
-body.stage-on[data-state="error"] .holo { animation: error-pulse 480ms ease-out; }
-@keyframes error-pulse { 50% { opacity: 0.45; } }
-.holo-core .hold-label {
-  grid-area: 1 / 1;
-  pointer-events: none;
-  margin-top: 19%;
-  font: 600 clamp(10px, 1.65vmin, 15px) "Segoe UI", sans-serif;
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  color: var(--hue);
-  opacity: 0;
-  transition: opacity 180ms ease-out;
-}
-body[data-state="idle"] .holo-core:has(#talk:is(:hover, :focus-visible)) .hold-label { opacity: 1; }
-.holo-core #talk:focus-visible { outline: 2px solid var(--hue); outline-offset: 5px; }
-.holo-core #talk:active { box-shadow: inset 0 0 24px var(--soft); }
-body:not([data-graphics="full"]) .holo .layer i { filter: none; box-shadow: none; }
-body[data-graphics="balanced"] .holo .l-core i { filter: drop-shadow(0 0 10px var(--hue)); }
-body[data-graphics="balanced"] .holo :is(.l-dial, .l-frag, .l-ring) i { animation: none; }
-body[data-graphics="minimal"] .holo :is(.l-frag, .l-ring, .l-dial, .axis, .holo-wave + .holo-wave) { display: none; }
-body[data-graphics="minimal"] .holo * { animation: none !important; }
-body[data-graphics="minimal"] .holo .holo-turn { transform: none !important; }
-body[data-graphics="minimal"] .holo .holo-mark { opacity: 1 !important; scale: 1 !important; text-shadow: 0 0 8px var(--hue); }
-body[data-graphics="minimal"] .holo .layer { translate: none; }
-body.stage-on .confirm-card { border: 1px solid var(--warning); }
-body.stage-on .confirm-preview { max-height: 30vh; overflow: auto; overflow-wrap: anywhere; }
-
-/* A new state: a short flicker, like a hologram catching the light. */
-.holo.flicker :is(.layer, .holo-mark) { animation: flicker 0.35s steps(2) 1; }
-@keyframes flicker { 0% { opacity: 0.4; } 40% { opacity: 1; } 60% { opacity: 0.6; } 100% { opacity: 1; } }
-
-/* Resting: everything stands still where it is (no CPU or graphics work while idle). */
-body.resting .holo, body.resting .holo * { animation-play-state: paused; }
-@media (prefers-reduced-motion: reduce) {
-  .holo, .holo * { animation: none !important; transition-duration: 0.01s !important; }
-}
+body.stage-on:not(.chat-open) :is(.banner, .broken) { position: fixed; z-index: 9; top: 64px; left: 50%; width: min(720px, calc(100% - 48px)); max-height: 70vh; overflow-y: auto; transform: translateX(-50%); visibility: visible; pointer-events: auto; }
 
 #privacy-banner {
   position: fixed; z-index: 45; left: 50%; top: 56px; transform: translateX(-50%);
   padding: 8px 16px; border-radius: var(--r-xl); border: 1px solid var(--accent);
   background: var(--surface-2); color: var(--text); font-size: var(--fs-small); max-width: 85vw;
 }
-#privacy-banner:hover, #stage-private[aria-pressed="true"] { background: var(--accent-soft); }
+#privacy-banner:hover { background: var(--accent-soft); }
 #reliability td:not(:first-child) { font-variant-numeric: tabular-nums; }
-
-.holo canvas { position: absolute; inset: -15%; width: 130%; height: 130%; pointer-events: none; }
-.holo.luminous .holo-drift, .holo.luminous .holo-wave { display: none; }
-.holo.luminous .holo-mark { text-shadow: 0 1px 8px #031423, 0 0 16px var(--hue); }
 
 /* Settings: a wide panel with sections on the left, one row per setting, Save always visible */
 .settings-panel { width: min(960px, 100%); }
@@ -1711,34 +915,6 @@ body.resting .holo, body.resting .holo * { animation-play-state: paused; }
   .settings-footer .note { display: none; }
 }
 
-/* The typing bar: a calm dark glass card, chips for the pickers, one bright button */
-.ask { padding: 12px 12px 10px; border-radius: var(--r-xl);  }
-.ask-field { padding: 2px 8px 0; }
-.ask textarea { font-size: var(--fs-body); line-height: 26px; }
-.ask-tools { gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.ask-tool { width: 32px; height: 32px; margin-right: 2px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--fill); color: var(--muted); }
-.ask-tool:hover { border-color: var(--line-strong); }
-.ask-tools .pick { flex: 0 1 auto; overflow: hidden; }
-.ask-tools .pick select { min-width: 0; text-overflow: ellipsis; }
-label.pick { height: 32px; padding: 0 2px 0 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--fill); color: var(--muted); }
-label.pick:hover, label.pick:focus-within { border-color: var(--line-strong); }
-.pick svg { width: 13px; height: 13px; opacity: 0.75; }
-.pick select { min-height: 30px; max-width: 160px; font-size: var(--fs-small); }
-.ask-main { width: 40px; height: 40px; border-radius: var(--r-lg); background: var(--accent); color: var(--ink); }
-.ask-main:disabled { opacity: 1; background: var(--fill-strong); color: var(--faint); box-shadow: none; }
-.ask-main svg { width: 20px; height: 20px; }
-@media (max-width: 620px) { .pick select { max-width: 96px; } }
-
-/* Background job plan checklist */
-.job-hands { margin: 4px 0 0; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); font-size: var(--fs-ui); font-weight: 600; }
-.job-hands::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
-.job-plan { width: 100%; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-ui); }
-.job-plan li { position: relative; padding-left: 26px; color: var(--text); }
-.job-plan li::before { content: ""; position: absolute; left: 0; top: 0.2em; width: 14px; height: 14px; border: 1.5px solid var(--faint); border-radius: 50%; }
-.job-plan li.done { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
-.job-plan li.done::before { background: var(--accent); border-color: var(--accent); }
-.job-plan li.done::after { content: ""; position: absolute; left: 4.5px; top: calc(0.2em + 2px); width: 4px; height: 8px; border: solid #000; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-
 /* The morning alarm: warm light rises from below the big screen (once, over 90 s), the
    hologram turns gold, and the time stands above it with "I'm up" and "9 more minutes". */
 .sunrise { position: fixed; z-index: 8; left: 50%; top: 9vh; transform: translateX(-50%); display: grid; justify-items: center; gap: 10px; text-align: center; animation: fade 0.6s ease-out; }
@@ -1757,125 +933,9 @@ label.pick:hover, label.pick:focus-within { border-color: var(--line-strong); }
 .sunrise .hud-button:focus-visible { outline-color: #ffb25c; }
 body.waking .stage::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 120% 85% at 50% 118%, #ffb15c 0%, rgba(255, 122, 62, 0.75) 28%, rgba(168, 70, 110, 0.35) 52%, rgba(60, 40, 90, 0.12) 70%, transparent 85%); opacity: 0; transform: translateY(55%); animation: sunrise 90s ease-out forwards; }
 @keyframes sunrise { to { opacity: 1; transform: none; } }
-body.stage-on.waking .holo { --hue: #ffb25c; }
-
-
-/* The hologram (above the stage) moves down for the alarm, so it never covers the buttons */
-body.stage-on.waking:not(.board-open) .holo { --holo: 52vh; top: 68%; }
-body.waking #signal-wave { top: 68%; }
 .sunrise :is(#sunrise-up) { border-color: #ffb25c; background: #ffb25c; color: var(--ink); font-weight: 600; }
 .sunrise #sunrise-up:hover { background: #ffc27a; }
 
-/* Full-screen conversation */
-.drawer-title, .voice-start { display: none; }
-body.stage-on { --drawer: clamp(360px, 34vw, 530px); }
-.stage-top, .stage-bottom { position: relative; z-index: 2; padding: 18px clamp(16px, 2.1vw, 42px); gap: 16px; }
-.stage-name { font-size: var(--fs-title); letter-spacing: -.5px; }
-.stage-state { color: var(--muted); font-size: var(--fs-ui); gap: 9px; }
-.stage-state::before { width: 7px; height: 7px; }
-.stage-clock { font-size: var(--fs-small); font-weight: 500; color: var(--muted); }
-.stage-buttons { gap: 3px; background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 4px; }
-.stage-top .hud-button, #dismiss-chat, #stage-mute {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
-  background: transparent; border: 1px solid transparent; border-radius: var(--r-md);
-  color: var(--muted); font-size: var(--fs-small); font-weight: 500; padding: 0 12px; height: 35px;
-}
-.stage-top svg, #dismiss-chat svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.stage-top #stage-menu { background: var(--fill); border-color: var(--line); height: 40px; }
-.stage-top .hud-button:hover, #dismiss-chat:hover, #stage-mute:hover { background: var(--fill-strong); color: var(--text); }
-.stage-top button:is([aria-expanded="true"],[aria-pressed="true"]) { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
-body.stage-on:not(.board-open) .holo { --holo: min(74vmin, 920px); top: 42%; }
-body.stage-on.chat-open:not(.board-open) .holo { --holo: min(70vh, calc(100vw - var(--drawer) - 24px), 860px); }
-.stage-said { width: 100%; min-height: 1.8em; margin: 0; text-align: center; font-size: clamp(16px, 1.3vw, 21px); color: var(--text); text-shadow: 0 2px 10px #000; }
-body.stage-on :is(.stage-top, .stage-bottom) {
-  transition: opacity 0.55s ease, border-color 0.2s, background 0.2s;
-}
-body.stage-on.resting:not(.chat-open):not(.menu-open):not(.board-open):not(.attention) :is(.stage-top, .stage-bottom) {
-  opacity: 0.16;
-}
-body.stage-on.resting :is(.stage-top, .stage-bottom):is(:hover, :focus-within) {
-  opacity: 1;
-}
-.stage-said { transition: opacity 0.22s ease, color 0.22s ease; }
-.stage-said:not(:empty)::before { color: var(--accent); font-size: var(--fs-caption); font-weight: 600; margin-bottom: 10px; }
-.stage-said[data-who="You"] { color: var(--text); }
-.stage-said[data-who="You"]::before { color: var(--success); }
-.stage-bottom { justify-content: center; gap: 21px; padding-bottom: clamp(18px,3.7vh,46px); }
-.mic-strip { display:flex; align-items:center; gap:12px; padding:5px 6px 5px 17px; background:var(--surface-1); border:1px solid var(--line); border-radius:var(--r-lg); }
-.stage-meter { width:clamp(55px,7vw,118px); height:4px; }
-.stage-meter i { background:var(--accent); }
-.stage-label,.stage-db,.stage-hint { font-size:var(--fs-small); color:var(--muted); }
-.stage-db { font-variant-numeric:tabular-nums; }
-#stage-mute { background:var(--fill); height:32px; }
-#stage-mute.on { color:var(--danger); background:var(--danger-soft); }
-.stage-hint { margin:0; }
-.stage-hint kbd { background:var(--surface-1); border:1px solid var(--line); padding:3px 7px; color:var(--text); border-radius:var(--r-sm); }
-body.stage-on .chat { --column:calc(100% - 24px); }
-body.stage-on .main { padding-top:0; background:var(--surface-1); border-left:1px solid var(--line); --column:calc(100% - 40px); }
-body.stage-on .drawer-title { display:flex; width:100%; padding:0 20px 0 24px; align-items:center; justify-content:space-between; border-bottom:1px solid var(--line); min-height:72px; }
-.drawer-title strong { font:600 var(--fs-title) var(--display); letter-spacing:-.35px; }
-#dismiss-chat { width:34px; padding:0; border-color:var(--line); }
-body.stage-on .chat { padding-top:22px; gap:22px; scrollbar-width:thin; scrollbar-color:var(--line-strong) transparent; }
-body.stage-on .message.user .bubble { background:var(--surface-3); border:1px solid var(--line-strong); color:var(--text); border-radius:var(--r-xl) var(--r-xl) var(--r-sm) var(--r-xl); }
-body.stage-on .message .bubble { font-size:var(--fs-body); line-height:1.6; }
-body.stage-on .message.jarvis .bubble { color:var(--text); }
-body.stage-on .message.jarvis:not(.media) .bubble::before { content:"Jarvis"; display:block; color:var(--accent); font-size:var(--fs-caption); font-weight:600; margin-bottom:5px; }
-body.stage-on .meta { color:var(--faint); }
-body.stage-on .ask { border-radius:var(--r-xl); background:var(--surface-2); border:1px solid var(--line-strong); }
-body.stage-on .ask:focus-within { border-color:var(--accent); }
-body.stage-on .ask::before { box-shadow:0 0 32px -16px var(--state); }
-body.stage-on[data-state="loading"] .voice-start { display:flex; grid-row:3; justify-self:center; align-self:center; align-items:center; gap:11px; color:var(--muted); font-size:var(--fs-body); }
-body.stage-on[data-state="loading"] :is(.stage-said,.stage-bottom) { display:none; }
-body.stage-on[data-state="loading"] .voice-start { margin-bottom:10vh; }
-.voice-start i { width:15px; height:15px; border:2px solid var(--accent-line); border-top-color:var(--accent); border-radius:50%; }
-@media (prefers-reduced-motion:no-preference) {
- body:not([data-graphics="minimal"]) .voice-start i { animation:stage-spin 1s linear infinite; }
- body.stage-on[data-state="loading"]:not([data-graphics="minimal"]) .holo canvas { animation:stage-float 3s ease-in-out infinite alternate; }
-}
-@keyframes stage-spin { to { transform:rotate(360deg); } }
-@keyframes stage-float { from { transform:rotate(-4deg) scale(.97); } to { transform:rotate(5deg) scale(1.03); } }
-@media (max-width:1240px) {
- body.chat-open .stage-clock { display:none; }
- body.chat-open .stage-buttons { margin-left:auto; }
- body.chat-open .stage-top button span { display:none; }
- body.chat-open .stage-top button { padding:0 10px; }
-}
-@media (max-width:900px) {
- .stage-clock,.stage-top button span,.stage-hint { display:none; }
- .stage-buttons { margin-left:auto; }
- .stage-top { gap:8px; padding:12px; }
- .stage-top button.hud-button { padding:0 8px; }
- body.chat-open .stage-name { display:none; }
- body.stage-on { --drawer:min(390px,50vw); }
-}
-@media (max-width:740px) {
- body.stage-on.chat-open .stage { right:0; }
- body.stage-on.chat-open .holo { left:50%; }
- body.stage-on.chat-open .main { width:min(100vw,420px); }
- body.stage-on.chat-open .main .drawer-title { min-height:54px; }
-}
-body.stage-on:not(.board-open) .holo canvas {
-  mask-image: radial-gradient(circle closest-side, #000 64%, transparent 100%),
-    linear-gradient(transparent, #000 17%, #000 72%, transparent 88%) !important;
-  mask-composite: intersect;
-}
-body.stage-on .stage-said { max-height:19vh; overflow:auto; }
-body.stage-on .stage-state { white-space:nowrap; }
-@media (max-width:1020px) {
- body.chat-open .stage-hint { display:none; }
- body.chat-open .stage-name { display:none; }
-}
-@media (max-width:600px) {
- .stage-name, .stage-label { display:none; }
- .stage-top { gap:6px; }
- .stage-top button.hud-button { padding:0 6px; }
- .stage-state { font-size:var(--fs-caption); }
-}
-
-/* Keep the escape route readable even when the other stage labels collapse. */
-#stage-exit.hud-button { color:var(--text); white-space:nowrap; padding:0 12px }
-#stage-exit span { display:inline }
-.stage-top .stage-buttons { flex-shrink:0 }
 .alerts-shortcut.paused { color:var(--warning); background:var(--warning-soft) }
 .alerts-shortcut.paused svg { transform:rotate(-20deg) }
 .quiet-controls { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; margin:8px 0; border-radius:var(--r-lg); background:var(--accent-soft) }
@@ -1890,30 +950,9 @@ body.stage-on .stage-state { white-space:nowrap; }
 #alert-feedback { padding-bottom:8px }
 
 .settings-footer[hidden] { display:none }
-.holo-core { pointer-events:none }
-.holo-core #talk { pointer-events:auto }
-
-.rail { overflow-y:auto; scrollbar-width:thin }
-@media (max-height:680px) {
-  .rail { padding:12px }
-  .rail .brand { padding-bottom:10px }
-  .rail .talk-freely { padding:9px 12px; border-radius:var(--r-lg) }
-  .rail .talk-freely small { display:none }
-  .rail .find { margin-top:10px }
-  .rail .runs { margin:6px 0; min-height:44px }
-  .rail .place { min-height:30px }
-}
-@media (max-width:1060px) {
-  body.chat-open .stage-top :is(.stage-state,.stage-name,#stage-report,#stage-private) { display:none }
-}
 
 /* Everything with an own scroll or a system control stays dark */
 :root { color-scheme: dark; }
-
-/* On a small window the corner hologram stays clear of the cards */
-@media (max-width: 1100px) {
-  body.stage-on.board-open .holo { left: calc(100% - 48px); top: calc(100% - 48px); transform: translate(-50%, -50%) scale(0.13); }
-}
 
 /* A field and its button are one line of the same height */
 .inline-form :is(input, .primary, .secondary) { min-height: 40px; height: 40px; padding-block: 0; }
@@ -1936,5 +975,3 @@ body.stage-on .stage-state { white-space:nowrap; }
 #whats-new-notes { display: grid; gap: 14px; }
 :is(#update-check, #update-install, #update-force):disabled { opacity: 0.5; cursor: default; }
 
-/* The narrowest window: "Private chat" and "Settings" fit beside each other */
-@media (max-width: 900px) { .places-row .place { gap: 6px; padding-inline: 4px; } }
