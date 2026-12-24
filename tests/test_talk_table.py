@@ -523,3 +523,11 @@ def test_enter_goes_on_to_the_next_note_in_the_details_too(log):
     log.page.wait_for_function("talkRows[1].note === 'too loud'")
     log.says("Noted for the report.")
     assert [log.value("note", place) for place in range(2)] == ["wrong song", "too loud"]
+
+
+def test_a_bigger_deletion_also_empties_the_log_in_memory(app):
+    add(app.db, "My secret plan")
+    app.talk.do("page", {})
+    plan = app.plan_deletion("talk_log_text")
+    app.delete_saved("talk_log_text", plan["token"])
+    assert app.talk.all.turns == [] and app.talk.do("page", {})["turns"][0]["text"] is None

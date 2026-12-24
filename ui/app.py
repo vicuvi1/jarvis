@@ -1928,8 +1928,9 @@ class JarvisApp:
 
     def delete_saved(self, scope: str, token: str) -> dict:
         """The user said yes to that plan: delete exactly it, or nothing if it changed."""
-        self.talk.steps.forget()
-        return retention.delete(self.db, self.recordings, scope, token)
+        done = retention.delete(self.db, self.recordings, scope, token)
+        self.talk.forget()
+        return done
 
     def provider_list(self) -> dict:
         """The user's AI providers (never their keys) and which one answers."""

@@ -37,6 +37,7 @@ class TalkPage:
         self.app = app
         self.undo: dict | None = None
         self.steps = talk_undo.Steps()
+        self.all = talk_log.AllTurns()
 
     def do(self, action: str, *args):
         if action not in ACTIONS:
@@ -48,11 +49,16 @@ class TalkPage:
         return self.app.db
 
     def turns(self) -> list[dict]:
-        turns = talk_log.everything(self.db, self.app.recordings)
+        turns = self.all.newest_first(self.db, self.app.recordings)
         settings = self.app.settings
         next_step.add_steps(turns, {idea["said"] for idea in instant.ideas(self.db, settings)},
                             settings.get("corrections"), learn)
         return turns
+
+    def forget(self):
+        """The user deleted words for good somewhere else: nothing here may still hold them."""
+        self.steps.forget()
+        self.all.forget()
 
     def picked(self, ids: list[int]) -> list[dict]:
         wanted = {int(one) for one in ids}

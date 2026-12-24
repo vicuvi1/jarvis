@@ -14,6 +14,7 @@ import io
 import json
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 from bisect import bisect_left
@@ -25,7 +26,17 @@ from statistics import median
 
 from core.mistakes import CORRECTED, REPEATED
 from core.questions import misheard
-from core.turns import SHORT_ANSWER, SLOW_MS, clear_words, recent_turns, recording_path
+from core.turns import (
+    SHORT_ANSWER,
+    SLOW_MS,
+    STILL_RUNNING_SECS,
+    clear_words,
+    mark_playable,
+    read_turn,
+    recent_turns,
+    recording_path,
+    turn_rows,
+)
 
 PAGE = 100
 STRIP_DAYS = 35
@@ -66,6 +77,44 @@ def add_details(db: sqlite3.Connection):
 def everything(db: sqlite3.Connection, folder: Path, now: float | None = None) -> list[dict]:
     """Every kept turn, newest first, with its problems."""
     return recent_turns(db, -1, folder, now)
+
+
+class AllTurns:
+    """Every kept turn, held in memory for the talk log page. While nothing was written to the
+    database the same list is given again. After that only the rows that changed, or that have
+    another turn after them now, are worked out anew."""
+
+    def __init__(self):
+        self.lock = threading.Lock()  # the page's calls come from several threads
+        self.forget()
+
+    def forget(self):
+        self.version, self.turns, self.known = None, [], {}
+
+    def newest_first(self, db: sqlite3.Connection, folder: Path) -> list[dict]:
+        with self.lock:
+            # what this connection wrote, and whether another program wrote something
+            version = (db.total_changes, db.execute("PRAGMA data_version").fetchone()[0])
+            if version != self.version:
+                self.read(db, time.time())
+                self.version = version if len(self.known) == len(self.turns) else None
+            mark_playable(self.turns, folder)
+            return self.turns
+
+    def read(self, db: sqlite3.Connection, now: float):
+        """known: turn id -> (its row, the turn after it, the turn). A turn that may still be
+        running isn't in there: time alone can change what is wrong with it."""
+        turns, known, newer = [], {}, None
+        for row in turn_rows(db):
+            old_row, old_newer, turn = self.known.get(row[0], (None, None, None))
+            if old_row != row or old_newer is not newer:
+                turn = read_turn(row, newer, now)
+            turns.append(turn)
+            if now - turn["ts"] > STILL_RUNNING_SECS:
+                known[turn["id"]] = (row, newer, turn)
+            if turn["how"] != "jarvis":
+                newer = turn
+        self.turns, self.known = turns, known
 
 
 def who(turn: dict) -> str:
@@ -208,11 +257,11 @@ def page(turns: list[dict], query: dict, size: int = PAGE) -> dict:
     answer = {"turns": shown, "more": len(rest) > size}
     if query.get("after"):
         return answer
-    menus = {column: Counter(value for turn in turns if matches(turn, query, but=column)
-                             for value in values(turn)).most_common()
-             for column, values in COLUMNS.items()}
+    menus = {column: Counter(value for turn in (
+                 [turn for turn in turns if matches(turn, query, but=column)] if query.get(column) else found)
+                 for value in values(turn)).most_common() for column, values in COLUMNS.items()}
     not_done = [turn for turn in turns if still_open(turn)]
-    without_flags = [turn for turn in turns if matches(turn, {**query, "flags": []})]
+    without_flags = [turn for turn in turns if matches(turn, {**query, "flags": []})] if query.get("flags") else found
     return answer | {"words": query.get("words", {}), "found": len(found), "total": len(turns), "menus": menus,
                      "flags": {name: sum(map(test, without_flags)) for name, test in FLAGS.items()},
                      "days": days(found), "open": len(not_done),

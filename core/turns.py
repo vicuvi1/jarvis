@@ -197,18 +197,31 @@ def recent_turns(db: sqlite3.Connection, limit: int = 100, folder: Path = RECORD
                  now: float | None = None) -> list[dict]:
     """The newest turns first, each with its list of problems and whether it can be played.
     limit -1: all of them."""
-    playable = {path.stem for path in folder.glob("*.wav")}
-    rows = db.execute(f"SELECT {', '.join(COLUMNS)} FROM turns ORDER BY id DESC LIMIT ?",
-                      (limit,)).fetchall()
-    turns = [dict(zip(COLUMNS, row, strict=True)) for row in rows]
-    newer = None
-    for turn in turns:
-        turn["actions"] = json.loads(turn["actions"] or "[]")
-        turn["recording"] = str(turn["id"]) in playable
-        turn["problems"] = find_problems(turn, newer, now or time.time())
-        if turn["how"] != "jarvis":
-            newer = turn
+    turns, newer = [], None
+    for row in turn_rows(db, limit):
+        turns.append(read_turn(row, newer, now or time.time()))
+        if turns[-1]["how"] != "jarvis":
+            newer = turns[-1]
+    mark_playable(turns, folder)
     return turns
+
+
+def turn_rows(db: sqlite3.Connection, limit: int = -1) -> list[tuple]:
+    return db.execute(f"SELECT {', '.join(COLUMNS)} FROM turns ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+
+
+def read_turn(row: tuple, newer: dict | None, now: float) -> dict:
+    """One row as the talk log uses it. newer: the turn after it."""
+    turn = dict(zip(COLUMNS, row, strict=True))
+    turn["actions"] = json.loads(turn["actions"] or "[]")
+    turn["problems"] = find_problems(turn, newer, now)
+    return turn
+
+
+def mark_playable(turns: list[dict], folder: Path):
+    playable = {path.stem for path in folder.glob("*.wav")}
+    for turn in turns:
+        turn["recording"] = str(turn["id"]) in playable
 
 
 def speed_per_ai(db: sqlite3.Connection, since: float) -> list[dict]:

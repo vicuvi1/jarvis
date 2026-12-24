@@ -63,7 +63,6 @@ async function openTalkLog(find = null) {
   talkNote("");
   openPanel("talk-log");
   showTalkTab("turns");
-  window.pywebview.api.questions().then((questions) => renderQuestions(questions || []));
   window.pywebview.api.talk_log().then((data) => data && showTalkLog(data));
   const id = find?.text ? await talk("find", find.text, find.ts) : null;
   if (find?.text && !id) talkNote("That message isn't in the talk log any more.");
@@ -72,6 +71,7 @@ async function openTalkLog(find = null) {
     $("talk-find").value = "";
   }
   await loadTalk();
+  window.pywebview.api.questions().then((questions) => renderQuestions(questions || [])); // the table comes first
   while (id && !talkTurn(id) && talkMore) await loadMoreTalk();
   if (id && talkTurn(id)) chooseTurn(id);
   $("turns").focus({ preventScroll: true });
