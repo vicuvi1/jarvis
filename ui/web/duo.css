@@ -243,6 +243,7 @@ body[data-state="listening"] .ask-main { color: var(--listening); }
 /* Only an error may still stand over voice mode (style.css shows .banner and .broken again) */
 body.stage-on:not(.chat-open) .main { position: fixed; z-index: 7; inset: 0; visibility: hidden; pointer-events: none; }
 /* A question that waits for your yes stays in front of you in voice mode too */
+body.stage-on:not(.chat-open):has(#confirm:not([hidden])) .stage-orb { margin-bottom: 24vh; }
 body.stage-on:not(.chat-open) #confirm:not([hidden]) { position: fixed; left: 50%; bottom: 96px; width: min(620px, calc(100% - 48px)); max-height: 46vh; margin: 0; overflow-y: auto; visibility: visible; pointer-events: auto; transform: translateX(-50%); animation: none; }
 body.stage-on:not(.chat-open) .chat { mask-image: none; }
 body.stage-on:not(.chat-open):has(#confirm:not([hidden])) :is(.stage-earlier, .stage-heard, .stage-said) { display: none; }
