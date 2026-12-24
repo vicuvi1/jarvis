@@ -34,13 +34,20 @@ API_STUB = """(() => {
     async audio_profile() { return {pair: "", saved: false}; },
     async performance() { return {rows: [], cuts: [], gaps: [], weeks: []}; },
     async corrections() { return []; },
+    async "talk.page"() {
+      return {turns: [], more: false, found: 0, total: 0, menus: {by: [], how: [], plugin: [], problem: []},
+              flags: {}, days: {}, titles: {}, undo: null, look: {columns: null, grouped: false, views: []},
+              week: {turns: 0, misheard: null, misheard_before: null, voice_ms: null}};
+    },
     async plugins() { return []; },
     async mcp_servers() { return []; },
   };
-  const api = new Proxy({}, {get(_, name) {
-    if (name === "then") return undefined;
+  const api = new Proxy({}, {get(_, asked) {
+    if (asked === "then") return undefined;
     return (...args) => {
+      let name = asked;
       window.calls.push([name, ...args]);
+      if (name === "talk") name = `talk.${args[0]}`;  // one method, many actions
       if (name in (window.sampleAnswers || {})) return Promise.resolve(structuredClone(window.sampleAnswers[name]));
       return name in answers ? answers[name](...args) : Promise.resolve(null);
     };

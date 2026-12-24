@@ -408,7 +408,7 @@ async def test_custom_words_keep_local_voice_trust(manager):
 
     gate, said = ConfirmGate(), []
     processor = router_processor(manager, gate, said)
-    words = CustomWords(["Spotify"])
+    words = CustomWords(lambda: ["Spotify"])
     pushed = []
 
     async def forward(frame, direction):
@@ -425,7 +425,7 @@ async def test_custom_words_keep_local_voice_trust(manager):
     assert not pushed[-1].metadata.get("corrected")
 
     # Learned corrections still cannot approve.
-    learned = CustomWords([], lambda: [{"heard": "not yet", "meant": "yes", "whole": True}])
+    learned = CustomWords(list, lambda: [{"heard": "not yet", "meant": "yes", "whole": True}])
     learned.push_frame = forward
     bad = TranscriptionFrame(text="not yet", user_id="", timestamp="")
     bad.metadata.update(origin="mic", raw="not yet")

@@ -40,7 +40,9 @@ def words(data: bytes, language: str = "en") -> str:
     samples = decode(data)
     if len(samples) < RATE // 4:
         return ""
-    if language == "en":
-        return transcribe(samples)
+    return transcribe(samples) if language == "en" else with_whisper(samples, language)
+
+
+def with_whisper(samples: np.ndarray, language: str) -> str:
     segments, _ = whisper().transcribe(samples.astype(np.float32) / 32768, language=language)
     return " ".join(segment.text.strip() for segment in segments).strip()

@@ -1,0 +1,116 @@
+/* The talk log: a whole page over the window, with a table of turns (talk.js) */
+
+.talk-page { width: 100%; border-left: 0; }
+.talk-page[hidden], .talk-page [hidden] { display: none !important; }
+.talk-page .panel-header { max-width: none; gap: 18px; }
+.talk-page .panel-header h2 { flex: none; }
+.talk-week { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-small); text-overflow: ellipsis; white-space: nowrap; }
+.talk-week b { color: var(--text); font-weight: 600; }
+
+.talk-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 0 22px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+.talk-tabs button { flex: none; padding: 11px 12px 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-size: var(--fs-ui); cursor: pointer; }
+.talk-tabs button:hover { color: var(--text); }
+.talk-tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--text); font-weight: 600; }
+.talk-tabs b { margin-left: 7px; color: var(--accent); font-size: var(--fs-caption); font-weight: 600; }
+.talk-view.panel-body > .card { width: 100%; max-width: 860px; margin-inline: auto; }
+
+.talk-turns { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 22px 12px; }
+.talk-ask { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--fill); }
+.talk-ask > div { flex: 1; }
+.talk-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.talk-bar input { min-height: 36px; padding: 7px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-2); color: var(--text); font: 400 var(--fs-ui) var(--font); outline: none; }
+#talk-find { flex: 1 1 260px; }
+#talk-day { flex: none; width: 140px; }
+.talk-bar .secondary { min-height: 36px; }
+.talk-bar [aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+
+.talk-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; }
+.talk-filters .filters:empty { display: none; }
+#talk-flags { flex: 1; }
+.talk-view-chip { display: inline-flex; align-items: center; }
+.talk-view-chip .memory-forget { margin-left: -4px; }
+.talk-strip { display: flex; align-items: end; gap: 2px; height: 34px; }
+.talk-strip button { display: flex; flex-direction: column; justify-content: end; width: 8px; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.talk-strip i { display: block; border-radius: 2px 2px 0 0; background: var(--line-strong); }
+.talk-strip i.bad { border-radius: 0; background: var(--danger); }
+.talk-strip button:hover i:not(.bad), .talk-strip [aria-current="date"] i:not(.bad) { background: var(--accent); }
+.talk-note { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.talk-note:empty { display: none; }
+
+.talk-split { flex: 1; min-height: 0; display: flex; gap: 14px; }
+.talk-table { flex: 1; min-width: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-lg); outline: none; scrollbar-width: thin; }
+.talk-table:focus-visible { border-color: var(--accent-line); }
+.talk-row { display: grid; grid-template-columns: 34px var(--talk-columns); align-items: center; gap: 12px; min-width: 100%; min-height: 32px; padding: 0 14px 0 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); cursor: default; content-visibility: auto; contain-intrinsic-height: auto 32px; }
+.talk-row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-row:hover { background: var(--fill); }
+.talk-row[aria-selected="true"] { background: var(--accent-soft); }
+.talk-head { position: sticky; top: 0; z-index: 2; background: var(--surface-2); color: var(--faint); font-size: var(--fs-caption); content-visibility: visible; }
+.talk-head:hover { background: var(--surface-2); }
+.talk-head button { max-width: 100%; padding: 4px 0; overflow: hidden; border: 0; background: none; color: inherit; font: inherit; text-overflow: ellipsis; cursor: pointer; }
+.talk-head button:hover, .talk-head button.on { color: var(--accent); }
+.talk-day { display: flex; align-items: baseline; gap: 12px; padding: 12px 14px 5px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }
+.talk-day b { font-weight: 600; }
+.talk-day span { color: var(--faint); font-size: var(--fs-caption); }
+.talk-conversation { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 0 14px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font-size: var(--fs-small); text-align: left; cursor: pointer; }
+.talk-conversation:hover { background: var(--fill); }
+.talk-conversation span { color: var(--faint); font-size: var(--fs-caption); }
+.talk-row.inside { padding-left: 26px; }
+.talk-pick { display: flex; align-items: center; gap: 5px; }
+.talk-pick input { width: 15px; height: 15px; margin: 0; opacity: 0; accent-color: var(--accent); cursor: pointer; }
+.talk-row:hover .talk-pick input, .talk-pick input:is(:checked, :focus-visible), .picking .talk-pick input { opacity: 1; }
+.talk-play { width: 16px; height: 16px; padding: 0; border: 0; background: none; color: var(--faint); font-size: 10px; line-height: 16px; cursor: pointer; }
+.talk-play:hover, .talk-play.on { color: var(--accent); }
+.talk-row .time, .talk-row .number { color: var(--faint); font-variant-numeric: tabular-nums; }
+.talk-row .you { font-weight: 500; }
+.talk-row .you em { color: var(--faint); font-style: normal; font-weight: 400; }
+.talk-row .you i { margin-right: 6px; color: var(--accent); font-style: normal; }
+.talk-row .jarvis { color: var(--muted); }
+.talk-row .problem { color: var(--danger); }
+.talk-row mark { border-radius: 3px; background: var(--warning-soft); color: var(--warning); }
+.talk-row .you input { width: 100%; min-height: 26px; padding: 3px 8px; }
+.talk-speed { display: flex; align-items: center; gap: 8px; }
+.talk-speed > span { flex: 1; display: flex; height: 5px; overflow: hidden; border-radius: var(--r-full); }
+.talk-speed i { height: 100%; }
+.talk-speed i:nth-child(1) { background: var(--listening); }
+.talk-speed i:nth-child(2) { background: var(--thinking); }
+.talk-speed i:nth-child(3) { background: var(--speaking); }
+.talk-speed b { flex: none; width: 40px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; text-align: right; }
+.talk-speed.slow b { color: var(--warning); }
+.talk-empty { margin: 0; padding: 40px 20px; color: var(--muted); text-align: center; }
+
+.talk-detail { flex: none; display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; width: 380px; overflow-y: auto; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-small); scrollbar-width: thin; user-select: text; }
+.talk-detail h3 { margin: 0; font: 600 var(--fs-body)/1.4 var(--display); overflow-wrap: anywhere; }
+.talk-detail-head { display: flex; align-items: start; gap: 8px; }
+.talk-detail-head h3 { flex: 1; }
+.talk-detail .filters button { min-height: 30px; }
+.talk-detail [aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+.talk-detail textarea { width: 100%; box-sizing: border-box; min-height: 54px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-2); color: var(--text); font: 400 var(--fs-small)/1.5 var(--font); resize: vertical; }
+.talk-keys { margin: 0; color: var(--faint); font-size: var(--fs-caption); }
+.talk-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--accent-line); border-radius: var(--r-lg); background: var(--surface-2); font-size: var(--fs-small); }
+.talk-picked form { flex: 1 1 320px; }
+#talk-sums { font-variant-numeric: tabular-nums; }
+
+.talk-menu { position: fixed; inset: auto; box-sizing: border-box; min-width: 210px; max-width: 300px; max-height: 60vh; margin: 0; overflow-y: auto; padding: 8px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface-3); box-shadow: var(--shadow-float); color: var(--text); font-size: var(--fs-small); }
+.talk-menu .note { padding: 4px 8px; }
+.talk-menu label { flex-direction: row; align-items: center; gap: 9px; padding: 6px 8px; border-radius: var(--r-md); color: var(--text); cursor: pointer; }
+.talk-menu label:hover { background: var(--fill-strong); }
+.talk-menu label span:last-child { margin-left: auto; color: var(--faint); font-variant-numeric: tabular-nums; }
+#talk-view-form label { flex-direction: column; align-items: stretch; }
+.talk-choice { display: block; width: 100%; padding: 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); font-size: var(--fs-small); text-align: left; cursor: pointer; }
+.talk-choice:hover { background: var(--fill-strong); }
+.talk-column { display: flex; align-items: center; }
+.talk-column label { flex: 1; }
+.talk-column button { width: 26px; height: 26px; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; }
+.talk-column button:hover { background: var(--fill-strong); color: var(--text); }
+
+.talk-insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-content: start; align-items: start; }
+.talk-insights .memory small { flex: none; color: var(--faint); font-size: var(--fs-small); }
+.talk-insights > .card { max-width: none; margin: 0; }
+.talk-hours { display: flex; align-items: end; gap: 3px; height: 110px; }
+.talk-hours span { flex: 1; display: flex; flex-direction: column; justify-content: end; height: 100%; color: var(--faint); font-size: 10px; text-align: center; }
+.talk-hours i { display: block; border-radius: 2px 2px 0 0; background: var(--accent); }
+
+@media (max-width: 1150px) {
+  .talk-split { position: relative; }
+  .talk-detail { position: absolute; inset: 0 0 0 auto; background: var(--surface-2); box-shadow: var(--shadow-float); }
+}

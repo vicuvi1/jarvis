@@ -161,6 +161,7 @@ function openPanel(id) {
 
 function closePanels() {
   if (!$("stop-check").hidden) window.pywebview.api.stop_sound_check();
+  stopTurnSound();
   const active = document.activeElement;
   const hadFocus = !active || active === document.body || Boolean(active.closest(".panel"));
   const wasOpen = !$("scrim").hidden;

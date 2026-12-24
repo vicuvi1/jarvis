@@ -8,7 +8,7 @@ import pytest
 from core.paths import PROJECT_DIR
 
 WEB = PROJECT_DIR / "ui" / "web"
-SHEETS = ["style.css", "signal.css", "results.css", "appearance.css", "motion.css", "commands.css", "mini.css"]
+SHEETS = ["style.css", "signal.css", "results.css", "appearance.css", "motion.css", "commands.css", "mini.css", "desk.css", "talk.css"]
 
 
 def read(name: str) -> str:

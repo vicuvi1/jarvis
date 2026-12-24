@@ -90,6 +90,7 @@ const jarvis = {
       stageSay("jarvis", event.text);
     }
     else if (event.type === "assistant_end") {
+      talkLogChanged();
       if (event.cost && currentReply) currentReply.querySelector(".meta > span").textContent += ` · ${event.cost}`;
       stageWho = "";
       $("announcer").textContent = lastMessage("jarvis")?.raw || "";
@@ -917,6 +918,7 @@ function addMessage(kind, text, date = new Date(), open = true, channel = "") {
     meta.append(metaButton("Not what I said? Fix it", () => fixMessage(message)));
   }
   if (kind === "jarvis") meta.append(resultButton(message, () => message.raw));
+  if (kind === "user" && !state?.private) meta.append(metaButton("See in talk log", () => openTalkLog({ text: message.raw, ts: message.date / 1000 })));
   message.append(bubble, meta);
   addToChat(message, open);
   return message;
@@ -2091,8 +2093,6 @@ for (const tab of document.querySelectorAll(".settings-tabs [data-tab]")) {
 }
 $("activity-button").addEventListener("click", openActivity);
 $("activity-close").addEventListener("click", closePanels);
-$("talk-log-button").addEventListener("click", openTalkLog);
-$("talk-log-close").addEventListener("click", closePanels);
 $("copy-mistakes").addEventListener("click", async () => {
   const copied = await window.pywebview.api.copy_mistakes();
   $("mistakes-note").textContent = copied ? "Copied. Paste it to Claude." : "Windows didn't let Jarvis use the clipboard. Try again.";
@@ -2287,6 +2287,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.key !== "Escape" || event.defaultPrevented || event.repeat) return;
   if (event.target.closest?.("dialog[open]")) return;
+  if (document.querySelector(".panel :popover-open")) return; // Escape closes that menu first
   if (!$("board").hidden) closeBoard();
   else if (!$("scrim").hidden || !stageOn) closePanels();
   else if (document.body.matches(".chat-open, .menu-open")) openDrawer(null);

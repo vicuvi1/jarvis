@@ -61,6 +61,8 @@ DEFAULTS = {
     "recordings_asked": False,
     "keep_history": True,
     "corrections": [],
+    # The talk log page: columns shown, folded by conversation, saved views (ui/talk_page.py)
+    "talk_look": {"columns": None, "grouped": False, "views": []},
     "daily_limit": 6,
     "pause_paid_jobs": True,
 }

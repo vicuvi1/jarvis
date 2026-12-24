@@ -333,6 +333,13 @@ Each plugin = folder `plugins/<name>/` with:
   reply, timings) and the last 50 recordings (setting `keep_recordings`), filled in by
   `voice/engine.py`. Dictation is never logged, and a tool's result only when it failed.
   `find_problems` marks what went wrong with plain rules
+- Talk log page (`core/talk_log.py` rows, filters and counts; `ui/talk_page.py` the page's actions, reached
+  through one API method `talk(action, ...)` with an allowlist; `ui/web/talk.js`, `talk.css`): a whole-window
+  table, opened with Ctrl+L. All filtering is plain Python over all kept turns (9,000 turns: 0.2 s). A turn also
+  keeps `conversation`, `dollars`, `mic`, `stt`, `starred`, `rating`, `note`. Notes and 👎 go into the mistakes report;
+  a star keeps the recording past the newest 50. Deleting a turn clears words, notes, mistakes and the
+  recording, never the conversation history. A question about chosen turns gives them to Claude with
+  `engine.recall` as untrusted data. Custom words are read for every transcript now (no restart)
 - Retention (Phase 11, `core/retention.py`, `documentation/data-map.md`): a new profile records
   nothing until the user says yes; an older one keeps its choice (absent: on, as before, and is
   asked). Switches never delete: "Delete recordings…" / "Delete talk log text…" plan first (count,

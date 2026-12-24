@@ -28,7 +28,8 @@ KEEP_RECORDINGS = 50
 WAVE_BARS = 60
 COLUMNS = ("id", "ts", "how", "secs", "heard", "text", "answered_by", "actions", "reply", "error",
            "stt_ms", "llm_ms", "audio_ms", "endpoint_ms", "router_ms", "output_ms", "route",
-           "text_kept", *(f"{name}_ms" for name in NEW_TURN_MARKERS))
+           "text_kept", "conversation", "dollars", "mic", "stt", "starred", "rating", "note",
+           *(f"{name}_ms" for name in NEW_TURN_MARKERS))
 WORDS = ("heard", "text", "reply")
 ERROR_NOT_KEPT = "Error (details not kept)"
 
@@ -75,7 +76,8 @@ class TurnLog:
                               (time.time(), how, secs, kept))
         self.turn = {"id": row.lastrowid, "actions": [], "text_kept": kept}
         if audio and self.keep_recordings():
-            save_recording(self.folder, row.lastrowid, audio, sample_rate)
+            starred = {turn_id for (turn_id,) in self.db.execute("SELECT id FROM turns WHERE starred = 1")}
+            save_recording(self.folder, row.lastrowid, audio, sample_rate, starred)
 
     def current_id(self) -> int | None:
         """The talk-log row of the open turn: its performance row points at it."""
@@ -132,17 +134,35 @@ class TurnLog:
         self.db.execute(f"UPDATE turns SET {fields} WHERE id = ?", (*values.values(), turn_id))
 
 
-def save_recording(folder: Path, turn_id: int, audio: bytes, sample_rate: int):
-    """Write <turn id>.wav and delete all but the newest KEEP_RECORDINGS."""
+def recording_path(folder: Path, turn_id: int) -> Path:
+    return folder / f"{int(turn_id)}.wav"
+
+
+def save_recording(folder: Path, turn_id: int, audio: bytes, sample_rate: int,
+                   starred: frozenset | set = frozenset()):
+    """Write <turn id>.wav and delete all but the newest KEEP_RECORDINGS and the starred ones."""
     folder.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(folder / f"{turn_id}.wav"), "wb") as file:
+    with wave.open(str(recording_path(folder, turn_id)), "wb") as file:
         file.setnchannels(1)
         file.setsampwidth(2)
         file.setframerate(sample_rate)
         file.writeframes(audio)
-    ours = [path for path in folder.glob("*.wav") if path.stem.isdigit()]
+    ours = [path for path in folder.glob("*.wav")
+            if path.stem.isdigit() and int(path.stem) not in starred]
     for old in sorted(ours, key=lambda path: int(path.stem))[:-KEEP_RECORDINGS]:
         old.unlink()
+
+
+TEXT_DELETED = "Error (details deleted)"
+
+
+def clear_words(db: sqlite3.Connection, where: str, values: tuple = ()):
+    """The words, actions and notes of these turns go, the rows and their timings stay. Deleted
+    content is overwritten in the file, not only unlinked."""
+    db.execute("PRAGMA secure_delete = ON")
+    db.execute("UPDATE turns SET heard = NULL, text = NULL, reply = NULL, note = NULL, rating = NULL, "
+               "starred = NULL, actions = '[]', error = CASE WHEN error IS NULL THEN NULL ELSE ? END, "
+               f"text_kept = 0 WHERE {where}", (TEXT_DELETED, *values))
 
 
 def delete_recordings(folder: Path):
@@ -152,14 +172,18 @@ def delete_recordings(folder: Path):
             path.unlink()
 
 
+def read_samples(path: Path) -> np.ndarray:
+    with wave.open(str(path), "rb") as file:
+        return np.frombuffer(file.readframes(file.getnframes()), dtype=np.int16)
+
+
 def load_recording(turn_id: int, folder: Path = RECORDINGS_DIR) -> dict | None:
     """The recording as a data URL the page can play, and its loudness over time (0 to 1)
     for the drawing. None when it was not kept."""
-    path = folder / f"{int(turn_id)}.wav"
+    path = recording_path(folder, turn_id)
     if not path.exists():
         return None
-    with wave.open(str(path), "rb") as file:
-        samples = np.frombuffer(file.readframes(file.getnframes()), dtype=np.int16)
+    samples = read_samples(path)
     parts = np.array_split(np.abs(samples.astype(np.float32)), WAVE_BARS)
     peaks = [float(part.max()) / 32768 if len(part) else 0.0 for part in parts]
     encoded = base64.b64encode(path.read_bytes()).decode()
@@ -168,14 +192,16 @@ def load_recording(turn_id: int, folder: Path = RECORDINGS_DIR) -> dict | None:
 
 def recent_turns(db: sqlite3.Connection, limit: int = 100, folder: Path = RECORDINGS_DIR,
                  now: float | None = None) -> list[dict]:
-    """The newest turns first, each with its list of problems and whether it can be played."""
+    """The newest turns first, each with its list of problems and whether it can be played.
+    limit -1: all of them."""
+    playable = {path.stem for path in folder.glob("*.wav")}
     rows = db.execute(f"SELECT {', '.join(COLUMNS)} FROM turns ORDER BY id DESC LIMIT ?",
                       (limit,)).fetchall()
     turns = [dict(zip(COLUMNS, row, strict=True)) for row in rows]
     newer = None
     for turn in turns:
         turn["actions"] = json.loads(turn["actions"] or "[]")
-        turn["recording"] = (folder / f"{turn['id']}.wav").exists()
+        turn["recording"] = str(turn["id"]) in playable
         turn["problems"] = find_problems(turn, newer, now or time.time())
         if turn["how"] != "jarvis":
             newer = turn

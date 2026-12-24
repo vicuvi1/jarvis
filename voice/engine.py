@@ -521,7 +521,7 @@ class VoiceEngine:
             EventTap((InputAudioRawFrame,), self._on_recording),
             stt,
             EventTap((TranscriptionFrame,), self._on_heard),
-            CustomWords(parse_words(settings["custom_words"]),
+            CustomWords(lambda: parse_words(self.manager.app_settings.get("custom_words")),
                         lambda: self.manager.app_settings.get("corrections")),
             self.dictation,
             self.transcript_tap,
@@ -1097,6 +1097,8 @@ class VoiceEngine:
         Dictation is typed, not answered, so it isn't logged."""
         if not self.dictation.on:
             self.turns.begin(self.turn_opened_by, frame.audio, frame.sample_rate)
+            mic = (getattr(self, "pair", None) or "").split(" / ")[0]
+            self.turns.set(mic=mic or None, stt=self.manager.app_settings.get("stt"))
 
     def _on_heard(self, frame: TranscriptionFrame):
         """The words exactly as speech recognition heard them, before anything fixes them."""
@@ -1408,6 +1410,7 @@ class VoiceEngine:
                 cost_line = getattr(getattr(self.brain, "router", None), "cost_line", None)
                 if cost_line and not self.private:
                     end["cost"] = cost_line()
+                    self.turns.set(dollars=self.brain.router.spent)
             self.on_event(end)
             if self.writing:
                 self.writing = False

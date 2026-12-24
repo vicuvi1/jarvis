@@ -44,7 +44,7 @@ from core.plugin_manager import PluginManager
 from core.questions import open_questions, settle
 from core.secrets import Secrets
 from core.settings import CLAUDE_KEY, Settings, env_var
-from core.turns import RECORDINGS_DIR, load_recording, recent_turns, speed_per_ai
+from core.turns import RECORDINGS_DIR, load_recording
 from core.usage import log_usage, spend_report
 from core.work import ACTIVE
 from plugins.memory.plugin import MAX_FACT_LENGTH
@@ -58,6 +58,7 @@ from ui.made_files import preview_url, video_url
 from ui.mini import MiniJarvis
 from ui.protocols import ProtocolPage
 from ui.results import review_result
+from ui.talk_page import TalkPage
 from ui.things import Things
 from ui.tray import Tray
 from voice.audio import input_devices
@@ -116,7 +117,7 @@ def main_screen():
 # handed to the running engine. Any other change restarts it (Claude then gets the open
 # conversation again, as after any restart).
 NO_RESTART = {"dictation_key", "explain_key", "stop_key", "graphics", "intelligence",
-              "trust_youtube", "trust_wikipedia", "speak_phone_questions", "alerts_phone"}
+              "trust_youtube", "trust_wikipedia", "speak_phone_questions", "alerts_phone", "custom_words"}
 LIVE = {"follow_up", "barge_in", "quiet_music"}
 
 
@@ -498,6 +499,10 @@ class Api:
     def talk_log(self) -> dict:
         return self._app.talk_log()
 
+    def talk(self, action: str, *args):
+        """Everything the talk log page does (ui/talk_page.py ACTIONS)."""
+        return self._app.talk.do(action, *args)
+
     def recording(self, turn_id: int) -> dict | None:
         return load_recording(turn_id, self._app.recordings)
 
@@ -609,6 +614,7 @@ class JarvisApp:
         self.google_cache: tuple[float, dict | None] = (0.0, None)
         self.todo_cache: tuple[float, list[str] | None] = (0.0, None)
         self.things = Things(self)
+        self.talk = TalkPage(self)
         self.protocols = ProtocolPage(self)
         self.project_files: list[str] = []
         self.question_cache: tuple[float, list[dict]] = (0.0, [])
@@ -844,6 +850,7 @@ class JarvisApp:
 
     async def show_undo(self, undo: dict):
         """An action can be undone for a few minutes, or (what: None) no longer."""
+        self.talk.can_undo(undo["what"], undo["secs"])
         self.send({"type": "undo", **undo})
 
     def toggle_window(self):
@@ -1584,9 +1591,7 @@ class JarvisApp:
         return self.automation()
 
     def talk_log(self) -> dict:
-        return {"turns": recent_turns(self.db, folder=self.recordings),
-                "speeds": speed_per_ai(self.db, time.time() - SPEED_DAYS * 86400),
-                "keep_recordings": self.settings.get("keep_recordings"),
+        return {"keep_recordings": self.settings.get("keep_recordings"),
                 "recordings_asked": self.settings.get("recordings_asked"),
                 "recordings_count": len(retention.recording_files(self.recordings)),
                 "keep_history": self.settings.get("keep_history")}

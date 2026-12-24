@@ -76,19 +76,45 @@ PROTOCOLS = {
 
 
 def turn(number, text, reply, problems=(), **more):
-    return {"id": number, "ts": NOW - number * 900, "how": "key", "text": text, "heard": text, "reply": reply,
-            "problems": list(problems), "actions": [], "answered_by": "Claude Haiku", "text_kept": 1,
-            "recording": False, "stt_ms": 210, "llm_ms": 640, "audio_ms": 910} | more
+    return {"id": 1000 - number, "ts": NOW - number * 1900, "how": "key", "text": text, "heard": text, "reply": reply,
+            "problems": [{"kind": kind, "text": why} for kind, why in problems], "actions": [], "answered_by": "Claude Haiku",
+            "text_kept": 1, "recording": number % 3 == 1, "stt_ms": 210, "llm_ms": 640, "audio_ms": 910, "error": None,
+            "conversation": 99 - number // 5, "dollars": 0.0021, "mic": "Webcam", "stt": "parakeet", "starred": None,
+            "rating": None, "note": None} | more
 
 
-TALK_LOG = {
-    "turns": [turn(1, "What's the weather tomorrow?", "Light rain, nine degrees."),
-              turn(2, "Set a chimer for ten minutes", "I can't set a chimer.",
-                   [{"kind": "Misheard", "text": "“chimer” is probably “timer”."}]),
-              turn(3, "Next song", "Skipped.", answered_by="instant: media", llm_ms=None)],
-    "speeds": [{"name": "Claude Haiku", "ms": 910, "turns": 48}, {"name": "Claude Sonnet", "ms": 1700, "turns": 6}],
-    "keep_recordings": True, "recordings_asked": True, "recordings_count": 31, "keep_history": True,
-}
+SAID = [
+    turn(1, "What's the weather tomorrow?", "Light rain, nine degrees."),
+    turn(2, "Set a chimer for ten minutes", "I can't set a chimer.",
+         [("You corrected it", "Next you said: “No, I said timer”")], audio_ms=1100),
+    turn(3, "Next song", "Skipped.", answered_by="instant: media", llm_ms=None, audio_ms=260, dollars=None, stt_ms=190),
+    turn(4, "Compare the two phones we looked at yesterday", "The second one is cheaper and lasts longer.",
+         [("Slow", "3.1 s until the first sound")], answered_by="Claude Sonnet", llm_ms=2500, audio_ms=3100, dollars=0.021,
+         starred=1),
+    turn(5, "Add milk to my list", "Added milk.", how="typed", recording=False, mic=None,
+         actions=[{"id": "a", "name": "todo__add", "args": {}, "status": "ok"}]),
+    turn(6, "Play some jazz", "Playing Jazz Radio.", rating=-1, note="should have used my playlist", mic="Buds"),
+]
+MORE_SAID = ["What's on my calendar?", "Open Notion", "Volume to 30", "How long is left on the timer?", "Read my new email",
+             "What is an eigenvector?", "Remind me to call the dentist at six"]
+SAID += [turn(n, MORE_SAID[n % 7], "Here you go: a short answer to that.", mic="Buds" if n % 2 else "Webcam") for n in range(7, 160)]
+TALK_LOG = {"keep_recordings": True, "recordings_asked": True, "recordings_count": 31, "keep_history": True}
+
+
+def talk_answers():
+    from core import talk_log
+
+    look = {"columns": None, "grouped": False, "views": [{"name": "Slow answers", "query": {"flags": ["slow"]}, "columns": ["time", "you", "speed"]}]}
+    return {
+        "talk.page": talk_log.page(SAID, {}, 60) | {
+            "titles": {number: title for number, title in enumerate(["Dinner ideas", "Weekend trip", "Exam plan", "Music"] * 25)}, "look": look,
+            "undo": {"turn": 995, "what": "milk is off your list"}, "week": talk_log.week(SAID, NOW)},
+        "talk.words": [{"heard": "chimer", "meant": "timer", "times": 6, "sentence": "Set a chimer", "said": "Set a timer",
+                        "taught": False, "known": False},
+                       {"heard": "brush off", "meant": "Brașov", "times": 3, "sentence": "", "said": "", "taught": True, "known": False}],
+        "talk.insights": {"asked": talk_log.asked_most(SAID), "mics": talk_log.by_microphone(SAID), "hours": talk_log.by_hour(SAID),
+                          "speeds": [{"name": "Claude Haiku", "ms": 910, "turns": 48}, {"name": "Claude Sonnet", "ms": 1700, "turns": 6}]},
+    }
 
 
 def cost(name, dollars, calls):
@@ -183,6 +209,7 @@ def answers(empty=False):
         "spending": SPENDING, "activity": ACTIVITY, "about_you": ABOUT, "everything": everything,
         "automation": {"jobs": JOBS, "quiet": {"available": True, "on": False, "until": None}},
         "player": {"title": "Weightless", "artist": "Marconi Union", "paused": False, "volume": 40},
+        **talk_answers(), "teach": {"learned": {"heard": "a chimer", "meant": "a timer", "whole": False}, "error": None},
         "corrections": [{"heard": "chimer", "meant": "timer", "whole": False}],
     }
 
@@ -264,7 +291,14 @@ def screens(send):
         "protocols": (False, False, click("#protocols-button")), "protocol-edit": (False, False, edit_protocol),
         "everything": (False, False, click("#everything-button")),
         "about": (False, False, click("#about-button")), "activity": (False, False, click("#activity-button")),
-        "talk-log": (False, False, click("#talk-log-button")), "spending": (False, False, click("#spending-button")),
+        "talk-log": (False, False, click("#talk-log-button")),
+        "talk-detail": (False, False, run("openTalkLog().then(() => { chooseTurn(998); pickTurn(998); pickTurn(996) })")),
+        "talk-grouped": (False, False, run("openTalkLog().then(() => document.getElementById('talk-group').click())")),
+        "talk-words": (False, False, run("openTalkLog().then(() => showTalkTab('words'))")),
+        "talk-insights": (False, False, run("openTalkLog().then(() => showTalkTab('insights'))")),
+        "talk-mistakes": (False, False, run("openTalkLog().then(() => showTalkTab('mistakes'))")),
+        "talk-kept": (False, False, run("openTalkLog().then(() => showTalkTab('kept'))")),
+        "spending": (False, False, click("#spending-button")),
         "connect": (False, False, run("renderSetup(['weather','todo','google'].map(plugin=>({plugin}))); openConnect()")),
         "commands": (False, False, click("[data-commands]")),
         "stage-idle": (True, False, nothing), "stage-listening": (True, False, listening),

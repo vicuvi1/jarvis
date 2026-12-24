@@ -123,12 +123,22 @@ def report(db: sqlite3.Connection, lessons: list[str] = ()) -> str:
             if reply:
                 lines.append(f"  - {answered_by or 'Jarvis'} answered: {reply[:MAX_REPLY_LENGTH]}")
         lines.append("")
+    good = db.execute("SELECT text, reply FROM turns WHERE rating = 1 AND text IS NOT NULL "
+                      "ORDER BY id DESC LIMIT ?", (EXAMPLES,)).fetchall()
+    if good:
+        lines += ["## The user liked these: keep them as they are", ""]
+        lines += [f"- “{said}” → {(reply or '')[:MAX_REPLY_LENGTH]}" for said, reply in good] + [""]
     if lessons:
         lines += ["## Lessons the user already taught", "", *(f"- {text}" for text in lessons)]
     return "\n".join(lines).rstrip() + "\n"
 
 
-def review(db: sqlite3.Connection) -> int:
-    """Close every open entry: the next report starts empty. Nothing is deleted."""
-    done = db.execute("UPDATE mistakes SET reviewed = ? WHERE reviewed IS NULL", (time.time(),))
-    return done.rowcount
+def review(db: sqlite3.Connection, turns: list[int] | None = None) -> int:
+    """Close every open entry, or those of some turns: the next report leaves them out. Nothing is
+    deleted."""
+    now = time.time()
+    if turns is None:
+        return db.execute("UPDATE mistakes SET reviewed = ? WHERE reviewed IS NULL", (now,)).rowcount
+    collect(db)
+    return sum(db.execute("UPDATE mistakes SET reviewed = ? WHERE reviewed IS NULL AND turn_id = ?",
+                          (now, int(turn_id))).rowcount for turn_id in turns)

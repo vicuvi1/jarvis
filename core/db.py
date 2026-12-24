@@ -251,6 +251,13 @@ def add_speech_chunking(db: sqlite3.Connection):
     add_column(db, "turns", "speech_chunking", "TEXT")
 
 
+def add_talk_log_details(db: sqlite3.Connection):
+    from core.talk_log import add_details
+
+    add_details(db)
+
+
 # The core database's changes, in order (core/migrations.py). Add new ones at the end.
 CORE_STEPS = [add_missing_usage_columns, add_missing_turn_columns, add_conversations, add_history_index,
-              add_timing_details, add_tool_call_reasons, add_text_kept, add_speech_chunking]
+              add_timing_details, add_tool_call_reasons, add_text_kept, add_speech_chunking,
+              add_talk_log_details]
