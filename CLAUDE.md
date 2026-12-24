@@ -654,8 +654,9 @@ Each plugin = folder `plugins/<name>/` with:
 - `plugins/updates` (self-update, version 0.3.0): `release.py` reads GitHub's newest release (version as numbers only; the
   installer must be `JarvisSetup-<version>.exe` of our repository with GitHub's size and SHA-256, checked after the
   download; the release text is shown in the window as plain text, never spoken or given to Claude), `install.py` starts
-  a hidden PowerShell helper that waits for Jarvis to close, runs the installer `/SILENT`, writes its exit code to
-  `result.txt` and starts Jarvis again; only the built app can (`why_not`). "Update Jarvis" and "reinstall Jarvis"
+  a hidden PowerShell helper (never with DETACHED_PROCESS: PowerShell then exits at once) and closes Jarvis only once it
+  wrote `started.txt`; the helper waits for Jarvis to close (ends it after 60 s), runs the installer `/SILENT`, writes its
+  exit code to `result.txt` and starts Jarvis again; only the built app can (`why_not`). "Update Jarvis" and "reinstall Jarvis"
   (force: the newest release even when not newer) are "confirm"; nothing downloads by itself. At the next start `settle`
   records the update in table `history` or says it didn't finish. `notes.py` `NOTES` has one entry per version (a test
   checks pyproject's version has one; `scripts/release_notes.py` gives it to the release workflow). The window:

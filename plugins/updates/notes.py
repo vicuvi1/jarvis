@@ -16,6 +16,7 @@ NOTES = [
         "Password managers are black in every screenshot Claude gets.",
         "Rather have it stop when you move the mouse? Turn off \"Keep your mouse in live mode\" in the settings "
         "of Background tasks.",
+        "Fixed: \"Update now\" closed Jarvis without installing anything.",
     ]},
     {"version": "0.5.1", "date": "2026-12-24", "items": [
         "Talk log: Ctrl+Z can no longer bring back the words of a turn you deleted more than a minute ago.",

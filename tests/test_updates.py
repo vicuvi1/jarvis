@@ -1,6 +1,9 @@
 # ruff: noqa: F811  (the imported `jarvis` fixture is used as a test argument)
 import hashlib
 import json
+import os
+import shutil
+import subprocess
 import sys
 import time
 import tomllib
@@ -10,6 +13,8 @@ from pathlib import Path
 import aiohttp
 import pytest
 
+from plugins.updates import install
+from plugins.updates.install import installer_result
 from tests.test_first_plugins import confirm, jarvis, say  # noqa: F401
 
 
@@ -356,11 +361,78 @@ def test_the_helper_waits_installs_writes_the_result_and_starts_jarvis():
 
     script = helper_script(Path("C:/Users/O'Neil/update/JarvisSetup-1.10.0.exe"),
                            Path("C:/Programs/Jarvis/Jarvis.exe"), 4321)
-    waits, installs, writes, starts = script.split("; ")
-    assert waits.startswith("Wait-Process -Id 4321 -Timeout 120")
-    assert "O''Neil" in installs and "'/SILENT','/SUPPRESSMSGBOXES','/NORESTART'" in installs
-    assert "-Wait -PassThru" in installs and "result.txt" in writes and "$setup.ExitCode" in writes
-    assert starts.startswith("Start-Process") and starts.endswith("Jarvis.exe'")
+    steps = ["Get-Process -Id 4321", "started.txt", "WaitForExit(60000)", "$jarvis.Kill()",
+             "O''Neil", "'/SILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru",
+             "result.txt' -Value $setup.ExitCode", "Jarvis.exe'"]
+    places = [script.rindex(step) if step == "O''Neil" else script.index(step) for step in steps]
+    assert places[:4] == sorted(places[:4]) and places[5:] == sorted(places[5:])
+    assert places[3] < places[5] and script.endswith("Jarvis.exe'")
+
+
+async def test_jarvis_stays_open_when_the_helper_does_not_start(jarvis, updates, installed, monkeypatch):
+    def broken(installer):
+        raise OSError("the update helper stopped with code 0")
+
+    quits = []
+
+    async def on_quit(_):
+        quits.append(1)
+
+    jarvis.manager.bus.subscribe("quit", on_quit)
+    monkeypatch.setattr(sys.modules[type(updates).__module__], "start_installer", broken)
+    await updates.update()
+    await finished(updates)
+    assert quits == [] and updates.saved("pending") == "" and updates.state()["stage"] == "failed"
+    assert jarvis.announced == [
+        "I couldn't start the installer, so I didn't close. Try again in a moment."]
+
+
+on_windows = pytest.mark.skipif(sys.platform != "win32", reason="the helper is Windows PowerShell")
+WHOAMI = Path(os.environ.get("SystemRoot", "")) / "System32" / "whoami.exe"
+
+
+def run_the_real_helper(folder: Path, then: str) -> subprocess.Popen:
+    """A pretend Jarvis that starts the real helper and then does `then`. whoami.exe is the
+    installer and the Jarvis to start again; the setup options make it stop with code 1."""
+    installer = folder / "JarvisSetup-1.10.0.exe"
+    shutil.copy(WHOAMI, installer)
+    code = ("import sys, time; from pathlib import Path; from plugins.updates import install; "
+            f"sys.executable = {str(WHOAMI)!r}; install.WAIT_FOR_JARVIS_SECS = 2; "
+            f"install.start_installer(Path({str(installer)!r})); {then}")
+    return subprocess.Popen([sys.executable, "-c", code], cwd=Path(__file__).parent.parent)
+
+
+def result_within(folder: Path, secs: float) -> str:
+    until = time.monotonic() + secs
+    while not installer_result(folder) and time.monotonic() < until:
+        time.sleep(0.1)
+    return installer_result(folder)
+
+
+@on_windows
+def test_the_helper_really_runs_the_installer_after_jarvis_closed(tmp_path):
+    pretend_jarvis = run_the_real_helper(tmp_path, "sys.exit(0)")
+    assert pretend_jarvis.wait(40) == 0
+    assert result_within(tmp_path, 20) == "1"
+
+
+@on_windows
+def test_a_jarvis_that_hangs_while_closing_is_ended_and_the_installer_still_runs(tmp_path):
+    pretend_jarvis = run_the_real_helper(tmp_path, "time.sleep(60)")
+    try:
+        assert result_within(tmp_path, 40) == "1" and pretend_jarvis.poll() is not None
+    finally:
+        pretend_jarvis.kill()
+
+
+@on_windows
+def test_a_helper_that_stops_at_once_is_noticed(tmp_path, monkeypatch):
+    """0x8 is DETACHED_PROCESS, with which no update was ever installed up to 0.5.1."""
+    monkeypatch.setattr(install, "ON_ITS_OWN", 0x8)
+    shutil.copy(WHOAMI, tmp_path / "JarvisSetup-1.10.0.exe")
+    with pytest.raises(OSError, match="helper stopped"):
+        install.start_installer(tmp_path / "JarvisSetup-1.10.0.exe")
+    assert installer_result(tmp_path) == ""
 
 
 # The window: Settings > General > Updates and the "What's new" panel, in Chromium.
