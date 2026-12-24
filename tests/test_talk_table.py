@@ -533,3 +533,92 @@ def test_a_bigger_deletion_also_empties_the_log_in_memory(app):
     plan = app.plan_deletion("talk_log_text")
     app.delete_saved("talk_log_text", plan["token"])
     assert app.talk.all.turns == [] and app.talk.do("page", {})["turns"][0]["text"] is None
+
+
+# Long lists: only the rows near the screen are drawn
+
+MANY = [(f"Question {number}", "Done.", {"conversation": number // 3 + 1}) for number in range(700)]
+LOAD_ALL = "(async () => { while (talkMore) await loadMoreTalk(); })()"
+DRAWN = ".talk-row[data-turn]"
+
+
+def seen_in_its_place(log, place: int) -> bool:
+    """The row is on the screen, under the column titles and inside the table."""
+    box, table = log.row(place).bounding_box(), log.page.locator("#turns").bounding_box()
+    return box["y"] >= table["y"] + 32 and box["y"] + box["height"] <= table["y"] + table["height"] + 1
+
+
+def test_a_long_list_draws_only_what_is_near_the_screen(log):
+    log = log(*MANY)
+    log.page.evaluate(LOAD_ALL)
+    assert log.page.evaluate("rowIds().length") == 700 and log.page.locator(DRAWN).count() < 100
+    for share in (0.5, 1, 0.25, 0):
+        log.page.evaluate("share => { const table = $('turns'); table.scrollTop = share * table.scrollHeight; }", share)
+        log.page.wait_for_function("""() => { const box = $('turns').getBoundingClientRect();
+            return document.elementFromPoint(box.x + 200, box.y + box.height / 2)?.closest('.talk-row, .talk-day') &&
+                   document.elementFromPoint(box.x + 200, box.bottom - 20)?.closest('.talk-row, .talk-day'); }""")
+        assert log.page.locator(DRAWN).count() < 100
+    order = log.page.eval_on_selector_all(DRAWN, "rows => rows.map(row => [row.offsetTop, Number(row.dataset.turn)])")
+    assert order == sorted(order) and [one for _, one in order] == log.ids[:len(order)], "in order, for a screen reader too"
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_every_line_has_the_height_it_is_counted_with(log, grouped):
+    log = log(*MANY[:90])
+    log.page.evaluate("grouped => { talkLook.grouped = grouped; renderTalkTable(); }", grouped)
+    if grouped:
+        log.page.locator(".talk-conversation").first.click()
+    assert log.page.evaluate("""() => talkLines.filter((line) => talkDrawn.has(line.key))
+        .every((line) => talkDrawn.get(line.key).offsetHeight === line.height && talkDrawn.get(line.key).offsetTop === line.top)""")
+    log.keys("ArrowDown", "n")
+    assert log.page.evaluate("[...talkDrawn.values()].filter(node => node.dataset.turn).every(node => node.offsetHeight === 32)"), "typing too"
+
+
+def test_keys_jump_and_select_across_rows_that_are_not_drawn(log):
+    log = log(*MANY)
+    log.page.evaluate(LOAD_ALL)
+    log.keys("ArrowDown", "End")
+    assert log.page.evaluate("talkChosen") == log.ids[699] and seen_in_its_place(log, 699)
+    log.keys("Shift+Home")
+    assert len(picked(log)) == 700 and seen_in_its_place(log, 0)
+    log.keys("Escape", "PageDown", "ArrowUp")
+    assert seen_in_its_place(log, log.ids.index(log.page.evaluate("talkChosen")))
+    log.keys("End", "s")
+    log.page.evaluate("$('turns').scrollTop = 0")
+    log.page.wait_for_function("id => !rowOf(id)", arg=log.ids[699])
+    log.keys("Control+z")
+    log.says("Took back the star on this turn.")
+    assert seen_in_its_place(log, 699), "undo shows what it changed"
+
+
+def test_typing_survives_scrolling_away_and_loading_more(log):
+    log = log(*MANY)
+    log.row(2).locator(".my-note").click()
+    log.page.keyboard.type("half a ")
+    log.page.evaluate("$('turns').scrollTop = 99999")
+    log.page.wait_for_function("talkRows.length > 100")
+    log.page.wait_for_function("id => !rowOf(id)", arg=log.ids[0])
+    log.page.keyboard.type("note")
+    log.keys("Enter")
+    log.says("Noted for the report.")
+    assert log.value("note", 2) == "half a note" and seen_in_its_place(log, 3)
+
+
+def test_notes_go_on_past_the_end_of_a_page(log):
+    log = log(*MANY[:130])
+    log.page.evaluate("id => showTurn(id)", log.ids[97])
+    log.row(97).locator(".my-note").click()
+    for word in ("one", "two", "three", "four"):
+        log.page.keyboard.type(word)
+        log.keys("Enter")
+        log.page.wait_for_function("document.activeElement.closest?.('.my-note')")
+    log.page.wait_for_function("talkRows.length === 130")
+    assert [log.value("note", place) for place in range(97, 101)] == ["one", "two", "three", "four"]
+
+
+def test_rows_and_titles_are_as_wide_as_all_their_columns(log):
+    log = log("Next song", ("Set a chimer for ten minutes", "I can't set a chimer."), width=1024, height=768)
+    log.page.evaluate("talkLook.columns = Object.keys(TALK_COLUMNS); renderTalkTable()")
+    widths = log.page.eval_on_selector_all(".talk-row", "rows => rows.map(row => [row.offsetWidth, row.scrollWidth])")
+    assert len(widths) == 3 and len({width for pair in widths for width in pair}) == 1
+    assert widths[0][0] > log.page.evaluate("$('turns').clientWidth"), "so you can scroll sideways"

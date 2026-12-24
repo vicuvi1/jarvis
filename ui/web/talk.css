@@ -40,21 +40,24 @@
 .talk-split { flex: 1; min-height: 0; display: flex; gap: 14px; }
 .talk-table { flex: 1; min-width: 0; container: talk-table / inline-size; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-lg); outline: none; scrollbar-width: thin; }
 .talk-table:focus-visible { border-color: var(--accent-line); }
-.talk-row { display: grid; grid-template-columns: 34px var(--talk-columns); align-items: center; gap: 12px; min-width: 100%; min-height: 32px; padding: 0 14px 0 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); cursor: default; content-visibility: auto; contain-intrinsic-height: auto 32px; }
+/* Heights: LINE_HEIGHT in talk.js, which puts every line in its place */
+.talk-lines { position: relative; }
+.talk-lines > * { position: absolute; left: 0; width: 100%; }
+.talk-row { display: grid; grid-template-columns: 34px var(--talk-columns); align-items: center; gap: 12px; width: 100%; min-width: min-content; height: 32px; padding: 0 14px 0 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); cursor: default; }
 .talk-row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talk-row:hover { background: var(--fill); }
 .talk-row[aria-selected="true"] { background: var(--accent-soft); }
 .talk-row.picked { background: var(--fill-strong); }
 .talk-row.picked[aria-selected="true"] { background: var(--accent-soft); }
-.talk-head { position: sticky; top: 0; z-index: 2; background: var(--surface-2); color: var(--faint); font-size: var(--fs-caption); content-visibility: visible; }
+.talk-head { position: sticky; top: 0; z-index: 2; background: var(--surface-2); color: var(--faint); font-size: var(--fs-caption); }
 .talk-head:hover { background: var(--surface-2); }
 .talk-head button { max-width: 100%; padding: 4px 0; overflow: hidden; border: 0; background: none; color: inherit; font: inherit; text-overflow: ellipsis; cursor: pointer; }
 .talk-head button:hover, .talk-head button.on { color: var(--accent); }
 .talk-head .talk-filter { padding-inline: 5px; }
-.talk-day { display: flex; align-items: baseline; gap: 12px; padding: 12px 14px 5px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }
+.talk-day { display: flex; align-items: baseline; gap: 12px; height: 38px; padding: 12px 14px 5px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }
 .talk-day b { font-weight: 600; }
 .talk-day span { color: var(--faint); font-size: var(--fs-caption); }
-.talk-conversation { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 0 14px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font-size: var(--fs-small); text-align: left; cursor: pointer; }
+.talk-conversation { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 14px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font-size: var(--fs-small); text-align: left; cursor: pointer; }
 .talk-conversation:hover { background: var(--fill); }
 .talk-conversation span { color: var(--faint); font-size: var(--fs-caption); }
 .talk-row.inside { padding-left: 26px; }

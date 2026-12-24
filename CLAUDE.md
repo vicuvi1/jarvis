@@ -347,6 +347,8 @@ Each plugin = folder `plugins/<name>/` with:
   a star keeps the recording past the newest 50. Deleting a turn clears words, notes, mistakes and the
   recording, never the conversation history. A question about chosen turns gives them to Claude with
   `engine.recall` as untrusted data. Custom words are read for every transcript now (no restart)
+- The talk log's table draws only the lines near the screen (`talkLines`, `drawLines` in `talk.js`): most rows have no node, so ask
+  `rowIds`/`lineOf` and call `showTurn(id)` before touching a row. `LINE_HEIGHT` must equal the heights in `talk.css` (a test checks)
 - In the talk log every change adds a step for Ctrl+Z first (`core/talk_undo.py`, memory only; a deleted turn for 60 s): a new
   action that writes needs one too. `turns.reviewed` = the user is done with a turn that went wrong ("Open mistakes", key R); a
   new note or 👎 opens it again. `core/next_step.py` suggests one step per open wrong turn with plain rules (A accepts through

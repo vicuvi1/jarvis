@@ -122,7 +122,8 @@ async function loadMoreTalk() {
   talkRows.push(...answer.turns);
   talkMore = answer.more;
   Object.assign(talkTitles, answer.titles);
-  renderTalkTable();
+  talkLines = linesOfTable();
+  drawLines();
 }
 
 /* A turn just ended: show it, unless the user is reading further down or typing. */
@@ -297,44 +298,94 @@ function renderColumnChoice() {
 
 /* The table */
 
-function renderTalkTable() {
-  const table = $("turns");
-  const columns = shownColumns();
-  const sorted = Boolean(talkQuery.sort) && talkQuery.sort !== "time"; // then days and conversations are mixed
-  const widths = (keys) => keys.map((key) => (key === "time" && sorted ? "118px" : TALK_COLUMNS[key][1])).join(" ");
-  table.style.setProperty("--talk-columns", widths(columns));
-  table.style.setProperty("--talk-few", widths(columns.filter((key) => talkLook.columns || !TALK_SPARE.includes(key))));
-  table.classList.toggle("chosen-columns", Boolean(talkLook.columns));
-  table.classList.toggle("shows-marks", ["mark", "note"].every((key) => columns.includes(key)));
-  const nodes = [talkHead(columns)];
-  let day = null, group = null;
+/* Only the lines near the screen are drawn, so the table stays quick however many turns are open.
+   talkLines has every line (a day, a conversation, a turn) with its place; talkDrawn has the drawn
+   ones. The heights are the ones in talk.css. */
+const LINE_HEIGHT = { day: 38, conversation: 32, turn: 32, empty: 90 };
+const SPARE_PX = 600; // drawn above and below the screen, so that scrolling never shows a gap
+let talkLines = [];
+const talkDrawn = new Map(); // key of a line -> its node
+
+const sortedMixed = () => Boolean(talkQuery.sort) && talkQuery.sort !== "time"; // days and conversations are mixed then
+
+function linesOfTable() {
+  const lines = [];
+  let top = 0, day = null, group = null;
+  const add = (kind, turn, draw, more = "") => {
+    lines.push({ key: `${kind} ${turn?.id} ${more}`, turn: kind === "turn" ? turn : null, top, height: LINE_HEIGHT[kind], draw });
+    top += LINE_HEIGHT[kind];
+  };
   for (const [place, turn] of talkRows.entries()) {
-    if (sorted) {
-      nodes.push(talkRow(turn, columns));
+    if (sortedMixed()) {
+      add("turn", turn, () => talkRow(turn));
       continue;
     }
-    if (dayOf(turn.ts) !== day) {
-      day = dayOf(turn.ts);
+    const itsDay = dayOf(turn.ts);
+    if (itsDay !== day) {
+      day = itsDay;
       group = null;
-      nodes.push(talkDay(day));
+      add("day", turn, () => talkDay(itsDay));
     }
     if (talkLook.grouped && turn.conversation && turn.conversation !== group) {
       let size = 0;
       while (talkRows[place + size]?.conversation === turn.conversation && dayOf(talkRows[place + size].ts) === day) size++;
-      nodes.push(talkConversation(turn, size));
+      add("conversation", turn, () => talkConversation(turn, size), size);
     }
     group = turn.conversation;
     if (talkLook.grouped && group && !talkOpenGroups.has(`${group} ${day}`)) continue;
-    const row = talkRow(turn, columns);
-    row.classList.toggle("inside", Boolean(talkLook.grouped && group));
-    nodes.push(row);
+    add("turn", turn, () => talkRow(turn));
   }
   if (!talkRows.length) {
-    nodes.push(make("p", "talk-empty", talkInfo.total ? "Nothing fits these filters." : "Nothing logged yet. Say something to Jarvis and it shows up here."));
+    add("empty", null, () => make("p", "talk-empty", talkInfo.total ? "Nothing fits these filters." : "Nothing logged yet. Say something to Jarvis and it shows up here."));
   }
-  const top = table.scrollTop;
-  table.replaceChildren(...nodes);
-  table.scrollTop = top;
+  return lines;
+}
+
+const beingTyped = (node) => Boolean(node?.querySelector("input[type=text]"));
+
+function drawLines() {
+  const table = $("turns"), box = $("talk-lines");
+  const from = table.scrollTop - SPARE_PX, to = table.scrollTop + table.clientHeight + SPARE_PX;
+  const near = talkLines.filter((line) => (line.top + line.height > from && line.top < to) || beingTyped(talkDrawn.get(line.key)));
+  const keys = new Set(near.map((line) => line.key));
+  for (const [key, node] of talkDrawn) {
+    if (keys.has(key)) continue;
+    talkDrawn.delete(key);
+    node.remove();
+  }
+  const last = talkLines.at(-1);
+  box.style.height = `${last ? last.top + last.height : 0}px`;
+  let place = box.firstChild;
+  for (const line of near) {
+    let node = talkDrawn.get(line.key);
+    if (!node) {
+      node = line.draw();
+      talkDrawn.set(line.key, node);
+    }
+    node.style.top = `${line.top}px`;
+    if (node === place) place = place.nextSibling;
+    else box.insertBefore(node, place);
+  }
+}
+
+function renderTalkTable() {
+  const table = $("turns");
+  const columns = shownColumns();
+  const widths = (keys) => keys.map((key) => (key === "time" && sortedMixed() ? "118px" : TALK_COLUMNS[key][1])).join(" ");
+  table.style.setProperty("--talk-columns", widths(columns));
+  table.style.setProperty("--talk-few", widths(columns.filter((key) => talkLook.columns || !TALK_SPARE.includes(key))));
+  table.classList.toggle("chosen-columns", Boolean(talkLook.columns));
+  table.classList.toggle("shows-marks", ["mark", "note"].every((key) => columns.includes(key)));
+  table.querySelector(".talk-head")?.remove();
+  table.prepend(talkHead(columns));
+  table.setAttribute("aria-rowcount", (talkInfo.found || 0) + 1);
+  for (const [key, node] of talkDrawn) {
+    if (beingTyped(node)) continue;
+    talkDrawn.delete(key);
+    node.remove();
+  }
+  talkLines = linesOfTable();
+  drawLines();
   renderPicked();
 }
 
@@ -482,8 +533,10 @@ const TALK_CELLS = {
   mic: (turn) => make("span", "", turn.mic || ""),
 };
 
-function talkRow(turn, columns) {
-  const row = make("div", talkPicked.has(turn.id) ? "talk-row picked" : "talk-row");
+function talkRow(turn) {
+  const row = make("div", "talk-row");
+  row.classList.toggle("picked", talkPicked.has(turn.id));
+  row.classList.toggle("inside", Boolean(talkLook.grouped && turn.conversation && !sortedMixed()));
   row.dataset.turn = turn.id;
   row.setAttribute("role", "row");
   row.setAttribute("aria-selected", turn.id === talkChosen);
@@ -504,7 +557,7 @@ function talkRow(turn, columns) {
     play.addEventListener("click", (event) => { event.stopPropagation(); playTurn(turn.id); });
     pick.append(play);
   }
-  row.append(pick, ...columns.map((key) => {
+  row.append(pick, ...shownColumns().map((key) => {
     const cell = TALK_CELLS[key](turn);
     cell.setAttribute("role", "gridcell");
     return cell;
@@ -523,12 +576,26 @@ function talkRow(turn, columns) {
 
 const rowOf = (id) => document.querySelector(`.talk-row[data-turn="${id}"]`);
 
+const lineOf = (id) => talkLines.find((line) => line.turn?.id === id);
+
 function redrawTurn(id) {
-  const turn = talkTurn(id), row = rowOf(id);
-  if (!turn || !row || row.querySelector("input[type=text]")) return; // never under the user's typing
-  const fresh = talkRow(turn, shownColumns());
-  fresh.classList.toggle("inside", row.classList.contains("inside"));
-  row.replaceWith(fresh);
+  const line = lineOf(id), row = line && talkDrawn.get(line.key);
+  if (!row || beingTyped(row)) return; // never under the user's typing
+  talkDrawn.delete(line.key);
+  row.remove();
+  drawLines();
+}
+
+/* Scrolls until this turn is on the screen (and drawn), with the title of its day when that is right above it. */
+function showTurn(id) {
+  const line = lineOf(id), table = $("turns");
+  if (!line) return;
+  const above = talkLines[talkLines.indexOf(line) - 1];
+  const top = above && !above.turn ? above.top : line.top;
+  const height = table.clientHeight - LINE_HEIGHT.turn; // under the column titles
+  if (top < table.scrollTop) table.scrollTop = top;
+  else if (line.top + line.height > table.scrollTop + height) table.scrollTop = line.top + line.height - height;
+  drawLines();
 }
 
 /* The chosen turn, with its details beside the table */
@@ -544,16 +611,16 @@ function chooseTurn(id) {
   const turn = talkTurn(id);
   $("talk-detail").hidden = !turn;
   if (!turn) return;
-  if (!rowOf(id) && turn.conversation) {
+  if (!lineOf(id) && turn.conversation) {
     talkOpenGroups.add(`${turn.conversation} ${dayOf(turn.ts)}`);
     renderTalkTable();
   }
-  rowOf(id)?.setAttribute("aria-selected", "true");
-  rowOf(id)?.scrollIntoView({ block: "nearest" });
+  showTurn(id);
   renderTalkDetail(turn);
 }
 
-const rowIds = () => [...document.querySelectorAll(".talk-row[data-turn]")].map((row) => Number(row.dataset.turn));
+/* The turns in the table from top to bottom, also those that aren't drawn; not the ones in a closed conversation */
+const rowIds = () => talkLines.filter((line) => line.turn).map((line) => line.turn.id);
 
 /* step: how many rows down (or up, below 0). extend: with Shift, the rows on the way are selected. */
 function moveChosen(step, extend = false) {
@@ -567,7 +634,7 @@ function moveChosen(step, extend = false) {
   if (rows.length - next < 8) loadMoreTalk();
 }
 
-const rowsOnScreen = () => Math.max(1, Math.floor($("turns").clientHeight / 32) - 2);
+const rowsOnScreen = () => Math.max(1, Math.floor($("turns").clientHeight / LINE_HEIGHT.turn) - 2);
 
 /* Closes the details, and keeps the row: the arrow keys go on from there. */
 function closeTalkDetail() {
@@ -700,6 +767,7 @@ async function saveNote(turn, text) {
 /* Typing in the note's own cell: Enter saves and goes to the next row, Shift+Enter to the one before,
    Esc leaves the note as it was, and clicking away saves it. */
 function editNote(id) {
+  showTurn(id);
   const turn = talkTurn(id), cell = rowOf(id)?.querySelector(".my-note");
   if (!turn || !cell || cell.querySelector("input")) return;
   if ($("talk-detail").hidden) highlightTurn(id);
@@ -732,7 +800,6 @@ function editNote(id) {
   input.addEventListener("blur", () => close(true));
   cell.replaceChildren(input);
   input.focus();
-  rowOf(id).scrollIntoView({ block: "nearest" });
 }
 
 /* What S, G, B and N are about: the selected turns, or else the chosen one */
@@ -810,7 +877,8 @@ async function acceptStep(id) {
   if (!turn?.next) return talkNote("There is no suggestion here.");
   if (turn.next.kind === "ask") return askFromTalk(turn.text);
   if (turn.next.kind === "note") {
-    if (rowOf(id).querySelector(".my-note")?.offsetWidth) return editNote(id);
+    showTurn(id);
+    if (rowOf(id)?.querySelector(".my-note")?.offsetWidth) return editNote(id);
     if (id !== talkChosen || $("talk-detail").hidden) chooseTurn(id);
     return $("talk-turn-note").focus();
   }
@@ -833,14 +901,15 @@ async function takeBack() {
   const undone = await talk("take_back");
   if (!undone) return talkNote("There is nothing to take back.");
   await loadTalk(true);
-  rowOf(undone.ids[0])?.scrollIntoView({ block: "nearest" });
   $("mistakes-note").textContent = "";
-  talkNote(`Took back ${undone.what}.`);
+  talkNote(`Took back ${undone.what}.`); // before the scrolling: a new line there makes the table shorter
+  showTurn(undone.ids[0]);
 }
 
 const undoButton = () => Object.assign(smallButton("Undo", takeBack), { title: "Ctrl+Z" });
 
 function noteTurns() {
+  if (!talkPicked.size) showTurn(talkChosen);
   const cell = rowOf(talkChosen)?.querySelector(".my-note");
   if (talkPicked.size) $("talk-note-form").showPopover();
   else if (cell?.offsetWidth) editNote(talkChosen);
@@ -925,6 +994,7 @@ function teachForm(turn) {
 }
 
 function editWords(id) {
+  showTurn(id);
   const turn = talkTurn(id), cell = rowOf(id)?.querySelector(".you");
   if (!turn?.text || !cell || cell.querySelector("input")) return;
   const input = make("input");
@@ -1276,8 +1346,10 @@ $("review-mistakes").addEventListener("click", async () => {
 });
 $("talk-unpick").addEventListener("click", clearPicked);
 $("talk-delete").replaceWith(Object.assign(twoClicks("Delete…", "Delete words and recordings?", () => deleteTurns([...talkPicked])), { id: "talk-delete" }));
+new ResizeObserver(drawLines).observe($("turns"));
 $("turns").addEventListener("scroll", () => {
   const table = $("turns");
+  drawLines();
   if (table.scrollHeight - table.scrollTop - table.clientHeight < 600) loadMoreTalk();
 }, { passive: true });
 
