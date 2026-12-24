@@ -5,6 +5,18 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.6.0", "date": "2026-12-24", "items": [
+        "Keep your mouse: when Jarvis works on your screen, you go on using your own windows. It waits when you "
+        "cover its window, and types only when your keyboard is quiet.",
+        "Your own window is off limits: Jarvis never clicks or types in the one you are using, and Claude sees "
+        "it black.",
+        "Jarvis has its own pointer on the screen, and a small bar that shows what it is doing. Esc or "
+        "\"stop\" ends it.",
+        "Yes and No right on the screen when it needs your answer. If the button changed meanwhile, it isn't clicked.",
+        "Password managers are black in every screenshot Claude gets.",
+        "Rather have it stop when you move the mouse? Turn off \"Keep your mouse in live mode\" in the settings "
+        "of Background tasks.",
+    ]},
     {"version": "0.5.1", "date": "2026-12-24", "items": [
         "Talk log: Ctrl+Z can no longer bring back the words of a turn you deleted more than a minute ago.",
         "Talk log: a sorted list keeps loading older turns after you change its last row.",
