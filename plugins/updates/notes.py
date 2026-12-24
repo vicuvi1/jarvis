@@ -5,6 +5,30 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.4.0", "date": "2026-12-24", "items": [
+        "Talk log (Ctrl+L) is a full page: a table with search, filters and saved views. Fix a "
+        "misheard word in the row, play it, star it, add a note or ask it again. Insights shows "
+        "which words go wrong and which microphone hears you best.",
+        "Chat: buttons on every message, slash commands, pasted pictures, sources, next steps as "
+        "buttons, and conversations you can rename, pin, save and delete.",
+        "Tasks: pause, run again, repeat, reorder and find any task, with its time and cost. "
+        "Jarvis asks first when a task will probably be expensive.",
+        "Look: a light theme, a menu that folds, panels you can resize, right-click menus and all "
+        "the keys on one sheet (press ?).",
+        "Settings: search, all connections with a test, and Work, Study and Night modes.",
+        "Voice: your words appear while you speak, dictation fixes by voice, \"read this to me\" "
+        "(Ctrl+5), only your voice, and English and Romanian together.",
+        "Smarter: your own instant commands, \"and tomorrow?\", goals, habits, inbox piles, and an "
+        "evening and a weekly review (off until you set a time).",
+        "New: find my file, ask about part of the screen (Ctrl+6), window layouts, price watch, "
+        "timetable, a live interpreter and photos from your phone.",
+        "To set up under Settings > Plugins: money (Finance Helper), Notion and lights (Home "
+        "Assistant).",
+        "Alerts wait while something is full screen. Backups can also go to an online folder, and "
+        "settings to a second PC.",
+        "When the voice stops, the window says why in plain words, with a report to copy. "
+        "Also fixed: a possible crash while Jarvis closes.",
+    ]},
     {"version": "0.3.0", "date": "2026-12-24", "items": [
         "Jarvis updates itself: Settings > General > Updates has \"Check now\" and \"Update now\". "
         "It downloads the new installer, checks it, installs it and starts Jarvis again. "
