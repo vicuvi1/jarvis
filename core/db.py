@@ -105,6 +105,11 @@ class SharedConnection(sqlite3.Connection):
         with self.lock:
             return Rows(super().executescript(script))
 
+    def close(self):
+        """Waits for a query another thread is in the middle of: closing under it crashes Python."""
+        with self.lock:
+            super().close()
+
 
 def open_shared(path: Path) -> SharedConnection:
     """One connection for every thread (autocommit, like the rest of the app expects). WAL lets
