@@ -10,9 +10,12 @@ const TALK_COLUMNS = {
   time: ["Time", "68px", false, true], you: ["You", "minmax(180px, 2fr)", false, true],
   jarvis: ["Jarvis", "minmax(160px, 2.4fr)", false, true], by: ["Answered by", "128px", true, true],
   speed: ["Speed", "132px", false, true], cost: ["Cost", "62px", false, true],
-  problem: ["Problem", "minmax(90px, 150px)", true, true], how: ["How", "84px", true, false],
+  problem: ["Problem", "minmax(90px, 150px)", true, true],
+  mark: ["Mark", "76px", false, true], note: ["Your note", "minmax(120px, 1.2fr)", false, true], how: ["How", "84px", true, false],
   plugin: ["Plugin", "96px", true, false], mic: ["Microphone", "130px", false, false],
 };
+/* These make room when the table is narrow, unless the user chose the columns: the details show them too. */
+const TALK_SPARE = ["mark", "note"];
 const TALK_FLAGS = {
   wrong: "Went wrong", slow: "Slow", tool: "Used a tool", yes: "Asked for a yes", recording: "Has a recording",
   typed: "Typed", starred: "Starred", note: "With your mark",
@@ -294,7 +297,11 @@ function renderColumnChoice() {
 function renderTalkTable() {
   const table = $("turns");
   const columns = shownColumns();
-  table.style.setProperty("--talk-columns", columns.map((key) => TALK_COLUMNS[key][1]).join(" "));
+  const widths = (keys) => keys.map((key) => TALK_COLUMNS[key][1]).join(" ");
+  table.style.setProperty("--talk-columns", widths(columns));
+  table.style.setProperty("--talk-few", widths(columns.filter((key) => talkLook.columns || !TALK_SPARE.includes(key))));
+  table.classList.toggle("chosen-columns", Boolean(talkLook.columns));
+  table.classList.toggle("shows-marks", TALK_SPARE.every((key) => columns.includes(key)));
   const nodes = [talkHead(columns)];
   let day = null, group = null;
   for (const [place, turn] of talkRows.entries()) {
@@ -328,7 +335,7 @@ function talkHead(columns) {
   head.setAttribute("role", "row");
   head.append(make("span"), ...columns.map((key) => {
     const [title, , menu] = TALK_COLUMNS[key];
-    const cell = make("span");
+    const cell = make("span", TALK_SPARE.includes(key) ? "spare" : "");
     cell.setAttribute("role", "columnheader");
     if (!menu) {
       cell.textContent = title;
@@ -402,7 +409,7 @@ const TALK_CELLS = {
     const cell = draft == null ? marked(saidIn(turn), "you") : make("span", "you draft", draft);
     if (draft != null) cell.prepend(make("i", "", "Not saved:"));
     const signs = [turn.starred && "★", turn.rating === 1 && "👍", turn.rating === -1 && "👎", turn.note && "✎"].filter(Boolean);
-    if (signs.length) cell.prepend(make("i", "", signs.join(" ")));
+    if (signs.length) cell.prepend(make("i", "signs", signs.join(" ")));
     cell.title = draft ?? saidIn(turn);
     if (turn.text) cell.addEventListener("dblclick", () => editWords(turn.id));
     return cell;
@@ -412,6 +419,20 @@ const TALK_CELLS = {
   speed: speedCell,
   cost: (turn) => make("span", "number", costOf(turn)),
   problem: (turn) => make("span", "problem", [...new Set(turn.problems.map((one) => one.kind))].join(", ")),
+  mark: (turn) => {
+    const cell = make("span", "spare marks");
+    for (const [sign, mark, on] of [["★", "star", turn.starred], ["👍", "good", turn.rating === 1], ["👎", "bad", turn.rating === -1]]) {
+      const button = make("button", "", sign);
+      button.type = "button";
+      button.tabIndex = -1;
+      button.dataset.mark = mark;
+      button.setAttribute("aria-pressed", Boolean(on));
+      button.setAttribute("aria-label", mark);
+      cell.append(button);
+    }
+    return cell;
+  },
+  note: (turn) => Object.assign(make("span", "spare my-note", turn.note || ""), { title: turn.note || "" }),
   how: (turn) => make("span", "", HOW[turn.how] || turn.how),
   plugin: (turn) => make("span", "", [...new Set([...turn.actions.filter((one) => one.name.includes("__")).map((one) => one.name.split("__")[0]),
     ...((turn.answered_by || "").startsWith("instant: ") ? [turn.answered_by.slice(9)] : [])])].join(", ")),
@@ -447,7 +468,11 @@ function talkRow(turn, columns) {
   }));
   row.addEventListener("click", (event) => {
     if (event.target.closest("input")) return;
+    const mark = event.target.closest("[data-mark]")?.dataset.mark;
     if (event.ctrlKey || event.shiftKey) pickTurn(turn.id, event.shiftKey);
+    else if (mark === "star") starTurns([turn.id]);
+    else if (mark) rateTurns([turn.id], mark === "good" ? 1 : -1);
+    else if (event.target.closest(".my-note")) editNote(turn.id);
     else chooseTurn(turn.id);
   });
   return row;
@@ -465,9 +490,14 @@ function redrawTurn(id) {
 
 /* The chosen turn, with its details beside the table */
 
-function chooseTurn(id) {
+function highlightTurn(id) {
   rowOf(talkChosen)?.setAttribute("aria-selected", "false");
   talkChosen = id;
+  rowOf(id)?.setAttribute("aria-selected", "true");
+}
+
+function chooseTurn(id) {
+  highlightTurn(id);
   const turn = talkTurn(id);
   $("talk-detail").hidden = !turn;
   if (!turn) return;
@@ -592,14 +622,58 @@ function noteField(turn) {
   field.id = "talk-turn-note";
   field.maxLength = 500;
   field.value = turn.note || "";
-  field.addEventListener("change", async () => {
-    turn.note = field.value.trim();
-    await talk("note", [turn.id], turn.note);
-    redrawTurn(turn.id);
-    talkNote(turn.note ? "Noted for the report." : "Note removed.", undoButton());
-  });
+  field.addEventListener("change", () => saveNote(turn, field.value));
   label.append(field);
   return label;
+}
+
+async function saveNote(turn, text) {
+  text = text.trim();
+  if (text === (turn.note || "")) return;
+  turn.note = text;
+  await talk("note", [turn.id], text);
+  redrawTurn(turn.id);
+  const field = $("talk-turn-note");
+  if (field && turn.id === talkChosen && field !== document.activeElement) field.value = text;
+  talkNote(text ? "Noted for the report." : "Note removed.", undoButton());
+}
+
+/* Typing in the note's own cell: Enter saves and goes to the next row, Shift+Enter to the one before,
+   Esc leaves the note as it was, and clicking away saves it. */
+function editNote(id) {
+  const turn = talkTurn(id), cell = rowOf(id)?.querySelector(".my-note");
+  if (!turn || !cell || cell.querySelector("input")) return;
+  if ($("talk-detail").hidden) highlightTurn(id);
+  else chooseTurn(id);
+  const input = make("input");
+  input.type = "text";
+  input.maxLength = 500;
+  input.value = turn.note || "";
+  input.setAttribute("aria-label", `Your note on “${saidIn(turn)}”`);
+  let over = false;
+  const close = (save) => {
+    if (over) return;
+    over = true;
+    const text = input.value;
+    input.remove();
+    redrawTurn(id);
+    if (save) saveNote(turn, text);
+  };
+  input.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (!["Enter", "Escape"].includes(event.key)) return;
+    event.preventDefault();
+    close(event.key === "Enter");
+    $("turns").focus({ preventScroll: true });
+    if (event.key === "Escape") return;
+    const rows = rowIds(), next = rows.indexOf(id) + (event.shiftKey ? -1 : 1);
+    if (rows[next]) editNote(rows[next]);
+    if (rows.length - next < 8) loadMoreTalk();
+  });
+  input.addEventListener("blur", () => close(true));
+  cell.replaceChildren(input);
+  input.focus();
+  rowOf(id).scrollIntoView({ block: "nearest" });
 }
 
 /* What S, G, B and N are about: the selected turns, or else the chosen one */
@@ -647,7 +721,9 @@ async function takeBack() {
 const undoButton = () => Object.assign(smallButton("Undo", takeBack), { title: "Ctrl+Z" });
 
 function noteTurns() {
+  const cell = rowOf(talkChosen)?.querySelector(".my-note");
   if (talkPicked.size) $("talk-note-form").showPopover();
+  else if (cell?.offsetWidth) editNote(talkChosen);
   else $("talk-turn-note")?.focus();
 }
 

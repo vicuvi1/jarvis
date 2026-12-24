@@ -38,7 +38,7 @@
 .talk-note:empty { display: none; }
 
 .talk-split { flex: 1; min-height: 0; display: flex; gap: 14px; }
-.talk-table { flex: 1; min-width: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-lg); outline: none; scrollbar-width: thin; }
+.talk-table { flex: 1; min-width: 0; container: talk-table / inline-size; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-lg); outline: none; scrollbar-width: thin; }
 .talk-table:focus-visible { border-color: var(--accent-line); }
 .talk-row { display: grid; grid-template-columns: 34px var(--talk-columns); align-items: center; gap: 12px; min-width: 100%; min-height: 32px; padding: 0 14px 0 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); cursor: default; content-visibility: auto; contain-intrinsic-height: auto 32px; }
 .talk-row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -70,7 +70,20 @@
 .talk-row .jarvis { color: var(--muted); }
 .talk-row .problem { color: var(--danger); }
 .talk-row mark { border-radius: 3px; background: var(--warning-soft); color: var(--warning); }
-.talk-row .you input { width: 100%; min-height: 26px; padding: 3px 8px; }
+.talk-row :is(.you, .my-note) input { width: 100%; min-height: 26px; padding: 3px 8px; }
+.shows-marks .signs { display: none; }
+.talk-row .marks { display: flex; gap: 2px; }
+.talk-row .marks button { width: 22px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); font-size: var(--fs-caption); line-height: 24px; opacity: 0; cursor: pointer; }
+.talk-row:is(:hover, [aria-selected="true"]) .marks button { opacity: 0.35; }
+.talk-row .marks button:hover { background: var(--fill-strong); opacity: 1; }
+.talk-row .marks button[aria-pressed="true"] { opacity: 1; }
+.talk-row .my-note { align-self: stretch; line-height: 32px; cursor: text; }
+.talk-row:is(:hover, [aria-selected="true"]) .my-note:empty::before { content: "Add a note"; color: var(--faint); }
+@container talk-table (max-width: 1200px) {
+  .talk-table:not(.chosen-columns) .talk-row { grid-template-columns: 34px var(--talk-few); }
+  .talk-table:not(.chosen-columns) .spare { display: none; }
+  .talk-table:not(.chosen-columns) .signs { display: inline; }
+}
 .talk-speed { display: flex; align-items: center; gap: 8px; }
 .talk-speed > span { flex: 1; display: flex; height: 5px; overflow: hidden; border-radius: var(--r-full); }
 .talk-speed i { height: 100%; }

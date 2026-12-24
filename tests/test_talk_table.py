@@ -30,6 +30,7 @@ class Log:
         self.ids = [add(app.db, text, reply, ago=(len(said) - place) * 300, **more)
                     for place, (text, reply, more) in enumerate(said)][::-1]
         self.page, self.errors = open_page(browser, **{"width": 1440, "height": 900} | size)
+        self.page.set_default_timeout(8000)
         self.page.expose_function("realApi", self.call)
         self.page.evaluate("""() => {
           const rest = window.pywebview.api;
@@ -321,3 +322,54 @@ def test_an_answer_that_is_still_growing_is_not_cut_by_an_undo(app):
     app.db.execute("UPDATE turns SET reply = 'Once upon a time' WHERE id = ?", (turn,))
     app.talk.do("take_back")
     assert app.db.execute("SELECT reply, starred FROM turns WHERE id = ?", (turn,)).fetchone() == ("Once upon a time", None)
+
+
+# Typing in the cells
+
+def test_notes_are_typed_down_the_column(log, app):
+    log = log("Next song", "Volume to 30", "Open Notion")
+    log.row(0).locator(".my-note").click()
+    assert log.page.locator("#talk-detail").is_hidden(), "the details don't come between you and the column"
+    log.page.keyboard.type("wrong song")
+    log.keys("Enter")
+    log.page.keyboard.type("too loud")
+    log.keys("Enter")
+    log.page.keyboard.type("never mind")
+    log.keys("Escape")
+    log.says("Noted for the report.")
+    assert [log.value("note", place) for place in range(3)] == ["wrong song", "too loud", None]
+
+    log.keys("n")
+    log.page.keyboard.type("opened twice")
+    log.page.click("#talk-find")
+    log.page.wait_for_function("document.querySelectorAll('.my-note')[2].textContent === 'opened twice'")
+    assert log.value("note", 2) == "opened twice", "clicking away saves it"
+    assert log.page.evaluate("document.activeElement.id") == "talk-find"
+
+
+def test_enter_without_typing_only_moves_on(log, app):
+    log = log("Next song", "Volume to 30")
+    talk_log.set_notes(app.db, {log.ids[0]: "wrong song"})
+    log.page.evaluate("loadTalk()")
+    log.page.wait_for_function("document.querySelector('.my-note').textContent === 'wrong song'")
+    log.row(0).locator(".my-note").click()
+    log.keys("Enter", "Shift+Enter", "Escape")
+    assert app.talk.do("take_back") is None, "nothing was saved"
+    assert log.value("note", 0) == "wrong song"
+
+
+def test_stars_and_marks_are_clicked_in_the_row(log):
+    log = log("Next song", "Volume to 30")
+    log.row(1).locator("[data-mark=star]").click()
+    log.row(1).locator("[data-mark=bad]").click()
+    log.page.wait_for_function("document.querySelectorAll('.marks [aria-pressed=true]').length === 2")
+    assert log.value("starred", 1) == 1 and log.value("rating", 1) == -1
+    assert log.page.locator("#talk-detail").is_hidden()
+
+
+def test_a_narrow_table_leaves_the_notes_to_the_details_unless_you_chose_the_columns(log, app):
+    log = log(("Next song", "Skipped.", {"starred": 1}), width=1024, height=768)
+    note = log.page.locator(".talk-row[data-turn] .my-note")
+    assert note.is_hidden() and "★" in log.row(0).inner_text()
+    log.page.evaluate("talkLook.columns = ['time', 'you', 'note']; renderTalkTable()")
+    assert note.is_visible()
