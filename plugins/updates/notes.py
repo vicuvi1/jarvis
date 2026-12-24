@@ -5,6 +5,11 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.5.1", "date": "2026-12-24", "items": [
+        "Talk log: Ctrl+Z can no longer bring back the words of a turn you deleted more than a minute ago.",
+        "Talk log: a sorted list keeps loading older turns after you change its last row.",
+        "Talk log: undo no longer replaces a newer entry in the mistakes report.",
+    ]},
     {"version": "0.5.0", "date": "2026-12-24", "items": [
         "A new window: your chats on the left, the conversation under a new hologram, and your tasks on the "
         "right with every step and what Jarvis thinks.",
@@ -14,8 +19,6 @@ NOTES = [
         "The simple chat window is still here: Ctrl+Shift+S, or Settings > General > Look.",
         "Channels keep the chats, files and tasks of one project together. Everything else is under More.",
         "Also fixed: the buttons for found files open the file again.",
-        "Talk log: Ctrl+Z can no longer bring back the words of a turn you deleted more than a minute ago, "
-        "a sorted list keeps loading older turns, and undo keeps newer entries in the mistakes report.",
     ]},
     {"version": "0.4.0", "date": "2026-12-24", "items": [
         "Talk log (Ctrl+L) is a full page: a table with search, filters and saved views. Fix a "
