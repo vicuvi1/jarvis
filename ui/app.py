@@ -1076,6 +1076,7 @@ class JarvisApp:
         self.set_stop_hotkey()
         self.set_more_hotkeys()
         self.title_conversations()
+        self.talk.turns()  # into memory now, so that the first opening of the talk log is fast too
 
     def set_dictate_hotkey(self):
         """(Re)make the dictation hotkey from the setting; "off" means there is none."""

@@ -89,7 +89,8 @@ class AllTurns:
         self.forget()
 
     def forget(self):
-        self.version, self.turns, self.known = None, [], {}
+        with self.lock:  # a reading that is going on may still hold deleted words
+            self.version, self.turns, self.known = None, [], {}
 
     def newest_first(self, db: sqlite3.Connection, folder: Path) -> list[dict]:
         with self.lock:
