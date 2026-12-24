@@ -45,6 +45,7 @@ class Log:
         return json.loads(json.dumps(self.app.talk.do(*args)))
 
     def row(self, place: int):
+        """Read it with text_content: inner_text is empty until the browser has drawn a new row."""
         return self.page.locator(f'.talk-row[data-turn="{self.ids[place]}"]')
 
     def note(self) -> str:
@@ -91,14 +92,14 @@ def test_a_half_typed_fix_is_kept_until_it_is_taught_or_thrown_away(log, app):
     log.page.keyboard.type("Set a timer for ten minutes")
     log.row(1).click()
     log.says("Not saved yet: “Set a timer for ten minutes”")
-    assert "Not saved:" in log.row(0).inner_text()
+    assert "Not saved:" in log.row(0).text_content()
     assert app.settings.get("corrections") == []
 
     log.row(0).click()
     field = log.page.locator("#talk-detail .teach input")
     assert field.input_value() == "Set a timer for ten minutes"
     log.keys("e", "Escape")
-    assert "Not saved" not in log.row(0).inner_text() and field.input_value() == "Set a chimer for ten minutes"
+    assert "Not saved" not in log.row(0).text_content() and field.input_value() == "Set a chimer for ten minutes"
 
     log.keys("e")
     log.page.keyboard.type("Set a timer for ten minutes")
@@ -107,7 +108,7 @@ def test_a_half_typed_fix_is_kept_until_it_is_taught_or_thrown_away(log, app):
     log.page.click("#talk-note button:has-text('Teach it')")
     log.says("Learned.")
     assert app.settings.get("corrections") == [{"heard": "a chimer", "meant": "a timer", "whole": False}]
-    assert "Not saved" not in log.row(0).inner_text()
+    assert "Not saved" not in log.row(0).text_content()
 
 
 def test_a_fix_that_cannot_be_learned_stays_open(log):
@@ -291,7 +292,7 @@ def test_a_deleted_turn_comes_back_whole_within_a_minute(log, app, tmp_path):
     log.says("Took back the deletion of this turn.")
     assert app.db.execute("SELECT * FROM turns WHERE id = ?", (gone,)).fetchone() == before
     assert recording_path(app.recordings, gone).exists() and "about the plan" in mistakes.report(app.db)
-    assert "My secret plan" in log.row(0).inner_text()
+    assert "My secret plan" in log.row(0).text_content()
 
 
 def test_undo_after_a_change_of_many_turns(log):
@@ -370,7 +371,8 @@ def test_stars_and_marks_are_clicked_in_the_row(log):
 def test_a_narrow_table_leaves_the_notes_to_the_details_unless_you_chose_the_columns(log, app):
     log = log(("Next song", "Skipped.", {"starred": 1}), width=1024, height=768)
     note = log.page.locator(".talk-row[data-turn] .my-note")
-    assert note.is_hidden() and "★" in log.row(0).inner_text()
+    log.row(0).locator(".signs:has-text('★')").wait_for()
+    assert note.is_hidden()
     log.page.evaluate("talkLook.columns = ['time', 'you', 'note']; renderTalkTable()")
     assert note.is_visible()
 
@@ -407,10 +409,10 @@ def test_a_reviewed_turn_shows_it_and_can_be_opened_again(log, app):
     log.says("Nothing went wrong there.")
     log.keys("ArrowDown", "r")
     log.says("0 still open.")
-    assert "✓ Error" in log.row(1).inner_text() and "Question" not in mistakes.report(app.db)
+    assert "✓ Error" in log.row(1).text_content() and "Question" not in mistakes.report(app.db)
     log.page.click("#talk-detail button:has-text('Reviewed')")
     log.says("The turn open again.")
-    assert "✓" not in log.row(1).inner_text() and "Question" in mistakes.report(app.db)
+    assert "✓" not in log.row(1).text_content() and "Question" in mistakes.report(app.db)
 
 
 def test_reviewing_everything_can_be_taken_back(log, app):
@@ -451,7 +453,7 @@ def test_a_guessed_word_is_said_and_marked(log):
     log.page.fill("#talk-find", "chimmer")
     log.page.wait_for_function("talkRows.length === 1")
     assert log.page.locator("#talk-instead").inner_text() == "Nothing says “chimmer”. Showing “chimer”."
-    assert log.page.locator(".you mark").inner_text() == "chimer"
+    assert log.page.locator(".you mark").text_content() == "chimer"
     log.page.fill("#talk-find", "brasov")
     log.page.wait_for_function("document.querySelector('.you mark')?.textContent === 'Brașov'")
     assert log.page.locator("#talk-instead").inner_text() == ""
@@ -465,11 +467,11 @@ def test_a_click_on_a_title_sorts_turns_round_and_goes_back(log):
     order = lambda text: log.page.wait_for_function("text => document.querySelector('.talk-row[data-turn] .you').textContent === text", arg=text)
     title.click()
     order("Slow one")
-    assert rows.all_inner_texts() == ["Slow one", "Quick one", "Typed one"]
-    assert log.page.locator(".talk-day").count() == 0 and "," in log.row(2).locator(".time").inner_text(), "each row says its day"
+    assert rows.all_text_contents() == ["Slow one", "Quick one", "Typed one"]
+    assert log.page.locator(".talk-day").count() == 0 and "," in log.row(2).locator(".time").text_content(), "each row says its day"
     title.click()
     order("Quick one")
-    assert rows.all_inner_texts() == ["Quick one", "Slow one", "Typed one"]
+    assert rows.all_text_contents() == ["Quick one", "Slow one", "Typed one"]
     assert log.page.locator("[role=columnheader][aria-sort=ascending]").inner_text() == "Speed ↑"
     title.click()
     order("Typed one")
@@ -488,7 +490,7 @@ def test_a_accepts_h_hides_and_the_list_goes_on(log, app):
     log = log(("Question", "No idea.", {**WRONG, "ago": LATER}), (None, None, {"ago": LATER - 100}),
               ("Set a chimer for ten minutes", "I can't set a chimer.", {"ago": LATER - 1000}),
               ("Set a timer for ten minutes", "Timer set.", {"ago": LATER - 1020}))
-    assert "Teach “a chimer” → “a timer”" in log.row(1).inner_text()
+    assert "Teach “a chimer” → “a timer”" in log.row(1).text_content()
     log.page.click("#talk-flags button:has-text('Open mistakes 3')")
     log.page.wait_for_function("talkRows.length === 3")
     log.keys("ArrowDown", "a")
