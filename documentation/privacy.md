@@ -17,6 +17,7 @@ Tests never reach the internet (`tests/conftest.py` `no_internet`).
 | Gemini in your Chrome | The picture/video prompt | "Make a picture of…" | `plugins/gemini/chrome.py` |
 | Todoist | Your to-dos | If connected | `plugins/todo` |
 | Tavily / web search pages | The search words | Web searches | `plugins/web` |
+| Exchange Rate API (open.er-api.com) | Only the request for today's rate table, never your amounts | The first currency question in 12 hours | `plugins/quick` |
 | Open-Meteo | Your city | Weather | `plugins/weather` |
 | Telegram | Your messages to the bot and Jarvis's replies, voice notes. **Not end-to-end encrypted** | If the bot is set up | `plugins/telegram` |
 | ntfy.sh | Announcements you ticked (full text); others as one line without details. **Public: anyone who knows the topic can read it** | If a topic is set | `plugins/phone`, `core/alerts.py` `for_phone` |

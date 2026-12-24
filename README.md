@@ -143,7 +143,10 @@ What you can ask (instant answers, no Claude needed):
 
 | Plugin | Try saying |
 |---|---|
-| clock | "What time is it?", "What day is it?" |
+| clock | "What time is it?", "What day is it?", "What time is it in Tokyo?", "How many days until March 5th?", "What's the date in 45 days?" |
+| quick | "What's 15 percent of 240?", "Split 86 between 4 people", "5 miles in kilometers", "100 dollars in lei", "Flip a coin" |
+| study | "Quiz me", "Quiz me on biology", "Stop the quiz", "What decks do I have?" |
+| pc_health | "Why is my PC slow?", "What's using my memory?", "How much disk space do I have left?" |
 | timers | "Set a timer for 5 minutes", "Remind me at 6 pm to call mom", "How much time is left?" |
 | notes | "Note: buy milk", "What are my notes?", "Delete the last note" |
 | projects | "This is for the Rome project", "Start a project called Kitchen", "Close the project" |
@@ -154,6 +157,23 @@ What you can ask (instant answers, no Claude needed):
 Anything else goes to Claude, which can use the same plugins ("what's the weather in Paris
 this weekend?"). Locking the PC, cancelling timers and deleting notes ask for a spoken yes
 first. Volume and mute don't: they're instantly reversible.
+
+**Study with flashcards.** Say "make flashcards about photosynthesis", or drop a PDF on the window and
+say "make flashcards from this". Then "quiz me on biology": Jarvis asks out loud and you answer out
+loud. An exact answer is checked on this PC at once; in other words, Claude judges what you meant.
+- "I don't know" gives the answer, "skip" leaves a card for the end, "I was right" corrects a wrong
+  mark, and you can ask Claude for a hint. Commands ("set a timer...") still work in the middle.
+- A card you know comes back after 1, 3, 7, 16, 35 and then 90 days; one you missed comes back once
+  at the end of the quiz and again tomorrow. "Quiz me" asks what is due today, and the morning
+  briefing mentions it.
+- "Show me my biology cards" lists them; changing a card or deleting a deck asks for a yes.
+- Try "Let's talk" first, so you don't have to hold the key for each answer.
+
+**Sums and conversions.** Sums, percentages and units are worked out on this PC, without Claude and
+without internet. Exchange rates come once a day as one table from
+[Exchange Rate API](https://www.exchangerate-api.com) (free, no account); your amounts are never sent.
+When it can't be reached, a table up to a week old is used and Jarvis says how old it is. Set your own
+currency in ⚙ under the quick plugin ("How much is 50 euros?"); with MDL, "lei" means Moldovan lei.
 
 **Names and words to get right.** In ⚙ → Voice, list the names and terms Jarvis keeps
 mishearing ("Ana, Spotify, VS Code, Bucharest"). When it hears something close to one of

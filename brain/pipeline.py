@@ -160,7 +160,7 @@ class RouterProcessor(FrameProcessor):
         "declined" (detail: the question that was asked), then "ran" (detail: the result).
         open_microphone(): an open conversation is on, so Claude is told it may be overhearing.
         jarvis_asked(): the last thing Jarvis said was a question.
-        steer(text, question_of): a job working on the screen takes the words; it gives what
+        steer(text, question_of): a job working on the screen, or a quiz, takes the words; it gives what
         Jarvis says ("" for nothing), or None when they aren't for it."""
         super().__init__()
         self.on_heard = on_heard
@@ -168,6 +168,7 @@ class RouterProcessor(FrameProcessor):
         self.jarvis_asked = jarvis_asked
         self.open_microphone = open_microphone
         self.steer = steer
+        self.steered_by = "tasks"
         self.router = router
         self.confirm = confirm
         self.on_say = on_say
@@ -341,7 +342,8 @@ class RouterProcessor(FrameProcessor):
         return True
 
     async def steered(self, text: str) -> bool:
-        """Whether live mode took the words (plugins/tasks): no other answer, no Claude call."""
+        """Whether live mode (plugins/tasks) or a quiz (plugins/study) took the words: no other
+        answer, no Claude call."""
         if not self.steer:
             return False
         pending = self.confirm.pending
@@ -349,7 +351,7 @@ class RouterProcessor(FrameProcessor):
         if reply is None:
             return False
         if reply:
-            self.on_handled("instant", "tasks")
+            self.on_handled("instant", self.steered_by)
             await self.say(text, reply)
         else:
             self.on_handled("stop", "")
@@ -630,6 +632,7 @@ def build_brain(
     async def steer(text: str, question_of: str | None) -> str | None:
         said = {"text": text, "question_of": question_of, "reply": None}
         await manager.bus.publish("steer", said)
+        brain.router.steered_by = said.get("plugin", "tasks")
         return said["reply"]
 
     brain = Brain(

@@ -1,0 +1,17 @@
+{
+  "name": "quick",
+  "version": "1.0.0",
+  "description": "Instant sums and conversions, without Claude: \"what's 15 percent of 240\", \"split 86 between 4\", \"5 miles in kilometers\", \"100 dollars in lei\", \"flip a coin\". Sums and units work offline. Currency uses daily rates by Exchange Rate API (exchangerate-api.com, free, no account); it only downloads the rate table, never your amounts.",
+  "class": "QuickPlugin",
+  "enabled": true,
+  "permissions": ["network"],
+  "settings": {
+    "currency": {
+      "type": "string",
+      "title": "Your currency",
+      "description": "For \"how much is 50 euros?\". With MDL, \"lei\" means Moldovan lei; otherwise Romanian lei.",
+      "default": "RON",
+      "enum": ["RON", "MDL", "EUR", "USD", "GBP"]
+    }
+  }
+}

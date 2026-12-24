@@ -1,0 +1,18 @@
+{
+  "name": "study",
+  "version": "1.0.0",
+  "description": "Learn anything by talking: \"make flashcards from this PDF\" (or about any topic), then \"quiz me on biology\". Jarvis asks out loud, you answer out loud, and cards you miss come back sooner while the ones you know wait longer (1, 3, 7, 16, 35, 90 days). \"I don't know\" gives the answer, \"I was right\" corrects a wrong mark, \"stop the quiz\" ends it. Exact answers are checked on this PC; for others Claude judges whether you meant the right thing. The cards are stored only on this PC.",
+  "class": "StudyPlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {
+    "round_size": {
+      "type": "integer",
+      "title": "Cards per quiz",
+      "description": "How many flashcards one quiz has at most.",
+      "default": 10,
+      "min": 3,
+      "max": 50
+    }
+  }
+}

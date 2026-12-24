@@ -781,3 +781,18 @@ the window's UI files; no code signing (spec default).
 - New words no longer wait for Claude's answer to the old plan
 - "On my screen, open Notepad and..." is recognised without a Claude call; the yes is asked at once
 - Tested with a pretend screen, Claude and microphone only: the time it saves is not measured yet
+
+## Quick answers, study coach and PC health — built 2026-12-24
+Chosen by comparing the plugins with what people ask an assistant for every day; everything else on that
+list existed already.
+- `plugins/quick`: sums, percentages, tips, splitting, units, currency and chance without Claude
+- `plugins/clock`: the time in other cities, countdowns and dates
+- `plugins/study`: flashcards Claude makes from a file or a topic, spoken quizzes, spaced repetition
+- `plugins/pc_health`: "why is my PC slow?" names the app that causes it
+- Tested on Linux only, with made-up exchange rates. Not tried yet: the real rate service (is the Moldovan
+  leu in its table?), psutil's numbers on Windows, and a quiz with the real microphone and Claude
+
+### Manual test
+1. "What's 15 percent of 240?", "What time is it in Tokyo?", "100 dollars in lei"
+2. "Why is my PC slow?" and compare with the Task Manager
+3. Drop a PDF on the window, "make flashcards from this", then "Let's talk" and "quiz me"

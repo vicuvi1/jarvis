@@ -549,6 +549,19 @@ Each plugin = folder `plugins/<name>/` with:
   Timer alarms wake the PC too: timers publishes its next alarm on bus topic `"wake_at"`, the morning
   plugin keeps a one-time "Jarvis wake-up timer" task a minute before it. `prompt_context` tells Claude
   all this, so it never guesses whether an alarm rings while the PC sleeps
+- `plugins/quick` (`sums.py`, `units.py`): sums, units, currency and chance without Claude. Its patterns only take
+  whole sentences of numbers, operations and known units ("9/11" and "24/7" go to Claude); `calculate` walks
+  Python's own parse tree, never `eval`, with limits on size. Claude gets the same as `quick__calculate` and
+  `quick__convert`. Rates: one table a day from open.er-api.com (attribution required, in the README and the
+  plugin description), a saved one for at most a week, with its age said
+- `plugins/study`: flashcards (Leitner boxes, `cards.py`) and one spoken quiz at a time (`quiz.py`). It hears answers on
+  bus topic `"steer"` and takes only what is surely about the card: the exact answer (`surely_right`, never "almost
+  the same": hypo/hyperglycemia), "I don't know", "skip", "I was right". Everything else goes on as usual; Claude
+  sees the card in `prompt_context` and judges other wordings with `study__mark` (card number checked). A handler
+  that takes "steer" words sets `"plugin"` for the talk log, and never overwrites a `"reply"` that is there
+- `plugins/pc_health`: "why is my PC slow?" from psutil and plain rules (`problems`); only looks, never closes anything
+- `plugins/clock/dates.py`: other cities' time (zoneinfo + `tzdata`), named days and countdowns; places with several
+  time zones, Easter and unknown days go to Claude
 - `plugins/personality`: style (friendly, cheeky, calm, formal) and what Jarvis calls the user,
   added to Claude's context
 - Big screen (`setStage` in `app.js`, `plugins/stage`, bus topic `"stage"`, F11) is the main view (the

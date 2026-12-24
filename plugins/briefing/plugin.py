@@ -18,9 +18,11 @@ SECTIONS = [
     ("To-do today", "todo__list"),
     ("Timers and reminders", "timers__list"),
     ("Notes", "notes__list_notes"),
+    ("Flashcards to review today", "study__decks"),
     ("Noticed while Jarvis was quiet (night, do not disturb)", "watchers__missed"),
 ]
-TOOL_ARGS = {"todo__list": {"today": True}}
+TOOL_ARGS = {"todo__list": {"today": True}, "study__decks": {"due": True}}
+ONLY_IF_ANY = ("study__decks",)
 NOT_SET_UP = ("not_set_up", "no_location")
 
 CHECK_EVERY_SECS = 60
@@ -69,7 +71,7 @@ class BriefingPlugin(BasePlugin):
                 name="today",
                 description=(
                     "Everything about today in one call: weather, calendar events, to-dos, timers and "
-                    "reminders, notes, and what Jarvis noticed while it was quiet. Call it when "
+                    "reminders, notes, flashcards to review, and what Jarvis noticed while it was quiet. Call it when "
                     "the user says good morning or asks for a briefing or how their day looks, "
                     "then summarize it in three or four short "
                     "spoken sentences: weather first, then what is due today, then "
@@ -86,6 +88,8 @@ class BriefingPlugin(BasePlugin):
         parts = [f"Now: {datetime.now():%A %d %B %Y, %H:%M}"]
         for title, tool in SECTIONS:
             result = await self.ctx.run_tool(tool, {"background": True, **TOOL_ARGS.get(tool, {})})
+            if result.empty and tool in ONLY_IF_ANY:
+                continue
             if not result.is_error:
                 parts.append(f"{title}:\n{result.content}")
             elif result.reason in REASONS and result.reason not in NOT_SET_UP:

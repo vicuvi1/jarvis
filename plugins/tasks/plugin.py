@@ -75,7 +75,7 @@ NOT_FOR_WORKER = ("tasks__", "selection__", "windows__", "protocols__", "screen_
 ASK_WAIT_SECS = 30 * 60
 # A safe tool can still write files. Only explicit reads may retry automatically.
 READS = {"clock__now", "notes__list_notes", "google__gmail_search", "google__gmail_read",
-         "timers__list", "web__search"}
+         "timers__list", "web__search", "quick__calculate", "quick__convert"}
 RETRY_DELAYS = (0.25, 0.75)
 RESUME_AFTER_SECS = 20
 LOG_CHARS = 200
@@ -690,7 +690,7 @@ class TasksPlugin(BasePlugin):
         job = self.live_job()
         text = said["text"].strip()
         words = words_only(text)
-        if not job or said.get("question_of") not in (None, f"task-{job.task_id}"):
+        if not job or said["reply"] is not None or said.get("question_of") not in (None, f"task-{job.task_id}"):
             return
         if HANDS_BACK.fullmatch(words):
             job.computer.stop("You asked me to stop.")

@@ -83,10 +83,10 @@ async def confirm(jarvis) -> str:
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "calls", "capture", "clipboard", "clock", "coding", "companion", "conversation", "documents", "files", "focus", "gemini", "google", "hidden_browser", "housekeeping",
-             "inbox", "journal", "media", "meetings", "memory", "mistakes", "morning", "notes", "people",
-             "personality", "phone", "projects", "protocols", "routines", "screen",
+             "inbox", "journal", "media", "meetings", "memory", "mistakes", "morning", "notes", "pc_health", "people",
+             "personality", "phone", "projects", "protocols", "quick", "routines", "screen",
              "second_opinion", "selection",
-             "selfcheck", "spend", "stage", "system", "tasks", "telegram", "timers", "todo", "undo",
+             "selfcheck", "spend", "stage", "study", "system", "tasks", "telegram", "timers", "todo", "undo",
              "updates", "watchers", "weather", "web", "windows"]
     assert statuses == {name: "loaded" for name in names}
 
@@ -1658,7 +1658,8 @@ async def test_common_local_phrasings(jarvis):
     for text in ("Skip to the next track", "Go back one song", "What song is playing right now?",
                  "What's the name of this song?"):
         assert jarvis.router.safe_match(text)[0].name == "media"
-    assert not jarvis.router.safe_match("What time is it right now in Rome?")
+    _, intent, match = jarvis.router.safe_match("What time is it right now in Rome?")
+    assert intent.handler.__name__ == "say_time_in" and match.groups == {"place": "Rome"}
     assert not jarvis.router.safe_match("What song is playing right now in the movie?")
 
 

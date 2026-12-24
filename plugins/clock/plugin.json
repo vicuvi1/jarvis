@@ -1,7 +1,7 @@
 {
   "name": "clock",
   "version": "1.0.0",
-  "description": "Tells the time and date instantly, and gives Claude the current date and time.",
+  "description": "Tells the time and date instantly, also in other cities (\"what time is it in Tokyo?\") and how far away a day is (\"how many days until Christmas?\"), and gives Claude the current date and time.",
   "class": "ClockPlugin",
   "enabled": true,
   "permissions": [],

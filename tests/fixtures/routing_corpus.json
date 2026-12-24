@@ -1,6 +1,6 @@
 {
-  "version": "routing-corpus-1",
-  "about": "Phase 08: synthetic sentences for the zero-AI router. No personal content. 'dev' items were used to write the patterns; 'eval' items were written at the same time and kept for the final evaluation only. Every action runs against fakes (temporary database, fake speakers, fake media).",
+  "version": "routing-corpus-2",
+  "about": "Phase 08: synthetic sentences for the zero-AI router. No personal content. 'dev' items were used to write the patterns; 'eval' items were written at the same time and kept for the final evaluation only. Every action runs against fakes (temporary database, fake speakers, fake media). Version 2: six near misses about other cities and named days became positives when the clock learned to answer them; new near misses took their place.",
   "start": {
     "volume": 50,
     "muted": false,
@@ -20,7 +20,7 @@
     {"id": "CTD04", "split": "dev", "intent": "clock_time", "kind": "positive", "language": "en", "text": "Jarvis, what's the time?", "expect": {"route": "instant", "plugin": "clock", "handler": "say_time"}, "notes": "name first"},
     {"id": "CTD05", "split": "dev", "intent": "clock_time", "kind": "positive", "language": "en", "text": "What's the exact time?", "expect": {"route": "instant", "plugin": "clock", "handler": "say_time"}, "notes": ""},
     {"id": "CTD06", "split": "dev", "intent": "clock_time", "kind": "positive", "language": "ro", "text": "Ce oră e, te rog?", "expect": {"route": "instant", "plugin": "clock"}, "notes": "Romanian, politeness"},
-    {"id": "CTD07", "split": "dev", "intent": "clock_time", "kind": "near_miss", "language": "en", "text": "What time is it in Tokyo?", "expect": {"route": "ai"}, "notes": "other place"},
+    {"id": "CTD07", "split": "dev", "intent": "world_time", "kind": "positive", "language": "en", "text": "What time is it in Tokyo?", "expect": {"route": "instant", "plugin": "clock", "handler": "say_time_in"}, "notes": "other place"},
     {"id": "CTD08", "split": "dev", "intent": "clock_time", "kind": "near_miss", "language": "en", "text": "What time is my meeting?", "expect": {"route": "ai"}, "notes": "calendar"},
     {"id": "CTD09", "split": "dev", "intent": "clock_time", "kind": "near_miss", "language": "en", "text": "What time does the pharmacy close?", "expect": {"route": "ai"}, "notes": "opening hours"},
     {"id": "CTD10", "split": "dev", "intent": "clock_time", "kind": "near_miss", "language": "en", "text": "What's the time difference with London?", "expect": {"route": "ai"}, "notes": "time zones"},
@@ -34,8 +34,8 @@
     {"id": "CTE04", "split": "eval", "intent": "clock_time", "kind": "positive", "language": "en", "text": "Tell me the current time.", "expect": {"route": "instant", "plugin": "clock", "handler": "say_time"}, "notes": ""},
     {"id": "CTE05", "split": "eval", "intent": "clock_time", "kind": "positive", "language": "ro", "text": "Cât e ceasul, te rog?", "expect": {"route": "instant", "plugin": "clock"}, "notes": "Romanian, politeness"},
     {"id": "CTE06", "split": "eval", "intent": "clock_time", "kind": "near_miss", "language": "en", "text": "What time is sunset?", "expect": {"route": "ai"}, "notes": ""},
-    {"id": "CTE07", "split": "eval", "intent": "clock_time", "kind": "near_miss", "language": "en", "text": "What time is it in New York right now?", "expect": {"route": "ai"}, "notes": ""},
-    {"id": "CTE08", "split": "eval", "intent": "clock_time", "kind": "near_miss", "language": "en", "text": "Do you know what time it is in Sydney?", "expect": {"route": "ai"}, "notes": ""},
+    {"id": "CTE07", "split": "eval", "intent": "world_time", "kind": "positive", "language": "en", "text": "What time is it in New York right now?", "expect": {"route": "instant", "plugin": "clock", "handler": "say_time_in"}, "notes": ""},
+    {"id": "CTE08", "split": "eval", "intent": "world_time", "kind": "positive", "language": "en", "text": "Do you know what time it is in Sydney?", "expect": {"route": "instant", "plugin": "clock", "handler": "say_time_in"}, "notes": ""},
     {"id": "CTE09", "split": "eval", "intent": "clock_time", "kind": "ambiguous", "language": "en", "text": "What time?", "expect": {"route": "ai"}, "notes": ""},
     {"id": "CTE10", "split": "eval", "intent": "clock_time", "kind": "ambiguous", "language": "en", "text": "Time for what?", "expect": {"route": "ai"}, "notes": ""},
     {"id": "CDD01", "split": "dev", "intent": "clock_date", "kind": "positive", "language": "en", "text": "What day of the week is it?", "expect": {"route": "instant", "plugin": "clock", "handler": "say_date"}, "notes": ""},
@@ -44,7 +44,7 @@
     {"id": "CDD04", "split": "dev", "intent": "clock_date", "kind": "positive", "language": "en", "text": "What's the date today, please?", "expect": {"route": "instant", "plugin": "clock", "handler": "say_date"}, "notes": "politeness"},
     {"id": "CDD05", "split": "dev", "intent": "clock_date", "kind": "positive", "language": "ro", "text": "Spune-mi ce dată e azi", "expect": {"route": "instant", "plugin": "clock"}, "notes": "Romanian"},
     {"id": "CDD06", "split": "dev", "intent": "clock_date", "kind": "near_miss", "language": "en", "text": "What date is Easter this year?", "expect": {"route": "ai"}, "notes": "holiday"},
-    {"id": "CDD07", "split": "dev", "intent": "clock_date", "kind": "near_miss", "language": "en", "text": "What day is Christmas?", "expect": {"route": "ai"}, "notes": "holiday"},
+    {"id": "CDD07", "split": "dev", "intent": "countdown", "kind": "positive", "language": "en", "text": "What day is Christmas?", "expect": {"route": "instant", "plugin": "clock", "handler": "say_which_day"}, "notes": "holiday"},
     {"id": "CDD08", "split": "dev", "intent": "clock_date", "kind": "near_miss", "language": "en", "text": "What's the date tomorrow?", "expect": {"route": "ai"}, "notes": "other day"},
     {"id": "CDD09", "split": "dev", "intent": "clock_date", "kind": "near_miss", "language": "en", "text": "What day of the week was I born?", "expect": {"route": "ai"}, "notes": "personal"},
     {"id": "CDD10", "split": "dev", "intent": "clock_date", "kind": "near_miss", "language": "en", "text": "What's the date of my dentist appointment?", "expect": {"route": "ai"}, "notes": "calendar"},
@@ -54,7 +54,7 @@
     {"id": "CDE02", "split": "eval", "intent": "clock_date", "kind": "positive", "language": "en", "text": "What is the current date?", "expect": {"route": "instant", "plugin": "clock", "handler": "say_date"}, "notes": ""},
     {"id": "CDE03", "split": "eval", "intent": "clock_date", "kind": "positive", "language": "en", "text": "Do you know what day it is?", "expect": {"route": "instant", "plugin": "clock", "handler": "say_date"}, "notes": ""},
     {"id": "CDE04", "split": "eval", "intent": "clock_date", "kind": "positive", "language": "ro", "text": "În ce zi suntem azi, te rog?", "expect": {"route": "instant", "plugin": "clock"}, "notes": "Romanian, politeness"},
-    {"id": "CDE05", "split": "eval", "intent": "clock_date", "kind": "near_miss", "language": "en", "text": "What day of the week is New Year's Day?", "expect": {"route": "ai"}, "notes": ""},
+    {"id": "CDE05", "split": "eval", "intent": "countdown", "kind": "positive", "language": "en", "text": "What day of the week is New Year's Day?", "expect": {"route": "instant", "plugin": "clock", "handler": "say_which_day"}, "notes": ""},
     {"id": "CDE06", "split": "eval", "intent": "clock_date", "kind": "near_miss", "language": "en", "text": "What date is the deadline?", "expect": {"route": "ai"}, "notes": ""},
     {"id": "CDE07", "split": "eval", "intent": "clock_date", "kind": "near_miss", "language": "en", "text": "What day does the market open?", "expect": {"route": "ai"}, "notes": ""},
     {"id": "CDE08", "split": "eval", "intent": "clock_date", "kind": "ambiguous", "language": "en", "text": "Which date?", "expect": {"route": "ai"}, "notes": ""},
@@ -90,7 +90,7 @@
     {"id": "TLD05", "split": "dev", "intent": "timer_left", "kind": "positive", "language": "en", "text": "How long until the timer goes off?", "expect": {"route": "instant", "plugin": "timers", "handler": "list_intent"}, "notes": ""},
     {"id": "TLD06", "split": "dev", "intent": "timer_left", "kind": "positive", "language": "ro", "text": "Cât mai are cronometrul?", "expect": {"route": "instant", "plugin": "timers"}, "notes": "Romanian"},
     {"id": "TLD07", "split": "dev", "intent": "timer_left", "kind": "near_miss", "language": "en", "text": "How much time is left in the match?", "expect": {"route": "ai"}, "notes": "sports"},
-    {"id": "TLD08", "split": "dev", "intent": "timer_left", "kind": "near_miss", "language": "en", "text": "How long is left until Christmas?", "expect": {"route": "ai"}, "notes": "date"},
+    {"id": "TLD08", "split": "dev", "intent": "countdown", "kind": "positive", "language": "en", "text": "How long is left until Christmas?", "expect": {"route": "instant", "plugin": "clock", "handler": "say_days_until"}, "notes": "date"},
     {"id": "TLD09", "split": "dev", "intent": "timer_left", "kind": "near_miss", "language": "en", "text": "How much time is left before the deadline?", "expect": {"route": "ai"}, "notes": "work"},
     {"id": "TLD10", "split": "dev", "intent": "timer_left", "kind": "near_miss", "language": "en", "text": "How long does a kitchen timer last?", "expect": {"route": "ai"}, "notes": "question about timers"},
     {"id": "TLD11", "split": "dev", "intent": "timer_left", "kind": "near_miss", "language": "en", "text": "Is there time left to buy tickets?", "expect": {"route": "ai"}, "notes": ""},
@@ -145,6 +145,11 @@
     {"id": "CXD10", "split": "dev", "intent": "compound", "kind": "safety", "language": "en", "text": "Stop talking and set a timer for 5 minutes", "expect": {"route": "ai"}, "notes": "stop plus action"},
     {"id": "CXE01", "split": "eval", "intent": "compound", "kind": "safety", "language": "en", "text": "Is \"pause the music\" a command?", "expect": {"route": "ai"}, "notes": "quoted command inside a question"},
     {"id": "CXE02", "split": "eval", "intent": "compound", "kind": "safety", "language": "en", "text": "Turn it up and stop the timer", "expect": {"route": "ai"}, "notes": "two confirm actions"},
-    {"id": "CXE03", "split": "eval", "intent": "compound", "kind": "safety", "language": "en", "text": "Next song, then pause", "expect": {"route": "instant", "plugin": "media", "media_calls": 2}, "notes": ""}
+    {"id": "CXE03", "split": "eval", "intent": "compound", "kind": "safety", "language": "en", "text": "Next song, then pause", "expect": {"route": "instant", "plugin": "media", "media_calls": 2}, "notes": ""},
+    {"id": "CTE11", "split": "eval", "intent": "clock_time", "kind": "near_miss", "language": "en", "text": "What time is it in the US?", "expect": {"route": "ai"}, "notes": "several time zones"},
+    {"id": "CTE12", "split": "eval", "intent": "clock_time", "kind": "near_miss", "language": "en", "text": "What time was it in Rome when I called?", "expect": {"route": "ai"}, "notes": "past"},
+    {"id": "CDD13", "split": "dev", "intent": "clock_date", "kind": "near_miss", "language": "en", "text": "What day is Mother's Day?", "expect": {"route": "ai"}, "notes": "moving holiday"},
+    {"id": "CDE10", "split": "eval", "intent": "clock_date", "kind": "near_miss", "language": "en", "text": "What day of the week is my exam?", "expect": {"route": "ai"}, "notes": "calendar"},
+    {"id": "TLD14", "split": "dev", "intent": "timer_left", "kind": "near_miss", "language": "en", "text": "How long is left until my exam?", "expect": {"route": "ai"}, "notes": "calendar"}
   ]
 }

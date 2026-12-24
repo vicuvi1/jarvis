@@ -1,0 +1,9 @@
+{
+  "name": "pc_health",
+  "version": "1.0.0",
+  "description": "\"Why is my PC slow?\": looks at the processor, memory, disk and battery and says in one sentence what is using them, with plain rules and without Claude. Also \"what's using my memory?\", \"how much disk space do I have?\", \"how's my battery?\" and \"how long has my PC been on?\". Only looks: it never closes anything by itself.",
+  "class": "PcHealthPlugin",
+  "enabled": true,
+  "permissions": ["system"],
+  "settings": {}
+}
