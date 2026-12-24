@@ -157,7 +157,9 @@ def test_the_name_settles_once_at_the_start_and_on_the_big_screen(browser, reduc
         if reduced:
             page.wait_for_timeout(300)
         else:
-            page.wait_for_function("name => window.names[name].at(-1) === 'Jarvis'", arg=name)
+            # A random letter can spell the name one step early; the width is cleared only at the end.
+            page.wait_for_function("""name => window.names[name].at(-1) === 'Jarvis' &&
+                document.querySelector(name).style.width === ''""", arg=name)
 
     page.evaluate("window.dispatchEvent(new Event('pywebviewready'))")
     finish(".rail h1")
