@@ -382,14 +382,22 @@ steps; the new version replaces the old one.
 window away and then clicks and types while you watch, usually a few seconds for a small job and
 a fraction of a cent. Talk to it while it works and it changes course: "no, the blue one", "and add a
 second one". Its hands rest while you speak, but at a pause in your sentence it already looks at the
-screen and plans; it acts when you are done, and only if the rest didn't change your mind. Say "stop" or "let me do it", move the mouse, type or press
-Esc and it stops. Questions ("what time is it?") and timers are answered as always. It asks again
+screen and plans; it acts when you are done, and only if the rest didn't change your mind. Say "stop" or "let me do it", or press
+Esc, and it stops. Questions ("what time is it?") and timers are answered as always. It asks again
 before send, delete and pay buttons and never types passwords or card numbers. A small bar at the
 top shows what it is doing, and Jarvis's own pointer flies to the place it is about to use. When it
 needs a yes, the bar grows into a card with Yes and No that you can click, or just say it; no answer
 means no. If the button changed while you were deciding, it isn't clicked. Password managers are black
 in every screenshot Claude gets (not their little pop-up inside a browser). The idea of the bar and the
 pointer comes from [Opensky](https://github.com/saadkamal/opensky) (MIT license).
+
+You keep your mouse meanwhile. Jarvis presses buttons without it where the app allows that; otherwise it
+borrows the pointer for less than a tenth of a second and puts it back. So work in another window next to
+it or on a second screen: that window is black in the pictures Claude gets, and Jarvis never clicks or
+types there. Typing needs your keyboard, so it waits until you pause and gives it back afterwards. When
+your window covers Jarvis's, or you do something in Jarvis's window, it waits and then looks again. To
+have it stop as soon as you move the mouse, as before, turn off "Keep your mouse in live mode" (settings
+of Background tasks). Background jobs that use the screen always stop then.
 
 **Guide mode.** "Show me on my screen how to turn on night light", or the "Show me how" button. Jarvis
 points at the right place with a ring around it, says what to do and waits; you click, and it shows the next step. It

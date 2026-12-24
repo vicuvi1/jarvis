@@ -34,6 +34,12 @@
       "description": "A job may ask for your yes to see your screen and use your mouse and keyboard. It never types passwords or card numbers, asks again before send, delete or pay buttons, and lets go as soon as you move the mouse, type, press Esc or talk to Jarvis.",
       "default": true
     },
+    "free_mouse": {
+      "type": "boolean",
+      "title": "Keep your mouse in live mode",
+      "description": "You go on using your mouse and other windows while Jarvis works on your screen. It waits when you cover its window or work in it, and needs your keyboard for a moment when it types. Your own window is black in the pictures Claude gets. Esc or \"stop\" ends it. Off: moving the mouse or typing stops Jarvis, as before.",
+      "default": true
+    },
     "ask_above": {
       "type": "number",
       "title": "Ask before a job above (dollars)",

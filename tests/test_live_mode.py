@@ -166,6 +166,7 @@ def screen(jarvis, monkeypatch):
     plugin.client = SimpleNamespace(messages=SimpleNamespace(create=create), close=close)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     monkeypatch.setattr("jarvis_plugin_tasks.WindowsDesktop", lambda: desktop)
+    plugin.ctx.settings.set("free_mouse", False)  # with it: tests/test_live_beside.py
     jarvis.manager.bus.subscribe("ask_yes", ask_yes)
     jarvis.manager.bus.subscribe("make_room", make_room)
     return state

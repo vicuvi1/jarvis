@@ -34,6 +34,7 @@ LOOKS = {  # kind: what the bar says, its colour, what moves in it
     "key": ("Pressing keys", ACCENT, "busy"), "scroll": ("Scrolling", ACCENT, "busy"),
     "open_app": ("Opening an app", ACCENT, "busy"), "click": ("Clicking", ACCENT, "busy"),
     "move": ("Working", ACCENT, "busy"), "approve": ("Waiting for you", WARNING, ""),
+    "covered": ("Window covered", ACCENT, ""), "paused": ("After you", ACCENT, ""),
     "listen": ("", LISTENING, "voice"), "change": ("Changing course", ACCENT, "busy"),
     "done": ("Finished", SUCCESS, "tick"), "problem": ("Not finished", DANGER, "problem"),
 }

@@ -789,7 +789,14 @@ the window's UI files; no code signing (spec default).
   Yes and No that grows out of the bar. After a yes the button must still be the same one
 - Password managers are black in every screenshot Claude gets
 - Tested with pretend windows and pictures only: not seen on a real Windows PC yet
-- Not built: working without taking the user's mouse (Opensky presses buttons through Windows' accessibility)
+
+### Step 6: the user keeps their mouse — built 2026-12-24
+- `plugins/tasks/beside.py`: buttons are pressed through Windows' accessibility; other clicks borrow the pointer and
+  put it back; typing waits for a pause in the user's own keys and gives the keyboard back
+- Jarvis's window and the user's are kept apart: nothing is clicked or typed in the user's one, and it is
+  black in the screenshots. Covering Jarvis's window or working in it makes it wait and look again
+- Only live mode, setting `free_mouse`. Tested with pretend windows only: which apps accept the press without
+  the mouse, and how the borrowed pointer feels, has to be seen on the real PC
 
 ## Quick answers, study coach and PC health — built 2026-12-24
 Chosen by comparing the plugins with what people ask an assistant for every day; everything else on that

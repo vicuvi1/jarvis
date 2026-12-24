@@ -49,6 +49,7 @@ from core.usage import LIMIT_REACHED
 from core.work import ACTIVE as JOB_ACTIVE
 from core.work import Outcome, Work, step_title
 from plugins.tasks import computer, guide, live, pictures
+from plugins.tasks.beside import Beside, SharedDesktop
 from plugins.tasks.board import ADD_CARD, MAX_CARDS, SOURCE_LINE, make_card, spoken_card
 from plugins.tasks.computer import (
     NOT_RUN,
@@ -126,6 +127,9 @@ USE_COMPUTER = {
 }
 LIVE_PREVIEW = ("You can watch, and talk to me to change what I do. Saying stop, moving the mouse, "
                 "typing or Esc stops it at once. I ask again before send, delete or pay buttons.")
+LIVE_PREVIEW_SHARED = ("You can watch, and talk to me to change what I do. Keep using your mouse and your "
+                       "other windows: I borrow it for a moment, and the keyboard when you pause. Saying "
+                       "stop or Esc stops it at once. I ask again before send, delete or pay buttons.")
 EARLY_MIN_WORDS = 3
 # "On my screen, open Notepad and...": asked at once, without a Claude call. Only a plain order;
 # what points back at the conversation, or is also about a timer, goes to Claude as before.
@@ -337,6 +341,9 @@ class TasksPlugin(BasePlugin):
         self.news.close()
         await self.client.close()
 
+    def live_preview(self, _) -> str:
+        return LIVE_PREVIEW_SHARED if self.ctx.settings.get("free_mouse") else LIVE_PREVIEW
+
     def tools(self) -> list[Tool]:
         return [
             Tool(name="start",
@@ -381,7 +388,7 @@ class TasksPlugin(BasePlugin):
                                "required": ["goal"]},
                  handler=self.on_screen, risk="confirm",
                  confirm_prompt="May I use your mouse and keyboard to {goal}?",
-                 preview=lambda args: LIVE_PREVIEW),
+                 preview=self.live_preview),
             Tool(name="guide",
                  description="Show the user how to do something on their own screen: Jarvis puts a "
                              "ring around the right button, says what to do, waits until they "
@@ -441,10 +448,10 @@ class TasksPlugin(BasePlugin):
             Intent(patterns=[r"(?:jarvis live|skydive)[:,]?\s+(?P<goal>[\s\S]+)"],
                    handler=self.live_request, risk="confirm",
                    confirm_prompt="May I use your mouse and keyboard to {goal}?",
-                   preview=lambda match: LIVE_PREVIEW),
+                   preview=self.live_preview),
             Intent(patterns=[ON_MY_SCREEN], handler=self.live_request, risk="confirm",
                    confirm_prompt="May I use your mouse and keyboard to {goal}?",
-                   preview=lambda match: LIVE_PREVIEW,
+                   preview=self.live_preview,
                    examples=["on my screen, turn on night light in Settings"]),
             Intent(patterns=[r"guide me:\s*(?P<goal>[\s\S]+)",
                              (r"(?:please )?(?:show|guide) me on (?:my|the) screen "
@@ -1307,7 +1314,12 @@ class Worker:
         self.task_id = number
         raw = self.ctx.store.execute("SELECT scope FROM tasks WHERE id=?", (number,)).fetchone()[0]
         self.scope = json.loads(raw or "{}")
-        self.computer = Computer(WindowsDesktop(), self.ask_for_computer, self.hands_taken)
+        shared = self.live and self.ctx.settings.get("free_mouse")
+        desktop = SharedDesktop() if shared else WindowsDesktop()
+        self.computer = Computer(desktop, self.ask_for_computer, self.hands_taken)
+        if shared:
+            self.computer.beside = Beside(desktop)
+            self.computer.on_wait = self.indicator
         self.provider = self.ctx.jobs_provider()
         self.computer.steerable = self.live
         self.computer_step = ""
@@ -1780,6 +1792,8 @@ class Worker:
         async def act(call):
             nonlocal before
             still_mine()
+            await hands.rest(call.name)
+            still_mine()
             before = await hands.glance()
             still_mine()
             kind = call.name if call.name in ("type", "key", "scroll", "open_app") else "work"
@@ -1792,6 +1806,8 @@ class Worker:
             return result["content"], result["is_error"]
 
         async def steered(at_end=False):
+            if why := hands.waiting_for():
+                await self.indicator(why)
             while hands.resting and not self.inbox:
                 await asyncio.sleep(computer.LOOK_EVERY_SECS)
             still_mine()
@@ -1833,6 +1849,8 @@ class Worker:
         await self.show()
         async with self.using("hands"), self.computer.our_own_input():
             result = await self.ctx.run_agent_tool("system__open_app", args)
+            if self.computer.beside and not result.is_error:
+                await self.computer.beside.adopt()
         self.progress.end_step(call.id, "error" if result.is_error else "ok")
         await self.show()
         return str(result.content), result.is_error

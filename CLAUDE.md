@@ -224,6 +224,14 @@ Haiku, easy to add many plugins over time.
   `"done"` here rests on the last screenshot only: Jarvis says what Claude saw, there is no receipt. Never
   resumed after a restart. Bus topic `"make_room"` hides Jarvis's window first. Old screenshots go several
   at once, because each change of the history costs the prompt cache
+- The user keeps their mouse in live mode (`plugins/tasks/beside.py`, tasks setting `free_mouse`, on; the user's decision
+  2026-12-24, after Opensky; background jobs keep the old rule). `Computer.beside` (None = old rule) is a `Beside`: which
+  window is Jarvis's and which the user's (whoever acted last brought it to the front; in doubt it is the user's), when to
+  wait (`waiting_for`: "covered", "paused"), and `check(x, y)` before every pointer action: never in the user's window, and
+  the same window and pixels as in Claude's last screenshot. `SharedDesktop` does the Windows part: `press_button` (UI
+  Automation Invoke, plain buttons only, never twice), `borrowed` (pointer there and back), typing that stops at the user's
+  first key (pynput's `injected` tells theirs from ours; only the time is kept). The user's window is black in screenshots
+  (`private_windows.grab(theirs=...)`). Esc and "stop" still end it. Tests: `tests/test_live_beside.py`
 - Steering live mode: `RouterProcessor.steered` offers the user's words (mic or typed at the PC, never the phone)
   on bus topic `"steer"` `{"text", "question_of", "reply"}` before intents and Claude; `TasksPlugin.steer` puts them in
   the job's inbox, `carry_out` drops the actions still planned (`steered()`), and Claude gets them as `<user_update>`

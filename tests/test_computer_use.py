@@ -52,6 +52,9 @@ class FakeDesktop:
     def control_name(self, x, y):
         return self.names.get((x, y), "")
 
+    def button_name(self, x, y):
+        return ""
+
     def focused_field(self):
         return self.field
 

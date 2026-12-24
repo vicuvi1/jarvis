@@ -5,7 +5,8 @@ Our code decides what is allowed, not Claude:
 - nothing happens until the user said yes to this job using the computer (grant), and it ends
   with the job, after 30 minutes, or as soon as the user moves the mouse, uses the keyboard,
   presses Esc or talks to Jarvis (they're back); after that the job can't ask again. In live
-  mode (steerable) talking only holds the hands still until the words have reached the job,
+  mode (steerable) talking only holds the hands still until the words have reached the job, and
+  with the setting free_mouse the user goes on using their mouse and keyboard (beside.py),
 - a click on a button whose words mean send, delete, pay... (RISKY), Enter outside a search or
   address field or the text of a plain editor like Notepad (EDITORS), opening things in File Explorer, Alt+F4 and Shift+Delete wait for the user's
   yes (away: no answer means no). Space and Shift+Enter on a focused button count as a click on it,
@@ -35,6 +36,8 @@ TOOLSET = {"type": "computer_toolset_20260801",
                        "left_mouse_up": {"enabled": False}}}
 TOOLSET_NAME = "computer"
 CHANGED_MEANWHILE = ("The screen changed while the user was asked, so it didn't happen. Look again.")
+WAS_HERE = "Not done: the user did something in this window meanwhile. Look at the new screenshot."
+LOOKING = {"screenshot", "zoom", "wait", "cursor_position"}
 NOT_RUN = "Not executed: an earlier computer action in this turn failed."
 LONG_EDGE = 1366
 GRANT_SECS = 30 * 60
@@ -54,6 +57,8 @@ MOST_CONTROLS, CONTROLS_WAIT_SECS = 150, 1.0
 # Windows' numbers for what can be clicked or typed in: button, check box, combo box, edit,
 # link, list item, menu item, radio button, tab, tree item, data item, split button
 CLICKABLE = (50000, 50002, 50003, 50004, 50005, 50007, 50011, 50013, 50019, 50024, 50029, 50031)
+PARTS_OF_BUTTONS, MOST_PARTS = {50006, 50020}, 4  # a picture, words
+PRESSABLE = {50000, 50002, 50005, 50011, 50013, 50019, 50031}  # CLICKABLE without fields and rows
 ROWS = {50007, 50024, 50029}  # list, tree and data items: last, a chat list has hundreds
 NAME, BOUNDS, KIND, OFFSCREEN = 30005, 30001, 30003, 30022
 RISKY = re.compile(
@@ -147,6 +152,8 @@ class Computer:
         self.talk_began = float("-inf")
         self.new_words: Callable[[], bool] = lambda: False  # said while an action was waiting
         self.ctrl_since = self.ctrl_up = 0.0
+        self.beside = None  # beside.Beside: the user keeps their mouse
+        self.on_wait = None  # told why the hands wait for the user ("covered", "paused")
 
     @property
     def active(self) -> bool:
@@ -156,9 +163,14 @@ class Computer:
         """The user said yes: wait until their hand is off the mouse, then watch it. A stop
         meanwhile counts: then the hands never start."""
         self.stopped = ""
-        await self.wait_until_still()
+        if self.beside:
+            await self.beside.begin()
+        else:
+            await self.wait_until_still()
         await self.remember_where_things_are()
         if self.stopped:
+            if self.beside:
+                self.beside.end()
             return
         self.until = time.monotonic() + GRANT_SECS
         self.watcher = asyncio.create_task(self.watch())
@@ -183,12 +195,18 @@ class Computer:
     @asynccontextmanager
     async def our_own_input(self):
         """Mouse and keyboard input in here is Jarvis's, not the user taking over."""
-        self.acting = True
+        self.acting, windows = True, 0
         try:
+            if self.beside:
+                windows = await self.beside.before_our_own()
             yield
         finally:
-            await self.remember_where_things_are()
-            self.acting = False
+            try:
+                await self.remember_where_things_are()
+                if self.beside:
+                    await self.beside.after_our_own(windows)
+            finally:
+                self.acting = False
 
     def heard(self):
         """The user talked to Jarvis: they're back. Not their answer to our own question."""
@@ -208,12 +226,26 @@ class Computer:
 
     @property
     def resting(self) -> bool:
-        """The user is talking, or holds Ctrl (our click would become a Ctrl+click)."""
+        """The user is talking, or holds Ctrl (our click would become a Ctrl+click), or needs the
+        window Jarvis works in."""
+        if self.active and self.beside and self.beside.busy:
+            return True
         lately = time.monotonic() - self.talk_began < LONGEST_TALK_SECS
         return self.active and self.steerable and bool(self.ctrl_since or (self.talking and lately))
 
-    async def rest(self):
-        while self.resting:
+    def waiting_for(self, action: str = "") -> str:
+        return self.beside.waiting_for(action) if self.active and self.beside else ""
+
+    def must_wait(self, action: str) -> bool:
+        return self.resting or bool(self.waiting_for(action))
+
+    async def rest(self, action: str = ""):
+        shown = ""
+        while self.must_wait(action):
+            why = self.waiting_for(action)
+            if why and why != shown and self.on_wait:
+                shown = why
+                await self.on_wait(why)
             await asyncio.sleep(LOOK_EVERY_SECS)
 
     async def ctrl_is_for_talking(self) -> bool:
@@ -231,7 +263,7 @@ class Computer:
         if now - self.ctrl_up >= TALK_KEY_SECS:
             talked = self.talk_began > self.ctrl_since - 1
             self.ctrl_since = self.ctrl_up = 0.0
-            if not talked:
+            if not talked and not self.beside:
                 self.stop("You used the keyboard or the mouse.")
         return True
 
@@ -239,11 +271,15 @@ class Computer:
         """The user's yes for one action. Their answer (voice or a click on the yes card) is
         input of theirs, so it doesn't count as taking over; their hand must rest again after."""
         self.quiet_until = float("inf")
+        if self.beside:
+            await self.beside.give_back()
         try:
             yes = await self.ask(question)
         finally:
             self.quiet_until = time.monotonic() + HEARD_AFTER_ASKING_SECS
-        if yes:
+        if self.beside:
+            await self.beside.notice(asked=True)
+        elif yes:
             await self.wait_until_still()
         return yes
 
@@ -254,6 +290,8 @@ class Computer:
         self.stopped = self.stopped or reason
         if self.watcher and self.watcher is not asyncio.current_task():
             self.watcher.cancel()
+        if self.beside:
+            self.beside.end()
         if was_active and tell:
             self.on_stop(reason)
 
@@ -263,13 +301,21 @@ class Computer:
         self.stopped = ""
 
     async def watch(self):
-        """The user takes over by moving the mouse or pressing Esc."""
+        """The user takes over by moving the mouse or pressing Esc. When they keep their mouse,
+        only Esc does."""
         while self.active:
             await asyncio.sleep(LOOK_EVERY_SECS)
             if self.acting:
                 continue
             if await self.call(self.desktop.esc_down):
                 self.stop("You pressed Esc.")
+                continue
+            if self.beside:
+                try:
+                    await self.beside.notice()
+                    await self.ctrl_is_for_talking()
+                except Exception:  # noqa: BLE001  (without this watch nobody would see Esc)
+                    self.stop("Windows didn't say which window is yours.")
                 continue
             x, y = await self.call(self.desktop.mouse_position)
             if self.acting:
@@ -289,8 +335,10 @@ class Computer:
 
     async def run(self, name: str, args: dict) -> tuple[list | str, bool]:
         """One toolset action: (content for the tool_result, is_error)."""
-        if self.resting:
-            await self.rest()
+        if self.active and self.beside:
+            await self.beside.notice()
+        if self.must_wait(name):
+            await self.rest(name)
             if self.new_words():
                 return "Not done: the user said something new meanwhile.", True
         if not self.active:
@@ -299,6 +347,8 @@ class Computer:
                       if self.stopped else
                       "You may not use the computer yet: call use_computer first.")
             return reason, True
+        if self.beside and self.beside.changed and name not in LOOKING:
+            return WAS_HERE, True
         self.last_pointer = None
         handler = getattr(self, f"do_{name}", None)
         if not handler:
@@ -342,6 +392,8 @@ class Computer:
 
     async def still_in_front(self, program: str):
         """After a yes to keys: they go to the app in front, which may be another one by now."""
+        if self.beside:
+            await self.beside.take_keyboard()
         if await self.check_front() != program:
             raise HandsOff(CHANGED_MEANWHILE)
 
@@ -354,7 +406,11 @@ class Computer:
             return None
 
     async def picture(self, region=None) -> list:
+        if self.beside and not region:
+            await self.beside.about_to_look()
         image = await self.call(self.desktop.screenshot)
+        if self.beside and not region:
+            self.beside.saw(image)
         if region:
             left, top = self.real(region[:2])
             right, bottom = self.real(region[2:])
@@ -379,12 +435,22 @@ class Computer:
     async def look(self) -> list:
         """What live mode shows Claude after each turn: the screen, and the names and places of
         the controls in the window in front."""
-        program = await self.call(self.desktop.foreground_program)
+        program = await self.working_program()
         if program in NEVER_PROGRAMS - {"jarvis"}:
             return [{"type": "text", "text": f"The window in front ({program}) is one I never "
                                              "look at. Stop and say so."}]
         picture, names = await asyncio.gather(self.picture(), self.control_names())
+        if self.beside and self.beside.theirs:
+            names += f"\n{self.beside.black_window}"
         return [*picture, {"type": "text", "text": names}]
+
+    async def working_program(self) -> str:
+        """The app in front, or Jarvis's own window's while the user works in another one."""
+        if self.beside:
+            await self.beside.notice()
+            if self.beside.theirs and self.beside.window:
+                return await self.call(self.desktop.program_of, self.beside.window)
+        return await self.call(self.desktop.foreground_program)
 
     async def control_names(self) -> str:
         """ "Save [640, 410]" for each control, in the screenshot's pixels."""
@@ -405,7 +471,7 @@ class Computer:
         return "Controls:\n" + "\n".join(lines[:MOST_CONTROLS])
 
     async def do_screenshot(self, args: dict):
-        if await self.call(self.desktop.foreground_program) in NEVER_PROGRAMS - {"jarvis"}:
+        if await self.working_program() in NEVER_PROGRAMS - {"jarvis"}:
             raise HandsOff("The window in front is one I never look at (a terminal, password "
                            "manager or security window).")
         return await self.picture()
@@ -417,12 +483,25 @@ class Computer:
         return await self.picture(region)
 
     async def do_cursor_position(self, args: dict):
-        x, y = await self.call(self.desktop.mouse_position)
+        x, y = await self.pointer_place()
         scale = self.scale()
         return f"[{round(x * scale)}, {round(y * scale)}]"
 
+    async def pointer_place(self) -> tuple[int, int]:
+        """Where Claude left the pointer: not the user's real one while they keep it."""
+        if self.beside and self.beside.place:
+            return self.beside.place
+        return await self.call(self.desktop.mouse_position)
+
+    async def check_shared(self, x: int, y: int):
+        """While the user works too: the place is still what Claude saw."""
+        if self.beside:
+            await self.beside.check(x, y)
+            self.beside.place = (x, y)
+
     async def do_mouse_move(self, args: dict):
         point = self.real(args.get("coordinate"))
+        await self.check_shared(*point)
         await self.call(self.desktop.move, *point)
         self.last_pointer = ("move", point)
         return "OK"
@@ -431,15 +510,17 @@ class Computer:
         if args.get("coordinate") is not None:
             x, y = self.real(args["coordinate"])
         else:
-            x, y = await self.call(self.desktop.mouse_position)
+            x, y = await self.pointer_place()
         held = modifiers(args.get("text"))
         await self.check_place(x, y)
-        name = await self.call(self.desktop.control_name, x, y)
-        if count >= 2 and PROGRAM_FILE.search(name):
+        await self.check_shared(x, y)
+        names = await self.names_there(x, y, button)
+        name = names[0]
+        if count >= 2 and PROGRAM_FILE.search(" ".join(names)):
             raise HandsOff(f"“{name}” looks like a program or script: I never open those.")
         question = ""
-        if button == "left" and RISKY.search(name):
-            question = f"click “{name}”"
+        if button == "left" and (risky := next(filter(RISKY.search, names), "")):
+            question = f"click “{risky}”"
         elif count >= 2 and await self.call(self.desktop.program_at, x, y) == "explorer":
             question = f"open “{name or 'this item'}” in File Explorer"
         if question:
@@ -447,11 +528,22 @@ class Computer:
                 raise HandsOff(f"The user didn't say yes to: {question}. It didn't happen. Don't "
                                "try it again.")
             await self.check_place(x, y)
-            if await self.call(self.desktop.control_name, x, y) != name:
+            await self.check_shared(x, y)
+            if await self.names_there(x, y, button) != names:
                 raise HandsOff(CHANGED_MEANWHILE)
-        await self.call(self.desktop.click, x, y, button, count, held)
+        without_mouse = self.beside and (button, count, held) == ("left", 1, [])
+        if not (without_mouse and await self.beside.press(x, y, name)):
+            await self.call(self.desktop.click, x, y, button, count, held)
         self.last_pointer = ("click", (x, y))
         return "OK"
+
+    async def names_there(self, x: int, y: int, button: str) -> list[str]:
+        """The control's name; for a left click on the picture or the words in a button, the
+        button's own name first."""
+        names = [await self.call(self.desktop.control_name, x, y)]
+        if button == "left" and (name := await self.call(self.desktop.button_name, x, y)):
+            names.insert(0, name)
+        return names
 
     async def do_left_click(self, args: dict):
         return await self.click(args, "left", 1)
@@ -473,6 +565,7 @@ class Computer:
         held = modifiers(args.get("text"))
         for point in (start, end):
             await self.check_place(*point)
+            await self.check_shared(*point)
         target = await self.call(self.desktop.control_name, *end)
         if RISKY.search(target) and not await self.ask_user(f"drag something onto “{target}”"):
             raise HandsOff(f"The user didn't say yes to dragging onto “{target}”.")
@@ -487,8 +580,9 @@ class Computer:
         if args.get("coordinate") is not None:
             x, y = self.real(args["coordinate"])
         else:
-            x, y = await self.call(self.desktop.mouse_position)
+            x, y = await self.pointer_place()
         await self.check_place(x, y)
+        await self.check_shared(x, y)
         await self.call(self.desktop.scroll, x, y, direction, amount, modifiers(args.get("text")))
         return "OK"
 
@@ -500,6 +594,8 @@ class Computer:
 
     async def do_type(self, args: dict):
         text = str(args.get("text", ""))
+        if self.beside:
+            await self.beside.take_keyboard()
         await self.check_front()
         kind, field = await self.call(self.desktop.focused_field)
         if kind == "password":
@@ -514,6 +610,8 @@ class Computer:
     async def do_key(self, args: dict):
         held, last = parse_keys(str(args.get("text", "")))
         repeat = max(1, min(int(args.get("repeat") or 1), 100))
+        if self.beside:
+            await self.beside.take_keyboard()
         program = await self.check_front()
         combo = (*sorted(held), last)
         if combo in ASK_FIRST_KEYS:
@@ -543,6 +641,8 @@ class Computer:
         until = time.monotonic() + max(0.0, min(float(args.get("duration") or 1), LONGEST_WAIT_SECS))
         while time.monotonic() < until:
             self.acting = False
+            if self.beside:
+                self.beside.acting = False
             await asyncio.sleep(LOOK_EVERY_SECS)
             if not self.active:
                 break
@@ -612,6 +712,30 @@ class WindowsDesktop:
     def control_name(self, x: int, y: int) -> str:
         return self.hands.name_at(x, y)
 
+    def button_element(self, x: int, y: int):
+        """(the button there, UI Automation's module). The element Windows finds first may be the
+        words or the icon in it."""
+        automation, module = self.hands.accessibility()
+        element = automation.ElementFromPoint(module.tagPOINT(x, y))
+        for _ in range(MOST_PARTS):
+            if not element or element.CurrentControlType not in PARTS_OF_BUTTONS:
+                break
+            element = automation.ControlViewWalker.GetParentElement(element)
+        if element and element.CurrentControlType in PRESSABLE:
+            return element, module
+        return None, module
+
+    def button_name(self, x: int, y: int) -> str:
+        try:
+            with self.hands.real_pixels():
+                element, _ = self.button_element(x, y)
+                return self.hands.short(element.CurrentName or "") if element else ""
+        except Exception:  # noqa: BLE001  (many apps don't take part)
+            return ""
+
+    def working_window(self) -> int:
+        return ctypes.windll.user32.GetForegroundWindow()
+
     def controls(self) -> list[tuple[str, int, int]]:
         """Name and middle of everything clickable in the window in front, in one question to
         Windows (asking for each control by itself takes seconds). Rows of lists come last."""
@@ -626,7 +750,7 @@ class WindowsDesktop:
             answer = automation.CreateCacheRequest()
             for part in (NAME, BOUNDS, KIND):
                 answer.AddProperty(part)
-            window = automation.ElementFromHandle(ctypes.windll.user32.GetForegroundWindow())
+            window = automation.ElementFromHandle(self.working_window())
             found = window.FindAllBuildCache(self.hands.INSIDE_IT, wanted, answer)
             controls, rows = [], []
             for number in range(found.Length):
@@ -696,6 +820,9 @@ class WindowsDesktop:
             self.move(x, y)
             ctypes.windll.user32.mouse_event(flag, 0, 0, sign * WHEEL_STEP * amount, 0)
 
+    def check_typing(self):
+        """Nothing here: the user's hands are off (see SharedDesktop)."""
+
     def type_text(self, text: str):
         """A little slower than pynput's own typing, which some apps can't keep up with. A line
         break is Shift+Enter: plain Enter would send the message in a chat app. It stops when
@@ -709,6 +836,7 @@ class WindowsDesktop:
                     keys.tap(keyboard.Key.enter)
                 time.sleep(LINE_SECS)
             for character in line:
+                self.check_typing()
                 if self.ctrl_down():
                     raise HandsOff("The user held Ctrl, so only a part was typed. Look at what "
                                    "is there before you type the rest.")
