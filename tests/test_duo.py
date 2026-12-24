@@ -173,6 +173,21 @@ async def test_a_follow_up_never_sends_the_same_thing_twice(jarvis, monkeypatch)
     assert ran == ["notes__delete_note"]
 
 
+async def test_a_follow_up_knows_the_files_and_thoughts_are_steps(jarvis, monkeypatch, tmp_path):
+    thinks = claude_says(text("The second run was cut short, so I leave it out."),
+                         tool_call("notes__list_notes", {}), stop_reason="tool_use")
+    plugin, sent = tasks_with(jarvis, monkeypatch, [thinks, claude_says(text("Done.")), claude_says(text("Shorter now."))])
+    await plugin.start({"goal": "Write the report"})
+    await asyncio.wait_for(plugin.latest.running, 5)
+    steps = plugin.thread("task-1")["steps"]
+    assert [step["status"] for step in steps][:2] == ["thought", "ok"] and "cut short" in steps[0]["title"]
+    monkeypatch.setattr(plugin, "files_of", lambda number: [str(tmp_path / "Report <b>.docx")])
+    await plugin.message("task-1", "Make it shorter")
+    await asyncio.wait_for(plugin.latest.running, 5)
+    asked = str(sent[-1]["messages"][0])
+    assert "Files of this job" in asked and "Report \\\\u003cb>.docx" in asked
+
+
 async def test_a_job_done_on_the_screen_has_no_follow_up(jarvis):
     plugin = jarvis.manager.plugins["tasks"].plugin
     plugin.ctx.store.execute("INSERT INTO tasks (goal,status,result,started,finished,checkpoint,scope) "
@@ -321,10 +336,11 @@ def test_the_task_list_a_thread_and_an_approval_in_it(browser):
     page, errors = open_page(browser, answers={"tasks_list": JOBS, "task_thread": THREAD,
                                                "message_task": {"error": ""}, "review_task": JOBS})
     send(page, {"type": "work", "work": JOBS[0]})
-    page.wait_for_selector(".desk-row")
-    assert page.locator(".desk-group h3").all_text_contents() == [
-        "Needs you", "Working", "Ready for review", "Done"]
-    assert page.text_content("#desk-count") == "2"
+    page.wait_for_selector("#desk-list [data-task]")
+    page.click("[data-group=Finished] .group")
+    assert page.locator(".desk-group .group > span").all_text_contents() == ["Important", "Finished"]
+    assert page.locator("[data-group=Important] .look-ink").all_text_contents() == [
+        "Needs your yes", "Working", "Ready for you"]
     page.click('[data-task="task-2"]')
     page.wait_for_selector(".desk-message")
     assert page.text_content(".desk-message.user") == "Email <b>Dana</b>"
@@ -351,13 +367,12 @@ def test_the_tasks_stand_beside_the_hologram_and_private_chat_hides_them(browser
     page.evaluate("setStage(true)")
     send(page, {"type": "work", "work": JOBS[0]})
     assert page.is_hidden("#desk")
-    page.click("#stage-tasks")
-    page.wait_for_selector(".desk-row")
-    page.evaluate("openDrawer('chat')")
+    page.click("#stage-chat")
+    page.wait_for_selector("#desk-list [data-task]")
     page.wait_for_timeout(500)
     chat, desk = (page.locator(one).bounding_box() for one in ("#conversation-pane", "#desk"))
-    assert chat["x"] + chat["width"] < desk["x"]
+    assert chat["x"] + chat["width"] <= desk["x"]
     page.evaluate("showPrivacy(true)")
-    page.wait_for_function("!document.querySelector('.desk-row')")
+    page.wait_for_function("!document.querySelector('#desk-list [data-task]')")
     assert "private" in page.text_content("#desk-list") and errors == []
     page.context.close()

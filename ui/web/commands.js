@@ -5,6 +5,8 @@
   const list = $("command-list");
   const status = $("command-status");
   let choices = [], index = 0, generation = 0, timer, origin, projects;
+  const VIEWS = [["conversation", "Conversation", "Chat, tasks and files"], ["voice", "Voice mode", "Only you and Jarvis"],
+    ["ambient", "Big clock", "The time, and Jarvis"], ["mini", "Mini Jarvis", "A small window over other apps"]];
   const blocked = () => !$("confirm").hidden || !$("scrim").hidden ||
     !$("sunrise").hidden || !$("board").hidden || $("result-studio").open || document.body.dataset.state === "loading";
 
@@ -60,6 +62,7 @@
       Files: "M5 3h9l5 5v13H5z M14 3v6h5 M9 13h6 M9 17h4",
       Conversations: "M4 4h16v13H9l-5 4z M8 9h8 M8 13h5",
       Actions: "M5 19 18 6 M7 6h11v11",
+      Views: "M4 5h16v14H4z M9 5v14",
       Tasks: "M3 6l2 2 4-4 M12 6h9 M3 16l2 2 4-4 M12 16h9"
     }[group]);
     svg.append(path);
@@ -79,7 +82,7 @@
     list.replaceChildren();
     list.scrollTop = 0;
     input.removeAttribute("aria-activedescendant");
-    function add(group, title, note, action, safe = false, icon) {
+    function add(group, title, note, action, safe = false) {
       if (choices.at(-1)?.group !== group) {
         const heading = make("div", "command-group", group);
         heading.setAttribute("role", "presentation");
@@ -90,7 +93,7 @@
       row.id = "command-option-" + i;
       row.setAttribute("role", "option");
       row.setAttribute("aria-selected", "false");
-      const glyph = icon?.cloneNode(true) || symbol(group);
+      const glyph = symbol(group);
       glyph.setAttribute("aria-hidden", "true");
       row.append(glyph, make("span", "command-name", title), make("small", "", note));
       row.title = title + " · " + note;
@@ -100,14 +103,9 @@
       list.append(row);
       if (!i) select(0);
     }
-    for (const button of document.querySelectorAll("#signal-views [data-view]")) {
-      const title = button.querySelector("svg").nextSibling.textContent.trim();
-      const note = button.querySelector("small").textContent;
-      if ((!personal && button.dataset.view === "mini") || !matches(title + " " + note)) continue;
-      add("Views", title, note, () => {
-        if (!stageOn && button.dataset.view !== "mini") setStage(true);
-        button.click();
-      }, button.dataset.view !== "mini", button.querySelector("svg"));
+    for (const [name, title, note] of VIEWS) {
+      if ((!personal && name === "mini") || !matches(title + " " + note)) continue;
+      add("Views", title, note, () => showView(name), name !== "mini");
     }
     if (personal) {
       for (const [id, title, note] of [
@@ -119,7 +117,7 @@
         if (matches(title + " " + note)) add("Actions", title, note, () => $(id).click());
       }
       for (const job of [...backgroundJobs.values()].reverse()) {
-        if (matches(job.goal)) add("Tasks", job.goal, TASK_STATUS[job.status] || job.status, () => showBackgroundWork(job.id));
+        if (matches(job.goal)) add("Tasks", job.goal, TASK_STATUS[job.status] || job.status, () => openTask(job.id, true));
       }
     }
     const report = (suffix = "") => {

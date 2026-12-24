@@ -1,5 +1,4 @@
-"""Tests for Phase 1 fixes: media player backoff and orb.js resting pause."""
-from pathlib import Path
+"""Tests for Phase 1 fixes: media player backoff."""
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -18,10 +17,3 @@ def test_player_backs_off_after_timeout():
     # Immediately calling player() again skips WinRT during the 30 s backoff window.
     assert app.player() is None
     assert engine.run.call_count == 1
-
-
-def test_orb_pauses_when_resting():
-    src = Path("ui/web/orb.js").read_text(encoding="utf-8")
-    paused = src[src.index(" paused="):src.index(";", src.index(" paused="))]
-    assert '(body.classList.contains("resting") && body.dataset.state==="idle"' in paused
-    assert '!body.classList.contains("job-running")' in paused

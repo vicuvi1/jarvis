@@ -57,7 +57,8 @@ async def test_all_tools_are_safe_and_only_make_new_files(documents, jarvis):  #
              if name.startswith("documents__")}
     assert sorted(tools) == ["documents__make_chart", "documents__make_drawing",
                              "documents__make_excel", "documents__make_pdf",
-                             "documents__make_slides", "documents__make_word"]
+                             "documents__make_slides", "documents__make_word", "documents__read_lines",
+                             "documents__suggest_change"]
     assert all(tool.risk == "safe" for tool in tools.values())
 
 

@@ -25,7 +25,7 @@ Within **5 seconds** of opening Jarvis, the user can see what needs them, what i
 and what is finished, and can do everything without voice. The hologram stays the visual
 identity.
 
-## 2. Current state (verified)
+## 2. Current state (verified before the redesign of 2026-12-24; for today's window see design.md)
 
 Sizes (lines): `ui/web/app.js` 1825, `style.css` 1789, `ui/app.py` 1367, `orb.js` 823,
 `index.html` 784, `activity.js` 341, `settings.js` 303, `protocols.js` 299, `answer.js` 263,

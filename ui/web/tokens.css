@@ -4,10 +4,19 @@
    Appearance backdrops are the exceptions, because they are light and not interface. */
 :root {
   /* Graphite, darkest at the back */
-  --bg: #090b10;
-  --surface-1: #0f1219;
-  --surface-2: #161a23;
+  --bg: #07080d;
+  --surface-1: #0c0e15;
+  --surface-2: #12151e;
   --surface-3: #1f2430;
+  /* The parts of the main window: what Jarvis says, what you say, and thin edges */
+  --bubble: #141823;
+  --bubble-mine: #343a78;
+  --raised: #232838;
+  --hairline: #171b25;
+  --edge: #2b3142;
+  --edge-strong: #3a4256;
+  --paper: #eceff7;
+  --paper-ink: #171a24;
   --fill: rgba(190, 204, 255, 0.05);
   --fill-strong: rgba(190, 204, 255, 0.1);
   --line: rgba(190, 204, 255, 0.09);
@@ -15,8 +24,9 @@
   --scrim: rgba(4, 5, 9, 0.66);
 
   --text: #f1f3f9;
+  --soft: #c3cad9;
   --muted: #aeb6c7;
-  --faint: #8d96a9;
+  --faint: #98a1b5;
   --ink: #10131f;
 
   /* The one accent: what you can press, what is chosen, what has the keyboard */
@@ -26,7 +36,7 @@
   --accent-line: rgba(169, 184, 255, 0.36);
 
   /* Meanings. Amber only for "waiting for you", coral only for "went wrong". */
-  --success: #7fd9a9;
+  --success: #8fe6b4;
   --warning: #ffc670;
   --warning-soft: rgba(255, 198, 112, 0.09);
   --warning-line: rgba(255, 198, 112, 0.4);
@@ -39,16 +49,19 @@
   --thinking: #b9a3ff;
   --speaking: #86ccff;
   --loading: var(--thinking);
+  --idea: #c4adff;
+  --thought: #6a58b4;
 
-  /* Text: caption, small, buttons, reading, titles, headings, page titles, greeting */
+  /* Text: caption, small, buttons, reading, messages, titles, headings, page titles, voice mode */
   --fs-caption: 12px;
   --fs-small: 13px;
   --fs-ui: 14px;
   --fs-body: 15px;
+  --fs-message: 16px;
   --fs-title: 18px;
   --fs-heading: 24px;
   --fs-display: 32px;
-  --fs-hero: 44px;
+  --fs-hero: 42px;
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Mono", Consolas, monospace;
@@ -70,12 +83,20 @@ body.light:not(.stage-on) {
   --surface-1: #ffffff;
   --surface-2: #f0f1f7;
   --surface-3: #e6e8f1;
+  --bubble: #ffffff;
+  --bubble-mine: #dfe3ff;
+  --raised: #e6e8f1;
+  --hairline: #dfe2ec;
+  --edge: #cfd4e2;
+  --edge-strong: #b3bacd;
+  --paper: #ffffff;
   --fill: rgba(38, 48, 96, 0.04);
   --fill-strong: rgba(38, 48, 96, 0.09);
   --line: rgba(38, 48, 96, 0.12);
   --line-strong: rgba(38, 48, 96, 0.22);
   --scrim: rgba(28, 32, 52, 0.42);
   --text: #171a26;
+  --soft: #3a4154;
   --muted: #474e62;
   --faint: #596177;
   --ink: #ffffff;
@@ -93,6 +114,8 @@ body.light:not(.stage-on) {
   --listening: #17784a;
   --thinking: #6a48c8;
   --speaking: #1a6ea8;
+  --idea: #6a48c8;
+  --thought: #a493e6;
   --shadow-card: 0 1px 2px rgba(28, 32, 52, 0.06);
   --shadow-float: 0 24px 64px -20px rgba(28, 32, 52, 0.35), 0 2px 8px rgba(28, 32, 52, 0.08);
   color-scheme: light;

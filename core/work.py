@@ -56,6 +56,8 @@ STEP_NAMES = {
     "documents__make_pdf": "Make a PDF",
     "documents__make_slides": "Make slides",
     "documents__make_word": "Make a Word document",
+    "documents__read_lines": "Read the file",
+    "documents__suggest_change": "Suggest a change",
     "files__find": "Find files",
     "files__open": "Open a file",
     "files__read": "Read a file",
@@ -135,6 +137,11 @@ class Work:
     def add_step(self, call_id: str, tool: str, args: dict):
         self.steps.append({"id": call_id, "title": step_title(tool), "detail": step_detail(args),
                            "status": "running", "started": time.time(), "secs": None})
+
+    def add_thought(self, text: str):
+        """What the worker said between two steps, shown between them in the window."""
+        self.steps.append({"id": f"thought-{len(self.steps)}", "title": text, "detail": "", "status": "thought",
+                           "started": time.time(), "secs": None})
 
     def end_step(self, call_id: str, status: str, problem: str = "", *,
                  sources: list[dict] | None = None, reason: str = ""):

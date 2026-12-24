@@ -8,8 +8,7 @@ strong{color:white;font-size:20px;letter-spacing:-.6px;border-right:1px solid va
 small,#badge,.type{font-size:13px;color:var(--violet);background:#b9a1ff12;padding:4px 11px;border-radius:20px;margin-left:auto;font-weight:600}
 main{width:min(94%,970px);margin:auto;padding-bottom:24px}
 .intro{gap:8px;margin:10px 0 16px}
-#holo{width:160px;flex:none;aspect-ratio:1;position:relative}
-canvas{width:100%;height:100%}
+#holo{width:120px;margin:20px;flex:none;aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,#0d0c15 93%,transparent 96%),conic-gradient(from 90deg,#86ccff,#a9b8ff,#b9a3ff,#e3a5e6,#b9a3ff,#86ccff);box-shadow:0 0 40px -6px #b9a3ff}
 .eyebrow,.type{font-size:12px;letter-spacing:1.6px;text-transform:uppercase;font-weight:600;color:var(--violet)}
 h1,h2,p{margin:0}
 h1{font-size:clamp(30px,4vw,40px);letter-spacing:-1.5px;font-weight:600}
