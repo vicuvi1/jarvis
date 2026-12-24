@@ -223,7 +223,7 @@ def answers(empty=False):
         "spending": SPENDING, "activity": ACTIVITY, "about_you": ABOUT, "everything": everything,
         "automation": {"jobs": JOBS, "quiet": {"available": True, "on": False, "until": None}},
         "player": {"title": "Weightless", "artist": "Marconi Union", "paused": False, "volume": 40},
-        **talk_answers(), **prefs_answers(), "teach": {"learned": {"heard": "a chimer", "meant": "a timer", "whole": False}, "error": None},
+        **talk_answers(), **prefs_answers(), "talk.teach": {"learned": {"heard": "a chimer", "meant": "a timer", "whole": False}, "error": None},
         "corrections": [{"heard": "chimer", "meant": "timer", "whole": False}],
     }
 

@@ -44,7 +44,7 @@ const KEYS = [
   ["In the box", () => [
     ["Enter", "Send"], ["Shift+Enter", "New line"], ["↑", "Your last question"], ["/", "Commands like /timer and /note"], ["Ctrl+V", "Paste a picture"]]],
   ["In the talk log", () => [
-    ["↑ ↓", "Move"], ["Home End", "First and last row"], ["Space", "Play the recording"], ["E", "Fix the words"], ["X", "Select"], ["Shift+↓", "Select on"], ["Ctrl+A", "Select all that fit"], ["S G B", "Star, good, bad"], ["N", "Note"], ["/", "Search"]]],
+    ["↑ ↓", "Move"], ["Home End", "First and last row"], ["Space", "Play the recording"], ["E", "Fix the words"], ["X", "Select"], ["Shift+↓", "Select on"], ["Ctrl+A", "Select all that fit"], ["Ctrl+Z", "Undo"], ["S G B", "Star, good, bad"], ["N", "Note"], ["/", "Search"]]],
 ];
 const PLACES_KEYS = [
   ["Ctrl+L", null, "Talk log"],

@@ -59,6 +59,7 @@ class ChatTools:
             "SELECT id FROM turns WHERE conversation = ?", (conversation,))]
         self.app.conversations.delete(conversation)
         talk_log.delete_turns(self.app.db, self.app.recordings, turns)
+        self.app.talk.steps.forget()
         if self.app.claude_knows == conversation:
             self.app.leave_conversation()
             self.app.claude_knows = None

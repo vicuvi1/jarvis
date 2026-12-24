@@ -5,9 +5,10 @@ import time
 import pytest
 
 from core import mistakes, talk_log
+from core.turns import recording_path, save_recording
 from tests.desktop_page import chromium, open_page
 from tests.test_desktop_app import make_app
-from tests.test_talk_log import add
+from tests.test_talk_log import SOUND, add
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 NOW = time.time()
@@ -33,7 +34,7 @@ class Log:
         self.page.evaluate("""() => {
           const rest = window.pywebview.api;
           window.pywebview.api = new Proxy({}, {get: (_, name) => name === "then" ? undefined
-            : ["talk", "teach", "review_mistakes"].includes(name) ? (...args) => window.realApi(name, args) : rest[name]});
+            : ["talk", "review_mistakes"].includes(name) ? (...args) => window.realApi(name, args) : rest[name]});
         }""")
         self.page.keyboard.press("Control+l")
         self.page.wait_for_function("document.activeElement.id === 'turns'")
@@ -237,3 +238,86 @@ def test_changing_many_rows_keeps_the_place_in_the_list(log):
     log.says("Starred 2 turns.")
     assert before > 3000 and abs(log.page.evaluate("$('turns').scrollTop") - before) < 40
     assert log.page.evaluate("talkRows.length") == 230
+
+
+# Undo
+
+def test_ctrl_z_takes_back_one_step_after_the_other(log, app):
+    log = log("Next song", ("Set a chimer for ten minutes", "I can't set a chimer."))
+    app.settings.set("corrections", [{"heard": "a chimer", "meant": "a chime", "whole": False}])
+    log.keys("ArrowDown", "s", "b", "e")
+    log.page.keyboard.type("Set a timer for ten minutes")
+    log.keys("Enter")
+    log.says("Learned.")
+    log.keys("n")
+    log.page.keyboard.type("set the timer")
+    log.keys("Escape")
+    log.says("Noted for the report.")
+    assert "Your note" in mistakes.report(app.db)
+
+    log.keys("Control+z")
+    log.says("Took back the note on this turn.")
+    assert log.value("note", 0) is None and "Your note" not in mistakes.report(app.db)
+    log.keys("Control+z")
+    log.says("Took back the correction “a chimer” → “a timer”.")
+    assert app.settings.get("corrections") == [{"heard": "a chimer", "meant": "a chime", "whole": False}]
+    log.keys("Control+z")
+    log.says("Took back the mark on this turn.")
+    assert log.value("rating", 0) is None and log.value("starred", 0) == 1
+    log.keys("Control+z")
+    log.says("Took back the star on this turn.")
+    log.keys("Control+z")
+    log.says("There is nothing to take back.")
+    assert log.value("starred", 0) is None
+
+
+def test_a_deleted_turn_comes_back_whole_within_a_minute(log, app, tmp_path):
+    log = log("Next song", "My secret plan")
+    gone = log.ids[0]
+    save_recording(app.recordings, gone, SOUND, 16000)
+    talk_log.set_notes(app.db, {gone: "about the plan"})
+    before = app.db.execute("SELECT * FROM turns WHERE id = ?", (gone,)).fetchone()
+    log.keys("ArrowDown")
+    delete = log.page.locator("#talk-detail button:has-text('Delete')")
+    delete.click()
+    delete.click()
+    log.says("Deleted the words and recordings of 1 turn.")
+    assert log.value("text", 0) is None and not recording_path(app.recordings, gone).exists()
+    assert b"secret plan" not in b"".join(file.read_bytes() for file in tmp_path.rglob("*.db*")), "the disk is clean at once"
+    assert "secret" not in mistakes.report(app.db)
+
+    log.page.click("#talk-note button:has-text('Undo')")
+    log.says("Took back the deletion of this turn.")
+    assert app.db.execute("SELECT * FROM turns WHERE id = ?", (gone,)).fetchone() == before
+    assert recording_path(app.recordings, gone).exists() and "about the plan" in mistakes.report(app.db)
+    assert "My secret plan" in log.row(0).inner_text()
+
+
+def test_undo_after_a_change_of_many_turns(log):
+    log = log("Next song", "Volume to 30", "Open Notion")
+    log.keys("ArrowDown", "s", "Shift+ArrowDown", "Shift+ArrowDown", "s")
+    log.says("Starred 3 turns.")
+    log.keys("Control+z")
+    log.says("Took back the star on 3 turns.")
+    assert [log.value("starred", place) for place in range(3)] == [1, None, None]
+
+
+def test_deleted_words_leave_the_memory_and_never_come_back_after_a_bigger_deletion(app, monkeypatch):
+    turn = add(app.db, "My secret plan")
+    app.talk.do("star", [turn], True)
+    app.talk.do("delete", [turn])
+    assert app.talk.steps.steps[-1]["until"] - time.time() <= 60
+    monkeypatch.setattr("core.talk_undo.time.time", lambda: NOW + 3600)
+    app.talk.steps.drop_old()
+    assert [step["what"] for step in app.talk.steps.steps] == ["the star on this turn"]
+    plan = app.plan_deletion("talk_log_text")
+    app.delete_saved("talk_log_text", plan["token"])
+    assert app.talk.do("take_back") is None
+
+
+def test_an_answer_that_is_still_growing_is_not_cut_by_an_undo(app):
+    turn = add(app.db, "Tell me a story", "Once")
+    app.talk.do("star", [turn], True)
+    app.db.execute("UPDATE turns SET reply = 'Once upon a time' WHERE id = ?", (turn,))
+    app.talk.do("take_back")
+    assert app.db.execute("SELECT reply, starred FROM turns WHERE id = ?", (turn,)).fetchone() == ("Once upon a time", None)

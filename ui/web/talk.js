@@ -457,7 +457,7 @@ const rowOf = (id) => document.querySelector(`.talk-row[data-turn="${id}"]`);
 
 function redrawTurn(id) {
   const turn = talkTurn(id), row = rowOf(id);
-  if (!turn || !row) return;
+  if (!turn || !row || row.querySelector("input[type=text]")) return; // never under the user's typing
   const fresh = talkRow(turn, shownColumns());
   fresh.classList.toggle("inside", row.classList.contains("inside"));
   row.replaceWith(fresh);
@@ -596,7 +596,7 @@ function noteField(turn) {
     turn.note = field.value.trim();
     await talk("note", [turn.id], turn.note);
     redrawTurn(turn.id);
-    talkNote(turn.note ? "Noted for the report." : "Note removed.");
+    talkNote(turn.note ? "Noted for the report." : "Note removed.", undoButton());
   });
   label.append(field);
   return label;
@@ -609,7 +609,7 @@ const theseTurns = () => (talkPicked.size ? [...talkPicked] : talkChosen ? [talk
 async function turnsChanged(ids, text) {
   if (ids.length > 1) {
     await loadTalk(true);
-    talkNote(text);
+    talkNote(text, undoButton());
   } else {
     redrawTurn(ids[0]);
     if (ids[0] === talkChosen) renderTalkDetail(talkTurn(ids[0]));
@@ -635,6 +635,17 @@ async function rateTurns(ids, rating) {
   await turnsChanged(ids, mark ? `Marked ${ids.length} turns as ${mark > 0 ? "good" : "bad"}.` : `Took the mark off ${ids.length} turns.`);
 }
 
+/* Ctrl+Z: the last star, mark, note, correction or deletion, then the one before it */
+async function takeBack() {
+  const undone = await talk("take_back");
+  if (!undone) return talkNote("There is nothing to take back.");
+  await loadTalk(true);
+  rowOf(undone.ids[0])?.scrollIntoView({ block: "nearest" });
+  talkNote(`Took back ${undone.what}.`);
+}
+
+const undoButton = () => Object.assign(smallButton("Undo", takeBack), { title: "Ctrl+Z" });
+
 function noteTurns() {
   if (talkPicked.size) $("talk-note-form").showPopover();
   else $("talk-turn-note")?.focus();
@@ -646,9 +657,9 @@ async function deleteTurns(ids) {
     talkPicked.delete(id);
     talkDrafts.delete(id);
   }
-  chooseTurn(null);
-  await loadTalk();
-  talkNote(`Deleted the words and recordings of ${some(count, "turn", "turns")}. The conversation itself and older backups still have the text.`);
+  closeTalkDetail();
+  await loadTalk(true);
+  talkNote(`Deleted the words and recordings of ${some(count, "turn", "turns")}. The conversation itself and older backups still have the text. For a minute you can take it back:`, undoButton());
 }
 
 /* Fixing the words teaches the correction; then the right sentence can be sent. */
@@ -659,7 +670,7 @@ function askFromTalk(text) {
 }
 
 async function teachWords(turn, meant) {
-  const { learned, error } = await window.pywebview.api.teach(turn.text, meant);
+  const { learned, error } = await talk("teach", turn.text, meant);
   if (error) return { error };
   countOnTab("words", "");
   talkDrafts.delete(turn.id);
@@ -729,6 +740,7 @@ function editWords(id) {
   const close = () => {
     if (over) return;
     over = true;
+    input.remove();
     redrawTurn(id);
   };
   const back = () => {
@@ -747,7 +759,7 @@ function editWords(id) {
     const answer = await teachWords(turn, meant);
     if (answer.error) return talkNote(answer.error);
     back();
-    talkNote(answer.text, smallButton("Ask it again", () => askFromTalk(meant)));
+    talkNote(answer.text, smallButton("Ask it again", () => askFromTalk(meant)), undoButton());
   });
   input.addEventListener("blur", () => {
     if (over) return;
@@ -929,7 +941,7 @@ function renderWrongWords(words) {
     row.append(make("span", "memory-text", `“${word.meant}” was heard as “${word.heard}” ${word.times === 1 ? "once" : `${word.times} times`}${word.taught ? ", put right since you taught it" : ""}`));
     if (!word.taught) {
       row.append(smallButton("Teach it", async () => {
-        const { error, learned } = await window.pywebview.api.teach(word.sentence, word.said);
+        const { error, learned } = await talk("teach", word.sentence, word.said);
         $("talk-words-note").textContent = error || `Learned: ${correctionText(learned)}`;
         renderWrongWords(await talk("words"));
       }));
@@ -1034,7 +1046,7 @@ $("talk-note-form").addEventListener("submit", async (event) => {
   $("talk-note-form").hidePopover();
   await talk("add_note", ids, note);
   await loadTalk(true);
-  talkNote(`Added the note to ${some(ids.length, "turn", "turns")}.`);
+  talkNote(`Added the note to ${some(ids.length, "turn", "turns")}.`, undoButton());
 });
 for (const button of document.querySelectorAll("[data-export]")) {
   button.addEventListener("click", async () => {
@@ -1085,7 +1097,7 @@ function talkKey(event) {
     return () => { $("turns").focus({ preventScroll: true }); moveChosen(0); };
   }
   if (typing) return null;
-  if (event.ctrlKey) return event.key.toLowerCase() === "a" && !event.shiftKey ? pickAll : null;
+  if (event.ctrlKey) return event.shiftKey ? null : { a: pickAll, z: takeBack }[event.key.toLowerCase()];
   if (event.key === " " && event.target.closest?.("button")) return null;
   const reading = event.target.closest?.("#talk-detail") && !event.key.startsWith("Arrow");
   if (event.key in MOVE_KEYS) return reading ? null : () => moveChosen(MOVE_KEYS[event.key](), event.shiftKey);

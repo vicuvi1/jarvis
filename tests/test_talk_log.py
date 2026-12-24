@@ -258,8 +258,8 @@ def test_the_talk_log_in_the_window(browser):
     page.keyboard.press("e")
     page.keyboard.type("Set a timer for ten minutes")
     page.keyboard.press("Enter")
-    page.wait_for_function("window.calls.some(call => call[0] === 'teach')")
-    assert page.evaluate("window.calls.find(call => call[0] === 'teach')") == ["teach", second["text"], "Set a timer for ten minutes"]
+    page.wait_for_function("window.calls.some(call => call[1] === 'teach')")
+    assert talk_calls(page, "teach") == [[second["text"], "Set a timer for ten minutes"]]
 
     page.locator(".talk-row[data-turn] .talk-pick input").nth(0).click()
     page.locator(".talk-row[data-turn] .talk-pick input").nth(3).click(modifiers=["Shift"])

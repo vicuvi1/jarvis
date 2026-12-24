@@ -9,14 +9,14 @@ from datetime import datetime
 
 from loguru import logger
 
-from core import instant, mistakes, talk_log
+from core import instant, mistakes, talk_log, talk_undo
 from core.clipboard import set_clipboard_text
 from core.turns import read_samples, recording_path, speed_per_ai
 from ui.made_files import made_folders
 from voice.corrections import learn
 from voice.custom_words import parse_words
 
-ACTIONS = {"page", "ids", "sums", "insights", "words", "star", "rate", "note", "add_note", "delete", "copy", "export", "day", "reviewed",
+ACTIONS = {"page", "ids", "sums", "insights", "words", "star", "rate", "note", "add_note", "delete", "teach", "take_back", "copy", "export", "day", "reviewed",
            "find", "compare", "ask", "add_word", "save_look", "make_instant", "drop_instant"}
 INSIGHT_DAYS = 30
 SPEED_DAYS = 7
@@ -27,10 +27,15 @@ ABOUT_ROWS = (
 PRIVATE = "Leave private chat first."
 
 
+def these(ids: list[int]) -> str:
+    return f"{len(ids)} turns" if len(ids) > 1 else "this turn"
+
+
 class TalkPage:
     def __init__(self, app):
         self.app = app
         self.undo: dict | None = None
+        self.steps = talk_undo.Steps()
 
     def do(self, action: str, *args):
         if action not in ACTIONS:
@@ -99,20 +104,39 @@ class TalkPage:
 
     # One turn, or a few
 
+    def take_back(self) -> dict | None:
+        """The last thing the user did here (Ctrl+Z)."""
+        return self.steps.take_back()
+
     def star(self, ids: list[int], on: bool):
+        self.steps.add(f"the star on {these(ids)}", ids, talk_undo.marks(self.db, ids, "starred"))
         talk_log.star(self.db, ids, on)
 
     def rate(self, ids: list[int], rating: int | None):
+        self.steps.add(f"the mark on {these(ids)}", ids, talk_undo.marks(self.db, ids, "rating"))
         talk_log.rate(self.db, ids, rating)
 
     def note(self, ids: list[int], note: str):
+        self.steps.add(f"the note on {these(ids)}", ids, talk_undo.marks(self.db, ids, "note"))
         talk_log.set_notes(self.db, dict.fromkeys(ids, note))
 
     def add_note(self, ids: list[int], note: str):
+        self.steps.add(f"the note on {these(ids)}", ids, talk_undo.marks(self.db, ids, "note"))
         have = talk_log.rows_of(self.db, ids, "id, note")
         talk_log.set_notes(self.db, {turn_id: talk_log.with_note(old, note) for turn_id, old in have})
 
+    def teach(self, heard: str, meant: str) -> dict:
+        before = self.app.settings.get("corrections")
+        answer = self.app.teach(heard, meant)
+        if learned := answer["learned"]:
+            self.steps.add(f"the correction “{learned['heard']}” → “{learned['meant']}”", [],
+                           talk_undo.correction(self.app.settings, before, learned))
+        return answer
+
     def delete(self, ids: list[int]) -> int:
+        """Gone from the disk at once; for a minute it can still be taken back from memory."""
+        self.steps.add(f"the deletion of {these(ids)}", ids,
+                       talk_undo.whole_turns(self.db, self.app.recordings, ids), talk_undo.DELETED_SECS)
         return talk_log.delete_turns(self.db, self.app.recordings, ids)
 
     def reviewed(self, ids: list[int]) -> int:
