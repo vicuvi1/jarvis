@@ -80,6 +80,17 @@
     </header>
 
     <div id="banner" class="banner" role="alert" hidden></div>
+    <section id="broken" class="broken" role="alert" hidden>
+      <h2>Jarvis can't listen or speak right now</h2>
+      <p id="broken-what"></p>
+      <p class="note">It tries again by itself every 30 seconds. Your notes, tasks and settings are safe and still open here.</p>
+      <div class="setting-actions">
+        <button id="broken-retry" type="button" class="primary small">Try now</button>
+        <button id="broken-copy" type="button" class="secondary small">Copy for Claude</button>
+        <span id="broken-note" class="note" role="status"></span>
+      </div>
+      <details><summary>What gets copied</summary><pre id="broken-report"></pre></details>
+    </section>
 
     <section class="hero">
       <button id="talk" class="eclipse" aria-label="Hold to talk">
@@ -144,6 +155,11 @@
             <button type="submit" class="secondary small">Add</button>
           </form>
           <ul id="todo-list" class="memories"></ul>
+        </div>
+        <div id="clips-card" class="thing-card" hidden>
+          <h3>Copied</h3>
+          <ul id="clips" class="memories"></ul>
+          <button id="clips-on" type="button" class="idea">Keep what I copy for a day</button>
         </div>
         <div id="goals-card" class="thing-card">
           <h3>Goals</h3>
@@ -351,6 +367,10 @@
           </div>
         </section>
         <section class="card" data-tab="general">
+          <h3>Backups and a second PC</h3>
+          <div id="care-rows"></div>
+        </section>
+        <section class="card" data-tab="general">
           <h3>Updates</h3>
           <div class="setting">
             <span class="setting-text"><span id="update-version" class="setting-title">Jarvis</span><span id="update-status" role="status" class="note">Looking…</span></span>
@@ -427,6 +447,13 @@
             <span class="switch"><input id="speak-phone" type="checkbox"><span class="track"></span></span>
           </label>
           <p id="alert-feedback" class="note" role="status">Changes save automatically.</p>
+        </section>
+        <section class="card alert-card" data-tab="alerts" hidden>
+          <h3>Games and presentations</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Wait while something is full screen</span><span class="note">Jarvis tells you afterwards, in one go. Timers, alarms and reminders still come.</span></span>
+            <span class="switch"><input id="quiet-full-screen" type="checkbox"><span class="track"></span></span>
+          </label>
         </section>
         <section class="card alert-card" data-tab="alerts" hidden>
           <h3>Mini Jarvis</h3>
@@ -542,7 +569,7 @@
 
         <section class="card" data-tab="keys">
           <h3>Keys</h3>
-          <div class="row"><div class="note">Every key of the window on one sheet. You can also press “?”.</div><button id="keys-button" type="button" class="secondary small">Show all keys</button></div>
+          <div class="setting"><span class="note">Every key of the window on one sheet. You can also press “?”.</span><span class="setting-actions"><button id="keys-button" type="button" class="secondary small">Show all keys</button></span></div>
           <div class="setting">
             <span class="setting-text"><span class="setting-title">Talk</span><span class="note">Hold it and speak.</span></span>
             <kbd>Ctrl+1</kbd>

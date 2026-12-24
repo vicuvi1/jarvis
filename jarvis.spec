@@ -63,8 +63,13 @@ analysis = Analysis(
     datas=datas,
     binaries=binaries,
     hiddenimports=hiddenimports,
-    excludes=["tkinter", "pytest", "IPython"],
+    excludes=["tkinter", "pytest", "IPython", "scipy"],  # scipy: only scripts/voice_search.py uses it
 )
+# Google's package carries the description of all 600 of its services (110 MB). Jarvis uses two.
+# Taken out here, because PyInstaller's own recipe for that package adds them too.
+GOOGLE_SERVICES = {"calendar.v3.json", "gmail.v1.json"}
+analysis.datas = [entry for entry in analysis.datas
+                  if "discovery_cache" not in entry[0] or not entry[0].endswith(".json") or Path(entry[0]).name in GOOGLE_SERVICES]
 pyz = PYZ(analysis.pure)
 exe = EXE(
     pyz,

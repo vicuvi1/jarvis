@@ -59,6 +59,11 @@ def full_screen_in_front() -> bool:
     return state.value in FULL_SCREEN
 
 
+def other_app_full_screen(own_window) -> bool:
+    """The same, but Jarvis's own big screen doesn't count."""
+    return full_screen_in_front() and windows().GetForegroundWindow() != handle(own_window)
+
+
 class MiniApi:
     """What the buttons of the small window may do."""
 

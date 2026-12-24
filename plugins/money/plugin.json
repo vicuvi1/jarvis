@@ -1,0 +1,20 @@
+{
+  "name": "money",
+  "version": "1.0.0",
+  "description": "Write down what you spend by voice, in your Finance Helper: \"I spent 35 lei on coffee\", \"log 120 lunch yesterday\", \"I got 500 for tutoring\". \"What can I still spend today?\" asks Finance Helper. Needs the private link from Finance Helper. The amount and the words go only to that link.",
+  "class": "MoneyPlugin",
+  "enabled": true,
+  "permissions": [
+    "network",
+    "secrets"
+  ],
+  "settings": {
+    "link": {
+      "type": "string",
+      "title": "Finance Helper link",
+      "description": "In Finance Helper: Settings, payments from your phone. Copy the private link (it ends in /api/capture?k=…). Kept in Windows Credential Manager.",
+      "default": "",
+      "secret": true
+    }
+  }
+}

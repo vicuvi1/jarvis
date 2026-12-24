@@ -425,6 +425,21 @@ Each plugin = folder `plugins/<name>/` with:
   now" only count what is already saved, without Claude
 - `plugins/goals` (steps, due day, sessions done) and `plugins/habits` (a tick per day, streaks): said in one sentence, shown on My
   things. `plugins/inbox/piles.py` sorts unread email by plain rules first; one Haiku call only for what is left, as untrusted data
+- Services of the user's own, each a small plugin with its key in the keyring: `money` (Finance Helper's capture link; "confirm"),
+  `notion` ("confirm"), `lights` (Home Assistant; lights "safe", the rest `switch` "confirm", doors/locks/gates/alarms never, and the
+  token only goes to a home address or https). `prices` reads a page's published price once a day. `timetable` hands its events to
+  `google__calendar_add_many` (one yes for all, weekly rules). `interpreter` takes "steer" words while it runs, and only speaks
+- Full screen (`core/alerts.py` `full_screen`, `NEVER_WAIT`): other alerts wait in `held_alerts` (`ui/app.py`) and are told in one go.
+  Bus topics `"found_files"` (buttons under the answer) and `"shared_picture"` (a photo from the companion)
+- `ui/sync.py`: settings and protocols to a second PC through a shared folder, only by click; protocols arrive without triggers.
+  `plugins/windows/layouts.py`: named window layouts; it moves open windows and never opens or closes one
+- Start: the voice code is imported while the window opens, Parakeet and the turn model load in a thread while the plugins start,
+  hearing and voice load side by side, and MCP servers join later (`add_mcp_tools` in `brain/pipeline.py`). Never wait for a server in
+  `_start`. `VoiceEngine.stages` holds the seconds, shown in Settings > Speed
+- A voice part that stopped sends event `"broken"` `{"error"}`; `ui/broken.py` turns it into plain words and the report behind "Copy
+  for Claude" (no keys, emails or user name). No microphone is an ordinary error
+- Installer size: `jarvis.spec` keeps two of Google's service files and leaves scipy out (`voice/colour.py` has its own filters)
+- Screens are checked at 1920x1080, 1440x900 and 1024x768 with `scripts/ui_tour.py`, which also prints cut-off text
 - Without internet `core/offline.py` asks a model of Ollama on this PC (setting `offline_model`): no tools, no history
 - `core/questions.py` picks the few questions about mistakes only the user can answer, with plain rules
 - Protocols (`plugins/protocols`, page `ui/protocols.py` + `ui/web/protocols.js`): the user's own lists of

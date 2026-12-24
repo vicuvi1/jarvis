@@ -193,6 +193,30 @@ def when_field(value: str) -> dict:
     return {"dateTime": datetime.fromisoformat(value).astimezone().isoformat()}
 
 
+MOST_EVENTS_AT_ONCE = 60
+
+
+def repeated(event: dict, zone: str) -> dict:
+    """start, end and, for a weekly one, the rule. A repeating event needs the name of its time zone."""
+    if not event.get("weekly_until"):
+        return {"start": when_field(event["start"]), "end": end_field(event["end"])}
+    if "T" not in event["start"]:
+        raise ValueError("A repeating event needs a time.")
+    until = datetime.fromisoformat(event["weekly_until"]).date()
+    at = {key: {"dateTime": datetime.fromisoformat(event[key]).isoformat(), "timeZone": zone} for key in ("start", "end")}
+    return at | {"recurrence": [f"RRULE:FREQ=WEEKLY;INTERVAL={event.get('every_weeks') or 1};UNTIL={until:%Y%m%d}T235959Z"]}
+
+
+def planned_line(event: dict) -> str:
+    """One line of the yes card: "Algorithms: Mon 09:00-10:30, each week until 2027-06-04"."""
+    if "T" not in event["start"]:
+        return f"{event['title']}: {event['start']}"
+    start = datetime.fromisoformat(event["start"])
+    line = f"{event['title']}: {start:%a %d %b %H:%M}-{event['end'].split('T')[-1][:5]}"
+    often = "each week" if event.get("every_weeks", 1) == 1 else "every second week"
+    return line + (f", {often} until {event['weekly_until']}" if event.get("weekly_until") else "")
+
+
 def next_day(date: str) -> str:
     return (datetime.fromisoformat(date) + timedelta(days=1)).date().isoformat()
 
@@ -437,6 +461,18 @@ class GooglePlugin(BasePlugin):
                      "required": ["title", "start"]},
                  handler=self.calendar_add_event, risk="confirm",
                  confirm_prompt="Add {title} to your calendar on {start}?", preview=event_preview),
+            Tool(name="calendar_add_many",
+                 description="Add several events with one yes, like a timetable (timetable__events gives them ready). weekly_until: "
+                             "repeat every week (or every_weeks 2) until that day.",
+                 input_schema={"type": "object", "required": ["events"], "properties": {"events": {
+                     "type": "array", "minItems": 1, "maxItems": MOST_EVENTS_AT_ONCE, "items": {
+                         "type": "object", "required": ["title", "start", "end"], "properties": {
+                             "title": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"},
+                             "location": {"type": "string"}, "weekly_until": {"type": "string", "description": "YYYY-MM-DD"},
+                             "every_weeks": {"type": "integer", "enum": [1, 2]}}}}}},
+                 handler=self.calendar_add_many, risk="confirm",
+                 confirm_prompt=lambda args: f"Add these {len(args['events'])} events to your calendar?",
+                 preview=lambda args: "\n".join(planned_line(event) for event in args["events"])),
             Tool(name="calendar_update_event",
                  description="Move or rename an event. event_id is the [id ...] from the event "
                              "lists (never say ids out loud); title is the event's title as it "
@@ -530,6 +566,27 @@ class GooglePlugin(BasePlugin):
                       and found.get("status") != "cancelled")
             proof = receipt("event_created", made["id"], f"{args['title']} on {args['start']}", ok)
             return ToolResult(f"Added {args['title']}." + ("" if ok else UNCHECKED), receipt=proof)
+        return await self.call(add, "calendar", "v3", sign_in=not args.get("background"))
+
+    async def calendar_add_many(self, args: dict) -> ToolResult:
+        """Stops at the first one Google refuses and says exactly how many are in."""
+        def add(api):
+            zone = api.events().list(calendarId="primary", maxResults=1).execute().get("timeZone") or "UTC"
+            made = []
+            for event in args["events"]:
+                body = {"summary": event["title"], "location": event.get("location", ""), **repeated(event, zone)}
+                try:
+                    made.append(write(api.events().insert(calendarId="primary", body=body))["id"])
+                except Exception:
+                    if not made:
+                        raise
+                    self.ctx.log.warning("Adding several events stopped in the middle")
+                    return ToolResult(f"Google took {len(made)} of {len(args['events'])} events and then stopped. The first missing one "
+                                      f"is {event['title']}; look in the calendar before adding it again.", is_error=True, reason="unknown_outcome")
+            last = read_back(lambda: api.events().get(calendarId="primary", eventId=made[-1]).execute())
+            ok = bool(last and last.get("status") != "cancelled")
+            return ToolResult(f"Added {len(made)} events." + ("" if ok else UNCHECKED),
+                              receipt=receipt("event_created", made[0], f"{len(made)} events", ok))
         return await self.call(add, "calendar", "v3", sign_in=not args.get("background"))
 
     async def calendar_update_event(self, args: dict) -> ToolResult:

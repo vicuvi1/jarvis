@@ -27,7 +27,7 @@ from PIL import Image
 
 from core.continuity import worker_scope
 from core.pictures import to_jpeg
-from core.plugin import BasePlugin, Tool, ToolResult
+from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 HOME_FOLDERS = ("Documents", "Downloads", "Desktop")
 SKIP_FOLDERS = {"node_modules", "__pycache__", "venv", "site-packages", "appdata", "$recycle.bin"}
@@ -42,6 +42,16 @@ OPEN_TYPES = TEXT_TYPES - {".py", ".js", ".ts", ".html"} | {
     ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".odt", ".epub",
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".mp3", ".wav", ".flac", ".m4a",
     ".mp4", ".mkv", ".mov", ".avi", ".zip"}
+# What people call files, for "find my tax pdf"
+KINDS = {"pdf": (".pdf",), "word file": (".docx", ".doc"), "word document": (".docx", ".doc"),
+         "spreadsheet": (".xlsx", ".xls", ".csv"), "excel file": (".xlsx", ".xls"), "presentation": (".pptx", ".ppt"),
+         "photo": (".jpg", ".jpeg", ".png"), "picture": (".png", ".jpg", ".jpeg", ".gif", ".webp"),
+         "document": (".pdf", ".docx", ".doc", ".odt", ".txt", ".md"), "file": ()}
+KIND = "(?P<kind>" + "|".join(sorted(KINDS, key=len, reverse=True)) + ")s?"
+WHEN = {"today": 1, "yesterday": 2, "this week": 7, "last week": 14, "this month": 31, "last month": 62}
+SINCE = "(?: from (?P<when>" + "|".join(WHEN) + "))?"
+LOOK_FOR = r"(?:find|look for|search for|where is|where's|show me)(?: me)? (?:my |the |a |that )?(?:latest |newest |last )?"
+SHOWN_FILES = 6
 PICTURE_TYPES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 MAX_GIVEN = 5
 CANT_READ = "I can read PDF, Word and text files, and look at pictures. Not {kind} files."
@@ -411,6 +421,40 @@ class FilesPlugin(BasePlugin):
         inside = temporary or any(real.is_relative_to(folder.resolve()) for folder in self.folders())
         return real if inside and real.is_file() else None
 
+    def intents(self) -> list[Intent]:
+        return [Intent(patterns=[LOOK_FOR + KIND + r"(?: (?:called|named|about|with|on|for) (?:my |the )?(?P<words>.+?))?" + SINCE,
+                                 LOOK_FOR + r"(?P<words>.+?) " + KIND + SINCE],
+                       handler=self.find_intent, examples=["Find the PDF about taxes", "Where is my thesis document?"])]
+
+    async def find_intent(self, match: IntentMatch) -> str | None:
+        """By name first, then by words inside. Nothing found: Claude tries with other words."""
+        said = (match.groups.get("words") or "").lower()
+        words = [word for word in re.findall(r"\w+", said) if word not in ("the", "my", "a", "of")]
+        if not words and not match.groups.get("when"):
+            return None
+        kinds = KINDS[match.groups["kind"].lower()]
+        days = WHEN.get((match.groups.get("when") or "").lower())
+        since = time.time() - days * 86400 if days else 0.0
+        found = await asyncio.to_thread(find_files, self.folders(), words, "", since)
+        paths = [Path(path) for score, _, _, path in found if score == len(words) and (not kinds or path.lower().endswith(kinds))]
+        if not paths and words and self.ctx.settings.get("search_inside"):
+            paths = [Path(path) for path, changed, _ in search_index(self.ctx.store, said)
+                     if changed >= since and self.allowed(path) and (not kinds or path.lower().endswith(kinds))]
+        if not paths:
+            return None
+        await self.show_found(paths)
+        return f"I found it: {paths[0].stem}." if len(paths) == 1 else f"I found {len(paths)}. The best match is {paths[0].stem}."
+
+    async def show_found(self, paths: list[Path]):
+        """Buttons in the window to open them (bus topic "found_files")."""
+        files = []
+        for path in paths[:SHOWN_FILES]:
+            try:
+                files.append({"name": path.name, "folder": path.parent.name, "path": str(path), "changed": path.stat().st_mtime})
+            except OSError:
+                continue
+        await self.ctx.bus.publish("found_files", files)
+
     def tools(self) -> list[Tool]:
         path_schema = {"type": "object", "required": ["path"], "properties": {
             "path": {"type": "string", "description": "Full path, from find"}}}
@@ -468,6 +512,8 @@ class FilesPlugin(BasePlugin):
             find_files, self.folders(), words, f".{extension}" if extension else "", newer_than)
         if not found:
             return ToolResult("No file matches. Try fewer or other words.")
+        if worker_scope.get() is None:
+            await self.show_found([Path(path) for _, _, _, path in found])
         lines = [f"{path} | {size_text(size)} | changed {datetime.fromtimestamp(changed):%Y-%m-%d %H:%M}"
                  for _, changed, size, path in found[:MAX_RESULTS]]
         if len(found) > MAX_RESULTS:

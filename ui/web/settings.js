@@ -189,7 +189,7 @@ function filterButton(text, pressed, onClick) {
 }
 
 async function refreshPerformance() {
-  const { rows, cuts, gaps, weeks } = await window.pywebview.api.performance();
+  const { rows, cuts, gaps, weeks, start } = await window.pywebview.api.performance();
   const measures = [
     ["turns", "Requests"], ["ms", "Average to audio", " ms"], ["instant", "Instant replies", "%"],
     ["missed", "Missed speech"], ["cuts", "False interruptions"], ["success", "Tool success", "%"],
@@ -222,9 +222,16 @@ async function refreshPerformance() {
   }));
   const cpu = rows.length ? `Jarvis CPU during startup of replies · ${mean(samples("cpu")).toFixed(1)}%. ` : "";
   $("performance-health").textContent = cpu +
-    `Last 24 hours · ${cuts} speech interruptions · ${gaps} output gaps over 150 ms, including possible pauses.`;
+    startLine(start) + `Last 24 hours · ${cuts} speech interruptions · ${gaps} output gaps over 150 ms, including possible pauses.`;
 }
 
+
+/* How long the last start took, from opening Jarvis and from the window being there */
+function startLine(start) {
+  if (!start?.ready) return "";
+  return `Last start · window after ${start.window} s, then ${start.ready} s until Mic ready ` +
+    `(plugins ${start.plugins ?? 0} s, speech recognition ${start.ears} s, voice ${start.voice} s, partly at the same time). `;
+}
 
 function showSettingsTab(tab) {
   document.querySelector(".settings-footer").hidden = ["alerts", "speed"].includes(tab);
@@ -400,6 +407,7 @@ function phoneAlertKinds(value) {
 
 function fillAlerts() {
   const prefs = state.settings;
+  $("quiet-full-screen").checked = prefs.quiet_full_screen !== false;
   $("mini-window").checked = prefs.mini_window;
   for (const input of document.querySelectorAll("[data-alert]")) {
     input.value = prefs[input.dataset.alert];

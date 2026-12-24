@@ -1476,6 +1476,14 @@ body.stage-on .confirm-card:not([hidden]) { position: fixed; z-index: 9; left: 5
 body.stage-on.chat-open .confirm-card:not([hidden]) { position: static; width: var(--column); transform: none; }
 .stage-audio { padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--surface-1); color: var(--muted); font-size: var(--fs-caption); }
 .stage-audio[hidden] { display: none; }
+.broken { width: 100%; max-width: 780px; margin: 0 auto 16px; padding: 20px 22px; border: 1px solid var(--danger); border-radius: var(--r-lg); background: var(--surface-2); }
+.broken[hidden] { display: none; }
+.broken h2 { margin: 0 0 8px; font-size: var(--fs-title); }
+.broken p { margin: 0 0 8px; }
+.broken .setting-actions { justify-content: flex-start; margin: 14px 0 10px; }
+.broken summary { color: var(--muted); font-size: var(--fs-caption); cursor: pointer; }
+.broken pre { max-height: 220px; margin: 10px 0 0; overflow: auto; font-size: var(--fs-caption); white-space: pre-wrap; user-select: text; }
+body.stage-on .broken { position: fixed; z-index: 9; top: 76px; left: 50%; width: min(720px, calc(100% - 48px)); transform: translateX(-50%); }
 body.stage-on .banner { background: color-mix(in srgb, var(--danger) 12%, var(--surface-2)); text-wrap: balance; width: fit-content; max-width: min(720px, calc(100% - 48px)); position: fixed; z-index: 9; top: 76px; left: 50%; transform: translateX(-50%); }
 
 /* On the big screen the chat column and the menu become drawers over the stage. Closed, they
@@ -1487,7 +1495,7 @@ body.stage-on.menu-open .rail { left: 0; visibility: visible; transition: left 0
 body.stage-on .main { position: fixed; z-index: 9; top: 0; bottom: 0; right: calc(-20px - var(--drawer)); width: var(--drawer); padding-top: 12px; visibility: hidden; border-left: 1px solid var(--accent-line); background: var(--bg); transition: right 0.35s var(--ease), visibility 0s 0.35s; }
 body.stage-on.chat-open .main { right: 0; visibility: visible; transition: right 0.35s var(--ease); }
 body.stage-on .main > header, body.stage-on .hero { display: none; }
-body.stage-on :is(.confirm-card, .banner) { visibility: visible; }
+body.stage-on :is(.confirm-card, .banner, .broken) { visibility: visible; }
 /* No fade while an approval waits: its buttons stand at the bottom edge */
 body.stage-on .chat:has(.confirm-card:not([hidden])) { mask-image: none; }
 .stage { transition: right 0.35s var(--ease); }
@@ -1669,7 +1677,7 @@ body.resting .holo, body.resting .holo * { animation-play-state: paused; }
 .settings-body .card > h3 { margin: 16px 0 6px; }
 .settings-body .card > .note { margin-bottom: 4px; }
 .setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 270px); align-items: center; gap: 28px; padding: 14px 0; border-top: 1px solid var(--line); color: var(--text); font-size: var(--fs-ui); font-weight: 400; }
-.card > h3 + .setting, .card > h3 + .note + .setting { border-top: 0; }
+.card > h3 + .setting, #care-rows > .setting:first-child, .card > h3 + .note + .setting { border-top: 0; }
 .setting[hidden] { display: none; }
 .setting:has(> .switch), .setting:has(> kbd) { grid-template-columns: minmax(0, 1fr) auto; }
 .setting-wide { grid-template-columns: minmax(0, 1fr); gap: 10px; }
@@ -1710,6 +1718,8 @@ body.resting .holo, body.resting .holo * { animation-play-state: paused; }
 .ask-tools { gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .ask-tool { width: 32px; height: 32px; margin-right: 2px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--fill); color: var(--muted); }
 .ask-tool:hover { border-color: var(--line-strong); }
+.ask-tools .pick { flex: 0 1 auto; overflow: hidden; }
+.ask-tools .pick select { min-width: 0; text-overflow: ellipsis; }
 label.pick { height: 32px; padding: 0 2px 0 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--fill); color: var(--muted); }
 label.pick:hover, label.pick:focus-within { border-color: var(--line-strong); }
 .pick svg { width: 13px; height: 13px; opacity: 0.75; }
@@ -1925,3 +1935,6 @@ body.stage-on .stage-state { white-space:nowrap; }
 .primary.small { min-height: 28px; padding: 4px 12px; font-size: var(--fs-caption); flex: none; }
 #whats-new-notes { display: grid; gap: 14px; }
 :is(#update-check, #update-install, #update-force):disabled { opacity: 0.5; cursor: default; }
+
+/* The narrowest window: "Private chat" and "Settings" fit beside each other */
+@media (max-width: 900px) { .places-row .place { gap: 6px; padding-inline: 4px; } }

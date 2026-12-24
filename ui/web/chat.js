@@ -374,3 +374,44 @@ $("chat").addEventListener("scroll", () => {
   $("to-newest").hidden = nearBottom() || atHome() || atThings();
 }, { passive: true });
 $("to-newest").addEventListener("click", scrollDown);
+
+/* Files a search found: they open from under the answer */
+let foundFiles = [];
+
+function showFoundFiles() {
+  const answer = lastMessage("jarvis");
+  const files = foundFiles;
+  foundFiles = [];
+  if (!answer || !files.length) return;
+  const list = make("div", "found-files");
+  list.append(...files.map((file) => {
+    const open = make("button", "found-file");
+    open.type = "button";
+    open.title = file.path;
+    open.append(make("b", "", file.name), make("small", "", `${file.folder}, ${shortTimeLabel(new Date(file.changed * 1000))}`));
+    open.addEventListener("click", async () => {
+      const problem = await chat("open_found", file.path);
+      if (problem) showBanner(problem);
+    });
+    return open;
+  }));
+  (answer.querySelector(".meta") || answer.lastElementChild).before(list);
+  scrollDown();
+}
+
+function chipButton(text, label, act) {
+  const button = make("button", "chip-action", text);
+  button.type = "button";
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", act);
+  return button;
+}
+
+/* A box was drawn on the screen: its picture is in the conversation, now the question. */
+function askAboutPicture() {
+  showHome(false);
+  startTyping("");
+  const usual = $("ask-input").placeholder;
+  $("ask-input").placeholder = "What would you like to know about it?";
+  $("ask-input").addEventListener("input", () => { $("ask-input").placeholder = usual; }, { once: true });
+}

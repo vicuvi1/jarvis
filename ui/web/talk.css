@@ -112,5 +112,5 @@
 
 @media (max-width: 1150px) {
   .talk-split { position: relative; }
-  .talk-detail { position: absolute; inset: 0 0 0 auto; background: var(--surface-2); box-shadow: var(--shadow-float); }
+  .talk-detail { position: absolute; z-index: 3; inset: 0 0 0 auto; background: var(--surface-2); box-shadow: var(--shadow-float); }
 }

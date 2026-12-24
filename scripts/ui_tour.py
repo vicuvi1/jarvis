@@ -56,6 +56,9 @@ THINGS = {
     "notes": [{"id": 1, "text": "Ask the landlord about the heating before Friday", "ts": NOW - 4000},
               {"id": 2, "text": "Book idea: Thinking in Systems", "ts": NOW - 90000}],
     "pins": [{"id": 1, "title": "Exam dates", "text": "Algebra on 14 January, Databases on 21 January."}],
+    "has_clipboard": True, "clipboard_on": True,
+    "clips": [{"id": 3, "ts": NOW - 90, "text": "https://library.example.edu/room/204", "pinned": False},
+              {"id": 1, "ts": NOW - 9000, "text": "12 Garden Street, apartment 4", "pinned": True}],
     "goals": [{"id": 1, "text": "Finish the thesis", "due": "2027-06-01", "per_week": 3, "this_week": 2, "progress": "2 of 3 sessions this week, 159 days left"}],
     "habits": [{"id": 1, "name": "gym", "per_week": 3, "today": False, "this_week": 2, "streak": 4, "week": [True, False, True, False, False, False, False], "progress": "2 of 3 this week, 4 weeks in a row"}],
     "has_goals": True, "has_habits": True,
@@ -234,7 +237,7 @@ def prefs_answers():
 
     return {
         "prefs.sentences": {"timers": ["Set a timer for 5 minutes", "10 minute timer"], "clock": ["What time is it?"]},
-        "prefs.voice": {"values": {"live_words": True, "favourite_mic": "Headset (Galaxy Buds)", "talk_button": "off", "read_key": "5",
+        "prefs.voice": {"values": {"live_words": True, "favourite_mic": "Headset (Galaxy Buds)", "talk_button": "off", "read_key": "5", "box_key": "6",
                                    "only_my_voice": False, "both_languages": False}, "buttons": TALK_BUTTONS, "keys": DICTATION_KEYS,
                         "microphones": ["Webcam", "Headset (Galaxy Buds)"], "knows_me": False, "other_language": False,
                         "dictated": [{"text": "Dear Ana, thanks for the notes.", "ts": 1.7664e9}]},
@@ -246,6 +249,10 @@ def prefs_answers():
             {"key": "google", "name": "Google Calendar and Gmail", "note": "Sign in to Google again", "state": "missing"},
             {"key": "telegram", "name": "Telegram", "note": "Ask Jarvis from your phone", "state": "off"}],
         "prefs.test": {"ok": True, "text": "Claude answers."},
+        "broken_report": "# Jarvis: the voice part stopped\n\nError: OSError: [Errno -9999] Unanticipated host error",
+        "prefs.care": {"backup": {"on": True, "copy": "", "last": None, "suggested": ["G:\\My Drive\\Jarvis backups"]},
+                       "sync": {"folder": "G:\\My Drive\\Jarvis sync", "suggested": [], "pc": "Laptop",
+                                "others": [{"pc": "Desktop", "when": 1.7664e9}]}},
     }
 
 
@@ -367,6 +374,14 @@ def screens(send):
         "light-stage": (True, False, run(light)), "folded": (False, False, run("foldRail(true)")),
         "keys": (False, False, run("showKeys()")),
     }
+    found["found-files"] = (False, False, lambda page: (answer(page), page.evaluate("""() => {
+        foundFiles = [{name: 'Rental contract 2026.pdf', folder: 'Documents', path: 'C:/a.pdf', changed: 1766000000},
+                      {name: 'Rental contract, old and signed by both of us, scanned.pdf', folder: 'Downloads', path: 'C:/b.pdf', changed: 1736000000}];
+        showFoundFiles();
+        carry({files: [{name: 'Biology notes.pdf', path: 'C:/c.pdf', picture: false}]});
+    }""")))
+    found["broken"] = (False, False, run("showBroken('Windows didn\\'t give Jarvis the microphone or the speakers. Another app may be holding them, or one was unplugged.')"))
+    found["broken-stage"] = (True, False, found["broken"][2])
     found["first-start"] = (False, True, run("openGuide()"))
     found["settings-find"] = (False, False, run("openSettings('voice').then(() => { document.getElementById('settings-find').value = 'micro'; findSettings(); })"))
     for tab in ("general", "connections", "modes", "alerts", "voice", "keys", "ai", "plugins", "speed"):

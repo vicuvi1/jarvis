@@ -62,3 +62,13 @@ header > .glance .glance-chip { flex: 0 1 auto; min-width: 0; }
 .habit-day { width: 24px; height: 24px; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-full); background: none; color: var(--muted); font-size: var(--fs-caption); cursor: pointer; }
 .habit-day.done { border-color: var(--accent); background: var(--accent); color: var(--ink); }
 .habit-day:disabled { opacity: 0.4; cursor: default; }
+
+/* Files a search found, and what can be done with a dropped file */
+.found-files { display: grid; gap: 6px; margin: 10px 0 4px; }
+.found-file { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--fill); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.found-file:hover { border-color: var(--line-strong); background: var(--fill-strong); }
+.found-file b { min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.found-file small { flex: none; color: var(--muted); font-size: var(--fs-caption); }
+.chip-action { margin-left: 6px; padding: 0 6px; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.chip-action:hover { text-decoration: underline; }
+.clip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

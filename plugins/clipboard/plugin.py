@@ -60,6 +60,8 @@ class ClipboardPlugin(BasePlugin):
     async def setup(self):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS copied (id INTEGER PRIMARY KEY, ts REAL, text TEXT)")
+        if "pinned" not in [row[1] for row in self.ctx.store.execute("PRAGMA table_info(copied)")]:
+            self.ctx.store.execute("ALTER TABLE copied ADD COLUMN pinned INTEGER DEFAULT 0")
         self.last_change: int | None = None
         self.checks = 0
         self.forget_old()
@@ -100,14 +102,16 @@ class ClipboardPlugin(BasePlugin):
         if not text.strip() or len(text) > MAX_ITEM_CHARS:
             return
         store = self.ctx.store
+        if store.execute("SELECT 1 FROM copied WHERE text = ? AND pinned", (text,)).fetchone():
+            return
         store.execute("DELETE FROM copied WHERE text = ?", (text,))
         store.execute("INSERT INTO copied (ts, text) VALUES (?, ?)", (time.time(), text))
-        store.execute("DELETE FROM copied WHERE id NOT IN "
-                      "(SELECT id FROM copied ORDER BY id DESC LIMIT ?)",
+        store.execute("DELETE FROM copied WHERE NOT pinned AND id NOT IN "
+                      "(SELECT id FROM copied WHERE NOT pinned ORDER BY id DESC LIMIT ?)",
                       (self.ctx.settings.get("history_size"),))
 
     def forget_old(self):
-        self.ctx.store.execute("DELETE FROM copied WHERE ts < ?", (time.time() - KEEP_SECS,))
+        self.ctx.store.execute("DELETE FROM copied WHERE NOT pinned AND ts < ?", (time.time() - KEEP_SECS,))
 
     def clear(self) -> int:
         return self.ctx.store.execute("DELETE FROM copied").rowcount
@@ -117,6 +121,23 @@ class ClipboardPlugin(BasePlugin):
         self.forget_old()
         return self.ctx.store.execute(
             "SELECT id, ts, text FROM copied ORDER BY id DESC").fetchall()
+
+    def overview(self) -> list[dict]:
+        """For the window: pinned texts first, then the newest."""
+        self.forget_old()
+        rows = self.ctx.store.execute("SELECT id, ts, text, pinned FROM copied ORDER BY pinned DESC, id DESC").fetchall()
+        return [{"id": number, "ts": ts, "text": text, "pinned": bool(pinned)} for number, ts, text, pinned in rows]
+
+    def text_of(self, number: int) -> str | None:
+        row = self.ctx.store.execute("SELECT text FROM copied WHERE id = ?", (number,)).fetchone()
+        return row[0] if row else None
+
+    def pin(self, number: int, on: bool):
+        """A pinned text stays until it is unpinned, deleted or the whole history is cleared."""
+        self.ctx.store.execute("UPDATE copied SET pinned = ? WHERE id = ?", (int(on), number))
+
+    def delete(self, number: int):
+        self.ctx.store.execute("DELETE FROM copied WHERE id = ?", (number,))
 
     def intents(self) -> list[Intent]:
         return [

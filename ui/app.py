@@ -38,7 +38,8 @@ from core.latency import (
     reliability,
 )
 from core.log import setup_logging
-from core.paths import PROJECT_DIR
+from core.loops import spawn
+from core.paths import LOG_DIR, PROJECT_DIR
 from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
 from core.questions import open_questions, settle
@@ -52,8 +53,9 @@ from core.work import ACTIVE
 from plugins.memory.plugin import MAX_FACT_LENGTH
 from plugins.selection.plugin import front_window
 from plugins.watchers.plugin import emails, meetings_today
-from ui import STARTED_AT, autostart, since, single_instance
+from ui import STARTED_AT, autostart, broken, since, single_instance
 from ui.appearance import save_appearance
+from ui.box import boxed_picture
 from ui.bubble import Bubble
 from ui.chat_tools import ChatTools
 from ui.dictated import Dictated
@@ -61,7 +63,7 @@ from ui.everything import catalog
 from ui.explain import explain_request, selected_text
 from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS, HoldButton, HoldHotkey, number_key_vk
 from ui.made_files import preview_url, video_url
-from ui.mini import MiniJarvis
+from ui.mini import MiniJarvis, other_app_full_screen
 from ui.protocols import ProtocolPage
 from ui.results import review_result
 from ui.settings_tools import SettingsTools
@@ -101,6 +103,8 @@ QUESTIONS_EVERY_SECS = 300
 MAX_NAME_LENGTH = 30
 LIMIT_WARNINGS = (100, 80)
 GOODBYE_SECS = 2.5
+HELD_CHECK_SECS = 5  # alerts that wait while something is full screen
+HELD_SAID = 5
 NOTHING_SELECTED = "Select some text first, then press the read key."
 DICTATION_NOT_TYPED = "Nothing was typed: let go of Ctrl after dictating."
 # The only pages the Connect buttons may open.
@@ -116,6 +120,11 @@ SETUP_PAGES = {
 STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+1 works; Quit is in this menu."
 
 
+def load_voice_code():
+    """While the window opens: the first import of the voice engine takes a few seconds."""
+    import voice.engine  # noqa: F401
+
+
 def main_screen():
     """The Windows main display: the one whose top-left corner is at 0,0."""
     return next((screen for screen in webview.screens if screen.x == 0 and screen.y == 0),
@@ -126,7 +135,8 @@ def main_screen():
 # own, the graphics are the page's, and the rest are read when they are used. LIVE ones are
 # handed to the running engine. Any other change restarts it (Claude then gets the open
 # conversation again, as after any restart).
-NO_RESTART = {"live_words", "talk_button", "read_key", "dictation_key", "explain_key", "stop_key", "graphics", "intelligence",
+NO_RESTART = {"quiet_full_screen", "box_key", "sync_folder", "live_words", "talk_button", "read_key", "dictation_key",
+              "explain_key", "stop_key", "graphics", "intelligence",
               "trust_youtube", "trust_wikipedia", "speak_phone_questions", "alerts_phone", "custom_words",
               "alerts_voice", "alerts_desktop", "short_answers", "modes", "mode", "mode_before", "layout", "talk_look",
               "mini_mode", "mini_corner", "mini_seconds", "mini_window", "guide_done", "daily_limit", "pause_paid_jobs",
@@ -164,8 +174,9 @@ class Api:
 
     def ready(self) -> dict:
         logger.info(f"Startup: window ready {time.perf_counter() - STARTED_AT:.1f} s after launch")
+        self._app.window_ready = round(time.perf_counter() - STARTED_AT, 1)
         state = self._app.initial_state()
-        self._app.start_engine()
+        threading.Thread(target=self._app.start_engine, daemon=True).start()
         return state
 
     def press(self):
@@ -334,7 +345,7 @@ class Api:
             if not (isinstance(value, list) and set(value) <= set(alerts.CATEGORIES)):
                 raise ValueError("Unknown alert option")
             value = [c for c in alerts.CATEGORIES if c in value]
-        elif key == "speak_phone_questions" and isinstance(value, bool):
+        elif key in ("speak_phone_questions", "quiet_full_screen") and isinstance(value, bool):
             pass
         elif value not in alerts.OPTIONS.get(key, ()):
             raise ValueError("Unknown alert option")
@@ -383,7 +394,9 @@ class Api:
         return self._app.set_mcp_enabled(name, enabled)
 
     def performance(self) -> dict:
-        return {**performance(self._app.db), "weeks": reliability(self._app.db)}
+        engine = self._app.engine
+        return {**performance(self._app.db), "weeks": reliability(self._app.db),
+                "start": {"window": self._app.window_ready, **(engine.stages if engine else {})}}
 
     def set_private(self, enabled: bool):
         if self._app.engine and type(enabled) is bool:
@@ -571,6 +584,15 @@ class Api:
     def review_mistakes(self) -> int:
         return self._app.review_mistakes()
 
+    def broken_report(self) -> str:
+        return self._app.broken_report()
+
+    def copy_broken(self) -> bool:
+        return set_clipboard_text(self._app.broken_report())
+
+    def restart_voice(self):
+        self._app.restart_engine()
+
     def teach(self, heard: str, meant: str) -> dict:
         return self._app.teach(heard, meant)
 
@@ -633,7 +655,12 @@ class JarvisApp:
         self.manager = PluginManager(self.settings, self.db)
         self.manager.conversation_id = lambda: self.conversations.current
         self.manager.discover()
+        self.held_alerts: list[str] = []
+        self.open_approvals: list[dict] = []
+        alerts.full_screen = self.full_screen
         self.manager.bus.subscribe("announce", self.notify)
+        self.manager.bus.subscribe("found_files", self.show_found)
+        self.manager.bus.subscribe("shared_picture", self.on_shared_picture)
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
         self.manager.bus.subscribe("work", self.show_work)
         self.manager.bus.subscribe("approvals", self.show_approvals)
@@ -660,6 +687,9 @@ class JarvisApp:
         self.to_page = queue.Queue()
         threading.Thread(target=self.send_to_page, daemon=True).start()
         self.engine = None
+        self.starting = threading.Lock()
+        self.window_ready = 0.0
+        self.broken = ""  # the error that stopped the voice part last
         self.muted = False
         self.visible = True
         self.big_screen = False
@@ -681,6 +711,7 @@ class JarvisApp:
         self.dictate_hotkey: HoldHotkey | None = None
         self.explain_hotkey: HoldHotkey | None = None
         self.read_hotkey: HoldHotkey | None = None
+        self.box_hotkey: HoldHotkey | None = None
         self.talk_button: HoldButton | None = None
         self.dictated = Dictated(front_window)
         self.bubble = Bubble()
@@ -698,6 +729,7 @@ class JarvisApp:
         )
         self.window.events.closing += self.on_closing
         self.window.events.loaded += self.accept_drops
+        threading.Thread(target=load_voice_code, daemon=True).start()
         self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.answer_button, self.open_mini_chat, self.timers)
         self.mini.configure(self.settings)
         self.mini.set_enabled(self.settings.get("mini_window"))
@@ -798,16 +830,50 @@ class JarvisApp:
         self.send({"type": "files", "files": self.plugin("files").given_files()})
 
     async def notify(self, text: str):
-        """Also show plugin announcements (timers, reminders) as a Windows notification."""
+        """Also show plugin announcements (timers, reminders) as a Windows notification. What must
+        wait because a game or a presentation is full screen is told in one go afterwards."""
+        if not alerts.paused(self.settings) and alerts.must_wait(self.settings, text):
+            self.held_alerts.append(str(text))
+            if len(self.held_alerts) == 1:
+                spawn(self.tell_held_alerts(), "held alerts")
+            return
         if alerts.allowed(self.settings, "alerts_desktop", text):
             self.tray.notify(text)
+
+    def full_screen(self) -> bool:
+        try:
+            return other_app_full_screen(self.window)
+        except (AttributeError, OSError):  # not Windows, or its window is closing
+            return False
+
+    async def tell_held_alerts(self):
+        while alerts.full_screen():
+            await asyncio.sleep(HELD_CHECK_SECS)
+        held, self.held_alerts = self.held_alerts, []
+        more = f" And {len(held) - HELD_SAID} more." if len(held) > HELD_SAID else ""
+        await self.manager.bus.publish("announce", f"While something was full screen: {' '.join(held[:HELD_SAID])}{more}")
+        await self.show_approvals(self.open_approvals)
+
+    async def show_found(self, files: list[dict]):
+        """Files a search found, for buttons under the answer."""
+        self.send({"type": "found_files", "files": files})
+
+    def open_found(self, path: str) -> str:
+        """The files plugin checks again that Jarvis may open it. Returns what went wrong, or ""."""
+        result = self.engine.run(self.manager.run_tool("files__open", {"path": path})) if self.engine else None
+        return "" if result and not result.is_error else result.content if result else "Jarvis is still starting."
+
+    async def on_shared_picture(self, picture: dict):
+        """The phone shared a picture: kept like a pasted one. Fills in "problem"."""
+        picture["problem"] = await asyncio.to_thread(self.chat.keep_picture, picture["data"])
 
     async def show_approvals(self, approvals: list[dict]):
         """Every action waiting for a yes, for the window's list. While the window is hidden, what
         a job asks comes as a Windows notification with buttons (a spoken question has Mini Jarvis)."""
+        self.open_approvals = approvals
         self.send({"type": "approvals", "approvals": approvals})
         self.toasts.keep_only({one["id"] for one in approvals})
-        if self.visible or self.manager.private:
+        if self.visible or self.manager.private or alerts.must_wait(self.settings, ""):
             return
         for one in approvals:
             if one.get("job_id") and not self.toasts.ask(one):
@@ -1000,11 +1066,12 @@ class JarvisApp:
         return bool(self.api_key or providers.chosen(self.settings.all()))
 
     def start_engine(self):
-        if self.engine or not self.someone_can_answer():
-            return
-        from voice.engine import VoiceEngine
+        with self.starting:
+            if self.engine or not self.someone_can_answer():
+                return
+            from voice.engine import VoiceEngine
 
-        self.engine = VoiceEngine(self.send, self.manager, self.mcp)
+            self.engine = VoiceEngine(self.send, self.manager, self.mcp)
         self.engine.start(self.settings.all(), self.api_key)
         self.hotkey.start()
         self.set_dictate_hotkey()
@@ -1047,15 +1114,19 @@ class JarvisApp:
 
     def set_more_hotkeys(self):
         """(Re)make the key that reads the selected text aloud and the extra talk button."""
-        for listener in (self.read_hotkey, self.talk_button):
+        for listener in (self.read_hotkey, self.box_hotkey, self.talk_button):
             if listener:
                 listener.stop()
-        self.read_hotkey = self.talk_button = None
+        self.read_hotkey = self.box_hotkey = self.talk_button = None
         key = self.settings.get("read_key")
         used = {"off", *(self.settings.get(other) for other in ("dictation_key", "explain_key", "stop_key"))}
         if key not in used:
             self.read_hotkey = HoldHotkey(self.read_selection, lambda: None, number_key_vk(key))
             self.read_hotkey.start()
+        box = self.settings.get("box_key")
+        if box not in used and box != key:
+            self.box_hotkey = HoldHotkey(self.ask_about_box, lambda: None, number_key_vk(box))
+            self.box_hotkey.start()
         button = self.settings.get("talk_button")
         if button != "off" and button in TALK_BUTTONS:
             self.talk_button = HoldButton(button, self.press, self.release)
@@ -1088,6 +1159,22 @@ class JarvisApp:
 
     def ask_to_explain(self):
         self.send_text(explain_request(self.plugin("selection") is not None))
+
+    def ask_about_box(self):
+        """The box key: draw a box on the screen, then say or type what you want to know about it."""
+        if self.engine and not self.manager.private:
+            threading.Thread(target=self.take_box, daemon=True).start()
+
+    def take_box(self):
+        picture = boxed_picture()
+        if picture is None:
+            return
+        problem = self.chat.keep_image(picture)
+        if problem:
+            self.send({"type": "error", "message": problem})
+            return
+        self.open_mini_chat()
+        self.send({"type": "ask_about_picture"})
 
     def microphones(self) -> list[dict]:
         """The list for the window; empty when Windows' sound system doesn't answer, so the
@@ -1139,6 +1226,9 @@ class JarvisApp:
 
     def send(self, event: dict):
         """Called on the voice engine's loop: hands the event over without waiting for the page."""
+        if event["type"] == "broken":
+            self.broken = event["error"]
+            event = {**event, "message": broken.what_happened(event["error"])}
         if event["type"] == "dictation":
             threading.Thread(target=self.type_dictation, args=(event["text"], event.get("command")), daemon=True).start()
             return
@@ -1816,6 +1906,10 @@ class JarvisApp:
 
     def copy_mistakes(self) -> bool:
         return set_clipboard_text(self.mistakes_report())
+
+    def broken_report(self) -> str:
+        plugins = [(name, info.status, info.error) for name, info in self.manager.plugins.items()]
+        return broken.report(self.broken, self.settings, plugins, LOG_DIR / "jarvis.log")
 
     def review_mistakes(self) -> int:
         """Close what the last report showed, so the next one only holds new entries."""

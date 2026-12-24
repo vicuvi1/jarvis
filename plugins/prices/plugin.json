@@ -1,0 +1,20 @@
+{
+  "name": "prices",
+  "version": "1.0.0",
+  "description": "Watches the price of something in a web shop: \"tell me when this gets cheaper\" with the page's address, or \"watch it, below 200 euros\". Jarvis looks twice a day and tells you once when the price drops.",
+  "class": "PricesPlugin",
+  "enabled": true,
+  "permissions": [
+    "network"
+  ],
+  "settings": {
+    "every_hours": {
+      "type": "integer",
+      "title": "Look every (hours)",
+      "description": "How often Jarvis looks at each page.",
+      "default": 12,
+      "min": 4,
+      "max": 72
+    }
+  }
+}

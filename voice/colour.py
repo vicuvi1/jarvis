@@ -14,7 +14,6 @@ import re
 
 import numpy as np
 from pipecat.frames.frames import TTSAudioRawFrame
-from scipy import signal
 
 from voice.delivery import BRIGHT, GENTLE
 
@@ -57,23 +56,44 @@ def mood_voices(voices, name: str, mix: dict[str, float]) -> dict:
             for feel, share in MOOD_MIX.items()}
 
 
+def convolve(x: np.ndarray, answer: np.ndarray) -> np.ndarray:
+    """x through a filter, given what the filter makes of one single click (its impulse response)."""
+    size = len(x) + len(answer) - 1
+    fast = 2 ** int(np.ceil(np.log2(size)))
+    return np.fft.irfft(np.fft.rfft(x, fast) * np.fft.rfft(answer, fast), fast)[:len(x)]
+
+
+def low_pass(cutoff: float, rate: int, size: int) -> np.ndarray:
+    """What a second-order Butterworth low-pass filter makes of one click."""
+    k = np.tan(np.pi * cutoff / rate)
+    norm = 1 + np.sqrt(2) * k + k * k
+    a1, a2 = 2 * (k * k - 1) / norm, (1 - np.sqrt(2) * k + k * k) / norm
+    click = np.zeros(size + 2)
+    click[2] = k * k / norm
+    out = np.zeros(size + 2)
+    for n in range(2, size + 2):
+        out[n] = click[n] + 2 * click[n - 1] + click[n - 2] - a1 * out[n - 1] - a2 * out[n - 2]
+    return out[2:]
+
+
 class Polish:
     """Warmth, gentle compression and a short small-room echo for 24 kHz speech."""
 
     def __init__(self, rate: int = 24000):
         self.rate = rate
-        self.warm = signal.butter(2, 250 / (rate / 2), "low")
+        self.warm = low_pass(250, rate, 1200)
+        self.follow = 0.01 * 0.99 ** np.arange(2500)
         size = int(rate * 0.12)
         noise = np.random.default_rng(1).standard_normal(size)
         room = noise * np.exp(-np.arange(size) / (rate * 0.03))
         self.room = room / np.sqrt(np.sum(room ** 2))
 
     def __call__(self, x: np.ndarray) -> np.ndarray:
-        x = x + 0.25 * signal.lfilter(*self.warm, x)
-        level = signal.lfilter([0.01], [1, -0.99], np.abs(x))
+        x = x + 0.25 * convolve(x, self.warm)
+        level = convolve(np.abs(x), self.follow)
         x = x * np.minimum(1, (0.2 / np.maximum(level, 1e-6)) ** 0.3)
         x = np.concatenate([x, np.zeros(len(self.room) - 1)])
-        x = x + 0.1 * signal.fftconvolve(x, self.room)[: len(x)]
+        x = x + 0.1 * convolve(x, self.room)
         return np.clip(x, -0.95, 0.95)
 
 

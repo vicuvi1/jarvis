@@ -75,6 +75,9 @@ DEFAULTS = {
     "read_key": "5",
     "only_my_voice": False,
     "both_languages": False,
+    "quiet_full_screen": True,
+    "box_key": "6",
+    "sync_folder": "",
     "short_answers": False,
     # False only for a new profile (ui/app.py): the first-start guide opens
     "guide_done": True,

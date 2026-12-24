@@ -41,6 +41,7 @@ from pipecat.frames.frames import InputAudioRawFrame, ProposedUserStoppedSpeakin
 from brain.confirm import CUT_SHORT, words_only
 from voice.audio import apply_gain, gain_db_for
 from voice.name import after_name
+from voice.parakeet import load_parakeet
 from voice.push_to_talk import PushToTalkGate
 
 SAMPLE_RATE = 16000
@@ -72,6 +73,13 @@ def load_turn_model():
 
     params = SmartTurnParams(stop_secs=FALLBACK_PAUSE_SECS - SHORT_PAUSE_SECS)
     return LocalSmartTurnAnalyzerV3(params=params)
+
+
+def load_ears(parakeet: bool):
+    """Everything the gate needs to listen: returns the turn model; Parakeet stays loaded for later."""
+    if parakeet:
+        load_parakeet()
+    return load_turn_model()
 
 
 class WakeWordGate(PushToTalkGate):

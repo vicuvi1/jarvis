@@ -45,7 +45,7 @@ from pipecat.workers.runner import WorkerRunner
 
 from brain.confirm import PendingAction, interruption_stop, is_backchannel, is_no, is_stop, is_yes
 from brain.mcp_servers import McpManager
-from brain.pipeline import build_brain
+from brain.pipeline import add_mcp_tools, build_brain
 from brain.romanian import is_romanian
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
 from core import log, offline, providers
@@ -72,7 +72,7 @@ from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategor
 from voice.live_words import show_words
 from voice.my_voice import MyVoice
 from voice.name import without_name
-from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe, transcribe_any
+from voice.parakeet import ParakeetSTTService, transcribe, transcribe_any
 from voice.profiles import device_pair, is_speaker_output, microphones_connected, same_microphone
 from voice.push_to_talk import PushToTalkGate
 from voice.silence import SilentReply
@@ -86,7 +86,7 @@ from voice.speech import (
     warm_up,
 )
 from voice.stt import make_stt
-from voice.wake_word import BARGE_IN_VAD, WakeWordGate, load_turn_model
+from voice.wake_word import BARGE_IN_VAD, WakeWordGate, load_ears
 from voice.written import WrittenPart
 
 EARLY_LOOK_SECS = 0.1
@@ -185,6 +185,7 @@ class VoiceEngine:
         self.turn_opened_by = "key"
         self.provider: dict | None = None
         self.plugins_loaded = False
+        self.stages: dict[str, float] = {}  # seconds after the start began, for Settings > Speed
         self.status = "loading"
         self.checking = self.cancel_check = False
         self.device_index = None
@@ -433,12 +434,14 @@ class VoiceEngine:
                 await self._start(settings, api_key)
             except Exception as error:  # noqa: BLE001
                 logger.exception("Voice engine failed to start")
-                message = str(error) if isinstance(error, NoMicrophone) else (
-                    f"Voice engine failed to start: {error}")
-                self.on_event({"type": "error", "message": message})
+                if isinstance(error, NoMicrophone):
+                    self.on_event({"type": "error", "message": str(error)})
+                else:
+                    self.on_event({"type": "broken", "error": f"{type(error).__name__}: {error}"})
                 self.watch_task = asyncio.create_task(self._heal(RETRY_AFTER_FAILURE_SECS))
                 return
-            logger.info(f"Startup: voice engine ready in {time.perf_counter() - began:.1f} s")
+            self.stages["ready"] = round(time.perf_counter() - began, 1)
+            logger.info(f"Startup: voice engine ready in {self.stages['ready']:.1f} s ({self.stages})")
             self.on_event({"type": "status", "value": "idle"})
             if self.chunking == "first_clause" and not self.private:
                 tts = self.tts
@@ -448,11 +451,24 @@ class VoiceEngine:
             for text in unspoken:
                 await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
 
+    async def _start_mcp(self):
+        """The servers are separate programs and can take many seconds: nobody waits for them."""
+        await self.mcp.start_all()
+        if self.brain and not self.private and self.mcp.tools():
+            add_mcp_tools(self.brain, self.manager, self.mcp, self._on_reply)
+
     async def _start(self, settings: dict, api_key: str):
+        # The models load in threads while the plugins start.
+        began, self.stages = time.perf_counter(), {}
+        both = self.both = bool(settings.get("both_languages")) and settings.get("language") in ("en", "ro")
+        wake_word = settings.get("listen_mode") == "wake_word"
+        parakeet = wake_word or both or (settings.get("stt") == "parakeet" and settings.get("language") == "en")
+        ears = asyncio.create_task(asyncio.to_thread(load_ears, parakeet and not both))
         if not self.plugins_loaded:
             await self.manager.load_all()
-            await self.mcp.start_all()
             self.plugins_loaded = True
+            self.stages["plugins"] = round(time.perf_counter() - began, 1)
+            spawn(self._start_mcp(), "MCP servers")
         if not await asyncio.to_thread(input_devices):
             raise NoMicrophone(NO_MICROPHONE)
         self.session = aiohttp.ClientSession()
@@ -467,16 +483,12 @@ class VoiceEngine:
                 input_device_index=self.device_index,
             )
         )
-        wake_word = settings["listen_mode"] == "wake_word"
         self.follow_up = settings["follow_up"]
         self.barge_in = settings["barge_in"]
         self.ducker.enabled = settings["quiet_music"]
         self.ducker.restore()
-        if wake_word and not settings.get("both_languages"):
-            await asyncio.to_thread(load_parakeet)
-        turn_model = await asyncio.to_thread(load_turn_model)
-        both = self.both = bool(settings.get("both_languages")) and settings["language"] in ("en", "ro")
-        parakeet = wake_word or both or (settings["stt"] == "parakeet" and settings["language"] == "en")
+        turn_model = await ears
+        self.stages["ears"] = round(time.perf_counter() - began, 1)
         hear = transcribe_any if both else transcribe
         self.gate = WakeWordGate(settings["gain"], hear if wake_word else None, turn_model,
                                  self._on_wake, self._after_turn, on_level=self._on_level,
@@ -491,14 +503,14 @@ class VoiceEngine:
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
         language = self.language = settings["language"]
-        stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language, both)
         edge, edge_mode = edge_for(settings)
         cloud = {"openai": "OpenAI gpt-4o-mini-tts", "cartesia": "Cartesia Sonic"}.get(edge_mode)
         label = f"{edge.voice} via edge-tts ({edge_mode})" if edge else (cloud or "local only")
         logger.info(f"Voice: {label}")
         self.chunking = settings.get("speech_chunking", "current")
-        tts = await asyncio.to_thread(
-            make_tts, language, settings["tts"], voice_for(settings), edge, edge_mode, self.chunking
+        stt, tts = await asyncio.gather(
+            asyncio.to_thread(make_stt, settings["stt"], self.session, language, both),
+            asyncio.to_thread(make_tts, language, settings["tts"], voice_for(settings), edge, edge_mode, self.chunking),
         )
         if isinstance(stt, ParakeetSTTService):
             stt.on_nothing_heard = self._on_nothing_heard
@@ -526,6 +538,7 @@ class VoiceEngine:
 
             tts.add_text_transformer(names)
         await warm_up(tts)
+        self.stages["voice"] = round(time.perf_counter() - began, 1)
         if hasattr(tts, "on_speech_failed"):
             tts.on_speech_failed = self._on_speech_failed
         self.tts = tts
@@ -631,7 +644,7 @@ class VoiceEngine:
         self.restarts_in_a_row += 1
         if self.restarts_in_a_row > QUICK_RESTARTS_BEFORE_SLOWING_DOWN:
             if delay < RETRY_AFTER_FAILURE_SECS:
-                self.on_event({"type": "error", "message": KEEPS_STOPPING})
+                self.on_event({"type": "broken", "error": KEEPS_STOPPING})
             delay = max(delay, RETRY_AFTER_FAILURE_SECS)
         await asyncio.sleep(delay)
         if self.started_with:

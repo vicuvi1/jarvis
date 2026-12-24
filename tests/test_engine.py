@@ -51,7 +51,7 @@ def test_failed_start_is_reported_not_raised(engine, monkeypatch):
     engine.run(engine._restart({}, "key"))
     assert engine.events == [
         {"type": "status", "value": "loading"},
-        {"type": "error", "message": "Voice engine failed to start: no microphone"},
+        {"type": "broken", "error": "OSError: no microphone"},
     ]
 
 
@@ -188,7 +188,7 @@ def test_restarts_slow_down_after_several_in_a_row(engine, monkeypatch):
     for _ in range(4):
         engine.run(engine._heal())
     assert delays == [3, 3, 3, 30]
-    assert engine.events == [{"type": "error", "message": engine_module.KEEPS_STOPPING}]
+    assert engine.events == [{"type": "broken", "error": engine_module.KEEPS_STOPPING}]
 
 
 def test_announcements_while_restarting_are_spoken_once_ready(engine, monkeypatch):

@@ -98,6 +98,41 @@ $("ask-form").onsubmit = (event) => {
   ask(text);
 };
 
+/* A photo: made smaller here, then it is in the conversation and the next question can be about it. */
+$("photo").onclick = () => $("photo-file").click();
+$("photo-file").onchange = async () => {
+  const file = $("photo-file").files[0];
+  $("photo-file").value = "";
+  if (!file) return;
+  const note = addMessage("jarvis waiting", "Sending the photo…");
+  try {
+    const picture = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(picture.width, picture.height));
+    const canvas = make("canvas");
+    canvas.width = Math.round(picture.width * scale);
+    canvas.height = Math.round(picture.height * scale);
+    canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
+    const small = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
+    await api("/api/picture", { method: "POST", body: small });
+    note.textContent = "I have your photo. What would you like to know about it?";
+    $("ask").focus();
+  } catch (error) {
+    note.textContent = error.message || "That photo couldn't be sent.";
+  }
+};
+
+/* "Share" in another app (Android, once Jarvis is on the home screen) opens this page with the text. It only
+   fills in the box: nothing is asked until you press send. */
+function takeShared() {
+  const shared = new URLSearchParams(location.search);
+  const parts = ["title", "text", "url"].map((name) => shared.get(name)).filter(Boolean);
+  if (!parts.length) return;
+  history.replaceState(null, "", "/");
+  $("ask").value = [...new Set(parts)].join(" ").slice(0, 1000);
+  $("ask").focus();
+}
+takeShared();
+
 let recorder = null;
 $("record").onclick = async () => {
   if (recorder) return recorder.stop();

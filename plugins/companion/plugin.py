@@ -298,6 +298,12 @@ class CompanionPlugin(BasePlugin):
             self.ctx.log.warning(f"Companion voice note failed: {type(error).__name__}")
             return ""
 
+    async def take_picture(self, data: bytes) -> str:
+        """A picture shared from the phone goes into the conversation at the PC. Returns what is wrong, or ""."""
+        picture = {"data": data, "problem": "Jarvis can't take pictures right now"}
+        await self.ctx.bus.publish("shared_picture", picture)
+        return picture["problem"]
+
     async def on_reply(self, event):
         if not isinstance(event, dict):
             return

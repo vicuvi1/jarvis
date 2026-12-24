@@ -9,6 +9,8 @@ CATEGORIES = ("timer", "reminder", "alarm", "job_done", "approval", "email", "ca
               "error", "other")
 TIMER_LIKE = ("timer", "reminder", "alarm")
 PHONE_DEFAULT = ["timer", "reminder", "alarm", "job_done", "approval"]
+# These are said even while something is full screen; the others wait until it isn't.
+NEVER_WAIT = (*TIMER_LIKE, "guide")
 CHANNELS = ("alerts_desktop", "alerts_voice", "alerts_phone")
 OPTIONS = {key: ("all", "timers", "off") for key in ("alerts_desktop", "alerts_voice")}
 OPTIONS.update(mini_mode=("all", "approvals"),
@@ -60,10 +62,21 @@ def paused(settings) -> bool:
     return settings.get("alerts_until", 0) > time.time()
 
 
+def full_screen() -> bool:
+    """A game, video or presentation fills the screen. ui/app.py puts the real check here."""
+    return False
+
+
+def must_wait(settings, text) -> bool:
+    return bool(settings.get("quiet_full_screen", True)) and category(text) not in NEVER_WAIT and full_screen()
+
+
 def allowed(settings, channel, text):
     if category(text) == "guide":  # the user asked to be shown: spoken, never a pop-up
         return channel == "alerts_voice"
     if paused(settings):
+        return False
+    if channel != "alerts_phone" and must_wait(settings, text):
         return False
     if channel == "alerts_phone":
         return category(text) in phone_categories(settings)

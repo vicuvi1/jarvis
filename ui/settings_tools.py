@@ -13,6 +13,7 @@ from loguru import logger
 
 from brain.intelligence import never_again
 from core import modes, offline
+from core.backup import cloud_folders, last_backup
 from core.clipboard import set_clipboard_text
 from core.plugin import PluginSettings
 from core.settings import CLAUDE_KEY, DEFAULTS, env_var
@@ -20,19 +21,23 @@ from core.turns import RECORDINGS_DIR, read_samples, recording_path
 from ui.everything import catalog
 from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS
 from ui.made_files import made_folders
+from ui.sync import Sync
 from voice.edge import EDGE_VOICES, EDGE_VOICES_RO
 from voice.my_voice import PRINT_FILE, forget, learn
 
 ACTIONS = {"changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
            "set_voice", "modes", "save_mode", "switch_mode", "voice", "set_voice_extra", "learn_voice", "forget_voice",
-           "dictated", "retype", "keep_haiku", "set_offline_model"}
-VOICE_EXTRAS = ("live_words", "favourite_mic", "talk_button", "read_key", "only_my_voice", "both_languages")
+           "dictated", "retype", "keep_haiku", "set_offline_model", "care", "backup_copy", "sync_folder", "sync_send",
+           "sync_take"}
+VOICE_EXTRAS = ("live_words", "favourite_mic", "talk_button", "read_key", "box_key", "only_my_voice", "both_languages")
 # Kept by Jarvis itself, about this PC, or not a choice made on the settings page
 NOT_CHOICES = {"audio_profiles", "input_device", "mini_place", "layout", "talk_look", "alerts_until", "corrections",
                "recordings_asked", "guide_done", "mode", "mode_before", "providers", "keep_recordings", "custom_words",
                "instant_commands"}
 NOT_IN_FILE = {"audio_profiles", "input_device", "mini_place", "alerts_until", "recordings_asked", "guide_done",
-               "mode", "mode_before", "keep_recordings"}
+               "mode", "mode_before", "keep_recordings", "sync_folder"}
+# Folders are another PC's own
+FOLDER_SETTINGS = {("housekeeping", "backup_folder"), ("housekeeping", "backup_second_folder"), ("memory", "folder")}
 FILE_KIND = "jarvis-settings"
 LARGEST_FILE_BYTES = 2_000_000
 SENTENCES = 2
@@ -41,6 +46,7 @@ SENTENCES = 2
 class SettingsTools:
     def __init__(self, app):
         self.app = app
+        self.sync = Sync(app, self.settings_data, self.read_file)
 
     def do(self, action: str, *args):
         if action not in ACTIONS:
@@ -104,7 +110,10 @@ class SettingsTools:
                                 ("todo", "Todoist", "Your to-do list"), ("weather", "Weather", "Your city"),
                                 ("telegram", "Telegram", "Ask Jarvis from your phone"),
                                 ("phone", "Phone notifications (ntfy)", "Timers and finished tasks on your phone"),
-                                ("companion", "Phone app", "Jarvis's own page on your phone")):
+                                ("companion", "Phone app", "Jarvis's own page on your phone"),
+                                ("money", "Finance Helper", "Write down what you spend by voice"),
+                                ("notion", "Notion", "Save notes there"),
+                                ("lights", "Home Assistant", "Your lights and plugs")):
             plugin = self.app.plugin(key)
             if not plugin:
                 state = "off"
@@ -140,17 +149,20 @@ class SettingsTools:
 
     # The settings as a file. Keys, tokens and passwords are never in it.
 
-    def export(self) -> dict:
+    def settings_data(self) -> dict:
         app = {key: self.app.settings.get(key) for key in DEFAULTS if key not in NOT_IN_FILE}
-        plugins = {name: {key: values[key] for key, field in schema.items() if not field.get("secret")}
+        plugins = {name: {key: values[key] for key, field in schema.items()
+                          if not field.get("secret") and (name, key) not in FOLDER_SETTINGS}
                    for name, schema, values in self.plugin_forms()}
         enabled = {name: self.app.manager.is_enabled(name) for name, info in self.app.manager.plugins.items() if info.manifest}
+        return {"app": app, "plugins": plugins, "enabled": enabled}
+
+    def export(self) -> dict:
         folder = made_folders(self.app.plugin("documents"))[-1]
         path = folder / f"Jarvis settings {datetime.now():%Y-%m-%d %H%M%S}.json"
         try:
             folder.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"kind": FILE_KIND, "app": app, "plugins": plugins, "enabled": enabled},
-                                       indent=2, ensure_ascii=False), encoding="utf-8")
+            path.write_text(json.dumps({"kind": FILE_KIND, **self.settings_data()}, indent=2, ensure_ascii=False), encoding="utf-8")
         except OSError:
             return {"error": f"Windows couldn't save it in {folder}."}
         return {"name": path.name, "folder": str(folder)}
@@ -187,6 +199,31 @@ class SettingsTools:
                 count += 1
         self.app.settings_changed(taken)
         return {"count": count}
+
+    # Backups in the cloud, and a second PC
+
+    def care(self) -> dict:
+        """The backup copy and the shared folder. {backup: {copy, suggested, last}, sync}"""
+        plugin = self.app.plugin("housekeeping")
+        copy = str(plugin.ctx.settings.get("backup_second_folder") or "").strip() if plugin else ""
+        return {"sync": self.sync.state(), "backup": {
+            "on": bool(plugin), "copy": copy, "last": last_backup(Path(copy)) if copy else None,
+            "suggested": [str(one / "Jarvis backups") for one in cloud_folders()]}}
+
+    def backup_copy(self, folder: str) -> dict:
+        """Each daily backup is also copied there ("" stops it; copies already made stay)."""
+        result = self.app.set_plugin_setting("housekeeping", "backup_second_folder", str(folder).strip())
+        return self.care() | {"error": result["error"] or ""}
+
+    def sync_folder(self, folder: str) -> dict:
+        self.app.settings.set("sync_folder", str(folder).strip())
+        return self.care()
+
+    def sync_send(self) -> dict:
+        return self.care() | {"sync": self.sync.send()}
+
+    def sync_take(self, pc: str) -> dict:
+        return self.care() | {"sync": self.sync.take(pc)}
 
     # Small ones
 
@@ -225,7 +262,7 @@ class SettingsTools:
                 "other_language": settings.get("language") not in ("en", "ro"), "dictated": self.dictated()}
 
     def set_voice_extra(self, key: str, value) -> dict:
-        allowed = {"talk_button": TALK_BUTTONS, "read_key": DICTATION_KEYS}
+        allowed = {"talk_button": TALK_BUTTONS, "read_key": DICTATION_KEYS, "box_key": DICTATION_KEYS}
         ok = (value in allowed[key] if key in allowed else isinstance(value, type(DEFAULTS[key])) if key in VOICE_EXTRAS else False)
         if ok and not (key == "only_my_voice" and value and not PRINT_FILE.exists()):
             self.app.settings.set(key, value)

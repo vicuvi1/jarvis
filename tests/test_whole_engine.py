@@ -15,6 +15,7 @@ from core.paths import PROJECT_DIR
 from core.plugin_manager import PluginManager
 from core.settings import Settings
 from core.turns import recent_turns
+from voice import wake_word
 
 
 class PassOn(FrameProcessor):
@@ -65,6 +66,7 @@ def whole_engine(tmp_path, monkeypatch):
         input=lambda: microphone, output=PassOn, echo=SimpleNamespace(lost_db=lambda: 0.0)))
     monkeypatch.setattr(engine_module, "device_pair", lambda index: "Mic / Speakers")
     monkeypatch.setattr(engine_module, "input_devices", lambda: [{"index": 0, "name": "Fake"}])
+    monkeypatch.setattr(engine_module, "load_ears", lambda parakeet: wake_word.load_turn_model())
     monkeypatch.setattr(engine_module, "make_stt", lambda *args: HearsTheWrongWords())
     monkeypatch.setattr(engine_module, "make_tts", lambda *args: speaker)
     monkeypatch.setattr(engine_module, "warm_up", no_warm_up)

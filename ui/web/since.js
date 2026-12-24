@@ -69,3 +69,23 @@ for (const [form, input, kind] of [["goal-form", "new-goal", "goal"], ["habit-fo
   });
 }
 $("plan-goals").addEventListener("click", () => ask("Plan sessions for my goals in my calendar.")());
+
+/* Copied texts (My things). Nothing is kept until the user turns it on. */
+function renderClips(things, shown, searching) {
+  $("clips-card").hidden = !things.has_clipboard;
+  $("clips-on").hidden = things.clipboard_on;
+  const empty = searching ? "Nothing found."
+    : things.clipboard_on ? "Copy something in any app and it shows here." : "Off. A copied password would be kept too, unless your password manager marks it.";
+  fillList($("clips"), shown.clips, empty, (clip) => {
+    const copy = make("button", "memory-edit clip-text", clip.text.trim().slice(0, 200));
+    copy.type = "button";
+    copy.title = "Copy it again";
+    copy.addEventListener("click", () => changeThing("clip", "copy", clip.id));
+    showOnHover(copy, `clip-${clip.id}`, () => ({ kind: "text", text: clip.text }));
+    return [copy, smallButton(clip.pinned ? "Unpin" : "Pin", () => changeThing("clip", clip.pinned ? "unpin" : "pin", clip.id)),
+      deleteButton("Delete this copied text", () => changeThing("clip", "delete", clip.id))];
+  }, (clip) => [["Copy", () => changeThing("clip", "copy", clip.id)],
+    ["Make it a note", () => changeThing("note", "add", null, clip.text)],
+    ["Ask about it", () => startTyping(`${clip.text.trim().slice(0, 1500)}\n\n`)]]);
+}
+$("clips-on").addEventListener("click", () => changeThing("clip", "on"));

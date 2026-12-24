@@ -9,6 +9,7 @@ Trimming (the user's defaults, roadmap phase 8): the conversation history is kep
 talk log and its small timing tables 90 days, the cost log a year. A weekly VACUUM gives the
 space back. Restore: scripts/restore.py.
 """
+import os
 import shutil
 import sqlite3
 import tempfile
@@ -38,6 +39,21 @@ VACUUM_EVERY = 7 * DAY
 
 def default_folder() -> Path:
     return Path.home() / "Documents" / "Jarvis backups"
+
+
+def cloud_folders() -> list[Path]:
+    """The Google Drive and OneDrive folders on this PC: a drive letter with "My Drive", or one in the user's folder."""
+    letters = [Path(f"{letter}:\\My Drive") for letter in "DEFGHIJKLMNOPQRSTUVWXYZ"] if os.name == "nt" else []
+    home = Path.home()
+    tries = [*letters, home / "My Drive", home / "Google Drive" / "My Drive", home / "Google Drive", home / "OneDrive"]
+    found = []
+    for one in tries:
+        try:
+            if one.is_dir():
+                found.append(one)
+        except OSError:
+            continue
+    return found
 
 
 def folder_of(settings) -> Path:

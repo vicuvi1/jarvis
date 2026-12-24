@@ -27,11 +27,18 @@ app (`core/paths.py`). "Main database" is `jarvis.db` there.
 | Updates | Updates plugin database: when it last checked, each version installed on this PC and when. The downloaded installer waits in `data\plugins\update` and is deleted after the update | Kept (a few lines) | Turn the updates plugin off | GitHub gets the request, nothing about you |
 | Goals and habits | Goals and habits plugin databases: your words, days ticked, sessions | Until you delete one | My things, or say it. Not governed by `keep_history` | Claude, when you ask about them or for a review |
 | When you start modes and protocols | Modes plugin database, table `starts`: name and time | Trimmed to the newest | Turn the modes plugin off | None |
+| Timetable | Timetable plugin database: classes, places, exams | Until you save a new one | Turn the timetable plugin off | Claude reads the photo or PDF you give it; Google Calendar only with a yes |
+| Money said by voice | Not kept by Jarvis (the tool log keeps the call) | In Finance Helper | Clear the link in Settings | Finance Helper gets the line you agreed to |
+| Watched prices | Prices plugin database: the page's address, name and price | Until "stop watching" | Say it | The shop sees one visit a day |
+| Interpreter | Memory only | Until you stop it | "Stop interpreting" | Claude gets each sentence to translate |
+| Lights, Notion | Address and page in the settings, tokens in Windows Credential Manager | Until you clear them | Settings | Your Home Assistant; Notion gets the page after a yes |
+| Window layouts | Windows plugin database: program, window title, place | Until deleted | "Delete the study layout" (asks) | None |
+| Second PC | `Jarvis on <PC>.json` in the folder you chose: settings and protocols, never keys, memories or conversations | Replaced at each click | Delete the file | Whoever keeps that folder online |
 | Sentences that could be instant | `data/jarvis.db`, table `instant_ideas`: the sentence and the tool it led to | Goes with the talk log text | "Delete talk log text…" | None |
 | Exchange rates | Quick plugin database: one table of rates, no amounts | Replaced daily | Turn the quick plugin off | Exchange Rate API gets only the request for the table |
 | Diagnostics | `logs\jarvis.log` (5 MB x 3); `latency`, `performance`, `audio_events` timings | Log rotates; timings 90 days | Silent in private mode. Timings hold no words | None |
 | Speech cache | Memory only: up to 64 clips of fixed replies ("Done.", "Volume 40") (`voice/reply_cache.py` `allowed`). A disk cache exists in the code but is not switched on | Until Jarvis closes | Nothing personal can enter it | None |
-| Exports | Backups: zip of the databases, Documents\Jarvis backups, 14 kept (no recordings). Memory facts as "About me.md" in your chosen folder. Mistakes report copied to the clipboard. Files the documents plugin makes | Backups 14 days; others until you delete them | A deletion does not reach backups made before it: they hold the old data until they are replaced | Only if you put the folder in a synced place (Google Drive) |
+| Exports | Backups: zip of the databases, Documents\Jarvis backups, 14 kept (no recordings). Memory facts as "About me.md" in your chosen folder. Mistakes report copied to the clipboard. Files the documents plugin makes | Backups 14 days (also the copies in the online folder you may choose); others until you delete them | A deletion does not reach backups made before it: they hold the old data until they are replaced | Only if you put the folder in a synced place (Google Drive) |
 
 ## What the text history switch does
 

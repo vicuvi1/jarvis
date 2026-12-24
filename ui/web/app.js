@@ -78,6 +78,7 @@ const jarvis = {
       }
       if (event.value === "listening" && lastStatus !== "listening") beginTurn(true);
       setStatus(event.value);
+      if (event.value === "idle") $("broken").hidden = true;
     }
     else if (event.type === "privacy") showPrivacy(event.enabled);
     else if (event.type === "hearing") { if (!event.dictate && lastStatus === "listening") showHearing(event.text); }
@@ -95,6 +96,8 @@ const jarvis = {
       stageSay("jarvis", event.text);
     }
     else if (event.type === "sources") showSources(event.sources);
+    else if (event.type === "found_files") foundFiles = event.files;
+    else if (event.type === "ask_about_picture") askAboutPicture();
     else if (event.type === "memories_used") showMemoriesUsed(event.memories);
     else if (event.type === "mode") {
       state.settings = event.settings;
@@ -107,6 +110,7 @@ const jarvis = {
       stageWho = "";
       keepStageLine();
       finishAnswer(currentReply);
+      showFoundFiles();
       $("announcer").textContent = lastMessage("jarvis")?.raw || "";
       currentReply = null;
       placeUndo();
@@ -129,6 +133,7 @@ const jarvis = {
     }
     else if (event.type === "level") setLevel(event.value);
     else if (event.type === "error") showError(event);
+    else if (event.type === "broken") showBroken(event.message);
     else if (event.type === "muted") setMuted(event.value);
     else if (event.type === "confirm") showConfirm(event.prompt, event.preview);
     else if (event.type === "approvals") showApprovals(event.approvals);
@@ -809,6 +814,25 @@ function showBanner(message) {
   refreshAttention();
 }
 
+/* The voice part stopped: what happened, and the report for Claude */
+async function showBroken(what) {
+  hideBanner();
+  $("broken-what").textContent = what;
+  $("broken-note").textContent = "";
+  $("broken").hidden = false;
+  refreshAttention();
+  $("broken-report").textContent = await window.pywebview.api.broken_report();
+}
+
+$("broken-retry").addEventListener("click", () => {
+  $("broken-note").textContent = "Starting…";
+  window.pywebview.api.restart_voice();
+});
+$("broken-copy").addEventListener("click", async () => {
+  const copied = await window.pywebview.api.copy_broken();
+  $("broken-note").textContent = copied ? "Copied. Paste it to Claude." : "Windows didn't let Jarvis use the clipboard. Try again.";
+});
+
 function hideBanner() {
   $("banner").hidden = true;
   refreshAttention();
@@ -1234,7 +1258,7 @@ function renderOutcome() {
 /* Something waits for the user (a yes, an error, how a turn ended): the big screen's controls
    stay bright while the page rests. The rest still stops moving. */
 function refreshAttention() {
-  document.body.classList.toggle("attention", !$("confirm").hidden || !$("banner").hidden || Boolean(outcome));
+  document.body.classList.toggle("attention", !$("confirm").hidden || !$("banner").hidden || !$("broken").hidden || Boolean(outcome));
 }
 
 /* In an open conversation: the last sentence was for somebody else. */
@@ -1274,6 +1298,7 @@ function carry(change) {
   const chips = files.map((file) => {
     const chip = make("span", "file", file.name);
     chip.title = file.path;
+    if (!file.picture) chip.append(chipButton("Flashcards", `Make flashcards from ${file.name}`, () => chat("cards", file.path)));
     chip.append(crossButton(`Take ${file.name} away`, () => window.pywebview.api.take_back_file(file.path)));
     return chip;
   });
@@ -1788,7 +1813,7 @@ async function changeThing(kind, action, id = null, text = "") {
   refreshDashboard();
 }
 
-const THING_KINDS = { all: "All", notes: "Notes", todos: "To-dos", goals: "Goals", habits: "Habits", projects: "Projects", pins: "Pinned", files: "Files", timers: "Timers", routines: "Protocols" };
+const THING_KINDS = { all: "All", notes: "Notes", todos: "To-dos", goals: "Goals", habits: "Habits", projects: "Projects", pins: "Pinned", files: "Files", clips: "Copied", timers: "Timers", routines: "Protocols" };
 let thingKind = "all";
 let thingsShown = null;
 
@@ -1814,6 +1839,7 @@ function renderThings(things = thingsShown) {
     habits: thingsFit(things.habits || [], (habit) => habit.name),
     pins: thingsFit(things.pins, (pin) => `${pin.title} ${pin.text}`),
     files: thingsFit(things.files, (file) => file.name, (file) => file.made),
+    clips: thingsFit(things.clips || [], (clip) => clip.text, (clip) => clip.ts).sort((a, b) => b.pinned - a.pinned),
     // What comes first is what you want to see first
     timers: thingsFit(things.timers, (timer) => timer.label, (timer) => -timer.due),
     routines: thingsFit(things.routines, (routine) => `${routine.name} ${routine.steps.join(" ")}`),
@@ -1848,6 +1874,7 @@ function renderThings(things = thingsShown) {
     return [open, deleteButton(`Unpin ${pin.title}`, () => changeThing("pin", "delete", pin.id))];
   }, (pin) => [["Open", () => openPin(pin)], ["Copy", () => window.pywebview.api.copy_text(pin.text)], null, ["Unpin", () => changeThing("pin", "delete", pin.id)]]);
   renderGoals(things, shown, none);
+  renderClips(things, shown, searching);
   $("made-card").hidden = !things.files?.length;
   const openFile = (file) => async () => {
     const problem = await window.pywebview.api.open_made_file(file.id);
@@ -1891,7 +1918,7 @@ function renderThings(things = thingsShown) {
     $(card).classList.toggle("nothing-found", searching && thingKind === "all" && kind !== "todos" && !counts[kind]);
   }
 }
-const THING_CARDS = { notes: "notes-card", todos: "todos-card", goals: "goals-card", habits: "habits-card", projects: "projects-card", pins: "pins-card", files: "made-card", timers: "timers-card", routines: "routines-card" };
+const THING_CARDS = { notes: "notes-card", todos: "todos-card", goals: "goals-card", habits: "habits-card", projects: "projects-card", pins: "pins-card", files: "made-card", clips: "clips-card", timers: "timers-card", routines: "routines-card" };
 
 /* One project: its tasks, notes, answers and files */
 let shownProject = null;
@@ -2352,6 +2379,7 @@ $("player-volume").addEventListener("input", (event) => {
   window.pywebview.api.set_volume(Number(event.target.value));
 });
 $("player-volume").addEventListener("change", (event) => event.target.blur());
+$("quiet-full-screen").addEventListener("change", (event) => saveAlert("quiet_full_screen", event.target.checked));
 $("mini-window").addEventListener("change", event => saveAlert("mini_window", event.target.checked));
 $("confirm-yes").addEventListener("click", () => answerConfirm("yes"));
 $("confirm-no").addEventListener("click", () => answerConfirm("no"));

@@ -1,0 +1,26 @@
+{
+  "name": "notion",
+  "version": "1.0.0",
+  "description": "Sends a note to your Notion: \"save this note to Notion\". Makes a page under the page you chose. Asks for a yes first. Needs a Notion integration token.",
+  "class": "NotionPlugin",
+  "enabled": true,
+  "permissions": [
+    "network",
+    "secrets"
+  ],
+  "settings": {
+    "token": {
+      "type": "string",
+      "title": "Notion token",
+      "description": "At notion.so/my-integrations, make an internal integration and copy its secret. Then open the page for your notes in Notion, ••• menu, Connections, and add the integration. Kept in Windows Credential Manager.",
+      "default": "",
+      "secret": true
+    },
+    "page": {
+      "type": "string",
+      "title": "Page for the notes",
+      "description": "The address (or id) of the Notion page the notes go under.",
+      "default": ""
+    }
+  }
+}

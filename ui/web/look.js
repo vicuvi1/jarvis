@@ -35,7 +35,8 @@ document.addEventListener("layout-ready", () => {
 const KEYS = [
   ["Everywhere", () => [
     ["Ctrl+1", "Hold and talk"],
-    ...[["dictation_key", "Dictate into the app in front"], ["explain_key", "Explain the selected text or the screen"], ["stop_key", "Stop Jarvis, or mute the microphone"]]
+    ...[["dictation_key", "Dictate into the app in front"], ["explain_key", "Explain the selected text or the screen"], ["stop_key", "Stop Jarvis, or mute the microphone"],
+      ["read_key", "Read the selected text aloud"], ["box_key", "Draw a box on the screen and ask about it"]]
       .filter(([setting]) => state?.settings?.[setting] && state.settings[setting] !== "off").map(([setting, note]) => [`Ctrl+${state.settings[setting]}`, note])]],
   ["Open", () => PLACES_KEYS.map(([key, , note]) => [key, note])],
   ["In the window", () => [

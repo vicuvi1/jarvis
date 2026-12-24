@@ -1,0 +1,26 @@
+{
+  "name": "lights",
+  "version": "1.0.0",
+  "description": "Lights, plugs and scenes in your home through Home Assistant: \"turn on the kitchen light\", \"dim the bedroom to 30 percent\", \"which lights are on?\". Lights work at once; plugs, heating, blinds and scenes ask first; locks and alarms are never touched. Needs Home Assistant on your network.",
+  "class": "LightsPlugin",
+  "enabled": true,
+  "permissions": [
+    "network",
+    "secrets"
+  ],
+  "settings": {
+    "address": {
+      "type": "string",
+      "title": "Home Assistant address",
+      "description": "Like http://homeassistant.local:8123. http:// only works for an address inside your home network.",
+      "default": ""
+    },
+    "token": {
+      "type": "string",
+      "title": "Access token",
+      "description": "In Home Assistant: your profile, Security, long-lived access tokens. Kept in Windows Credential Manager.",
+      "default": "",
+      "secret": true
+    }
+  }
+}

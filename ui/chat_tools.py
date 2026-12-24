@@ -8,6 +8,7 @@ import io
 import re
 import time
 from datetime import datetime
+from pathlib import Path
 
 from loguru import logger
 
@@ -17,7 +18,7 @@ from core.paths import DATA_DIR
 from core.replies import without_next_steps
 from ui.made_files import made_folders
 
-ACTIONS = {"find", "rename", "pin", "delete", "route", "picture", "export", "speak", "protocols"}
+ACTIONS = {"open_found", "cards", "find", "rename", "pin", "delete", "route", "picture", "export", "speak", "protocols"}
 PASTED = "pasted"
 LARGEST_PICTURE_BYTES = 20_000_000
 KEEP_PASTED_SECS = 86400
@@ -104,28 +105,49 @@ class ChatTools:
         return [one["name"] for one in plugin.overview()] if plugin else []
 
     def picture(self, data_url: str) -> str:
-        """A picture pasted into the box: kept for a day, and given to Jarvis like a dropped
-        file. Returns what is wrong, or ""."""
-        from PIL import Image
-
+        """A picture pasted into the box."""
         if self.app.manager.private:
             return "Private chat can't look at pictures. Leave it first."
         found = re.fullmatch(r"data:image/[\w.+-]+;base64,([A-Za-z0-9+/=]+)", data_url or "")
         if not found or len(found[1]) * 3 / 4 > LARGEST_PICTURE_BYTES:
             return "That picture is too big, or of a kind Jarvis can't read."
+        return self.keep_picture(base64.b64decode(found[1]))
+
+    def keep_picture(self, data: bytes) -> str:
+        """A picture as a file's bytes, from the clipboard or the phone."""
+        from PIL import Image
+
+        if len(data) > LARGEST_PICTURE_BYTES:
+            return "That picture is too big."
+        try:
+            with Image.open(io.BytesIO(data)) as picture:
+                return self.keep_image(picture)
+        except Exception:  # noqa: BLE001 - Pillow raises many kinds for a broken picture
+            return "That picture is broken."
+
+    def keep_image(self, picture) -> str:
+        """Kept for a day, and given to Jarvis like a dropped file. Returns what is wrong, or ""."""
+        if self.app.manager.private:
+            return "Private chat can't look at pictures. Leave it first."
         self.pasted.mkdir(parents=True, exist_ok=True)
         for old in self.pasted.glob("*.png"):
             if time.time() - old.stat().st_mtime > KEEP_PASTED_SECS:
                 old.unlink(missing_ok=True)
         path = self.pasted / f"Pasted picture {datetime.now():%H%M%S%f}.png"
         try:
-            with Image.open(io.BytesIO(base64.b64decode(found[1]))) as picture:
-                picture.save(path, "PNG")
+            picture.save(path, "PNG")
         except Exception:  # noqa: BLE001 - Pillow raises many kinds for a broken picture
             path.unlink(missing_ok=True)
             return "That picture is broken."
         self.app.give_files([str(path)])
         return ""
+
+    def open_found(self, path: str) -> str:
+        return self.app.open_found(path)
+
+    def cards(self, path: str):
+        """Flashcards from a file the user gave: asked like the user would."""
+        self.app.send_text(f"Make flashcards from the file {Path(path).name} and tell me what you made. Don't start a quiz yet.")
 
     def speak(self, text: str):
         """Say an answer again: only its words are spoken, nothing is asked or run."""

@@ -5,6 +5,7 @@ body.stage-on {
   --signal-size: 70vh;
 }
 .stage {
+  grid-template-columns: minmax(0,1fr);
   grid-template-rows: auto minmax(0,1fr) auto auto;
   /* One flat colour, the same as the hologram's canvas (orb.js): the light comes from the hologram */
   background: var(--bg);
@@ -120,6 +121,7 @@ body.stage-on .message.user .bubble { background:var(--surface-3); border-color:
   body.stage-on { --drawer:100vw; }
   body.stage-on.chat-open .main { width:100vw; }
   body.stage-on.chat-open .stage, body.stage-on.chat-open:not(.board-open) .holo { visibility:hidden; }
+  body.stage-on.chat-open .stage { left:0; right:0; }
   body.stage-on:not(.chat-open) .stage-job { left:12px; top:78px; transform:none; max-width:45vw; }
 }
 @media(max-height:680px), (max-width:540px) {
@@ -275,7 +277,10 @@ body.stage-on:not(.chat-open) .stage-top :is(#stage-menu,#stage-views) { display
 body.stage-on.chat-open .drawer-title { gap:8px; }
 body.chat-open .stage-said:empty::after { content:none !important; }
 body.chat-open.conversation-only .stage, body.chat-open.conversation-only .holo { pointer-events:none; }
+.stage-clock, #stage-views span { white-space:nowrap; }
+@media(max-width:1240px) { .stage-top .stage-buttons button > span { display:none; } }
 @media(max-width:1020px) { .stage-top .stage-clock { display:none; } .stage-buttons { margin-left:auto; } }
+@media(max-width:1240px) { body.chat-open #stage-timers { display:none; } }
 
 /* Live tasks */
 #task-toggle:not([hidden]) {

@@ -8,6 +8,7 @@ async function renderPrefs() {
   renderChanged(await prefs("changed"));
   renderModes(await prefs("modes"));
   renderVoice(await prefs("voice"));
+  renderCare(await prefs("care"));
 }
 
 /* Voice extras: each one is saved at once */
@@ -53,6 +54,7 @@ function renderVoice(data) {
     extraRow("Only my voice", learned || "Without the talk key, Jarvis reacts only to you. It learns from sentences you said with the key; the voice print stays on this PC. The key still works for everybody.", mine));
   $("key-extras").replaceChildren(
     extraRow("Read to me", "Select text in any app and press it: Jarvis reads it aloud.", pick("read_key", Object.entries(data.keys))),
+    extraRow("Ask about part of the screen", "Press it, draw a box, then ask. The picture also lands on your clipboard.", pick("box_key", Object.entries(data.keys))),
     extraRow("Another talk button", "Hold it instead of Ctrl+1. Other apps no longer get it.", pick("talk_button", Object.entries(data.buttons))));
   renderDictated(data.dictated);
 }
@@ -391,3 +393,41 @@ $("offline-try").addEventListener("click", async () => {
   $("offline-note").textContent = tried.message;
   $("offline-try").disabled = false;
 });
+
+/* Backups in Google Drive, and a second PC through a shared folder */
+
+function folderField(title, value, suggested, save) {
+  const box = make("span", "setting-actions folder-field");
+  const input = make("input");
+  input.type = "text";
+  input.value = value;
+  input.placeholder = suggested || "G:\\My Drive\\Jarvis";
+  input.setAttribute("aria-label", title);
+  input.addEventListener("change", () => save(input.value));
+  box.append(input);
+  if (!value && suggested) box.append(smallButton("Use Google Drive or OneDrive", () => save(suggested)));
+  return box;
+}
+
+function renderCare(data) {
+  if (!data) return;
+  const { backup, sync } = data;
+  const during = async (action, ...args) => renderCare(await prefs(action, ...args));
+  const copied = backup.last ? `Last copy: ${shortTimeLabel(new Date(backup.last * 1000))}.` : "No copy there yet; the next daily backup makes one.";
+  const rows = [extraRow("Copy backups to", data.error || (backup.copy ? copied : "A folder Google Drive or OneDrive keeps online. A backup has your memories, notes and conversations in it, not your keys."),
+    folderField("Copy backups to", backup.copy, backup.suggested[0], (folder) => during("backup_copy", folder)))];
+  rows.push(extraRow("Second PC", sync.error || sync.message || "Choose the same shared folder on both PCs. Settings and protocols go over only when you click; keys never do.",
+    folderField("Folder for the second PC", sync.folder, sync.suggested[0], (folder) => during("sync_folder", folder))));
+  if (sync.folder) {
+    const send = make("span", "setting-actions");
+    send.append(smallButton("Save this PC's settings there", () => during("sync_send")));
+    rows.push(extraRow(sync.pc, "This PC. Click it after you changed something you want on the other one.", send));
+    for (const other of sync.others) {
+      const take = smallButton("Take over", () => (take.dataset.sure ? during("sync_take", other.pc) : (take.dataset.sure = "1", take.textContent = "Replace my settings?")));
+      const box = make("span", "setting-actions");
+      box.append(take);
+      rows.push(extraRow(other.pc, `Saved ${shortTimeLabel(new Date(other.when * 1000))}. Protocols you already have stay as they are.`, box));
+    }
+  }
+  $("care-rows").replaceChildren(...rows);
+}

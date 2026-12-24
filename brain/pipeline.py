@@ -700,3 +700,9 @@ def build_brain(
     if mcp and not private:
         brain.router.navigation = Navigation(mcp, confirm)
     return brain
+
+
+def add_mcp_tools(brain: Brain, manager: PluginManager, mcp, on_say: Callable[[str], None]):
+    """MCP servers start after the microphone is ready; their tools join the running conversation."""
+    register_tools(brain.llm, manager, brain.router.confirm, on_say, mcp)
+    brain.user_aggregator.context.set_tools(tools_schema(manager, mcp))
