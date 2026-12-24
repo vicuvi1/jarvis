@@ -31,12 +31,24 @@ WORKING = job(12, "Find a quiet weekend trip under 300 euro", "working", step="C
                      {"id": "2", "title": "Read a page", "detail": "Timetable, Bucharest to Brașov",
                       "status": "running"}])
 WORKING |= {"done": 1, "total": 3}
-JOBS = [WORKING, job(13, "Email Dana the numbers from the lab report", "needs_you", done=2, total=3), job(11, LONG, "queued"),
+JOBS = [WORKING, job(13, "Email Dana the lab numbers", "needs_you", done=2, total=3), job(11, LONG, "queued"),
         job(10, "Summarise the operating systems lecture", "done", result="Saved Lecture 9.docx in Documents\\Jarvis.",
             board=True),
         job(9, "Find a cheaper phone plan", "done", result="Saved the comparison.", reviewed=True)]
-THREAD = {"id": "task-10", "goal": JOBS[3]["goal"], "sources": [{"title": "Scheduling notes", "url": "https://example.org/a"}],
+SCHEDULED = [{"title": "Morning", "when": "every day at 07:30", "kind": "protocol", "run": "Start the morning protocol"},
+             {"title": "What's new in my inbox?", "when": "weekdays at 18:00", "kind": "ask", "run": "What's new in my inbox?"}]
+FILE = {"kind": "text", "name": "Lecture 9.docx", "can_undo": False, "changes": [
+    {"id": 1, "line": 5, "old": "Aging means that a waiting process gets more important.",
+     "new": "Aging raises the priority of a process the longer it waits.", "why": "The slides say it this way."}],
+    "lines": [{"kind": kind, "text": text} for kind, text in [
+        ("h1", "Lecture 9: scheduling"), ("p", "The scheduler chooses which process runs next, and for how long."),
+        ("h2", "Round robin"), ("p", "Every process gets the same short slice of time, one after the other."),
+        ("h2", "Priorities"), ("p", "Aging means that a waiting process gets more important."),
+        ("li", "High priority runs first"), ("li", "Without aging, the others can starve"),
+        ("h2", "For the exam"), ("p", "Know how to draw the timeline for three processes.")]]}
+THREAD = {"id": "task-10", "goal": JOBS[3]["goal"], "files": [{"id": "1", "name": "Lecture 9.docx"}, {"id": "2", "name": "Cards.xlsx"}], "sources": [{"title": "Scheduling notes", "url": "https://example.org/a"}],
           "steps": [{"title": "Read a file", "detail": "Lecture 9.pptx", "status": "ok", "secs": 1.2},
+                    {"title": "The slides repeat each example twice, so I keep only the clearer one.", "status": "thought"},
                     {"title": "Make a Word document", "detail": "", "status": "ok", "secs": 4.1}], "messages": [
     {"who": "user", "text": JOBS[3]["goal"], "ts": NOW - 900},
     {"who": "jarvis", "text": "The lecture is about scheduling: round robin, priorities and starvation.\n---\n"
@@ -217,7 +229,7 @@ def answers(empty=False):
                    "features": [{"title": "Send an email", "text": "Writes it and sends it after your yes.", "asks": True}]}
                   for number, one in enumerate(plugins()[:10])]
     return given | {
-        "tasks_list": JOBS, "task_thread": THREAD, "message_task": {"error": ""},
+        "tasks_list": JOBS, "task_thread": THREAD, "message_task": {"error": ""}, "scheduled": SCHEDULED, "file.read": FILE,
         "dashboard": DASHBOARD, "conversations": CONVERSATIONS, "things": THINGS, "protocols": PROTOCOLS,
         "change_thing": THINGS, "todo_list": {"tasks": [{"id": 1, "text": "Call the bank", "due": "2026-12-22"}], "error": ""},
         "talk_log": TALK_LOG, "questions": [{"key": "q", "kind": "misheard", "heard": "chimer", "meant": "timer"}],
@@ -285,23 +297,26 @@ def screens(send):
     def working(page):
         say(page, "Plan a quiet weekend trip in the background", "I'm on it. I'll tell you when it's done.", send)
         send(page, {"type": "work", "work": WORKING})
-        page.evaluate("showBackgroundWork('task-12')")
+        page.evaluate("openTask('task-12')")
 
-    def desk(page):
-        working(page)
-        page.evaluate("openDrawer(null); if (document.getElementById('desk').hidden) toggleDesk(true)")
-
-    def desk_wide(page):
-        send(page, {"type": "approvals", "approvals": [APPROVAL | {"job_id": "task-13", "source": "job"}]})
-        desk(page)
-        page.evaluate("setDeskWide(true)")
-
-    def desk_and_chat(page):
-        desk(page)
-        page.evaluate("openDrawer('chat')")
+    def conversation(page):
+        """The main view: two tasks that belong to the conversation, one waiting for a yes."""
+        answer(page)
+        say(page, "And send Dana the lab numbers", "", send)
+        send(page, {"type": "work", "work": JOBS[1]},
+             {"type": "assistant", "text": "The email is written. Run one was cut short, so I used run two."},
+             {"type": "assistant_end"})
+        say(page, "Find me a weekend trip in the background", "", send)
+        send(page, {"type": "work", "work": WORKING}, {"type": "status", "value": "speaking"},
+             {"type": "assistant", "text": "I'm on it. You'll see each step as I go."})
+        page.evaluate("if (document.getElementById('desk').hidden) toggleDesk(true)")
 
     def thread(page):
-        desk(page)
+        conversation(page)
+        page.evaluate("openTask('task-10').then(() => { deskTab = 'steps'; renderThread(); })")
+
+    def file(page):
+        conversation(page)
         page.evaluate("openTask('task-10')")
 
     def failed(page):
@@ -352,12 +367,10 @@ def screens(send):
         "stage-idle": (True, False, nothing), "stage-listening": (True, False, listening),
         "stage-speaking": (True, False, speaking), "stage-answer": (True, False, answer),
         "stage-approval": (True, False, approval), "stage-working": (True, False, working),
-        "tasks": (False, False, desk), "task-thread": (False, False, thread),
-        "tasks-wide": (False, False, desk_wide), "stage-tasks-wide": (True, False, desk_wide),
-        "stage-tasks": (True, False, desk), "stage-tasks-chat": (True, False, desk_and_chat),
-        "stage-menu": (True, False, click("#stage-menu")),
-        "stage-appearance": (True, False, click("#signal-options")),
-        "stage-views": (True, False, click("#stage-views")),
+        "tasks": (False, False, conversation), "task-steps": (False, False, thread), "task-file": (False, False, file),
+        "stage-tasks": (True, False, conversation), "stage-file": (True, False, file),
+        "more": (False, False, click("#more-button")), "make": (False, False, click("#make-button")),
+        "stage-appearance": (True, False, run("document.getElementById('signal-panel').showPopover()")),
         "stage-ambient": (True, False, run("document.querySelector('[data-view=ambient]').click()")),
         "board": (True, False, lambda page: page.evaluate("board => showBoard(board)", BOARD)),
         "sunrise": (True, False, run("showWakeup({ringing:true,time:'07:30'})")),
@@ -369,10 +382,10 @@ def screens(send):
     found |= {
         "light-home": (False, False, run(light)), "light-chat": (False, False, lambda page: (page.evaluate(light), answer(page))),
         "light-approval": (False, False, lambda page: (page.evaluate(light), approval(page))),
-        "light-tasks": (False, False, lambda page: (page.evaluate(light), desk(page))),
+        "light-tasks": (False, False, lambda page: (page.evaluate(light), file(page))),
         "light-talk": (False, False, run(light + "openTalkLog().then(() => chooseTurn(998))")),
         "light-things": (False, False, run(light + "openThings()")), "light-settings": (False, False, run(light + "openSettings()")),
-        "light-stage": (True, False, run(light)), "folded": (False, False, run("foldRail(true)")),
+        "light-stage": (True, False, run(light)), "no-menu": (False, False, run("hideRail(true)")),
         "keys": (False, False, run("showKeys()")),
     }
     found["found-files"] = (False, False, lambda page: (answer(page), page.evaluate("""() => {
@@ -381,6 +394,15 @@ def screens(send):
         showFoundFiles();
         carry({files: [{name: 'Biology notes.pdf', path: 'C:/c.pdf', picture: false}]});
     }""")))
+    simple = "chooseSimple(true);"
+    found |= {
+        "simple-home": (False, False, run(simple)), "simple-chat": (False, False, lambda page: (page.evaluate(simple), answer(page))),
+        "simple-approval": (False, False, lambda page: (page.evaluate(simple), approval(page))),
+        "simple-tasks": (False, False, lambda page: (page.evaluate(simple), conversation(page))),
+        "simple-things": (False, False, run(simple + "openThings()")),
+        "simple-light": (False, False, lambda page: (page.evaluate(light + simple), answer(page))),
+        "simple-to-stage": (True, False, lambda page: (page.evaluate(simple + "setStage(true)"), answer(page))),
+    }
     found["broken"] = (False, False, run("showBroken('Windows didn\\'t give Jarvis the microphone or the speakers. Another app may be holding them, or one was unplugged.')"))
     found["broken-stage"] = (True, False, found["broken"][2])
     found["first-start"] = (False, True, run("openGuide()"))
@@ -392,7 +414,7 @@ def screens(send):
 
 # Text wider than its own box without an ellipsis or a scrollbar, and things outside the window.
 CUT_OFF = """() => [...document.querySelectorAll('button, h1, h2, h3, p, b, small, span, label, li, td')].filter(node => {
-  if (!node.checkVisibility({visibilityProperty: true, opacityProperty: true}) || node.closest('.holo, .only-read-aloud, .eclipse')) return false;
+  if (!node.checkVisibility({visibilityProperty: true, opacityProperty: true}) || node.closest('.only-read-aloud')) return false;
   const box = node.getBoundingClientRect(), style = getComputedStyle(node);
   if (!box.width || !node.textContent.trim()) return false;
   const sideways = box.right > innerWidth + 1 && box.left < innerWidth && box.width > 1;

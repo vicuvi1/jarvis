@@ -146,7 +146,7 @@ async def test_a_protocol_card_knows_its_next_run_and_can_be_copied(app, tmp_pat
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 from scripts.ui_tour import PROTOCOLS, answers
-from tests.desktop_page import chromium, open_page, send
+from tests.desktop_page import chromium, open_page, press, send
 
 
 @pytest.fixture(scope="module")
@@ -176,13 +176,16 @@ def test_the_light_theme_stops_at_the_big_screen(browser):
     assert not errors
 
 
-def test_the_menu_folds_and_every_place_has_a_key(browser):
+def test_the_menu_hides_and_every_place_has_a_key(browser):
     page, errors = open_page(browser, width=1440, height=900, answers=answers())
     page.keyboard.press("Control+b")
-    assert page.locator(".rail").bounding_box()["width"] == 64
-    assert page.locator("#things-button").get_attribute("title") == "My things"
+    assert page.locator(".rail").is_hidden()
+    page.keyboard.press("Control+b")
+    assert page.locator(".rail").is_visible()
     page.keyboard.press("Control+m")
     assert page.locator("#things").is_visible()
+    page.keyboard.press("Control+j")
+    assert page.locator("#desk").is_hidden(), "it was open beside the conversation"
     page.keyboard.press("Control+j")
     assert page.locator("#desk").is_visible()
     page.keyboard.press("Control+,")
@@ -200,7 +203,7 @@ def test_the_menu_folds_and_every_place_has_a_key(browser):
 
 def test_my_things_by_kind_and_by_word(browser):
     page, errors = open_page(browser, width=1440, height=900, answers=answers())
-    page.click("#things-button")
+    press(page, "#things-button")
     page.wait_for_selector("#things-kinds button")
     page.locator("#things-kinds").get_by_text("Timers 2").click()
     assert page.locator(".thing-card:visible").count() == 1
@@ -216,13 +219,9 @@ def test_my_things_by_kind_and_by_word(browser):
     assert not errors
 
 
-def test_the_big_screen_shows_the_chosen_cards_and_the_last_lines(browser):
+def test_voice_mode_keeps_the_last_lines(browser):
     page, errors = open_page(browser, width=1440, height=900, answers=answers())
     page.evaluate("setStage(true)")
-    page.wait_for_selector(".stage-widget")
-    assert "Call the bank" in page.locator("#stage-widgets").inner_text()
-    page.evaluate("document.querySelectorAll('#widget-choice button')[1].click()")
-    assert "Call the bank" not in page.locator("#stage-widgets").inner_text()
     for line in ("One.", "Two.", "Three."):
         send(page, {"type": "user", "text": "Next"}, {"type": "assistant", "text": line}, {"type": "assistant_end"})
     assert page.locator("#stage-earlier p").all_inner_texts() == ["Two.", "Three."]
@@ -231,7 +230,7 @@ def test_the_big_screen_shows_the_chosen_cards_and_the_last_lines(browser):
 
 def test_steps_are_dragged_and_a_card_shows_its_runs(browser):
     page, errors = open_page(browser, width=1440, height=1500, answers=answers())
-    page.click("#protocols-button")
+    press(page, "#protocols-button")
     page.wait_for_selector(".protocol-runs")
     assert "Next:" in page.locator(".protocol-runs").inner_text() and "✗" in page.locator(".protocol-runs").inner_text()
     page.evaluate("editProtocol(window.sampleAnswers.protocols.protocols[0])")
@@ -248,7 +247,7 @@ def test_steps_are_dragged_and_a_card_shows_its_runs(browser):
 def test_an_empty_page_offers_one_example(browser):
     page, errors = open_page(browser, width=1440, height=900, answers={"things": {
         "message": "", "has_todos": False, "notes": [], "pins": [], "timers": [], "projects": [], "routines": [], "files": []}})
-    page.click("#things-button")
+    press(page, "#things-button")
     page.locator("#notes .empty-help button").click()
     assert calls(page, "send_text") == [["Take a note: call the landlord"]]
     assert not errors

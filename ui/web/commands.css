@@ -1,16 +1,6 @@
 [data-commands] { display:inline-flex; align-items:center; justify-content:center; gap:9px; }
 [data-commands] svg, #command-palette svg { fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; width:18px; height:18px; flex:none; }
-#command-launch, .drawer-title [data-commands] {
-  height:36px; border:1px solid var(--line); border-radius:var(--r-md);
-  background:var(--fill); color:var(--text); cursor:pointer;
-}
-#command-launch { margin-left:auto; padding:0 13px; }
-.drawer-title [data-commands] { width:36px; padding:0; flex:none; }
-#command-launch:hover, .drawer-title [data-commands]:hover { background:var(--fill-strong); color:var(--text); }
 [data-commands]:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-#command-launch kbd { color:var(--faint); font:var(--fs-caption) var(--font); }
-body.chat-open #command-launch, body.ambient #command-launch { display:none; }
-@media(max-width:780px) { #command-launch :is(kbd,span) { display:none; } }
 #command-palette {
   width:min(640px,94vw); padding:0; margin:clamp(12px,11vh,110px) auto auto; color:var(--text);
   border:1px solid var(--line-strong); border-radius:var(--r-xl);

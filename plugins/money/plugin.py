@@ -24,6 +24,11 @@ CURRENCY = r"(?P<currency> ?(?:lei|leu|mdl|ron|euros?|eur|€|dollars?|usd|\$|po
 CODES = {"lei": "lei", "leu": "lei", "mdl": "mdl", "ron": "ron", "euro": "eur", "euros": "eur", "eur": "eur", "€": "eur",
          "dollar": "usd", "dollars": "usd", "usd": "usd", "$": "usd", "pound": "gbp", "pounds": "gbp", "gbp": "gbp"}
 
+# "coffee, write that down in my expenses": what comes after the coffee is for Jarvis.
+IN_EXPENSES = r"(?:in|to|into|under) (?:my (?:expenses|spending|budget|finances)|(?:my |the )?finance helper)"
+INSTRUCTION = re.compile(rf"[,;.]?\s+(?:(?:and |please )*(?:write|put|log|record|note|add|save) (?:that|it|this)(?: down)?"
+                         rf"(?: {IN_EXPENSES})?|{IN_EXPENSES})(?:,? please)?[ .!]*$", re.IGNORECASE)
+
 
 def good_link(link: str) -> bool:
     parts = urlparse(link.strip())
@@ -44,6 +49,7 @@ def quick_line(amount: str, currency: str | None, what: str, income: bool = Fals
     if value is None or float(value) <= 0:
         return None
     code = CODES.get((currency or "").strip().lower(), "")
+    what = INSTRUCTION.sub("", what)
     return " ".join(filter(None, [value, code, what.strip(" .!"), "+" if income else ""]))[:MAX_LINE]
 
 

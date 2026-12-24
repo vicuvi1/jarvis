@@ -46,6 +46,19 @@ def test_the_line_for_finance_helper():
     assert not good_link("https://money.example.com/api/capture")
 
 
+@pytest.mark.parametrize("said, line", [
+    ("coffee, write that down in my expenses", "35 lei coffee"),
+    ("coffee. Write it down please", "35 lei coffee"),
+    ("coffee yesterday and put it in my expenses", "35 lei coffee yesterday"),
+    ("coffee in Finance Helper", "35 lei coffee"),
+    ("a notebook to write in", "35 lei a notebook to write in"),
+    ("a book on my list", "35 lei a book on my list"),
+    ("in my expenses", "35 lei in my expenses"),
+])
+def test_the_instruction_is_not_part_of_the_expense(said, line):
+    assert quick_line("35", "lei", said) == line
+
+
 async def test_money_asks_before_it_writes(jarvis, monkeypatch):  # noqa: F811
     seen = web(monkeypatch, lambda request: httpx.Response(200, json={"ok": True, "saved": True, "text": "✅ 35 MDL · coffee\nSafe"}))
     assert "isn't connected yet" in await say(jarvis, "I spent 35 lei on coffee")
@@ -54,6 +67,12 @@ async def test_money_asks_before_it_writes(jarvis, monkeypatch):  # noqa: F811
     assert not seen
     assert "Saved: 35 MDL · coffee." in await confirm(jarvis)
     assert json.loads(seen[0].content)["quick"] == "35 lei coffee"
+
+
+async def test_the_question_leaves_the_instruction_out(jarvis, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(plugin(jarvis, "money").ctx.settings, "get", lambda key: LINK)
+    answer = await say(jarvis, "I just paid 35 lei for coffee, write that down in my expenses")
+    assert "Write down 35 lei coffee?" in answer
 
 
 def test_time_is_not_money(jarvis):  # noqa: F811

@@ -10,10 +10,10 @@ from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 # The same values as in ui/web/tokens.css (tests/test_live_overlay.py compares them).
-TOP, BOTTOM, BUTTON = "#1f2430", "#0f1219", "#161a23"
+TOP, BOTTOM, BUTTON = "#1f2430", "#0c0e15", "#12151e"
 TEXT, MUTED, INK = "#f1f3f9", "#aeb6c7", "#10131f"
 ACCENT, LISTENING, THINKING = "#a9b8ff", "#8fe6b4", "#b9a3ff"
-WARNING, SUCCESS, DANGER = "#ffc670", "#7fd9a9", "#ff937d"
+WARNING, SUCCESS, DANGER = "#ffc670", "#8fe6b4", "#ff937d"
 EDGE = (190, 204, 255, 70)  # over whatever is behind the bar
 LINE = "#434a5e"  # on the bar itself
 

@@ -1,7 +1,6 @@
 # The look of Jarvis
 
-One dark room with one light in it. The hologram (and the round face in the normal window) is the only
-thing that glows. Everything else is quiet graphite, so your eyes go to what Jarvis is doing.
+One dark room with one light in it. The hologram (a thin ring in the simple window) is the only thing that glows. Everything else is quiet graphite, so your eyes go to what Jarvis is doing.
 
 All values live in `ui/web/tokens.css`. The other stylesheets use the names, never their own colours.
 Exceptions: the hologram, the round face, the sunrise and the Appearance backdrops. Those are light, not
@@ -22,13 +21,13 @@ interface.
 8. **Movement only with `transform` and `opacity`**, and nothing endless while Jarvis rests (no graphics card).
 
 These movements have a meaning, run once and are off with Still, Minimal or reduced motion. A new picture or
-video is uncovered while it zooms out (`.reveal` in `motion.css`). One ring runs through the hologram when
-Jarvis starts listening, also when you interrupt, and when you press yes in the window (`ripple` in `orb.js`). The name settles out of random letters when Jarvis starts
-and when the big screen first opens; no other text does, because it would be slower to read. The preview next to a row in My things
+video is uncovered while it zooms out (`.reveal`). A new message grows out of its corner. When a task starts, a light flies from
+the hologram to it, and back when it is finished; while Jarvis works on the open task a thin beam points at the step (`holo.js`). The preview next to a row in My things
 (`previews.js`) glides from row to row; without motion it just appears.
 
-The Tasks list (`desk.js`) stands on the right, the conversation on the left or in the middle. On the big
-screen the hologram stays between them: it is Jarvis's face. Its groups say the state, so its rows don't.
+The window has three columns: the menu, the conversation under the hologram, and the tasks (`desk.js`). An open task takes the
+place of the list and shows its steps, its thinking and its files. Voice mode keeps only the hologram, the words and up to four
+tasks around it. The simple chat (`simple.css`) keeps only the chats and the conversation.
 
 ## Values
 
@@ -50,7 +49,7 @@ errors and text that is cut off. `--only home,board` takes just those.
 
 ## Decided for the 2026-12 redesign
 
-- The hologram stays the main view, and the layout, names and keys stay where they were.
+- The hologram stays the main view. The layout is the user's pick from 39 drafts (numbers 37 to 39), and the simple chat stays beside it.
 - Lime, blue and purple were three looks from three phases. They became one accent.
 - The menu is in groups with icons: what you open, what Jarvis keeps about you, then private chat and settings.
 - The phone page (`plugins/companion/web`) and the offline inbox page (`brief.html`) keep their own look for now.

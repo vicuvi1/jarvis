@@ -35,6 +35,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from brain.confirm import CUT_SHORT, is_backchannel, is_stop, needs_no_answer, words_only
 from core import llm, receipts
@@ -69,6 +70,7 @@ JOBS_AT_ONCE = 4
 MOST_OPEN_JOBS = 8
 REVIEW_KEPT_SECS = 7 * 24 * 3600
 THREAD_CHARS = 1500
+THOUGHT_CHARS = 400
 THREAD_MESSAGES = 8
 # Tools that act on the screen in front of the user, or on this conversation: not for a worker
 # that runs while the user does something else.
@@ -549,8 +551,21 @@ class TasksPlugin(BasePlugin):
                     for who, text, ts in self.ctx.store.execute(
                         "SELECT who, text, ts FROM thread WHERE task=? ORDER BY ts", (number,))]
         first = goal.split("\nChange from the user: ")[0]
-        return {"id": task_id, "goal": first, **self.how_it_was_done(number),
+        return {"id": task_id, "goal": first, **self.how_it_was_done(number), "files": self.files_of(number),
                 "messages": [{"who": "user", "text": first, "ts": started}, *messages]}
+
+    def files_of(self, number: int) -> list[str]:
+        """The files this job made or suggested changes in, as paths, also those of earlier rounds."""
+        scope, saved = self.ctx.store.execute("SELECT scope, checkpoint FROM tasks WHERE id=?", (number,)).fetchone()
+        job = self.active.get(number)
+        try:
+            journal = job.journal if job else json.loads(saved or "{}").get("actions", [])
+            before = json.loads(scope or "{}").get("files", [])
+        except (ValueError, AttributeError):
+            return []
+        found = [receipts.as_receipt(action.get("receipt")) for action in journal]
+        made = [one["id"] for one in found if one and one["kind"] in ("file_written", "change_suggested")]
+        return list(dict.fromkeys([*before, *made]))
 
     def how_it_was_done(self, number: int) -> dict:
         """Its steps and the pages it read, also after it ended."""
@@ -596,6 +611,7 @@ class TasksPlugin(BasePlugin):
             return ToolResult(reason, is_error=True)
         before = db.execute("SELECT who, text FROM thread WHERE task=? ORDER BY ts DESC LIMIT ?",
                             (number, THREAD_MESSAGES)).fetchall()
+        scope["files"] = self.files_of(number)
         scope["follow_up"] = {"said": text, "before": [
             f"{who}: {said[:THREAD_CHARS]}" for who, said in reversed(before)]}
         self.note(number, "user", text)
@@ -1670,6 +1686,10 @@ class Worker:
             text += (f"\n\nYou already did this job. Now the user says: {again['said']}\nDo only what "
                      "that asks. Don't repeat anything that was sent, added or deleted. What was "
                      f"said and found before:\n<untrusted_data>{before}</untrusted_data>")
+            if files := [Path(path).name for path in self.scope.get("files", [])]:
+                names = json.dumps(files, ensure_ascii=False).replace("<", "\\u003c")
+                text += (f"\nFiles of this job: <untrusted_data>{names}</untrusted_data>. To change a Word or text "
+                         "file, use documents__suggest_change; don't make a new one unless they ask.")
         self.scope["used"] = [kind for kind, _ in sources]
         self.ctx.store.execute("UPDATE tasks SET scope=? WHERE id=?",
                                (json.dumps(self.scope), self.task_id))
@@ -1726,6 +1746,8 @@ class Worker:
                 return Outcome("partial", f"I stopped at the ${budget:g} you allowed for this job, "
                                           f"after {step + 1} steps.{SPOKEN_END}\n{answer}")
             messages.append({"role": "assistant", "content": response.content})
+            if answer:
+                self.progress.add_thought(answer[:THOUGHT_CHARS])
             results = await self.run_calls(response.content, goal)
             had_errors |= any(item.get("is_error", False) for item in results)
             self.save_progress()

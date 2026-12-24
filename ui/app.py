@@ -432,6 +432,13 @@ class Api:
         self._app.give_files([str(path)])
         return ""
 
+    def file(self, action: str, wanted: str, *args) -> dict:
+        """A file of a task, read or worked on in its panel (ui/things.py work_file)."""
+        return self._app.things.work_file(action, wanted, *args)
+
+    def scheduled(self) -> list[dict]:
+        return self._app.things.scheduled()
+
     def open_made_file(self, wanted: str) -> str:
         return self._app.things.open_file(wanted)
 
@@ -722,7 +729,7 @@ class JarvisApp:
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
             width=1180, height=800, min_size=(760, 560), fullscreen=False,
-            screen=main_screen(), background_color="#0c0d10",
+            screen=main_screen(), background_color="#07080d",
         )
         self.window.events.closing += self.on_closing
         self.window.events.loaded += self.accept_drops
@@ -978,7 +985,8 @@ class JarvisApp:
 
     def task_thread(self, task_id: str) -> dict | None:
         plugin = self.plugin("tasks")
-        return plugin.thread(str(task_id)) if plugin and not self.manager.private else None
+        found = plugin.thread(str(task_id)) if plugin and not self.manager.private else None
+        return found and found | {"files": self.things.with_ids(found["files"])}
 
     def message_task(self, task_id: str, text: str) -> dict:
         """What the user typed in a job's thread. "error" says why it didn't get there."""

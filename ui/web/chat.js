@@ -14,10 +14,18 @@ function askedBefore(message) {
 
 function answerMenu(message) {
   const asked = askedBefore(message);
+  const said = (kind, action, words) => async () => {
+    await keepAnswer(message, kind, action);
+    showBanner(words);
+    setTimeout(hideBanner, 2500);
+    refreshDashboard();
+  };
   return [
-    ["Say it again", () => chatTool("speak", message.raw)],
     ["Copy", () => window.pywebview.api.copy_text(plainReply(message.raw))],
+    ["Edit result", () => openResult(message, message.raw)],
     null,
+    ["Pin to the start page", said("pin", "add", "Pinned to the start page.")],
+    ...(document.body.classList.contains("in-project") ? [["Keep in this channel", said("project_item", "keep", "Kept in this channel.")]] : []),
     ["Save as a note", async () => {
       await window.pywebview.api.change_thing("note", "add", null, plainReply(message.raw));
       showBanner("Saved in your notes.");
@@ -30,11 +38,64 @@ function answerMenu(message) {
   ];
 }
 
-function moreButton(message) {
-  const button = metaButton("More", () => showMenu(button, answerMenu(message)));
-  button.setAttribute("aria-haspopup", "menu");
+/* The little bar on an answer, seen under the mouse: like, reply, say it again, and the rest */
+const ANSWER_ICONS = {
+  "Like this answer": "M10 16.5S3.5 12.6 3.5 8a3.4 3.4 0 0 1 6.5-1.4A3.4 3.4 0 0 1 16.5 8c0 4.6-6.5 8.5-6.5 8.5z",
+  "Reply to this": "M8 5L3.5 9.5 8 14M4 9.5h7.5a5 5 0 0 1 5 5V16",
+  "Say it again": "M4 8v4h2.5l4 3.5v-11L6.5 8zM13.5 7.5a3.5 3.5 0 0 1 0 5M15.5 5a7 7 0 0 1 0 10",
+};
+
+function answerBar(message) {
+  const bar = make("div", "answer-bar");
+  const button = (label, action) => {
+    const one = make("button", "icon");
+    one.type = "button";
+    one.title = label;
+    one.setAttribute("aria-label", label);
+    if (ANSWER_ICONS[label]) one.innerHTML = `<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="${ANSWER_ICONS[label]}"/></svg>`;
+    else one.textContent = "⋯";
+    one.addEventListener("click", () => action(one));
+    return one;
+  };
+  const more = button("More", () => showMenu(more, answerMenu(message)));
+  more.setAttribute("aria-haspopup", "menu");
+  bar.append(...(state?.private ? [] : [button("Like this answer", (one) => likeAnswer(message, one))]),
+    button("Reply to this", () => replyTo(plainReply(message.raw).split("\n---")[0])),
+    button("Say it again", () => chatTool("speak", message.raw)), ...(state?.private ? [] : [more]));
   menuOn(message, () => (state?.private ? [] : answerMenu(message)));
-  return button;
+  return bar;
+}
+
+/* A like is a 👍 on that turn in the talk log; a second click takes it back. */
+async function likeAnswer(message, button) {
+  const asked = askedBefore(message);
+  const turn = asked && await talk("find", asked.raw, asked.date / 1000);
+  if (!turn) {
+    showBanner("I can't find that one in the talk log, so I can't keep the like.");
+    return void setTimeout(hideBanner, 3500);
+  }
+  const liked = button.getAttribute("aria-pressed") !== "true";
+  await talk("rate", [turn], liked ? 1 : null);
+  button.setAttribute("aria-pressed", liked);
+}
+
+/* Older answers show what Jarvis said; the arrow opens the written part again. */
+function foldOlderAnswers() {
+  for (const message of $("chat").querySelectorAll(".message.jarvis:not([data-folds])")) {
+    if (!message.querySelector(".has-written .spoken") || message === lastMessage("jarvis")) continue;
+    message.dataset.folds = "yes";
+    const flip = make("button", "icon flip");
+    flip.type = "button";
+    flip.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path stroke-width="1.8" d="M3 5l4 4 4-4"/></svg>';
+    const fold = (folded) => {
+      message.classList.toggle("answer-folded", folded);
+      flip.setAttribute("aria-expanded", !folded);
+      flip.setAttribute("aria-label", folded ? "Show the whole answer" : "Show less");
+    };
+    flip.addEventListener("click", () => fold(!message.classList.contains("answer-folded")));
+    message.append(flip);
+    fold(true);
+  }
 }
 
 /* Long tables and code fold; the sources of a web search stand under the answer. */
@@ -116,7 +177,7 @@ function askNextStep(text) {
   if (!cannotAsk()) ask(text)();
 }
 
-/* Old conversations: a right click, or the dots on the row */
+/* Earlier conversations: a right click, or the dots on the row */
 
 function conversationMenu(item) {
   const save = (kind) => async () => {
@@ -390,7 +451,7 @@ function showFoundFiles() {
     open.title = file.path;
     open.append(make("b", "", file.name), make("small", "", `${file.folder}, ${shortTimeLabel(new Date(file.changed * 1000))}`));
     open.addEventListener("click", async () => {
-      const problem = await chat("open_found", file.path);
+      const problem = await chatTool("open_found", file.path);
       if (problem) showBanner(problem);
     });
     return open;

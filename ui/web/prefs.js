@@ -74,7 +74,7 @@ function renderDictated(pieces) {
 /* The words so far, while the user still talks. The real message replaces them. */
 function showHearing(text) {
   const line = $("stage-heard");
-  if (stageOn) {
+  if (!$("stage").hidden) {
     line.hidden = false;
     line.replaceChildren(make("span", "hearing-words", text));
     return;

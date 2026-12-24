@@ -162,13 +162,17 @@ class TodoPlugin(BasePlugin):
             return str(error)
 
     async def finish_intent(self, match: IntentMatch) -> str | None:
-        """ "I finished my dinner" is no task: None lets Claude answer."""
+        """ "I finished my dinner" is no task: None lets Claude answer. The same when the list
+        can't be read: "I'm done with Obsidian" may not be about a task at all."""
         if self.not_ready():
             return None
         try:
             task = same_task(match.groups["task"], await self.tasks())
-            if not task:
-                return None
+        except TodoistError:
+            return None
+        if not task:
+            return None
+        try:
             await self.finish(task["id"], task["content"])
         except TodoistError as error:
             return str(error)

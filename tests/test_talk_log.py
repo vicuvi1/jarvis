@@ -270,7 +270,7 @@ def test_a_message_in_the_chat_finds_its_turn(app):
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 from scripts.ui_tour import SAID, answers
-from tests.desktop_page import chromium, open_page
+from tests.desktop_page import chromium, open_page, press
 
 
 @pytest.fixture(scope="module")
@@ -322,7 +322,7 @@ def test_the_talk_log_in_the_window(browser):
 
 def test_filters_ask_for_the_right_turns(browser):
     page, errors = open_page(browser, width=1440, height=900, answers=answers())
-    page.click("#talk-log-button")
+    press(page, "#talk-log-button")
     page.wait_for_selector(".talk-row[data-turn]")
     page.click(".talk-head [data-column=by]")
     page.click("#talk-menu label:has-text('Claude Sonnet')")

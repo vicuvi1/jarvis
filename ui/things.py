@@ -12,11 +12,14 @@ from loguru import logger
 
 from core.clipboard import set_clipboard_text
 from core.continuity import pin
+from plugins.documents.lines import EDITABLE
+from plugins.protocols.triggers import schedule_text
 from ui import made_files
 
 MAX_TEXT = 20_000
 RUN_TIMEOUT_SECS = 120
 TODO_TIMEOUT_SECS = 15
+FILE_ACTIONS = ("read", "write", "keep", "undo", "keep_all", "undo_all", "take_back")
 
 
 class Things:
@@ -66,7 +69,49 @@ class Things:
             return []
 
     def file(self, wanted: str) -> Path | None:
-        return next((path for path in self.files() if made_files.file_id(path) == wanted), None)
+        """One file by its id, also an older one than the list shows."""
+        every = made_files.newest(made_files.made_folders(self.app.plugin("documents")), None)
+        return next((path for path in every if made_files.file_id(path) == wanted), None)
+
+    def with_ids(self, paths: list[str]) -> list[dict]:
+        """The files of a task for the page: those that are still in Jarvis's folders."""
+        folders = made_files.made_folders(self.app.plugin("documents"))
+        return [{"id": made_files.file_id(path), "name": path.name} for path in map(Path, paths)
+                if path.parent in folders and path.is_file()]
+
+    def work_file(self, action: str, wanted: str, *args) -> dict:
+        """The file open in a task's panel (ui/web/files.js), after an action in FILE_ACTIONS."""
+        path, documents = self.file(wanted), self.app.plugin("documents")
+        if not path or not documents or action not in FILE_ACTIONS:
+            return {"error": "That file isn't there any more."}
+        problem = documents.work_on(path, action, *args) if action != "read" else ""
+        kind = path.suffix.lower()
+        try:
+            if kind in EDITABLE:
+                found = documents.look(path)
+            elif kind in (".xlsx", ".csv"):
+                rows = made_files.excel_rows(path) if kind == ".xlsx" else made_files.csv_rows(path)
+                found = {"kind": "table", "rows": rows}
+            else:
+                found = made_files.preview(path, made_files.PAGE_CHARS)
+        except Exception as error:  # noqa: BLE001
+            logger.warning(f"A file wasn't shown: {type(error).__name__}")
+            found = {"error": "I couldn't read this file. Open it in its own app."}
+        return found | {"problem": problem}
+
+    def scheduled(self) -> list[dict]:
+        """What starts by itself: protocols with a time, then questions and tasks."""
+        found = []
+        if protocols := self.app.plugin("protocols"):
+            for one in protocols.all():
+                times = [schedule_text(trigger) for trigger in one["triggers"] if trigger["kind"] == "schedule"]
+                if times:
+                    found.append({"title": one["name"], "when": ", ".join(times), "kind": "protocol",
+                                  "run": one["name"]})
+        if routines := self.app.plugin("routines"):
+            found += [{"title": what, "when": when, "kind": kind, "run": what if kind == "ask" else ""}
+                      for kind, what, when in routines.planned()]
+        return found
 
     def file_preview(self, wanted: str) -> dict:
         path = self.file(wanted)
