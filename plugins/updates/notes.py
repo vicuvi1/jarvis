@@ -9,6 +9,9 @@ NOTES = [
         "Talk log (Ctrl+L) is a full page: a table with search, filters and saved views. Fix a "
         "misheard word in the row, play it, star it, add a note or ask it again. Insights shows "
         "which words go wrong and which microphone hears you best.",
+        "Working in the talk log: notes typed in the table, many rows changed at once, Ctrl+Z, sorting "
+        "by any column, a search that forgives typing mistakes, only your open mistakes, a suggested "
+        "next step on wrong turns, and quick scrolling however long the list is.",
         "Chat: buttons on every message, slash commands, pasted pictures, sources, next steps as "
         "buttons, and conversations you can rename, pin, save and delete.",
         "Tasks: pause, run again, repeat, reorder and find any task, with its time and cost. "
