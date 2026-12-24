@@ -34,6 +34,7 @@ let talkOpenGroups = new Set();
 let talkTimer = 0;
 const talkPicked = new Set();
 let talkSound = null; // {id, player}
+const talkDrafts = new Map(); // turn id -> words the user typed for it but did not teach yet
 
 const talkOpen = () => !$("talk-log").hidden;
 const shownColumns = () => (talkLook.columns || Object.keys(TALK_COLUMNS).filter((key) => TALK_COLUMNS[key][3]))
@@ -394,10 +395,12 @@ function speedCell(turn) {
 const TALK_CELLS = {
   time: (turn) => make("span", "time", new Date(turn.ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })),
   you: (turn) => {
-    const cell = marked(saidIn(turn), "you");
+    const draft = talkDrafts.get(turn.id);
+    const cell = draft == null ? marked(saidIn(turn), "you") : make("span", "you draft", draft);
+    if (draft != null) cell.prepend(make("i", "", "Not saved:"));
     const signs = [turn.starred && "★", turn.rating === 1 && "👍", turn.rating === -1 && "👎", turn.note && "✎"].filter(Boolean);
     if (signs.length) cell.prepend(make("i", "", signs.join(" ")));
-    cell.title = saidIn(turn);
+    cell.title = draft ?? saidIn(turn);
     if (turn.text) cell.addEventListener("dblclick", () => editWords(turn.id));
     return cell;
   },
@@ -600,7 +603,10 @@ async function rateTurn(id, rating) {
 
 async function deleteTurns(ids) {
   const count = await talk("delete", ids);
-  for (const id of ids) talkPicked.delete(id);
+  for (const id of ids) {
+    talkPicked.delete(id);
+    talkDrafts.delete(id);
+  }
   chooseTurn(null);
   await loadTalk();
   talkNote(`Deleted the words and recordings of ${some(count, "turn", "turns")}. The conversation itself and older backups still have the text.`);
@@ -617,7 +623,33 @@ async function teachWords(turn, meant) {
   const { learned, error } = await window.pywebview.api.teach(turn.text, meant);
   if (error) return { error };
   countOnTab("words", "");
+  talkDrafts.delete(turn.id);
   return { text: `Learned. From now on: ${correctionText(learned)}` };
+}
+
+/* Typing is kept until it is taught or thrown away, whatever the user clicks in between. */
+function keepWords(turn, text) {
+  if (text.trim() && text.trim() !== turn.text) talkDrafts.set(turn.id, text);
+  else talkDrafts.delete(turn.id);
+  const other = turn.id === talkChosen && document.querySelector("#talk-detail .teach input");
+  if (other && other !== document.activeElement) other.value = text;
+}
+
+function offerWords(turn) {
+  const meant = talkDrafts.get(turn.id);
+  if (meant == null) return;
+  const over = (...answer) => {
+    redrawTurn(turn.id);
+    if (turn.id === talkChosen) renderTalkDetail(turn);
+    talkNote(...answer);
+  };
+  talkNote(`Not saved yet: “${meant}”`, smallButton("Teach it", async () => {
+    const answer = await teachWords(turn, meant);
+    over(answer.error || answer.text);
+  }), smallButton("Throw away", () => {
+    talkDrafts.delete(turn.id);
+    over("Your change is gone.");
+  }));
 }
 
 function teachForm(turn) {
@@ -626,8 +658,10 @@ function teachForm(turn) {
   const line = make("div", "inline-form");
   const input = make("input");
   input.type = "text";
-  input.value = turn.text;
+  input.value = talkDrafts.get(turn.id) ?? turn.text;
   input.setAttribute("aria-label", "What you really said");
+  input.addEventListener("input", () => keepWords(turn, input.value));
+  input.addEventListener("change", () => redrawTurn(turn.id));
   const button = make("button", "secondary small", "Teach");
   button.type = "submit";
   const note = make("p", "note", "Heard wrong? Change the words to what you really said.");
@@ -638,6 +672,7 @@ function teachForm(turn) {
     const answer = await teachWords(turn, input.value);
     note.classList.toggle("bad-text", Boolean(answer.error));
     note.replaceChildren(answer.error || answer.text);
+    redrawTurn(turn.id);
     if (!answer.error) note.append(" ", smallButton("Ask it again", () => askFromTalk(input.value)));
   });
   return form;
@@ -648,29 +683,38 @@ function editWords(id) {
   if (!turn?.text || !cell || cell.querySelector("input")) return;
   const input = make("input");
   input.type = "text";
-  input.value = turn.text;
+  input.value = talkDrafts.get(id) ?? turn.text;
   input.setAttribute("aria-label", "What you really said");
+  input.addEventListener("input", () => keepWords(turn, input.value));
   let over = false;
   const close = () => {
     if (over) return;
     over = true;
     redrawTurn(id);
+  };
+  const back = () => {
+    close();
     $("turns").focus({ preventScroll: true });
   };
   input.addEventListener("keydown", async (event) => {
     event.stopPropagation();
     if (event.key === "Escape") {
       event.preventDefault();
-      close();
+      keepWords(turn, turn.text);
+      back();
     }
     if (event.key !== "Enter") return;
     const meant = input.value.trim();
     const answer = await teachWords(turn, meant);
-    close();
-    if (answer.error) talkNote(answer.error);
-    else talkNote(answer.text, smallButton("Ask it again", () => askFromTalk(meant)));
+    if (answer.error) return talkNote(answer.error);
+    back();
+    talkNote(answer.text, smallButton("Ask it again", () => askFromTalk(meant)));
   });
-  input.addEventListener("blur", close);
+  input.addEventListener("blur", () => {
+    if (over) return;
+    close();
+    offerWords(turn);
+  });
   cell.replaceChildren(input);
   input.focus();
   input.select();

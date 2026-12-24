@@ -64,6 +64,7 @@
 .talk-row .you { font-weight: 500; }
 .talk-row .you em { color: var(--faint); font-style: normal; font-weight: 400; }
 .talk-row .you i { margin-right: 6px; color: var(--accent); font-style: normal; }
+.talk-row .you.draft, .talk-row .you.draft i { color: var(--warning); }
 .talk-row .jarvis { color: var(--muted); }
 .talk-row .problem { color: var(--danger); }
 .talk-row mark { border-radius: 3px; background: var(--warning-soft); color: var(--warning); }

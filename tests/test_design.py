@@ -56,3 +56,11 @@ def test_text_is_readable_on_every_surface(text, surface, theme):
 def test_text_is_readable_on_filled_buttons(filled, theme):
     names = tokens(theme)
     assert contrast(names["ink"], names[filled]) >= 4.5
+
+
+def test_two_scripts_of_the_window_never_use_the_same_name():
+    """They share one space: the later script would quietly replace the other's function."""
+    owner = {}
+    for name in re.findall(r'<script src="([\w.]+)"', (WEB / "index.html").read_text(encoding="utf-8")):
+        for found in re.findall(r"^(?:async )?(?:function|const|let) (\w+)", (WEB / name).read_text(encoding="utf-8"), re.MULTILINE):
+            assert owner.setdefault(found, name) == name, f"{found} is in {owner[found]} and {name}"

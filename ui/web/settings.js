@@ -165,6 +165,7 @@ function closePanels() {
   if (!$("stop-check").hidden) window.pywebview.api.stop_sound_check();
   stopTurnSound();
   const active = document.activeElement;
+  if (talkOpen()) active?.blur(); // a note that is being typed is saved when it loses the keyboard
   const hadFocus = !active || active === document.body || Boolean(active.closest(".panel"));
   const wasOpen = !$("scrim").hidden;
   document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = true));
