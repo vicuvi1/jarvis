@@ -7,7 +7,7 @@ and no internet. A page asks with a query like
      "flags": ["slow"], "day": "2026-12-24", "after": 812}
 
 where every part may be missing. "sort" is a column and "down" turns it round. "day" starts the list at the end of that day, "after" is the
-last turn the page already has, "size" how many turns to give at once.
+last turn the page already has (not with "sort": then it asks for a bigger "size"), "size" how many turns to give at once.
 """
 import csv
 import io
@@ -250,9 +250,7 @@ def page(turns: list[dict], query: dict, size: int = PAGE) -> dict:
     query = with_words(turns, query)
     found = [turn for turn in turns if matches(turn, query)]
     rest = in_order([turn for turn in found if from_its_day(turn, query)], query)
-    if query.get("after") and query.get("sort"):
-        rest = rest[[turn["id"] for turn in rest].index(query["after"]) + 1:]
-    elif query.get("after"):
+    if query.get("after"):
         rest = [turn for turn in rest if turn["id"] < query["after"]]
     shown = [{key: value for key, value in turn.items() if key != "words"} for turn in rest[:size]]
     answer = {"turns": shown, "more": len(rest) > size}

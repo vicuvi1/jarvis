@@ -2,7 +2,8 @@
 
 Before each change the page asks one of the functions here how to put things back, and adds that to
 its Steps. All of it is only in memory: a deleted turn leaves the disk at once, and after
-DELETED_SECS it leaves the memory too. Then nothing can bring it back.
+DELETED_SECS it leaves the memory too, with every older step on that turn: those hold its words as
+well. Then nothing can bring it back.
 """
 import json
 import sqlite3
@@ -36,7 +37,13 @@ class Steps:
             timer.start()
 
     def drop_old(self):
-        self.steps = [step for step in self.steps if not step["until"] or step["until"] > time.time()]
+        kept, deleted = [], set()
+        for step in reversed(self.steps):
+            if step["until"] and step["until"] <= time.time():
+                deleted.update(step["ids"])
+            elif not deleted.intersection(step["ids"]):
+                kept.append(step)
+        self.steps = kept[::-1]
 
     def forget(self):
         """The user deleted words for good somewhere else: no older step may bring them back."""
@@ -55,7 +62,7 @@ class Steps:
 def marks(db: sqlite3.Connection, ids: list[int], *columns: str) -> Callable[[], None]:
     """How these columns of the turns are now, with the user's own entries in the mistakes report."""
     turns = rows_of(db, ids, ", ".join((*columns, "id")))
-    entries = [entry for entry in mistakes_of(db, ids) if entry[3] in (YOUR_NOTE, YOU_MARKED)]
+    entries = [entry for entry in mistakes_of(db, ids) if entry[2] in (YOUR_NOTE, YOU_MARKED)]
 
     def put_back():
         db.executemany(f"UPDATE turns SET {' = ?, '.join(columns)} = ? WHERE id = ?", turns)
@@ -70,11 +77,12 @@ def reviews(db: sqlite3.Connection, ids: list[int] | None) -> Callable[[], None]
     if ids is None:
         ids = [one for (one,) in db.execute("SELECT id FROM turns")]
     turns = rows_of(db, ids, "reviewed, id")
-    entries = db.execute("SELECT reviewed, id FROM mistakes").fetchall()
+    entries = db.execute("SELECT reviewed, turn_id, kind, id FROM mistakes").fetchall()
 
     def put_back():
         db.executemany("UPDATE turns SET reviewed = ? WHERE id = ?", turns)
-        db.executemany("UPDATE mistakes SET reviewed = ? WHERE id = ?", entries)
+        # by turn and kind, because an entry that came back has a new number; a wish has no turn
+        db.executemany("UPDATE mistakes SET reviewed = ? WHERE turn_id IS ? AND kind = ? AND (turn_id NOT NULL OR id = ?)", entries)
     return put_back
 
 
@@ -115,10 +123,11 @@ def instant_command(settings, said: str) -> Callable[[], None]:
 
 
 def mistakes_of(db: sqlite3.Connection, ids: list[int]) -> list[tuple]:
-    return db.execute("SELECT id, ts, turn_id, kind, detail, said, answered_by, actions, reply, reviewed FROM mistakes "
+    return db.execute("SELECT ts, turn_id, kind, detail, said, answered_by, actions, reply, reviewed FROM mistakes "
                       "WHERE turn_id IN (SELECT value FROM json_each(?))", (json.dumps(ids),)).fetchall()
 
 
 def insert_mistakes(db: sqlite3.Connection, entries: list[tuple]):
-    db.executemany("INSERT OR REPLACE INTO mistakes (id, ts, turn_id, kind, detail, said, answered_by, actions, "
-                   "reply, reviewed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", entries)
+    """They get new numbers: a newer entry may have taken the old one."""
+    db.executemany("INSERT OR REPLACE INTO mistakes (ts, turn_id, kind, detail, said, answered_by, actions, "
+                   "reply, reviewed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", entries)

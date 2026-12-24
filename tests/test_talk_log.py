@@ -67,10 +67,11 @@ def test_search_only_guesses_when_the_word_is_nowhere(db, tmp_path):
 def test_sorting_by_a_column_goes_on_over_the_pages(db, tmp_path):
     for number in range(150):
         add(db, f"Question {number}", ago=number * 100 + 100, audio_ms=(number * 37) % 150 if number else None)
-    page = shown(db, tmp_path, sort="speed", down=True)
+    first = shown(db, tmp_path, sort="speed", down=True)
+    turns = talk_log.everything(db, tmp_path, NOW + 200)
+    page = talk_log.page(turns, {"sort": "speed", "down": True}, 200)
+    assert first["more"] and texts(page)[:100] == texts(first) and not page["more"]
     seen = [turn["audio_ms"] for turn in page["turns"]]
-    page = shown(db, tmp_path, sort="speed", down=True, after=page["turns"][-1]["id"])
-    seen += [turn["audio_ms"] for turn in page["turns"]]
     assert seen == [*sorted(seen[:-1], reverse=True), None], "what has no speed comes last"
     assert shown(db, tmp_path, sort="speed")["turns"][0]["audio_ms"] == 1
     assert shown(db, tmp_path, sort="time")["turns"][0]["text"] == "Question 149"

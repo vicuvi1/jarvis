@@ -305,13 +305,14 @@ def test_undo_after_a_change_of_many_turns(log):
 
 
 def test_deleted_words_leave_the_memory_and_never_come_back_after_a_bigger_deletion(app, monkeypatch):
-    turn = add(app.db, "My secret plan")
+    turn, other = add(app.db, "My secret plan"), add(app.db, "Next song")
     app.talk.do("star", [turn], True)
+    app.talk.do("star", [other], True)
     app.talk.do("delete", [turn])
     assert app.talk.steps.steps[-1]["until"] - time.time() <= 60
     monkeypatch.setattr("core.talk_undo.time.time", lambda: NOW + 3600)
     app.talk.steps.drop_old()
-    assert [step["what"] for step in app.talk.steps.steps] == ["the star on this turn"]
+    assert [step["ids"] for step in app.talk.steps.steps] == [[other]]
     plan = app.plan_deletion("talk_log_text")
     app.delete_saved("talk_log_text", plan["token"])
     assert app.talk.do("take_back") is None
@@ -622,3 +623,52 @@ def test_rows_and_titles_are_as_wide_as_all_their_columns(log):
     widths = log.page.eval_on_selector_all(".talk-row", "rows => rows.map(row => [row.offsetWidth, row.scrollWidth])")
     assert len(widths) == 3 and len({width for pair in widths for width in pair}) == 1
     assert widths[0][0] > log.page.evaluate("$('turns').clientWidth"), "so you can scroll sideways"
+
+
+def test_no_older_step_brings_deleted_words_back(app, monkeypatch):
+    secret, other = add(app.db, "My secret plan", "The secret answer", ago=500), add(app.db, "Next song", ago=300)
+    app.talk.star([other], True)
+    app.talk.note([secret], "about the secret")
+    app.talk.rate([secret], talk_log.BAD)
+    app.talk.delete([secret])
+    later = time.time() + 61
+    monkeypatch.setattr("core.talk_undo.time.time", lambda: later)
+    assert app.talk.take_back()["ids"] == [other], "steps on other turns still work"
+    assert app.talk.take_back() is None
+    assert app.db.execute("SELECT text, reply, note FROM turns WHERE id = ?", (secret,)).fetchone() == (None, None, None)
+    assert not app.db.execute("SELECT 1 FROM mistakes WHERE turn_id = ?", (secret,)).fetchall()
+
+
+def test_a_deletion_that_was_taken_back_leaves_the_older_steps(app):
+    turn = add(app.db, "Play some jazz", "Playing.", ago=500)
+    app.talk.note([turn], "my playlist")
+    app.talk.delete([turn])
+    app.talk.take_back()
+    assert app.db.execute("SELECT text, note FROM turns").fetchone() == ("Play some jazz", "my playlist")
+    app.talk.take_back()
+    assert app.db.execute("SELECT text, note FROM turns").fetchone() == ("Play some jazz", None)
+
+
+def test_an_undo_never_replaces_a_newer_entry_of_the_report(app):
+    first, second = add(app.db, "One", ago=900), add(app.db, "Two", ago=800)
+    app.talk.note([first], "note one")
+    app.talk.reviewed([first])
+    app.talk.note([first], "")
+    talk_log.set_notes(app.db, {second: "note two"})  # gets the number the removed entry had
+    entries = "SELECT turn_id, detail, reviewed IS NOT NULL FROM mistakes WHERE kind = 'Your note' ORDER BY turn_id"
+    app.talk.take_back()
+    assert app.db.execute(entries).fetchall() == [(first, "note one", 1), (second, "note two", 0)]
+    app.talk.take_back()
+    assert app.db.execute(entries).fetchall() == [(first, "note one", 0), (second, "note two", 0)]
+
+
+def test_a_sorted_list_goes_on_when_its_last_row_no_longer_fits(log):
+    log = log(*[(f"Question {number:03}", "Answer", {"starred": 1}) for number in range(250)])
+    log.page.evaluate("setTalkQuery({flags: ['starred'], sort: 'you'})")
+    log.page.wait_for_function("talkRows.length === 100 && talkRows[0].text === 'Question 000'")
+    log.page.evaluate("starTurns([talkRows.at(-1).id])")
+    log.page.wait_for_function("talkRows.at(-1).starred === null")
+    for _ in range(2):
+        log.page.evaluate("loadMoreTalk()")
+    texts = log.page.evaluate("talkRows.map(turn => turn.text)")
+    assert texts == [f"Question {number:03}" for number in range(250) if number != 99]
