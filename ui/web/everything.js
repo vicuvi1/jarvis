@@ -78,9 +78,28 @@ function renderEverything() {
   $("everything-list").replaceChildren(...cards);
 }
 
+/* A long description shows its first sentences, whole, and the rest after "More". */
+const SHORT_DESCRIPTION = 200;
+
+function foldedText(text, most = SHORT_DESCRIPTION) {
+  const box = make("p");
+  const sentences = text.match(/[^.!?]+(?:[.!?]+(?=\s|$)|[.!?])*|[.!?]+/g) || [text];
+  let first = "";
+  while (sentences.length && (!first || first.length + sentences[0].length <= most)) first += sentences.shift();
+  const rest = sentences.join("").trim();
+  box.append(first.trim());
+  if (rest) {
+    const more = make("button", "everything-more", "More");
+    more.type = "button";
+    more.addEventListener("click", () => more.replaceWith(rest));
+    box.append(" ", more);
+  }
+  return box;
+}
+
 function everythingCard(plugin, commands, features) {
   const card = make("div", plugin.on ? "thing-card" : "thing-card off");
-  card.append(make("h3", "", plugin.title), make("p", "", plugin.description));
+  card.append(make("h3", "", plugin.title), foldedText(plugin.description));
   if (!plugin.on) {
     const label = plugin.enabled ? "Failed to start. Turn on again" : "Off. Turn on";
     card.append(smallButton(label, async () => {

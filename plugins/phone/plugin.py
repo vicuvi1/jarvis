@@ -87,6 +87,16 @@ class PhonePlugin(BasePlugin):
                  confirm_prompt="Send this to your phone: {text}?"),
         ]
 
+    async def test_connection(self) -> str | None:
+        """Sends one fixed notification: the user pressed Test and looks at the phone."""
+        if not self.topic():
+            return NO_TOPIC
+        try:
+            await self.push("Jarvis: this is a test.")
+        except PushFailed:
+            return NOT_SENT
+        return None
+
     async def send(self, args: dict) -> ToolResult:
         if not self.topic():
             return ToolResult(NO_TOPIC, is_error=True)

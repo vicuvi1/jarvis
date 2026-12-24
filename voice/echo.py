@@ -110,6 +110,9 @@ class EchoCancellingOutput(LocalAudioOutputTransport):
         self.last_write = None
         # A question from the phone: its answer is written there, not spoken at the PC.
         self.silent = False
+        # How loud Jarvis speaks, 0 to 1 (setting voice_volume and the night voice). The PC's own
+        # volume is never touched.
+        self.volume = 1.0
 
     async def start(self, frame):
         await super().start(frame)
@@ -124,6 +127,9 @@ class EchoCancellingOutput(LocalAudioOutputTransport):
     async def write_audio_frame(self, frame) -> bool:
         if getattr(self, "silent", False) and isinstance(frame, TTSAudioRawFrame):
             return True
+        if getattr(self, "volume", 1) < 1 and isinstance(frame, TTSAudioRawFrame):
+            samples = np.frombuffer(frame.audio, dtype=np.int16).astype(np.float32) * self.volume
+            frame.audio = samples.astype(np.int16).tobytes()
         self.echo.played(frame.audio, frame.sample_rate)
         if not isinstance(frame, TTSAudioRawFrame):
             return await super().write_audio_frame(frame)

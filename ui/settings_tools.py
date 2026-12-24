@@ -1,0 +1,252 @@
+"""The settings page's helpers: what differs from how Jarvis came, connections with a test, the
+settings as a file, and the first-start guide.
+
+The page calls one method, prefs(action, ...); the actions are the methods named in ACTIONS.
+"""
+import json
+from datetime import datetime
+from pathlib import Path
+
+import webview
+from loguru import logger
+
+from core import modes
+from core.clipboard import set_clipboard_text
+from core.plugin import PluginSettings
+from core.settings import CLAUDE_KEY, DEFAULTS, env_var
+from core.turns import RECORDINGS_DIR, read_samples, recording_path
+from ui.everything import catalog
+from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS
+from ui.made_files import made_folders
+from voice.edge import EDGE_VOICES, EDGE_VOICES_RO
+from voice.my_voice import PRINT_FILE, forget, learn
+
+ACTIONS = {"changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
+           "set_voice", "modes", "save_mode", "switch_mode", "voice", "set_voice_extra", "learn_voice", "forget_voice",
+           "dictated", "retype"}
+VOICE_EXTRAS = ("live_words", "favourite_mic", "talk_button", "read_key", "only_my_voice", "both_languages")
+# Kept by Jarvis itself, about this PC, or not a choice made on the settings page
+NOT_CHOICES = {"audio_profiles", "input_device", "mini_place", "layout", "talk_look", "alerts_until", "corrections",
+               "recordings_asked", "guide_done", "mode", "mode_before", "providers", "keep_recordings", "custom_words"}
+NOT_IN_FILE = {"audio_profiles", "input_device", "mini_place", "alerts_until", "recordings_asked", "guide_done",
+               "mode", "mode_before", "keep_recordings"}
+FILE_KIND = "jarvis-settings"
+LARGEST_FILE_BYTES = 2_000_000
+SENTENCES = 2
+
+
+class SettingsTools:
+    def __init__(self, app):
+        self.app = app
+
+    def do(self, action: str, *args):
+        if action not in ACTIONS:
+            raise ValueError(f"The settings page has no action {action!r}")
+        return getattr(self, action)(*args)
+
+    # What is not as it came
+
+    def plugin_forms(self):
+        """(name, schema, values) of every plugin that has settings."""
+        for info in self.app.manager.plugins.values():
+            if info.manifest and info.manifest["settings"]:
+                schema = info.manifest["settings"]
+                yield info.name, schema, PluginSettings(info.name, schema, self.app.settings).all()
+
+    def changed(self) -> list[dict]:
+        """Every setting that differs from its default: {plugin ("" for Jarvis's own), key, title,
+        value, default}. A secret only says that it is set, and has no reset here."""
+        found = [{"plugin": "", "key": key, "title": key.replace("_", " ").capitalize(), "value": value, "default": default}
+                 for key, default in DEFAULTS.items()
+                 if key not in NOT_CHOICES and (value := self.app.settings.get(key)) != default]
+        for name, schema, values in self.plugin_forms():
+            found += [{"plugin": name, "key": key, "title": field["title"], "value": values[key], "default": field.get("default")}
+                      for key, field in schema.items()
+                      if not field.get("secret") and values[key] != field.get("default")]
+        return found
+
+    def reset(self, plugin: str, key: str) -> list[dict]:
+        if plugin:
+            info = self.app.manager.plugins.get(plugin)
+            field = info and info.manifest and info.manifest["settings"].get(key)
+            if field and not field.get("secret"):
+                self.app.set_plugin_setting(plugin, key, field.get("default"))
+        elif key in DEFAULTS and key not in NOT_CHOICES:
+            self.app.settings.set(key, DEFAULTS[key])
+            self.app.settings_changed({key})
+        return self.changed()
+
+    # Connections
+
+    def connections(self) -> list[dict]:
+        """What Jarvis can be connected to: {key, name, state ("connected", "off", "missing"), note}."""
+        missing = {one["plugin"]: one["text"] for one in self.app.missing_setup()}
+        found = [{"key": "claude", "name": "Claude", "note": "Answers you and does background tasks",
+                  "state": "connected" if env_var(CLAUDE_KEY) else "missing"}]
+        for key, name, note in (("google", "Google Calendar and Gmail", "Your events and email"),
+                                ("todo", "Todoist", "Your to-do list"), ("weather", "Weather", "Your city"),
+                                ("telegram", "Telegram", "Ask Jarvis from your phone"),
+                                ("phone", "Phone notifications (ntfy)", "Timers and finished tasks on your phone"),
+                                ("companion", "Phone app", "Jarvis's own page on your phone")):
+            plugin = self.app.plugin(key)
+            if not plugin:
+                state = "off"
+            elif key in missing:
+                state, note = "missing", missing[key]
+            else:
+                problem = plugin.not_ready() or plugin.problem()
+                state, note = ("missing", problem) if problem else ("connected", note)
+            found.append({"key": key, "name": name, "state": state, "note": note})
+        return found
+
+    def test(self, key: str) -> dict:
+        """One small real request (free, nothing is changed). {"ok", "text"}"""
+        from core import llm
+
+        if key == "claude":
+            problem = llm.key_problem(env_var(CLAUDE_KEY) or "")
+            return {"ok": not problem, "text": problem or "Claude answers."}
+        reads = {"google": ("google__calendar_today", {}), "todo": ("todo__list", {}), "weather": ("weather__forecast", {})}
+        plugin = self.app.plugin(key)
+        if not plugin or not self.app.engine:
+            return {"ok": False, "text": "That plugin is off."}
+        try:
+            if key in reads:
+                name, args = reads[key]
+                result = self.app.engine.run(self.app.manager.run_tool(name, {**args, "background": True}))
+                return {"ok": not result.is_error, "text": result.content.splitlines()[0][:200] if result.is_error else "It works."}
+            problem = self.app.engine.run(plugin.test_connection())
+        except Exception as error:  # noqa: BLE001 - the page says it in words
+            logger.warning(f"Testing {key} failed: {type(error).__name__}")
+            problem = "It didn't answer. Check the internet and try again."
+        return {"ok": not problem, "text": problem or "It works."}
+
+    # The settings as a file. Keys, tokens and passwords are never in it.
+
+    def export(self) -> dict:
+        app = {key: self.app.settings.get(key) for key in DEFAULTS if key not in NOT_IN_FILE}
+        plugins = {name: {key: values[key] for key, field in schema.items() if not field.get("secret")}
+                   for name, schema, values in self.plugin_forms()}
+        enabled = {name: self.app.manager.is_enabled(name) for name, info in self.app.manager.plugins.items() if info.manifest}
+        folder = made_folders(self.app.plugin("documents"))[-1]
+        path = folder / f"Jarvis settings {datetime.now():%Y-%m-%d %H%M%S}.json"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"kind": FILE_KIND, "app": app, "plugins": plugins, "enabled": enabled},
+                                       indent=2, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            return {"error": f"Windows couldn't save it in {folder}."}
+        return {"name": path.name, "folder": str(folder)}
+
+    def import_file(self) -> dict:
+        """The user picks a file; what is known and fits is taken over, the rest is left out."""
+        chosen = self.app.window.create_file_dialog(webview.FileDialog.OPEN, file_types=("Jarvis settings (*.json)",))
+        return self.read_file(Path(chosen[0])) if chosen else {}
+
+    def read_file(self, path: Path) -> dict:
+        try:
+            if path.stat().st_size > LARGEST_FILE_BYTES:
+                raise ValueError
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data["kind"] != FILE_KIND:
+                raise ValueError
+            app, plugins, enabled = dict(data["app"]), dict(data["plugins"]), dict(data["enabled"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return {"error": "That isn't a file with Jarvis settings."}
+        taken = set()
+        for key, value in app.items():
+            if key in DEFAULTS and key not in NOT_IN_FILE and fits(value, DEFAULTS[key]) and value != self.app.settings.get(key):
+                self.app.settings.set(key, value)
+                taken.add(key)
+        count = len(taken)
+        for name, _, now in self.plugin_forms():
+            values = plugins.get(name) if isinstance(plugins.get(name), dict) else {}
+            for key, value in values.items():
+                if key in now and value != now[key] and not self.app.manager.plugins[name].manifest["settings"][key].get("secret"):
+                    count += not self.app.set_plugin_setting(name, key, value)["error"]
+        for name, info in self.app.manager.plugins.items():
+            if info.manifest and isinstance(enabled.get(name), bool) and enabled[name] != self.app.manager.is_enabled(name):
+                self.app.set_plugin_enabled(name, enabled[name])
+                count += 1
+        self.app.settings_changed(taken)
+        return {"count": count}
+
+    # Small ones
+
+    def sentences(self) -> dict[str, list[str]]:
+        """Two sentences to try for each plugin that is on."""
+        return {one["name"]: one["commands"][:SENTENCES] for one in catalog(self.app.manager) if one["commands"]}
+
+    def guide_done(self):
+        self.app.settings.set("guide_done", True)
+
+    def set_voice(self, voice: str) -> bool:
+        key = "edge_voice" if voice in EDGE_VOICES else "edge_voice_ro" if voice in EDGE_VOICES_RO else None
+        if not key:
+            return False
+        self.app.settings.set(key, voice)
+        self.app.settings_changed({key})
+        return True
+
+    def modes(self) -> dict:
+        return {"modes": modes.all_modes(self.app.settings), "now": self.app.settings.get("mode")}
+
+    def save_mode(self, name: str, values: dict) -> dict:
+        modes.save(self.app.settings, name, values)
+        return self.modes()
+
+    def switch_mode(self, name: str) -> dict:
+        self.app.switch_mode(name)
+        return self.modes()
+
+    # Voice extras
+
+    def voice(self) -> dict:
+        settings = self.app.settings
+        return {"values": {key: settings.get(key) for key in VOICE_EXTRAS}, "buttons": TALK_BUTTONS, "keys": DICTATION_KEYS,
+                "microphones": [device["name"] for device in self.app.microphones()], "knows_me": PRINT_FILE.exists(),
+                "other_language": settings.get("language") not in ("en", "ro"), "dictated": self.dictated()}
+
+    def set_voice_extra(self, key: str, value) -> dict:
+        allowed = {"talk_button": TALK_BUTTONS, "read_key": DICTATION_KEYS}
+        ok = (value in allowed[key] if key in allowed else isinstance(value, type(DEFAULTS[key])) if key in VOICE_EXTRAS else False)
+        if ok and not (key == "only_my_voice" and value and not PRINT_FILE.exists()):
+            self.app.settings.set(key, value)
+            self.app.settings_changed({key})
+        return self.voice()
+
+    def learn_voice(self) -> dict:
+        """Make the voice print from the kept recordings that were said with the talk key."""
+        turns = self.app.manager.db.execute("SELECT id FROM turns WHERE how = 'key' ORDER BY id DESC LIMIT 60").fetchall()
+        files = [recording_path(RECORDINGS_DIR, turn[0]) for turn in turns]
+        try:
+            result = learn([read_samples(file) for file in files if file.exists()])
+        except ValueError as problem:
+            return self.voice() | {"error": str(problem)}
+        except Exception as error:  # noqa: BLE001 - the model couldn't be downloaded or run
+            logger.warning(f"Learning the voice failed: {type(error).__name__}")
+            return self.voice() | {"error": "The voice model couldn't be loaded. It is downloaded once; check the internet."}
+        return self.voice() | {"learned": result}
+
+    def forget_voice(self) -> dict:
+        forget()
+        self.app.settings.set("only_my_voice", False)
+        self.app.settings_changed({"only_my_voice"})
+        return self.voice()
+
+    def dictated(self) -> list[dict]:
+        return self.app.dictated.recent()
+
+    def retype(self, number: int) -> bool:
+        """Put one of the last dictated pieces on the clipboard, to paste where the user wants it."""
+        pieces = self.app.dictated.recent()
+        return 0 <= number < len(pieces) and set_clipboard_text(pieces[number]["text"])
+
+
+def fits(value, default) -> bool:
+    """The same kind of value as the default (a number may be whole or not; None fits text)."""
+    if isinstance(default, bool) or isinstance(value, bool):
+        return isinstance(value, bool) and isinstance(default, bool)
+    if isinstance(default, int | float):
+        return isinstance(value, int | float)
+    return default is None or type(value) is type(default)

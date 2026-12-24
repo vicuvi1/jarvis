@@ -247,7 +247,7 @@ function fill(list, items, draw, empty) {
 function drawJob(job) {
   const item = make("li");
   item.append(make("span", "status", job.status.replace("_", " ")), make("span", "", job.goal));
-  if (["queued", "working", "waiting", "needs_you", "verifying"].includes(job.status)) {
+  if (["queued", "working", "waiting", "needs_you", "paused", "verifying"].includes(job.status)) {
     const cancel = make("button", "", "Cancel");
     cancel.onclick = async () => {
       cancel.disabled = true;

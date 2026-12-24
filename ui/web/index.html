@@ -12,6 +12,9 @@
   <link rel="stylesheet" href="commands.css">
   <link rel="stylesheet" href="desk.css">
   <link rel="stylesheet" href="talk.css">
+  <link rel="stylesheet" href="chat.css">
+  <link rel="stylesheet" href="look.css">
+  <link rel="stylesheet" href="prefs.css">
 </head>
 <body class="at-home" data-state="loading" data-face="sleep">
   <div class="glow" aria-hidden="true"></div>
@@ -21,6 +24,7 @@
     <button id="home-button" type="button" class="brand" title="Start page">
       <span class="mark" aria-hidden="true"></span><h1>Jarvis</h1>
     </button>
+    <button id="rail-fold" type="button" class="rail-fold" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M16 9l-3 3 3 3"/></svg></button>
     <button id="talk-freely" type="button" class="talk-freely" aria-pressed="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h2v4H3zm4-4h2v12H7zm4-3h2v18h-2zm4 5h2v8h-2zm4 2h2v4h-2z"/></svg>
       <span><b id="talk-freely-title">Let's talk</b><small id="talk-freely-note">No key, no “Jarvis”. Just speak</small></span>
@@ -60,14 +64,15 @@
       <button id="dismiss-chat" type="button" aria-label="Close conversation" title="Close conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
     </div>
     <header>
+      <div id="timers" class="glance" aria-label="Timers"></div>
       <div id="weather" class="weather"></div>
       <div class="now"><span id="clock" class="clock">--:--</span><span id="today" class="date"></span></div>
-      <button id="alerts-button" class="icon-button alerts-shortcut" type="button" title="Notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg></button>
+      <button id="alerts-button" class="icon-button alerts-shortcut" type="button" aria-label="Notifications" data-name="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg></button>
       <button id="desk-button" class="icon-button desk-button" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 1.500 1.500L8 5m-4 7 1.500 1.500L8 11m-4 7 1.500 1.500L8 17M12 6.500h8m-8 6h8m-8 6h8"/></svg><span>Tasks</span><b id="desk-count"></b></button>
-      <button id="stage-button" class="icon-button" type="button" title="Big screen (F11)" aria-label="Big screen">
+      <button id="stage-button" class="icon-button" type="button" aria-label="Big screen" data-name="Big screen">
         <svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"/></svg>
       </button>
-      <button id="mute-button" class="icon-button mute" title="Mute microphone" aria-label="Mute microphone">
+      <button id="mute-button" class="at-edge icon-button mute" aria-label="Mute microphone" data-name="Microphone">
         <svg class="icon-mic" viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
         <svg class="icon-mic-off" viewBox="0 0 24 24"><path d="M15 10.6V6a3 3 0 0 0-5.8-1.1L15 10.6ZM19 12h-2a5 5 0 0 1-.6 2.4l1.5 1.5A7 7 0 0 0 19 12ZM4.3 3 3 4.3l6 6V12a3 3 0 0 0 4.4 2.6l1.5 1.5A5 5 0 0 1 7 12H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 3.4-1.4l3.3 3.3 1.3-1.3L4.3 3Z"/></svg>
         <span class="mute-label">Muted</span>
@@ -117,6 +122,11 @@
     <section id="things" class="things" aria-labelledby="things-title">
       <h2 id="things-title">My things</h2>
       <p id="things-message" class="things-message" role="status"></p>
+      <div class="things-tools">
+        <div id="things-kinds" class="filters" role="group" aria-label="Show"></div>
+        <input id="things-find" type="search" placeholder="Find in my things" aria-label="Find in my things">
+        <select id="things-sort" aria-label="Order"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">By name</option></select>
+      </div>
       <div class="things-cards">
         <div id="notes-card" class="thing-card">
           <h3>Notes</h3>
@@ -134,7 +144,7 @@
           </form>
           <ul id="todo-list" class="memories"></ul>
         </div>
-        <div class="thing-card">
+        <div id="projects-card" class="thing-card">
           <h3>Projects</h3>
           <form id="project-form" class="inline-form" autocomplete="off">
             <input id="new-project" type="text" maxlength="60" placeholder="Rome trip" aria-label="Name of a new project">
@@ -150,12 +160,12 @@
           <h3>Files Jarvis made</h3>
           <ul id="made-list" class="memories"></ul>
         </div>
-        <div class="thing-card">
+        <div id="timers-card" class="thing-card">
           <h3>Timers and reminders</h3>
           <ul id="alarm-list" class="memories"></ul>
           <button id="new-reminder" type="button" class="idea">Remind me…</button>
         </div>
-        <div class="thing-card">
+        <div id="routines-card" class="thing-card">
           <h3>Protocols</h3>
           <ul id="routines" class="memories"></ul>
           <button id="new-routine" type="button" class="idea">New protocol…</button>
@@ -248,8 +258,9 @@
       <button type="button" data-play="next" aria-label="Next" title="Next"><svg viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5zM5 5v14l9.5-7z"/></svg></button>
       <input id="player-volume" type="range" min="0" max="100" aria-label="Volume" title="Volume">
     </section>
-    <div id="timers" class="glance"></div>
+    <div class="to-newest-row"><button id="to-newest" class="to-newest" type="button" title="Go to the newest" aria-label="Go to the newest" hidden>↓</button></div>
     <form id="ask" class="ask empty" autocomplete="off">
+      <div id="slash" class="slash" role="listbox" aria-label="Commands" hidden></div>
       <div id="carried" class="files" hidden></div>
       <div class="ask-field">
         <textarea id="ask-input" rows="1" maxlength="20000" aria-label="Type a request"></textarea>
@@ -262,6 +273,7 @@
         <label class="pick" title="The AI that answers you"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 14.100 9.900 21.5 12l-7.400 2.100L12 21.5l-2.100-7.400L2.5 12l7.400-2.100z"/></svg><select id="bar-brain" aria-label="AI that answers"></select></label>
         <label class="pick" title="Microphone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg><select id="bar-mic" aria-label="Microphone"></select></label>
         <label class="pick" title="How Jarvis listens"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h2v4H3zm4-4h2v12H7zm4-3h2v18h-2zm4 5h2v8h-2zm4 2h2v4h-2z"/></svg><select id="bar-mode" aria-label="How Jarvis listens"></select></label>
+        <span id="ask-route" class="ask-route" hidden></span>
         <button id="ask-main" type="button" class="ask-main" aria-label="Hold to talk">
           <svg class="for-talk" viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg>
           <svg class="for-send" viewBox="0 0 24 24"><path d="M11 20V7.8l-5.300 5.300L4.300 11.700 12 4l7.700 7.700-1.400 1.400L13 7.8V20z"/></svg>
@@ -283,8 +295,14 @@
       </button>
     </div>
     <div class="settings-layout">
+      <div class="settings-find">
+        <input id="settings-find" type="search" placeholder="Find a setting" aria-label="Find a setting">
+        <div id="settings-found" class="settings-found" role="listbox" aria-label="Settings found" hidden></div>
+      </div>
       <nav class="settings-tabs" aria-label="Settings sections">
         <button type="button" data-tab="general"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg>General</button>
+        <button type="button" data-tab="connections"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></svg>Connections</button>
+        <button type="button" data-tab="modes"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z"/></svg>Modes</button>
         <button type="button" data-tab="alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg>Alerts</button>
         <button type="button" data-tab="voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg>Voice</button>
         <button type="button" data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zm2 2v8h14V8zm1 1h2v2H6zm3 0h2v2H9zm3 0h2v2h-2zm3 0h2v2h-2zM7 13h10v2H7z"/></svg>Keys</button>
@@ -295,6 +313,10 @@
       <div id="settings-body" class="panel-body settings-body">
         <section class="card" data-tab="general">
           <h3>App</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Theme</span><span class="note">The big screen stays dark: the hologram is made of light.</span></span>
+            <select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="windows">Like Windows</option></select>
+          </label>
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Start with Windows</span><span class="note">Jarvis starts in the tray when you sign in.</span></span>
             <span class="switch"><input id="start-with-windows" type="checkbox"><span class="track"></span></span>
@@ -332,6 +354,32 @@
             <span class="setting-text"><span class="setting-title">Install again</span><span class="note">Downloads the newest release and installs it over this one, even when it isn't newer. For when the app's own files are broken. Your settings and data stay.</span></span>
             <span class="setting-actions"><button type="button" id="update-force" class="secondary small">Install again</button></span>
           </div>
+        </section>
+        <section class="card" data-tab="connections" hidden>
+          <h3>Connections</h3>
+          <div id="connections" class="connections"></div>
+          <p class="note">Test makes one small real request. For phone notifications it sends you one.</p>
+        </section>
+        <section class="card" data-tab="modes" hidden>
+          <h3>Modes</h3>
+          <p class="note">Say “study mode” or “normal mode”, or switch here. A mode changes only Jarvis, and “normal” puts everything back as it was.</p>
+          <div id="mode-now" class="filters" role="group" aria-label="Mode"></div>
+          <div id="modes" class="modes"></div>
+          <p class="note">Quieter and shorter answers at night, by themselves: Plugins, modes.</p>
+        </section>
+        <section class="card" data-tab="general">
+          <h3>What you changed</h3>
+          <div id="changed" class="changed"></div>
+        </section>
+        <section class="card" data-tab="general">
+          <h3>Settings as a file</h3>
+          <p class="note">To keep them, or to use them on another PC. Keys, tokens and passwords are never in it.</p>
+          <div class="filters">
+            <button id="prefs-export" type="button" class="secondary small">Save as a file</button>
+            <button id="prefs-import" type="button" class="secondary small">Load a file</button>
+            <button id="guide-open" type="button" class="secondary small">Show the first-start guide</button>
+          </div>
+          <p id="prefs-note" class="note" role="status"></p>
         </section>
         <section class="card alert-card" data-tab="alerts" hidden>
           <h3>Notifications</h3>
@@ -435,6 +483,10 @@
           </div>
         </section>
         <section class="card" data-tab="voice">
+          <h3>Listening better</h3>
+          <div id="voice-extras"></div>
+        </section>
+        <section class="card" data-tab="voice">
           <h3>Jarvis's voice</h3>
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Online voice</span><span class="note">edge-tts: Microsoft's voices, sent over the internet. The local voice below speaks when it is offline or slow.</span></span>
@@ -472,6 +524,7 @@
 
         <section class="card" data-tab="keys">
           <h3>Keys</h3>
+          <div class="row"><div class="note">Every key of the window on one sheet. You can also press “?”.</div><button id="keys-button" type="button" class="secondary small">Show all keys</button></div>
           <div class="setting">
             <span class="setting-text"><span class="setting-title">Talk</span><span class="note">Hold it and speak.</span></span>
             <kbd>Ctrl+1</kbd>
@@ -492,6 +545,12 @@
             <span class="setting-text"><span class="setting-title">Stop or mute</span><span class="note">Press anywhere: stops Jarvis while busy, or toggles microphone mute.</span></span>
             <select id="stop-key"></select>
           </label>
+          <div id="key-extras"></div>
+        </section>
+        <section class="card" data-tab="keys">
+          <h3>Dictated lately</h3>
+          <p class="note">Say “new line”, “capital letter b”, “all caps nasa”. Say only “delete that” or “undo that” to take the last piece back. This list is forgotten when Jarvis closes.</p>
+          <div id="dictated"></div>
         </section>
 
         <section class="card" data-tab="ai">
@@ -543,6 +602,7 @@
 
         <div class="settings-group" data-tab="plugins">
           <h3 class="section-title">Plugins</h3>
+          <div id="plugin-kinds" class="filters" role="group" aria-label="Show"></div>
           <div id="plugins"></div>
           <h3 class="section-title">Tool servers (MCP)</h3>
           <div id="mcp-servers"></div>
@@ -736,6 +796,18 @@
     </div>
   </aside>
 
+  <dialog id="first-start" class="keys-sheet first-start" aria-labelledby="first-start-title">
+    <div><h2 id="first-start-title">Welcome</h2><button id="first-start-close" type="button" class="icon-button" aria-label="Close the guide">×</button></div>
+    <div id="first-start-body" class="first-start-body"></div>
+    <footer><span id="first-start-place" class="note"></span><button id="first-start-back" type="button" class="secondary">Back</button><button id="first-start-next" type="button" class="primary">Next</button></footer>
+  </dialog>
+  <dialog id="keys-sheet" class="keys-sheet" aria-labelledby="keys-title">
+    <div><h2 id="keys-title">Keys</h2><button id="keys-close" type="button" class="icon-button" aria-label="Close">×</button></div>
+    <div id="keys-list"></div>
+  </dialog>
+  <div id="context-menu" class="context-menu" role="menu" popover></div>
+  <button id="ask-about" class="ask-about" type="button" hidden>Ask about this</button>
+
   <aside id="talk-log" class="panel talk-page" aria-labelledby="talk-title" hidden>
     <div class="panel-header">
       <h2 id="talk-title">Talk log</h2>
@@ -925,9 +997,10 @@
     <div class="panel-body">
       <section class="card">
         <div id="approvals" class="approvals" hidden></div>
-        <h3>Background tasks</h3>
-        <p id="job-summary" class="note" role="status"></p>
-        <div id="task" class="task"></div>
+        <div class="row">
+          <div><div class="row-title">Tasks</div><div id="job-summary" class="note" role="status"></div></div>
+          <button id="open-tasks" type="button" class="secondary small">Open the list</button>
+        </div>
       </section>
       <section id="quiet-card" class="card">
         <div class="row">
@@ -963,18 +1036,29 @@
   </aside>
 
   <aside id="desk" class="desk" hidden aria-label="Tasks">
+    <div class="desk-edge" id="desk-edge" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the task list"></div>
     <header class="desk-head">
       <h2 id="desk-title">Tasks</h2>
       <button id="desk-back" type="button" hidden>‹ All tasks</button>
+      <button id="desk-wide" class="icon-button" type="button" aria-pressed="false" aria-label="Wide view" title="Wide view"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 5v14M20 5v14M8 12h8M8 12l3-3M8 12l3 3M16 12l-3-3M16 12l-3 3"/></svg></button>
       <button id="desk-close" class="icon-button" type="button" aria-label="Close tasks" title="Close tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg></button>
     </header>
+    <div id="desk-tools" class="desk-tools">
+      <input id="desk-find" type="search" placeholder="Find a task, also an old one" aria-label="Find a task">
+      <div id="desk-states" class="filters" role="group" aria-label="Show"></div>
+    </div>
     <div id="desk-list" class="desk-list"></div>
     <section id="desk-thread" class="desk-thread" hidden>
       <div id="desk-messages" class="desk-messages"></div>
       <div class="desk-foot">
         <div id="desk-actions" class="desk-actions"></div>
+        <form id="desk-repeat" class="desk-repeat" autocomplete="off" hidden>
+          <label>Every day at<input id="desk-repeat-time" type="time" value="08:00" required></label>
+          <div id="desk-repeat-days" class="filters" role="group" aria-label="Days"></div>
+          <button type="submit" class="secondary small">Repeat</button>
+        </form>
         <form id="desk-form" autocomplete="off">
-          <input id="desk-input" type="text" maxlength="500">
+          <input id="desk-input" type="text" maxlength="4000">
           <button id="desk-send" class="secondary small" type="submit">Send</button>
         </form>
         <p id="desk-error" class="note" role="status"></p>
@@ -1012,6 +1096,8 @@
       <p id="studio-motion-note"></p>
     </div>
     <div id="studio-layout" hidden>
+      <p>Around the hologram</p>
+      <div id="widget-choice" class="widget-choice" role="group" aria-label="Cards around the hologram"></div>
       <label>Background<select id="signal-backdrop"><option value="midnight">Midnight</option><option value="ink">Black</option><option value="violet">Deep violet</option><option value="slate">Slate</option></select></label>
       <label>Spacing<select id="signal-density"><option value="compact">Compact</option><option value="regular" selected>Standard</option><option value="airy">Spacious</option></select></label>
       <label>Conversation side<select id="signal-side"><option value="left">Left</option><option value="right">Right</option></select></label>
@@ -1044,12 +1130,13 @@
       <button id="stage-menu" class="hud-button" type="button" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h13M3 18h18"/></svg><span>Menu</span></button>
       <span class="stage-name">Jarvis</span>
       <button type="button" class="hud-button" id="stage-views" popovertarget="signal-views" aria-label="Change view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14 4v16"/></svg><span>Views ▾</span></button>
-      <button type="button" id="signal-options" class="hud-button" popovertarget="signal-panel" aria-label="Appearance" title="Appearance">
+      <button type="button" id="signal-options" class="hud-button" popovertarget="signal-panel" aria-label="Appearance" data-name="Appearance">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
       </button>
+      <span id="stage-timers" class="stage-timers" aria-label="Timers"></span>
       <span id="stage-clock" class="stage-clock"></span>
       <span class="stage-buttons">
-        <button id="stage-alerts" class="hud-button alerts-shortcut" type="button" title="Notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg></button>
+        <button id="stage-alerts" class="hud-button alerts-shortcut" type="button" aria-label="Notifications" data-name="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg></button>
         <button id="stage-private" class="hud-button" type="button" aria-pressed="false" title="New chat without local history. Cloud processing can still apply." aria-label="Private"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V8a6 6 0 0 1 12 0v2M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1M12 14v3"/></svg><span>Private</span></button>
         <button id="stage-chat" class="hud-button" type="button" aria-expanded="false" aria-label="Workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H10l-6 4zM8 9h8M8 13h5"/></svg><span>Workspace</span></button>
         <button id="stage-tasks" class="hud-button" type="button" aria-expanded="false" aria-label="Tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 1.500 1.500L8 5m-4 7 1.500 1.500L8 11m-4 7 1.500 1.500L8 17M12 6.500h8m-8 6h8m-8 6h8"/></svg><span>Tasks</span><b id="stage-tasks-count"></b></button>
@@ -1078,6 +1165,7 @@
       </div>
     </div>
     <div class="voice-start" role="status"><i></i>Starting voice engine</div>
+    <div id="stage-widgets" class="stage-widgets" aria-label="At a glance"></div>
     <canvas id="signal-wave" aria-hidden="true"></canvas>
     <section class="signal-stack">
       <div id="ambient-clock"><time id="ambient-time"></time><small id="ambient-date"></small></div>
@@ -1085,6 +1173,7 @@
       <p id="stage-heard" class="stage-heard" hidden></p>
       <div id="stage-outcome" class="stage-outcome" hidden></div>
       <button id="signal-step" type="button" title="Show task details" hidden></button>
+      <div id="stage-earlier" class="stage-earlier" aria-hidden="true"></div>
       <p id="stage-said" class="stage-said"></p>
       <div id="signal-compose"></div>
       <div class="signal-actions">
@@ -1202,5 +1291,10 @@
   <script src="desk.js"></script>
   <script src="updates.js"></script>
   <script src="talk.js"></script>
+  <script src="menu.js"></script>
+  <script src="layout.js"></script>
+  <script src="look.js"></script>
+  <script src="prefs.js"></script>
+  <script src="chat.js"></script>
 </body>
 </html>

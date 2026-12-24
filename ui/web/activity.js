@@ -18,81 +18,18 @@ function fillTable(body, rows) {
 
 // The same list as STATUSES in core/work.py (a test compares them).
 const TASK_STATUS = {
-  queued: "Queued", working: "Working on it…", waiting: "Waiting", needs_you: "Needs you",
+  queued: "Queued", working: "Working on it…", waiting: "Waiting", needs_you: "Needs you", paused: "Paused",
   verifying: "Checking the results", done: "Done", partial: "Partly done", failed: "Failed",
   cancelled: "Cancelled", uncertain: "Not sure it went through",
 };
-const OPEN_STATUSES = ["queued", "working", "waiting", "needs_you", "verifying"];
+const OPEN_STATUSES = ["queued", "working", "waiting", "needs_you", "paused", "verifying"];
 
 function renderAutomation(data) {
-  const task = $("task");
-  const previous = document.activeElement?.dataset.queueAction;
-  const jobs = state?.private ? [] : data.jobs || (data.task ? [data.task] : []);
-  const running = jobs.filter(j => j.status !== "queued" && OPEN_STATUSES.includes(j.status))
-    .sort((a,b) => Number(b.status === "needs_you") - Number(a.status === "needs_you"));
-  const queued = jobs.filter(j => j.status === "queued")
-    .sort((a,b) => b.priority - a.priority || a.started - b.started);
-  const history = jobs.filter(j => !running.includes(j) && !queued.includes(j));
-  const summary = running.length + " active · " + queued.length + " queued · " + history.length + " recent";
-  if ($("job-summary").textContent !== summary) $("job-summary").textContent = summary;
-  task.replaceChildren();
-  if (!jobs.length) task.append(make("p", "note", state?.private ? "Hidden in private chat." :
-    "Ask Jarvis to work on something in the background."));
-  for (const job of [...running, ...queued, ...history]) {
-    const row = make("article", "queue-job " + job.status);
-    const actions = make("div", "job-actions");
-    const action = (label, handler) => {
-      const button = smallButton(label, async () => {
-        button.disabled = true;
-        try {
-          const data = await handler();
-          if (data?.quiet) renderAutomation(data);
-        } catch {
-          button.textContent = "Retry " + label.toLowerCase();
-        } finally { button.disabled = false; }
-      });
-      button.dataset.queueAction = job.id + label;
-      button.setAttribute("aria-label", label + " · " + job.goal);
-      actions.append(button);
-    };
-    const label = TASK_STATUS[job.status] || job.status;
-    const head = make("div", "queue-heading");
-    const when = new Date(job.started * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
-    head.append(make("span", "task-status " + job.status, label),
-      make("span", "queue-time", when));
-    row.append(head, make("p", "task-goal", job.goal));
-    const references = [job.project, job.format_from && "Format from " + job.format_from];
-    for (const kind of ["Preference", "Project note"]) {
-      const count = (job.sources || []).filter(value => value === kind).length;
-      if (count) references.push(count + " " + kind.toLowerCase() + (count > 1 ? "s" : ""));
-    }
-    if (references.some(Boolean)) row.append(make("p", "job-context", references.filter(Boolean).join(" · ")));
-    if (job.step) row.append(make("p", "note task-result", job.step));
-    if (job.status === "queued") {
-      if (job.parent) row.append(make("p", "note task-result", "After " + job.parent));
-      if (job.priority) row.append(make("p", "note task-result", "High priority"));
-      else action("Prioritize", () => window.pywebview.api.prioritize_task(job.id));
-    }
-    if (job.status === "needs_you") action("Review", () => {
-      closePanels();
-      if (stageOn) openDrawer("chat");
-      $("confirm-no").focus();
-    });
-    if (isOpen(job)) action("Stop task", () => window.pywebview.api.cancel_task(job.id));
-    if (job.board) action("Open report", async () => {
-      if (await window.pywebview.api.show_report(job.id)) closePanels();
-      else throw new Error("Report unavailable");
-    });
-    for (const line of [job.result, ...(job.receipts || [])]) {
-      if (line) row.append(make("p", "note task-result", line));
-    }
-    if (actions.children.length) row.append(actions);
-    task.append(row);
-  }
-  if (previous) {
-    const next = [...task.querySelectorAll("button")].find(b => b.dataset.queueAction === previous);
-    (next || $("activity-close")).focus({preventScroll:true});
-  }
+  const jobs = state?.private ? [] : data.jobs || [];
+  const open = jobs.filter(isOpen).length;
+  const waiting = jobs.filter((job) => job.status === "needs_you").length;
+  $("job-summary").textContent = state?.private ? "Hidden in private chat."
+    : !open ? "Nothing in the background now." : `${some(open, "task", "tasks")} going${waiting ? `, ${waiting} waiting for your yes` : ""}`;
   $("quiet-card").hidden = !data.quiet.available;
   $("quiet-switch").checked = data.quiet.on;
   $("quiet-note").textContent = !data.quiet.on

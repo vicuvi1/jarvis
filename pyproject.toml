@@ -16,6 +16,8 @@ dependencies = [
     "pycaw>=20240210; sys_platform == 'win32'",
     "winrt-Windows.Media.Control>=3.2; sys_platform == 'win32'",
     "winrt-Windows.Foundation>=3.2; sys_platform == 'win32'",
+    "winrt-Windows.UI.Notifications>=3.2; sys_platform == 'win32'",
+    "winrt-Windows.Data.Xml.Dom>=3.2; sys_platform == 'win32'",
     "google-api-python-client>=2.150",
     "google-auth-oauthlib>=1.2",
     "onnx-asr[hub]>=0.13",

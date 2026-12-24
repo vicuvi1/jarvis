@@ -85,12 +85,25 @@ function protocolCard(protocol) {
     run.disabled = true;
     showProtocols(await window.pywebview.api.run_protocol(protocol.name));
   });
-  head.append(title, run, smallButton("Edit", () => editProtocol(protocol)),
+  const copy = async () => showProtocols(await window.pywebview.api.copy_protocol(protocol.id));
+  menuOn(card, () => [["Run", () => run.click()], ["Edit", () => editProtocol(protocol)], ["Copy", copy]]);
+  head.append(title, run, smallButton("Edit", () => editProtocol(protocol)), smallButton("Copy", copy),
     deleteButton(`Delete the protocol ${protocol.name}`, async () => showProtocols(await window.pywebview.api.delete_protocol(protocol.id))));
   const steps = make("ol", "protocol-steps");
   steps.append(...protocol.words.map((words) => make("li", "", words)));
   card.append(head, steps);
-  if (protocol.last_run) {
+  const next = protocol.next ? `Next: ${shortTimeLabel(new Date(protocol.next * 1000))}` : "";
+  if (protocol.runs?.length) {
+    const runs = make("p", "protocol-runs");
+    if (next) runs.append(make("span", "", next));
+    runs.append(...protocol.runs.map((one) => {
+      const line = make("span", one.status === "done" ? "" : "bad", `${one.status === "done" ? "✓" : "✗"} ${shortTimeLabel(new Date(one.started * 1000))}${one.test ? " (test)" : ""}`);
+      line.title = one.report || one.status;
+      return line;
+    }));
+    card.append(runs);
+  } else if (next) card.append(make("small", "protocol-last", next));
+  else if (protocol.last_run) {
     card.append(make("small", "protocol-last",
       `Last time, ${shortTimeLabel(new Date(protocol.last_run * 1000))}: ${protocol.last_result}`));
   }
@@ -155,6 +168,36 @@ function moveStep(list, index, by) {
   renderSteps();
 }
 
+/* A step is dragged by its grip to another place in its own list. */
+let draggedStep = null;
+
+function dragStep(row, step, list) {
+  const grip = make("span", "step-grip", "⋮⋮");
+  grip.title = "Drag to another place";
+  grip.setAttribute("aria-hidden", "true");
+  grip.addEventListener("pointerdown", () => (row.draggable = true));
+  row.prepend(grip);
+  row.addEventListener("dragstart", (event) => {
+    event.stopPropagation();
+    draggedStep = { row, step, list };
+    row.classList.add("dragged");
+  });
+  row.addEventListener("dragover", (event) => {
+    if (!draggedStep || draggedStep.list !== list || draggedStep.row === row) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const box = row.getBoundingClientRect();
+    row[event.clientY < box.top + box.height / 2 ? "before" : "after"](draggedStep.row);
+  });
+  row.addEventListener("dragend", (event) => {
+    event.stopPropagation();
+    const order = [...row.parentElement.children].map((one) => one.stepData);
+    list.splice(0, list.length, ...order);
+    draggedStep = null;
+    renderSteps();
+  });
+}
+
 function arrowButton(list, index, by, className, label) {
   const button = crossButton(label, () => moveStep(list, index, by));
   button.textContent = by < 0 ? "↑" : "↓";
@@ -215,6 +258,7 @@ function protocolStepRow(step, index, list, prefix) {
       renderSteps();
     }));
   row.append(make("span", "step-number", label), body, tools);
+  if (list.length > 1) dragStep(row, step, list);
   return row;
 }
 

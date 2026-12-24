@@ -22,6 +22,11 @@ from core.settings import env_var
 from core.usage import cost
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# Opus and Sonnet always think, and refuse a request whose earlier messages were changed after
+# they thought about them. drop_block leaves those old thoughts out instead (a resumed job, tools
+# that changed, a history that was shortened).
+ADAPTIVE = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
+BINDING_BETA = "thinking-binding-controls-2026-08-01"
 STOP_REASONS = {"tool_calls": "tool_use", "stop": "end_turn", "length": "max_tokens",
                 "content_filter": "refusal"}
 
@@ -124,6 +129,10 @@ async def complete(messages: list, *, system: str, model: str, max_tokens: int,
 async def ask_claude(messages, system, model, max_tokens, tools, effort, thinking, fallbacks,
                      cache, betas, client, timeout, retries, api_key=None) -> Reply:
     request = {"model": model, "max_tokens": max_tokens, "system": system, "messages": messages}
+    betas = list(betas or []) + ([FALLBACK_BETA] if fallbacks else [])
+    if model.startswith(("claude-opus", "claude-sonnet")):
+        thinking = ADAPTIVE
+        betas.append(BINDING_BETA)
     if tools:
         request["tools"] = tools
     if effort:
@@ -132,7 +141,6 @@ async def ask_claude(messages, system, model, max_tokens, tools, effort, thinkin
         request["thinking"] = thinking
     if cache:
         request["cache_control"] = {"type": "ephemeral"}
-    betas = list(betas or []) + ([FALLBACK_BETA] if fallbacks else [])
     own = client is None
     if own:
         client = claude_client(timeout, retries, api_key)

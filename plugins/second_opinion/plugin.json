@@ -10,8 +10,8 @@
       "type": "string",
       "title": "Model",
       "description": "Opus is the most capable; Sonnet costs about half as much.",
-      "default": "claude-opus-5-5",
-      "enum": ["claude-opus-5-5", "claude-sonnet-5-5"]
+      "default": "claude-opus-5-6",
+      "enum": ["claude-opus-5-6", "claude-sonnet-5-6"]
     }
   }
 }

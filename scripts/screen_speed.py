@@ -24,7 +24,7 @@ from plugins.tasks.computer import TOOLSET
 
 PAGE = Path(__file__).with_suffix(".html")
 WIDTH, HEIGHT = 1366, 768
-OPUS, SONNET, HAIKU = "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"
+OPUS, SONNET, HAIKU = "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"
 TASKS = {
     "note": ("In Notes, make a new note titled 'Trip' with the text 'Pack the charger' and save it.",
              "s => s.note && s.note.title === 'Trip' && s.note.text.trim() === 'Pack the charger'"),

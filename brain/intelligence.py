@@ -8,7 +8,7 @@ from datetime import datetime
 from core.usage import spend_since
 from voice.speech import LLM_MODEL
 
-HAIKU, SONNET, OPUS = LLM_MODEL, "claude-sonnet-5-5", "claude-opus-5-5"
+HAIKU, SONNET, OPUS = LLM_MODEL, "claude-sonnet-5-6", "claude-opus-5-6"
 NAMES = {HAIKU: "Haiku", SONNET: "Sonnet", OPUS: "Opus"}
 
 MAXIMUM = re.compile(r"^(?:use )?(?:maximum intelligence|deep reasoning)\b[:, ]*(.*)", re.IGNORECASE)

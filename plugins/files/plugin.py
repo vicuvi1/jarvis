@@ -285,6 +285,8 @@ class FilesPlugin(BasePlugin):
 
     async def setup(self):
         self.given: list[Path] = []
+        self.lent: dict[int, set[Path]] = {}  # job number -> files the user dropped on that job
+        self.stop_lending = self.ctx.bus.subscribe("lend_file", self.lend)
         self.ctx.store.executescript(INDEX_TABLES)
         self.stop = threading.Event()
         self.voice_busy = threading.Event()
@@ -302,6 +304,7 @@ class FilesPlugin(BasePlugin):
                 self.voice_busy.clear()
 
     async def teardown(self):
+        self.stop_lending()
         if self.unsubscribe:
             self.unsubscribe()
             self.unsubscribe = None
@@ -352,6 +355,15 @@ class FilesPlugin(BasePlugin):
         return self.ctx.store.execute(
             "SELECT path, changed FROM indexed ORDER BY changed DESC LIMIT ?", (count,)).fetchall()
 
+    async def lend(self, wanted: dict):
+        """The user dropped a file on a background job: that job may read it, no other one may.
+        Fills in "problem": what is wrong, or ""."""
+        given = list(self.given)
+        wanted["problem"] = self.give(wanted["path"]) or ""
+        if not wanted["problem"]:
+            self.lent.setdefault(wanted["job"], set()).add(self.given[-1])
+        self.given = given
+
     def give(self, path: str) -> str | None:
         """The user dropped this file on the window: it may be read now. Returns what is wrong
         with it, or None."""
@@ -394,7 +406,8 @@ class FilesPlugin(BasePlugin):
             real = Path(path).resolve(strict=True)
         except OSError:
             return None
-        temporary = worker_scope.get() is None and real in self.given
+        scope = worker_scope.get()
+        temporary = real in (self.given if scope is None else self.lent.get(scope.get("job"), ()))
         inside = temporary or any(real.is_relative_to(folder.resolve()) for folder in self.folders())
         return real if inside and real.is_file() else None
 

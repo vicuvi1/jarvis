@@ -14,12 +14,30 @@ function splitReply(text) {
   return { spoken: text.slice(0, start.index), written: text.slice(start.index + start[0].length) };
 }
 
+/* The last line of a written part can offer next steps: "Next: Book it | Compare hotels". The
+   same rule as in core/replies.py. The window makes buttons of them (chat.js). */
+const NEXT_STEPS = /\n+[ \t]*Next: *([^\n]+?)[ \t]*\s*$/;
+
+function plainReply(text) {
+  return splitReply(text).written.trim() ? text.replace(NEXT_STEPS, "") : text;
+}
+
 function renderReply(box, text) {
-  const { spoken, written } = splitReply(text);
+  const steps = splitReply(text).written.trim() ? text.match(NEXT_STEPS) : null;
+  const { spoken, written } = splitReply(steps ? text.slice(0, steps.index) : text);
   box.replaceChildren();
   if (spoken.trim()) box.append(markdown(make("div", "spoken"), spoken));
   if (written.trim()) box.append(markdown(make("div", "written"), written));
   box.classList.toggle("has-written", Boolean(written.trim()));
+  if (!steps || typeof askNextStep !== "function") return;
+  const row = make("div", "next-steps");
+  row.append(...steps[1].split("|").map((step) => step.trim()).filter(Boolean).slice(0, 3).map((step) => {
+    const button = make("button", "idea", step);
+    button.type = "button";
+    button.addEventListener("click", () => askNextStep(step));
+    return button;
+  }));
+  box.append(row);
 }
 
 function markdown(box, text) {

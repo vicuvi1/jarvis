@@ -18,7 +18,7 @@ LONG = "Compare the three apartments near the university by rent, commute, noise
 def job(number, goal, status, **more):
     return {"id": f"task-{number}", "kind": "background", "goal": goal, "status": status, "started": NOW - 340,
             "secs": 340, "priority": 0, "result": "", "receipts": [], "sources": [], "step": "",
-            "steps": [], "plan": [], "counts": {}, "done": 0, "total": 0, "reviewed": False} | more
+            "steps": [], "plan": [], "counts": {}, "done": 0, "total": 0, "reviewed": False, "spent": 0.12, "worked": 372, "estimate": None} | more
 
 
 WORKING = job(12, "Find a quiet weekend trip under 300 euro", "working", step="Comparing trains to Brașov",
@@ -35,7 +35,9 @@ JOBS = [WORKING, job(13, "Email Dana the numbers from the lab report", "needs_yo
         job(10, "Summarise the operating systems lecture", "done", result="Saved Lecture 9.docx in Documents\\Jarvis.",
             board=True),
         job(9, "Find a cheaper phone plan", "done", result="Saved the comparison.", reviewed=True)]
-THREAD = {"id": "task-10", "goal": JOBS[3]["goal"], "messages": [
+THREAD = {"id": "task-10", "goal": JOBS[3]["goal"], "sources": [{"title": "Scheduling notes", "url": "https://example.org/a"}],
+          "steps": [{"title": "Read a file", "detail": "Lecture 9.pptx", "status": "ok", "secs": 1.2},
+                    {"title": "Make a Word document", "detail": "", "status": "ok", "secs": 4.1}], "messages": [
     {"who": "user", "text": JOBS[3]["goal"], "ts": NOW - 900},
     {"who": "jarvis", "text": "The lecture is about scheduling: round robin, priorities and starvation.\n---\n"
                               "## Main points\n- **Round robin** gives each process a slice\n- **Aging** prevents starvation",
@@ -67,7 +69,9 @@ PROTOCOLS = {
                   ("Morning", "End of day", "Meeting prep", "Important university email")],
     "protocols": [
         {"id": 1, "name": "study", "words": ["Open Notion", "Play lo-fi", "Set a timer for 50 minutes"],
-         "when": ["every weekday at 17:00"], "steps": [{"do": "open_app", "name": "Notion"}, {"do": "say", "text": "Good luck"},
+         "when": ["every weekday at 17:00"], "next": NOW + 4000,
+         "runs": [{"started": NOW - 80000, "status": "done", "test": False, "report": "all three steps done"},
+                  {"started": NOW - 180000, "status": "failed", "test": False, "report": "Notion didn't open"}], "steps": [{"do": "open_app", "name": "Notion"}, {"do": "say", "text": "Good luck"},
                                                       {"do": "wait", "seconds": 5}],
          "triggers": [], "last_run": NOW - 80000, "last_result": "all three steps done"},
         {"id": 2, "name": "good night", "words": ["Pause the music", "Dim the screen"], "when": [], "steps": [],
@@ -209,8 +213,32 @@ def answers(empty=False):
         "spending": SPENDING, "activity": ACTIVITY, "about_you": ABOUT, "everything": everything,
         "automation": {"jobs": JOBS, "quiet": {"available": True, "on": False, "until": None}},
         "player": {"title": "Weightless", "artist": "Marconi Union", "paused": False, "volume": 40},
-        **talk_answers(), "teach": {"learned": {"heard": "a chimer", "meant": "a timer", "whole": False}, "error": None},
+        **talk_answers(), **prefs_answers(), "teach": {"learned": {"heard": "a chimer", "meant": "a timer", "whole": False}, "error": None},
         "corrections": [{"heard": "chimer", "meant": "timer", "whole": False}],
+    }
+
+
+def prefs_answers():
+    from core import modes
+    from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS
+
+    class Nothing:
+        get = staticmethod(lambda key: {})
+
+    return {
+        "prefs.sentences": {"timers": ["Set a timer for 5 minutes", "10 minute timer"], "clock": ["What time is it?"]},
+        "prefs.voice": {"values": {"live_words": True, "favourite_mic": "Headset (Galaxy Buds)", "talk_button": "off", "read_key": "5",
+                                   "only_my_voice": False, "both_languages": False}, "buttons": TALK_BUTTONS, "keys": DICTATION_KEYS,
+                        "microphones": ["Webcam", "Headset (Galaxy Buds)"], "knows_me": False, "other_language": False,
+                        "dictated": [{"text": "Dear Ana, thanks for the notes.", "ts": 1.7664e9}]},
+        "prefs.modes": {"modes": modes.all_modes(Nothing), "now": "study"},
+        "prefs.changed": [{"plugin": "", "key": "graphics", "title": "Graphics", "value": "minimal", "default": "balanced"},
+                          {"plugin": "tasks", "key": "max_steps", "title": "Most steps per task", "value": 60, "default": 40}],
+        "prefs.connections": [
+            {"key": "claude", "name": "Claude", "note": "Answers you and does background tasks", "state": "connected"},
+            {"key": "google", "name": "Google Calendar and Gmail", "note": "Sign in to Google again", "state": "missing"},
+            {"key": "telegram", "name": "Telegram", "note": "Ask Jarvis from your phone", "state": "off"}],
+        "prefs.test": {"ok": True, "text": "Claude answers."},
     }
 
 
@@ -247,6 +275,11 @@ def screens(send):
     def desk(page):
         working(page)
         page.evaluate("openDrawer(null); if (document.getElementById('desk').hidden) toggleDesk(true)")
+
+    def desk_wide(page):
+        send(page, {"type": "approvals", "approvals": [APPROVAL | {"job_id": "task-13", "source": "job"}]})
+        desk(page)
+        page.evaluate("setDeskWide(true)")
 
     def desk_and_chat(page):
         desk(page)
@@ -305,6 +338,7 @@ def screens(send):
         "stage-speaking": (True, False, speaking), "stage-answer": (True, False, answer),
         "stage-approval": (True, False, approval), "stage-working": (True, False, working),
         "tasks": (False, False, desk), "task-thread": (False, False, thread),
+        "tasks-wide": (False, False, desk_wide), "stage-tasks-wide": (True, False, desk_wide),
         "stage-tasks": (True, False, desk), "stage-tasks-chat": (True, False, desk_and_chat),
         "stage-menu": (True, False, click("#stage-menu")),
         "stage-appearance": (True, False, click("#signal-options")),
@@ -316,7 +350,19 @@ def screens(send):
             "message": "I'm offline. Timers, volume, protocols and other instant commands still work."},
             {"type": "status", "value": "idle"})),
     }
-    for tab in ("general", "alerts", "voice", "keys", "ai", "plugins", "speed"):
+    light = "layout = {theme: 'light'}; showTheme();"
+    found |= {
+        "light-home": (False, False, run(light)), "light-chat": (False, False, lambda page: (page.evaluate(light), answer(page))),
+        "light-approval": (False, False, lambda page: (page.evaluate(light), approval(page))),
+        "light-tasks": (False, False, lambda page: (page.evaluate(light), desk(page))),
+        "light-talk": (False, False, run(light + "openTalkLog().then(() => chooseTurn(998))")),
+        "light-things": (False, False, run(light + "openThings()")), "light-settings": (False, False, run(light + "openSettings()")),
+        "light-stage": (True, False, run(light)), "folded": (False, False, run("foldRail(true)")),
+        "keys": (False, False, run("showKeys()")),
+    }
+    found["first-start"] = (False, True, run("openGuide()"))
+    found["settings-find"] = (False, False, run("openSettings('voice').then(() => { document.getElementById('settings-find').value = 'micro'; findSettings(); })"))
+    for tab in ("general", "connections", "modes", "alerts", "voice", "keys", "ai", "plugins", "speed"):
         found[f"settings-{tab}"] = (False, False, run(f"openSettings('{tab}')"))
     return found
 

@@ -597,6 +597,7 @@ def build_brain(
     provider: dict | None = None,
     on_handled: Callable[[str, str], None] = lambda kind, detail: None,
     open_microphone: Callable[[], bool] = lambda: False,
+    both: bool = False,
 ) -> Brain:
     """Whoever opens a user turn (the mic gate, a typed question) interrupts Jarvis itself:
     Pipecat's turn strategy only does so when it thinks the last turn is over, which takes
@@ -605,12 +606,13 @@ def build_brain(
     mcp: the McpManager, whose running servers' tools Claude can use too.
     on_confirm(prompt or None, preview): an action starts or stops waiting for a yes.
     provider: the AI that answers instead of Claude (core/providers.py).
-    on_handled, open_microphone: see RouterProcessor."""
+    on_handled, open_microphone: see RouterProcessor.
+    both: answer in English or Romanian, whichever the user spoke."""
     confirm = ConfirmGate(on_confirm, getattr(manager, "approvals", None))
     private = getattr(manager, "private", False)
     tools = None if private else tools_schema(manager, mcp)
     context = LLMContext(tools=tools) if tools else LLMContext()
-    llm = make_other_llm(provider, language) if provider else make_llm(api_key, language)
+    llm = make_other_llm(provider, language, both) if provider else make_llm(api_key, language, both)
     if private:
         llm._settings.system_instruction = (
             f"You are Jarvis in private chat. Reply in {language}. You have no access to "
@@ -636,7 +638,7 @@ def build_brain(
         return said["reply"]
 
     brain = Brain(
-        router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language),
+        router=RouterProcessor(Router(manager, confirm), confirm, on_say, voice_prompt(language, both),
                                on_heard=lambda text: manager.bus.publish("heard", text),
                                on_handled=on_handled,
                                jarvis_asked=lambda: ends_with_question(context.messages),

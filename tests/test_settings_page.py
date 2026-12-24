@@ -1,0 +1,292 @@
+"""The settings page: find a setting, what was changed, connections, modes and the night voice,
+settings as a file, the first-start guide."""
+import json
+from datetime import datetime, time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from core import modes
+from core.plugin import ToolResult
+from core.plugin_manager import PluginManager
+from core.settings import CLAUDE_KEY
+from tests.test_desktop_app import make_app
+from tests.test_first_plugins import jarvis, say  # noqa: F401
+from ui.settings_tools import fits
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    app.manager = PluginManager(app.settings, app.db, data_dir=tmp_path / "d")
+    app.manager.discover()
+    monkeypatch.setattr("ui.settings_tools.made_folders", lambda documents: [tmp_path / "Jarvis"])
+    return app
+
+
+# What was changed
+
+def test_only_what_differs_is_listed_and_can_be_put_back(app):
+    assert app.prefs.do("changed") == []
+    app.settings.set("graphics", "minimal")
+    app.set_plugin_setting("tasks", "max_steps", 60)
+    changed = app.prefs.do("changed")
+    assert [(one["plugin"], one["key"], one["value"], one["default"]) for one in changed] == [
+        ("", "graphics", "minimal", "balanced"), ("tasks", "max_steps", 60, 40)]
+    assert len(app.prefs.do("reset", "", "graphics")) == 1
+    assert app.prefs.do("reset", "tasks", "max_steps") == []
+    app.prefs.do("reset", "", "keep_recordings")
+    app.prefs.do("reset", "telegram", "token")
+
+
+def test_a_secret_is_never_listed_or_saved(app, tmp_path):
+    secret = next((name, key) for name, schema, _ in app.prefs.plugin_forms() for key, field in schema.items() if field.get("secret"))
+    app.set_plugin_setting(*secret, "zqx-secret")
+    assert not any(one["key"] == secret[1] and one["plugin"] == secret[0] for one in app.prefs.do("changed"))
+    saved = app.prefs.do("export")
+    assert "zqx-secret" not in (tmp_path / "Jarvis" / saved["name"]).read_text(encoding="utf-8")
+
+
+# As a file
+
+def test_settings_travel_in_a_file(app, tmp_path):
+    app.settings.set("graphics", "minimal")
+    app.settings.set("custom_words", "Ana")
+    app.set_plugin_setting("tasks", "max_steps", 60)
+    path = tmp_path / "Jarvis" / app.prefs.do("export")["name"]
+    app.settings.set("graphics", "full")
+    app.settings.set("custom_words", "")
+    app.set_plugin_setting("tasks", "max_steps", 20)
+    assert app.prefs.read_file(path) == {"count": 3}
+    assert app.settings.get("graphics") == "minimal" and app.settings.get("custom_words") == "Ana"
+    assert app.prefs.read_file(path) == {"count": 0}
+
+
+def test_a_strange_file_changes_nothing(app, tmp_path):
+    path = tmp_path / "x.json"
+    for text in ("", "[]", "{}", json.dumps({"kind": "other", "app": {}, "plugins": {}, "enabled": {}})):
+        path.write_text(text)
+        assert app.prefs.read_file(path)["error"]
+    path.write_text(json.dumps({"kind": "jarvis-settings", "enabled": {"nothing": True}, "plugins": {"tasks": {"max_steps": 9999, "x": 1}, "y": 3},
+                                "app": {"graphics": 5, "keep_recordings": True, "unknown": 1, "barge_in": "yes"}}))
+    assert app.prefs.read_file(path) == {"count": 0}
+    assert app.settings.get("keep_recordings") is False, "a file can't switch recording on"
+
+
+@pytest.mark.parametrize("value, default, good", [
+    (True, False, True), (1, False, False), (True, 1, False), (2, 1.5, True), ("a", "b", True), ("a", ["b"], False), (3, None, True)])
+def test_a_value_must_be_of_the_same_kind(value, default, good):
+    assert fits(value, default) is good
+
+
+# Connections
+
+def test_connections_say_what_is_missing(app, monkeypatch):
+    monkeypatch.setattr("ui.settings_tools.env_var", lambda name: "sk-ant-x" if name == CLAUDE_KEY else None)
+    monkeypatch.setattr(app, "missing_setup", lambda: [{"plugin": "google", "text": "Sign in to Google"}])
+    ready = SimpleNamespace(not_ready=lambda: None, problem=lambda: None)
+    broken = SimpleNamespace(not_ready=lambda: None, problem=lambda: "Telegram refused the token.")
+    monkeypatch.setattr(app, "plugin", {"google": ready, "weather": ready, "telegram": broken}.get)
+    states = {one["key"]: (one["state"], one["note"]) for one in app.prefs.do("connections")}
+    assert states["claude"][0] == "connected" and states["weather"][0] == "connected" and states["todo"][0] == "off"
+    assert states["google"] == ("missing", "Sign in to Google")
+    assert states["telegram"] == ("missing", "Telegram refused the token.")
+
+
+def test_the_test_button_tells_the_truth(app, monkeypatch):
+    results = [ToolResult("Nothing today."), ToolResult("Google is offline.\nmore", is_error=True)]
+    app.engine = SimpleNamespace(run=lambda wanted: wanted)
+    monkeypatch.setattr(app, "plugin", lambda name: object())
+    monkeypatch.setattr(app.manager, "run_tool", lambda name, args: results.pop(0))
+    assert app.prefs.do("test", "google") == {"ok": True, "text": "It works."}
+    assert app.prefs.do("test", "google") == {"ok": False, "text": "Google is offline."}
+
+
+# Modes
+
+def test_normal_puts_everything_back_even_after_two_modes(app):
+    settings = app.settings
+    settings.set("alerts_voice", "off")
+    assert modes.switch(settings, "study") == {"quiet": True, "protocol": ""}
+    modes.switch(settings, "night")
+    assert (settings.get("voice_volume"), settings.get("short_answers"), settings.get("mode")) == (35, True, "night")
+    modes.switch(settings, "normal")
+    assert (settings.get("voice_volume"), settings.get("short_answers"), settings.get("alerts_voice")) == (100, False, "off")
+
+
+def test_a_mode_only_takes_values_that_exist(app):
+    modes.save(app.settings, "work", {"quiet": "yes", "volume": 500, "alerts_voice": "loud", "protocol": "  study  ", "x": 1})
+    modes.save(app.settings, "party", {})
+    assert modes.all_modes(app.settings)["work"] == modes.FIRST["work"] | {"volume": 100, "protocol": "study"}
+    assert set(modes.all_modes(app.settings)) == {"work", "study", "night"}
+
+
+async def test_the_app_does_what_the_mode_says(app, monkeypatch):
+    done = []
+    watchers = SimpleNamespace(set_do_not_disturb=lambda secs: done.append(("quiet", secs)))
+    protocols = SimpleNamespace(find=lambda name: {"name": name}, start=lambda name, by: done.append((name, by)))
+    monkeypatch.setattr(app, "plugin", {"watchers": watchers, "protocols": protocols}.get)
+    modes.save(app.settings, "study", {"protocol": "study"})
+    event = {"name": "study", "done": False}
+    await app.on_mode(event)
+    assert done == [("quiet", float("inf")), ("study", "mode")] and event["done"]
+    await app.on_mode({"name": "normal"})
+    assert done[2:] == [("quiet", None)]
+    await app.on_mode({"name": "work"})
+    await app.on_mode({"name": "normal"})
+    assert len(done) == 3, "quiet the user asked for by itself stays"
+
+
+async def test_modes_by_voice(jarvis):  # noqa: F811
+    asked = []
+
+    async def app_does_it(event):
+        asked.append(event["name"])
+        event["done"] = True
+
+    jarvis.manager.bus.subscribe("mode", app_does_it)
+    assert await say(jarvis, "Study mode") == "Study mode is on."
+    assert await say(jarvis, "Switch to night mode please") == "Night mode is on."
+    assert await say(jarvis, "Turn off night mode") == "Back to normal."
+    assert await say(jarvis, "Normal mode") == "Back to normal."
+    assert asked == ["study", "night", "normal", "normal"]
+    assert (await jarvis.manager.run_tool("modes__switch", {"mode": "party"})).is_error
+
+
+async def test_the_night_voice_begins_and_ends_by_itself(jarvis):  # noqa: F811
+    plugin, told = jarvis.manager.plugins["modes"].plugin, []
+
+    async def engine(event):
+        told.append(event["volume"])
+
+    jarvis.manager.bus.subscribe("night_voice", engine)
+    late, noon = datetime(2026, 12, 24, 23, 0), datetime(2026, 12, 24, 12, 0)
+    assert not plugin.is_night(late) and plugin.prompt_context() == ""
+    plugin.ctx.settings.set("night_voice", True)
+    assert plugin.is_night(late) and plugin.is_night(datetime(2026, 12, 24, 6, 59)) and not plugin.is_night(noon)
+    plugin.is_night = lambda now=None: True
+    await plugin.look()
+    await plugin.look()
+    assert "one short sentence" in plugin.prompt_context()
+    plugin.is_night = lambda now=None: False
+    await plugin.look()
+    assert told == [40, None]
+
+
+def test_hours_over_midnight():
+    from plugins.modes.plugin import between, clock
+
+    assert clock("22:30") == time(22, 30) and clock("late") is None
+    assert between(time(1), time(22), time(7)) and not between(time(8), time(22), time(7))
+    assert between(time(9), time(8), time(10)) and not between(time(10), time(8), time(10))
+
+
+async def test_a_quieter_voice_changes_only_jarviss_own_sound(monkeypatch):
+    from pipecat.frames.frames import OutputAudioRawFrame, TTSAudioRawFrame
+    from pipecat.transports.local.audio import LocalAudioOutputTransport
+
+    from voice.echo import EchoCancellingOutput
+
+    output = EchoCancellingOutput.__new__(EchoCancellingOutput)
+    heard = []
+    output.echo = SimpleNamespace(played=lambda audio, rate: heard.append(audio))
+    output.volume, output.on_first_write, output.last_write, output.on_level, output.on_gap = 0.5, None, None, None, None
+
+    async def written(self, frame):
+        heard.append(frame.audio)
+        return True
+
+    monkeypatch.setattr(LocalAudioOutputTransport, "write_audio_frame", written)
+    sound = np.array([1000, -2000], dtype=np.int16).tobytes()
+    await output.write_audio_frame(TTSAudioRawFrame(sound, 16000, 1))
+    assert [np.frombuffer(one, np.int16).tolist() for one in heard] == [[500, -1000]] * 2, "the echo canceller hears the same"
+    await output.write_audio_frame(OutputAudioRawFrame(sound, 16000, 1))
+    assert heard[-1] == sound
+
+
+# The first start
+
+def test_only_a_new_profile_gets_the_guide_and_still_records_nothing(tmp_path, monkeypatch):
+    new = make_app(tmp_path, monkeypatch)
+    assert new.settings.get("guide_done") is False and new.settings.get("keep_recordings") is False
+    new.prefs.do("guide_done")
+    assert new.settings.get("guide_done") is True
+    new.db.close()
+    again = make_app(tmp_path, monkeypatch)
+    assert again.settings.get("guide_done") is True
+
+
+# In the window
+
+playwright_api = pytest.importorskip("playwright.sync_api")
+from scripts.ui_tour import answers
+from tests.desktop_page import chromium, initial_state, open_page, send
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with playwright_api.sync_playwright() as playwright:
+        browser = chromium(playwright)
+        yield browser
+        browser.close()
+
+
+def prefs_calls(page):
+    return page.evaluate("window.calls.filter(call => call[0] === 'prefs').map(call => call.slice(1))")
+
+
+def test_finding_a_setting_goes_right_to_it(browser):
+    page, errors = open_page(browser, width=1440, height=900, answers=answers())
+    page.click("#settings-button")
+    page.wait_for_selector(".plugin-line", state="attached")
+    page.fill("#settings-find", "mic gain")
+    page.keyboard.press("Enter")
+    assert page.locator("#gain").is_visible() and page.evaluate("document.activeElement.id") == "gain"
+    page.fill("#settings-find", "most steps")
+    page.keyboard.press("Enter")
+    assert page.locator("#plugin-tasks [data-key=max_steps] input").is_visible()
+    page.fill("#settings-find", "zzz")
+    assert "No setting" in page.locator("#settings-found").inner_text()
+    page.keyboard.press("Escape")
+    assert page.locator("#settings").is_visible(), "Escape empties the search first"
+    assert not errors
+
+
+def test_plugins_are_one_line_each_until_opened(browser):
+    page, errors = open_page(browser, width=1440, height=900, answers=answers())
+    page.evaluate("openSettings('plugins')")
+    page.wait_for_selector(".plugin-line")
+    assert page.locator(".plugin-line").nth(3).bounding_box()["height"] < 56
+    page.click("#plugin-timers .plugin-name")
+    page.locator("#plugin-timers .idea").first.click()
+    assert page.evaluate("window.calls.find(call => call[0] === 'send_text')")[1] == "Set a timer for 5 minutes"
+    assert not errors
+
+
+def test_connections_modes_and_resets_ask_python(browser):
+    page, errors = open_page(browser, width=1440, height=900, answers=answers())
+    page.evaluate("openSettings('connections')")
+    page.locator(".connection").first.get_by_text("Test").click()
+    page.wait_for_function("document.querySelector('.connection-state').textContent === 'Claude answers.'")
+    page.evaluate("showSettingsTab('modes')")
+    page.locator("#mode-now").get_by_text("Night").click()
+    page.evaluate("showSettingsTab('general')")
+    page.locator(".changed-row").nth(1).get_by_text("Reset").click()
+    page.wait_for_function("window.calls.some(call => call[1] === 'reset')")
+    calls = prefs_calls(page)
+    assert ["test", "claude"] in calls and ["switch_mode", "night"] in calls and ["reset", "tasks", "max_steps"] in calls
+    assert not errors
+
+
+def test_the_guide_opens_once_and_hears_the_first_words(browser):
+    page, errors = open_page(browser, state=initial_state(settings={"guide_done": False}), answers=answers())
+    assert page.locator("#first-start").is_visible()
+    page.click("#first-start-next")
+    send(page, {"type": "user", "text": "What time is it?", "spoken": True})
+    assert page.locator("#guide-heard").inner_text() == "I heard: “What time is it?”"
+    page.click("#first-start-next")
+    page.click("#first-start-next")
+    page.click("#first-start-next")
+    assert page.locator("#first-start").is_hidden() and ["guide_done"] in prefs_calls(page)
+    assert not errors

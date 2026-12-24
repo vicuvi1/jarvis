@@ -194,6 +194,7 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None):
                     "browser_press_key": "This key can change a field or submit a form.",
                     "browser_navigate": "This address is outside a verified search task.",
                 }.get(tool_name, "This action is outside routine navigation.")
+            prompt = confirm.with_doubt(prompt, details)
             confirm.ask(PendingAction(prompt=prompt, run=run, from_tool=True, preview=details,
                                       tool=full_name, target=target, request_id=request_id))
             await params.result_callback(

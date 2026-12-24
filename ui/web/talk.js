@@ -854,14 +854,6 @@ function renderInsights(data) {
 
 /* Clicks and keys */
 
-function filterButton(text, pressed, onClick) {
-  const button = make("button", "filter", text);
-  button.type = "button";
-  button.setAttribute("aria-pressed", pressed);
-  button.addEventListener("click", onClick);
-  return button;
-}
-
 for (const tab of document.querySelectorAll("[data-talk]")) tab.addEventListener("click", () => showTalkTab(tab.dataset.talk));
 $("talk-log-button").addEventListener("click", () => openTalkLog());
 $("talk-log-close").addEventListener("click", closePanels);

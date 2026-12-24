@@ -178,6 +178,12 @@ class TelegramPlugin(BasePlugin):
                 raise httpx.TransportError(type(error).__name__) from None
         return checked(response)
 
+    async def test_connection(self) -> str | None:
+        problem = self.not_ready() or self.problem()
+        if not problem:
+            await self.call("getMe", {})
+        return problem
+
     async def upload(self, method: str, field: str, path: Path, body: dict) -> dict:
         """One Bot API call that sends a file. Errors never include the address (see call)."""
         async with httpx.AsyncClient(timeout=UPLOAD_SECS) as client:

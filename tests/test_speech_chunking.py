@@ -161,7 +161,7 @@ def test_the_settings_page_saves_only_known_chunkings(tmp_path):
 
     db = connect(tmp_path / "jarvis.db")
     settings = Settings(db)
-    api = SimpleNamespace(settings=settings, engine=None)
+    api = SimpleNamespace(settings=settings, engine=None, settings_changed=lambda keys: None)
     JarvisApp.save_settings(api, settings.all() | {"speech_chunking": "first_clause"})
     assert settings.get("speech_chunking") == "first_clause"
     JarvisApp.save_settings(api, settings.all() | {"speech_chunking": "<script>"})

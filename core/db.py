@@ -191,6 +191,42 @@ def find_requests(db: sqlite3.Connection, query: str, limit: int = 30) -> list[d
     return [dict(zip(("conversation", "ts", "text"), row, strict=True)) for row in rows]
 
 
+def find_messages(db: sqlite3.Connection, query: str, limit: int = 40) -> list[dict]:
+    """Every message, the user's or Jarvis's, that has all the words, newest first, with the
+    stretch around the first word ("snippet")."""
+    words = [word.lower() for word in query.split()]
+    if not words:
+        return []
+    rows = db.execute(
+        "SELECT conversation, ts, role, text FROM history WHERE 1 "
+        + "AND instr(lower_all(text), ?) " * len(words)
+        + "ORDER BY id DESC LIMIT ?", (*words, limit)).fetchall()
+    return [dict(zip(("conversation", "ts", "role", "text"), row, strict=True))
+            | {"snippet": snippet(row[3], words[0])} for row in rows]
+
+
+def snippet(text: str, word: str, around: int = 40) -> str:
+    place = max(0, text.lower().find(word))
+    start, end = max(0, place - around), place + len(word) + around * 2
+    part = " ".join(text[start:end].split())
+    return f"{'…' if start else ''}{part}{'…' if end < len(text) else ''}"
+
+
+def delete_messages(db: sqlite3.Connection, conversation: int) -> int:
+    """All messages of a conversation, also out of the search index. Deleted content is
+    overwritten in the file, not only unlinked."""
+    db.execute("PRAGMA secure_delete = ON")
+    try:
+        db.execute("INSERT INTO history_index (history_index, rank) VALUES ('secure-delete', 1)")
+    except sqlite3.OperationalError:
+        pass  # SQLite before 3.42: the words leave the index, its old pages are reused later
+    db.execute("INSERT INTO history_index (history_index, rowid, text) "
+               "SELECT 'delete', id, text FROM history WHERE conversation = ?", (conversation,))
+    done = db.execute("DELETE FROM history WHERE conversation = ?", (conversation,)).rowcount
+    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    return done
+
+
 def search_history(db: sqlite3.Connection, query: str, limit: int = 5) -> list[dict]:
     """The `limit` old messages that best match any word of the query (3+ letters), each with
     the message before and after it. Oldest first."""
@@ -257,7 +293,18 @@ def add_talk_log_details(db: sqlite3.Connection):
     add_details(db)
 
 
+def add_conversation_pins(db: sqlite3.Connection):
+    add_column(db, "conversations", "pinned", "INTEGER")
+
+
 # The core database's changes, in order (core/migrations.py). Add new ones at the end.
+def use_current_models(db: sqlite3.Connection):
+    """A plugin set to an earlier Opus or Sonnet moves to today's one (same prices)."""
+    for family in ("opus", "sonnet"):
+        db.execute("UPDATE settings SET value = ? WHERE key LIKE 'plugin.%.model' AND value = ?",
+                   (f'"claude-{family}-5-6"', f'"claude-{family}-5-5"'))
+
+
 CORE_STEPS = [add_missing_usage_columns, add_missing_turn_columns, add_conversations, add_history_index,
               add_timing_details, add_tool_call_reasons, add_text_kept, add_speech_chunking,
-              add_talk_log_details]
+              add_talk_log_details, add_conversation_pins, use_current_models]

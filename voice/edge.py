@@ -236,6 +236,9 @@ class EdgeFirst:
     """
 
     edge: EdgeVoice | None = None
+    # Setting both_languages: this voice speaks what second_for(text) says is in the other language.
+    second: EdgeVoice | None = None
+    second_for: Callable[[str], bool] = staticmethod(lambda text: False)
     edge_mode = "auto"
     online: Online | None = None
     # (context_id, text, category, replay): a phrase the user may have heard only in part, or
@@ -307,7 +310,8 @@ class EdgeFirst:
         self.phrase_complete = False
         started = False
         try:
-            async with aclosing(self.edge.stream(text)) as pieces:
+            voice = self.second if self.second and self.second_for(text) else self.edge
+            async with aclosing(voice.stream(text)) as pieces:
                 async for pcm in pieces:
                     if not started:
                         started = True

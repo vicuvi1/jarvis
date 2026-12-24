@@ -104,13 +104,26 @@ class Router:
             replies.append(reply or "")
         return RouterReply(" ".join(filter(None, replies)), plugin=found[0][0].name)
 
+    def find(self, text: str):
+        """The intent a sentence means: as it is, or with small words or sound-alikes put right."""
+        return (self.manager.match(text) or self.safe_match(without_small_words(text))
+                or self.manager.match(without_courtesy(text))
+                or self.manager.match(fix_sound_alikes(text)))
+
+    def route(self, text: str) -> str:
+        """Where the sentence would go, without doing anything: "instant", "asks" (instant after
+        a yes) or "ai". A handler can still hand it to Claude when it runs."""
+        found = self.find(text)
+        if found:
+            return "asks" if found[1].risk == "confirm" else "instant"
+        parts = [self.safe_match(without_small_words(part)) for part in SEVERAL.split(text)]
+        return "instant" if len(parts) > 1 and all(part and part[1].quick for part in parts) else "ai"
+
     async def answer(self, text: str) -> RouterReply | None:
         """The reply for a matching intent, or None when Claude should answer (no intent
         matched, or the intent's handler returned None: "that's not for me after all")."""
         text = self.weather_follow_up(text)
-        found = (self.manager.match(text) or self.safe_match(without_small_words(text))
-                 or self.manager.match(without_courtesy(text))
-                 or self.manager.match(fix_sound_alikes(text)))
+        found = self.find(text)
         if not found:
             return await self.answer_several(without_small_words(text))
         info, intent, match = found
@@ -123,6 +136,7 @@ class Router:
             if intent.confirm_prompt:
                 groups = {key: value or "" for key, value in match.groups.items()}
                 prompt = f"{intent.confirm_prompt.format(**groups)} Say yes or no."
+            prompt = self.confirm.with_doubt(prompt, intent.preview(match) if intent.preview else "")
             if self.confirm.voice_waiting:
                 return RouterReply("Another action is waiting for your answer.", plugin=info.name)
             self.confirm.ask(PendingAction(

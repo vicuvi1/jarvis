@@ -83,7 +83,7 @@ async def confirm(jarvis) -> str:
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
     names = ["briefing", "calls", "capture", "clipboard", "clock", "coding", "companion", "conversation", "documents", "files", "focus", "gemini", "google", "hidden_browser", "housekeeping",
-             "inbox", "journal", "media", "meetings", "memory", "mistakes", "morning", "notes", "pc_health", "people",
+             "inbox", "journal", "media", "meetings", "memory", "mistakes", "modes", "morning", "notes", "pc_health", "people",
              "personality", "phone", "projects", "protocols", "quick", "routines", "screen",
              "second_opinion", "selection",
              "selfcheck", "spend", "stage", "study", "system", "tasks", "telegram", "timers", "todo", "undo",
@@ -110,7 +110,8 @@ def test_clock_time_picks_the_next_moment():
 
 @pytest.mark.parametrize("hour", [3, 12, 22])
 def test_a_repeating_alarm_is_the_time_as_said_whenever_it_is_set(hour):
-    timers = __import__("jarvis_plugin_timers")
+    from plugins.timers import plugin as timers
+
     now = datetime(2026, 12, 11, hour, 0)
     due = timers.clock_time("6:30", None, now, repeats=True)
     assert (due.hour, due.minute) == (6, 30) and due > now
@@ -645,7 +646,7 @@ def claude_says(*blocks, stop_reason="end_turn"):
     usage = SimpleNamespace(input_tokens=1000, output_tokens=500,
                             cache_read_input_tokens=2000, cache_creation_input_tokens=None)
     return SimpleNamespace(content=list(blocks), stop_reason=stop_reason,
-                           model="claude-opus-5-5", usage=usage)
+                           model="claude-opus-5-6", usage=usage)
 
 
 def text(words):
@@ -704,7 +705,7 @@ async def test_background_task_uses_tools_then_announces_and_remembers(jarvis, m
     assert "web__search" in names and names[:-5] == sorted(names[:-5])
     assert names[-5:] == ["add_card", "update_plan", "set_deliverables", "use_computer", None]
     assert not [n for n in names if n and n.startswith(("tasks__", "screen__", "system__"))]
-    assert sent[0]["model"] == "claude-opus-5-5" and sent[0]["fallbacks"] == "default"
+    assert sent[0]["model"] == "claude-opus-5-6" and sent[0]["fallbacks"] == "default"
     assert "notes__add_note" in names and "notes__delete_note" in names
     wrote, refused = sent[1]["messages"][-1]["content"]
     assert not wrote["is_error"]
@@ -1384,7 +1385,7 @@ async def test_claude_calls_are_logged_and_the_spend_is_said_per_source(jarvis):
     from plugins.spend.plugin import money, period_start
 
     assert cost("claude-haiku-5-5", 1_000_000, 0, 0, 0) == pytest.approx(0.10)
-    assert cost("claude-opus-5-5", 1000, 500, 2000, 0) == pytest.approx(0.0144)
+    assert cost("claude-opus-5-6", 1000, 500, 2000, 0) == pytest.approx(0.0144)
     assert cost("some-new-model", 0, 1_000_000, 0, 0) == pytest.approx(20)
     assert [money(d) for d in (0.004, 0.012, 0.034, 1.239)] == [
         "less than a cent", "1 cent", "3 cents", "$1.24"]
@@ -1400,9 +1401,9 @@ async def test_claude_calls_are_logged_and_the_spend_is_said_per_source(jarvis):
     assert await say(jarvis, "What's my bill today?") == "Less than a cent today."
     log_usage(db, "voice", "claude-haiku-5-5", 100_000, 20_000, 400_000, 0)
     assert await say(jarvis, "How much did I spend today?") == "About 2 cents today."
-    jarvis.manager.plugins["tasks"].plugin.ctx.log_usage("claude-opus-5-5", 50_000, 10_000, 0, 0)
+    jarvis.manager.plugins["tasks"].plugin.ctx.log_usage("claude-opus-5-6", 50_000, 10_000, 0, 0)
     db.execute("INSERT INTO usage VALUES "
-               "(NULL, 1000, 'voice', 'claude-opus-5-5', 9000000, 0, 0, 0, 'Claude', NULL)")
+               "(NULL, 1000, 'voice', 'claude-opus-5-6', 9000000, 0, 0, 0, 'Claude', NULL)")
     assert spend_since(db, 0)["questions"] > 36
     assert await say(jarvis, "What did Claude cost this month?") == (
         "About 42 cents this month: 40 cents for background tasks, 2 cents for questions.")

@@ -586,8 +586,9 @@ class GooglePlugin(BasePlugin):
             for item in ids:
                 message = api.users().messages().get(
                     userId="me", id=item["id"], format="metadata",
-                    metadataHeaders=["From", "Subject", "Date"]).execute()
-                lines.append(f"[id {item['id']}]\nFrom: {header(message, 'From')}\n"
+                    metadataHeaders=["From", "To", "Subject", "Date"]).execute()
+                to = f"To: {header(message, 'To')}\n" if "SENT" in message.get("labelIds", []) else ""
+                lines.append(f"[id {item['id']}]\nFrom: {header(message, 'From')}\n{to}"
                              f"Subject: {header(message, 'Subject')}\n"
                              f"Date: {header(message, 'Date')}\nPreview: {message.get('snippet', '')}")
             return ToolResult("\n\n".join(lines), untrusted=True)

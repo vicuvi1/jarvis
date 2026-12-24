@@ -46,6 +46,7 @@ from pipecat.workers.runner import WorkerRunner
 from brain.confirm import PendingAction, interruption_stop, is_backchannel, is_no, is_stop, is_yes
 from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
+from brain.romanian import is_romanian
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
 from core import log, providers
 from core.alerts import allowed
@@ -55,25 +56,35 @@ from core.failures import code_of
 from core.latency import MARKERS, NEW_TURN_MARKERS
 from core.loops import spawn
 from core.plugin_manager import PluginManager
-from core.replies import spoken_part
+from core.replies import listed_sources, spoken_part, without_next_steps
 from core.turns import TurnLog
 from core.usage import log_usage
 from core.work import Work
-from voice.audio import existing_input_device, input_devices
+from voice.audio import input_devices, microphone_to_use
 from voice.corrections import apply_corrections
 from voice.custom_words import CustomWords, fix_words, parse_words
 from voice.delivery import speak_names
-from voice.dictation import DictationSwitch, clean_up, spoken_commands
+from voice.dictation import DictationSwitch, clean_up, edit_command, spoken_commands
 from voice.ducking import MusicDucker
 from voice.echo import EchoCancellingTransport
-from voice.edge import LocalReplayFrame, edge_for
+from voice.edge import EdgeVoice, LocalReplayFrame, edge_for, edge_voice_for
 from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
+from voice.live_words import show_words
+from voice.my_voice import MyVoice
 from voice.name import without_name
-from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe
-from voice.profiles import device_pair, is_speaker_output
+from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe, transcribe_any
+from voice.profiles import device_pair, is_speaker_output, microphones_connected, same_microphone
 from voice.push_to_talk import PushToTalkGate
 from voice.silence import SilentReply
-from voice.speech import WARM_CONTEXT, make_tts, pronounce_english, voice_for, warm_phrases, warm_up
+from voice.speech import (
+    WARM_CONTEXT,
+    in_pieces,
+    make_tts,
+    pronounce_english,
+    voice_for,
+    warm_phrases,
+    warm_up,
+)
 from voice.stt import make_stt
 from voice.wake_word import BARGE_IN_VAD, WakeWordGate, load_turn_model
 from voice.written import WrittenPart
@@ -99,6 +110,7 @@ WRITE_AGAIN_NOTE = ("[A noise cut off your answer before the written part was co
                     "the written part again, from its start: a line with --- and then the text.]")
 SPOKEN_ERROR_EVERY_SECS = 20
 OWN_WORK = "tasks__"
+READ_AFTER_REPLY_SECS = 0.4
 LANGUAGE_CHANGED = {"ro": "Bine, vorbim în română.", "en": "Okay, English it is."}
 FALSE_CUTS_ALLOWED = 2
 # A noise cut off an answer that was not written yet (or its written part): asking the model
@@ -159,6 +171,8 @@ class VoiceEngine:
         self.conversation = False
         self.conversation_timer: asyncio.TimerHandle | None = None
         self.manager.bus.subscribe("ask", self._on_ask)
+        self.manager.bus.subscribe("night_voice", self._on_night_voice)
+        self.manager.bus.subscribe("read_aloud", self._on_read_aloud, background=True)
         self.manager.bus.subscribe("call_start", self._on_call_start)
         self.remote_queue: deque[dict] = deque()
         self.remote_turn: dict | None = None
@@ -196,6 +210,7 @@ class VoiceEngine:
         self.warming: asyncio.Task | None = None
         self.language = "en"
         self.output = None
+        self.night_volume: int | None = None
         self.cpu_started = 0.0
         self.started_with: tuple[dict, str] | None = None
         self.watch_task: asyncio.Task | None = None
@@ -211,6 +226,7 @@ class VoiceEngine:
         self.claude_busy = False
         self.tools_running = False
         self.reply_text = ""
+        self.sources: list[dict] = []
         self.words_spoken = 0
         self.claude_silent = False
         self.speaking = False
@@ -271,6 +287,7 @@ class VoiceEngine:
     async def _apply_live(self, settings: dict):
         self.follow_up = settings["follow_up"]
         self.barge_in = settings["barge_in"]
+        self._set_voice_volume()
         self.ducker.enabled = settings["quiet_music"]
         if not self.ducker.enabled:
             self.ducker.restore()
@@ -278,6 +295,16 @@ class VoiceEngine:
             self.started_with = ({**self.started_with[0], "follow_up": self.follow_up,
                                   "barge_in": self.barge_in,
                                   "quiet_music": settings["quiet_music"]}, self.started_with[1])
+
+    async def _on_night_voice(self, event: dict):
+        self.night_volume = event["volume"]
+        self._set_voice_volume()
+
+    def _set_voice_volume(self):
+        """The quieter of the setting and the night voice."""
+        if self.output:
+            percent = min(self.manager.app_settings.get("voice_volume") or 100, self.night_volume or 100)
+            self.output.volume = percent / 100
 
     def run(self, coroutine, timeout: float = 30):
         """Run a coroutine on the engine's loop (where the plugins live) and return its result."""
@@ -429,7 +456,7 @@ class VoiceEngine:
         if not await asyncio.to_thread(input_devices):
             raise NoMicrophone(NO_MICROPHONE)
         self.session = aiohttp.ClientSession()
-        self.device_index = settings["input_device"]
+        self.device_index = await asyncio.to_thread(self._microphone, settings)
         self.pair = await asyncio.to_thread(device_pair, self.device_index)
         transport = EchoCancellingTransport(
             LocalAudioTransportParams(
@@ -437,7 +464,7 @@ class VoiceEngine:
                 audio_out_enabled=True,
                 # Pipecat buffers 10 ms blocks before each hardware write.
                 audio_out_10ms_chunks={"piper": 4, "kokoro": 10, "natural": 10}.get(settings["tts"], 4),
-                input_device_index=existing_input_device(settings["input_device"]),
+                input_device_index=self.device_index,
             )
         )
         wake_word = settings["listen_mode"] == "wake_word"
@@ -445,21 +472,26 @@ class VoiceEngine:
         self.barge_in = settings["barge_in"]
         self.ducker.enabled = settings["quiet_music"]
         self.ducker.restore()
-        if wake_word:
+        if wake_word and not settings.get("both_languages"):
             await asyncio.to_thread(load_parakeet)
         turn_model = await asyncio.to_thread(load_turn_model)
-        parakeet = wake_word or (settings["stt"] == "parakeet" and settings["language"] == "en")
-        self.gate = WakeWordGate(settings["gain"], transcribe if wake_word else None, turn_model,
+        both = self.both = bool(settings.get("both_languages")) and settings["language"] in ("en", "ro")
+        parakeet = wake_word or both or (settings["stt"] == "parakeet" and settings["language"] == "en")
+        hear = transcribe_any if both else transcribe
+        self.gate = WakeWordGate(settings["gain"], hear if wake_word else None, turn_model,
                                  self._on_wake, self._after_turn, on_level=self._on_level,
                                  echo_lost_db=transport.echo.lost_db,
-                                 hear=transcribe if parakeet else None)
+                                 hear=hear if parakeet else None)
+        if settings.get("only_my_voice"):
+            self.gate.is_me = (await asyncio.to_thread(MyVoice)).is_me
+            self.gate.on_stranger = lambda: self.on_event({"type": "overheard"})
         self.gate.apply_profile(self.manager.app_settings.get("audio_profiles").get(self.pair, {}))
         self.gate.on_speakers = is_speaker_output(self.pair)
         self.on_event({"type": "audio_profile", "speakers": self.gate.on_speakers, "pair": self.pair})
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
         language = self.language = settings["language"]
-        stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language)
+        stt = await asyncio.to_thread(make_stt, settings["stt"], self.session, language, both)
         edge, edge_mode = edge_for(settings)
         cloud = {"openai": "OpenAI gpt-4o-mini-tts", "cartesia": "Cartesia Sonic"}.get(edge_mode)
         label = f"{edge.voice} via edge-tts ({edge_mode})" if edge else (cloud or "local only")
@@ -472,6 +504,10 @@ class VoiceEngine:
             stt.on_nothing_heard = self._on_nothing_heard
         if language == "en" and hasattr(tts, "add_text_transformer"):
             tts.add_text_transformer(pronounce_english)
+        if both and edge and hasattr(tts, "second_for"):
+            other = edge_voice_for({**settings, "language": "en" if language == "ro" else "ro"})
+            tts.second = EdgeVoice(other, settings["edge_rate"], settings["edge_pitch"])
+            tts.second_for = is_romanian if language == "en" else lambda text: not is_romanian(text)
         if hasattr(tts, "style"):
             def style():
                 prefs = self.manager.app_settings
@@ -495,6 +531,7 @@ class VoiceEngine:
         self.tts = tts
         self.contexts.clear()
         self.output = transport.output()
+        self._set_voice_volume()
         self.output.on_level = lambda db: self.on_event({"type": "output_level", "value": db})
         self.output.on_gap = lambda: self.on_event({"type": "audio_event", "kind": "gap"})
 
@@ -505,7 +542,7 @@ class VoiceEngine:
         self.provider = providers.chosen(settings)
         brain = self.brain = build_brain(
             self.manager, api_key, self._on_reply, language, self.mcp, self._on_confirm,
-            self.provider, self._on_handled, lambda: self.conversation,
+            self.provider, self._on_handled, lambda: self.conversation, both=both,
         )
         brain.router.change_privacy = self.set_private
         brain.router.take_rest = self.take_rest
@@ -564,6 +601,9 @@ class VoiceEngine:
             await asyncio.sleep(WATCH_EVERY_SECS)
             if self.status == "idle" and not self.checking:
                 pair = await asyncio.to_thread(device_pair, self.device_index)
+                if await asyncio.to_thread(self._favourite_came):
+                    await self._restart(*self.started_with)
+                    return
                 if (pair and pair != self.pair and self.started_with and self.status == "idle"
                         and not self.checking and not self.conversation):
                     await self._restart(*self.started_with)
@@ -572,6 +612,19 @@ class VoiceEngine:
                 logger.warning("No audio from the microphone; restarting the voice engine")
                 await self._heal()
                 return
+
+    def _microphone(self, settings: dict) -> int | None:
+        """The device to listen with: the favourite one while it is connected."""
+        return microphone_to_use(settings["input_device"], settings.get("favourite_mic") or "", input_devices())
+
+    def _favourite_came(self) -> bool:
+        """The favourite microphone was just connected, and Jarvis is listening with another one."""
+        favourite = self.manager.app_settings.get("favourite_mic")
+        if not favourite or not self.pair or self.conversation or not self.started_with:
+            return False
+        now = self.pair.split(" / ")[0]
+        return not same_microphone(now, favourite) and any(
+            same_microphone(name, favourite) for name in microphones_connected())
 
     async def _heal(self, delay: float = RESTART_DELAY_SECS):
         """Restart after a delay; slower after several quick restarts with nothing heard between."""
@@ -626,6 +679,18 @@ class VoiceEngine:
             await self.gate.press()
             if not dictate:
                 spawn(self._hear_early(), "early words")
+            self._show_live_words(dictate)
+
+    def _show_live_words(self, dictate: bool):
+        """The window (and the bubble while dictating) shows the words while they are said. They
+        are made on this PC and never kept, sent or acted on (voice/live_words.py)."""
+        gate, turn = self.gate, self.inputs
+        if not getattr(gate, "hear", None) or not self.manager.app_settings.get("live_words"):
+            return
+        spawn(show_words(gate.so_far, gate.hear,
+                         lambda: gate.held and self.gate is gate and self.inputs == turn,
+                         lambda text: self.on_event({"type": "hearing", "text": text, "dictate": dictate})),
+              "live words")
 
     async def _hear_early(self):
         """Live mode plans while the user still talks: at each pause it gets the words so far
@@ -674,6 +739,10 @@ class VoiceEngine:
         self.on_event({"type": "status", "value": "idle"})
 
     def _on_dictated(self, text: str):
+        if command := edit_command(text):
+            self.on_event({"type": "dictation", "text": "", "command": command})
+            self.on_event({"type": "status", "value": "idle"})
+            return
         text = spoken_commands(text)
         if self.clean_dictation and self.started_with[1]:
             asyncio.run_coroutine_threadsafe(self._type_cleaned(text), self.loop)
@@ -844,10 +913,12 @@ class VoiceEngine:
         self._stop_work()
         self.on_event({"type": "status", "value": "listening"})
         spawn(self._hear_early(), "early words")
+        self._show_live_words(False)
 
     def _new_reply(self):
         """The user really said something: whatever was cut off no longer matters."""
         self.reply_text, self.words_spoken = "", 0
+        self.sources = []
         self.cut_off, self.ask_again, self.write_again, self.false_cuts = "", False, False, 0
         self._forget_replay()
 
@@ -882,6 +953,34 @@ class VoiceEngine:
         self._forget_replay()
         self.played_by = "replay"
         await self.brain.router.push_frame(LocalReplayFrame(text, append_to_context=False))
+
+    def say_aloud(self, text: str):
+        """The window's "Say it again" under any answer: the spoken part, nothing else."""
+        asyncio.run_coroutine_threadsafe(self._say_aloud(spoken_part(text).strip()), self.loop)
+
+    def read_aloud(self, text: str):
+        """Read a text the user chose to them, whole. "Stop" ends it like any answer."""
+        asyncio.run_coroutine_threadsafe(self._read_aloud(text), self.loop)
+
+    async def _read_aloud(self, text: str):
+        if not self.brain or not text.strip():
+            return
+        await self.brain.router.broadcast_interruption()
+        self.played_by = "replay"
+        for part in in_pieces(text):
+            await self.brain.router.push_frame(TTSSpeakFrame(part, append_to_context=False))
+
+    async def _on_read_aloud(self, event: dict):
+        """Asked by voice: the text comes after the short reply, which must not be cut."""
+        await asyncio.sleep(READ_AFTER_REPLY_SECS)
+        if self.brain:
+            for part in in_pieces(event["text"]):
+                await self.brain.router.push_frame(TTSSpeakFrame(part, append_to_context=False))
+
+    async def _say_aloud(self, text: str):
+        if text and self.brain and not self.speaking:
+            self.played_by = "replay"
+            await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
 
     def _on_spoken(self, frame: TTSTextFrame):
         """A sentence (or the first few words) was played to the end."""
@@ -1106,6 +1205,8 @@ class VoiceEngine:
             self.waiting_for_words.popleft()
         if not self.dictation.on:
             frame.metadata.update(origin="mic", raw=without_name(frame.text.strip()))
+            if gate := getattr(getattr(self.brain, "router", None), "confirm", None):
+                gate.unsure = frame.metadata.get("unsure", [])
             self.turns.set(heard=frame.text.strip())
 
     def _on_handled(self, kind: str, detail: str):
@@ -1177,6 +1278,8 @@ class VoiceEngine:
             status, problem = "error", "Not done: one question at a time."
         elif result.startswith("Error: "):
             status, problem, reason = "error", result[7:307], code_of(result[7:])
+        if status == "ok" and frame.function_name.startswith("web__"):
+            self.sources = [*self.sources, *(one for one in listed_sources(result) if one not in self.sources)][:8]
         self.turns.action_result(frame.tool_call_id, status, problem)
         if self.work:
             self.work.end_step(frame.tool_call_id, "asking" if was_parked(result) else status, problem,
@@ -1356,7 +1459,7 @@ class VoiceEngine:
         {"text", "request_id", "channel"} (Telegram and the companion send only the replies
         to their own questions)."""
         if not self.private:
-            self.loop.call_soon_threadsafe(self._tell_reply, self.reply_text.strip())
+            self.loop.call_soon_threadsafe(self._tell_reply, without_next_steps(self.reply_text.strip()))
 
     def _tell_reply(self, text: str):
         if self.private:
@@ -1378,7 +1481,7 @@ class VoiceEngine:
             self.answering = self.work
             self.reply_text += " "
             choice = getattr(getattr(self.brain, "router", None), "selection", None)
-            label = {"claude-sonnet-5-5": "Claude Sonnet", "claude-opus-5-5": "Claude Opus"}
+            label = {"claude-sonnet-5-6": "Claude Sonnet", "claude-opus-5-6": "Claude Opus"}
             model = choice.model if choice else ""
             self.turns.answered_by(self.provider["name"] if self.provider else label.get(model, "Claude"))
             self.turns.next_part()
@@ -1407,6 +1510,9 @@ class VoiceEngine:
             end = {"type": "assistant_end"}
             if ours and not self.claude_busy:
                 self._reply_done()
+                if self.sources and not self.private:
+                    self.on_event({"type": "sources", "sources": self.sources})
+                    self.sources = []
                 cost_line = getattr(getattr(self.brain, "router", None), "cost_line", None)
                 if cost_line and not self.private:
                     end["cost"] = cost_line()

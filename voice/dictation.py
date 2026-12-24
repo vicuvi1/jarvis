@@ -20,6 +20,12 @@ from core import llm
 
 NEW_PARAGRAPH = re.compile(r"\s*\bnew paragraph\b[\s,.;:]*", re.IGNORECASE)
 NEW_LINE = re.compile(r"\s*\bnew ?line\b[\s,.;:]*", re.IGNORECASE)
+# "The capital of France" and "capital city" are words, not commands.
+CAPITAL = re.compile(r"(?<!\bthe )(?<!\ba )\b(?:capital letter|capital(?! (?:of|city|letters?|gains?|is|was)\b)) (\w)", re.IGNORECASE)
+ALL_CAPS = re.compile(r"\ball caps (\w+)", re.IGNORECASE)
+# The whole of what was said, so "please delete that file" is typed like any other sentence.
+DELETE_LAST = re.compile(r"(?:delete|scratch|erase|remove) (?:that|this|the last (?:one|part|sentence))", re.IGNORECASE)
+UNDO = re.compile(r"undo(?: that)?", re.IGNORECASE)
 CLEANUP_MODEL = "claude-haiku-5-5"
 CLEANUP_TIMEOUT_SECS = 4
 CLEANUP_SYSTEM = (
@@ -32,9 +38,18 @@ CLEANUP_SYSTEM = (
 )
 
 
+def edit_command(text: str) -> str | None:
+    """ "delete" for "delete that", "undo" for "undo that", None for text to type."""
+    said = text.strip().strip(".!?,").strip()
+    return "delete" if DELETE_LAST.fullmatch(said) else "undo" if UNDO.fullmatch(said) else None
+
+
 def spoken_commands(text: str) -> str:
     """ "Dear Ana, new line, thanks" -> "Dear Ana,\nthanks"; "new paragraph" gives an empty
-    line. The punctuation the STT put after the command is dropped."""
+    line. The punctuation the STT put after the command is dropped. "Capital letter b" gives "B",
+    "capital anna" "Anna", "all caps nasa" "NASA"."""
+    text = ALL_CAPS.sub(lambda found: found[1].upper(), text)
+    text = CAPITAL.sub(lambda found: found[1].upper(), text)
     text = NEW_PARAGRAPH.sub("\n\n", text)
     return NEW_LINE.sub("\n", text).strip(" ")
 

@@ -92,7 +92,19 @@ class ConfirmGate:
         self.on_change = on_change
         self.shown = None
         self.request_id = ""
+        # Words of the last spoken sentence the recogniser was unsure of (voice/parakeet.py)
+        self.unsure: list[str] = []
         self.approvals.listeners.append(self.refresh)
+
+    def with_doubt(self, prompt: str, details: str = "") -> str:
+        """The question, beginning with the words that may have been misheard and that this
+        action would use. "I'm not sure I heard “Dana” right. Send the email to Dana?" """
+        text = f"{prompt} {details}".lower()
+        doubtful = [word for word in self.unsure if re.search(rf"(?<!\w){re.escape(word.lower())}(?!\w)", text)]
+        if not doubtful:
+            return prompt
+        words = " and ".join(f"“{word}”" for word in doubtful[:3])
+        return f"I'm not sure I heard {words} right. {prompt}"
 
     def detach(self):
         """This gate's pipeline is gone: stop telling the window."""

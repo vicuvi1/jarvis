@@ -91,13 +91,13 @@ class Conversations:
         return [dict(zip(("ts", "role", "text", "channel"), row, strict=True)) for row in rows]
 
     def newest(self, limit: int = 40) -> list[dict]:
-        """The conversations the user said something in, newest first."""
+        """The conversations the user said something in, the pinned ones and then the newest."""
         rows = self.db.execute(
-            "SELECT conversation, MAX(ts), COUNT(*), title FROM history "
+            "SELECT conversation, MAX(ts), COUNT(*), title, pinned FROM history "
             "JOIN conversations ON conversations.id = conversation WHERE role = 'user' "
-            "GROUP BY conversation ORDER BY 2 DESC LIMIT ?", (limit,)).fetchall()
-        return [{"id": number, "ts": ts, "asked": asked, "titled": bool(title),
-                 "title": title or self.first_request(number)} for number, ts, asked, title in rows]
+            "GROUP BY conversation ORDER BY pinned DESC, 2 DESC LIMIT ?", (limit,)).fetchall()
+        return [{"id": number, "ts": ts, "asked": asked, "titled": bool(title), "pinned": bool(pinned),
+                 "title": title or self.first_request(number)} for number, ts, asked, title, pinned in rows]
 
     def first_request(self, conversation: int) -> str:
         """The first thing the user said that is more than a yes or thanks."""
@@ -113,6 +113,17 @@ class Conversations:
 
     def set_title(self, conversation: int, title: str):
         self.db.execute("UPDATE conversations SET title = ? WHERE id = ?", (title, conversation))
+
+    def pin(self, conversation: int, on: bool):
+        self.db.execute("UPDATE conversations SET pinned = ? WHERE id = ?", (1 if on else None, conversation))
+
+    def delete(self, conversation: int):
+        from core.db import delete_messages
+
+        delete_messages(self.db, conversation)
+        self.db.execute("DELETE FROM conversations WHERE id = ?", (conversation,))
+        if self.current == conversation:
+            self.current = None
 
     def as_text(self, messages: list[dict]) -> str:
         names = {"user": "User", "assistant": "Jarvis"}

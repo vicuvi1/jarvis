@@ -8,15 +8,17 @@ import pytest
 from core.paths import PROJECT_DIR
 
 WEB = PROJECT_DIR / "ui" / "web"
-SHEETS = ["style.css", "signal.css", "results.css", "appearance.css", "motion.css", "commands.css", "mini.css", "desk.css", "talk.css"]
+SHEETS = ["style.css", "signal.css", "results.css", "appearance.css", "motion.css", "commands.css", "mini.css", "desk.css", "talk.css", "chat.css", "look.css"]
 
 
 def read(name: str) -> str:
     return re.sub(r"/\*.*?\*/", "", (WEB / name).read_text(encoding="utf-8"), flags=re.DOTALL)
 
 
-def tokens() -> dict[str, str]:
-    return dict(re.findall(r"--([\w-]+):\s*([^;]+);", read("tokens.css")))
+def tokens(theme: str = "dark") -> dict[str, str]:
+    dark, light = read("tokens.css").split("body.light")
+    names = dict(re.findall(r"--([\w-]+):\s*([^;]+);", dark))
+    return names if theme == "dark" else names | dict(re.findall(r"--([\w-]+):\s*([^;]+);", light))
 
 
 def brightness(colour: str) -> float:
@@ -41,14 +43,16 @@ def test_every_name_in_the_stylesheets_exists():
         assert not missing, f"{name} uses names that don't exist: {sorted(missing)}"
 
 
+@pytest.mark.parametrize("theme", ["dark", "light"])
 @pytest.mark.parametrize("surface", ["bg", "surface-1", "surface-2", "surface-3"])
 @pytest.mark.parametrize("text", ["text", "muted", "faint", "accent", "success", "warning", "danger"])
-def test_text_is_readable_on_every_surface(text, surface):
-    names = tokens()
+def test_text_is_readable_on_every_surface(text, surface, theme):
+    names = tokens(theme)
     assert contrast(names[text], names[surface]) >= 4.5
 
 
+@pytest.mark.parametrize("theme", ["dark", "light"])
 @pytest.mark.parametrize("filled", ["accent", "accent-hover", "success", "warning", "danger"])
-def test_dark_text_is_readable_on_filled_buttons(filled):
-    names = tokens()
+def test_text_is_readable_on_filled_buttons(filled, theme):
+    names = tokens(theme)
     assert contrast(names["ink"], names[filled]) >= 4.5

@@ -17,7 +17,7 @@ from ctypes import wintypes
 from pynput import keyboard
 
 from core.clipboard import clipboard_changes, clipboard_text, set_clipboard_text
-from core.plugin import BasePlugin, Tool, ToolResult
+from core.plugin import BasePlugin, Intent, Tool, ToolResult
 
 MAX_CHARS = 8000
 REPLACE_WITHIN_SECS = 120
@@ -108,6 +108,20 @@ class SelectionPlugin(BasePlugin):
         self.read_at = 0.0
         self.replaced_in: int | None = None
         self.replaced_at = 0.0
+
+    def intents(self) -> list[Intent]:
+        return [Intent(
+            patterns=[r"^read (?:this|that|it|the selected text|the selection|what i selected)(?: (?:to me|aloud|out loud|out))+$",
+                      r"^read (?:the selected text|the selection|what i selected)$"],
+            handler=self.read_aloud, examples=["read this to me", "read the selected text"])]
+
+    async def read_aloud(self, match) -> str:
+        """The text itself never becomes Jarvis's reply, so it isn't in Claude's conversation."""
+        text = await asyncio.to_thread(copy_selection) if front_window() else None
+        if not text:
+            return "Select some text in an app first, then say it again."
+        await self.ctx.bus.publish("read_aloud", {"text": text})
+        return "Here it is."
 
     def tools(self) -> list[Tool]:
         return [

@@ -337,7 +337,7 @@ header { width: 100%; display: flex; align-items: center; justify-content: flex-
   scroll-behavior: smooth;
   mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 18px), transparent);
 }
-.at-home .chat, .at-things .chat, .at-things .hero, .at-things .glance { display: none; }
+.at-home .chat, .at-things .chat, .at-things .hero { display: none; }
 
 /* My things */
 .things { display: none; flex: 1; min-height: 0; width: 100%; flex-direction: column; align-items: center; padding: 6px 0 18px; overflow-y: auto; }
@@ -1687,12 +1687,6 @@ body.resting .holo, body.resting .holo * { animation-play-state: paused; }
 .card > .memories:not(:empty) { padding: 10px 0; }
 .card > table { margin: 4px 0 10px; }
 .settings-body .card.plugin { gap: 8px; padding: 16px 20px; }
-/* Two lines until you open the plugin */
-.plugin:has(.plugin-more:not([open])) .plugin-description { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.plugin-more { margin-top: 4px; border-top: 1px solid var(--line); }
-.plugin-more summary { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 40px; margin-bottom: -10px; padding-right: 8px; color: var(--accent); font-size: var(--fs-small); font-weight: 500; cursor: pointer; list-style: none; }
-.plugin-more summary::before { content: ""; width: 6px; height: 6px; margin: 0 3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 0.15s; }
-.plugin-more[open] summary::before { transform: rotate(45deg); }
 .plugin-fields { display: flex; flex-direction: column; gap: 16px; padding: 16px 0 4px; }
 .settings-group { display: flex; flex-direction: column; gap: 12px; }
 .settings-group[hidden] { display: none; }

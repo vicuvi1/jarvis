@@ -159,8 +159,8 @@ Haiku, easy to add many plugins over time.
   `ui/web/answer.js` draws it, with the same split rule as `core/replies.py`: change both together.
 - Spoken job progress (`plugins/tasks/narration.py`, tasks setting `spoken_progress`): at most one
   line a minute for all jobs together, after 20 s, only while the engine is idle; never private or paused.
-- Background tasks (`plugins/tasks`) are the one place a second model runs: `claude-opus-5-5`
-  (the user can pick `claude-sonnet-5-5` in settings) in a plain Messages API tool loop inside
+- Background tasks (`plugins/tasks`) are the one place a second model runs: `claude-opus-5-6`
+  (the user can pick `claude-sonnet-5-6` in settings) in a plain Messages API tool loop inside
   the plugin, not through Pipecat. It is an agent (permission `"agent"`: `ctx.agent_tools`,
   `ctx.run_agent_tool`): every tool except screen/window/selection/protocols/system ones
   (`NOT_FOR_WORKER`), its own `update_plan` checklist (shown on the job card), four jobs at a time,
@@ -188,6 +188,12 @@ Haiku, easy to add many plugins over time.
   the same row again with an empty checkpoint, what was said before goes along as untrusted data, and the action journal
   still stops a repeated send. The window: `ui/web/desk.js`, `desk.css` (right column; on the big screen
   opposite the chat). The open thread is `plugin.focus`, told to Claude in `prompt_context`
+- The user's hand on a job (`plugins/tasks/desk.py` `Desk`, API method `task(action, ...)`): pause (status `paused`; the
+  worker waits between two steps with its whole conversation, gives up its place, and stays paused after a restart), resume,
+  run again with other words, order of the waiting ones (`priority`), repeat (routines plugin), find any old job. Each
+  checkpoint keeps `spent`, `secs` and `steps` ("How it was done"). A file dropped on a job is lent to that job only (bus topic
+  `"lend_file"`, `FilesPlugin.lent`). A new job that will probably cost more than setting `ask_above` (median of
+  the user's own jobs like it) asks for a yes first (`ask_about_price`); scheduled ones and those with a budget don't
 - Check-in (`plugins/watchers/checkin.py`, settings `checkin`, `checkin_hours`): every 3 hours at the PC, never in quiet
   time, private chat or past the daily limit. Our code finds important email without an answer (asks Gmail's Sent) and promises due by
   tomorrow; one Haiku call decides whether to speak, and nothing new means no call. A draft reply is written by a second
@@ -381,6 +387,34 @@ Each plugin = folder `plugins/<name>/` with:
 - What the user gives Jarvis for one conversation ends with it: files dropped on the window
   (`FilesPlugin.give`, the only files readable outside the chosen folders) and the open project
   (`plugins/projects`, bus topic `"project"`)
+- Chat helps (`ui/chat_tools.py`, API method `chat(action, ...)`; `ui/web/chat.js`, `menu.js` the one context menu):
+  conversations are renamed, pinned, saved and deleted (`delete_messages` cleans the search index too, and the talk log words
+  of those turns); slash commands only write the sentence Jarvis understands anyway; `Router.route` says "instant", "asks" or
+  "ai" without running anything; pasted pictures live a day in `data/pasted`. The last line of a written part may be
+  `Next: a | b` (`core/replies.py` `NEXT_STEPS`, same rule in `answer.js`): buttons in the window, taken out everywhere else.
+  Pages a web tool read come as event `"sources"`
+- What the user arranges (dragged widths, wide views, theme, folded menu, big screen cards) is one setting, `layout`
+  (`ui/web/layout.js` `saveLayout`). Light theme: `body.light:not(.stage-on)` in `tokens.css`, contrast checked in both themes.
+  `ui/web/look.js`: keys sheet ("?"), Ctrl+letter for every place (`PLACES_KEYS`), cards round the hologram (`WIDGETS`).
+  Never give a button a class that the body also uses as a state (`desk-open`, `stage-on`...)
+- Settings helpers (`ui/settings_tools.py`, API method `prefs(action, ...)`; `ui/web/prefs.js`): find any setting, what differs
+  from the default (never secrets), connections with a test (`BasePlugin.test_connection`), export/import (values checked with
+  `fits`, never keys or recording), the first-start guide (`guide_done`, False only for a new profile, set after
+  `settle_recordings` so a new profile still records nothing). `JarvisApp.settings_changed(keys)` is the one place that decides
+  between live, no restart and an engine restart
+- Voice extras: live words while the user speaks (`voice/live_words.py`, event `"hearing"`, only shown); "only my voice"
+  (`voice/my_voice.py`, a voice print in `data/my_voice.npy`; the talk key is never checked; it isn't a lock); English and
+  Romanian together (`both_languages`, Parakeet v3 in `voice/parakeet.py`); unsure words (frame metadata `"unsure"`) are
+  added to a yes-question (`ConfirmGate.with_doubt`); a favourite microphone (`microphone_to_use`); dictation edits by
+  voice (`edit_command`), its history (`ui/dictated.py`, in memory only) and bubble (`ui/bubble.py`); another talk button
+  (`HoldButton`) and "read this to me" (Ctrl+5, bus topic `"read_aloud"`); names learned from email and calendar with a yes
+  (`plugins/mistakes/names.py`, bus topic `"learn_words"`)
+- Modes (`core/modes.py`, `plugins/modes`, bus topic `"mode"` `{"name", "done"}` → `on_mode` in `ui/app.py`): Work, Study, Night
+  write app settings and keep the earlier ones in `mode_before` for "normal". `Intent(last=True)` is tried after every other
+  plugin's intents, so the user's own protocol "work" wins. Night voice: bus topic `"night_voice"`; `EchoCancellingOutput.volume`
+  scales only Jarvis's own sound
+- Windows notifications with buttons (`ui/toast.py`, winrt): only for a job's yes while the window is hidden; answered by approval
+  id like a click in the window; when there is a preview the toast says "Look at it" in place of "Yes"
 - `core/questions.py` picks the few questions about mistakes only the user can answer, with plain rules
 - Protocols (`plugins/protocols`, page `ui/protocols.py` + `ui/web/protocols.js`): the user's own lists of
   steps, also clicks, typing and keys (`hands.py`, the only code that moves the mouse). A click

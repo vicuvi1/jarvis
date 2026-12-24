@@ -3,7 +3,7 @@ can do with its tools. Made from the plugins themselves, so a new plugin shows u
 
 import re
 
-MAX_FEATURE_TEXT = 160
+MAX_FEATURE_TEXT = 400
 
 
 def readable(name: str) -> str:
@@ -14,7 +14,7 @@ def readable(name: str) -> str:
 
 def first_sentence(text: str) -> str:
     sentence = re.split(r"(?<=[.!?])\s", " ".join(text.split()), maxsplit=1)[0]
-    return sentence if len(sentence) <= MAX_FEATURE_TEXT else sentence[:MAX_FEATURE_TEXT - 1] + "…"
+    return sentence if len(sentence) <= MAX_FEATURE_TEXT else sentence[:MAX_FEATURE_TEXT - 1].rsplit(" ", 1)[0] + "…"
 
 
 def catalog(manager) -> list[dict]:

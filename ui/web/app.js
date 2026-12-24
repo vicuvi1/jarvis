@@ -80,19 +80,32 @@ const jarvis = {
       setStatus(event.value);
     }
     else if (event.type === "privacy") showPrivacy(event.enabled);
+    else if (event.type === "hearing") { if (!event.dictate && lastStatus === "listening") showHearing(event.text); }
+    else if (event.type === "overheard") $("announcer").textContent = "That didn't sound like you, so I left it.";
+    else if (event.type === "dictated") { if (!$("settings").hidden) prefs("dictated").then(renderDictated); }
     else if (event.type === "user") {
+      endHearing();
       document.body.classList.remove("understanding");
       addUserMessage(event.text, event.spoken, event.channel);
       heardWords(event);
+      guideHeard(event.text);
     }
     else if (event.type === "assistant") {
       addReplyText(event.text);
       stageSay("jarvis", event.text);
     }
+    else if (event.type === "sources") showSources(event.sources);
+    else if (event.type === "mode") {
+      state.settings = event.settings;
+      fillAlerts();
+      if (!$("settings").hidden) prefs("modes").then(renderModes);
+    }
     else if (event.type === "assistant_end") {
       talkLogChanged();
       if (event.cost && currentReply) currentReply.querySelector(".meta > span").textContent += ` · ${event.cost}`;
       stageWho = "";
+      keepStageLine();
+      finishAnswer(currentReply);
       $("announcer").textContent = lastMessage("jarvis")?.raw || "";
       currentReply = null;
       placeUndo();
@@ -167,6 +180,7 @@ function setStatus(value) {
   document.body.classList.toggle("understanding", understanding);
   if (understanding) requestAnimationFrame(() => window.pywebview?.api?.mark?.("ack"));
   lastStatus = value;
+  if (value === "idle" || value === "speaking") endHearing();
   const shown = muted && value === "idle" ? "muted" : value;
   if (document.body.dataset.state !== shown && stageOn && document.body.dataset.graphics === "full") flicker();
   document.body.dataset.state = shown;
@@ -622,14 +636,13 @@ function renderRuns() {
   }
   let day = null;
   for (const item of conversations) {
-    const date = new Date(item.ts * 1000);
-    if (dayLabel(date) !== day) {
-      day = dayLabel(date);
+    const group = item.pinned ? "Pinned" : dayLabel(new Date(item.ts * 1000));
+    if (group !== day) {
+      day = group;
       rows.push(make("p", "runs-label", day));
     }
     const live = item.id === openId;
-    const row = runRow(item.title, live ? works.now?.status || "" : "",
-      "", () => openConversation(item.id));
+    const row = conversationRow(item, live);
     row.classList.toggle("live", live && !atHome());
     rows.push(row);
   }
@@ -641,10 +654,9 @@ function renderRuns() {
 async function findRequests() {
   const query = $("find").value.trim();
   if (!query) return renderRuns();
-  const found = await window.pywebview.api.find_requests(query);
+  const found = await chatTool("find", query) || [];
   if (query !== $("find").value.trim()) return;
-  $("runs").replaceChildren(...found.map((item) => runRow(item.text, "",
-    shortTimeLabel(new Date(item.ts * 1000)), () => openConversation(item.conversation, item.text))));
+  $("runs").replaceChildren(...found.map((item) => foundRow(item, query)));
   if (!found.length) $("runs").append(make("p", "runs-label", "Nothing found."));
 }
 
@@ -670,7 +682,7 @@ async function openConversation(id, sentence) {
   showHome(false);
   scrollDown();
   renderRuns();
-  if (sentence) markFound([...$("chat").querySelectorAll(".message.user")].find((message) => message.raw === sentence));
+  if (sentence) markFound([...$("chat").querySelectorAll(".message")].find((message) => message.raw === sentence));
 }
 
 function markFound(node) {
@@ -695,6 +707,7 @@ function showBackgroundWork(id) {
 
 /* Empty the page for another conversation. The dots and the yes card live in the chat too. */
 function clearChat(id) {
+  if (id !== openId) keepDraft(openId, id);
   openId = id;
   selectedTaskId = null;
   currentReply = null;
@@ -775,7 +788,7 @@ function setLevel(dbfs) {
 function setMuted(value) {
   muted = value;
   $("mute-button").classList.toggle("muted", muted);
-  $("mute-button").title = muted ? "Unmute microphone" : "Mute microphone";
+  $("mute-button").dataset.name = muted ? "Unmute" : "Microphone";
   $("stage-mute").textContent = muted ? "Unmute" : "Mute";
   $("stage-mute").classList.toggle("on", muted);
   setStatus(lastStatus);
@@ -912,14 +925,15 @@ function addMessage(kind, text, date = new Date(), open = true, channel = "") {
   if (state?.private) {
     meta.append(copyButton(() => message.raw));
   } else if (kind === "jarvis") {
-    meta.append(copyButton(() => message.raw), keepButton(message, "Pin", "Pinned", "pin", "add"),
-      keepButton(message, "Keep in the project", "Kept", "project_item", "keep"), metaButton("That was wrong", () => startTyping("No, I meant ")));
+    meta.append(copyButton(() => plainReply(message.raw)), keepButton(message, "Pin", "Pinned", "pin", "add"),
+      keepButton(message, "Keep in the project", "Kept", "project_item", "keep"), moreButton(message));
   } else {
     meta.append(metaButton("Not what I said? Fix it", () => fixMessage(message)));
   }
-  if (kind === "jarvis") meta.append(resultButton(message, () => message.raw));
+  if (kind === "jarvis") meta.append(resultButton(message, () => plainReply(message.raw)));
   if (kind === "user" && !state?.private) meta.append(metaButton("See in talk log", () => openTalkLog({ text: message.raw, ts: message.date / 1000 })));
   message.append(bubble, meta);
+  if (text) finishAnswer(message);
   addToChat(message, open);
   return message;
 }
@@ -1338,23 +1352,30 @@ function askPlaceholder(shown) {
 
 function sendTyped() {
   const input = $("ask-input");
-  const text = input.value.trim();
+  let text = input.value.trim();
   if (!text || input.disabled) return;
   lastTyped = text;
+  const command = slashSentence(text);
+  if (command?.missing) return;
+  recallPlace = -1;
+  $("slash").hidden = $("ask-route").hidden = true;
+  if (command) text = command.text;
   input.value = "";
   showAskBox();
   hideBanner();
-  window.pywebview.api.send_text(text);
+  if (command?.action) command.action();
+  else window.pywebview.api.send_text(text);
 }
 
 function askKey(event) {
   const input = $("ask-input");
+  if (slashKey(event)) return;
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
     sendTyped();
-  } else if (event.key === "ArrowUp" && !input.value && lastTyped) {
+  } else if (["ArrowUp", "ArrowDown"].includes(event.key) && (recallPlace >= 0 || (!input.value && event.key === "ArrowUp"))) {
     event.preventDefault();
-    startTyping(lastTyped);
+    recallAsked(event.key === "ArrowUp" ? 1 : -1);
   }
 }
 
@@ -1416,7 +1437,8 @@ function glanceChip(icon, text) {
 function renderTimers() {
   const now = Date.now() / 1000;
   timers = timers.filter((timer) => timer.due > now - 2);
-  $("timers").innerHTML = "";
+  $("timers").replaceChildren();
+  $("stage-timers").replaceChildren();
   const lengths = {};
   for (const timer of timers) {
     const left = timer.due - now;
@@ -1439,6 +1461,7 @@ function renderTimers() {
     });
     row.append(cancel);
     $("timers").append(row);
+    if (stageOn && $("stage-timers").childElementCount < 2) $("stage-timers").append(glanceChip(timer.kind === "timer" ? "timer" : "reminder", `${timer.label} ${when}`));
   }
   timerLengths = lengths;
 }
@@ -1472,6 +1495,7 @@ async function refreshDashboard() {
   renderOffers(data);
   renderPins(data.pins);
   renderNumbers(data.today);
+  renderWidgets(data);
   renderSetup(data.setup);
 }
 
@@ -1640,7 +1664,7 @@ function renderAbout(about) {
   fillList($("noticed"), about.suggestions, "", (item) => [
     make("span", "memory-text", item.text),
     smallButton("Yes", () => changeAbout("save", item.id)), smallButton("No", () => changeAbout("skip", item.id))]);
-  fillList($("facts"), about.facts, "Nothing yet. Say “remember that…”, or type it below.", (fact) => [
+  fillList($("facts"), about.facts, ["Nothing yet. Say it, or type it below:", "Remember that I…", () => { closePanels(); startTyping("Remember that I "); }], (fact) => [
     editableText(fact.text, 300, (text) => changeAbout("edit", fact.id, text)),
     jobPin(!!fact.pinned, fact.text, action => changeAbout(action, fact.id)),
     crossButton(`Forget ${fact.text}`, () => changeAbout("forget", fact.id))]);
@@ -1655,13 +1679,25 @@ function renderAbout(about) {
     crossButton("Forget this lesson", () => changeAbout("forget_lesson", lesson.id))]);
 }
 
-function fillList(list, items, empty, parts) {
+/* empty: what to say when there is nothing, or [that, an example to click, what the click does].
+   menu(item): what a right click on its row offers. */
+function fillList(list, items, empty, parts, menu) {
   list.replaceChildren(...items.map((item) => {
     const row = make("li", "memory");
     row.append(...parts(item));
+    if (menu) menuOn(row, () => menu(item));
     return row;
   }));
-  if (!items.length && empty) list.append(make("li", "note", empty));
+  if (items.length || !empty) return;
+  const [text, example, action] = [empty].flat();
+  const row = make("li", "note empty-help", text);
+  if (example) {
+    const button = make("button", "idea", example);
+    button.type = "button";
+    button.addEventListener("click", action || ask(example));
+    row.append(button);
+  }
+  list.append(row);
 }
 
 function smallButton(text, action) {
@@ -1745,47 +1781,85 @@ async function changeThing(kind, action, id = null, text = "") {
   refreshDashboard();
 }
 
-function renderThings(things) {
+const THING_KINDS = { all: "All", notes: "Notes", todos: "To-dos", projects: "Projects", pins: "Pinned", files: "Files", timers: "Timers", routines: "Protocols" };
+let thingKind = "all";
+let thingsShown = null;
+
+/* The search and the order, for one list. text and when say what a thing has. */
+function thingsFit(items, text, when) {
+  const words = $("things-find").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const order = $("things-sort").value;
+  const found = (items || []).filter((item) => words.every((word) => text(item).toLowerCase().includes(word)));
+  if (order === "name") return found.sort((a, b) => text(a).localeCompare(text(b)));
+  return when ? found.sort((a, b) => (order === "old" ? 1 : -1) * (when(a) - when(b))) : order === "old" ? found.reverse() : found;
+}
+
+function renderThings(things = thingsShown) {
+  if (!things) return;
+  thingsShown = things;
   hidePreview();
   $("things-message").textContent = things.message || "";
-  fillList($("notes"), things.notes, "None yet. Say “take a note…”, or write it above.", (note) => [
+  const searching = Boolean($("things-find").value.trim());
+  const shown = {
+    notes: thingsFit(things.notes, (note) => note.text, (note) => note.ts),
+    projects: thingsFit(things.projects, (project) => `${project.name} ${project.items.map((item) => `${item.title} ${item.text}`).join(" ")}`),
+    pins: thingsFit(things.pins, (pin) => `${pin.title} ${pin.text}`),
+    files: thingsFit(things.files, (file) => file.name, (file) => file.made),
+    // What comes first is what you want to see first
+    timers: thingsFit(things.timers, (timer) => timer.label, (timer) => -timer.due),
+    routines: thingsFit(things.routines, (routine) => `${routine.name} ${routine.steps.join(" ")}`),
+  };
+  const none = (...help) => (searching ? "Nothing found." : help);
+  fillList($("notes"), shown.notes, none("None yet.", "Take a note: call the landlord"), (note) => [
     editableText(note.text, 2000, (text) => changeThing("note", "edit", note.id, text)),
     make("small", "thing-when", shortTimeLabel(new Date(note.ts * 1000))),
-    deleteButton("Delete this note", () => changeThing("note", "delete", note.id))]);
+    deleteButton("Delete this note", () => changeThing("note", "delete", note.id))], (note) => [
+    ["Copy", () => window.pywebview.api.copy_text(note.text)],
+    ["Make it a to-do", () => ask(`Add ${note.text} to my to-do list`)()],
+    ["Remind me of it", () => startTyping(`Remind me to ${note.text} `)],
+    ["Work on it in the background", () => startTyping(`Do this in the background: ${note.text}`)],
+    null, ["Delete", () => changeThing("note", "delete", note.id), "Really delete it?"]]);
   $("todos-card").hidden = !things.has_todos;
   $("pins-card").hidden = !things.pins.length;
-  fillList($("projects"), things.projects, "None yet. Keep notes, files and answers of one thing together.", (project) => {
+  fillList($("projects"), shown.projects, none("Notes, files and answers of one thing, together.", "Start a project: Rome trip", () => changeThing("project", "open", null, "Rome trip")), (project) => {
     const open = make("button", "memory-edit", project.name);
     open.type = "button";
     open.addEventListener("click", () => openProject(project.name));
     const items = project.items.slice(0, 6).map((item) => item.title || item.text).join("\n");
     showOnHover(open, `project-${project.id}-${items}`, () => ({ kind: "text", text: items }));
     return [open, make("small", "thing-when", project.open ? "open" : some(project.items.length, "thing", "things"))];
-  });
-  fillList($("pin-list"), things.pins, "", (pin) => {
+  }, (project) => [
+    ["Look inside", () => openProject(project.name)],
+    project.open ? ["Close it", () => changeThing("project", "close")] : ["Work on it", () => changeThing("project", "open", null, project.name)]]);
+  fillList($("pin-list"), shown.pins, searching ? "Nothing found." : "", (pin) => {
     const open = make("button", "memory-edit", pin.title);
     open.type = "button";
     open.addEventListener("click", () => openPin(pin));
     showOnHover(open, `pin-${pin.id}`, () => ({ kind: "markdown", text: pin.text }));
     return [open, deleteButton(`Unpin ${pin.title}`, () => changeThing("pin", "delete", pin.id))];
-  });
+  }, (pin) => [["Open", () => openPin(pin)], ["Copy", () => window.pywebview.api.copy_text(pin.text)], null, ["Unpin", () => changeThing("pin", "delete", pin.id)]]);
   $("made-card").hidden = !things.files?.length;
-  fillList($("made-list"), things.files || [], "", (file) => {
+  const openFile = (file) => async () => {
+    const problem = await window.pywebview.api.open_made_file(file.id);
+    if (problem) $("things-message").textContent = problem;
+  };
+  fillList($("made-list"), shown.files, searching ? "Nothing found." : "", (file) => {
     const open = make("button", "memory-edit", file.name);
     open.type = "button";
     open.title = `Open ${file.name}`;
-    open.addEventListener("click", async () => {
-      const problem = await window.pywebview.api.open_made_file(file.id);
-      if (problem) $("things-message").textContent = problem;
-    });
+    open.addEventListener("click", openFile(file));
     showOnHover(open, `file-${file.id}-${file.made}`, () => window.pywebview.api.file_preview(file.id));
     return [open, make("small", "thing-when", shortTimeLabel(new Date(file.made * 1000)))];
-  });
-  fillList($("alarm-list"), things.timers, "Nothing is running.", (timer) => [
+  }, (file) => [["Open", openFile(file)], ["Ask about it", async () => {
+    const problem = await window.pywebview.api.use_made_file(file.id);
+    if (problem) $("things-message").textContent = problem;
+    else { showHome(false); $("ask-input").focus(); }
+  }], ["Copy its name", () => window.pywebview.api.copy_text(file.name)]]);
+  fillList($("alarm-list"), shown.timers, none("Nothing is running.", "Set a timer for 10 minutes"), (timer) => [
     make("span", "memory-text", timer.label),
     make("small", "thing-when", shortTimeLabel(new Date(timer.due * 1000))),
     deleteButton(`Cancel ${timer.label}`, () => changeThing("timer", "delete", timer.id))]);
-  fillList($("routines"), things.routines, "None yet. A protocol does several things with one sentence.", (routine) => {
+  fillList($("routines"), shown.routines, none("A protocol does several things with one sentence.", "Make one", () => openProtocols()), (routine) => {
     const text = make("div", "routine-text");
     text.append(make("div", "routine-name", routine.name), make("div", "routine-steps", routine.steps.join(" → ")));
     const run = smallButton("Run", () => {
@@ -1793,8 +1867,21 @@ function renderThings(things) {
       changeThing("routine", "run", routine.name);
     });
     return [text, run, deleteButton(`Delete protocol ${routine.name}`, () => changeThing("routine", "delete", routine.name))];
-  });
+  }, (routine) => [["Run", () => changeThing("routine", "run", routine.name)], ["Open the protocols", () => openProtocols()]]);
+  const counts = { ...Object.fromEntries(Object.entries(shown).map(([kind, items]) => [kind, items.length])), todos: things.has_todos ? $("todo-list").querySelectorAll(".memory").length : 0 };
+  if (thingKind !== "all" && !searching && $(THING_CARDS[thingKind]).hidden) thingKind = "all";
+  $("things-kinds").replaceChildren(...Object.entries(THING_KINDS).filter(([kind]) => kind === "all" || !$(THING_CARDS[kind]).hidden)
+    .map(([kind, title]) => filterButton(kind === "all" || !counts[kind] ? title : `${title} ${counts[kind]}`, kind === thingKind, () => {
+      thingKind = kind;
+      renderThings();
+    })));
+  document.querySelector("#things .things-cards").classList.toggle("one-kind", thingKind !== "all");
+  for (const [kind, card] of Object.entries(THING_CARDS)) {
+    $(card).classList.toggle("chosen", kind === thingKind);
+    $(card).classList.toggle("nothing-found", searching && thingKind === "all" && kind !== "todos" && !counts[kind]);
+  }
 }
+const THING_CARDS = { notes: "notes-card", todos: "todos-card", projects: "projects-card", pins: "pins-card", files: "made-card", timers: "timers-card", routines: "routines-card" };
 
 /* One project: its tasks, notes, answers and files */
 let shownProject = null;
@@ -1856,10 +1943,14 @@ async function loadTodos() {
   if ($("todos-card").hidden) return;
   if (!$("todo-list").children.length) $("todo-list").append(make("li", "note", "Asking Todoist…"));
   const { tasks, error } = await window.pywebview.api.todo_list();
-  fillList($("todo-list"), tasks, error || "All done.", (task) => [
+  fillList($("todo-list"), tasks, error || ["All done.", "Add call the bank tomorrow to my to-do list"], (task) => [
     smallButton("Done", () => changeThing("todo", "finish", task.id, task.text)),
     make("span", "memory-text", task.text),
-    make("small", "thing-when", task.due ? dayOfTask(task.due) : "")]);
+    make("small", "thing-when", task.due ? dayOfTask(task.due) : "")], (task) => [
+    ["Done", () => changeThing("todo", "finish", task.id, task.text)],
+    ["Work on it in the background", () => startTyping(`Do this in the background: ${task.text}`)],
+    ["Copy", () => window.pywebview.api.copy_text(task.text)]]);
+  renderThings();
 }
 
 /* Todoist gives "2026-12-14" or "2026-12-14T09:00:00" */
@@ -2092,6 +2183,7 @@ for (const tab of document.querySelectorAll(".settings-tabs [data-tab]")) {
   tab.addEventListener("click", () => showSettingsTab(tab.dataset.tab));
 }
 $("activity-button").addEventListener("click", openActivity);
+$("open-tasks").addEventListener("click", () => { closePanels(); toggleDesk(true, true); });
 $("activity-close").addEventListener("click", closePanels);
 $("copy-mistakes").addEventListener("click", async () => {
   const copied = await window.pywebview.api.copy_mistakes();
@@ -2173,6 +2265,8 @@ $("name-form").addEventListener("submit", (event) => {
   $("call-name").blur();
 });
 $("things-button").addEventListener("click", openThings);
+$("things-find").addEventListener("input", () => renderThings());
+$("things-sort").addEventListener("change", () => renderThings());
 addFromForm("note-form", "new-note", "note");
 addFromForm("todo-form", "new-todo", "todo");
 $("project-form").addEventListener("submit", async (event) => {
@@ -2361,6 +2455,8 @@ window.addEventListener("pywebviewready", async () => {
     return;
   }
   $("stage").inert = $("talk").inert = false;
+  layout = state.settings?.layout || {};
+  document.dispatchEvent(new Event("layout-ready"));
   document.dispatchEvent(new CustomEvent("appearance-ready", {detail: state.appearance}));
   openId = state.conversation;
   if (state.private) showPrivacy(true);

@@ -151,7 +151,7 @@ class SecondOpinionPlugin(BasePlugin):
         response = await llm.complete(
             [{"role": "user", "content": question}], system=SYSTEM,
             model=self.ctx.settings.get("model"), max_tokens=MAX_TOKENS,
-            thinking={"type": "adaptive"}, effort="high", fallbacks=True, client=self.client,
+            effort="high", fallbacks=True, client=self.client,
             log_usage=self.ctx.log_usage)
         usage = response.usage
         self.ctx.log.info(f"Second opinion: {response.stop_reason}, {usage.input_tokens} in, "
