@@ -17,7 +17,7 @@ from core.turns import recording_path
 
 KEPT_STEPS = 50
 DELETED_SECS = 60
-WORDS = ("heard", "text", "reply", "actions", "error", "text_kept", "starred", "rating", "note")
+WORDS = ("heard", "text", "reply", "actions", "error", "text_kept", "starred", "rating", "note", "reviewed")
 
 
 class Steps:
@@ -62,6 +62,19 @@ def marks(db: sqlite3.Connection, ids: list[int], *columns: str) -> Callable[[],
         db.executemany("DELETE FROM mistakes WHERE turn_id = ? AND kind IN (?, ?)",
                        [(turn[-1], YOUR_NOTE, YOU_MARKED) for turn in turns])
         insert_mistakes(db, entries)
+    return put_back
+
+
+def reviews(db: sqlite3.Connection, ids: list[int] | None) -> Callable[[], None]:
+    """Which of these turns (None: all) are reviewed now, with their entries in the report."""
+    if ids is None:
+        ids = [one for (one,) in db.execute("SELECT id FROM turns")]
+    turns = rows_of(db, ids, "reviewed, id")
+    entries = db.execute("SELECT reviewed, id FROM mistakes").fetchall()
+
+    def put_back():
+        db.executemany("UPDATE turns SET reviewed = ? WHERE id = ?", turns)
+        db.executemany("UPDATE mistakes SET reviewed = ? WHERE id = ?", entries)
     return put_back
 
 

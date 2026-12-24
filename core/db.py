@@ -320,6 +320,14 @@ def use_current_models(db: sqlite3.Connection):
                    (f'"claude-{family}-5-6"', f'"claude-{family}-5-5"'))
 
 
+def add_reviewed(db: sqlite3.Connection):
+    """2026-12-24: when the user was done with a turn that went wrong. Turns whose entries in the
+    mistakes database are all closed already count as done."""
+    add_column(db, "turns", "reviewed", "REAL")
+    db.execute("UPDATE turns SET reviewed = (SELECT MAX(reviewed) FROM mistakes WHERE turn_id = turns.id) "
+               "WHERE id IN (SELECT turn_id FROM mistakes GROUP BY turn_id HAVING COUNT(*) = COUNT(reviewed))")
+
+
 def add_instant_ideas(db: sqlite3.Connection):
     from core.instant import add_table
 
@@ -329,4 +337,4 @@ def add_instant_ideas(db: sqlite3.Connection):
 CORE_STEPS = [add_missing_usage_columns, add_missing_turn_columns, add_conversations, add_history_index,
               add_timing_details, add_tool_call_reasons, add_text_kept, add_speech_chunking,
               add_talk_log_details, add_conversation_pins, use_current_models,
-              add_instant_ideas]
+              add_instant_ideas, add_reviewed]

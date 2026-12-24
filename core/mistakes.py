@@ -134,11 +134,19 @@ def report(db: sqlite3.Connection, lessons: list[str] = ()) -> str:
 
 
 def review(db: sqlite3.Connection, turns: list[int] | None = None) -> int:
-    """Close every open entry, or those of some turns: the next report leaves them out. Nothing is
-    deleted."""
+    """Close every open entry, or those of some turns: the next report leaves them out, and the talk
+    log shows those turns as done. Nothing is deleted."""
     now = time.time()
     if turns is None:
+        db.execute("UPDATE turns SET reviewed = ? WHERE reviewed IS NULL AND ts < ?", (now, now - SETTLED_SECS))
         return db.execute("UPDATE mistakes SET reviewed = ? WHERE reviewed IS NULL", (now,)).rowcount
     collect(db)
+    db.executemany("UPDATE turns SET reviewed = ? WHERE id = ?", [(now, int(turn_id)) for turn_id in turns])
     return sum(db.execute("UPDATE mistakes SET reviewed = ? WHERE reviewed IS NULL AND turn_id = ?",
                           (now, int(turn_id))).rowcount for turn_id in turns)
+
+
+def open_again(db: sqlite3.Connection, turns: list[int]):
+    """The user isn't done with these after all."""
+    db.executemany("UPDATE turns SET reviewed = NULL WHERE id = ?", [(int(turn_id),) for turn_id in turns])
+    db.executemany("UPDATE mistakes SET reviewed = NULL WHERE turn_id = ?", [(int(turn_id),) for turn_id in turns])

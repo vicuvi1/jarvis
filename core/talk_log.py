@@ -80,7 +80,13 @@ def problems(turn: dict) -> set[str]:
     return {problem["kind"] for problem in turn["problems"]}
 
 
+def still_open(turn: dict) -> bool:
+    """It went wrong and the user isn't done with it."""
+    return bool(turn["problems"]) and not turn["reviewed"]
+
+
 FLAGS = {
+    "open": still_open,
     "wrong": lambda turn: bool(turn["problems"]),
     "slow": lambda turn: (turn["audio_ms"] or 0) > SLOW_MS,
     "tool": lambda turn: any("__" in action["name"] for action in turn["actions"]),
@@ -142,10 +148,12 @@ def page(turns: list[dict], query: dict, size: int = PAGE) -> dict:
     menus = {column: Counter(value for turn in turns if matches(turn, query, but=column)
                              for value in values(turn)).most_common()
              for column, values in COLUMNS.items()}
+    not_done = [turn for turn in turns if still_open(turn)]
     without_flags = [turn for turn in turns if matches(turn, {**query, "flags": []})]
     return answer | {"found": len(found), "total": len(turns), "menus": menus,
                      "flags": {name: sum(map(test, without_flags)) for name, test in FLAGS.items()},
-                     "days": days(found)}
+                     "days": days(found), "open": len(not_done),
+                     "open_kinds": Counter(kind for turn in not_done for kind in problems(turn)).most_common()}
 
 
 def days(turns: list[dict]) -> dict[str, dict]:
@@ -227,7 +235,8 @@ def with_note(old: str | None, new: str) -> str:
 
 
 def in_report(db: sqlite3.Connection, kind: str, details: dict[int, str]):
-    """One entry of this kind for each turn in the mistakes database, or none where the detail is "" ."""
+    """One entry of this kind for each turn in the mistakes database, or none where the detail is "".
+    A new entry opens a reviewed turn again."""
     db.executemany("DELETE FROM mistakes WHERE turn_id = ? AND kind = ?", [(int(one), kind) for one in details])
     entries = []
     for turn_id, ts, text, answered_by, actions, reply in rows_of(
@@ -237,6 +246,7 @@ def in_report(db: sqlite3.Connection, kind: str, details: dict[int, str]):
         entries.append((ts, turn_id, kind, details[turn_id], text, answered_by, json.dumps(actions), reply))
     db.executemany("INSERT INTO mistakes (ts, turn_id, kind, detail, said, answered_by, actions, reply) "
                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", entries)
+    db.executemany("UPDATE turns SET reviewed = NULL WHERE id = ?", [(entry[1],) for entry in entries])
 
 
 def rows_of(db: sqlite3.Connection, ids: list[int], columns: str) -> list[tuple]:

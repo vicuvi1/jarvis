@@ -113,15 +113,15 @@ class TalkPage:
         talk_log.star(self.db, ids, on)
 
     def rate(self, ids: list[int], rating: int | None):
-        self.steps.add(f"the mark on {these(ids)}", ids, talk_undo.marks(self.db, ids, "rating"))
+        self.steps.add(f"the mark on {these(ids)}", ids, talk_undo.marks(self.db, ids, "rating", "reviewed"))
         talk_log.rate(self.db, ids, rating)
 
     def note(self, ids: list[int], note: str):
-        self.steps.add(f"the note on {these(ids)}", ids, talk_undo.marks(self.db, ids, "note"))
+        self.steps.add(f"the note on {these(ids)}", ids, talk_undo.marks(self.db, ids, "note", "reviewed"))
         talk_log.set_notes(self.db, dict.fromkeys(ids, note))
 
     def add_note(self, ids: list[int], note: str):
-        self.steps.add(f"the note on {these(ids)}", ids, talk_undo.marks(self.db, ids, "note"))
+        self.steps.add(f"the note on {these(ids)}", ids, talk_undo.marks(self.db, ids, "note", "reviewed"))
         have = talk_log.rows_of(self.db, ids, "id, note")
         talk_log.set_notes(self.db, {turn_id: talk_log.with_note(old, note) for turn_id, old in have})
 
@@ -139,8 +139,14 @@ class TalkPage:
                        talk_undo.whole_turns(self.db, self.app.recordings, ids), talk_undo.DELETED_SECS)
         return talk_log.delete_turns(self.db, self.app.recordings, ids)
 
-    def reviewed(self, ids: list[int]) -> int:
-        return mistakes.review(self.db, ids)
+    def reviewed(self, ids: list[int] | None, done: bool = True):
+        """The user is done with these turns that went wrong (None: with all), or not after all."""
+        mistakes.collect(self.db)
+        self.steps.add(f"“reviewed” on {these(ids) if ids else 'all of them'}", ids or [], talk_undo.reviews(self.db, ids))
+        if done:
+            mistakes.review(self.db, ids)
+        else:
+            mistakes.open_again(self.db, ids)
 
     def copy(self, ids: list[int]) -> bool:
         return set_clipboard_text("\n\n".join(map(talk_log.as_text, reversed(self.picked(ids)))))

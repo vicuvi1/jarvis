@@ -17,7 +17,7 @@ const TALK_COLUMNS = {
 /* These make room when the table is narrow, unless the user chose the columns: the details show them too. */
 const TALK_SPARE = ["mark", "note"];
 const TALK_FLAGS = {
-  wrong: "Went wrong", slow: "Slow", tool: "Used a tool", yes: "Asked for a yes", recording: "Has a recording",
+  open: "Open mistakes", wrong: "Went wrong", slow: "Slow", tool: "Used a tool", yes: "Asked for a yes", recording: "Has a recording",
   typed: "Typed", starred: "Starred", note: "With your mark",
 };
 const SPEED_SCALE_MS = 3000;
@@ -100,7 +100,7 @@ async function loadTalk(keep = false) {
   talkTitles = answer.titles || {};
   talkLook = { ...talkLook, ...(answer.look || {}) };
   countOnTab("turns", answer.total);
-  countOnTab("mistakes", answer.menus.problem.reduce((sum, [, count]) => sum + count, 0));
+  countOnTab("mistakes", answer.open);
   renderTalkWeek(answer.week);
   renderTalkFilters();
   renderProblemKinds();
@@ -418,7 +418,10 @@ const TALK_CELLS = {
   by: (turn) => make("span", "", isInstant(turn) && turn.answered_by.startsWith("instant") ? "Instant command" : turn.answered_by || "nobody"),
   speed: speedCell,
   cost: (turn) => make("span", "number", costOf(turn)),
-  problem: (turn) => make("span", "problem", [...new Set(turn.problems.map((one) => one.kind))].join(", ")),
+  problem: (turn) => {
+    const kinds = [...new Set(turn.problems.map((one) => one.kind))].join(", ");
+    return make("span", turn.reviewed ? "problem reviewed" : "problem", kinds && turn.reviewed ? `✓ ${kinds}` : kinds);
+  },
   mark: (turn) => {
     const cell = make("span", "spare marks");
     for (const [sign, mark, on] of [["★", "star", turn.starred], ["👍", "good", turn.rating === 1], ["👎", "bad", turn.rating === -1]]) {
@@ -562,6 +565,7 @@ function renderTalkDetail(turn) {
     pressedButton("★ Star", turn.starred, "Star: keeps the recording (S)", () => starTurns([turn.id])),
     pressedButton("👍", turn.rating === 1, "Good: keep it like this (G)", () => rateTurns([turn.id], 1)),
     pressedButton("👎", turn.rating === -1, "Bad: into the report (B)", () => rateTurns([turn.id], -1)),
+    ...(turn.problems.length ? [pressedButton("Reviewed", turn.reviewed, "Reviewed: you are done with this one (R)", () => reviewTurns([turn.id]))] : []),
     smallButton("Copy for Claude", async () => talkNote(await talk("copy", [turn.id]) ? "Copied. Paste it to Claude." : "Windows didn't let Jarvis use the clipboard. Try again.")));
   if (turn.text) buttons.append(smallButton("Ask it again", () => askFromTalk(turn.text)));
   if (turn.conversation) {
@@ -709,12 +713,31 @@ async function rateTurns(ids, rating) {
   await turnsChanged(ids, mark ? `Marked ${ids.length} turns as ${mark > 0 ? "good" : "bad"}.` : `Took the mark off ${ids.length} turns.`);
 }
 
+/* The user is done with what went wrong in these turns, or opens them again when all were done. */
+async function reviewTurns(ids) {
+  const turns = ids.map(talkTurn).filter(Boolean);
+  if (!ids.length) return;
+  if (ids.length === turns.length && !turns.some((turn) => turn.problems.length)) return talkNote("Nothing went wrong there.");
+  const done = turns.length < ids.length || turns.some((turn) => turn.problems.length && !turn.reviewed);
+  const rows = rowIds(), detail = !$("talk-detail").hidden;
+  const next = rows.slice(rows.indexOf(talkChosen) + 1).find((id) => !ids.includes(id));
+  await talk("reviewed", ids, done);
+  await loadTalk(true);
+  if (!talkChosen && talkTurn(next)) { // only the open ones are shown: go on with the next
+    if (detail) chooseTurn(next);
+    else highlightTurn(next);
+  }
+  const what = ids.length > 1 ? `${ids.length} turns` : "The turn";
+  talkNote(done ? `${what} marked as reviewed. ${talkInfo.open} still open.` : `${what} open again.`, undoButton());
+}
+
 /* Ctrl+Z: the last star, mark, note, correction or deletion, then the one before it */
 async function takeBack() {
   const undone = await talk("take_back");
   if (!undone) return talkNote("There is nothing to take back.");
   await loadTalk(true);
   rowOf(undone.ids[0])?.scrollIntoView({ block: "nearest" });
+  $("mistakes-note").textContent = "";
   talkNote(`Took back ${undone.what}.`);
 }
 
@@ -995,16 +1018,20 @@ function protocolFromTurns() {
 /* The other tabs */
 
 function renderProblemKinds() {
-  const kinds = talkInfo.menus.problem;
-  const bad = talkInfo.flags.wrong;
-  $("problem-summary").textContent = bad ? `${bad} of ${some(talkInfo.found, "turn", "turns")} may have gone wrong. Click a kind to see them.` : "Nothing went wrong.";
+  const kinds = talkInfo.open_kinds, open = talkInfo.open;
+  $("problem-summary").textContent = open ? `${some(open, "turn", "turns")} may have gone wrong, and you haven't reviewed ${open === 1 ? "it" : "them"} yet. Click a kind to see them.` : "Nothing open.";
   const most = Math.max(1, ...kinds.map(([, count]) => count));
   $("problem-kinds").replaceChildren(...kinds.map(([kind, count]) => {
     const row = barRow(kind, String(count), count / most, "");
     row.tabIndex = 0;
     row.setAttribute("role", "button");
     row.style.cursor = "pointer";
-    const show = () => { showTalkTab("turns"); setTalkQuery({ problem: [kind], day: null }); };
+    const show = () => {
+      showTalkTab("turns");
+      $("talk-find").value = "";
+      talkQuery = { problem: [kind], flags: ["open"] };
+      loadTalk();
+    };
     row.addEventListener("click", show);
     row.addEventListener("keydown", (event) => { if (event.key === "Enter") show(); });
     return row;
@@ -1144,9 +1171,11 @@ $("talk-good").addEventListener("click", () => rateTurns([...talkPicked], 1));
 $("talk-bad").addEventListener("click", () => rateTurns([...talkPicked], -1));
 $("talk-protocol").addEventListener("click", protocolFromTurns);
 $("talk-copy").addEventListener("click", async () => talkNote(await talk("copy", [...talkPicked]) ? "Copied. Paste it to Claude." : "Windows didn't let Jarvis use the clipboard. Try again."));
-$("talk-reviewed").addEventListener("click", async () => {
-  const count = await talk("reviewed", [...talkPicked]);
-  talkNote(count ? `${some(count, "mistake", "mistakes")} marked as reviewed.` : "There was nothing open in them.");
+$("talk-reviewed").addEventListener("click", () => reviewTurns([...talkPicked]));
+$("review-mistakes").addEventListener("click", async () => {
+  await talk("reviewed", null);
+  await loadTalk(true);
+  $("mistakes-note").replaceChildren("All marked as reviewed. ", undoButton());
 });
 $("talk-unpick").addEventListener("click", clearPicked);
 $("talk-delete").replaceWith(Object.assign(twoClicks("Delete…", "Delete words and recordings?", () => deleteTurns([...talkPicked])), { id: "talk-delete" }));
@@ -1162,7 +1191,7 @@ const MOVE_KEYS = {
 const TALK_KEYS = {
   " ": () => talkTurn(talkChosen)?.recording && playTurn(talkChosen),
   e: () => editWords(talkChosen), x: () => talkChosen && pickTurn(talkChosen), s: () => starTurns(theseTurns()),
-  g: () => rateTurns(theseTurns(), 1), b: () => rateTurns(theseTurns(), -1), n: noteTurns, "/": () => $("talk-find").focus(),
+  g: () => rateTurns(theseTurns(), 1), b: () => rateTurns(theseTurns(), -1), n: noteTurns, r: () => reviewTurns(theseTurns()), "/": () => $("talk-find").focus(),
 };
 
 /* What a key does here, or nothing when it isn't for the table */

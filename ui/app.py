@@ -581,9 +581,6 @@ class Api:
     def copy_mistakes(self) -> bool:
         return self._app.copy_mistakes()
 
-    def review_mistakes(self) -> int:
-        return self._app.review_mistakes()
-
     def broken_report(self) -> str:
         return self._app.broken_report()
 
@@ -1910,10 +1907,6 @@ class JarvisApp:
     def broken_report(self) -> str:
         plugins = [(name, info.status, info.error) for name, info in self.manager.plugins.items()]
         return broken.report(self.broken, self.settings, plugins, LOG_DIR / "jarvis.log")
-
-    def review_mistakes(self) -> int:
-        """Close what the last report showed, so the next one only holds new entries."""
-        return mistakes.review(self.db)
 
     def set_keep_recordings(self, keep: bool) -> dict:
         """Only about future recordings: the ones already kept stay until the user deletes them."""

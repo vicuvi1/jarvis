@@ -90,7 +90,7 @@ def turn(number, text, reply, problems=(), **more):
             "problems": [{"kind": kind, "text": why} for kind, why in problems], "actions": [], "answered_by": "Claude Haiku",
             "text_kept": 1, "recording": number % 3 == 1, "stt_ms": 210, "llm_ms": 640, "audio_ms": 910, "error": None,
             "conversation": 99 - number // 5, "dollars": 0.0021, "mic": "Webcam", "stt": "parakeet", "starred": None,
-            "rating": None, "note": None} | more
+            "rating": None, "note": None, "reviewed": None} | more
 
 
 SAID = [

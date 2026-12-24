@@ -69,6 +69,7 @@
 .talk-row .you.draft, .talk-row .you.draft i { color: var(--warning); }
 .talk-row .jarvis { color: var(--muted); }
 .talk-row .problem { color: var(--danger); }
+.talk-row .problem.reviewed { color: var(--faint); }
 .talk-row mark { border-radius: 3px; background: var(--warning-soft); color: var(--warning); }
 .talk-row :is(.you, .my-note) input { width: 100%; min-height: 26px; padding: 3px 8px; }
 .shows-marks .signs { display: none; }

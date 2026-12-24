@@ -5,6 +5,7 @@ import time
 import pytest
 
 from core import mistakes, talk_log
+from core.db import add_reviewed
 from core.turns import recording_path, save_recording
 from tests.desktop_page import chromium, open_page
 from tests.test_desktop_app import make_app
@@ -35,14 +36,13 @@ class Log:
         self.page.evaluate("""() => {
           const rest = window.pywebview.api;
           window.pywebview.api = new Proxy({}, {get: (_, name) => name === "then" ? undefined
-            : ["talk", "review_mistakes"].includes(name) ? (...args) => window.realApi(name, args) : rest[name]});
+            : name === "talk" ? (...args) => window.realApi(args) : rest[name]});
         }""")
         self.page.keyboard.press("Control+l")
         self.page.wait_for_function("document.activeElement.id === 'turns'")
 
-    def call(self, name, args):
-        answer = (self.app.talk.do if name == "talk" else getattr(self.app, name))(*args)
-        return json.loads(json.dumps(answer))
+    def call(self, args):
+        return json.loads(json.dumps(self.app.talk.do(*args)))
 
     def row(self, place: int):
         return self.page.locator(f'.talk-row[data-turn="{self.ids[place]}"]')
@@ -373,3 +373,72 @@ def test_a_narrow_table_leaves_the_notes_to_the_details_unless_you_chose_the_col
     assert note.is_hidden() and "★" in log.row(0).inner_text()
     log.page.evaluate("talkLook.columns = ['time', 'you', 'note']; renderTalkTable()")
     assert note.is_visible()
+
+
+# Open mistakes and reviewed ones
+
+WRONG = {"error": "It broke"}
+
+
+def test_the_mistakes_number_goes_down_as_you_review(log):
+    log = log(*[(f"Question {number}", "No idea.", WRONG) for number in range(4)], "Next song")
+    count = lambda: log.page.locator("[data-talk=mistakes] b").inner_text()
+    assert count() == "4"
+    log.page.fill("#talk-find", "song")
+    log.page.wait_for_function("talkInfo.found === 1")
+    assert count() == "4", "it is about the whole log, not about the filters"
+    log.keys("Escape")
+    log.page.click("#talk-flags button:has-text('Open mistakes 4')")
+    log.page.wait_for_function("talkRows.length === 4")
+    log.keys("ArrowDown", "r")
+    log.says("The turn marked as reviewed. 3 still open.")
+    assert log.page.evaluate("talkChosen") == log.ids[2], "on to the next one"
+    log.keys("Shift+ArrowDown", "r")
+    log.says("2 turns marked as reviewed. 1 still open.")
+    assert count() == "1"
+    log.keys("Control+z")
+    log.says("Took back “reviewed” on 2 turns.")
+    assert count() == "3"
+
+
+def test_a_reviewed_turn_shows_it_and_can_be_opened_again(log, app):
+    log = log(("Question", "No idea.", WRONG), "Next song")
+    log.keys("ArrowDown", "r")
+    log.says("Nothing went wrong there.")
+    log.keys("ArrowDown", "r")
+    log.says("0 still open.")
+    assert "✓ Error" in log.row(1).inner_text() and "Question" not in mistakes.report(app.db)
+    log.page.click("#talk-detail button:has-text('Reviewed')")
+    log.says("The turn open again.")
+    assert "✓" not in log.row(1).inner_text() and "Question" in mistakes.report(app.db)
+
+
+def test_reviewing_everything_can_be_taken_back(log, app):
+    log = log(("Question", "No idea.", WRONG))
+    log.page.click("[data-talk=mistakes]")
+    assert "1 turn may have gone wrong" in log.page.locator("#problem-summary").inner_text()
+    log.page.click("#review-mistakes")
+    log.page.wait_for_function("document.getElementById('problem-summary').textContent === 'Nothing open.'")
+    log.page.click("#mistakes-note button")
+    log.page.wait_for_function("document.getElementById('problem-summary').textContent.startsWith('1 turn')")
+    log.page.click("#problem-kinds [role=button]")
+    log.page.wait_for_selector(".talk-row[data-turn]")
+    assert log.page.evaluate("talkQuery") == {"problem": ["Error"], "flags": ["open"]}
+
+
+def test_a_new_note_opens_a_reviewed_turn_again(app):
+    turn = add(app.db, "Question", "No idea.", ago=500, **WRONG)
+    app.talk.do("reviewed", [turn])
+    assert app.talk.do("page", {})["open"] == 0
+    app.talk.do("note", [turn], "should know this")
+    assert app.talk.do("page", {})["open"] == 1
+    app.talk.do("take_back")
+    assert app.talk.do("page", {})["open"] == 0
+
+
+def test_turns_reviewed_before_this_was_kept_count_as_reviewed(app):
+    done, half = (add(app.db, "Question", "No idea.", ago=500, **WRONG) for _ in range(2))
+    app.db.executemany("INSERT INTO mistakes (turn_id, kind, detail, reviewed) VALUES (?, ?, 'x', ?)",
+                       [(done, "Error", NOW), (half, "Error", NOW), (half, "Slow", None)])
+    add_reviewed(app.db)
+    assert app.db.execute("SELECT id FROM turns WHERE reviewed IS NOT NULL").fetchall() == [(done,)]

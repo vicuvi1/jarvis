@@ -36,7 +36,7 @@ API_STUB = """(() => {
     async corrections() { return []; },
     async "talk.page"() {
       return {turns: [], more: false, found: 0, total: 0, menus: {by: [], how: [], plugin: [], problem: []},
-              flags: {}, days: {}, titles: {}, undo: null, look: {columns: null, grouped: false, views: []},
+              flags: {}, days: {}, open: 0, open_kinds: [], titles: {}, undo: null, look: {columns: null, grouped: false, views: []},
               week: {turns: 0, misheard: null, misheard_before: null, voice_ms: null}};
     },
     async plugins() { return []; },
