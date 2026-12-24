@@ -6,7 +6,7 @@ and no internet. A page asks with a query like
     {"text": "timer", "by": ["Claude Haiku"], "how": ["key"], "plugin": [], "problem": [],
      "flags": ["slow"], "day": "2026-12-24", "after": 812}
 
-where every part may be missing. "day" starts the list at the end of that day, "after" is the
+where every part may be missing. "sort" is a column and "down" turns it round. "day" starts the list at the end of that day, "after" is the
 last turn the page already has, "size" how many turns to give at once.
 """
 import csv
@@ -105,6 +105,28 @@ COLUMNS = {"by": lambda turn: {who(turn)}, "how": lambda turn: {HOW.get(turn["ho
            "plugin": plugins, "problem": problems}
 
 
+# What each column is sorted by. A turn that has nothing there comes last, both ways.
+SORTS = {
+    "time": lambda turn: turn["ts"], "you": lambda turn: without_accents(turn["text"] or ""),
+    "jarvis": lambda turn: without_accents(turn["reply"] or ""), "by": who, "speed": lambda turn: turn["audio_ms"],
+    "cost": lambda turn: 0 if who(turn) == "Instant command" else turn["dollars"],
+    "problem": lambda turn: ", ".join(sorted(problems(turn))),
+    "mark": lambda turn: (bool(turn["starred"]), turn["rating"] or 0) if turn["starred"] or turn["rating"] else None,
+    "note": lambda turn: without_accents(turn["note"] or ""), "how": lambda turn: HOW.get(turn["how"], turn["how"]),
+    "plugin": lambda turn: ", ".join(sorted(plugins(turn))), "mic": lambda turn: turn["mic"],
+}
+
+
+def in_order(turns: list[dict], query: dict) -> list[dict]:
+    """Newest first, or sorted by one column ("sort"), the largest first with "down"."""
+    if query.get("sort") not in SORTS:
+        return turns
+    key = SORTS[query["sort"]]
+    empty = [turn for turn in turns if key(turn) in (None, "")]
+    return sorted((turn for turn in turns if key(turn) not in (None, "")), key=key,
+                  reverse=bool(query.get("down"))) + empty
+
+
 def without_accents(text: str) -> str:
     """ "Brașov" -> "brasov": so both ways of typing it find it."""
     return "".join(letter for letter in unicodedata.normalize("NFD", text) if not unicodedata.combining(letter)).lower()
@@ -153,8 +175,15 @@ def day_of(ts: float) -> str:
 def fitting(turns: list[dict], query: dict) -> list[dict]:
     """The turns the table shows for this query: those that fit, from its day back."""
     query = with_words(turns, query)
-    return [turn for turn in turns if matches(turn, query)
-            and (not query.get("day") or day_of(turn["ts"]) <= query["day"])]
+    return [turn for turn in turns if matches(turn, query) and from_its_day(turn, query)]
+
+
+def from_its_day(turn: dict, query: dict) -> bool:
+    """The list starts at the day the user went to: back from there, or on when the oldest are first."""
+    if not query.get("day"):
+        return True
+    day = day_of(turn["ts"])
+    return day >= query["day"] if query.get("sort") == "time" and not query.get("down") else day <= query["day"]
 
 
 def sums(turns: list[dict]) -> dict:
@@ -169,10 +198,10 @@ def page(turns: list[dict], query: dict, size: int = PAGE) -> dict:
     day headers. The counts come with the first page only: scrolling on doesn't change them."""
     query = with_words(turns, query)
     found = [turn for turn in turns if matches(turn, query)]
-    rest = found
-    if query.get("day"):
-        rest = [turn for turn in rest if day_of(turn["ts"]) <= query["day"]]
-    if query.get("after"):
+    rest = in_order([turn for turn in found if from_its_day(turn, query)], query)
+    if query.get("after") and query.get("sort"):
+        rest = rest[[turn["id"] for turn in rest].index(query["after"]) + 1:]
+    elif query.get("after"):
         rest = [turn for turn in rest if turn["id"] < query["after"]]
     shown = [{key: value for key, value in turn.items() if key != "words"} for turn in rest[:size]]
     answer = {"turns": shown, "more": len(rest) > size}

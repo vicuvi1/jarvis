@@ -455,3 +455,25 @@ def test_a_guessed_word_is_said_and_marked(log):
     log.page.fill("#talk-find", "brasov")
     log.page.wait_for_function("document.querySelector('.you mark')?.textContent === 'Brașov'")
     assert log.page.locator("#talk-instead").inner_text() == ""
+
+
+# Sorting
+
+def test_a_click_on_a_title_sorts_turns_round_and_goes_back(log):
+    log = log(("Slow one", "Done.", {"audio_ms": 3000}), ("Quick one", "Done.", {"audio_ms": 200}), ("Typed one", "Done.", {"audio_ms": None}))
+    title, rows = log.page.locator("[data-sort=speed]"), log.page.locator(".talk-row[data-turn] .you")
+    order = lambda text: log.page.wait_for_function("text => document.querySelector('.talk-row[data-turn] .you').textContent === text", arg=text)
+    title.click()
+    order("Slow one")
+    assert rows.all_inner_texts() == ["Slow one", "Quick one", "Typed one"]
+    assert log.page.locator(".talk-day").count() == 0 and "," in log.row(2).locator(".time").inner_text(), "each row says its day"
+    title.click()
+    order("Quick one")
+    assert rows.all_inner_texts() == ["Quick one", "Slow one", "Typed one"]
+    assert log.page.locator("[role=columnheader][aria-sort=ascending]").inner_text() == "Speed ↑"
+    title.click()
+    order("Typed one")
+    assert log.page.locator(".talk-day").count() == 1
+    log.page.click("[data-sort=time]")
+    order("Slow one")
+    assert log.page.locator(".talk-day").count() == 1, "the oldest first still goes by days"

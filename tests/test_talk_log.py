@@ -64,6 +64,34 @@ def test_search_only_guesses_when_the_word_is_nowhere(db, tmp_path):
     assert "words" not in page["turns"][0], "only used here"
 
 
+def test_sorting_by_a_column_goes_on_over_the_pages(db, tmp_path):
+    for number in range(150):
+        add(db, f"Question {number}", ago=number * 100 + 100, audio_ms=(number * 37) % 150 if number else None)
+    page = shown(db, tmp_path, sort="speed", down=True)
+    seen = [turn["audio_ms"] for turn in page["turns"]]
+    page = shown(db, tmp_path, sort="speed", down=True, after=page["turns"][-1]["id"])
+    seen += [turn["audio_ms"] for turn in page["turns"]]
+    assert seen == [*sorted(seen[:-1], reverse=True), None], "what has no speed comes last"
+    assert shown(db, tmp_path, sort="speed")["turns"][0]["audio_ms"] == 1
+    assert shown(db, tmp_path, sort="time")["turns"][0]["text"] == "Question 149"
+    assert texts(shown(db, tmp_path, sort="nonsense")) == texts(shown(db, tmp_path))
+
+
+@pytest.mark.parametrize("column", talk_log.SORTS)
+def test_every_column_can_be_sorted_with_empty_cells(db, tmp_path, column):
+    add(db, "Șapte", None, note="z", starred=1, mic="Buds", audio_ms=5, dollars=0.1)
+    add(db, None, "Done.", answered_by=None, rating=-1)
+    add(db, "Next song", answered_by="instant: media", ago=50)
+    for down in (True, False):
+        assert len(shown(db, tmp_path, sort=column, down=down)["turns"]) == 3
+
+
+def test_going_to_a_day_with_the_oldest_first_goes_on_from_there(db, tmp_path):
+    for text, ago in (("Old", 9), ("Then", 5), ("New", 0)):
+        add(db, text, ago=ago * 86400)
+    assert texts(shown(db, tmp_path, sort="time", day=talk_log.day_of(NOW - 5 * 86400))) == ["Then", "New"]
+
+
 def test_a_column_menu_counts_what_it_would_show_with_the_other_filters(db, tmp_path):
     add(db, "Next song", ago=900, answered_by="instant: media")
     add(db, "Volume to 30", ago=700, answered_by="instant: system", how="typed")

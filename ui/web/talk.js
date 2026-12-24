@@ -16,6 +16,7 @@ const TALK_COLUMNS = {
 };
 /* These make room when the table is narrow, unless the user chose the columns: the details show them too. */
 const TALK_SPARE = ["mark", "note"];
+const BIGGEST_FIRST = ["speed", "cost", "mark"]; // what a first click on these titles shows
 const TALK_FLAGS = {
   open: "Open mistakes", wrong: "Went wrong", slow: "Slow", tool: "Used a tool", yes: "Asked for a yes", recording: "Has a recording",
   typed: "Typed", starred: "Starred", note: "With your mark",
@@ -161,7 +162,7 @@ function renderTalkFilters() {
   const chips = Object.entries(TALK_FLAGS).filter(([key]) => talkInfo.flags[key] || chosen.includes(key))
     .map(([key, title]) => filterButton(`${title} ${talkInfo.flags[key]}`, chosen.includes(key),
       () => setTalkQuery({ flags: toggleIn(chosen, key) })));
-  const narrowed = Object.values(talkQuery).some((value) => (Array.isArray(value) ? value.length : value));
+  const narrowed = Object.entries(talkQuery).some(([key, value]) => !["sort", "down"].includes(key) && (Array.isArray(value) ? value.length : value));
   chips.unshift(filterButton(`Everything ${talkInfo.total}`, !narrowed, clearTalkQuery));
   if (talkQuery.day) {
     chips.push(filterButton(`From ${dayLabel(dateOfDay(talkQuery.day))} ×`, true, () => setTalkQuery({ day: null })));
@@ -299,7 +300,8 @@ function renderColumnChoice() {
 function renderTalkTable() {
   const table = $("turns");
   const columns = shownColumns();
-  const widths = (keys) => keys.map((key) => TALK_COLUMNS[key][1]).join(" ");
+  const sorted = Boolean(talkQuery.sort) && talkQuery.sort !== "time"; // then days and conversations are mixed
+  const widths = (keys) => keys.map((key) => (key === "time" && sorted ? "118px" : TALK_COLUMNS[key][1])).join(" ");
   table.style.setProperty("--talk-columns", widths(columns));
   table.style.setProperty("--talk-few", widths(columns.filter((key) => talkLook.columns || !TALK_SPARE.includes(key))));
   table.classList.toggle("chosen-columns", Boolean(talkLook.columns));
@@ -307,6 +309,10 @@ function renderTalkTable() {
   const nodes = [talkHead(columns)];
   let day = null, group = null;
   for (const [place, turn] of talkRows.entries()) {
+    if (sorted) {
+      nodes.push(talkRow(turn, columns));
+      continue;
+    }
     if (dayOf(turn.ts) !== day) {
       day = dayOf(turn.ts);
       group = null;
@@ -339,19 +345,35 @@ function talkHead(columns) {
     const [title, , menu] = TALK_COLUMNS[key];
     const cell = make("span", TALK_SPARE.includes(key) ? "spare" : "");
     cell.setAttribute("role", "columnheader");
-    if (!menu) {
-      cell.textContent = title;
-      return cell;
-    }
+    const sorting = talkQuery.sort === key;
+    if (sorting) cell.setAttribute("aria-sort", talkQuery.down ? "descending" : "ascending");
+    const name = make("button", sorting ? "on" : "", `${title}${sorting ? (talkQuery.down ? " ↓" : " ↑") : ""}`);
+    name.type = "button";
+    name.dataset.sort = key;
+    name.title = key === "time" ? "Oldest or newest first" : "Sort";
+    name.addEventListener("click", () => sortBy(key));
+    cell.append(name);
+    if (!menu) return cell;
     const chosen = talkQuery[key]?.length;
-    const button = make("button", chosen ? "on" : "", `${title}${chosen ? ` (${chosen})` : ""} ▾`);
+    const button = make("button", chosen ? "talk-filter on" : "talk-filter", `${chosen ? `(${chosen}) ` : ""}▾`);
     button.type = "button";
+    button.title = `Filter: ${title}`;
+    button.setAttribute("aria-label", button.title);
     button.addEventListener("click", () => openColumnMenu(key, document.querySelector(`.talk-head [data-column="${key}"]`)));
     button.dataset.column = key;
     cell.append(button);
     return cell;
   }));
   return head;
+}
+
+/* A click on a title sorts, the next one turns it round, the third goes back to the newest first. */
+function sortBy(key) {
+  const first = BIGGEST_FIRST.includes(key);
+  const down = Boolean(talkQuery.down);
+  if (talkQuery.sort !== key) setTalkQuery({ sort: key, down: first });
+  else if (key !== "time" && down === first) setTalkQuery({ down: !first });
+  else setTalkQuery({ sort: undefined, down: undefined });
 }
 
 function talkDay(day) {
@@ -412,7 +434,11 @@ function speedCell(turn) {
 }
 
 const TALK_CELLS = {
-  time: (turn) => make("span", "time", new Date(turn.ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })),
+  time: (turn) => {
+    const date = new Date(turn.ts * 1000);
+    const day = talkQuery.sort && talkQuery.sort !== "time" ? `${date.toLocaleDateString([], { day: "numeric", month: "short" })}, ` : "";
+    return make("span", "time", day + date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+  },
   you: (turn) => {
     const draft = talkDrafts.get(turn.id);
     const cell = draft == null ? marked(saidIn(turn), "you") : make("span", "you draft", draft);
