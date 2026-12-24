@@ -111,6 +111,9 @@ Haiku, easy to add many plugins over time.
   engine. Romanian yes/no/stop words live in `brain/confirm.py`. Patterns must never catch English.
 - Latency: each turn saves endpoint/ack/stt/router/llm/audio/output/interrupt ms in `turns`;
   `scripts/latency_report.py` prints p50/p90 against the phase 5 targets.
+- Tool choice: `scripts/tool_choice.py` (paid, no tool runs) checks which tool the voice model calls first for the sentences
+  in `tests/fixtures/tool_choice_corpus.json`. A new plugin with tools gets a sentence or two there (`--uncovered` lists the
+  tools without one); `tests/test_tool_choice.py` checks that no instant command catches them
 - Other apps get quieter during a conversation (setting `quiet_music`, on by default):
   `voice/ducking.py` follows the engine's status and sets their Windows volume to 20 %; the
   originals are in `data/turned_down.json` until they are back, so a crash can't lose them.

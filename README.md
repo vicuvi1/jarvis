@@ -603,6 +603,11 @@ questions. It has no tools and doesn't see your conversation.
 tools are cached, so their number does not slow answers (448 ms to the first word with all 60,
 453 ms with none).
 
+**Right tool?** `python scripts\tool_choice.py` sends about 100 made-up sentences to Claude and checks
+which tool it wants to call, without running any. Use it after adding a plugin or changing a tool's
+description: `--json before.json` first, then `--against before.json`. It makes about 100 paid calls
+(a few cents) and sends nothing of yours.
+
 **Romanian.** The language setting works (Whisper small, a Romanian voice), but every sentence
 takes 1.6–3.1 s to recognise, and instant commands, plugin replies and the spoken "yes" stay
 English.

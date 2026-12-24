@@ -124,6 +124,8 @@ Every tool is offered to Claude automatically as `<plugin>__<tool>` (e.g. `clock
 
 - `name`: letters, digits, `_`. Plugin name + `__` + tool name must fit in 64 characters.
 - `description`: Claude reads this to decide when to call the tool. Say what it does and returns.
+  Add a sentence for it to `tests/fixtures/tool_choice_corpus.json`; `scripts/tool_choice.py` then
+  checks that Claude picks it, and that it doesn't take sentences from other tools.
 - `input_schema`: a JSON schema with `"type": "object"`.
 - `handler(args: dict)` returns a `ToolResult(content, is_error=False, untrusted=False,
   image=None)`.
