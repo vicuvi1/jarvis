@@ -442,3 +442,16 @@ def test_turns_reviewed_before_this_was_kept_count_as_reviewed(app):
                        [(done, "Error", NOW), (half, "Error", NOW), (half, "Slow", None)])
     add_reviewed(app.db)
     assert app.db.execute("SELECT id FROM turns WHERE reviewed IS NOT NULL").fetchall() == [(done,)]
+
+
+# Searching
+
+def test_a_guessed_word_is_said_and_marked(log):
+    log = log("Set a chimer for ten minutes", "Vremea în Brașov, vă rog")
+    log.page.fill("#talk-find", "chimmer")
+    log.page.wait_for_function("talkRows.length === 1")
+    assert log.page.locator("#talk-instead").inner_text() == "Nothing says “chimmer”. Showing “chimer”."
+    assert log.page.locator(".you mark").inner_text() == "chimer"
+    log.page.fill("#talk-find", "brasov")
+    log.page.wait_for_function("document.querySelector('.you mark')?.textContent === 'Brașov'")
+    assert log.page.locator("#talk-instead").inner_text() == ""

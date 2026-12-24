@@ -102,6 +102,8 @@ async function loadTalk(keep = false) {
   countOnTab("turns", answer.total);
   countOnTab("mistakes", answer.open);
   renderTalkWeek(answer.week);
+  $("talk-instead").textContent = Object.entries(answer.words || {}).filter(([word, instead]) => !instead.includes(word))
+    .map(([word, instead]) => `Nothing says “${word}”. Showing ${instead.map((one) => `“${one}”`).join(", ")}.`).join(" ");
   renderTalkFilters();
   renderProblemKinds();
   renderTalkTable();
@@ -375,13 +377,20 @@ function talkConversation(turn, size) {
   return button;
 }
 
-/* The words of the search, marked */
+/* "Brașov" -> "brasov", letter for letter, so a place in one is the same place in the other */
+const withoutAccents = (text) => text.replace(/[^\x00-\x7f]/g, (letter) => letter.normalize("NFD")[0]).toLowerCase();
+
+/* The words that were searched for, marked */
 function marked(text, className) {
   const cell = make("span", className);
-  const words = (talkQuery.text || "").split(/\s+/).filter(Boolean).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const words = Object.values(talkInfo.words || {}).flat().map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   if (!words.length) cell.textContent = text;
   else {
-    text.split(new RegExp(`(${words.join("|")})`, "gi")).forEach((part, index) => cell.append(index % 2 ? make("mark", "", part) : part));
+    let at = 0;
+    withoutAccents(text).split(new RegExp(`(${words.join("|")})`)).forEach((part, index) => {
+      const piece = text.slice(at, at += part.length);
+      cell.append(index % 2 ? make("mark", "", piece) : piece);
+    });
   }
   return cell;
 }

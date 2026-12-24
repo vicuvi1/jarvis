@@ -46,6 +46,24 @@ def test_search_looks_in_both_sides_and_every_word_must_be_there(db, tmp_path):
     assert texts(shown(db, tmp_path, text="PASTA timer")) == ["What did I set?", "Set a timer for the pasta"]
 
 
+@pytest.mark.parametrize("typed, found", [
+    ("brasov", "Weather in Brașov"), ("BRAȘOV", "Weather in Brașov"), ("wether", "Weather in Brașov"),
+    ("chimmer", "Set a chimer"), ("tiemr", "What about the timer?"), ("wether brasov", "Weather in Brașov")])
+def test_search_forgives_accents_and_typing_mistakes(db, tmp_path, typed, found):
+    for text in ("Weather in Brașov", "Set a chimer", "What about the timer?"):
+        add(db, text)
+    assert texts(shown(db, tmp_path, text=typed)) == [found]
+
+
+def test_search_only_guesses_when_the_word_is_nowhere(db, tmp_path):
+    add(db, "Open Notion")
+    add(db, "Open the motion settings")
+    page = shown(db, tmp_path, text="notion")
+    assert texts(page) == ["Open Notion"] and page["words"] == {"notion": ["notion"]}
+    assert texts(shown(db, tmp_path, text="xyzzy")) == [] and texts(shown(db, tmp_path, text="opn")) == []
+    assert "words" not in page["turns"][0], "only used here"
+
+
 def test_a_column_menu_counts_what_it_would_show_with_the_other_filters(db, tmp_path):
     add(db, "Next song", ago=900, answered_by="instant: media")
     add(db, "Volume to 30", ago=700, answered_by="instant: system", how="typed")

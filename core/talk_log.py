@@ -15,9 +15,11 @@ import json
 import re
 import sqlite3
 import time
+import unicodedata
 from bisect import bisect_left
 from collections import Counter
 from datetime import date, datetime, timedelta
+from difflib import get_close_matches
 from pathlib import Path
 from statistics import median
 
@@ -36,6 +38,8 @@ HOW = {"key": "Talk key", "voice": "Voice", "typed": "Typed", "button": "Confirm
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 ASKED_OFTEN = 3
+NEARLY = 0.75  # how alike a mistyped word must be to one in the log
+SHORT_WORD = 4
 
 
 # Reading and filtering
@@ -101,13 +105,39 @@ COLUMNS = {"by": lambda turn: {who(turn)}, "how": lambda turn: {HOW.get(turn["ho
            "plugin": plugins, "problem": problems}
 
 
+def without_accents(text: str) -> str:
+    """ "Brașov" -> "brasov": so both ways of typing it find it."""
+    return "".join(letter for letter in unicodedata.normalize("NFD", text) if not unicodedata.combining(letter)).lower()
+
+
+def all_words(turn: dict) -> str:
+    """What the search looks in, worked out once per turn."""
+    if "words" not in turn:
+        turn["words"] = without_accents(" ".join(turn[part] or "" for part in ("text", "heard", "reply", "note")))
+    return turn["words"]
+
+
+def look_for(turns: list[dict], text: str) -> dict[str, list[str]]:
+    """Each word of a search with what to look for. A word that is nowhere in the log is taken for a
+    typing mistake: the log's most similar words stand in for it."""
+    wanted, known = {}, set()
+    for word in without_accents(text).split():
+        wanted[word] = [word]
+        if len(word) >= SHORT_WORD and not any(word in all_words(turn) for turn in turns):
+            known = known or {one for turn in turns for one in re.findall(r"\w+", all_words(turn))}
+            wanted[word] = get_close_matches(word, known, cutoff=NEARLY) or [word]
+    return wanted
+
+
+def with_words(turns: list[dict], query: dict) -> dict:
+    return {**query, "words": look_for(turns, query["text"])} if query.get("text") else query
+
+
 def matches(turn: dict, query: dict, but: str = "") -> bool:
-    """Whether the turn fits the query. but: one column to leave out (its own menu counts what
-    it would show, like a filter in Excel)."""
-    words = (query.get("text") or "").lower().split()
-    if words:
-        text = f"{turn['text'] or ''} {turn['heard'] or ''} {turn['reply'] or ''} {turn['note'] or ''}".lower()
-        if not all(word in text for word in words):
+    """Whether the turn fits the query (with_words was called on it). but: one column to leave out
+    (its own menu counts what it would show, like a filter in Excel)."""
+    for instead in query.get("words", {}).values():
+        if not any(word in all_words(turn) for word in instead):
             return False
     for column, values in COLUMNS.items():
         wanted = query.get(column)
@@ -122,6 +152,7 @@ def day_of(ts: float) -> str:
 
 def fitting(turns: list[dict], query: dict) -> list[dict]:
     """The turns the table shows for this query: those that fit, from its day back."""
+    query = with_words(turns, query)
     return [turn for turn in turns if matches(turn, query)
             and (not query.get("day") or day_of(turn["ts"]) <= query["day"])]
 
@@ -136,13 +167,15 @@ def sums(turns: list[dict]) -> dict:
 def page(turns: list[dict], query: dict, size: int = PAGE) -> dict:
     """One page of the turns that fit, and the counts for the filters, the strip of days and the
     day headers. The counts come with the first page only: scrolling on doesn't change them."""
+    query = with_words(turns, query)
     found = [turn for turn in turns if matches(turn, query)]
     rest = found
     if query.get("day"):
         rest = [turn for turn in rest if day_of(turn["ts"]) <= query["day"]]
     if query.get("after"):
         rest = [turn for turn in rest if turn["id"] < query["after"]]
-    answer = {"turns": rest[:size], "more": len(rest) > size}
+    shown = [{key: value for key, value in turn.items() if key != "words"} for turn in rest[:size]]
+    answer = {"turns": shown, "more": len(rest) > size}
     if query.get("after"):
         return answer
     menus = {column: Counter(value for turn in turns if matches(turn, query, but=column)
@@ -150,7 +183,7 @@ def page(turns: list[dict], query: dict, size: int = PAGE) -> dict:
              for column, values in COLUMNS.items()}
     not_done = [turn for turn in turns if still_open(turn)]
     without_flags = [turn for turn in turns if matches(turn, {**query, "flags": []})]
-    return answer | {"found": len(found), "total": len(turns), "menus": menus,
+    return answer | {"words": query.get("words", {}), "found": len(found), "total": len(turns), "menus": menus,
                      "flags": {name: sum(map(test, without_flags)) for name, test in FLAGS.items()},
                      "days": days(found), "open": len(not_done),
                      "open_kinds": Counter(kind for turn in not_done for kind in problems(turn)).most_common()}
