@@ -57,20 +57,26 @@ def misheard(turns: list[dict], since: float) -> list[tuple[str, str]]:
     """(heard, meant) for spoken turns, newest first (as recent_turns gives them)."""
     pairs = []
     for newer, turn in itertools.pairwise(turns):
-        heard, said_next = turn["text"] or "", newer["text"] or ""
-        if turn["ts"] < since or turn["how"] not in ("key", "voice") or SHORT_ANSWER.fullmatch(heard):
-            continue
-        kinds = {problem["kind"] for problem in turn["problems"]}
-        corrected = MEANT.match(said_next)
-        if CORRECTED in kinds and corrected:
-            meant = corrected[1]
-        elif REPEATED in kinds and not newer["problems"]:
-            meant = said_next
-        else:
-            continue
-        if words_differ(heard, meant):
-            pairs.append((heard, meant))
+        meant = meant_instead(turn, newer) if turn["ts"] >= since else None
+        if meant:
+            pairs.append((turn["text"], meant))
     return pairs
+
+
+def meant_instead(turn: dict, newer: dict) -> str | None:
+    """What the user really said in this spoken turn, when the turn after it shows that."""
+    heard, said_next = turn["text"] or "", newer["text"] or ""
+    if turn["how"] not in ("key", "voice") or SHORT_ANSWER.fullmatch(heard):
+        return None
+    kinds = {problem["kind"] for problem in turn["problems"]}
+    corrected = MEANT.match(said_next)
+    if CORRECTED in kinds and corrected:
+        meant = corrected[1]
+    elif REPEATED in kinds and not newer["problems"]:
+        meant = said_next
+    else:
+        return None
+    return meant if words_differ(heard, meant) else None
 
 
 def words_differ(heard: str, meant: str) -> bool:

@@ -112,6 +112,7 @@ SORTS = {
     "cost": lambda turn: 0 if who(turn) == "Instant command" else turn["dollars"],
     "problem": lambda turn: ", ".join(sorted(problems(turn))),
     "mark": lambda turn: (bool(turn["starred"]), turn["rating"] or 0) if turn["starred"] or turn["rating"] else None,
+    "next": lambda turn: turn.get("next") and turn["next"]["text"],
     "note": lambda turn: without_accents(turn["note"] or ""), "how": lambda turn: HOW.get(turn["how"], turn["how"]),
     "plugin": lambda turn: ", ".join(sorted(plugins(turn))), "mic": lambda turn: turn["mic"],
 }
@@ -289,6 +290,11 @@ def set_notes(db: sqlite3.Connection, notes: dict[int, str]):
     notes = {turn_id: " ".join(note.split())[:MAX_NOTE] for turn_id, note in notes.items()}
     db.executemany("UPDATE turns SET note = ? WHERE id = ?", [(note or None, int(one)) for one, note in notes.items()])
     in_report(db, YOUR_NOTE, notes)
+
+
+def hide_steps(db: sqlite3.Connection, ids: list[int]):
+    """No suggested next step for these turns any more."""
+    db.executemany("UPDATE turns SET hint_off = 1 WHERE id = ?", [(int(one),) for one in ids])
 
 
 def with_note(old: str | None, new: str) -> str:

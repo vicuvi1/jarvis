@@ -74,6 +74,12 @@
 .talk-row mark { border-radius: 3px; background: var(--warning-soft); color: var(--warning); }
 .talk-row :is(.you, .my-note) input { width: 100%; min-height: 26px; padding: 3px 8px; }
 .shows-marks .signs { display: none; }
+.next-step { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.next-step button { padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); font: inherit; font-size: var(--fs-caption); line-height: 24px; cursor: pointer; }
+.next-step button:hover { background: var(--fill-strong); }
+.next-step .step-accept { flex: 0 1 auto; overflow: hidden; margin-left: -8px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.next-step .step-hide { flex: none; padding: 0 5px; color: var(--faint); }
+.talk-row:not(:hover, [aria-selected="true"]) .step-hide { opacity: 0; }
 .talk-row .marks { display: flex; gap: 2px; }
 .talk-row .marks button { width: 22px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); font-size: var(--fs-caption); line-height: 24px; opacity: 0; cursor: pointer; }
 .talk-row:is(:hover, [aria-selected="true"]) .marks button { opacity: 0.35; }

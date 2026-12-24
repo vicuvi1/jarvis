@@ -28,7 +28,7 @@ class Log:
 
     def __init__(self, browser, app, said, **size):
         self.app, self.db = app, app.db
-        self.ids = [add(app.db, text, reply, ago=(len(said) - place) * 300, **more)
+        self.ids = [add(app.db, text, reply, **{"ago": (len(said) - place) * 300, **more})
                     for place, (text, reply, more) in enumerate(said)][::-1]
         self.page, self.errors = open_page(browser, **{"width": 1440, "height": 900} | size)
         self.page.set_default_timeout(8000)
@@ -477,3 +477,49 @@ def test_a_click_on_a_title_sorts_turns_round_and_goes_back(log):
     log.page.click("[data-sort=time]")
     order("Slow one")
     assert log.page.locator(".talk-day").count() == 1, "the oldest first still goes by days"
+
+
+# The suggested next step
+
+LATER = 5000  # seconds ago: the turn is settled
+
+
+def test_a_accepts_h_hides_and_the_list_goes_on(log, app):
+    log = log(("Question", "No idea.", {**WRONG, "ago": LATER}), (None, None, {"ago": LATER - 100}),
+              ("Set a chimer for ten minutes", "I can't set a chimer.", {"ago": LATER - 1000}),
+              ("Set a timer for ten minutes", "Timer set.", {"ago": LATER - 1020}))
+    assert "Teach “a chimer” → “a timer”" in log.row(1).inner_text()
+    log.page.click("#talk-flags button:has-text('Open mistakes 3')")
+    log.page.wait_for_function("talkRows.length === 3")
+    log.keys("ArrowDown", "a")
+    log.says("Learned: “a chimer” → “a timer”.")
+    assert log.page.evaluate("talkChosen") == log.ids[2]
+    log.keys("h")
+    log.says("Suggestion hidden.")
+    assert log.value("hint_off", 2) == 1 and log.value("reviewed", 2) is None
+    log.keys("a")
+    log.says("There is no suggestion here.")
+    log.keys("ArrowDown", "a")
+    log.page.keyboard.type("look it up")
+    log.keys("Enter")
+    log.says("Noted for the report.")
+    assert log.value("note", 3) == "look it up" and "look it up" in mistakes.report(app.db)
+
+
+def test_the_details_offer_it_too_when_the_table_is_narrow(log):
+    log = log(("Question", "No idea.", {**WRONG, "ago": LATER}), width=1024, height=768)
+    log.row(0).click()
+    log.page.click("#talk-detail .step-accept")
+    assert log.page.evaluate("document.activeElement.id") == "talk-turn-note"
+
+
+def test_enter_goes_on_to_the_next_note_in_the_details_too(log):
+    log = log("Next song", "Volume to 30", width=1024, height=768)
+    log.keys("ArrowDown", "n")
+    log.page.keyboard.type("wrong song")
+    log.keys("Enter")
+    log.page.keyboard.type("too loud")
+    log.keys("Enter")
+    log.page.wait_for_function("talkRows[1].note === 'too loud'")
+    log.says("Noted for the report.")
+    assert [log.value("note", place) for place in range(2)] == ["wrong song", "too loud"]

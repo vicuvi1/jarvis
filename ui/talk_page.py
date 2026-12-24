@@ -9,7 +9,7 @@ from datetime import datetime
 
 from loguru import logger
 
-from core import instant, mistakes, talk_log, talk_undo
+from core import instant, mistakes, next_step, talk_log, talk_undo
 from core.clipboard import set_clipboard_text
 from core.turns import read_samples, recording_path, speed_per_ai
 from ui.made_files import made_folders
@@ -17,6 +17,7 @@ from voice.corrections import learn
 from voice.custom_words import parse_words
 
 ACTIONS = {"page", "ids", "sums", "insights", "words", "star", "rate", "note", "add_note", "delete", "teach", "take_back", "copy", "export", "day", "reviewed",
+           "accept", "hide_step",
            "find", "compare", "ask", "add_word", "save_look", "make_instant", "drop_instant"}
 INSIGHT_DAYS = 30
 SPEED_DAYS = 7
@@ -47,7 +48,11 @@ class TalkPage:
         return self.app.db
 
     def turns(self) -> list[dict]:
-        return talk_log.everything(self.db, self.app.recordings)
+        turns = talk_log.everything(self.db, self.app.recordings)
+        settings = self.app.settings
+        next_step.add_steps(turns, {idea["said"] for idea in instant.ideas(self.db, settings)},
+                            settings.get("corrections"), learn)
+        return turns
 
     def picked(self, ids: list[int]) -> list[dict]:
         wanted = {int(one) for one in ids}
@@ -147,6 +152,33 @@ class TalkPage:
             mistakes.review(self.db, ids)
         else:
             mistakes.open_again(self.db, ids)
+
+    def accept(self, turn_id: int, kind: str) -> dict:
+        """The user accepts the suggested next step of this turn: {"error"}, or {"text"} of what was
+        done. The turn then counts as reviewed; one Ctrl+Z takes back both. The page itself does
+        "ask" and "note"."""
+        step = next((turn["next"] | {"heard": turn["text"]} for turn in self.picked([turn_id]) if turn["next"]), None)
+        if not step or step["kind"] != kind or kind not in ("teach", "instant", "done"):
+            return {"error": "That step doesn't fit any more."}
+        settings, text = self.app.settings, "Done with it."
+        mistakes.collect(self.db)
+        back = [talk_undo.reviews(self.db, [turn_id])]
+        if kind == "teach":
+            before = settings.get("corrections")
+            learned = self.app.teach(step["heard"], step["meant"])["learned"]
+            back.append(talk_undo.correction(settings, before, learned))
+            text = f"Learned: “{learned['heard']}” → “{learned['meant']}”."
+        elif kind == "instant":
+            instant.make(self.db, settings, step["heard"])
+            back.append(talk_undo.instant_command(settings, step["heard"]))
+            text = "It answers at once from now on, without Claude."
+        mistakes.review(self.db, [turn_id])
+        self.steps.add(f"“{step['text']}”", [turn_id], lambda: [put_back() for put_back in back])
+        return {"text": text}
+
+    def hide_step(self, ids: list[int]):
+        self.steps.add(f"hiding the next step of {these(ids)}", ids, talk_undo.marks(self.db, ids, "hint_off"))
+        talk_log.hide_steps(self.db, ids)
 
     def copy(self, ids: list[int]) -> bool:
         return set_clipboard_text("\n\n".join(map(talk_log.as_text, reversed(self.picked(ids)))))

@@ -17,7 +17,7 @@ from core.turns import recording_path
 
 KEPT_STEPS = 50
 DELETED_SECS = 60
-WORDS = ("heard", "text", "reply", "actions", "error", "text_kept", "starred", "rating", "note", "reviewed")
+WORDS = ("heard", "text", "reply", "actions", "error", "text_kept", "starred", "rating", "note", "reviewed", "hint_off")
 
 
 class Steps:
@@ -103,6 +103,14 @@ def correction(settings, before: list[dict], learned: dict) -> Callable[[], None
         now = settings.get("corrections")
         if learned in now:
             settings.set("corrections", [*(one for one in now if one != learned), *replaced])
+    return put_back
+
+
+def instant_command(settings, said: str) -> Callable[[], None]:
+    """Claude answers this sentence again; it can still be offered."""
+    def put_back():
+        settings.set(instant.SETTING, {key: value for key, value in settings.get(instant.SETTING).items()
+                                       if key != instant.plain(said)})
     return put_back
 
 

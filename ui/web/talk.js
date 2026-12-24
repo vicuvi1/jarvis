@@ -11,11 +11,11 @@ const TALK_COLUMNS = {
   jarvis: ["Jarvis", "minmax(160px, 2.4fr)", false, true], by: ["Answered by", "128px", true, true],
   speed: ["Speed", "132px", false, true], cost: ["Cost", "62px", false, true],
   problem: ["Problem", "minmax(90px, 150px)", true, true],
-  mark: ["Mark", "76px", false, true], note: ["Your note", "minmax(120px, 1.2fr)", false, true], how: ["How", "84px", true, false],
+  next: ["Next step", "minmax(130px, 1.4fr)", false, true], mark: ["Mark", "76px", false, true], note: ["Your note", "minmax(120px, 1.2fr)", false, true], how: ["How", "84px", true, false],
   plugin: ["Plugin", "96px", true, false], mic: ["Microphone", "130px", false, false],
 };
 /* These make room when the table is narrow, unless the user chose the columns: the details show them too. */
-const TALK_SPARE = ["mark", "note"];
+const TALK_SPARE = ["next", "mark", "note"];
 const BIGGEST_FIRST = ["speed", "cost", "mark"]; // what a first click on these titles shows
 const TALK_FLAGS = {
   open: "Open mistakes", wrong: "Went wrong", slow: "Slow", tool: "Used a tool", yes: "Asked for a yes", recording: "Has a recording",
@@ -305,7 +305,7 @@ function renderTalkTable() {
   table.style.setProperty("--talk-columns", widths(columns));
   table.style.setProperty("--talk-few", widths(columns.filter((key) => talkLook.columns || !TALK_SPARE.includes(key))));
   table.classList.toggle("chosen-columns", Boolean(talkLook.columns));
-  table.classList.toggle("shows-marks", TALK_SPARE.every((key) => columns.includes(key)));
+  table.classList.toggle("shows-marks", ["mark", "note"].every((key) => columns.includes(key)));
   const nodes = [talkHead(columns)];
   let day = null, group = null;
   for (const [place, turn] of talkRows.entries()) {
@@ -457,6 +457,11 @@ const TALK_CELLS = {
     const kinds = [...new Set(turn.problems.map((one) => one.kind))].join(", ");
     return make("span", turn.reviewed ? "problem reviewed" : "problem", kinds && turn.reviewed ? `✓ ${kinds}` : kinds);
   },
+  next: (turn) => {
+    const cell = make("span", "spare next-step");
+    if (turn.next) cell.append(...stepButtons(turn));
+    return cell;
+  },
   mark: (turn) => {
     const cell = make("span", "spare marks");
     for (const [sign, mark, on] of [["★", "star", turn.starred], ["👍", "good", turn.rating === 1], ["👎", "bad", turn.rating === -1]]) {
@@ -505,7 +510,7 @@ function talkRow(turn, columns) {
     return cell;
   }));
   row.addEventListener("click", (event) => {
-    if (event.target.closest("input")) return;
+    if (event.target.closest("input, .next-step button")) return;
     const mark = event.target.closest("[data-mark]")?.dataset.mark;
     if (event.ctrlKey || event.shiftKey) pickTurn(turn.id, event.shiftKey);
     else if (mark === "star") starTurns([turn.id]);
@@ -616,7 +621,15 @@ function renderTalkDetail(turn) {
     buttons.append(undoIt);
   }
   const audio = make("div", "turn-audio");
-  const nodes = [head, buttons, ...turn.problems.map((problem) => make("p", "plugin-problem", `${problem.kind}: ${problem.text}`)), audio];
+  const nodes = [head, buttons, ...turn.problems.map((problem) => make("p", "plugin-problem", `${problem.kind}: ${problem.text}`))];
+  if (turn.next) {
+    const step = make("div", "next-step");
+    step.append(...stepButtons(turn));
+    const row = detailRow("Next step", "");
+    row.lastChild.replaceChildren(step);
+    nodes.push(row);
+  }
+  nodes.push(audio);
   if (["key", "voice"].includes(turn.how)) {
     nodes.push(detailRow("Heard", turn.heard || "nothing"));
     if (turn.text && turn.text !== turn.heard) nodes.push(detailRow("Corrected to", turn.text));
@@ -662,6 +675,13 @@ function noteField(turn) {
   field.maxLength = 500;
   field.value = turn.note || "";
   field.addEventListener("change", () => saveNote(turn, field.value));
+  field.addEventListener("keydown", (event) => { // as in the note's cell: saved, and on to the next row
+    if (event.key !== "Enter" || event.shiftKey) return;
+    event.preventDefault();
+    saveNote(turn, field.value);
+    moveChosen(1);
+    $("talk-turn-note").focus();
+  });
   label.append(field);
   return label;
 }
@@ -754,16 +774,58 @@ async function reviewTurns(ids) {
   if (!ids.length) return;
   if (ids.length === turns.length && !turns.some((turn) => turn.problems.length)) return talkNote("Nothing went wrong there.");
   const done = turns.length < ids.length || turns.some((turn) => turn.problems.length && !turn.reviewed);
-  const rows = rowIds(), detail = !$("talk-detail").hidden;
-  const next = rows.slice(rows.indexOf(talkChosen) + 1).find((id) => !ids.includes(id));
   await talk("reviewed", ids, done);
-  await loadTalk(true);
-  if (!talkChosen && talkTurn(next)) { // only the open ones are shown: go on with the next
-    if (detail) chooseTurn(next);
-    else highlightTurn(next);
-  }
+  await loadAndGoOn(ids);
   const what = ids.length > 1 ? `${ids.length} turns` : "The turn";
   talkNote(done ? `${what} marked as reviewed. ${talkInfo.open} still open.` : `${what} open again.`, undoButton());
+}
+
+/* When only the open ones are shown, the turns that are done leave the list: go on with the next. */
+async function loadAndGoOn(ids) {
+  const rows = rowIds(), detail = !$("talk-detail").hidden;
+  const next = rows.slice(rows.indexOf(talkChosen) + 1).find((id) => !ids.includes(id));
+  await loadTalk(true);
+  if (talkChosen || !talkTurn(next)) return;
+  if (detail) chooseTurn(next);
+  else highlightTurn(next);
+}
+
+/* The suggested next step of a turn that went wrong (core/next_step.py) */
+function stepButtons(turn) {
+  const accept = make("button", "step-accept", turn.next.text), hide = make("button", "step-hide", "✕");
+  accept.title = `${turn.next.text} (A)`;
+  hide.title = "Hide this suggestion (H)";
+  hide.setAttribute("aria-label", hide.title);
+  accept.addEventListener("click", () => acceptStep(turn.id));
+  hide.addEventListener("click", () => hideSteps([turn.id]));
+  for (const button of [accept, hide]) {
+    button.type = "button";
+    button.tabIndex = -1;
+  }
+  return [accept, hide];
+}
+
+async function acceptStep(id) {
+  const turn = talkTurn(id);
+  if (!turn?.next) return talkNote("There is no suggestion here.");
+  if (turn.next.kind === "ask") return askFromTalk(turn.text);
+  if (turn.next.kind === "note") {
+    if (rowOf(id).querySelector(".my-note")?.offsetWidth) return editNote(id);
+    if (id !== talkChosen || $("talk-detail").hidden) chooseTurn(id);
+    return $("talk-turn-note").focus();
+  }
+  const { text, error } = await talk("accept", id, turn.next.kind);
+  await loadAndGoOn([id]);
+  if (error) talkNote(error);
+  else talkNote(text, undoButton());
+}
+
+async function hideSteps(ids) {
+  ids = ids.filter((id) => !talkTurn(id) || talkTurn(id).next);
+  if (!ids.length) return talkNote("There is no suggestion here.");
+  await talk("hide_step", ids);
+  await loadTalk(true);
+  talkNote(ids.length > 1 ? `Hid ${ids.length} suggestions.` : "Suggestion hidden.", undoButton());
 }
 
 /* Ctrl+Z: the last star, mark, note, correction or deletion, then the one before it */
@@ -1226,7 +1288,8 @@ const MOVE_KEYS = {
 const TALK_KEYS = {
   " ": () => talkTurn(talkChosen)?.recording && playTurn(talkChosen),
   e: () => editWords(talkChosen), x: () => talkChosen && pickTurn(talkChosen), s: () => starTurns(theseTurns()),
-  g: () => rateTurns(theseTurns(), 1), b: () => rateTurns(theseTurns(), -1), n: noteTurns, r: () => reviewTurns(theseTurns()), "/": () => $("talk-find").focus(),
+  g: () => rateTurns(theseTurns(), 1), b: () => rateTurns(theseTurns(), -1), n: noteTurns, r: () => reviewTurns(theseTurns()),
+  a: () => acceptStep(talkChosen), h: () => hideSteps(theseTurns()), "/": () => $("talk-find").focus(),
 };
 
 /* What a key does here, or nothing when it isn't for the table */
