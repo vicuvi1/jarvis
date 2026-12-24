@@ -184,7 +184,7 @@ async def test_a_dear_job_starts_only_after_a_yes(jarvis, monkeypatch):
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 from scripts.ui_tour import APPROVAL, JOBS, answers
-from tests.desktop_page import chromium, open_page, send
+from tests.desktop_page import chromium, open_page, press, send
 
 
 @pytest.fixture(scope="module")
@@ -201,43 +201,43 @@ def calls(page, name):
 
 def test_the_list_says_yes_finds_and_changes_jobs(browser):
     page, errors = open_page(browser, width=1440, height=900, answers=answers() | {"task": ""})
-    page.click("#desk-button")
-    page.wait_for_selector(".desk-row")
+    page.wait_for_selector("#desk-list [data-task]")
     box = page.locator("#desk").bounding_box()
     assert (box["x"] + box["width"], box["y"], box["height"]) == (1440, 0, 900), "it stands beside the conversation"
     assert page.locator(".main").bounding_box()["y"] == 0
-    assert "6 min · $0.12 · 4 sources" in page.locator('[data-job="task-12"]').inner_text() or \
-        "6 min · $0.12" in page.locator('[data-job="task-12"]').inner_text()
+    assert page.locator('#desk-list [data-job="task-12"]').get_attribute("title").startswith("6 min · $0.12")
     send(page, {"type": "approvals", "approvals": [APPROVAL | {"job_id": "task-13", "source": "job"}]})
-    page.wait_for_selector('[data-job="task-13"] .desk-approval')
-    page.locator('[data-job="task-13"] .desk-approval').get_by_role("button", name="Yes").click()
+    page.locator('#desk-list [data-job="task-13"]').get_by_text("See it").click()
+    page.locator("#desk-messages .desk-approval").get_by_role("button", name="Yes").click()
+    page.click("#desk-back")
     assert calls(page, "answer_approval") == [["a1", True]]
 
-    page.locator('[data-job="task-12"]').click(button="right")
+    page.locator('#desk-list [data-job="task-12"]').click(button="right")
     page.locator("#context-menu").get_by_text("Pause").click()
     assert calls(page, "task") == [["pause", "task-12"]]
 
+    if not page.locator('[data-task="task-10"]').is_visible():
+        page.click("[data-group=Finished] .group")
     page.click('[data-task="task-10"]')
-    page.wait_for_selector(".desk-how")
-    page.click(".desk-how summary")
-    assert "Make a Word document" in page.locator(".desk-how").inner_text()
-    page.locator("#desk-actions").get_by_text("Run again…").click()
-    page.wait_for_function("document.getElementById('desk-send').textContent === 'Start'")
+    page.locator("#desk-tabs").get_by_text("Steps and thinking").click()
+    page.wait_for_selector("#desk-messages .step")
+    assert "Make a Word document" in page.locator("#desk-messages").inner_text()
+    page.locator("#desk-actions").get_by_role("button", name="More").click()
+    page.locator("#context-menu").get_by_text("Run again…").click()
+    page.wait_for_selector("#desk-send[aria-label='Start it again']")
+    assert page.input_value("#desk-input")
     page.fill("#desk-input", "Summarise lecture 10")
     page.click("#desk-send")
     page.wait_for_selector("#desk-list:not([hidden])")
     assert calls(page, "task")[-1] == ["again", "task-10", "Summarise lecture 10"] and not calls(page, "message_task")
 
-    page.click("#desk-wide")
-    assert page.locator("#desk").bounding_box()["width"] > 1000
-    assert ["desk_wide"] == list(calls(page, "save_layout")[-1][0])
     assert not errors
 
 
 def test_one_place_for_jobs_and_a_panel_keeps_its_width(browser):
     page, errors = open_page(browser, width=1440, height=900, answers=answers() | {"automation": {"jobs": JOBS, "quiet": {
         "available": False, "on": False, "until": None}}})
-    page.click("#activity-button")
+    press(page, "#activity-button")
     assert page.locator(".queue-job:not([data-approval])").count() == 0
     page.wait_for_function("document.getElementById('job-summary').textContent.startsWith('3 tasks going')")
     before = page.locator("#activity").bounding_box()["width"]

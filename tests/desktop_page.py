@@ -28,7 +28,8 @@ API_STUB = """(() => {
     async providers() { return {providers: [], presets: {}, brain: "claude"}; },
     async player() { return null; },
     async timers() { return []; },
-    async protocols() { return []; },
+    async protocols() { return {protocols: []}; },
+    async scheduled() { return []; },
     async automation() { return {jobs: [], quiet: {available: false, on: false, until: null}}; },
     async activity() { return {tool_calls: [], latency: [], average: {turns: 0}}; },
     async audio_profile() { return {pair: "", saved: false}; },
@@ -47,7 +48,7 @@ API_STUB = """(() => {
     return (...args) => {
       let name = asked;
       window.calls.push([name, ...args]);
-      if (["talk", "prefs"].includes(name)) name = `${name}.${args[0]}`;  // one method, many actions
+      if (["talk", "prefs", "file"].includes(name)) name = `${name}.${args[0]}`;  // one method, many actions
       if (name in (window.sampleAnswers || {})) return Promise.resolve(structuredClone(window.sampleAnswers[name]));
       return name in answers ? answers[name](...args) : Promise.resolve(null);
     };
@@ -118,6 +119,13 @@ def open_page(browser, *, width=1280, height=820, scale=1.0, reduced=False, stat
                            polling=50 if not clock else "raf")
     send(page, {"type": "status", "value": "idle"})
     return page, errors
+
+
+def press(page, selector):
+    """Clicks something that may stand in the menu behind "More"."""
+    if not page.locator(selector).is_visible():
+        page.click("#more-button")
+    page.click(selector)
 
 
 def send(page, *events):

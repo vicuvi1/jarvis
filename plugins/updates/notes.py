@@ -5,6 +5,16 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.5.0", "date": "2026-12-24", "items": [
+        "A new window: your chats on the left, the conversation under a new hologram, and your tasks on the "
+        "right with every step and what Jarvis thinks.",
+        "Work on a file together: open a Word or text file in its task, change a line yourself, or point at it "
+        "and tell Jarvis. Its changes wait for your Keep, and Undo takes them back.",
+        "Voice mode: only the hologram, big words and your tasks around it.",
+        "The simple chat window is still here: Ctrl+Shift+S, or Settings > General > Look.",
+        "Channels keep the chats, files and tasks of one project together. Everything else is under More.",
+        "Also fixed: the buttons for found files open the file again.",
+    ]},
     {"version": "0.4.0", "date": "2026-12-24", "items": [
         "Talk log (Ctrl+L) is a full page: a table with search, filters and saved views. Fix a "
         "misheard word in the row, play it, star it, add a note or ask it again. Insights shows "

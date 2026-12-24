@@ -283,6 +283,13 @@ class RoutinesPlugin(BasePlugin):
                     kind, f"background task: {what}")
                 for schedule_id, kind, what, minutes, days in rows]
 
+    def planned(self) -> list[tuple[str, str, str]]:
+        """(kind, what, when) of every scheduled question and background task, for the window."""
+        rows = self.ctx.store.execute("SELECT kind, what, minutes, days FROM schedules "
+                                      "WHERE kind != 'routine' ORDER BY minutes").fetchall()
+        return [(kind, what, f"{minutes // 60:02d}:{minutes % 60:02d} {days_text(json.loads(days))}")
+                for kind, what, minutes, days in rows]
+
     async def watch_habits(self):
         while True:
             await asyncio.sleep(HABIT_CHECK_SECS)

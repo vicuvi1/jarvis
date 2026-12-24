@@ -1,14 +1,12 @@
-"""The effects of the window: new pictures are uncovered, the hologram answers with a ring, rows
-show a preview under the mouse, and the name settles out of random letters at the start.
+"""The effects of the window: new pictures are uncovered, the hologram answers with a ring, and rows
+show a preview under the mouse.
 
 Only that they start when they should and that nothing stays covered; how it looks is for the eye.
 """
-import json
-
 import pytest
 
 playwright_api = pytest.importorskip("playwright.sync_api")
-from tests.desktop_page import API_STUB, PAGE, chromium, initial_state, open_page, send
+from tests.desktop_page import chromium, open_page, send
 
 PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 BOARD = {"title": "Trips", "sources": [], "cards": [
@@ -138,43 +136,21 @@ def test_a_click_opens_the_file(my_things):
     assert ["open_made_file", "a"] in my_things.evaluate("window.calls")
 
 
-NAMES = """window.names = {'.rail h1': [], '.stage-name': []};
-document.addEventListener('DOMContentLoaded', () => { for (const [name, seen] of Object.entries(window.names)) {
-    const node = document.querySelector(name);
-    new MutationObserver(() => seen.push(node.textContent)).observe(node, {childList: true});
-}});"""
-
-
-@pytest.mark.parametrize("reduced", [False, True])
-def test_the_name_settles_once_at_the_start_and_on_the_big_screen(browser, reduced):
-    context = browser.new_context(reduced_motion="reduce" if reduced else "no-preference")
-    page = context.new_page()
-    page.add_init_script(f"window.initialState = {json.dumps(initial_state())};")
-    page.add_init_script(API_STUB)
-    page.add_init_script(NAMES)
-    page.goto(PAGE)
-    def finish(name):
-        if reduced:
-            page.wait_for_timeout(300)
-        else:
-            # A random letter can spell the name one step early; the width is cleared only at the end.
-            page.wait_for_function("""name => window.names[name].at(-1) === 'Jarvis' &&
-                document.querySelector(name).style.width === ''""", arg=name)
-
-    page.evaluate("window.dispatchEvent(new Event('pywebviewready'))")
-    finish(".rail h1")
-    assert page.evaluate("window.names['.stage-name']") == []
-    page.evaluate("setStage(true)")
-    finish(".stage-name")
-    seen = page.evaluate("window.names")
-    page.evaluate("setStage(false); setStage(true)")
-    page.wait_for_timeout(200)
-    assert page.evaluate("window.names") == seen
-    for name, texts in seen.items():
-        assert page.locator(name).text_content() == "Jarvis"
-        assert page.evaluate("name => document.querySelector(name).style.width", name) == ""
-        if reduced:
-            assert texts == []
-        else:
-            assert texts[-1] == "Jarvis" and texts[0] != "Jarvis" and all(len(text) == 6 for text in texts)
-    context.close()
+def test_the_hologram_rests_with_the_page(browser):
+    page, errors = open_page(browser, clock=True)
+    page.evaluate("""() => { const canvas = document.getElementById('holo-light');
+        window.changed = () => { // how much a pixel changed since the last look, on average
+            const now = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data, before = window.seen;
+            window.seen = now;
+            return before ? now.reduce((sum, value, i) => sum + Math.abs(value - before[i]), 0) / now.length : null; }; }""")
+    page.clock.run_for(2000)
+    page.evaluate("changed()")
+    page.clock.run_for(1000)
+    moving = page.evaluate("changed()")
+    page.clock.run_for(15000)
+    assert page.evaluate("document.body.classList.contains('resting')")
+    page.evaluate("changed()")
+    page.clock.run_for(1000)
+    assert page.evaluate("changed()") < moving / 50
+    assert not errors
+    page.context.close()

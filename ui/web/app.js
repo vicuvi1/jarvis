@@ -1,7 +1,7 @@
 // Plain words for what the engine reports. Never claimed from an animation or the time.
 const STATUS_TEXT = {
   loading: "Starting up…",
-  idle: "Mic ready",
+  idle: "Ready when you are",
   listening: "Listening",
   thinking: "Working",
   speaking: "Speaking",
@@ -19,11 +19,11 @@ const FREE_TALK_HINT = "The microphone is open. Say “that's all” when you're
 const HINTS = {
   loading: "Loading voice models…",
   idle: PUSH_TO_TALK_HINT,
-  listening: "Let go to send",
+  listening: "Let go, or click again, to send",
   thinking: "Say “stop” to stop me",
   speaking: "Just start talking to interrupt me",
   error: "Fix the problem above, then quit and start Jarvis again",
-  muted: "Click Muted at the top to turn it back on",
+  muted: "",
 };
 const ICONS = {
   timer: '<svg viewBox="0 0 24 24"><path d="M9 1h6v2H9zm10 6.4 1.4-1.4L19 4.6l-1.4 1.4A8.5 8.5 0 1 0 19 7.4ZM12 20a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13Zm1-11h-2v5h2Z"/></svg>',
@@ -40,15 +40,8 @@ const WEATHER_ICONS = [
   [/thunder/, "storm"], [/snow/, "snow"], [/rain|drizzle/, "rain"], [/fog/, "fog"],
   [/partly/, "partly"], [/cloud/, "cloud"], [/clear/, "sun"],
 ];
-const FACES = {
-  loading: "sleep", idle: "idle", listening: "listen", thinking: "think", speaking: "speak",
-  error: "deaf", muted: "sleep",
-};
-const FACE_STAYS_SECS = 8;
-const HAPPY_SECS = 2.5;
 const HOME_AFTER_MINUTES = 10;
 const REST_AFTER_SECS = 8;
-const BLINK_EVERY_SECS = 9;
 const PLAYER_EVERY_SECS = 3;
 const OFFERS_SHOWN = 3;
 const IDEAS_SHOWN = 5;
@@ -56,7 +49,6 @@ const GO_ON_DAYS = 2;
 const SURE_SECS = 3;
 const PINS_SHOWN = 3;
 const TOO_SHORT_MS = 350;
-const VOICE_BARS = 56;
 const STATUS_NAMES = { loaded: "On", disabled: "Off", failed: "Failed", invalid: "Broken" };
 
 const $ = (id) => document.getElementById(id);
@@ -66,8 +58,6 @@ let held = false;
 let state = null;
 let lastStatus = "loading";
 let muted = false;
-let happyUntil = 0;
-let faceTimer = null;
 
 const jarvis = {
   onEvent(event) {
@@ -119,17 +109,8 @@ const jarvis = {
       refreshProtocols();
     }
     else if (event.type === "sound_check") $("sound-check").textContent = event.message;
-    else if (event.type === "output_level" && lastStatus === "speaking" && stageOn) {
-      const amplitude = Math.min(1, Math.max(0, (event.value + 52) / 40));
-      $("holo").style.setProperty("--voice", amplitude.toFixed(2));
-    }
-    else if (event.type === "audio_profile") {
-      const badge = $("stage-audio");
-      if (badge) {
-        badge.textContent = event.speakers ? "Speakers" : "Headphones";
-        badge.title = event.pair || "";
-        badge.hidden = !event.pair;
-      }
+    else if (event.type === "output_level") {
+      if (lastStatus === "speaking") holo.level(Math.min(1, Math.max(0, (event.value + 52) / 40)));
     }
     else if (event.type === "level") setLevel(event.value);
     else if (event.type === "error") showError(event);
@@ -144,13 +125,7 @@ const jarvis = {
       if (outcome?.kind === "incomplete" && outcome.replay) setOutcome({...outcome, action: null, replay: false});
     }
     else if (event.type === "work") {
-      const work = event.work;
-      if (stageOn && !workCards[work.id] && isOpen(work) &&
-          !(work.kind === "background" && state?.private) &&
-          !document.body.matches(".board-open, .menu-open, .waking") && $("scrim").hidden) {
-        openDrawer("chat");
-      }
-      showWork(work);
+      showWork(event.work);
     }
     else if (event.type === "board") showBoard(event.board);
     else if (event.type === "media") showMedia(event);
@@ -160,10 +135,7 @@ const jarvis = {
       closePanels();
       if (!$("board").hidden) closeBoard();
       showHome(false);
-      if (stageOn) {
-        openDrawer("chat");
-        document.dispatchEvent(new Event("mini-return"));
-      }
+      if (stageOn) openDrawer("chat");
       scrollDown();
     }
     else if (event.type === "wakeup") showWakeup(event);
@@ -177,18 +149,13 @@ const jarvis = {
 };
 
 function setStatus(value) {
-  if (lastStatus === "speaking" && value === "idle") {
-    happyUntil = Date.now() + HAPPY_SECS * 1000;
-    setTimeout(showFace, HAPPY_SECS * 1000 + 50);
-  }
-  if (value !== "speaking") $("holo").style.removeProperty("--voice");
   const understanding = lastStatus === "listening" && value === "thinking";
   document.body.classList.toggle("understanding", understanding);
   if (understanding) requestAnimationFrame(() => window.pywebview?.api?.mark?.("ack"));
   lastStatus = value;
   if (value === "idle" || value === "speaking") endHearing();
+  if (value === "thinking" || value === "error") held = latched = false; // the turn is over
   const shown = muted && value === "idle" ? "muted" : value;
-  if (document.body.dataset.state !== shown && stageOn && document.body.dataset.graphics === "full") flicker();
   document.body.dataset.state = shown;
   refreshStageActivity();
   stayAwake();
@@ -198,10 +165,11 @@ function setStatus(value) {
       : shown === "listening" && !held ? "" : HINTS[shown] || "";
   if ($("hint").dataset.shown !== hint) $("hint").innerHTML = $("hint").dataset.shown = hint;
   $("talk").disabled = $("talk-freely").disabled = muted || cannotAsk();
+  $("unmute").hidden = shown !== "muted";
+  showStageTalk();
   showAskBox();
   document.querySelectorAll(".offer, .idea, .confirm-card button").forEach((button) => (button.disabled = cannotAsk()));
   decorateConfirm();
-  showFace();
   showHeadline();
   if (value === "listening") hideBanner();
   else setLevel(null);
@@ -213,7 +181,7 @@ function setStatus(value) {
 
 const cannotAsk = () => lastStatus === "loading" || lastStatus === "error";
 
-/* One short label for the state, the same on the big screen, in the headline and for a screen
+/* One short label for the state, the same in voice mode, in the headline and for a screen
    reader. A waiting yes comes first, then what the engine does, then how the last turn ended. */
 function stateLabel() {
   const shown = document.body.dataset.state;
@@ -223,46 +191,33 @@ function stateLabel() {
   return outcome ? outcome.label : STATUS_TEXT.idle;
 }
 
-/* The big words next to the eclipse: what Jarvis is doing, or a greeting on the start page. */
+/* The line under the hologram: what Jarvis is doing. The greeting is his first bubble. */
 function showHeadline() {
   const shown = document.body.dataset.state;
   const running = works.now?.status === "working" && shown !== "listening";
   $("headline").textContent = !$("confirm").hidden ? stateLabel()
     : running ? "Working on it"
       : shown !== "idle" || (outcome && outcome.kind !== "failed") ? stateLabel()
-        : talkingFreely ? "I'm here, just talk"
-          : atHome() ? greeting() : "What's next?";
+        : talkingFreely ? "I'm here, just talk" : workingLabel() || (simpleOn() && !atHome() ? "What's next?" : STATUS_TEXT.idle);
+  $("hello").textContent = `${greeting()}. ${HELLO_NOTE}`;
+}
+
+/* "Working on 2 tasks", or nothing */
+function workingLabel() {
+  const busy = [...backgroundJobs.values()].filter((job) => ["working", "verifying"].includes(job.status)).length;
+  return busy ? `Working on ${some(busy, "task", "tasks")}` : "";
 }
 
 function setTalkingFreely(on) {
   talkingFreely = on;
   $("talk-freely").setAttribute("aria-pressed", on);
   $("talk-freely-title").textContent = on ? "We're talking" : "Let's talk";
-  $("talk-freely-note").textContent = on ? "Click, or say “that's all”, to stop" : "No key, no “Jarvis”. Just speak";
+  document.body.classList.toggle("talking-freely", on);
   setStatus(lastStatus);
 }
 
-function showFace() {
-  const shown = document.body.dataset.state;
-  let face = FACES[shown];
-  if (!$("confirm").hidden) face = "ask";
-  else if (shown === "idle" && Date.now() < happyUntil) face = "happy";
-  document.body.dataset.face = face;
-  wakeFace();
-}
-
-function wakeFace() {
-  document.body.classList.add("awake");
-  clearTimeout(faceTimer);
-  faceTimer = setTimeout(() => {
-    if (document.body.dataset.face === "idle" && !atHome() && !$("talk").matches(":hover")) {
-      document.body.classList.remove("awake");
-    }
-  }, FACE_STAYS_SECS * 1000);
-}
-
 /* The light moves while something happens. When nothing does, it stands still: an endless
-   animation keeps the graphics chip and a part of the CPU busy. Only a blink is left. */
+   animation keeps the graphics chip and a part of the CPU busy. */
 let restTimer = null;
 
 function stayAwake() {
@@ -283,12 +238,6 @@ document.addEventListener("pointermove", () => {
   }
 }, { passive: true });
 
-function blink() {
-  if (stageOn || document.hidden || !document.body.classList.contains("resting")) return;
-  document.body.classList.add("blink");
-  setTimeout(() => document.body.classList.remove("blink"), 160);
-}
-
 /* A risky action waits for a yes: the card stands at the end of the conversation. */
 function showConfirm(prompt, preview = "") {
   if (prompt) document.dispatchEvent(new Event("command-dismiss"));
@@ -297,7 +246,6 @@ function showConfirm(prompt, preview = "") {
   delete $("confirm").dataset.review;
   $("confirm").hidden = !prompt;
   refreshStageActivity();
-  showFace();
   showHeadline();
   if (!prompt) return;
   $("confirm").dataset.prompt = prompt.trim();
@@ -313,8 +261,8 @@ function showConfirm(prompt, preview = "") {
   if (stageOn) openDrawer("chat");
 }
 
-/* Work: the steps of what Jarvis does now stand under the request, a background job gets a
-   card. works holds the newest snapshot of each kind, workCards the card of every work. */
+/* Work: the steps of what Jarvis does now stand under the request; a background task gets one
+   line there, and everything else about it is in the panel on the right (desk.js). works holds the newest snapshot of each kind, workCards the card of every work. */
 
 const STEP_STATE = { asking: "Waiting for your yes", stopped: "Not done", unknown: "May have run", error: "Failed" };
 const works = {};
@@ -323,78 +271,12 @@ const backgroundJobs = new Map();
 
 const isOpen = (work) => OPEN_STATUSES.includes(work?.status);
 
-// Keep the selection by ID. Work snapshots replace objects and arrive out of order across jobs.
-let selectedTaskId = null;
-
 function taskProgress(work) {
   const planned = work.plan?.length > 0;
   const items = planned ? work.plan : work.steps;
   const completed = items.filter(item => planned ? item.done : item.status === "ok").length;
   return {completed, total: items.length, planned};
 }
-
-function renderTaskPicker(live) {
-  const panel = $("task-picker");
-  const owner = $("task-toggle");
-  const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.job : null;
-  const jobs = [works.now, ...backgroundJobs.values()].filter(Boolean);
-  const recent = jobs.filter(job => !isOpen(job)).sort((a,b) =>
-    (b.started || 0) + (b.secs || 0) - (a.started || 0) - (a.secs || 0)).slice(0, 4);
-  owner.hidden = !jobs.length;
-  $("task-total").textContent = live.length || "";
-  if (!jobs.length && panel.matches(":popover-open")) panel.hidePopover();
-  const content = document.createDocumentFragment();
-  const groups = [
-    ["Needs you", live.filter(job => job.status === "needs_you")],
-    ["In progress", live.filter(job => ["working", "verifying"].includes(job.status))],
-    ["Waiting", live.filter(job => job.status === "waiting")],
-    ["Queued", live.filter(job => job.status === "queued")],
-    ["Recent", recent],
-  ];
-  let restore;
-  for (const [name, group] of groups) {
-    if (!group.length) continue;
-    content.append(make("h3", "", name + " · " + group.length));
-    for (const work of group) {
-      const button = make("button", "task-choice");
-      button.type = "button";
-      button.dataset.job = work.id;
-      button.setAttribute("aria-pressed", String(selectedTaskId === work.id));
-      const step = work.steps.find(item => item.status === "running");
-      const detail = work.status === "working" ? step?.title || work.step : "";
-      const {completed, total, planned} = taskProgress(work);
-      const meta = [detail || TASK_STATUS[work.status]];
-      if (total) meta.push(planned ? completed + "/" + total + " planned" : some(completed, "step done", "steps done"));
-      button.append(make("strong", "", work.goal || "Current request"), make("span", "", meta.join(" · ")));
-      if (planned) {
-        const meter = make("progress");
-        meter.max = total;
-        meter.value = completed;
-        meter.setAttribute("aria-label", "Plan progress");
-        button.append(meter);
-      }
-      button.onclick = () => {
-        panel.hidePopover();
-        showBackgroundWork(work.id);
-      };
-      if (focused === String(work.id)) restore = button;
-      content.append(button);
-    }
-  }
-  // Keep a pointer press or keyboard focus intact during identical status updates.
-  if (content.childNodes.length === panel.childNodes.length &&
-      [...content.childNodes].every((node, index) => node.isEqualNode(panel.childNodes[index]))) return;
-  panel.replaceChildren(content);
-  if (restore) restore.focus({preventScroll: true});
-  else if (focused) owner.focus({preventScroll: true});
-}
-
-$("task-picker").addEventListener("beforetoggle", event => {
-  if (event.newState !== "open") return;
-  const x = $("task-toggle").getBoundingClientRect().left;
-  $("task-picker").style.left = Math.max(12, Math.min(x, innerWidth - 392)) + "px";
-});
-
 
 function showWork(work) {
   if (work.kind === "background" && state?.private) return;
@@ -415,7 +297,7 @@ function showWork(work) {
   if (workCards[work.id]) {
     card.style.animation = "none";
     replaceWorkCard(workCards[work.id], card);
-    if (card.isConnected && nearBottom() && !selectedTaskId) scrollDown();
+    if (card.isConnected && nearBottom()) scrollDown();
   } else if (work.kind === "now") {
     addToChat(card);
     currentReply = null;
@@ -435,28 +317,24 @@ function showWork(work) {
   showHeadline();
 }
 
+/* The colour and the words of a task's state (also in desk.js and voice mode) */
+const LOOKS = { needs_you: "needs", working: "work", verifying: "work", waiting: "work", queued: "next", paused: "paused",
+  done: "ready", partial: "needs", uncertain: "needs", failed: "failed", cancelled: "stopped" };
+const lookOf = (job) => (!isOpen(job) && job.reviewed ? "done" : LOOKS[job.status] || "next");
+
+/* "Trip to Brașov  Working": the line above the messages that belong to a background task */
+function taskChip(work) {
+  const chip = make("button", `chip look-${lookOf(work)}`);
+  chip.type = "button";
+  chip.innerHTML = '<svg width="18" height="24" viewBox="0 0 18 24" aria-hidden="true"><path stroke-width="1.6" d="M17 8H9a6 6 0 0 0-6 6v10"/></svg>';
+  chip.append(make("b", "cut", work.goal.split("\n")[0]), make("span", "look-ink", lookWords(work)));
+  chip.addEventListener("click", () => openTask(work.id, true));
+  return chip;
+}
+
 function workCard(work) {
+  if (work.kind === "background") return taskChip(work);
   const card = make("section", `work-card ${work.kind} ${work.status}`);
-  card.classList.toggle("selected-task", work.id === selectedTaskId);
-  if (work.kind === "background") {
-    const header = make("button", "task-header");
-    header.type = "button";
-    header.append(make("span", "work-kind", TASK_STATUS[work.status] || work.status),
-      make("strong", "work-goal", work.goal));
-    header.setAttribute("aria-pressed", String(selectedTaskId === work.id));
-    header.onclick = () => {
-      if (selectedTaskId === work.id) {
-        selectedTaskId = null;
-        card.classList.remove("selected-task");
-        header.setAttribute("aria-pressed", "false");
-        refreshStageActivity();
-        card.scrollIntoView({block: "nearest"});
-      } else showBackgroundWork(work.id);
-    };
-    card.append(header);
-    if (work.plan?.length || work.counts?.steps || work.counts?.sources) card.append(jobGauges(work));
-    if (work.plan?.length) card.append(planList(work.plan));
-  }
   const steps = make("ol", "steps");
   steps.append(...work.steps.map(stepRow));
   if (work.status === "working" && !work.steps.some((step) => step.status === "running")) {
@@ -468,9 +346,8 @@ function workCard(work) {
     renderReply(result, work.result);
     card.append(result, resultButton(result, () => work.result));
   }
-  if ((work.kind === "background" && isOpen(work)) ||
-      (work.status === "working" && work.steps.length > 1)) {
-    const stop = make("button", "secondary small stop-task", work.kind === "background" ? "Stop task" : "Stop");
+  if (work.status === "working" && work.steps.length > 1) {
+    const stop = make("button", "small stop-task", "Stop");
     stop.setAttribute("aria-label", "Stop " + (work.goal || work.id));
     stop.type = "button";
     stop.addEventListener("click", () => stopWork(work));
@@ -478,61 +355,7 @@ function workCard(work) {
   } else if (!isOpen(work) && work.steps.length > 1) {
     card.append(make("p", "note", finishedNote(work)));
   }
-  if (!isOpen(work) && work.counts?.cards) {
-    card.append(smallButton("Show the report", () => window.pywebview.api.show_report(work.id)));
-  }
   return card;
-}
-
-/* The background worker's own plan, as a checklist. */
-function planList(plan) {
-  const list = make("ul", "job-plan");
-  for (const item of plan) list.append(make("li", item.done ? "done" : "", item.text));
-  return list;
-}
-
-/* A background job's numbers: time so far, how far through its steps, cards and sources. */
-function jobGauges(work) {
-  const counts = work.counts || {};
-  const gauges = make("div", "job-gauges");
-  const head = make("div", "job-head");
-  head.append(make("span", "job-state", TASK_STATUS[work.status] || work.status));
-  const clock = make("span", "job-clock", clockText(isOpen(work) ? Date.now() / 1000 - work.started : work.secs));
-  if (isOpen(work)) clock.dataset.started = work.started;
-  head.append(clock);
-  const {completed, total, planned} = taskProgress(work);
-  const numbers = make("div", "job-numbers");
-  gauges.append(head);
-  if (total) {
-    const label = planned ? completed + " of " + total + " planned steps complete"
-      : completed + " completed · " + total + " recorded";
-    gauges.append(make("div", "job-numbers", label));
-    if (planned) {
-      const meter = make("progress");
-      meter.max = total;
-      meter.value = completed;
-      meter.setAttribute("aria-label", label);
-      gauges.append(meter);
-    }
-  }
-  if (counts.cards) numbers.append(make("span", "", some(counts.cards, "card", "cards")));
-  if (counts.sources) numbers.append(make("span", "", some(counts.sources, "source", "sources")));
-  if (numbers.children.length) gauges.append(numbers);
-  if (isOpen(work) && counts.hands) {
-    gauges.append(make("p", "job-hands", "Using your mouse and keyboard. Move the mouse, type or press Esc to take them back."));
-  }
-  return gauges;
-}
-
-function clockText(secs) {
-  const whole = Math.max(0, Math.floor(secs));
-  return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
-}
-
-function tickJobClocks() {
-  for (const clock of document.querySelectorAll(".job-clock[data-started]")) {
-    clock.textContent = clockText(Date.now() / 1000 - Number(clock.dataset.started));
-  }
 }
 
 function stepRow(step, index) {
@@ -586,7 +409,7 @@ function replaceWorkCard(previous, card) {
     }
   }
   if (previous.contains(focused) && focused.matches(".stop-task")) restore = card.querySelector(".stop-task");
-  if (previous.contains(focused) && focused.matches(".task-header")) restore = card.querySelector(".task-header");
+  if (previous === focused) restore = card;
   previous.replaceWith(card);
   if (restore) restore.focus({preventScroll: true});
 }
@@ -600,9 +423,7 @@ function finishedNote(work) {
 }
 
 function stopWork(work) {
-  if (work.kind === "background") {
-    if (work.id && isOpen(backgroundJobs.get(work.id))) window.pywebview.api.cancel_task(work.id);
-  } else if (works.now?.id === work.id && isOpen(works.now)) window.pywebview.api.send_text("stop");
+  if (works.now?.id === work.id && isOpen(works.now)) window.pywebview.api.send_text("stop");
 }
 
 function answerConfirm(answer) {
@@ -618,8 +439,8 @@ function answerConfirm(answer) {
   }
 }
 
-/* The list on the left: background work, then your conversations, newest first. The one on
-   screen is the one you are in: opening an old one goes on with it. */
+/* Earlier chats (in "More"), newest first. The one on screen is the one you are in: opening an
+   old one goes on with it. */
 
 let conversations = [];
 let openId = null;
@@ -633,13 +454,6 @@ async function refreshConversations() {
 function renderRuns() {
   if ($("find").value.trim()) return;
   const rows = [];
-  const jobs = [...backgroundJobs.values()].reverse();
-  if (jobs.length && !state?.private && !document.body.classList.contains("desk-open")) {
-    rows.push(make("p", "runs-label", "In the background"));
-    for (const {goal, status, id} of [...jobs.filter(isOpen), ...jobs.filter(j => !isOpen(j)).slice(0, 3)]) {
-      rows.push(runRow(goal, status, TASK_STATUS[status] || status, () => showBackgroundWork(id)));
-    }
-  }
   let day = null;
   for (const item of conversations) {
     const group = item.pinned ? "Pinned" : dayLabel(new Date(item.ts * 1000));
@@ -697,27 +511,11 @@ function markFound(node) {
   node.classList.add("found");
 }
 
-function showBackgroundWork(id) {
-  if (!workCards[id]) return;
-  workCards[selectedTaskId]?.classList.remove("selected-task");
-  workCards[selectedTaskId]?.querySelector(".task-header")?.setAttribute("aria-pressed", "false");
-  selectedTaskId = id;
-  workCards[id].querySelector(".task-header")?.setAttribute("aria-pressed", "true");
-  workCards[id].classList.add("selected-task");
-  if (stageOn) openDrawer("chat");
-  if (!workCards[id].isConnected) addToChat(workCards[id]);
-  refreshStageActivity();
-  showHome(false);
-  workCards[id].scrollIntoView({ block: "start" });
-}
-
 /* Empty the page for another conversation. The dots and the yes card live in the chat too. */
 function clearChat(id) {
   if (id !== openId) keepDraft(openId, id);
   openId = id;
-  selectedTaskId = null;
   currentReply = null;
-  if (selectedTaskId === works.now?.id) selectedTaskId = null;
   delete works.now;
   stageWorkChanged();
   for (const node of [...$("chat").children]) if (!node.id) node.remove();
@@ -787,25 +585,23 @@ function leaveOldConversation() {
 
 function setLevel(dbfs) {
   const level = dbfs === null ? 0 : Math.min(1, Math.max(0, (dbfs + 60) / 35));
-  document.body.style.setProperty("--level", level.toFixed(2));
-  if (stageOn) $("stage-db").textContent = dbfs === null ? "– dB" : `${dbfs.toFixed(1)} dB`;
+  if (dbfs !== null || lastStatus !== "speaking") holo.level(level);
 }
 
 function setMuted(value) {
   muted = value;
   $("mute-button").classList.toggle("muted", muted);
-  $("mute-button").dataset.name = muted ? "Unmute" : "Microphone";
-  $("stage-mute").textContent = muted ? "Unmute" : "Mute";
-  $("stage-mute").classList.toggle("on", muted);
+  $("mute-button").querySelector(".mute-label").textContent = muted ? "Turn the microphone on" : "Mute the microphone";
   setStatus(lastStatus);
 }
 
 let userName = "";
+const HELLO_NOTE = "What should we do?";
 
 function greeting() {
   const hour = new Date().getHours();
   const hello = hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-  return hello + (userName ? `, ${userName}` : "") + (hour < 5 ? "?" : "");
+  return hello + (userName ? `, ${userName}` : "");
 }
 
 function showBanner(message) {
@@ -942,32 +738,52 @@ function addMessage(kind, text, date = new Date(), open = true, channel = "") {
   const bubble = make("div", "bubble");
   message.raw = text;
   message.date = date;
-  if (kind === "jarvis") renderReply(bubble, text);
-  else bubble.textContent = text;
+  if (kind === "jarvis") {
+    message.append(waveMark());
+    renderReply(bubble, text);
+    foldOlderAnswers();
+  } else renderAsked(bubble, text);
   const meta = make("div", "meta");
   meta.append(make("span", "", timeLabel(date)));
   if (FROM_PHONE[channel]) meta.append(make("span", "from-phone", FROM_PHONE[channel]));
-  if (state?.private) {
-    meta.append(copyButton(() => message.raw));
-  } else if (kind === "jarvis") {
-    meta.append(copyButton(() => plainReply(message.raw)), keepButton(message, "Pin", "Pinned", "pin", "add"),
-      keepButton(message, "Keep in the project", "Kept", "project_item", "keep"), moreButton(message));
-  } else {
-    meta.append(metaButton("Not what I said? Fix it", () => fixMessage(message)));
+  if (kind === "user" && !state?.private) {
+    meta.append(metaButton("Not what I said? Fix it", () => fixMessage(message)),
+      metaButton("See in talk log", () => openTalkLog({ text: message.raw, ts: message.date / 1000 })));
   }
-  if (kind === "jarvis") meta.append(resultButton(message, () => plainReply(message.raw)));
-  if (kind === "user" && !state?.private) meta.append(metaButton("See in talk log", () => openTalkLog({ text: message.raw, ts: message.date / 1000 })));
-  message.append(bubble, meta);
+  message.append(bubble);
+  if (kind === "jarvis") message.append(answerBar(message));
+  message.append(meta);
   if (text) finishAnswer(message);
+  for (const older of $("chat").querySelectorAll(".message.newest")) older.classList.remove("newest");
+  message.classList.add("newest");
   addToChat(message, open);
   return message;
 }
 
+/* The four little bars of a voice, before what Jarvis says and what you said out loud */
+function waveMark() {
+  const wave = make("span", "say-wave");
+  wave.setAttribute("aria-hidden", "true");
+  wave.append(make("i"), make("i"), make("i"), make("i"));
+  return wave;
+}
+
+/* An answer to one message of Jarvis is sent with that message in front (chat.js replyTo):
+   here it is drawn as a small line above your words. */
+const ANSWERS_TO = /^About “([^”]+)”: ([\s\S]+)$/;
+
+function renderAsked(bubble, text) {
+  const about = text.match(ANSWERS_TO);
+  if (!about) return void (bubble.textContent = text);
+  bubble.append(make("small", "asked-about cut", about[1]), make("span", "", about[2]));
+}
+
+function openResult(node, text, photo = null) {
+  document.dispatchEvent(new CustomEvent("result-open", {detail: {node, text, photo}}));
+}
+
 function resultButton(node, text, photo = null) {
-  const button = metaButton(photo ? "Gallery" : "Edit result", () => {
-    const detail = {node, text: text(), photo};
-    document.dispatchEvent(new CustomEvent("result-open", {detail}));
-  });
+  const button = metaButton(photo ? "Gallery" : "Edit result", () => openResult(node, text(), photo));
   button.classList.add("result-launch");
   return button;
 }
@@ -979,26 +795,9 @@ function metaButton(text, action) {
   return button;
 }
 
-function copyButton(text) {
-  const button = metaButton("Copy", async () => {
-    button.textContent = await window.pywebview.api.copy_text(text()) ? "Copied" : "Couldn't copy";
-    setTimeout(() => (button.textContent = "Copy"), 1500);
-  });
-  return button;
-}
-
-/* Keeps an answer on the start page or in the open project, under what you asked */
-function keepButton(message, text, done, kind, action) {
-  const button = metaButton(text, async () => {
-    let asked = message.previousElementSibling;
-    while (asked && !asked.matches(".message.user")) asked = asked.previousElementSibling;
-    button.disabled = true;
-    await window.pywebview.api.change_thing(kind, action, asked?.raw || "", message.raw);
-    button.textContent = done;
-  });
-  if (kind === "project_item") button.classList.add("keep");
-  return button;
-}
+/* Keeps an answer on the start page ("pin", "add") or in the open project, under what you asked */
+const keepAnswer = (message, kind, action) =>
+  window.pywebview.api.change_thing(kind, action, askedBefore(message)?.raw || "", message.raw);
 
 function openPin(pin) {
   openPanel("pin");
@@ -1026,13 +825,14 @@ function renderPins(pins) {
 function addUserMessage(text, spoken, channel) {
   if (!text) return;
   currentReply = null;
-  if (selectedTaskId === works.now?.id) selectedTaskId = null;
   delete works.now;
   stageWorkChanged();
-  lastMessage("user")?.classList.remove("newest");
   const message = addMessage("user", text, new Date(), true, channel);
   message.spoken = spoken;
-  message.classList.toggle("newest", Boolean(spoken));
+  if (spoken) {
+    message.classList.add("said");
+    message.prepend(waveMark());
+  }
   refreshConversations();
 }
 
@@ -1345,9 +1145,8 @@ function goHome() {
    stops Jarvis while it is busy. */
 
 let lastTyped = "";
-let holdTipUntil = 0;
 
-const BUTTON_LABELS = { talk: "Hold to talk", send: "Send", stop: "Stop" };
+const BUTTON_LABELS = { talk: "Talk: hold it, or click and click again when you're done", send: "Send", stop: "Stop" };
 
 function showAskBox() {
   const input = $("ask-input");
@@ -1356,6 +1155,7 @@ function showAskBox() {
   const job = !empty ? "send" : ["thinking", "speaking"].includes(shown) ? "stop" : "talk";
   const button = $("ask-main");
   $("ask").classList.toggle("empty", empty);
+  button.classList.toggle("on", latched);
   input.disabled = cannotAsk();
   input.placeholder = askPlaceholder(shown);
   button.dataset.job = job;
@@ -1367,13 +1167,12 @@ function showAskBox() {
 }
 
 function askPlaceholder(shown) {
-  if (shown === "listening") return "";
+  if (shown === "listening") return latched ? "Click the microphone again when you're done" : "";
   if (shown === "loading") return "Starting up…";
-  if (Date.now() < holdTipUntil) return "Keep the button down while you talk";
   const file = carried.files[carried.files.length - 1];
   if (file) return `Ask about ${file.name}`;
   if (carried.project) return `Ask about ${carried.project}, or add something to it`;
-  return atHome() ? "Ask me anything, or drop a file here" : "Ask more, or something new";
+  return "Talk, or type here";
 }
 
 function sendTyped() {
@@ -1386,6 +1185,7 @@ function sendTyped() {
   recallPlace = -1;
   $("slash").hidden = $("ask-route").hidden = true;
   if (command) text = command.text;
+  else text = withReply(text);
   input.value = "";
   showAskBox();
   hideBanner();
@@ -1414,30 +1214,59 @@ function typeAnywhere(event) {
   $("ask-input").focus();
 }
 
-let mainPressedAt = 0;
+/* Every talk button works both ways: hold it while you talk, or click it, talk, and click it
+   again. latched: the microphone is open after such a click. */
+let latched = false;
+let pressedAt = 0;
 
-function pressMain(event) {
-  if ($("ask-main").dataset.job !== "talk" || event.button) return;
-  $("ask-main").setPointerCapture(event.pointerId);
-  mainPressedAt = Date.now();
+function pressTalk(event) {
+  if (event.button) return;
+  event.currentTarget.setPointerCapture(event.pointerId);
+  if (latched) return release();
+  pressedAt = Date.now();
   press();
 }
 
-function releaseMain() {
-  if (!held) return;
-  release();
-  if (Date.now() - mainPressedAt > TOO_SHORT_MS) return;
-  holdTipUntil = Date.now() + 2500;
+function releaseTalk() {
+  if (!held || latched) return;
+  if (Date.now() - pressedAt > TOO_SHORT_MS) return release();
+  latched = true;
   showAskBox();
-  setTimeout(showAskBox, 2600);
 }
 
-/* Not for "talk": that one works while it is held down. detail is 0 when a key clicked it. */
+/* The keyboard: Enter or Space on a talk button starts, and once more ends. */
+function toggleTalk(event) {
+  if (event.detail !== 0) return;
+  if (latched) return release();
+  press();
+  latched = held;
+  showAskBox();
+}
+
+function talkWith(button, wanted = () => true) {
+  button.addEventListener("pointerdown", (event) => {
+    talkClick = wanted();
+    if (talkClick) pressTalk(event);
+  });
+  button.addEventListener("pointerup", releaseTalk);
+  button.addEventListener("pointercancel", releaseTalk);
+  button.addEventListener("click", (event) => { if (wanted()) toggleTalk(event); });
+}
+
+/* The click that ended the talking isn't a "Stop", although the button says so by then. */
+let talkClick = false;
 function clickMain(event) {
   const job = $("ask-main").dataset.job;
+  if (talkClick && event.detail) return;
   if (job === "send") sendTyped();
-  else if (job === "stop" && Date.now() - mainPressedAt > TOO_SHORT_MS) window.pywebview.api.send_text("Stop");
-  else if (job === "talk" && event.detail === 0) startTyping("");
+  else if (job === "stop") window.pywebview.api.send_text("Stop");
+}
+
+/* Voice mode has one big button */
+function showStageTalk() {
+  const shown = document.body.dataset.state;
+  $("stage-talk").textContent = shown === "listening" ? "Listening" : ["thinking", "speaking"].includes(shown) ? "Stop" : "Talk";
+  $("stage-talk").disabled = muted || cannotAsk();
 }
 
 let timers = [];
@@ -1487,7 +1316,7 @@ function renderTimers() {
     });
     row.append(cancel);
     $("timers").append(row);
-    if (stageOn && $("stage-timers").childElementCount < 2) $("stage-timers").append(glanceChip(timer.kind === "timer" ? "timer" : "reminder", `${timer.label} ${when}`));
+    if ($("stage-timers").childElementCount < 2) $("stage-timers").append(glanceChip(timer.kind === "timer" ? "timer" : "reminder", `${timer.label} ${when}`));
   }
   timerLengths = lengths;
 }
@@ -1522,7 +1351,7 @@ async function refreshDashboard() {
   renderOffers(data);
   renderPins(data.pins);
   renderNumbers(data.today);
-  renderWidgets(data);
+  showSuggested(data);
   renderSetup(data.setup);
 }
 
@@ -1641,6 +1470,7 @@ function renderOffers(data) {
   $("offers").replaceChildren(...offers.map((offer, index) => {
     const button = make("button", index ? "offer" : "offer main-offer");
     button.type = "button";
+    button.dataset.icon = offer.icon;
     button.style.animationDelay = `${index * 0.06}s`;
     button.disabled = cannotAsk();
     const text = make("div", "offer-text");
@@ -2092,15 +1922,14 @@ async function quickSetting(key, value) {
 function press() {
   if (held || $("talk").disabled) return;
   held = true;
-  $("talk").classList.add("held");
   window.pywebview.api.press();
 }
 
 function release() {
   if (!held) return;
-  held = false;
-  $("talk").classList.remove("held");
+  held = latched = false;
   window.pywebview.api.release();
+  showAskBox();
 }
 
 const ADD_PROVIDER = "add";
@@ -2175,9 +2004,7 @@ function showPrivacy(enabled) {
   state.private = enabled;
   document.dispatchEvent(new Event("privacy-changed"));
   backgroundJobs.clear();
-  selectedTaskId = null;
   for (const id of Object.keys(workCards)) delete workCards[id];
-  document.body.classList.remove("job-running");
   renderRuns();
   lastTyped = "";
   clearChat(null);
@@ -2190,15 +2017,13 @@ function showPrivacy(enabled) {
   turnText = "";
   renderHeard();
   setOutcome(null);
-  $("stage-job").hidden = true;
-  $("stage-job").replaceChildren();
   $("thinking").hidden = true;
   $("privacy-banner").hidden = !enabled;
-  $("privacy-button").textContent = enabled ? "Exit private chat" : "Private chat";
-  for (const id of ["privacy-button", "stage-private"]) $(id).setAttribute("aria-pressed", enabled);
+  $("privacy-button").lastChild.textContent = enabled ? "Exit private chat" : "Private chat";
+  $("privacy-button").setAttribute("aria-pressed", enabled);
 }
 
-for (const id of ["privacy-button", "stage-private", "privacy-banner"]) {
+for (const id of ["privacy-button", "privacy-banner"]) {
   $(id).addEventListener("click", () => window.pywebview.api.set_private(!state.private));
 }
 $("pause-jobs").addEventListener("change", async event => {
@@ -2207,13 +2032,15 @@ $("pause-jobs").addEventListener("change", async event => {
   state.settings.pause_paid_jobs = enabled;
 });
 
-$("talk").addEventListener("pointerdown", (event) => {
-  $("talk").setPointerCapture(event.pointerId);
-  press();
+talkWith($("talk"));
+talkWith($("ask-main"), () => $("ask-main").dataset.job === "talk");
+$("ask-main").addEventListener("click", clickMain);
+const stageStops = () => ["thinking", "speaking"].includes(document.body.dataset.state);
+talkWith($("stage-talk"), () => !stageStops());
+$("stage-talk").addEventListener("click", (event) => {
+  if (!(talkClick && event.detail) && stageStops()) window.pywebview.api.send_text("Stop");
 });
-$("talk").addEventListener("pointerup", release);
-$("talk").addEventListener("pointercancel", release);
-$("talk").addEventListener("pointerenter", wakeFace);
+$("unmute").addEventListener("click", () => window.pywebview.api.toggle_mute());
 $("performance-refresh").addEventListener("click", refreshPerformance);
 $("settings-button").addEventListener("click", () => openSettings());
 for (const tab of document.querySelectorAll(".settings-tabs [data-tab]")) {
@@ -2319,13 +2146,8 @@ for (const kind of ["task", "note"]) {
 $("project-close").addEventListener("click", closePanels);
 $("new-reminder").addEventListener("click", () => startTyping("Remind me "));
 $("new-routine").addEventListener("click", () => startTyping("Make a routine called "));
-$("voice").append(...Array.from({ length: VOICE_BARS }, () => make("i")));
 $("ask-input").addEventListener("input", showAskBox);
 $("ask-input").addEventListener("keydown", askKey);
-$("ask-main").addEventListener("pointerdown", pressMain);
-$("ask-main").addEventListener("pointerup", releaseMain);
-$("ask-main").addEventListener("pointercancel", releaseMain);
-$("ask-main").addEventListener("click", clickMain);
 $("ask").addEventListener("click", (event) => {
   if (!event.target.closest("button, select, label, .file")) $("ask-input").focus();
 });
@@ -2333,6 +2155,7 @@ document.addEventListener("keydown", typeAnywhere);
 window.addEventListener("resize", showAskBox);
 $("pick-file").addEventListener("click", () => window.pywebview.api.pick_file());
 $("home-button").addEventListener("click", goHome);
+document.querySelector(".brand").addEventListener("click", goHome);
 $("talk-freely").addEventListener("click", () => window.pywebview.api.set_conversation(!talkingFreely));
 $("bar-mode").addEventListener("change", (event) => quickSetting("listen_mode", event.target.value));
 $("bar-mic").addEventListener("change", (event) => {
@@ -2362,7 +2185,6 @@ $("quiet-switch").addEventListener("change", async (event) => {
 setInterval(refreshAutomation, 5000);
 setInterval(leaveOldConversation, 30000);
 setInterval(refreshPlayer, PLAYER_EVERY_SECS * 1000);
-setInterval(blink, BLINK_EVERY_SECS * 1000);
 let findTimer = null;
 $("find").addEventListener("input", () => {
   clearTimeout(findTimer);
@@ -2415,10 +2237,10 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.key !== "Escape" || event.defaultPrevented || event.repeat) return;
   if (event.target.closest?.("dialog[open]")) return;
-  if (document.querySelector(".panel :popover-open")) return; // Escape closes that menu first
+  if (document.querySelector(":popover-open")) return; // Escape closes that menu first
   if (!$("board").hidden) closeBoard();
   else if (!$("scrim").hidden || !stageOn) closePanels();
-  else if (document.body.matches(".chat-open, .menu-open")) openDrawer(null);
+  else if (document.body.classList.contains("chat-open")) openDrawer(null, true);
   else setStage(false);
 });
 $("offline-brief").addEventListener("click", async () => {
@@ -2436,38 +2258,12 @@ $("sunrise-rate").addEventListener("click", (event) => {
   const rating = event.target.closest("[data-rate]")?.dataset.rate;
   if (rating) window.pywebview.api.rate_sleep(Number(rating));
 });
-$("stage-chat").addEventListener("click", () => toggleDrawer("chat", true));
-$("stage-menu").addEventListener("click", () => toggleDrawer("menu", true));
-$("stage").addEventListener("click", (event) => {
-  if (!event.target.closest("button, #ask, #signal-panel, #stage-job")) openDrawer(null);
-});
-document.querySelector(".rail").addEventListener("click", (event) => {
-  if (!stageOn || !event.target.closest("button")) return;
-  const inChat = event.target.closest(".run, #home-button, #things-button, #protocols-button, #everything-button");
-  openDrawer(inChat ? "chat" : null);
-});
-$("stage-mute").addEventListener("click", () => $("mute-button").click());
-$("stage-report").addEventListener("click", () => window.pywebview.api.show_report());
+$("stage-chat").addEventListener("click", () => openDrawer("chat", true));
 setInterval(tickStageClock, 15000);
 $("board-close").addEventListener("click", closeBoard);
 tickClock();
 setInterval(tickClock, 1000);
-setInterval(tickJobClocks, 1000);
 
-// Keep push-to-talk inactive until the native bridge is ready.
-$("dismiss-chat").addEventListener("click", () => {
-  openDrawer(null);
-  $("stage-chat").focus();
-});
-document.querySelectorAll("[data-stage-open]").forEach((button) => {
-  button.addEventListener("click", () => {
-    const target = button.dataset.stageOpen;
-    if (target === "about") $("about-button")?.click();
-    else if (target === "settings") $("settings-button")?.click();
-    else if (target === "things") { setStage(false); $("things-button")?.click(); }
-    else if (target === "protocols") { setStage(false); $("protocols-button")?.click(); }
-  });
-});
 $("backup-data")?.addEventListener("click", async () => {
   const status = $("backup-status");
   if (!window.pywebview?.api?.backup_data) return;
@@ -2475,6 +2271,7 @@ $("backup-data")?.addEventListener("click", async () => {
   const result = await window.pywebview.api.backup_data();
   status.textContent = result.error ? `Backup failed: ${result.error}` : `Saved backup to ${result.path}`;
 });
+// Keep push-to-talk inactive until the native bridge is ready.
 $("talk").inert = true;
 window.addEventListener("pywebviewready", async () => {
   try {

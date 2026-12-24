@@ -1,19 +1,14 @@
-/* Tasks: the list of jobs beside the conversation, and each job's own thread. In the normal window
-   it is a column on the right; on the big screen it slides in opposite the conversation, with the
-   hologram between them. Private chat has no tasks. */
+/* Tasks, on the right of the conversation: the list, and one open task with its steps, what Jarvis
+   thought on the way, and the files it made (files.js). In voice mode the tasks stand around the
+   hologram instead (duo.js). Private chat has no tasks. */
 
-const DESK_GROUPS = [
-  ["Needs you", (job) => job.status === "needs_you"],
-  ["Working", (job) => ["working", "verifying", "waiting"].includes(job.status)],
-  ["Paused", (job) => job.status === "paused"],
-  ["Up next", (job) => job.status === "queued"],
-  ["Ready for review", (job) => !isOpen(job) && !job.reviewed],
-  ["Done", (job) => !isOpen(job) && job.reviewed],
-];
-const DESK_OPENS_BY_ITSELF = 1280; // px: narrower windows keep the room for the conversation
+const DESK_OPENS_FROM = 1100; // px: narrower windows keep the room for the conversation
 let deskJobs = [];
+let deskIdeas = [];
+let deskPlans = [];
 let deskTask = null;
-let deskClosedByUser = false;
+let deskThread = null;
+let deskTab = "steps";
 let deskTimer = 0;
 let deskOpener = null;
 let deskAsked = 0;
@@ -21,11 +16,10 @@ let deskAsked = 0;
 function toggleDesk(open, focus = false) {
   document.body.classList.toggle("desk-open", open);
   $("desk").hidden = !open;
-  for (const id of ["desk-button", "stage-tasks"]) $(id).setAttribute("aria-expanded", open);
-  // Both drawers and the hologram need room: on a small big screen one drawer at a time.
-  if (open && stageOn && innerWidth < 1180 && document.body.classList.contains("chat-open")) openDrawer(null);
+  $("desk-button").setAttribute("aria-expanded", open);
+  $("tasks-button").setAttribute("aria-pressed", open);
+  if (open && stageOn) openDrawer("chat");
   document.dispatchEvent(new Event("drawer-change"));
-  renderRuns();
   if (open) {
     if (focus) {
       deskOpener = document.activeElement;
@@ -34,9 +28,16 @@ function toggleDesk(open, focus = false) {
     refreshDesk();
   } else {
     openTask(null);
-    if (focus && deskOpener?.isConnected) deskOpener.focus({ preventScroll: true });
+    if (focus && deskOpener?.checkVisibility()) deskOpener.focus({ preventScroll: true });
+    else if (focus) $("desk-button").focus({ preventScroll: true });
     deskOpener = null;
   }
+}
+
+/* What the user opened or closed stays that way, also after a restart. */
+function chooseDesk(open) {
+  if (!simpleOn()) saveLayout({ desk_closed: open ? null : true });
+  toggleDesk(open, true);
 }
 
 function deskChanged() {
@@ -50,83 +51,193 @@ async function refreshDesk() {
   const jobs = state?.private ? [] : (await window.pywebview.api.tasks_list()) || [];
   if (asked !== deskAsked) return; // a newer look is already on its way
   deskJobs = jobs;
-  const waiting = deskJobs.filter((job) => job.status === "needs_you" || (!isOpen(job) && !job.reviewed)).length;
-  for (const id of ["desk-count", "stage-tasks-count"]) $(id).textContent = waiting || "";
-  if ($("desk").hidden) return;
+  const waiting = deskJobs.filter((job) => job.status === "needs_you").length;
+  $("tasks-waiting").textContent = $("desk-count").textContent = waiting || "";
   if (deskTask) await renderThread();
-  else if (!document.querySelector(".desk-row.dragged")) renderDesk();
+  else if (!$("desk").hidden && !document.querySelector(".task.dragged")) renderDesk();
+  showTasksAround();
+  flyLights();
 }
 
-/* Only the groups the user chose ("" is all), or what the search finds in every job ever done */
-let deskShown = "";
+/* All, only what Jarvis suggests, or only what is planned; or what the search finds in every task
+   ever done. Two groups: what matters now, and what is finished (closed until a click). */
+const DESK_FILTERS = ["All", "Suggested", "Scheduled"];
+const DESK_ORDER = ["needs", "failed", "work", "ready", "paused", "next"];
+const deskFolded = new Set(["Finished"]);
+let deskShown = "All";
 let deskFound = null;
+let deskSeen = null; // the tasks that were on the list before: a new one slides in
 
 function renderDesk() {
   const list = $("desk-list");
   const focused = list.contains(document.activeElement) ? document.activeElement.closest("[data-task]")?.dataset.task : null;
-  const parts = [];
   const jobs = deskFound || deskJobs;
-  const groups = DESK_GROUPS.map(([name, belongs]) => [name, jobs.filter(belongs)]).filter(([, group]) => group.length);
-  if (!groups.some(([name]) => name === deskShown)) deskShown = "";
-  for (const [name, group] of groups) {
-    if (deskShown && name !== deskShown) continue;
-    if (name === "Up next") group.sort((a, b) => b.priority - a.priority || a.started - b.started);
-    const box = make("section", "desk-group");
-    box.dataset.group = name;
-    box.append(make("h3", "", name), ...group.map(deskRow));
-    if (name === "Up next" && group.length > 1 && !deskFound) sortable(box);
-    parts.push(box);
-  }
+  const important = jobs.filter((job) => !["done", "stopped"].includes(lookOf(job)))
+    .sort((a, b) => DESK_ORDER.indexOf(lookOf(a)) - DESK_ORDER.indexOf(lookOf(b))
+      || (a.status === "queued" ? b.priority - a.priority || a.started - b.started : b.started - a.started));
+  const finished = jobs.filter((job) => ["done", "stopped"].includes(lookOf(job)));
+  const ideas = state?.private || deskFound ? [] : deskIdeas;
+  const plans = state?.private || deskFound ? [] : deskPlans;
+  const groups = deskShown === "Suggested" ? [["Suggested", ideas.map(ideaRow)]]
+    : deskShown === "Scheduled" ? [["Scheduled", plans.map(planRow)]]
+      : [["Important", [...important.map(deskRow), ...ideas.slice(0, 2).map(ideaRow)]], ["Finished", finished.map(deskRow)]];
+  const parts = groups.filter(([, rows]) => rows.length).map(([name, rows]) => deskGroup(name, rows));
   if (!parts.length) {
-    parts.push(make("p", "note desk-empty", state?.private ? "Tasks are hidden in private chat." : deskFound ? "No task has these words."
-      : "Ask for something that takes a while, or for a few things at once. Each gets its own place here, and you can keep talking."));
+    parts.push(make("p", "note desk-empty", state?.private ? "Tasks are hidden in private chat."
+      : deskFound ? "No task has these words."
+        : { All: "No task here. Add one above and Jarvis starts on it.", Suggested: "Nothing to suggest right now.",
+          Scheduled: "Nothing is planned. Say “every morning at 8, …” and it stands here." }[deskShown]));
   }
-  $("desk-states").replaceChildren(...(groups.length > 2 ? [["All", jobs], ...groups].map(([name, group]) =>
-    filterButton(`${name} ${group.length}`, name === (deskShown || "All"), () => {
-      deskShown = name === "All" ? "" : name;
+  $("desk-states").replaceChildren(...DESK_FILTERS.map((name) => {
+    const tab = make("button", "tab", name);
+    tab.type = "button";
+    tab.setAttribute("aria-pressed", name === deskShown);
+    tab.addEventListener("click", () => {
+      deskShown = name;
       renderDesk();
-    })) : []));
+    });
+    return tab;
+  }));
+  $("desk-add").hidden = deskShown !== "All" || Boolean(state?.private);
   list.replaceChildren(...parts);
+  const queued = [...list.querySelectorAll(".look-next[data-job]")];
+  if (queued.length > 1 && !deskFound) sortable(queued);
+  deskSeen = new Set(deskJobs.map((job) => job.id));
   if (focused) list.querySelector(`[data-task="${focused}"]`)?.focus({ preventScroll: true });
 }
 
-/* "6 min · $0.12 · 4 sources" */
-function deskNumbers(job) {
-  const time = job.worked ? (job.worked < 90 ? `${Math.round(job.worked)} s` : `${Math.round(job.worked / 60)} min`) : "";
-  const cost = job.spent ? (job.spent < 0.005 ? "under 1 cent" : `$${job.spent.toFixed(2)}`) : "";
-  const pages = deskWork(job)?.counts?.sources || job.pages;
-  const guess = job.estimate && !cost ? `probably $${job.estimate.dollars.toFixed(2)}, ${Math.max(1, Math.round(job.estimate.secs / 60))} min` : "";
-  return [time, cost, pages ? some(pages, "source", "sources") : "", guess].filter(Boolean).join(" · ");
+function deskGroup(name, rows) {
+  const box = make("section", "desk-group");
+  box.dataset.group = name;
+  const closed = deskFolded.has(name) && !deskFound;
+  const head = make("button", "group");
+  head.type = "button";
+  head.setAttribute("aria-expanded", !closed);
+  head.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path stroke-width="1.7" d="M3 5l4 4 4-4"/></svg>';
+  head.prepend(make("span", "", name), make("small", "", rows.length));
+  head.addEventListener("click", () => {
+    deskFolded[closed ? "delete" : "add"](name);
+    renderDesk();
+    $("desk-list").querySelector(`[data-group="${name}"] .group`)?.focus({ preventScroll: true });
+  });
+  box.append(head, ...(closed ? [] : rows));
+  return box;
 }
 
 const deskWork = (job) => backgroundJobs.get(job.id);
 
-function deskRow(job) {
-  const row = make("div", `desk-row ${job.status}`);
-  const open = make("button", "desk-job");
-  open.type = "button";
-  open.dataset.task = row.dataset.job = job.id;
-  open.append(make("strong", "", job.goal.split("\n")[0]));
-  // The group already says the state; here is what the group doesn't say.
-  const result = (job.result || "").split("\n")[0];
-  const asked = approvalList.filter((item) => item.job_id === job.id && !item.expired);
-  const note = asked.length ? "" : job.status === "working" ? job.step || "Working out what's next"
-    : isOpen(job) ? (job.status === "needs_you" ? "Waiting for your yes" : ["queued", "paused"].includes(job.status) ? "" : TASK_STATUS[job.status])
-      : job.status === "done" ? result : [TASK_STATUS[job.status], result].filter(Boolean).join(" · ");
-  if (note) open.append(make("span", "", note));
-  const numbers = deskNumbers(job);
-  if (numbers) open.append(make("small", "", numbers));
-  if (isOpen(job) && job.total) {
-    const meter = make("progress");
-    meter.max = job.total;
-    meter.value = job.done;
-    meter.setAttribute("aria-label", `${job.done} of ${job.total} steps done`);
-    open.append(meter);
+/* How far a task is, in percent, by its own checklist */
+function deskPart(job) {
+  if (!isOpen(job)) return ["done", "partial"].includes(job.status) ? 100 : 0;
+  const { completed, total, planned } = deskWork(job) ? taskProgress(deskWork(job)) : { completed: job.done, total: job.total, planned: true };
+  return total && planned ? Math.round(100 * completed / total) : 0;
+}
+
+/* The ring before a task: its colour is the state, the bright part how far it is */
+const RING_ICONS = {
+  ready: "M8.8 12.2l2.2 2.2 4.2-4.6", done: "M8.8 12.2l2.2 2.2 4.2-4.6", paused: "M10.3 9.5v5M13.7 9.5v5",
+  sched: "M12 8v4.300l2.8 1.7", next: "M12 8v4.300l2.8 1.7", failed: "M12 8.3v4.200M12 15.4v.1",
+  idea: "M9.5 15h5M10.5 17.500h3M12 5.500a4.8 4.8 0 0 0-2.7 8.700h5.400A4.8 4.8 0 0 0 12 5.5",
+};
+const RING_LENGTH = 53.4;
+
+function taskRing(look, part = 0) {
+  const ring = make("span", "task-ring");
+  const lit = ["ready", "done"].includes(look) ? 100 : ["work", "needs"].includes(look) ? Math.max(8, part) : ["paused", "failed"].includes(look) ? part : 0;
+  ring.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-base" cx="12" cy="12" r="8.5"/>
+    <circle class="ring-part" cx="12" cy="12" r="8.5" transform="rotate(-90 12 12)" stroke-dasharray="${lit / 100 * RING_LENGTH} 60"/>
+    <path d="${RING_ICONS[look] || ""}"/></svg>`;
+  return ring;
+}
+
+const LOOK_WORDS = { needs: "Needs your yes", work: "Working", ready: "Ready for you", paused: "Paused", stopped: "Stopped",
+  next: "Up next", failed: "Failed", done: "Done", idea: "Suggested", sched: "Scheduled" };
+
+function lookWords(job) {
+  if (job.status === "waiting" || job.status === "partial" || job.status === "uncertain") return TASK_STATUS[job.status];
+  return LOOK_WORDS[lookOf(job)];
+}
+
+/* What the state doesn't say: the step it is on, what it asks, or the first line of the result */
+function deskNote(job) {
+  const asked = approvalList.find((item) => item.job_id === job.id && !item.expired);
+  if (asked) return asked.summary;
+  if (["working", "verifying"].includes(job.status)) return job.step || "working out what's next";
+  if (job.estimate) return `probably $${job.estimate.dollars.toFixed(2)}, ${Math.max(1, Math.round(job.estimate.secs / 60))} min`;
+  return isOpen(job) ? "" : (job.result || "").split("\n").find((line) => line.trim()) || "";
+}
+
+/* "6 min · $0.12" */
+function deskNumbers(job) {
+  const time = job.worked ? (job.worked < 90 ? `${Math.round(job.worked)} s` : `${Math.round(job.worked / 60)} min`) : "";
+  const cost = job.spent ? (job.spent < 0.005 ? "under 1 cent" : `$${job.spent.toFixed(2)}`) : "";
+  return [time, cost].filter(Boolean).join(" · ");
+}
+
+function ago(ts) {
+  const minutes = Math.floor((Date.now() / 1000 - ts) / 60);
+  return minutes < 1 ? "now" : minutes < 60 ? `${minutes} m` : minutes < 1440 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`;
+}
+
+/* One row: ring, name, age, state and note, and one button. quiet: only seen under the mouse. */
+function taskRow({ look, part, title, words, note, age, open, action, quiet, peek }) {
+  const row = make("div", `task look-${look}`);
+  const main = make("button", "open");
+  main.type = "button";
+  const text = make("span", "task-text");
+  const line = make("span", "task-line cut");
+  line.append(make("b", "look-ink", words), note ? `, ${note}` : "");
+  const name = make("span", "task-name");
+  name.append(make("strong", "cut", title), make("small", "", age || ""));
+  text.append(name, line);
+  if (peek) text.append(make("span", "peek", peek));
+  main.append(taskRing(look, part), text);
+  main.addEventListener("click", open);
+  row.append(main);
+  if (action) {
+    const button = make("button", `small task-act${quiet ? " quiet" : ""}`, action[0]);
+    button.type = "button";
+    button.addEventListener("click", action[1]);
+    row.append(button);
   }
-  open.addEventListener("click", () => openTask(job.id, true));
-  row.append(open, ...asked.map(deskApproval));
+  return row;
+}
+
+function deskRow(job) {
+  const look = lookOf(job);
+  const [action, quiet] = { needs: isOpen(job) ? [["See it", () => openTask(job.id, true)]] : [["Done", () => reviewTask(job, true)], true],
+    work: [["Pause", () => deskDo("pause", job.id)], true], ready: [["Done", () => reviewTask(job, true)], true],
+    failed: [["Done", () => reviewTask(job, true)], true], paused: [["Go on", () => deskDo("resume", job.id)]],
+    stopped: [["Again", () => runAgain(job)], true] }[look] || [];
+  const result = plainReply(job.result || "").trim();
+  const row = taskRow({ look, quiet, action, part: deskPart(job), title: job.goal.split("\n")[0], words: lookWords(job),
+    note: deskNote(job), age: ago(job.finished || job.started), open: () => openTask(job.id, true),
+    peek: look === "ready" && result.length > 60 ? result.slice(0, 170) : "" });
+  row.dataset.job = row.querySelector(".open").dataset.task = job.id;
+  row.title = deskNumbers(job);
+  row.classList.toggle("fresh", Boolean(deskSeen) && !deskSeen.has(job.id));
   menuOn(row, () => deskMenu(job));
   return row;
+}
+
+/* What the start page offers is also here, as tasks nobody started yet */
+const ideaRow = (idea) => taskRow({ look: "idea", title: idea.title, words: "Suggested", note: idea.note, open: idea.run,
+  action: [idea.action, idea.run] });
+
+const planRow = (plan) => taskRow({ look: "sched", title: plan.title, words: "Scheduled", note: plan.when, open: () => openPlan(plan),
+  action: plan.run ? ["Run now", ask(plan.run)] : null, quiet: true });
+
+function openPlan(plan) {
+  if (plan.kind === "protocol") $("protocols-button").click();
+  else ask("What is scheduled?")();
+}
+
+function showSuggested(data) {
+  deskIdeas = offersFrom(data).filter((offer) => offer.icon !== "notes" || offer.run === openTalkLog);
+  window.pywebview.api.scheduled().then((plans) => {
+    deskPlans = plans || [];
+    if (!$("desk").hidden && !deskTask) deskChanged();
+  }).catch(console.warn);
 }
 
 /* What can be done with a job, for the right click and the buttons in its thread */
@@ -153,7 +264,7 @@ async function deskDo(action, ...args) {
 
 async function reviewTask(job, done) {
   await window.pywebview.api.review_task(job.id, done);
-  openTask(null, true);
+  if (deskTask) openTask(null, true);
   refreshDesk();
 }
 
@@ -162,18 +273,18 @@ let deskAgain = false;
 async function runAgain(job) {
   await openTask(job.id);
   deskAgain = true;
+  $("desk-send").setAttribute("aria-label", "Start it again");
   $("desk-input").value = job.goal;
   $("desk-input").focus();
-  $("desk-send").textContent = "Start";
-  $("desk-error").textContent = "Change the words if you like, then press Start. It becomes a new task.";
+  $("desk-error").textContent = "Change the words if you like, then press Enter. It becomes a new task.";
 }
 
 /* Waiting jobs can be dragged (or moved with Alt+↑ and Alt+↓) into another order. */
-function sortable(box) {
-  const ids = () => [...box.querySelectorAll(".desk-row")].map((row) => row.dataset.job);
-  for (const row of box.querySelectorAll(".desk-row")) {
+function sortable(rows) {
+  const box = rows[0].parentElement;
+  const ids = () => [...box.querySelectorAll(".look-next[data-job]")].map((row) => row.dataset.job);
+  for (const row of rows) {
     row.draggable = true;
-    row.title = "Drag to change the order";
     row.addEventListener("dragstart", (event) => {
       event.dataTransfer.setData("text/plain", row.dataset.job);
       row.classList.add("dragged");
@@ -188,10 +299,10 @@ function sortable(box) {
     });
     row.addEventListener("keydown", (event) => {
       const other = event.altKey && { ArrowUp: row.previousElementSibling, ArrowDown: row.nextElementSibling }[event.key];
-      if (!other?.matches(".desk-row")) return;
+      if (!other?.matches(".look-next[data-job]")) return;
       event.preventDefault();
       other[event.key === "ArrowUp" ? "before" : "after"](row);
-      row.querySelector(".desk-job").focus();
+      row.querySelector(".open").focus();
       deskDo("order", ids());
     });
   }
@@ -201,10 +312,10 @@ function sortable(box) {
 let deskDropOver = null;
 document.addEventListener("dragover", (event) => {
   if (!event.dataTransfer.types.includes("Files")) return;
-  const over = event.target.closest?.(".desk-row")?.dataset.job || (event.target.closest?.("#desk-thread") ? deskTask : null);
+  const over = event.target.closest?.(".task")?.dataset.job || (event.target.closest?.("#desk-thread") ? deskTask : null);
   if (over === deskDropOver) return;
   document.querySelector(".drop-over")?.classList.remove("drop-over");
-  if (over) (document.querySelector(`.desk-row[data-job="${over}"]`) || $("desk-thread")).classList.add("drop-over");
+  if (over) (document.querySelector(`.task[data-job="${over}"]`) || $("desk-thread")).classList.add("drop-over");
   deskDropOver = over;
   window.pywebview.api.drop_on_task(over);
 });
@@ -215,108 +326,170 @@ document.addEventListener("drop", () => {
 });
 
 async function openTask(id, focus = false) {
+  if (id && stageOn) openDrawer("chat");
   if (id === deskTask) return;
   const before = deskTask;
   deskTask = id;
-  window.pywebview?.api.look_at_task(id);
-  $("desk-list").hidden = Boolean(id);
-  $("desk-thread").hidden = $("desk-back").hidden = !id;
-  $("desk-title").hidden = $("desk-tools").hidden = Boolean(id);
-  $("desk-repeat").hidden = true;
+  deskThread = null;
+  deskTab = "steps";
   deskAgain = false;
-  $("desk-send").textContent = "Send";
-  $("desk-error").textContent = "";
-  $("desk-input").value = "";
+  $("desk-send").setAttribute("aria-label", "Send to this task");
+  window.pywebview?.api.look_at_task(id);
+  $("desk-all").hidden = Boolean(id);
+  $("desk-thread").hidden = !id;
+  document.body.classList.toggle("task-open", Boolean(id));
+  $("desk-repeat").hidden = true;
+  $("desk-error").textContent = $("desk-input").value = "";
+  aboutLine(null);
   $("desk-messages").replaceChildren();
+  $("desk-tabs").replaceChildren();
+  closeFile();
   if (id) {
     if ($("desk").hidden) toggleDesk(true);
-    await renderThread();
+    $("desk-title").textContent = (deskJobs.find((one) => one.id === id)?.goal || "").split("\n")[0];
+    await renderThread(true);
     $("desk-messages").scrollTop = $("desk-messages").scrollHeight;
-    if (focus && deskTask === id) $("desk-input").focus({ preventScroll: true });
+    if (focus && deskTask === id) $("desk-back").focus({ preventScroll: true });
   } else {
     renderDesk();
     if (focus) $("desk-list").querySelector(`[data-task="${before}"]`)?.focus({ preventScroll: true });
   }
 }
 
-async function renderThread() {
+async function renderThread(first = false) {
   const id = deskTask;
   const thread = await window.pywebview.api.task_thread(id);
   if (id !== deskTask) return;
   if (!thread) return openTask(null);
+  deskThread = thread;
   const job = deskJobs.find((one) => one.id === id) || { id, goal: thread.goal, status: "done", reviewed: true };
+  const files = thread.files || [];
+  // A finished task shows what it made; while it works you watch the steps.
+  if (first && files.length && !isOpen(job)) deskTab = files[0].id;
+  if (deskTab !== "steps" && !files.some((file) => file.id === deskTab)) deskTab = "steps";
+  $("desk-title").textContent = thread.goal.split("\n")[0];
+  const line = $("desk-state");
+  line.className = `desk-state look-${lookOf(job)}`;
+  const numbers = deskNumbers(job);
+  line.replaceChildren(make("b", "look-ink", lookWords(job)), make("span", "", [isOpen(job) ? deskNote(job) : "", numbers].filter(Boolean).map((part) => `, ${part}`).join("")));
+  renderDeskTabs(job, files);
+  renderThreadSteps(job, thread);
+  renderDeskActions(job);
+  $("desk-messages").hidden = deskTab !== "steps";
+  $("desk-file").hidden = deskTab === "steps";
+  if (deskTab !== "steps") showFile(files.find((file) => file.id === deskTab));
+  $("desk-input").placeholder = isOpen(job) ? "Change something in this task" : "Go on with this task";
+  $("desk-input").setAttribute("aria-label", $("desk-input").placeholder);
+}
+
+/* The steps are the newest the window knows; after the end the saved ones. */
+const deskSteps = (job, thread) => (isOpen(job) && deskWork(job)?.steps.length ? deskWork(job).steps : thread.steps || []);
+
+const STEP_ICONS = {
+  ok: "M5 10.500l3.3 3.300L15 7", running: "M10 5v5l3 2", asking: "M10 5.500v5M10 13.800v.1", error: "M6 6l8 8M14 6l-8 8",
+  stopped: "M6 10h8", unknown: "M10 5.500v5M10 13.800v.1", plan: "M10 6.500a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7",
+};
+
+function deskStep(step) {
+  if (step.status === "thought") return make("p", "think", step.title);
+  const row = make("div", `step ${step.status}`);
+  row.innerHTML = `<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.7" d="${STEP_ICONS[step.status] || STEP_ICONS.ok}"/></svg>`;
+  const text = make("div", "step-words", step.title);
+  const detail = [STEP_STATE[step.status], step.detail].filter(Boolean).join(" · ");
+  if (detail) text.append(make("small", "", detail));
+  for (const source of (step.sources || []).filter((one) => one.url?.startsWith("https://"))) text.append(link(source.title || source.url, source.url));
+  row.append(text, make("small", "step-time", step.secs >= 0.1 ? `${step.secs.toFixed(1)} s` : ""));
+  return row;
+}
+
+/* Steps and thinking: what you asked, every step with the thoughts between them, what is left of
+   the plan, then what was said about it. */
+function renderThreadSteps(job, thread) {
   const box = $("desk-messages");
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-  const nodes = thread.messages.map((item) => {
+  const [asked, ...said] = thread.messages.map((item) => {
     const bubble = make("div", `desk-message ${item.who}`);
     if (item.who === "jarvis") renderReply(bubble, item.text);
     else bubble.textContent = item.text;
     return bubble;
   });
-  if (isOpen(job)) nodes.push(deskProgress(job));
-  if (thread.steps?.length || thread.sources?.length) nodes.push(howItWasDone(thread, box.querySelector(".desk-how")?.open));
-  const asked = approvalList.filter((item) => item.job_id === id && !item.expired);
-  nodes.push(...asked.map(deskApproval));
-  box.replaceChildren(...nodes);
-  if (atEnd) box.scrollTop = box.scrollHeight;
-  renderDeskActions(job);
-  const live = isOpen(job);
-  $("desk-input").placeholder = live ? "Change this task" : "Go on with this task";
-  $("desk-input").setAttribute("aria-label", $("desk-input").placeholder);
-}
-
-/* While it works: its plan as a checklist, or the step it is on. */
-function deskProgress(job) {
-  const box = make("div", "desk-progress");
-  const work = backgroundJobs.get(job.id);
-  box.append(make("p", "desk-state " + job.status, job.status === "working" ? job.step || "Working out what's next" : TASK_STATUS[job.status]));
-  if (work?.plan?.length) box.append(planList(work.plan));
-  return box;
-}
-
-function howItWasDone(thread, open) {
-  const box = make("details", "desk-how");
-  box.open = Boolean(open);
-  box.append(make("summary", "", ["How it was done", thread.steps?.length && some(thread.steps.length, "step", "steps"),
-    thread.sources?.length && some(thread.sources.length, "source", "sources")].filter(Boolean).join(" · ")));
-  const list = make("ol");
-  for (const step of thread.steps || []) {
-    const line = make("li", step.status, step.title);
-    if (step.detail) line.append(make("small", "", step.detail));
-    if (step.secs) line.append(make("small", "", `${step.secs.toFixed(1)} s`));
-    list.append(line);
+  const steps = deskSteps(job, thread).map(deskStep);
+  const left = isOpen(job) ? (deskWork(job)?.plan || []).filter((item) => !item.done).map((item) => deskStep({ title: item.text, status: "plan" })) : [];
+  if (job.status === "working" && !steps.some((step) => step.matches(".running"))) {
+    steps.push(deskStep({ title: "Working out what's next", status: "running" }));
   }
   const pages = make("div", "sources");
   pages.append(...(thread.sources || []).filter((one) => one.url?.startsWith("https://")).map((one) => link(one.title || one.url, one.url)));
-  box.append(list, pages);
-  return box;
+  const waiting = approvalList.filter((item) => item.job_id === job.id && !item.expired).map(deskApproval);
+  box.replaceChildren(...[asked, ...steps, ...left, ...waiting, ...said, pages.childElementCount ? pages : null].filter(Boolean));
+  if (atEnd) box.scrollTop = box.scrollHeight;
+  const newest = deskSteps(job, thread).at(-1);
+  $("desk-last").hidden = deskTab === "steps" || !newest;
+  if (newest) $("desk-last").replaceChildren(deskStep(newest));
+}
+
+function renderDeskTabs(job, files) {
+  const tabs = [{ id: "steps", name: "Steps and thinking", busy: job.status === "working" }, ...files];
+  const shows = JSON.stringify([tabs, deskTab]);
+  if ($("desk-tabs").dataset.shows === shows && $("desk-tabs").childElementCount) return;
+  $("desk-tabs").dataset.shows = shows;
+  $("desk-tabs").replaceChildren(...tabs.map((tab) => {
+    const button = make("button", "tab");
+    button.type = "button";
+    button.setAttribute("aria-pressed", tab.id === deskTab);
+    button.append(make("i", tab.busy ? "tab-dot busy" : tab.id === "steps" ? "tab-dot" : "tab-dot file-dot"), tab.name);
+    button.addEventListener("click", () => {
+      deskTab = tab.id;
+      renderThread();
+    });
+    return button;
+  }));
 }
 
 function deskApproval(item) {
   const box = make("div", "desk-approval");
   box.append(make("p", "", item.summary));
-  if (item.preview) box.append(make("p", "note", item.preview));
+  if (item.preview) box.append(make("p", "confirm-preview", item.preview));
   const buttons = make("div", "job-actions");
-  buttons.append(smallButton("Yes", () => answerApproval(item.id, true)), smallButton("No", () => answerApproval(item.id, false)));
+  const yes = make("button", "yes", "Yes");
+  yes.type = "button";
+  yes.addEventListener("click", () => answerApproval(item.id, true));
+  buttons.append(yes, smallButton("No", () => answerApproval(item.id, false)));
   box.append(buttons);
   return box;
 }
 
+/* The one or two things you probably want, and the rest behind ⋯ */
 function renderDeskActions(job) {
-  const buttons = deskMenu(job).map(([label, action]) => smallButton(label, action));
-  const labels = buttons.map((button) => button.textContent).join();
-  if ($("desk-actions").dataset.shows === job.id + labels) return; // keep a button under the pointer
-  $("desk-actions").dataset.shows = job.id + labels;
-  $("desk-actions").replaceChildren(...buttons);
+  const menu = deskMenu(job);
+  const waiting = approvalList.find((item) => item.job_id === job.id && !item.expired);
+  const first = waiting ? [["Yes", () => answerApproval(waiting.id, true)], ["Not yet", () => answerApproval(waiting.id, false)]]
+    : menu.filter(([label]) => ["Pause", "Go on", "Stop task", "Mark as done", "Open report"].includes(label));
+  const rest = menu.filter(([label]) => !first.some(([one]) => one === label));
+  const shows = [job.id, waiting?.id, ...first.map(([label]) => label)].join();
+  if ($("desk-actions").dataset.shows === shows) return; // keep a button under the pointer
+  $("desk-actions").dataset.shows = shows;
+  const more = make("button", "icon", "⋯");
+  more.type = "button";
+  more.setAttribute("aria-label", "More");
+  more.setAttribute("aria-haspopup", "menu");
+  more.addEventListener("click", () => showMenu(more, rest));
+  $("desk-actions").replaceChildren(...first.map(([label, action]) => {
+    const button = make("button", { Yes: "yes", "Mark as done": "keep", "Go on": "keep" }[label] || "small", label);
+    button.type = "button";
+    button.addEventListener("click", action);
+    return button;
+  }), ...(rest.length ? [more] : []));
 }
 
 async function sendToTask(event) {
   event.preventDefault();
-  const text = $("desk-input").value.trim();
+  const typed = $("desk-input").value.trim();
   const id = deskTask;
-  if (!text || !id) return;
+  if (!typed || !id) return;
+  const text = withLine(typed);
   if (deskAgain) {
-    if (await deskDo("again", id, text)) openTask(null, true);
+    if (await deskDo("again", id, typed)) openTask(null, true);
     return;
   }
   $("desk-send").disabled = true;
@@ -327,6 +500,8 @@ async function sendToTask(event) {
     if (answer?.error) $("desk-error").textContent = answer.error;
     else {
       $("desk-input").value = "";
+      aboutLine(null);
+      deskTab = "steps";
       await refreshDesk();
       $("desk-messages").scrollTop = $("desk-messages").scrollHeight;
     }
@@ -337,14 +512,32 @@ async function sendToTask(event) {
   }
 }
 
-$("desk-button").addEventListener("click", () => {
-  deskClosedByUser = !$("desk").hidden;
-  toggleDesk($("desk").hidden, true);
+$("desk-button").addEventListener("click", () => chooseDesk(true));
+$("tasks-button").addEventListener("click", () => {
+  if (deskTask) openTask(null);
+  else chooseDesk($("desk").hidden);
 });
-$("stage-tasks").addEventListener("click", () => toggleDesk($("desk").hidden, true));
-$("desk-close").addEventListener("click", () => {
-  deskClosedByUser = true;
-  toggleDesk(false, true);
+$("desk-close").addEventListener("click", () => chooseDesk(false));
+$("desk-last").addEventListener("click", () => {
+  deskTab = "steps";
+  renderThread();
+});
+$("desk-search").addEventListener("click", () => {
+  const open = $("desk-search-row").hidden;
+  $("desk-search-row").hidden = !open;
+  $("desk-search").setAttribute("aria-pressed", open);
+  if (open) return $("desk-find").focus();
+  $("desk-find").value = "";
+  deskFound = null;
+  renderDesk();
+});
+$("desk-add").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const goal = $("desk-new").value.trim();
+  if (!goal || cannotAsk()) return;
+  $("desk-new").value = "";
+  hideBanner();
+  window.pywebview.api.send_text(`Do this in the background: ${goal}`);
 });
 let deskFindTimer = 0;
 $("desk-find").addEventListener("input", () => {
@@ -354,6 +547,7 @@ $("desk-find").addEventListener("input", () => {
     const found = words ? await window.pywebview.api.task("find", words) : null;
     if (words !== $("desk-find").value.trim()) return;
     deskFound = Array.isArray(found) ? found : null;
+    deskShown = "All";
     renderDesk();
   }, 180);
 });
@@ -371,25 +565,13 @@ $("desk-repeat").addEventListener("submit", async (event) => {
   $("desk-repeat").hidden = true;
   $("desk-error").textContent = `It will run at ${$("desk-repeat-time").value}, while Jarvis is open. “What is scheduled?” lists it.`;
 });
-$("desk-wide").addEventListener("click", () => setDeskWide(!document.body.classList.contains("desk-wide")));
-
-/* Wide: the list as columns side by side, a thread with room for its tables */
-function setDeskWide(on) {
-  document.body.classList.toggle("desk-wide", on);
-  $("desk-wide").setAttribute("aria-pressed", on);
-  $("desk-wide").title = on ? "Narrow view" : "Wide view";
-  saveLayout({ desk_wide: on || null });
-  document.dispatchEvent(new Event("drawer-change"));
-}
 document.addEventListener("layout-ready", () => {
-  resizable($("desk-edge"), $("desk"), "desk", { side: "left", least: 300, most: () => innerWidth * 0.7,
-    also: (width) => document.body.style.setProperty("--desk", width ? `${width}px` : "") });
-  if (layout.desk_wide) setDeskWide(true);
+  resizable($("desk-edge"), $("desk"), "desk", { side: "left", least: 300, most: () => innerWidth * 0.7 });
+  if (!layout.desk_closed && !layout.simple && innerWidth >= DESK_OPENS_FROM) toggleDesk(true);
 });
 $("desk-back").addEventListener("click", () => openTask(null, true));
 $("desk-form").addEventListener("submit", sendToTask);
 document.addEventListener("jobs-changed", (event) => {
-  if (event.detail?.started && !stageOn && !deskClosedByUser && innerWidth >= DESK_OPENS_BY_ITSELF && $("desk").hidden) toggleDesk(true);
   deskChanged();
 });
 document.addEventListener("privacy-changed", () => {

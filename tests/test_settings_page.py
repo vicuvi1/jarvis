@@ -221,7 +221,7 @@ def test_only_a_new_profile_gets_the_guide_and_still_records_nothing(tmp_path, m
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 from scripts.ui_tour import answers
-from tests.desktop_page import chromium, initial_state, open_page, send
+from tests.desktop_page import chromium, initial_state, open_page, press, send
 
 
 @pytest.fixture(scope="module")
@@ -238,7 +238,7 @@ def prefs_calls(page):
 
 def test_finding_a_setting_goes_right_to_it(browser):
     page, errors = open_page(browser, width=1440, height=900, answers=answers())
-    page.click("#settings-button")
+    press(page, "#settings-button")
     page.wait_for_selector(".plugin-line", state="attached")
     page.fill("#settings-find", "mic gain")
     page.keyboard.press("Enter")

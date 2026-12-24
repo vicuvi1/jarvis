@@ -16,17 +16,16 @@
 .found-row b { color: var(--faint); font-weight: 500; }
 mark { border-radius: 3px; background: var(--warning-soft); color: var(--warning); }
 
-.sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.sources :is(a, button) { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-full); color: var(--muted); font-size: var(--fs-caption); text-decoration: none; background: none; cursor: pointer; }
+.message .sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.message .sources :is(a, button) { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-full); color: var(--muted); font-size: var(--fs-caption); text-decoration: none; background: none; cursor: pointer; }
 .used { align-items: center; }
-.wrong.cost { opacity: 1; padding: 1px 4px; color: var(--faint); }
-.sources :is(a, button):hover { background: var(--fill-strong); color: var(--text); }
+.wrong.cost { padding: 1px 4px; color: var(--faint); }
+.message .sources :is(a, button):hover { background: var(--fill-strong); color: var(--text); }
 .next-steps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .folded { max-height: 420px; overflow: hidden !important; mask-image: linear-gradient(#000 70%, transparent); }
 .fold-button { align-self: start; margin: -4px 0 6px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-full); background: none; color: var(--accent); font-size: var(--fs-caption); cursor: pointer; }
 .fold-button:hover { background: var(--fill-strong); }
 
-.ask { position: relative; }
 .slash { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 6; max-height: 330px; overflow-y: auto; padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface-3); box-shadow: var(--shadow-float); }
 .slash[hidden], .ask-route[hidden], .to-newest[hidden], .ask-about[hidden] { display: none; }
 .slash-row { display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); font-size: var(--fs-small); text-align: left; cursor: pointer; }
@@ -35,25 +34,15 @@ mark { border-radius: 3px; background: var(--warning-soft); color: var(--warning
 .slash-row span { color: var(--muted); }
 .slash-row small { margin-left: auto; overflow: hidden; color: var(--faint); font-size: var(--fs-caption); text-overflow: ellipsis; white-space: nowrap; }
 .ask-route { margin-left: auto; margin-right: 8px; align-self: center; color: var(--faint); font-size: var(--fs-caption); white-space: nowrap; }
-.ask-route:not([hidden]) + * { margin-left: 0 !important; }
 
-.to-newest-row { position: relative; width: var(--column); height: 0; }
-.to-newest { position: absolute; right: 0; bottom: 14px; z-index: 3; width: 36px; height: 36px; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface-3); box-shadow: var(--shadow-float); color: var(--text); font-size: var(--fs-body); cursor: pointer; }
-.to-newest:hover { background: var(--fill-strong); }
 .ask-about { position: fixed; z-index: 8; padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-full); background: var(--surface-3); box-shadow: var(--shadow-float); color: var(--accent); font-size: var(--fs-small); cursor: pointer; }
-
-/* Running timers stand in the top bar, where they cover nothing. */
-header > .glance { flex: 1 1 0; flex-wrap: nowrap; justify-content: flex-start; width: auto; min-width: 0; margin: 0 14px 0 0; overflow: hidden; }
-header > .glance .glance-chip { flex: 0 1 auto; min-width: 0; }
-.stage-timers { display: flex; gap: 8px; margin-left: 14px; }
-.stage-timers:empty { display: none; }
 
 /* The edge of a panel that can be dragged (layout.js) */
 .panel-edge { position: absolute; z-index: 2; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
 .panel-edge:hover, .panel-edge:focus-visible { outline: none; background: linear-gradient(90deg, transparent 3px, var(--accent) 3px 5px, transparent 5px); }
 
 /* The start page's "Since yesterday", and a habit's week */
-.since { width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--fill); text-align: left; }
+.since { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--raised); text-align: left; }
 .since-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-caption); color: var(--muted); }
 .since-lines { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .since-lines .link { padding: 2px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
@@ -72,3 +61,29 @@ header > .glance .glance-chip { flex: 0 1 auto; min-width: 0; }
 .chip-action { margin-left: 6px; padding: 0 6px; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .chip-action:hover { text-decoration: underline; }
 .clip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A new picture is uncovered from the top while it zooms out. The cover has the colour of what
+   is behind it and is gone (scaleY(0)) whenever the animation doesn't run. */
+.reveal { position:relative; }
+.reveal::after {
+  content:"";
+  position:absolute;
+  inset:-1px; /* no hairline of the picture at the edge */
+  background:var(--bg);
+  transform:scaleY(0);
+  transform-origin:bottom;
+  pointer-events:none;
+  animation:reveal-cover .7s cubic-bezier(.65,0,.2,1) backwards;
+}
+.message .reveal::after { background:var(--bubble); }
+.board-card .reveal::after { background:var(--surface-1); }
+.reveal :is(img,video) { animation:reveal-zoom 1s cubic-bezier(.22,.76,.2,1) backwards; }
+/* On a report the pictures follow their cards, one after the other. */
+.board-card .reveal, .board-card .reveal::after, .board-card .reveal img { animation-delay:inherit; }
+@keyframes reveal-cover { from { transform:scaleY(1); } }
+@keyframes reveal-zoom { from { transform:scale(1.22); } }
+body:is([data-graphics="minimal"],[data-motion="still"],[data-motion-budget="low"]) .reveal :is(img,video) { animation:none !important; }
+body:is([data-graphics="minimal"],[data-motion="still"],[data-motion-budget="low"]) .reveal::after { animation:none !important; }
+@media(prefers-reduced-motion:reduce) {
+  .reveal::after, .reveal :is(img,video) { animation:none !important; }
+}
