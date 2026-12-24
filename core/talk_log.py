@@ -7,7 +7,7 @@ and no internet. A page asks with a query like
      "flags": ["slow"], "day": "2026-12-24", "after": 812}
 
 where every part may be missing. "day" starts the list at the end of that day, "after" is the
-last turn the page already has.
+last turn the page already has, "size" how many turns to give at once.
 """
 import csv
 import io
@@ -30,6 +30,7 @@ STRIP_DAYS = 35
 HEARD_WRONG = {"Nothing understood", CORRECTED, REPEATED}
 BAD, GOOD = -1, 1
 YOUR_NOTE, YOU_MARKED = "Your note", "You marked it as bad"
+MAX_NOTE = 500
 HOW = {"key": "Talk key", "voice": "Voice", "typed": "Typed", "button": "Confirmation button",
        "phone": "Phone", "jarvis": "Jarvis on its own"}
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -200,38 +201,48 @@ def parse_day(text: str, today: date | None = None) -> str | None:
 
 # What the user says about a turn
 
-def star(db: sqlite3.Connection, turn_id: int, on: bool):
-    db.execute("UPDATE turns SET starred = ? WHERE id = ?", (1 if on else None, int(turn_id)))
+def star(db: sqlite3.Connection, ids: list[int], on: bool):
+    db.executemany("UPDATE turns SET starred = ? WHERE id = ?", [(1 if on else None, int(one)) for one in ids])
 
 
-def rate(db: sqlite3.Connection, turn_id: int, rating: int | None):
+def rate(db: sqlite3.Connection, ids: list[int], rating: int | None):
     """Good (1), bad (-1) or neither. A bad one goes into the report, a good one is listed there
     as something that must stay as it is."""
     rating = rating if rating in (GOOD, BAD) else None
-    db.execute("UPDATE turns SET rating = ? WHERE id = ?", (rating, int(turn_id)))
-    in_report(db, turn_id, YOU_MARKED, "You marked this answer as bad." if rating == BAD else "")
+    db.executemany("UPDATE turns SET rating = ? WHERE id = ?", [(rating, int(one)) for one in ids])
+    in_report(db, YOU_MARKED, dict.fromkeys(ids, "You marked this answer as bad." if rating == BAD else ""))
 
 
-def set_note(db: sqlite3.Connection, turn_id: int, note: str):
-    """What should have happened, in the user's words: it goes into the report with the turn."""
-    note = " ".join(note.split())[:500]
-    db.execute("UPDATE turns SET note = ? WHERE id = ?", (note or None, int(turn_id)))
-    in_report(db, turn_id, YOUR_NOTE, note)
+def set_notes(db: sqlite3.Connection, notes: dict[int, str]):
+    """turn id -> what should have happened, in the user's words: it goes into the report with the
+    turn. "" takes the note away."""
+    notes = {turn_id: " ".join(note.split())[:MAX_NOTE] for turn_id, note in notes.items()}
+    db.executemany("UPDATE turns SET note = ? WHERE id = ?", [(note or None, int(one)) for one, note in notes.items()])
+    in_report(db, YOUR_NOTE, notes)
 
 
-def in_report(db: sqlite3.Connection, turn_id: int, kind: str, detail: str):
-    """One entry of this kind for the turn in the mistakes database, or none (detail "")."""
-    db.execute("DELETE FROM mistakes WHERE turn_id = ? AND kind = ?", (int(turn_id), kind))
-    row = db.execute("SELECT ts, text, answered_by, actions, reply FROM turns WHERE id = ?",
-                     (int(turn_id),)).fetchone()
-    if not detail or not row:
-        return
-    ts, text, answered_by, actions, reply = row
-    actions = [{"name": one["name"], "args": one["args"], "status": one["status"]}
-               for one in json.loads(actions or "[]")]
-    db.execute("INSERT INTO mistakes (ts, turn_id, kind, detail, said, answered_by, actions, reply) "
-               "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-               (ts, int(turn_id), kind, detail, text, answered_by, json.dumps(actions), reply))
+def with_note(old: str | None, new: str) -> str:
+    """A turn that has a note already keeps it, with the new one after it."""
+    return old if old and new in old else f"{old}; {new}" if old else new
+
+
+def in_report(db: sqlite3.Connection, kind: str, details: dict[int, str]):
+    """One entry of this kind for each turn in the mistakes database, or none where the detail is "" ."""
+    db.executemany("DELETE FROM mistakes WHERE turn_id = ? AND kind = ?", [(int(one), kind) for one in details])
+    entries = []
+    for turn_id, ts, text, answered_by, actions, reply in rows_of(
+            db, [one for one, detail in details.items() if detail], "id, ts, text, answered_by, actions, reply"):
+        actions = [{"name": one["name"], "args": one["args"], "status": one["status"]}
+                   for one in json.loads(actions or "[]")]
+        entries.append((ts, turn_id, kind, details[turn_id], text, answered_by, json.dumps(actions), reply))
+    db.executemany("INSERT INTO mistakes (ts, turn_id, kind, detail, said, answered_by, actions, reply) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", entries)
+
+
+def rows_of(db: sqlite3.Connection, ids: list[int], columns: str) -> list[tuple]:
+    """These columns of the turns with these ids."""
+    return db.execute(f"SELECT {columns} FROM turns WHERE id IN (SELECT value FROM json_each(?))",
+                      (json.dumps([int(one) for one in ids]),)).fetchall()
 
 
 def delete_turns(db: sqlite3.Connection, folder: Path, ids: list[int]) -> int:

@@ -907,6 +907,10 @@
       <p id="talk-keys" class="talk-keys"><kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>Space</kbd> play · <kbd>E</kbd> fix the words · <kbd>X</kbd> select · <kbd>Shift</kbd> <kbd>↓</kbd> select on · <kbd>Ctrl</kbd> <kbd>A</kbd> all · <kbd>S</kbd> star · <kbd>G</kbd> good · <kbd>B</kbd> bad · <kbd>N</kbd> note · <kbd>/</kbd> search · <kbd>Esc</kbd> back</p>
       <div id="talk-picked" class="talk-picked" hidden>
         <span id="talk-sums"></span>
+        <button id="talk-star" type="button" class="secondary small" title="Star, or take the star off (S)">★ Star</button>
+        <button id="talk-good" type="button" class="secondary small" aria-label="Good" title="Good (G)">👍</button>
+        <button id="talk-bad" type="button" class="secondary small" aria-label="Bad" title="Bad (B)">👎</button>
+        <button type="button" class="secondary small" popovertarget="talk-note-form" title="The same note on all of them (N)">Note…</button>
         <form id="talk-ask" class="inline-form" autocomplete="off">
           <input id="talk-question" type="text" maxlength="300" placeholder="Ask about these, or name a protocol" aria-label="A question about the selected turns, or a name for a protocol">
           <button type="submit" class="secondary small">Ask</button>
@@ -922,6 +926,11 @@
       <form id="talk-view-form" class="talk-menu" popover autocomplete="off">
         <label>Name of this view<input id="talk-view-name" type="text" maxlength="40" placeholder="Misheard this week"></label>
         <p class="note">Keeps the search, the filters and the columns.</p>
+        <button type="submit" class="secondary small">Save</button>
+      </form>
+      <form id="talk-note-form" class="talk-menu" popover autocomplete="off">
+        <label>What should have happened?<input id="talk-many-note" type="text" maxlength="500" autofocus></label>
+        <p class="note">On every selected turn. A turn that has a note keeps it, with this one after it.</p>
         <button type="submit" class="secondary small">Save</button>
       </form>
       <div id="talk-export" class="talk-menu" popover>

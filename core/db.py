@@ -98,8 +98,18 @@ class SharedConnection(sqlite3.Connection):
             return Rows(super().execute(sql, parameters))
 
     def executemany(self, sql: str, parameters) -> Rows:
+        """All of them or none, written to the disk once (a write per row takes seconds for thousands)."""
         with self.lock:
-            return Rows(super().executemany(sql, parameters))
+            if self.in_transaction:
+                return Rows(super().executemany(sql, parameters))
+            super().execute("BEGIN")
+            try:
+                rows = Rows(super().executemany(sql, parameters))
+            except BaseException:
+                super().execute("ROLLBACK")
+                raise
+            super().execute("COMMIT")
+            return rows
 
     def executescript(self, script: str) -> Rows:
         with self.lock:

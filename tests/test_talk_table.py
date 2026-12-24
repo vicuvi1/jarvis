@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from core import mistakes, talk_log
 from tests.desktop_page import chromium, open_page
 from tests.test_desktop_app import make_app
 from tests.test_talk_log import add
@@ -189,3 +190,50 @@ def test_esc_goes_back_one_step_at_a_time(log):
     assert log.page.evaluate("talkChosen") == log.ids[0], "the arrows go on from the same row"
     log.keys("Escape", "Escape")
     assert log.page.locator("#talk-log").is_hidden()
+
+
+# Changing many rows together
+
+def test_a_star_a_mark_and_a_note_go_on_every_selected_turn(log, app):
+    log = log(*[f"Question {number}" for number in range(6)])
+    talk_log.set_notes(app.db, {log.ids[1]: "too long"})
+    log.keys("ArrowDown", "Shift+ArrowDown", "Shift+ArrowDown", "s")
+    log.says("Starred 3 turns.")
+    assert [log.value("starred", place) for place in range(4)] == [1, 1, 1, None]
+    assert log.page.locator("#talk-flags button:has-text('Starred 3')").is_visible(), "the counts are fresh"
+    log.keys("b")
+    log.says("Marked 3 turns as bad.")
+    log.keys("n")
+    log.page.keyboard.type("should be shorter")
+    log.keys("Enter")
+    log.says("Added the note to 3 turns.")
+    assert [log.value("note", place) for place in range(4)] == \
+        ["should be shorter", "too long; should be shorter", "should be shorter", None]
+    report = mistakes.report(app.db)
+    assert "You marked it as bad: 3" in report and "Your note: 3" in report
+
+    log.keys("s", "b")
+    log.says("Took the mark off 3 turns.")
+    assert [log.value("starred", place) for place in range(3)] == [log.value("rating", place) for place in range(3)] == [None] * 3
+    assert len(picked(log)) == 3, "they stay selected for the next change"
+
+
+def test_without_a_selection_only_the_chosen_turn_changes(log):
+    log = log("Next song", "Volume to 30")
+    log.keys("ArrowDown", "ArrowDown", "s", "g")
+    log.page.wait_for_function("talkRows[1].rating === 1")
+    assert [log.value("starred", 0), log.value("starred", 1), log.value("rating", 1)] == [None, 1, 1]
+
+
+def test_changing_many_rows_keeps_the_place_in_the_list(log):
+    log = log(*["Next song"] * 230)
+    log.keys("ArrowDown", "End")
+    log.page.wait_for_function("talkRows.length === 200")
+    log.keys("End")
+    log.page.wait_for_function("talkRows.length === 230")
+    log.keys("End", "Shift+ArrowUp")
+    before = log.page.evaluate("$('turns').scrollTop")
+    log.keys("s")
+    log.says("Starred 2 turns.")
+    assert before > 3000 and abs(log.page.evaluate("$('turns').scrollTop") - before) < 40
+    assert log.page.evaluate("talkRows.length") == 230

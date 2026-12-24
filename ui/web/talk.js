@@ -86,9 +86,10 @@ function countOnTab(name, count) {
 
 /* Loading: the first page brings the counts, scrolling down brings older turns */
 
-async function loadTalk() {
+/* keep: the same rows again, in the same place, with fresh counts (after changing many of them) */
+async function loadTalk(keep = false) {
   const asked = ++talkAsked;
-  const answer = await talk("page", talkQuery);
+  const answer = await talk("page", keep ? { ...talkQuery, size: talkRows.length } : talkQuery);
   if (asked !== talkAsked || !answer) return;
   talkRows = answer.turns;
   talkMore = answer.more;
@@ -101,8 +102,9 @@ async function loadTalk() {
   renderTalkFilters();
   renderProblemKinds();
   renderTalkTable();
-  $("turns").scrollTop = 0;
+  if (!keep) $("turns").scrollTop = 0;
   if (talkChosen && !talkTurn(talkChosen)) chooseTurn(null);
+  else if (keep && !$("talk-detail").hidden) renderTalkDetail(talkTurn(talkChosen));
 }
 
 async function loadMoreTalk() {
@@ -221,7 +223,8 @@ function renderTalkStrip() {
 function openMenu(menu, button) {
   menu.showPopover({ source: button });
   const box = button.getBoundingClientRect();
-  menu.style.top = `${Math.min(box.bottom + 6, innerHeight - menu.offsetHeight - 12)}px`;
+  const below = box.bottom + 6 + menu.offsetHeight < innerHeight;
+  menu.style.top = `${Math.max(12, below ? box.bottom + 6 : box.top - menu.offsetHeight - 6)}px`;
   menu.style.left = `${Math.max(12, Math.min(box.left, innerWidth - menu.offsetWidth - 12))}px`;
 }
 
@@ -526,9 +529,9 @@ function renderTalkDetail(turn) {
   head.append(make("h3", "", saidIn(turn)), crossButton("Close the details", closeTalkDetail));
   const buttons = make("div", "filters");
   buttons.append(
-    pressedButton("★ Star", turn.starred, "Star: keeps the recording (S)", () => starTurn(turn.id)),
-    pressedButton("👍", turn.rating === 1, "Good: keep it like this (G)", () => rateTurn(turn.id, 1)),
-    pressedButton("👎", turn.rating === -1, "Bad: into the report (B)", () => rateTurn(turn.id, -1)),
+    pressedButton("★ Star", turn.starred, "Star: keeps the recording (S)", () => starTurns([turn.id])),
+    pressedButton("👍", turn.rating === 1, "Good: keep it like this (G)", () => rateTurns([turn.id], 1)),
+    pressedButton("👎", turn.rating === -1, "Bad: into the report (B)", () => rateTurns([turn.id], -1)),
     smallButton("Copy for Claude", async () => talkNote(await talk("copy", [turn.id]) ? "Copied. Paste it to Claude." : "Windows didn't let Jarvis use the clipboard. Try again.")));
   if (turn.text) buttons.append(smallButton("Ask it again", () => askFromTalk(turn.text)));
   if (turn.conversation) {
@@ -591,7 +594,7 @@ function noteField(turn) {
   field.value = turn.note || "";
   field.addEventListener("change", async () => {
     turn.note = field.value.trim();
-    await talk("note", turn.id, turn.note);
+    await talk("note", [turn.id], turn.note);
     redrawTurn(turn.id);
     talkNote(turn.note ? "Noted for the report." : "Note removed.");
   });
@@ -599,20 +602,42 @@ function noteField(turn) {
   return label;
 }
 
-async function starTurn(id) {
-  const turn = talkTurn(id);
-  turn.starred = turn.starred ? null : 1;
-  await talk("star", id, Boolean(turn.starred));
-  redrawTurn(id);
-  if (id === talkChosen) renderTalkDetail(turn);
+/* What S, G, B and N are about: the selected turns, or else the chosen one */
+const theseTurns = () => (talkPicked.size ? [...talkPicked] : talkChosen ? [talkChosen] : []);
+
+/* After a change: one turn is drawn again, for several the whole table with its counts */
+async function turnsChanged(ids, text) {
+  if (ids.length > 1) {
+    await loadTalk(true);
+    talkNote(text);
+  } else {
+    redrawTurn(ids[0]);
+    if (ids[0] === talkChosen) renderTalkDetail(talkTurn(ids[0]));
+  }
 }
 
-async function rateTurn(id, rating) {
-  const turn = talkTurn(id);
-  turn.rating = turn.rating === rating ? null : rating;
-  await talk("rate", id, turn.rating);
-  redrawTurn(id);
-  if (id === talkChosen) renderTalkDetail(turn);
+/* Pressed again it takes the star or mark away, but only when all of them have it. */
+async function starTurns(ids) {
+  if (!ids.length) return;
+  const turns = ids.map(talkTurn).filter(Boolean);
+  const on = turns.length < ids.length || !turns.every((turn) => turn.starred);
+  for (const turn of turns) turn.starred = on ? 1 : null;
+  await talk("star", ids, on);
+  await turnsChanged(ids, on ? `Starred ${ids.length} turns.` : `Took the star off ${ids.length} turns.`);
+}
+
+async function rateTurns(ids, rating) {
+  if (!ids.length) return;
+  const turns = ids.map(talkTurn).filter(Boolean);
+  const mark = turns.length === ids.length && turns.every((turn) => turn.rating === rating) ? null : rating;
+  for (const turn of turns) turn.rating = mark;
+  await talk("rate", ids, mark);
+  await turnsChanged(ids, mark ? `Marked ${ids.length} turns as ${mark > 0 ? "good" : "bad"}.` : `Took the mark off ${ids.length} turns.`);
+}
+
+function noteTurns() {
+  if (talkPicked.size) $("talk-note-form").showPopover();
+  else $("talk-turn-note")?.focus();
 }
 
 async function deleteTurns(ids) {
@@ -983,7 +1008,7 @@ $("talk-group").addEventListener("click", () => {
   renderTalkTable();
   saveLook();
 });
-for (const id of ["talk-columns", "talk-view-form", "talk-export"]) {
+for (const id of ["talk-columns", "talk-view-form", "talk-export", "talk-note-form"]) {
   $(id).addEventListener("beforetoggle", (event) => {
     if (event.newState === "open" && id === "talk-columns") renderColumnChoice();
   });
@@ -1001,6 +1026,16 @@ $("talk-view-form").addEventListener("submit", async (event) => {
   await saveLook();
   renderTalkFilters();
 });
+$("talk-note-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const ids = [...talkPicked], note = $("talk-many-note").value.trim();
+  if (!note || !ids.length) return;
+  $("talk-many-note").value = "";
+  $("talk-note-form").hidePopover();
+  await talk("add_note", ids, note);
+  await loadTalk(true);
+  talkNote(`Added the note to ${some(ids.length, "turn", "turns")}.`);
+});
 for (const button of document.querySelectorAll("[data-export]")) {
   button.addEventListener("click", async () => {
     $("talk-export").hidePopover();
@@ -1016,6 +1051,9 @@ $("talk-ask").addEventListener("submit", async (event) => {
   clearPicked();
   closePanels();
 });
+$("talk-star").addEventListener("click", () => starTurns([...talkPicked]));
+$("talk-good").addEventListener("click", () => rateTurns([...talkPicked], 1));
+$("talk-bad").addEventListener("click", () => rateTurns([...talkPicked], -1));
 $("talk-protocol").addEventListener("click", protocolFromTurns);
 $("talk-copy").addEventListener("click", async () => talkNote(await talk("copy", [...talkPicked]) ? "Copied. Paste it to Claude." : "Windows didn't let Jarvis use the clipboard. Try again."));
 $("talk-reviewed").addEventListener("click", async () => {
@@ -1035,9 +1073,8 @@ const MOVE_KEYS = {
 };
 const TALK_KEYS = {
   " ": () => talkTurn(talkChosen)?.recording && playTurn(talkChosen),
-  e: () => editWords(talkChosen), x: () => talkChosen && pickTurn(talkChosen), s: () => talkChosen && starTurn(talkChosen),
-  g: () => talkChosen && rateTurn(talkChosen, 1), b: () => talkChosen && rateTurn(talkChosen, -1),
-  n: () => $("talk-turn-note")?.focus(), "/": () => $("talk-find").focus(),
+  e: () => editWords(talkChosen), x: () => talkChosen && pickTurn(talkChosen), s: () => starTurns(theseTurns()),
+  g: () => rateTurns(theseTurns(), 1), b: () => rateTurns(theseTurns(), -1), n: noteTurns, "/": () => $("talk-find").focus(),
 };
 
 /* What a key does here, or nothing when it isn't for the table */

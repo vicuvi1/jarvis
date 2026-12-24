@@ -16,7 +16,7 @@ from ui.made_files import made_folders
 from voice.corrections import learn
 from voice.custom_words import parse_words
 
-ACTIONS = {"page", "ids", "sums", "insights", "words", "star", "rate", "note", "delete", "copy", "export", "day", "reviewed",
+ACTIONS = {"page", "ids", "sums", "insights", "words", "star", "rate", "note", "add_note", "delete", "copy", "export", "day", "reviewed",
            "find", "compare", "ask", "add_word", "save_look", "make_instant", "drop_instant"}
 INSIGHT_DAYS = 30
 SPEED_DAYS = 7
@@ -52,7 +52,7 @@ class TalkPage:
 
     def page(self, query: dict) -> dict:
         turns = self.turns()
-        answer = talk_log.page(turns, query)
+        answer = talk_log.page(turns, query, max(talk_log.PAGE, int(query.get("size") or 0)))
         answer["titles"] = self.titles({turn["conversation"] for turn in answer["turns"]} - {None})
         if not query.get("after"):
             answer["week"] = talk_log.week(turns)
@@ -99,14 +99,18 @@ class TalkPage:
 
     # One turn, or a few
 
-    def star(self, turn_id: int, on: bool):
-        talk_log.star(self.db, turn_id, on)
+    def star(self, ids: list[int], on: bool):
+        talk_log.star(self.db, ids, on)
 
-    def rate(self, turn_id: int, rating: int | None):
-        talk_log.rate(self.db, turn_id, rating)
+    def rate(self, ids: list[int], rating: int | None):
+        talk_log.rate(self.db, ids, rating)
 
-    def note(self, turn_id: int, note: str):
-        talk_log.set_note(self.db, turn_id, note)
+    def note(self, ids: list[int], note: str):
+        talk_log.set_notes(self.db, dict.fromkeys(ids, note))
+
+    def add_note(self, ids: list[int], note: str):
+        have = talk_log.rows_of(self.db, ids, "id, note")
+        talk_log.set_notes(self.db, {turn_id: talk_log.with_note(old, note) for turn_id, old in have})
 
     def delete(self, ids: list[int]) -> int:
         return talk_log.delete_turns(self.db, self.app.recordings, ids)

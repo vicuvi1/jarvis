@@ -88,15 +88,15 @@ def test_days_in_words(text, day):
 
 def test_a_note_and_a_thumb_go_into_the_report_and_can_be_taken_back(db):
     turn = add(db, "Play some jazz", "Playing Jazz Radio.", ago=5)
-    talk_log.set_note(db, turn, "  should have used\nmy playlist ")
-    talk_log.rate(db, turn, talk_log.BAD)
+    talk_log.set_notes(db, {turn: "  should have used\nmy playlist "})
+    talk_log.rate(db, [turn], talk_log.BAD)
     liked = add(db, "Good morning", "Morning! Light rain.", ago=4)
-    talk_log.rate(db, liked, talk_log.GOOD)
+    talk_log.rate(db, [liked], talk_log.GOOD)
     report = mistakes.report(db)
     assert "should have used my playlist" in report and "Play some jazz" in report
     assert "keep them as they are" in report and "Good morning" in report
-    talk_log.set_note(db, turn, "")
-    talk_log.rate(db, turn, None)
+    talk_log.set_notes(db, {turn: ""})
+    talk_log.rate(db, [turn], None)
     assert "Play some jazz" not in mistakes.report(db)
 
 
@@ -104,7 +104,7 @@ def test_deleting_one_turn_takes_its_words_everywhere_and_leaves_the_others(db, 
     gone, stays = add(db, "My secret plan", ago=500, note="x", starred=1), add(db, "Next song", ago=300)
     for turn in (gone, stays):
         save_recording(tmp_path, turn, SOUND, 16000)
-    talk_log.set_note(db, gone, "about the secret")
+    talk_log.set_notes(db, {gone: "about the secret"})
     assert talk_log.delete_turns(db, tmp_path, [gone, 999]) == 1
     row = db.execute("SELECT heard, text, reply, note, starred, text_kept, ts FROM turns WHERE id = ?", (gone,)).fetchone()
     assert row[:6] == (None, None, None, None, None, 0) and row[6]
@@ -117,7 +117,7 @@ def test_a_starred_recording_outlives_the_newest_fifty(db, tmp_path):
     log = TurnLog(db, lambda: True, tmp_path)
     log.begin("key", SOUND)
     first = log.current_id()
-    talk_log.star(db, first, True)
+    talk_log.star(db, [first], True)
     for _ in range(KEEP_RECORDINGS + 3):
         log.begin("key", SOUND)
     assert recording_path(tmp_path, first).exists() and not recording_path(tmp_path, first + 1).exists()
@@ -251,9 +251,9 @@ def test_the_talk_log_in_the_window(browser):
     second = SAID[1]
     assert second["text"] in page.locator("#talk-detail").inner_text()
     page.keyboard.press("s")
-    assert talk_calls(page, "star") == [[second["id"], True]]
+    assert talk_calls(page, "star") == [[[second["id"]], True]]
     page.keyboard.press("b")
-    assert talk_calls(page, "rate") == [[second["id"], -1]]
+    assert talk_calls(page, "rate") == [[[second["id"]], -1]]
 
     page.keyboard.press("e")
     page.keyboard.type("Set a timer for ten minutes")
