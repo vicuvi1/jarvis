@@ -51,17 +51,19 @@ from brain.intelligence import (
     CHEAPEST,
     EVERYDAY,
     NAMES,
+    NEVER_FOR_THIS,
     SPEND,
     THINK_HARDER,
     WHY,
     choose,
     cost_line,
+    never_again,
     spent_today,
 )
 from brain.navigation import Navigation
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
-from core import providers
+from core import instant, providers
 from core.actions import STILL_GOING
 from core.approvals import SMALL_WORDS, approved_request, new_id
 from core.loops import spawn
@@ -187,6 +189,7 @@ class RouterProcessor(FrameProcessor):
         self.selection = EVERYDAY
         self.cheapest = False
         self.last_question = ""
+        self.offered = ""  # the sentence Jarvis just offered to make instant
         self.spent: float | None = 0.0
         self.request = ""
         self.incoming_request_id = ""
@@ -230,6 +233,7 @@ class RouterProcessor(FrameProcessor):
             can_approve = local
         self.request = ""
         self.spent = 0.0
+        self.confirm.ran = []
         self.confirm.request_id = self.incoming_request_id or new_id()
         self.incoming_request_id = ""
         await self.start_fresh_after_a_break()
@@ -395,6 +399,13 @@ class RouterProcessor(FrameProcessor):
             self.on_handled("instant", "intelligence")
             await self.say(text, "Okay, the cheapest model for the rest of this conversation.")
             return True
+        if instant.MAKE_IT.match(text):
+            return await self.make_instant(text)
+        if self.claude and NEVER_FOR_THIS.match(text) and self.selection.kind:
+            never_again(self.router.manager.app_settings, self.selection.kind)
+            self.on_handled("instant", "intelligence")
+            await self.say(text, "Okay, Haiku answers questions like that from now on.")
+            return True
         if WHY.match(text):
             name = NAMES.get(self.selection.model, self.selection.model)
             reason = self.selection.reason or "It's the everyday model, and nothing needed more."
@@ -402,6 +413,32 @@ class RouterProcessor(FrameProcessor):
             await self.say(text, f"I used {name}. {reason}")
             return True
         return False
+
+    async def make_instant(self, text: str) -> bool:
+        """ "Make it instant", right after Jarvis offered it (offer_instant)."""
+        manager = self.router.manager
+        if not self.offered or not instant.make(manager.db, manager.app_settings, self.offered):
+            return False
+        said, self.offered = self.offered, ""
+        self.on_handled("instant", "intelligence")
+        await self.say(text, f"Done. “{said.capitalize()}” now answers at once, without Claude. "
+                             "You can undo it under Insights in the talk log.")
+        return True
+
+    async def answered(self):
+        """Claude's answer is complete: note which tool gave it, and offer once to skip Claude for a
+        sentence that always gets the same one (core/instant.py)."""
+        manager = self.router.manager
+        if self.private or not self.last_question or not manager.app_settings.get("keep_history"):
+            return
+        instant.notice(manager.db, self.last_question, self.confirm.ran)
+        self.confirm.ran = []
+        for idea in instant.ideas(manager.db, manager.app_settings, new_only=True):
+            if idea["said"] == instant.plain(self.last_question):
+                instant.mark_offered(manager.db, idea["said"])
+                self.offered = idea["said"]
+                await manager.bus.publish("announce", f"You asked that {idea['times']} times now. Say “make it "
+                                                      "instant” and I'll answer it at once from now on.")
 
     def forget_model_choice(self):
         self.cheapest = False
@@ -415,6 +452,14 @@ class RouterProcessor(FrameProcessor):
         if self.provider_name:
             return cost_line(self.provider_name, self.spent)
         return cost_line(self.selection.model, self.spent, self.selection.reason)
+
+    def why(self) -> dict | None:
+        """Why this AI answered, for the window: {"name", "reason", "kind"}. kind: what the user can
+        keep with Haiku ("" when nothing was upgraded)."""
+        if self.provider_name:
+            return None
+        return {"name": NAMES.get(self.selection.model, self.selection.model), "kind": self.selection.kind,
+                "reason": self.selection.reason or "It's the everyday model, and nothing needed more."}
 
     async def select_model(self, choice):
         if self.selection.settings != choice.settings:

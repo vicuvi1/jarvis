@@ -415,6 +415,17 @@ Each plugin = folder `plugins/<name>/` with:
   scales only Jarvis's own sound
 - Windows notifications with buttons (`ui/toast.py`, winrt): only for a job's yes while the window is hidden; answered by approval
   id like a click in the window; when there is a preview the toast says "Look at it" in place of "Yes"
+- Your own instant commands (`core/instant.py`, setting `instant_commands`, table `instant_ideas`): a sentence that led to one
+  safe tool call with the same arguments three times is offered as instant in the talk log; the router then runs that tool without
+  Claude, after every plugin's intents. Follow-ups ("and tomorrow?") reuse the last clock, weather or timer intent (`follow_up`)
+- Why this AI: `assistant_end` carries `why` (`why()` in `brain/pipeline.py`); "not for questions like this" saves the kind in
+  setting `never_upgrade`, which `choose` respects. Bus topic `"memories_used"`: which memories share words with the answer
+- Reviews: `briefing__evening` and `briefing__week` gather everything in one call; the settings `evening_review` and
+  `weekly_review` (Sundays) are a time, empty = off. `ui/since.py` "Since yesterday" and `core/usual.py` "You usually start Study
+  now" only count what is already saved, without Claude
+- `plugins/goals` (steps, due day, sessions done) and `plugins/habits` (a tick per day, streaks): said in one sentence, shown on My
+  things. `plugins/inbox/piles.py` sorts unread email by plain rules first; one Haiku call only for what is left, as untrusted data
+- Without internet `core/offline.py` asks a model of Ollama on this PC (setting `offline_model`): no tools, no history
 - `core/questions.py` picks the few questions about mistakes only the user can answer, with plain rules
 - Protocols (`plugins/protocols`, page `ui/protocols.py` + `ui/web/protocols.js`): the user's own lists of
   steps, also clicks, typing and keys (`hands.py`, the only code that moves the mouse). A click

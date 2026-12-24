@@ -836,6 +836,17 @@ function renderInsights(data) {
     return row;
   }));
   if (!data.asked.length) $("talk-asked").append(make("li", "note", "Nothing you asked three times yet."));
+  $("instant-card").hidden = !(data.ideas?.length || data.instant?.length);
+  const change = (action, said) => () => talk(action, said).then(renderInsights);
+  $("talk-instant").replaceChildren(...(data.ideas || []).map((one) => {
+    const row = make("li", "memory");
+    row.append(make("span", "memory-text", one.said), make("small", "", `${one.times}×`), smallButton("Make instant", change("make_instant", one.said)));
+    return row;
+  }), ...(data.instant || []).map((said) => {
+    const row = make("li", "memory");
+    row.append(make("span", "memory-text", said), make("small", "", "Instant"), smallButton("Undo", change("drop_instant", said)));
+    return row;
+  }));
   const most = Math.max(1, ...data.hours);
   $("talk-hours").replaceChildren(...data.hours.map((count, hour) => {
     const bar = make("span");

@@ -114,6 +114,7 @@
     </section>
 
     <section class="start" aria-label="What Jarvis can do for you now">
+      <div id="since" class="since" hidden></div>
       <div id="offers" class="offers"></div>
       <div id="ideas" class="ideas"></div>
       <div id="pins" class="pins" aria-label="Pinned answers"></div>
@@ -143,6 +144,23 @@
             <button type="submit" class="secondary small">Add</button>
           </form>
           <ul id="todo-list" class="memories"></ul>
+        </div>
+        <div id="goals-card" class="thing-card">
+          <h3>Goals</h3>
+          <form id="goal-form" class="inline-form" autocomplete="off">
+            <input id="new-goal" type="text" maxlength="200" placeholder="Finish the thesis" aria-label="New goal">
+            <button type="submit" class="secondary small">Add</button>
+          </form>
+          <ul id="goals" class="memories"></ul>
+          <button id="plan-goals" type="button" class="idea">Plan sessions with me…</button>
+        </div>
+        <div id="habits-card" class="thing-card">
+          <h3>Habits</h3>
+          <form id="habit-form" class="inline-form" autocomplete="off">
+            <input id="new-habit" type="text" maxlength="80" placeholder="Gym 3 times a week" aria-label="New habit">
+            <button type="submit" class="secondary small">Add</button>
+          </form>
+          <ul id="habits" class="memories"></ul>
         </div>
         <div id="projects-card" class="thing-card">
           <h3>Projects</h3>
@@ -570,6 +588,15 @@
               <option value="standard">Haiku unless I ask</option>
             </select>
           </label>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">Without internet</span><span class="note" id="offline-note">The name of a small model in Ollama on this PC, like llama3.2:3b. It answers simple questions when Claude can't be reached. Empty: Jarvis only says that it is offline.</span></span>
+            <input id="offline-model" type="text" maxlength="80" aria-label="Model for when there is no internet">
+            <button id="offline-try" type="button" class="secondary small">Save and try</button>
+          </div>
+          <div id="never-upgrade" class="setting" hidden>
+            <span class="setting-text"><span class="setting-title">Always Haiku for</span><span class="note" id="never-upgrade-kinds"></span></span>
+            <button id="never-upgrade-clear" type="button" class="secondary small">Allow bigger models again</button>
+          </div>
           <ul id="providers" class="memories"></ul>
           <div class="setting-actions"><button id="claude-key-change" type="button" class="secondary small">Claude API key</button><button id="provider-new" type="button" class="secondary small">Add a provider</button></div>
           <form id="provider-form" class="provider-form" autocomplete="off" hidden>
@@ -911,6 +938,11 @@
 
     <div class="talk-view panel-body talk-insights" data-talk-view="insights" hidden>
       <section class="card"><h3>What you ask most, last 30 days</h3><ul id="talk-asked" class="memories"></ul></section>
+      <section id="instant-card" class="card" hidden>
+        <h3>Your own instant commands</h3>
+        <p class="note">Claude gave these the same simple answer each time. Instant ones skip it: no wait, no cost.</p>
+        <ul id="talk-instant" class="memories"></ul>
+      </section>
       <section class="card"><h3>When you talk to Jarvis, last 30 days</h3><div id="talk-hours" class="talk-hours"></div></section>
       <section class="card"><h3>Which microphone hears you better, last 30 days</h3><div id="talk-mics" class="bars"></div></section>
       <section id="speed-card" class="card"><h3>Time to generated audio, last 7 days</h3><div id="speeds" class="bars"></div></section>
@@ -1294,6 +1326,7 @@
   <script src="menu.js"></script>
   <script src="layout.js"></script>
   <script src="look.js"></script>
+  <script src="since.js"></script>
   <script src="prefs.js"></script>
   <script src="chat.js"></script>
 </body>

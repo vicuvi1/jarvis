@@ -3,6 +3,7 @@ settings as a file, and the first-start guide.
 
 The page calls one method, prefs(action, ...); the actions are the methods named in ACTIONS.
 """
+import asyncio
 import json
 from datetime import datetime
 from pathlib import Path
@@ -10,7 +11,8 @@ from pathlib import Path
 import webview
 from loguru import logger
 
-from core import modes
+from brain.intelligence import never_again
+from core import modes, offline
 from core.clipboard import set_clipboard_text
 from core.plugin import PluginSettings
 from core.settings import CLAUDE_KEY, DEFAULTS, env_var
@@ -23,11 +25,12 @@ from voice.my_voice import PRINT_FILE, forget, learn
 
 ACTIONS = {"changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
            "set_voice", "modes", "save_mode", "switch_mode", "voice", "set_voice_extra", "learn_voice", "forget_voice",
-           "dictated", "retype"}
+           "dictated", "retype", "keep_haiku", "set_offline_model"}
 VOICE_EXTRAS = ("live_words", "favourite_mic", "talk_button", "read_key", "only_my_voice", "both_languages")
 # Kept by Jarvis itself, about this PC, or not a choice made on the settings page
 NOT_CHOICES = {"audio_profiles", "input_device", "mini_place", "layout", "talk_look", "alerts_until", "corrections",
-               "recordings_asked", "guide_done", "mode", "mode_before", "providers", "keep_recordings", "custom_words"}
+               "recordings_asked", "guide_done", "mode", "mode_before", "providers", "keep_recordings", "custom_words",
+               "instant_commands"}
 NOT_IN_FILE = {"audio_profiles", "input_device", "mini_place", "alerts_until", "recordings_asked", "guide_done",
                "mode", "mode_before", "keep_recordings"}
 FILE_KIND = "jarvis-settings"
@@ -43,6 +46,20 @@ class SettingsTools:
         if action not in ACTIONS:
             raise ValueError(f"The settings page has no action {action!r}")
         return getattr(self, action)(*args)
+
+    def keep_haiku(self, kind: str, on: bool) -> list[str]:
+        """Questions of this kind ("deep", "research") never get a bigger model by themselves."""
+        if kind in ("deep", "research"):
+            never_again(self.app.settings, kind, bool(on))
+        return self.app.settings.get("never_upgrade")
+
+    def set_offline_model(self, model: str) -> dict:
+        """Try it first; a model that doesn't answer isn't saved. "" turns it off."""
+        model = str(model).strip()[:80]
+        tried = asyncio.run(offline.try_it(model)) if model else {"ok": True, "message": "Off."}
+        if tried["ok"]:
+            self.app.settings.set("offline_model", model)
+        return tried
 
     # What is not as it came
 

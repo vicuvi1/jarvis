@@ -94,6 +94,8 @@ class ConfirmGate:
         self.request_id = ""
         # Words of the last spoken sentence the recogniser was unsure of (voice/parakeet.py)
         self.unsure: list[str] = []
+        # The "safe" tools Claude ran for this sentence, as (name, args, result) (core/instant.py)
+        self.ran: list[tuple] = []
         self.approvals.listeners.append(self.refresh)
 
     def with_doubt(self, prompt: str, details: str = "") -> str:

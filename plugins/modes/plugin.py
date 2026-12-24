@@ -6,6 +6,7 @@ engine how loud to speak (bus topic "night_voice") and Claude to answer shortly.
 """
 import asyncio
 from datetime import datetime, time
+from time import time as wall_clock
 
 from core.loops import keep_running
 from core.modes import FIRST, NORMAL
@@ -14,6 +15,7 @@ from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 NAMES = [*FIRST, NORMAL]
 WORDS = "|".join(NAMES)
 LOOK_EVERY_SECS = 30
+KEEP_STARTS_SECS = 60 * 86400
 SHORT = ("The user wants short answers now: say one short sentence out loud, no extra remarks. What needs more "
          "goes into the written part.")
 
@@ -33,10 +35,20 @@ def between(now: time, start: time, end: time) -> bool:
 class ModesPlugin(BasePlugin):
     async def setup(self):
         self.told: int | None = None
+        self.ctx.store.execute("CREATE TABLE IF NOT EXISTS starts (ts REAL, name TEXT)")
         self.watching = asyncio.create_task(keep_running("night voice", self.look, LOOK_EVERY_SECS))
 
     async def teardown(self):
         self.watching.cancel()
+
+    def started(self, name: str):
+        """Kept for "You usually start Study now" on the start page (core/usual.py)."""
+        if name != NORMAL:
+            self.ctx.store.execute("INSERT INTO starts VALUES (?, ?)", (wall_clock(), name))
+            self.ctx.store.execute("DELETE FROM starts WHERE ts < ?", (wall_clock() - KEEP_STARTS_SECS,))
+
+    def starts(self) -> list[tuple]:
+        return self.ctx.store.execute("SELECT ts, 'mode', name FROM starts").fetchall()
 
     def is_night(self, now: datetime | None = None) -> bool:
         start, end = clock(self.ctx.settings.get("night_from")), clock(self.ctx.settings.get("night_until"))

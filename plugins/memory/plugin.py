@@ -34,6 +34,7 @@ from core.settings import env_var
 from plugins.memory import folder
 
 MAX_FACT_LENGTH = 300
+MOST_USED = 3
 OWN_WORDS_SHARE = 0.6
 REMEMBER_FACT = (r"(?:please )?remember(?: that)?[,:]? "
               r"(?P<fact>(?!(?:to|when|how|what|who|where|why|which|whether|if) )(?!(?:this|that|it|these|those)\b(?: \w+)?[.!?]*$).+)")
@@ -216,6 +217,19 @@ def pick_relevant(rows: list[dict], question: str, always: set[int], limit: int)
     return [row for row in rows if row["id"] in chosen]
 
 
+def used_in(rows: list[dict], question: str, answer: str) -> list[dict]:
+    """The memories an answer seems to use: at least two of the memory's own words, and half of
+    those the question didn't have, come back in it. A guess from the words, not from Claude."""
+    asked, said = words_of(question), words_of(answer)
+    used = []
+    for row in rows:
+        own = words_of(row["text"]) - asked
+        shared = own & said
+        if len(shared) >= 2 and len(shared) / len(own) >= 0.5:
+            used.append((len(shared), row))
+    return [row for _, row in sorted(used, key=lambda one: -one[0])[:MOST_USED]]
+
+
 class MemoryPlugin(BasePlugin):
     """Remembers, lists, updates, searches and forgets facts about the user, and searches
     old conversations."""
@@ -242,12 +256,19 @@ class MemoryPlugin(BasePlugin):
         self.project: str | None = None
         self.ctx.bus.subscribe("heard", self.on_heard)
         self.ctx.bus.subscribe("project", self.on_project)
+        self.ctx.bus.subscribe("reply", self.on_reply)
         self.client = llm.claude_client(timeout=60)
         self.task = asyncio.create_task(self.watch_days())
 
     async def on_heard(self, text: str):
         """What the user just said or typed: the memories shown to Claude are picked for it."""
         self.question = text if isinstance(text, str) else ""
+
+    async def on_reply(self, reply: dict):
+        """Bus topic "memories_used": the memories this answer seems to rest on, for the window."""
+        used = used_in(self.visible(), self.question, reply["text"])
+        if used and reply.get("channel") in (None, "", "pc"):
+            await self.ctx.bus.publish("memories_used", [{"id": row["id"], "text": row["text"]} for row in used])
 
     async def on_project(self, project: dict | None):
         self.project = project["name"] if project else None

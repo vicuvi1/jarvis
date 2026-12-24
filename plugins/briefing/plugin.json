@@ -1,11 +1,12 @@
 {
   "name": "briefing",
-  "version": "1.0.0",
-  "description": "\"Good morning\" or \"brief me\": the time, weather, timers and reminders, notes and today's calendar in one short summary. Can also greet you with it once each morning.",
+  "version": "1.1.0",
+  "description": "\"Good morning\" or \"brief me\": the time, weather, timers and reminders, notes and today's calendar in one short summary. Can also greet you with it once each morning. \"Do my evening review\" and \"do my weekly review\" look back at jobs, open to-dos, promises, goals and habits, and ahead at the calendar.",
   "class": "BriefingPlugin",
   "enabled": true,
   "permissions": [
-    "plugins"
+    "plugins",
+    "history"
   ],
   "settings": {
     "morning_greeting": {
@@ -21,6 +22,18 @@
       "default": 7,
       "min": 4,
       "max": 11
+    },
+    "evening_review": {
+      "type": "string",
+      "title": "Evening review at",
+      "description": "A time like 21:30. Jarvis then does the review on its own once a day, while you are at the PC. Empty: only when you ask.",
+      "default": ""
+    },
+    "weekly_review": {
+      "type": "string",
+      "title": "Weekly review on Sunday at",
+      "description": "A time like 18:00. Jarvis then does the review on Sundays, with a board of your week. Empty: only when you ask.",
+      "default": ""
     }
   }
 }

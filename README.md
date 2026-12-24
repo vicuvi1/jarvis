@@ -545,6 +545,13 @@ under "What's new". The installed app can update itself; a copy run from the sou
 While the repository is private, save a GitHub token that can only read it in Settings →
 Plugins → updates.
 
+**Goals, habits and reviews.** "My goal is to finish the thesis by June", "I went to the gym", "how are my habits?". "Do my
+evening review" and "do my weekly review" bring jobs, goals, habits, promises and the calendar together; the briefing plugin's
+settings can start both by themselves.
+
+**Without internet.** With Ollama on this PC, Settings → AI → "Without internet" lets a small local model answer simple
+questions. It has no tools and doesn't see your conversation.
+
 **Tool cost.** `python scripts\tool_cost.py` shows the tokens each plugin's tools cost; the
 tools are cached, so their number does not slow answers (448 ms to the first word with all 60,
 453 ms with none).

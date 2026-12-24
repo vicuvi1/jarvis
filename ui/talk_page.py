@@ -9,7 +9,7 @@ from datetime import datetime
 
 from loguru import logger
 
-from core import mistakes, talk_log
+from core import instant, mistakes, talk_log
 from core.clipboard import set_clipboard_text
 from core.turns import read_samples, recording_path, speed_per_ai
 from ui.made_files import made_folders
@@ -17,7 +17,7 @@ from voice.corrections import learn
 from voice.custom_words import parse_words
 
 ACTIONS = {"page", "insights", "words", "star", "rate", "note", "delete", "copy", "export", "day", "reviewed",
-           "find", "compare", "ask", "add_word", "save_look"}
+           "find", "compare", "ask", "add_word", "save_look", "make_instant", "drop_instant"}
 INSIGHT_DAYS = 30
 SPEED_DAYS = 7
 MAX_ASKED = 20
@@ -177,9 +177,20 @@ class TalkPage:
     def insights(self) -> dict:
         since = time.time() - INSIGHT_DAYS * 86400
         turns = [turn for turn in self.turns() if turn["ts"] > since]
-        return {"asked": talk_log.asked_most(turns), "mics": talk_log.by_microphone(turns),
+        settings = self.app.settings
+        return {"asked": talk_log.asked_most(turns), "ideas": instant.ideas(self.db, settings),
+                "instant": sorted(settings.get(instant.SETTING)), "mics": talk_log.by_microphone(turns),
                 "hours": talk_log.by_hour(turns),
                 "speeds": speed_per_ai(self.db, time.time() - SPEED_DAYS * 86400)}
+
+    def make_instant(self, said: str) -> dict:
+        """This sentence runs its tool at once from now on, without Claude (core/instant.py)."""
+        instant.make(self.db, self.app.settings, said)
+        return self.insights()
+
+    def drop_instant(self, said: str) -> dict:
+        instant.drop(self.db, self.app.settings, said)
+        return self.insights()
 
     # Undo: the newest step that can still be taken back belongs to one turn
 

@@ -47,11 +47,12 @@ from core.secrets import Secrets
 from core.settings import CLAUDE_KEY, Settings, env_var
 from core.turns import RECORDINGS_DIR, load_recording
 from core.usage import log_usage, spend_report
+from core.usual import usually_now
 from core.work import ACTIVE
 from plugins.memory.plugin import MAX_FACT_LENGTH
 from plugins.selection.plugin import front_window
 from plugins.watchers.plugin import emails, meetings_today
-from ui import STARTED_AT, autostart, single_instance
+from ui import STARTED_AT, autostart, since, single_instance
 from ui.appearance import save_appearance
 from ui.bubble import Bubble
 from ui.chat_tools import ChatTools
@@ -129,7 +130,8 @@ NO_RESTART = {"live_words", "talk_button", "read_key", "dictation_key", "explain
               "trust_youtube", "trust_wikipedia", "speak_phone_questions", "alerts_phone", "custom_words",
               "alerts_voice", "alerts_desktop", "short_answers", "modes", "mode", "mode_before", "layout", "talk_look",
               "mini_mode", "mini_corner", "mini_seconds", "mini_window", "guide_done", "daily_limit", "pause_paid_jobs",
-              "corrections", "keep_history", "providers", "brain", "jobs_brain"}
+              "corrections", "keep_history", "providers", "brain", "jobs_brain", "instant_commands", "never_upgrade",
+              "offline_model"}
 LIVE = {"follow_up", "barge_in", "quiet_music", "voice_volume"}
 
 
@@ -648,6 +650,7 @@ class JarvisApp:
         self.manager.bus.subscribe("can_undo", self.show_undo)
         self.manager.bus.subscribe("mode", self.on_mode)
         self.manager.bus.subscribe("learn_words", self.on_learn_words)
+        self.manager.bus.subscribe("memories_used", self.show_memories_used)
         self.manager.bus.subscribe("project", self.on_project)
         self.mcp = McpManager(self.settings, self.db)
         self.reply = ""
@@ -948,6 +951,9 @@ class JarvisApp:
         """An action can be undone for a few minutes, or (what: None) no longer."""
         self.talk.can_undo(undo["what"], undo["secs"])
         self.send({"type": "undo", **undo})
+
+    async def show_memories_used(self, memories: list[dict]):
+        self.send({"type": "memories_used", "memories": memories})
 
     def toggle_window(self):
         if self.visible:
@@ -1368,7 +1374,16 @@ class JarvisApp:
             "pins": self.things.pins(),
             "today": today,
             "setup": self.missing_setup(),
+            "since": since.lines(self),
+            "usual": self.usual(),
         }
+
+    def usual(self) -> dict | None:
+        """The mode or protocol the user usually starts now (core/usual.py)."""
+        if self.manager.private or self.settings.get("mode"):
+            return None
+        starts = [start for name in ("modes", "protocols") if self.plugin(name) for start in self.plugin(name).starts()]
+        return usually_now(starts, datetime.now())
 
     def today(self) -> dict:
         """For the list on the left: questions about mistakes, and what the AI cost today."""
@@ -1660,6 +1675,8 @@ class JarvisApp:
         was_quiet = modes.all_modes(self.settings).get(self.settings.get("mode"), {}).get("quiet")
         todo = modes.switch(self.settings, event["name"])
         event["done"] = True
+        if self.plugin("modes"):
+            self.plugin("modes").started(event["name"])
         if self.engine:
             self.engine.apply_live(self.settings.all())
         watchers, protocols = self.plugin("watchers"), self.plugin("protocols")

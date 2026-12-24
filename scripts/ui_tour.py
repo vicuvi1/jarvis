@@ -56,6 +56,9 @@ THINGS = {
     "notes": [{"id": 1, "text": "Ask the landlord about the heating before Friday", "ts": NOW - 4000},
               {"id": 2, "text": "Book idea: Thinking in Systems", "ts": NOW - 90000}],
     "pins": [{"id": 1, "title": "Exam dates", "text": "Algebra on 14 January, Databases on 21 January."}],
+    "goals": [{"id": 1, "text": "Finish the thesis", "due": "2027-06-01", "per_week": 3, "this_week": 2, "progress": "2 of 3 sessions this week, 159 days left"}],
+    "habits": [{"id": 1, "name": "gym", "per_week": 3, "today": False, "this_week": 2, "streak": 4, "week": [True, False, True, False, False, False, False], "progress": "2 of 3 this week, 4 weeks in a row"}],
+    "has_goals": True, "has_habits": True,
     "timers": [{"id": 1, "label": "Pasta", "due": NOW + 540}, {"id": 2, "label": "Call the dentist", "due": NOW + 9000}],
     "projects": [{"id": 1, "name": "Apartment search", "open": True, "items": [], "pins": []},
                  {"id": 2, "name": "Rome trip", "open": False, "items": [
@@ -155,6 +158,10 @@ DASHBOARD = {
     "todos": ["Call the bank", "Finish the algebra sheet"], "name": "Alex", "noticed": 1,
     "routines": ["study", "good night"], "task": None, "briefing": None, "pins": THINGS["pins"],
     "today": {"questions": 1, "spent": cost("", 0.42, 61), "limit": 3}, "setup": [],
+    "since": [{"text": "2 jobs finished: Compare three hotels in Rome, Find a used road bike", "ask": "What did my jobs find?"},
+              {"text": "1 promise due: send Alex the slides", "ask": "What am I forgetting?"},
+              {"text": "Yesterday: 34 questions, $0.61", "ask": ""}],
+    "usual": {"kind": "mode", "name": "study", "days": 5},
 }
 CONVERSATIONS = [{"id": n, "title": title, "ts": NOW - age * 3600, "asked": 3} for n, (title, age) in enumerate([
     ("Weekend trip under 300 euro", 1), ("Explain page replacement", 3), ("Email to the library", 5),

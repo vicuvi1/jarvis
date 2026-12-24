@@ -17,8 +17,10 @@
 mark { border-radius: 3px; background: var(--warning-soft); color: var(--warning); }
 
 .sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.sources a { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-full); color: var(--muted); font-size: var(--fs-caption); text-decoration: none; }
-.sources a:hover { background: var(--fill-strong); color: var(--text); }
+.sources :is(a, button) { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-full); color: var(--muted); font-size: var(--fs-caption); text-decoration: none; background: none; cursor: pointer; }
+.used { align-items: center; }
+.wrong.cost { opacity: 1; padding: 1px 4px; color: var(--faint); }
+.sources :is(a, button):hover { background: var(--fill-strong); color: var(--text); }
 .next-steps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .folded { max-height: 420px; overflow: hidden !important; mask-image: linear-gradient(#000 70%, transparent); }
 .fold-button { align-self: start; margin: -4px 0 6px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-full); background: none; color: var(--accent); font-size: var(--fs-caption); cursor: pointer; }
@@ -49,3 +51,14 @@ header > .glance .glance-chip { flex: 0 1 auto; min-width: 0; }
 /* The edge of a panel that can be dragged (layout.js) */
 .panel-edge { position: absolute; z-index: 2; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
 .panel-edge:hover, .panel-edge:focus-visible { outline: none; background: linear-gradient(90deg, transparent 3px, var(--accent) 3px 5px, transparent 5px); }
+
+/* The start page's "Since yesterday", and a habit's week */
+.since { width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--fill); text-align: left; }
+.since-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-caption); color: var(--muted); }
+.since-lines { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.since-lines .link { padding: 2px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.since-lines .link:hover:not(:disabled) { color: var(--accent); text-decoration: underline; }
+.habit-days { display: flex; gap: 5px; margin-top: 6px; }
+.habit-day { width: 24px; height: 24px; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-full); background: none; color: var(--muted); font-size: var(--fs-caption); cursor: pointer; }
+.habit-day.done { border-color: var(--accent); background: var(--accent); color: var(--ink); }
+.habit-day:disabled { opacity: 0.4; cursor: default; }

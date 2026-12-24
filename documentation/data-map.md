@@ -25,6 +25,9 @@ app (`core/paths.py`). "Main database" is `jarvis.db` there.
 | Pasted pictures | Data folder `pasted\` | One day | Close the conversation: Jarvis stops using them | The AI service, when you ask about one |
 | Flashcards | Study plugin database: questions, answers, when each is due | Until you delete the deck | "Delete the biology deck" (asks first). Not governed by `keep_history` | Claude writes them, and gets the card on the table during a quiz |
 | Updates | Updates plugin database: when it last checked, each version installed on this PC and when. The downloaded installer waits in `data\plugins\update` and is deleted after the update | Kept (a few lines) | Turn the updates plugin off | GitHub gets the request, nothing about you |
+| Goals and habits | Goals and habits plugin databases: your words, days ticked, sessions | Until you delete one | My things, or say it. Not governed by `keep_history` | Claude, when you ask about them or for a review |
+| When you start modes and protocols | Modes plugin database, table `starts`: name and time | Trimmed to the newest | Turn the modes plugin off | None |
+| Sentences that could be instant | `data/jarvis.db`, table `instant_ideas`: the sentence and the tool it led to | Goes with the talk log text | "Delete talk log text…" | None |
 | Exchange rates | Quick plugin database: one table of rates, no amounts | Replaced daily | Turn the quick plugin off | Exchange Rate API gets only the request for the table |
 | Diagnostics | `logs\jarvis.log` (5 MB x 3); `latency`, `performance`, `audio_events` timings | Log rotates; timings 90 days | Silent in private mode. Timings hold no words | None |
 | Speech cache | Memory only: up to 64 clips of fixed replies ("Done.", "Volume 40") (`voice/reply_cache.py` `allowed`). A disk cache exists in the code but is not switched on | Until Jarvis closes | Nothing personal can enter it | None |

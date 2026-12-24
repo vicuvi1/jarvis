@@ -95,6 +95,7 @@ const jarvis = {
       stageSay("jarvis", event.text);
     }
     else if (event.type === "sources") showSources(event.sources);
+    else if (event.type === "memories_used") showMemoriesUsed(event.memories);
     else if (event.type === "mode") {
       state.settings = event.settings;
       fillAlerts();
@@ -102,7 +103,7 @@ const jarvis = {
     }
     else if (event.type === "assistant_end") {
       talkLogChanged();
-      if (event.cost && currentReply) currentReply.querySelector(".meta > span").textContent += ` · ${event.cost}`;
+      if (event.cost && currentReply) showCost(currentReply, event.cost, event.why);
       stageWho = "";
       keepStageLine();
       finishAnswer(currentReply);
@@ -1492,6 +1493,7 @@ async function refreshDashboard() {
   renderWeather(data.weather);
   userName = data.name;
   showHeadline();
+  renderSince(data.since || []);
   renderOffers(data);
   renderPins(data.pins);
   renderNumbers(data.today);
@@ -1546,6 +1548,11 @@ function offersFrom(data) {
   const coming = events.filter((event) => minutesUntil(event.time) >= 0);
   if (["done", "partial", "uncertain"].includes(data.task?.status)) {
     offer("job", TASK_STATUS[data.task.status], data.task.goal, "Tell me", ask("What did " + data.task.id + " find?"));
+  }
+  if (data.usual) {
+    const mode = data.usual.kind === "mode";
+    offer("today", `You usually start ${mode ? `${data.usual.name} mode` : `“${data.usual.name}”`} now`,
+      `On ${data.usual.days} days lately, around this time`, "Start it", ask(mode ? `${data.usual.name} mode` : data.usual.name));
   }
   if (data.briefing) {
     offer("job", "Reuse your briefing outline", "Two recent briefs used the same headings. " +
@@ -1781,7 +1788,7 @@ async function changeThing(kind, action, id = null, text = "") {
   refreshDashboard();
 }
 
-const THING_KINDS = { all: "All", notes: "Notes", todos: "To-dos", projects: "Projects", pins: "Pinned", files: "Files", timers: "Timers", routines: "Protocols" };
+const THING_KINDS = { all: "All", notes: "Notes", todos: "To-dos", goals: "Goals", habits: "Habits", projects: "Projects", pins: "Pinned", files: "Files", timers: "Timers", routines: "Protocols" };
 let thingKind = "all";
 let thingsShown = null;
 
@@ -1803,6 +1810,8 @@ function renderThings(things = thingsShown) {
   const shown = {
     notes: thingsFit(things.notes, (note) => note.text, (note) => note.ts),
     projects: thingsFit(things.projects, (project) => `${project.name} ${project.items.map((item) => `${item.title} ${item.text}`).join(" ")}`),
+    goals: thingsFit(things.goals || [], (goal) => goal.text),
+    habits: thingsFit(things.habits || [], (habit) => habit.name),
     pins: thingsFit(things.pins, (pin) => `${pin.title} ${pin.text}`),
     files: thingsFit(things.files, (file) => file.name, (file) => file.made),
     // What comes first is what you want to see first
@@ -1838,6 +1847,7 @@ function renderThings(things = thingsShown) {
     showOnHover(open, `pin-${pin.id}`, () => ({ kind: "markdown", text: pin.text }));
     return [open, deleteButton(`Unpin ${pin.title}`, () => changeThing("pin", "delete", pin.id))];
   }, (pin) => [["Open", () => openPin(pin)], ["Copy", () => window.pywebview.api.copy_text(pin.text)], null, ["Unpin", () => changeThing("pin", "delete", pin.id)]]);
+  renderGoals(things, shown, none);
   $("made-card").hidden = !things.files?.length;
   const openFile = (file) => async () => {
     const problem = await window.pywebview.api.open_made_file(file.id);
@@ -1881,7 +1891,7 @@ function renderThings(things = thingsShown) {
     $(card).classList.toggle("nothing-found", searching && thingKind === "all" && kind !== "todos" && !counts[kind]);
   }
 }
-const THING_CARDS = { notes: "notes-card", todos: "todos-card", projects: "projects-card", pins: "pins-card", files: "made-card", timers: "timers-card", routines: "routines-card" };
+const THING_CARDS = { notes: "notes-card", todos: "todos-card", goals: "goals-card", habits: "habits-card", projects: "projects-card", pins: "pins-card", files: "made-card", timers: "timers-card", routines: "routines-card" };
 
 /* One project: its tasks, notes, answers and files */
 let shownProject = null;

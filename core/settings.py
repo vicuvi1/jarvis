@@ -79,6 +79,9 @@ DEFAULTS = {
     # False only for a new profile (ui/app.py): the first-start guide opens
     "guide_done": True,
     "corrections": [],
+    "instant_commands": {},  # core/instant.py: sentence -> tool, run without Claude
+    "offline_model": "",  # core/offline.py: a small Ollama model for when Claude can't be reached
+    "never_upgrade": [],  # brain/intelligence.py: kinds of question that stay with Haiku
     # Widths of panels the user dragged, the folded menu, cards of the start page (ui/web/layout.js)
     "layout": {},
     # The talk log page: columns shown, folded by conversation, saved views (ui/talk_page.py)

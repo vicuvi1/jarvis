@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from core import instant
 from core.latency import NEW_TURN_MARKERS, ROUTE_TARGETS, breakdown
 from core.paths import DATA_DIR
 from core.privacy import logged_args
@@ -160,6 +161,8 @@ def clear_words(db: sqlite3.Connection, where: str, values: tuple = ()):
     """The words, actions and notes of these turns go, the rows and their timings stay. Deleted
     content is overwritten in the file, not only unlinked."""
     db.execute("PRAGMA secure_delete = ON")
+    instant.forget(db, [text for (text,) in db.execute(
+        f"SELECT text FROM turns WHERE text IS NOT NULL AND {where}", values)])
     db.execute("UPDATE turns SET heard = NULL, text = NULL, reply = NULL, note = NULL, rating = NULL, "
                "starred = NULL, actions = '[]', error = CASE WHEN error IS NULL THEN NULL ELSE ? END, "
                f"text_kept = 0 WHERE {where}", (TEXT_DELETED, *values))

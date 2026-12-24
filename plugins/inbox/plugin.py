@@ -12,7 +12,13 @@ import re
 import time
 from email.utils import parseaddr
 
+from core import llm
 from core.plugin import BasePlugin, Tool, ToolResult
+from plugins.inbox.piles import as_text, make_piles
+
+MODEL = "claude-haiku-5-5"
+UNREAD = "is:unread in:inbox"
+MOST_SORTED = 10
 
 EMAIL_ID = re.compile(r"^\[id ([^\]]+)\]$", re.MULTILINE)
 SENDER = re.compile(r"^From: (.*)$", re.MULTILINE)
@@ -38,12 +44,43 @@ class InboxPlugin(BasePlugin):
 
     async def setup(self):
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS seen (email_id TEXT PRIMARY KEY, ts REAL)")
+        self.client = llm.claude_client(timeout=60)
+
+    async def teardown(self):
+        await self.client.close()
 
     def tools(self) -> list[Tool]:
         return [Tool(name="triage", description=HOW,
                      input_schema={"type": "object", "properties": {
                          "again": {"type": "boolean", "default": False}}},
-                     handler=self.triage)]
+                     handler=self.triage),
+                Tool(name="piles", handler=self.piles, input_schema={"type": "object", "properties": {
+                         "drafts": {"type": "boolean", "default": True}}},
+                     description=(
+                         "Sort the user's unread emails into three piles (answer, read, ignore) and save draft replies "
+                         "for the first pile in Gmail; nothing is sent. Use it when they ask to sort their inbox or what "
+                         "needs an answer. Say how many need an answer and from whom, then write the three piles as "
+                         "short lists. drafts false: only sort."))]
+
+    async def ask_haiku(self, system: str, text: str) -> str:
+        reply = await llm.complete([{"role": "user", "content": text}], system=system, model=MODEL,
+                                   max_tokens=2000, thinking={"type": "disabled"}, effort="low",
+                                   client=self.client, log_usage=self.ctx.log_usage)
+        return reply.text if reply.stop_reason == "end_turn" else ""
+
+    async def piles(self, args: dict) -> ToolResult:
+        if self.ctx.pause_reason():
+            return ToolResult(self.ctx.pause_reason(), is_error=True)
+        found = await self.ctx.run_tool("google__gmail_search", {"query": UNREAD, "count": MOST_SORTED})
+        if found.is_error or found.empty:
+            return found
+        try:
+            mails = await make_piles(found.content, self.ask_haiku, self.ctx.run_tool, args.get("drafts", True))
+        except llm.LLMError:
+            mails = None
+        if not mails:
+            return ToolResult("The emails couldn't be sorted right now.", is_error=True)
+        return ToolResult(as_text(mails), untrusted=True)
 
     def seen(self) -> set[str]:
         return {row[0] for row in self.ctx.store.execute("SELECT email_id FROM seen")}

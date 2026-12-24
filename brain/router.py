@@ -4,6 +4,7 @@ import time
 from dataclasses import dataclass
 
 from brain.confirm import ConfirmGate, PendingAction
+from core import instant
 from core.plugin_manager import PluginManager
 
 CONFIRM_INTENT_PROMPT = "Should I do that? Say yes or no."
@@ -51,6 +52,32 @@ def without_courtesy(text: str) -> str:
     return COURTESY_LAST.sub("", COURTESY_FIRST.sub("", text.strip()))
 
 
+FOLLOW_UP_SECS = 120
+DAY_WORD = (r"(?:today|tomorrow|tonight|yesterday|(?:on |next |this )?(?:monday|tuesday|wednesday|thursday|"
+            r"friday|saturday|sunday)|(?:this|next) (?:week|weekend|month))")
+ASKS_ON = re.compile(r"^(?:and|what about|how about|and what about|or)[, ]+(?P<rest>.+?)[.?!]*$", re.IGNORECASE)
+ANOTHER = re.compile(r"^(?:(?:another|one more|one)(?: one)? )?for (?P<what>.+)$", re.IGNORECASE)
+
+
+def follow_ups(before: str, text: str) -> list[str]:
+    """What a short follow-up could mean after the sentence before it:
+    "What's on my calendar today?" + "and tomorrow?" -> "What's on my calendar tomorrow"."""
+    found = ASKS_ON.match(text.strip())
+    if not found:
+        return []
+    before, rest = before.strip().rstrip(".?!"), found["rest"]
+    if re.fullmatch(DAY_WORD, rest, re.IGNORECASE):
+        if re.search(rf"\b{DAY_WORD}\b", before, re.IGNORECASE):
+            return [re.sub(rf"\b{DAY_WORD}\b", rest, before, count=1, flags=re.IGNORECASE)]
+        return [f"{before} {rest}"]
+    if another := ANOTHER.match(rest):
+        return [re.sub(r"\bfor .+$", f"for {another['what']}", before, flags=re.IGNORECASE)]
+    place = re.sub(r"^in ", "", rest, flags=re.IGNORECASE)
+    if re.search(r"\bin [A-Z]", before) and place[:1].isupper():
+        return [re.sub(r"\bin [A-Z].*$", f"in {place}", before)]
+    return []
+
+
 @dataclass
 class RouterReply:
     """What to say. needs_confirmation: the action waits in the confirm gate for a yes."""
@@ -67,6 +94,34 @@ class Router:
         self.manager = manager
         self.confirm = confirm
         self.forecast = None
+        self.last: tuple[float, str, str] | None = None  # the last instant answer: when, sentence, plugin
+
+    def own_command(self, text: str) -> dict | None:
+        """What the user's own instant command runs (core/instant.py), if the sentence is one."""
+        settings = getattr(self.manager, "app_settings", None)
+        return settings.get(instant.SETTING).get(instant.plain(without_courtesy(text))) if settings else None
+
+    async def run_own_command(self, text: str) -> RouterReply | None:
+        command = self.own_command(text)
+        tool = command and self.manager.tools().get(command["tool"])
+        if not tool or tool[1].risk != "safe":
+            return None
+        result = await self.manager.run_tool(command["tool"], dict(command["args"]))
+        if not instant.speakable(result):
+            return None
+        return RouterReply(result.content, plugin=tool[0].name)
+
+    def follow_up(self, text: str) -> str:
+        """ "And tomorrow?" after an instant answer: the sentence before with the new day, place or
+        length in it, when the same plugin understands that. Otherwise the text as it is."""
+        previous, self.last = self.last, None
+        if not previous or time.monotonic() - previous[0] > FOLLOW_UP_SECS:
+            return text
+        for sentence in follow_ups(previous[1], text):
+            found = self.manager.match(sentence)
+            if found and found[0].name == previous[2] and found[1].risk == "safe":
+                return sentence
+        return text
 
     def weather_follow_up(self, text: str) -> str:
         previous, self.forecast = self.forecast, None
@@ -114,6 +169,8 @@ class Router:
         """Where the sentence would go, without doing anything: "instant", "asks" (instant after
         a yes) or "ai". A handler can still hand it to Claude when it runs."""
         found = self.find(text)
+        if not found and self.own_command(text):
+            return "instant"
         if found:
             return "asks" if found[1].risk == "confirm" else "instant"
         parts = [self.safe_match(without_small_words(part)) for part in SEVERAL.split(text)]
@@ -122,10 +179,10 @@ class Router:
     async def answer(self, text: str) -> RouterReply | None:
         """The reply for a matching intent, or None when Claude should answer (no intent
         matched, or the intent's handler returned None: "that's not for me after all")."""
-        text = self.weather_follow_up(text)
+        text = self.follow_up(self.weather_follow_up(text))
         found = self.find(text)
         if not found:
-            return await self.answer_several(without_small_words(text))
+            return await self.run_own_command(text) or await self.answer_several(without_small_words(text))
         info, intent, match = found
         if intent.risk == "confirm":
             if intent.prepare:
@@ -154,4 +211,7 @@ class Router:
                 and reply.startswith(("Tomorrow:", "It's "))):
             self.forecast = (time.monotonic(), match.groups.get("place", ""),
                              match.groups.get("day", "today"))
-        return None if reply is None else RouterReply(reply, plugin=info.name)
+        if reply is None:
+            return None
+        self.last = (time.monotonic(), text, info.name)
+        return RouterReply(reply, plugin=info.name)

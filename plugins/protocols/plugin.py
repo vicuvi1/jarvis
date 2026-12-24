@@ -98,6 +98,13 @@ def name_patterns(names: list[str], phrases: list[str] = ()) -> list[str]:
 class ProtocolsPlugin(BasePlugin):
     """Keeps the protocols, their versions and runs, and runs one at a time."""
 
+    def starts(self) -> list[tuple]:
+        """(time, "protocol", name) of the runs the user started, for the start page (core/usual.py)."""
+        return self.ctx.store.execute(
+            "SELECT r.started, 'protocol', p.name FROM protocol_runs r JOIN protocols p ON p.id = r.protocol_id "
+            "WHERE NOT r.test AND r.trigger IN ('voice', 'window', 'manual') AND r.started > ?",
+            (time.time() - 30 * 86400,)).fetchall()
+
     async def setup(self):
         db = self.ctx.store
         db.execute("CREATE TABLE IF NOT EXISTS protocols (id INTEGER PRIMARY KEY, name TEXT UNIQUE, "

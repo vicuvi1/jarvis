@@ -205,6 +205,8 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None):
             await params.llm.push_frame(TTSSpeakFrame(prompt, append_to_context=False))
             return
         result = await source.run_tool(full_name, args)
+        if hasattr(confirm, "ran"):
+            confirm.ran.append((full_name, args, result))
         if result.image:
             params.context.transform_messages(without_pictures)
             await params.llm.push_frame(image_frame(result.image, params.tool_call_id))

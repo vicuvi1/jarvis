@@ -368,3 +368,26 @@ $("first-start-back").addEventListener("click", () => { guideStep -= 1; drawGuid
 $("first-start-close").addEventListener("click", endGuide);
 $("first-start").addEventListener("cancel", (event) => { event.preventDefault(); endGuide(); });
 document.addEventListener("layout-ready", () => { if (state.settings.guide_done === false) openGuide(); });
+
+/* Kinds of question the user keeps with Haiku (a click on an answer's cost) */
+const HAIKU_KINDS = { deep: "careful reasoning", research: "research" };
+
+function showNeverUpgrade(kinds) {
+  state.settings.never_upgrade = kinds;
+  $("never-upgrade").hidden = !kinds.length;
+  $("never-upgrade-kinds").textContent = `You said: never a bigger model for ${kinds.map((kind) => HAIKU_KINDS[kind]).join(" and ")}.`;
+}
+
+$("never-upgrade-clear").addEventListener("click", async () => {
+  let kinds = [];
+  for (const kind of Object.keys(HAIKU_KINDS)) kinds = await prefs("keep_haiku", kind, false);
+  showNeverUpgrade(kinds);
+});
+
+$("offline-try").addEventListener("click", async () => {
+  $("offline-try").disabled = true;
+  $("offline-note").textContent = "Trying it…";
+  const tried = await prefs("set_offline_model", $("offline-model").value);
+  $("offline-note").textContent = tried.message;
+  $("offline-try").disabled = false;
+});

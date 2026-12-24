@@ -67,6 +67,50 @@ function showSources(sources) {
   answer.querySelector(".meta").before(box);
 }
 
+/* What an answer cost, and why that AI gave it */
+function showCost(message, cost, why) {
+  const time = message.querySelector(".meta > span");
+  if (!why) return void (time.textContent += ` · ${cost}`);
+  const button = metaButton(cost, () => showMenu(button, [
+    [`${why.name}. ${why.reason}`, () => {}],
+    null,
+    ...(why.kind ? [["Never for questions like this", async () => {
+      await prefs("keep_haiku", why.kind, true);
+      showBanner("Haiku answers questions like this from now on. Change it in Settings, AI.");
+      setTimeout(hideBanner, 4000);
+    }]] : []),
+    ...(why.name === "Opus" ? [] : [["Think harder about it", () => askNextStep("Think harder")]]),
+  ]));
+  button.classList.add("cost");
+  button.setAttribute("aria-haspopup", "menu");
+  time.after(button);
+}
+
+/* The memories an answer seems to rest on: a click corrects or forgets one */
+function showMemoriesUsed(memories) {
+  const answer = lastMessage("jarvis");
+  if (!answer || answer.querySelector(".used")) return;
+  const box = make("div", "sources used");
+  box.append(make("span", "note", "From memory:"), ...memories.map((memory) => {
+    const chip = make("button", "", memory.text.length > 48 ? `${memory.text.slice(0, 46)}…` : memory.text);
+    chip.type = "button";
+    chip.title = memory.text;
+    chip.setAttribute("aria-haspopup", "menu");
+    chip.addEventListener("click", () => showMenu(chip, [
+      ["Correct it", () => startTyping(`Change what you remember: “${memory.text}” should be `)],
+      ["Forget it", async () => {
+        await window.pywebview.api.change_about_you("forget", memory.id);
+        chip.remove();
+        if (!box.querySelector("button")) box.remove();
+      }, "Really forget it?"],
+      null,
+      ["Everything you remember", () => $("about-button").click()],
+    ]));
+    return chip;
+  }));
+  answer.querySelector(".meta").before(box);
+}
+
 /* The next steps Jarvis offers under an answer (answer.js draws them) */
 function askNextStep(text) {
   if (!cannotAsk()) ask(text)();

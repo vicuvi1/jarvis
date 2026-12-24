@@ -48,7 +48,7 @@ from brain.mcp_servers import McpManager
 from brain.pipeline import build_brain
 from brain.romanian import is_romanian
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
-from core import log, providers
+from core import log, offline, providers
 from core.alerts import allowed
 from core.approvals import Approvals, new_id
 from core.build import build_id
@@ -814,6 +814,9 @@ class VoiceEngine:
     async def _publish_reply(self, text: str, request: dict):
         await self.manager.bus.publish("reply", {"text": text, "request_id": request.get("request_id", ""),
                                                  "channel": request.get("channel", "")})
+        answered = getattr(getattr(self.brain, "router", None), "answered", None)
+        if answered:
+            await answered()
 
     async def _send_text(self, text: str, how: str = "typed", request: dict | None = None):
         if self.switching_privacy or (self.private and how not in ("typed", "button")):
@@ -1189,7 +1192,7 @@ class VoiceEngine:
         now = time.monotonic()
         if offline or now - self.error_spoken_at > SPOKEN_ERROR_EVERY_SECS:
             self.error_spoken_at = now
-            asyncio.create_task(self._announce(spoken))
+            asyncio.create_task(self._answer_offline(spoken) if offline and not self.provider else self._announce(spoken))
 
     def _on_recording(self, frame: InputAudioRawFrame):
         """What the gate lets through is one whole recording: a new turn in the talk log.
@@ -1348,6 +1351,13 @@ class VoiceEngine:
     async def _notification(self, text: str):
         if allowed(self.manager.app_settings, "alerts_voice", text):
             await self._announce(text)
+
+    async def _answer_offline(self, otherwise: str):
+        """No connection to Claude: the small model on this PC answers, when the user has one."""
+        model, router = self.manager.app_settings.get("offline_model"), getattr(self.brain, "router", None)
+        question = getattr(router, "last_question", "")
+        said = await offline.answer(question, model) if model and question else ""
+        await self._announce(offline.SAID + said if said else otherwise)
 
     async def _announce(self, text: str):
         """A plugin wants Jarvis to speak on its own (a timer is done, a reminder is due).
@@ -1516,6 +1526,7 @@ class VoiceEngine:
                 cost_line = getattr(getattr(self.brain, "router", None), "cost_line", None)
                 if cost_line and not self.private:
                     end["cost"] = cost_line()
+                    end["why"] = self.brain.router.why()
                     self.turns.set(dollars=self.brain.router.spent)
             self.on_event(end)
             if self.writing:

@@ -31,6 +31,10 @@ SPEND = re.compile(r",? ?(?:and )?(?:spend|use) (?:up to|at most|no more than|ma
 WHY = re.compile(r"^why did you (?:use|pick|choose|switch to) (?:opus|sonnet|haiku|that model|"
                  r"a (?:bigger|stronger|smarter|different|cheaper) model)\??$", re.IGNORECASE)
 
+NEVER_FOR_THIS = re.compile(r"^(?:please )?(?:never|don't|do not) (?:again )?use (?:opus|sonnet|a (?:bigger|stronger|"
+                            r"smarter) model|that model) (?:again )?for (?:this|that|these|those|questions like "
+                            r"(?:this|that))(?: kind(?: of question)?| questions)?(?: again)?[.!]*$", re.IGNORECASE)
+
 
 @dataclass(frozen=True)
 class Choice:
@@ -41,6 +45,7 @@ class Choice:
     model: str
     effort: str
     reason: str = ""
+    kind: str = ""  # of an automatic upgrade: "deep" or "research"
 
     @property
     def settings(self) -> tuple[str, str]:
@@ -85,13 +90,21 @@ def choose(text: str, settings, spent: float, cheapest: bool = False) -> Choice:
         return Choice("deep", OPUS, "high", why)
     if kind == "coding":
         return replace(EVERYDAY, mode="coding")
+    if kind in (settings.get("never_upgrade") or []):
+        return replace(EVERYDAY, reason="You keep questions like this with Haiku.")
     if kind == "everyday" or settings.get("intelligence") != "adaptive" or not limit:
         return EVERYDAY
     if spent >= limit:
         return limit_reached
     if kind == "research":
-        return Choice("research", OPUS, "medium", "Research runs as a background job.")
-    return Choice("deep", SONNET, "medium", "This needed careful reasoning.")
+        return Choice("research", OPUS, "medium", "Research runs as a background job.", "research")
+    return Choice("deep", SONNET, "medium", "This needed careful reasoning.", "deep")
+
+
+def never_again(settings, kind: str, never: bool = True):
+    """Questions of this kind ("deep", "research") stay with Haiku from now on, or no longer do."""
+    kept = [one for one in settings.get("never_upgrade") if one != kind]
+    settings.set("never_upgrade", [*kept, kind] if never else kept)
 
 
 def money(dollars: float) -> str:
