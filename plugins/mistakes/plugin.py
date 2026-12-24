@@ -10,10 +10,12 @@ When Jarvis gets the same sentence wrong a second time, it asks once what it sho
 """
 import asyncio
 import time
+from pathlib import Path
 
 from core.idle import seconds_since_input
 from core.mistakes import IDEA, IMPROVEMENTS
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from plugins.mistakes.names import new_names, people_in_calendar, people_written_to, words_in_files
 
 MAX_LESSONS = 40
 MAX_LENGTH = 300
@@ -22,6 +24,8 @@ ACTIVE_WITHIN_SECS = 60
 LOOK_BACK_SECS = 30 * 86400
 ASK_EVERY_SECS = 24 * 3600
 ASKED_OPEN_SECS = 10 * 60
+NAMES_EVERY_SECS = 7 * 86400
+NAMES_HEARD_SECS = 180 * 86400
 
 
 class MistakesPlugin(BasePlugin):
@@ -31,6 +35,8 @@ class MistakesPlugin(BasePlugin):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS lessons (id INTEGER PRIMARY KEY, ts REAL, text TEXT)")
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS asked (said TEXT PRIMARY KEY, ts REAL)")
+        self.ctx.store.execute("CREATE TABLE IF NOT EXISTS names (word TEXT PRIMARY KEY, ts REAL)")
+        self.ctx.store.execute("CREATE TABLE IF NOT EXISTS names_looked (ts REAL)")
         self.task = asyncio.create_task(self.watch())
 
     async def teardown(self):
@@ -43,6 +49,38 @@ class MistakesPlugin(BasePlugin):
                 continue
             if self.ctx.settings.get("ask") and seconds_since_input() < ACTIVE_WITHIN_SECS:
                 await self.ask_about_repeated(time.time())
+            if self.ctx.settings.get("learn_names") and seconds_since_input() < ACTIVE_WITHIN_SECS:
+                await self.offer_names(time.time())
+
+    async def offer_names(self, now: float):
+        """Once a week, one question for a batch of names (names.py). Asked or not, a name is
+        never offered twice."""
+        last = self.ctx.store.execute("SELECT max(ts) FROM names_looked").fetchone()[0] or 0
+        if now - last < NAMES_EVERY_SECS:
+            return
+        self.ctx.store.execute("DELETE FROM names_looked")
+        self.ctx.store.execute("INSERT INTO names_looked VALUES (?)", (now,))
+        found = []
+        for tool, args, read in (
+                ("google__gmail_search", {"query": "in:sent newer_than:60d", "count": 25}, people_written_to),
+                ("google__calendar_events", {"days": 30}, people_in_calendar),
+                ("files__find", {"query": "", "days": 90},
+                 lambda text: words_in_files([Path(line.split(" | ")[0]).stem for line in text.splitlines()]))):
+            result = await self.ctx.run_tool(tool, args | {"background": True})
+            found += [] if result.is_error else read(result.content)
+        known = {word for (word,) in self.ctx.store.execute("SELECT word FROM names")}
+        names = new_names(found, [text for _, text in self.ctx.user_messages(now - NAMES_HEARD_SECS)], known)
+        if not names:
+            return
+        self.ctx.store.executemany("INSERT OR IGNORE INTO names VALUES (?, ?)", [(name.lower(), now) for name in names])
+
+        async def learn() -> str:
+            await self.ctx.bus.publish("learn_words", {"words": names})
+            return "Good, I'll listen for them."
+
+        await self.ctx.bus.publish("ask_yes", {
+            "prompt": f"I may be mishearing some names: {', '.join(names)}. Shall I learn them?",
+            "run": learn, "source": "names"})
 
     def last_asked(self) -> tuple[str, float]:
         return self.ctx.store.execute(

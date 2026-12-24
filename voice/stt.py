@@ -40,7 +40,12 @@ def whisper_model(name: str, language: str) -> str:
     return model if language == "en" else model.removesuffix(".en")
 
 
-def make_stt(name: str, session: aiohttp.ClientSession, language: str = "en"):
+def make_stt(name: str, session: aiohttp.ClientSession, language: str = "en", both: bool = False):
+    """both: English and Romanian, whichever the user speaks (setting both_languages)."""
+    if both:
+        from voice.parakeet import ParakeetSTTService
+
+        return ParakeetSTTService(multilingual=True)
     name = stt_for_language(name, language)
     if name == "parakeet":
         from voice.parakeet import ParakeetSTTService

@@ -107,6 +107,6 @@ async def test_idle_output_change_restarts_once_with_existing_settings(monkeypat
     monkeypatch.setattr(engine, "device_pair", lambda index: "Webcam / Bose")
     active = SimpleNamespace(status="idle", checking=False, device_index=None, conversation=False,
                              pair="Webcam / Speakers", started_with=({"tts": "natural"}, "fake"),
-                             _restart=restart, gate=None)
+                             _restart=restart, gate=None, _favourite_came=lambda: False)
     await engine.VoiceEngine._watch_mic(active)
     assert starts == [{"tts": "natural"}]

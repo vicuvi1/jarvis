@@ -3,11 +3,14 @@
 A click in the window is the yes that voice would ask for (deleting takes two clicks).
 """
 import os
+import re
 import time
+from datetime import date, timedelta
 from pathlib import Path
 
 from loguru import logger
 
+from core.clipboard import set_clipboard_text
 from core.continuity import pin
 from ui import made_files
 
@@ -21,8 +24,8 @@ class Things:
         self.app = app
 
     def all(self) -> dict:
-        notes, protocols, todo, projects = (
-            self.app.plugin(name) for name in ("notes", "protocols", "todo", "projects"))
+        notes, protocols, todo, projects, goals, habits, clipboard = (
+            self.app.plugin(name) for name in ("notes", "protocols", "todo", "projects", "goals", "habits", "clipboard"))
         return {
             "notes": notes.everything() if notes else [],
             "timers": self.app.timers(),
@@ -31,6 +34,11 @@ class Things:
             "projects": projects.overview() if projects else [],
             "files": [{"id": made_files.file_id(path), "name": path.name, "made": path.stat().st_mtime}
                       for path in self.files()],
+            "goals": [goal | {"progress": goals.progress(goal)} for goal in goals.everything()] if goals else [],
+            "habits": [habit | {"progress": habits.progress(habit)} for habit in habits.everything()] if habits else [],
+            "clips": clipboard.overview() if clipboard else [],
+            "has_clipboard": bool(clipboard), "clipboard_on": bool(clipboard and clipboard.ctx.settings.get("history")),
+            "has_goals": bool(goals), "has_habits": bool(habits),
             "has_todos": bool(todo and not todo.not_ready()),
         }
 
@@ -39,7 +47,8 @@ class Things:
         changes = {
             "note": self.change_note, "timer": self.change_timer, "routine": self.change_routine,
             "todo": self.change_todo, "pin": self.change_pin, "project": self.change_project,
-            "project_item": self.change_project_item,
+            "project_item": self.change_project_item, "goal": self.change_goal, "habit": self.change_habit,
+            "clip": self.change_clip,
         }
         try:
             message = changes[kind](action, item, text.strip()[:MAX_TEXT])
@@ -119,6 +128,41 @@ class Things:
                 pin(db, item, action == "pin")
         elif action == "delete":
             projects.delete_item(item)
+
+    def change_clip(self, action: str, number: int | None, text: str) -> str:
+        clipboard = self.app.plugin("clipboard")
+        if action == "on":
+            return self.app.set_plugin_setting("clipboard", "history", True)["error"] or ""
+        if action == "copy":
+            return "Copied. Paste it with Ctrl+V." if set_clipboard_text(clipboard.text_of(number) or "") else "It couldn't be copied."
+        if action in ("pin", "unpin"):
+            clipboard.pin(number, action == "pin")
+        elif action == "delete":
+            clipboard.delete(number)
+        return ""
+
+    def change_goal(self, action: str, goal_id: int | None, text: str):
+        """Finding again who is meant by the id: "log" is one session done today."""
+        goals = self.app.plugin("goals")
+        if action == "add" and text:
+            goals.add(text)
+        elif action == "log" and goals.goal(goal_id):
+            goals.log(goal_id)
+        elif action == "finish":
+            goals.finish(goal_id)
+        elif action == "delete":
+            goals.delete(goal_id)
+
+    def change_habit(self, action: str, habit_id: int | None, text: str):
+        """text when adding: the name; when ticking: how many days ago."""
+        habits = self.app.plugin("habits")
+        if action == "add" and text:
+            often = re.search(r"\s+(\d)\s*(?:x|times?)?\s*(?:a|per)\s+week$", text, re.IGNORECASE)
+            habits.add(text[:often.start()] if often else text, int(often[1]) if often else 7)
+        elif action in ("tick", "untick") and habits.habit(habit_id):
+            habits.tick(habit_id, date.today() - timedelta(days=int(text or 0)), action == "tick")
+        elif action == "delete":
+            habits.delete(habit_id)
 
     def change_note(self, action: str, note_id: int | None, text: str):
         notes = self.app.plugin("notes")

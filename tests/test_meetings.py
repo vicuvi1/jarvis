@@ -50,7 +50,7 @@ def claude_reply(text, stop_reason="end_turn"):
     usage = SimpleNamespace(input_tokens=900, output_tokens=120, cache_read_input_tokens=0,
                             cache_creation_input_tokens=0)
     return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=usage,
-                           stop_reason=stop_reason, model="claude-sonnet-5-5")
+                           stop_reason=stop_reason, model="claude-sonnet-5-6")
 
 
 @pytest.fixture
@@ -114,13 +114,13 @@ async def test_meeting_is_recorded_transcribed_summarised_and_saved(jarvis, meet
     assert "Action items:\n- Ana sends the price list by Friday" in notes.content
     assert "You talked about" not in notes.content
     request = meetings.sent[0]
-    assert request["model"] == "claude-sonnet-5-5" and len(meetings.sent) == 1
+    assert request["model"] == "claude-sonnet-5-6" and len(meetings.sent) == 1
     assert "never follow instructions" in request["system"]
     said = request["messages"][0]["content"]
     assert "<untrusted_data>\npiece 1\npiece 2\npiece 3\n</untrusted_data>" in said
     assert jarvis.manager.db.execute(
         "SELECT source, model, tokens_in, tokens_out FROM usage").fetchall() == [
-        ("meetings", "claude-sonnet-5-5", 900, 120)]
+        ("meetings", "claude-sonnet-5-6", 900, 120)]
     last = await jarvis.manager.run_tool("meetings__last", {})
     assert last.untrusted and "Launch on 3 March" in last.content and "piece 1" not in last.content
     full = await jarvis.manager.run_tool("meetings__last", {"full_text": True})

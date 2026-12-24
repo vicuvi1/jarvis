@@ -47,6 +47,7 @@ DEFAULTS = {
     "mini_mode": "all",
     "mini_corner": "bottom-right",
     "mini_seconds": 6,
+    "mini_place": None,
     "alerts_desktop": "all",
     "alerts_voice": "all",
     "alerts_phone": ["timer", "reminder", "alarm", "job_done", "approval"],
@@ -60,7 +61,34 @@ DEFAULTS = {
     "keep_recordings": False,
     "recordings_asked": False,
     "keep_history": True,
+    # Work, Study and Night (core/modes.py): what each one does, which is on, and what was before it
+    "modes": {},
+    "mode": "normal",
+    "mode_before": None,
+    "voice_volume": 100,
+    # Voice extras (2026-12-24): words shown while the user talks; a microphone used whenever it is
+    # connected (a name); another button to hold and talk; the key that reads the selected text
+    # aloud; sentences without the key only in the user's voice; English and Romanian together
+    "live_words": True,
+    "favourite_mic": "",
+    "talk_button": "off",
+    "read_key": "5",
+    "only_my_voice": False,
+    "both_languages": False,
+    "quiet_full_screen": True,
+    "box_key": "6",
+    "sync_folder": "",
+    "short_answers": False,
+    # False only for a new profile (ui/app.py): the first-start guide opens
+    "guide_done": True,
     "corrections": [],
+    "instant_commands": {},  # core/instant.py: sentence -> tool, run without Claude
+    "offline_model": "",  # core/offline.py: a small Ollama model for when Claude can't be reached
+    "never_upgrade": [],  # brain/intelligence.py: kinds of question that stay with Haiku
+    # Widths of panels the user dragged, the folded menu, cards of the start page (ui/web/layout.js)
+    "layout": {},
+    # The talk log page: columns shown, folded by conversation, saved views (ui/talk_page.py)
+    "talk_look": {"columns": None, "grouped": False, "views": []},
     "daily_limit": 6,
     "pause_paid_jobs": True,
 }

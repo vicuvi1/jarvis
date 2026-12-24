@@ -43,6 +43,8 @@ def status_line(job: dict) -> str:
         return f"{name}: that one is waiting for its turn."
     if status == "needs_you":
         return f"{name}: I need your yes before I can go on."
+    if status == "paused":
+        return f"{name}: you paused it."
     if status == "waiting":
         return f"{name}: I'm waiting for something another job is using."
     if status in ("working", "verifying"):

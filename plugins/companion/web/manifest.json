@@ -2,6 +2,7 @@
   "name": "Jarvis",
   "short_name": "Jarvis",
   "start_url": "/",
+  "share_target": {"action": "/", "method": "GET", "params": {"title": "title", "text": "text", "url": "url"}},
   "display": "standalone",
   "background_color": "#070b14",
   "theme_color": "#070b14",

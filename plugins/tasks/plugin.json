@@ -1,7 +1,7 @@
 {
   "name": "tasks",
-  "version": "3.5.0",
-  "description": "Background tasks: \"in the background, research X and put the result in my notes\". A stronger Claude model works on the job by itself with Jarvis's tools while you keep talking, and Jarvis tells you when it is done. It plans the job, shows the plan as a checklist and carries it out: it can also write notes, add events and to-dos and send emails, but anything that sends, deletes or changes something waits for your yes first. With your yes a job can also use your screen, mouse and keyboard while you're away (for desktop apps and sites that need your login): move the mouse, type, press Esc or talk to Jarvis and it lets go at once. After restart, reads can resume and interrupted writes require review. For research it also builds a report board: \"show the report\" puts its cards full screen. Live mode does one thing on your screen while you watch (\"on my screen, turn on night light in Settings\"): it asks once, then clicks and types with a fast model for a fraction of a cent; talk to it meanwhile to change what it does, or say stop. Guide mode (\"show me on my screen how to turn on night light\") points at the right place and explains each step while you do the clicking. Up to four jobs run side by side (one at a time on your screen), the rest wait in a queue; each has its own thread in the Tasks list, where you can change it, go on with it or mark it done. Each costs a few cents of Claude credit, a big report more.",
+  "version": "3.6.0",
+  "description": "Background tasks: \"in the background, research X and put the result in my notes\". A stronger Claude model works on the job by itself with Jarvis's tools while you keep talking, and Jarvis tells you when it is done. It plans the job, shows the plan as a checklist and carries it out: it can also write notes, add events and to-dos and send emails, but anything that sends, deletes or changes something waits for your yes first. With your yes a job can also use your screen, mouse and keyboard while you're away (for desktop apps and sites that need your login): move the mouse, type, press Esc or talk to Jarvis and it lets go at once. After restart, reads can resume and interrupted writes require review. For research it also builds a report board: \"show the report\" puts its cards full screen. Live mode does one thing on your screen while you watch (\"on my screen, turn on night light in Settings\"): it asks once, then clicks and types with a fast model for a fraction of a cent; talk to it meanwhile to change what it does, or say stop. Guide mode (\"show me on my screen how to turn on night light\") points at the right place and explains each step while you do the clicking. Up to four jobs run side by side (one at a time on your screen), the rest wait in a queue; each has its own thread in the Tasks list, where you can change it, pause it, give it a file, go on with it, run it again or mark it done. Each costs a few cents of Claude credit, a big report more.",
   "class": "TasksPlugin",
   "enabled": true,
   "permissions": [
@@ -14,10 +14,10 @@
       "type": "string",
       "title": "Model",
       "description": "Opus is the most capable; Sonnet costs about half as much.",
-      "default": "claude-opus-5-5",
+      "default": "claude-opus-5-6",
       "enum": [
-        "claude-opus-5-5",
-        "claude-sonnet-5-5"
+        "claude-opus-5-6",
+        "claude-sonnet-5-6"
       ]
     },
     "max_steps": {
@@ -33,6 +33,13 @@
       "title": "Let jobs use the mouse and keyboard",
       "description": "A job may ask for your yes to see your screen and use your mouse and keyboard. It never types passwords or card numbers, asks again before send, delete or pay buttons, and lets go as soon as you move the mouse, type, press Esc or talk to Jarvis.",
       "default": true
+    },
+    "ask_above": {
+      "type": "number",
+      "title": "Ask before a job above (dollars)",
+      "description": "Jarvis guesses the price of a new job from your earlier ones, and asks before one that will probably cost more than this. 0: never ask.",
+      "default": 0.3,
+      "min": 0
     },
     "spoken_progress": {
       "type": "boolean",

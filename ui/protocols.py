@@ -3,10 +3,13 @@
 A click in the window is the yes that voice asks for. Steps that send, delete or pay still ask.
 """
 import asyncio
+import itertools
 import time
+from datetime import datetime
 
 from loguru import logger
 
+from core.schedule import next_due
 from core.work import step_title
 from plugins.protocols import templates, triggers
 from plugins.protocols.hands import CantDo, pick_spot
@@ -16,6 +19,7 @@ from plugins.protocols.steps import NOT_A_STEP, STEP_ANYWAY
 NOT_READY = "Jarvis is still starting, or the protocols plugin is off."
 POINT_AT_IT = "Point at the spot and press Control."
 RECORDING = "Recording. Do it once, then come back to my window."
+RUNS_ON_CARD = 3
 WINDOW_GONE_SECS = 0.6
 TRY_TIMEOUT_SECS = 150
 
@@ -33,12 +37,38 @@ class ProtocolPage:
         if not plugin:
             return {"protocols": [], "running": False, "error": NOT_READY, "message": "",
                     "tools": {}, "sources": {}, "templates": []}
-        return {"protocols": [one | {"when": self.when(one)} for one in plugin.all()],
+        return {"protocols": [one | {"when": self.when(one), "next": self.next_run(one),
+                                     "runs": [{key: run[key] for key in ("started", "status", "test", "report")}
+                                              for run in plugin.runs(one["id"], RUNS_ON_CARD)]}
+                              for one in plugin.all()],
                 "running": plugin.is_running(), "error": error, "message": message,
                 "tools": self.step_tools(), "sources": triggers.SOURCES,
                 "templates": [{"key": key, "title": one["title"],
                                "description": one["description"]}
                               for key, one in templates.all_templates().items()]}
+
+    @staticmethod
+    def next_run(protocol: dict) -> float | None:
+        """When its schedules start it next, as a timestamp."""
+        now = datetime.now()
+        found = [next_due(int(trigger["at"][:2]) * 60 + int(trigger["at"][3:]), trigger["days"], now)
+                 for trigger in protocol["triggers"] if trigger["kind"] == "schedule"]
+        return min((moment.timestamp() for moment in found if moment), default=None)
+
+    def copy(self, number: int) -> dict:
+        """The same steps under a new name, without what starts it by itself."""
+        def make(plugin):
+            old = next((one for one in plugin.all() if one["id"] == number), None)
+            if not old:
+                raise CantDo("That protocol is gone.")
+            names = {one["name"] for one in plugin.all()}
+            base = old["name"][:32]
+            name = next(f"{base} {count}" for count in itertools.count(2) if f"{base} {count}" not in names)
+            plugin.save(name, old["steps"], None, {"inputs": old["inputs"], "on_error": old["on_error"], "triggers": []},
+                        note=f"copy of {old['name']}")
+            return f"Copied as “{name}”."
+
+        return self.change(make)
 
     @staticmethod
     def when(protocol: dict) -> list[str]:

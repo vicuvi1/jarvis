@@ -1,0 +1,433 @@
+/* The settings page's helpers: find any setting, what you changed, connections with a test, modes,
+   the settings as a file, and the guide for the first start. The Python side is ui/settings_tools.py. */
+
+const prefs = (action, ...args) => window.pywebview.api.prefs(action, ...args);
+
+async function renderPrefs() {
+  renderConnections(await prefs("connections"));
+  renderChanged(await prefs("changed"));
+  renderModes(await prefs("modes"));
+  renderVoice(await prefs("voice"));
+  renderCare(await prefs("care"));
+}
+
+/* Voice extras: each one is saved at once */
+
+function extraRow(title, note, control) {
+  const row = make("div", "setting");
+  const text = make("span", "setting-text");
+  text.append(make("span", "setting-title", title), make("span", "note", note));
+  (control.matches("select, input") ? control : control.querySelector("input"))?.setAttribute("aria-label", title);
+  row.append(text, control);
+  return row;
+}
+
+function renderVoice(data) {
+  if (!data) return;
+  const { values } = data;
+  const save = (key) => async (value) => {
+    renderVoice(await prefs("set_voice_extra", key, value));
+    state.settings[key] = value;
+  };
+  const pick = (key, options) => {
+    const select = make("select");
+    fillSelect(select, options, values[key]);
+    select.addEventListener("change", () => save(key)(select.value));
+    return select;
+  };
+  const microphones = [...new Set([...data.microphones, ...(values.favourite_mic ? [values.favourite_mic] : [])])];
+  const mine = make("span", "setting-actions");
+  if (data.knows_me) mine.append(switchInput(values.only_my_voice, save("only_my_voice")), smallButton("Forget my voice", async () => renderVoice(await prefs("forget_voice"))));
+  else {
+    const learnIt = smallButton("Learn my voice", async () => {
+      learnIt.disabled = true;
+      learnIt.textContent = "Learning…";
+      renderVoice(await prefs("learn_voice"));
+    });
+    mine.append(learnIt);
+  }
+  const learned = data.error || (data.learned ? `Learned from ${data.learned.used} recordings. One check takes ${data.learned.ms} ms on this PC. Turn it on to use it.` : "");
+  $("voice-extras").replaceChildren(
+    extraRow("Show my words while I speak", "Grey words appear as you talk, made on this PC. Only with Parakeet.", switchInput(values.live_words, save("live_words"))),
+    extraRow("Favourite microphone", "Used whenever it is connected, like your Buds. Without it, the microphone above.", pick("favourite_mic", [["", "None"], ...microphones.map((name) => [name, name])])),
+    extraRow("English and Romanian together", data.other_language ? "Only when the language is English or Romanian." : "Jarvis notices the language of each sentence and answers in it. Downloads another Parakeet once (about 650 MB); English is a little less exact with it.", switchInput(values.both_languages, save("both_languages"))),
+    extraRow("Only my voice", learned || "Without the talk key, Jarvis reacts only to you. It learns from sentences you said with the key; the voice print stays on this PC. The key still works for everybody.", mine));
+  $("key-extras").replaceChildren(
+    extraRow("Read to me", "Select text in any app and press it: Jarvis reads it aloud.", pick("read_key", Object.entries(data.keys))),
+    extraRow("Ask about part of the screen", "Press it, draw a box, then ask. The picture also lands on your clipboard.", pick("box_key", Object.entries(data.keys))),
+    extraRow("Another talk button", "Hold it instead of Ctrl+1. Other apps no longer get it.", pick("talk_button", Object.entries(data.buttons))));
+  renderDictated(data.dictated);
+}
+
+function renderDictated(pieces) {
+  $("dictated").replaceChildren(...(pieces || []).map((piece, index) => {
+    const row = make("div", "changed-row");
+    const text = make("div");
+    text.append(make("b", "", piece.text), make("small", "", shortTimeLabel(new Date(piece.ts * 1000))));
+    const copy = smallButton("Copy", async () => { copy.textContent = (await prefs("retype", index)) ? "Copied" : "Try again"; });
+    row.append(text, copy);
+    return row;
+  }));
+  if (!pieces?.length) $("dictated").append(make("p", "note", "Nothing yet. Hold the dictation key in any app and speak."));
+}
+
+/* The words so far, while the user still talks. The real message replaces them. */
+function showHearing(text) {
+  const line = $("stage-heard");
+  if (stageOn) {
+    line.hidden = false;
+    line.replaceChildren(make("span", "hearing-words", text));
+    return;
+  }
+  let node = document.getElementById("hearing");
+  if (!node) {
+    node = make("div", "message user hearing");
+    node.id = "hearing";
+    node.setAttribute("aria-hidden", "true");
+    node.append(make("div", "bubble hearing-words"));
+  }
+  node.firstElementChild.textContent = text;
+  if (!node.isConnected || node.nextElementSibling) addToChat(node);
+  else scrollDown();
+}
+
+function endHearing() {
+  document.getElementById("hearing")?.remove();
+  if ($("stage-heard").querySelector(".hearing-words")) $("stage-heard").hidden = true;
+}
+
+/* Find: every labelled setting on the page, also inside folded plugins */
+
+function settingTargets() {
+  const found = [];
+  const tabName = (tab) => document.querySelector(`.settings-tabs [data-tab="${tab}"]`)?.textContent.trim() || "";
+  for (const box of document.querySelectorAll("#settings [data-tab] :is(.setting, .row)")) {
+    if (box.closest(".settings-tabs, .plugin")) continue;
+    const title = box.querySelector(".setting-title, .row-title")?.textContent.trim();
+    const part = box.closest("[data-tab]");
+    if (title) found.push({ node: box, title, words: box.textContent, path: [tabName(part.dataset.tab), part.querySelector("h3")?.textContent] });
+  }
+  for (const plugin of pluginList) {
+    const name = plugin.name.replaceAll("_", " ");
+    found.push({ plugin: plugin.name, title: name, words: `${name} ${plugin.description}`, path: ["Plugins"] });
+    for (const field of plugin.settings || []) {
+      found.push({ plugin: plugin.name, field: field.key, title: field.title, words: `${name} ${field.title} ${field.description || ""}`, path: ["Plugins", name] });
+    }
+  }
+  return found;
+}
+
+function findSettings() {
+  const words = $("settings-find").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = $("settings-found");
+  list.hidden = !words.length;
+  if (!words.length) return;
+  const fits = (text) => words.every((word) => text.toLowerCase().includes(word));
+  const found = settingTargets().filter((one) => fits(`${one.words} ${one.path.join(" ")}`));
+  found.sort((a, b) => fits(b.title) - fits(a.title));
+  list.replaceChildren(...found.slice(0, 12).map((one) => {
+    const row = make("button", "settings-hit");
+    row.type = "button";
+    row.setAttribute("role", "option");
+    row.append(make("b", "", one.title), make("small", "", one.path.filter(Boolean).join(" › ")));
+    row.addEventListener("click", () => goToSetting(one));
+    return row;
+  }));
+  if (!found.length) list.append(make("p", "note", "No setting has these words."));
+}
+
+function goToSetting(one) {
+  $("settings-found").hidden = true;
+  $("settings-find").value = "";
+  let node = one.node;
+  if (one.plugin) {
+    pluginsShown = "all";
+    openPlugins.add(one.plugin);
+    renderPlugins();
+    showSettingsTab("plugins");
+    node = $(`plugin-${one.plugin}`);
+    if (one.field) node = [...node.querySelectorAll(".plugin-fields label")].find((label) => label.dataset.key === one.field) || node;
+  } else showSettingsTab(node.closest("[data-tab]").dataset.tab);
+  node.scrollIntoView({ block: "center" });
+  node.classList.remove("setting-hit");
+  void node.offsetWidth;
+  node.classList.add("setting-hit");
+  node.querySelector("input, select, button")?.focus({ preventScroll: true });
+}
+
+/* Connections */
+
+const CONNECTION_STATES = { connected: "Connected", missing: "Not set up", off: "Off" };
+
+function renderConnections(connections) {
+  $("connections").replaceChildren(...(connections || []).map((one) => {
+    const row = make("div", `connection ${one.state}`);
+    const text = make("div");
+    text.append(make("b", "", one.name), make("small", "", one.note));
+    const answer = make("span", "connection-state", CONNECTION_STATES[one.state]);
+    row.append(text, answer);
+    if (one.state === "connected") {
+      const test = smallButton("Test", async () => {
+        test.disabled = true;
+        answer.textContent = "Trying…";
+        const result = await prefs("test", one.key);
+        answer.textContent = result?.text || "It didn't answer.";
+        row.classList.toggle("bad", !result?.ok);
+        test.disabled = false;
+      });
+      row.append(test);
+    } else row.append(smallButton(one.state === "off" ? "Turn on" : "Set up", () => setUpConnection(one)));
+    return row;
+  }));
+}
+
+function setUpConnection(one) {
+  if (["claude", "google", "todo", "weather"].includes(one.key) && one.state === "missing") return openConnect(one.key);
+  goToSetting({ plugin: one.key, title: one.name });
+}
+
+/* What you changed */
+
+function settingTitle(one) {
+  const input = one.plugin ? null : document.getElementById(one.key.replaceAll("_", "-"));
+  return input?.closest(".setting, .row")?.querySelector(".setting-title, .row-title")?.textContent || one.title;
+}
+
+const shownValue = (value) => (value === true ? "on" : value === false ? "off" : value == null || value === "" ? "nothing"
+  : typeof value === "object" ? (Array.isArray(value) ? value.join(", ") : "your own") : String(value).slice(0, 60));
+
+function renderChanged(changed) {
+  $("changed").replaceChildren(...(changed || []).map((one) => {
+    const row = make("div", "changed-row");
+    const text = make("div");
+    text.append(make("b", "", settingTitle(one)), make("small", "", `${one.plugin ? `${one.plugin.replaceAll("_", " ")} · ` : ""}${shownValue(one.value)}, was ${shownValue(one.default)}`));
+    row.append(text, smallButton("Reset", async () => {
+      renderChanged(await prefs("reset", one.plugin, one.key));
+      state = { ...state, settings: { ...state.settings, ...(one.plugin ? {} : { [one.key]: one.default }) } };
+      fillSettings();
+      renderPlugins(await window.pywebview.api.plugins());
+    }));
+    return row;
+  }));
+  if (!changed?.length) $("changed").append(make("p", "note", "Everything is as it came."));
+}
+
+/* Modes */
+
+const MODE_NAMES = { normal: "Normal", work: "Work", study: "Study", night: "Night" };
+
+function renderModes(data) {
+  if (!data) return;
+  $("mode-now").replaceChildren(...Object.entries(MODE_NAMES).map(([name, title]) =>
+    filterButton(title, name === (data.now || "normal"), async () => renderModes(await prefs("switch_mode", name)))));
+  $("modes").replaceChildren(...Object.entries(data.modes).map(([name, mode]) => {
+    const card = make("fieldset", "mode");
+    card.append(make("legend", "", MODE_NAMES[name]));
+    const save = async (changes) => renderModes(await prefs("save_mode", name, { ...mode, ...changes }));
+    const line = (title, control) => {
+      const label = make("label", "", title);
+      label.append(control);
+      card.append(label);
+    };
+    const pick = (key, options) => {
+      const select = make("select");
+      fillSelect(select, Object.entries(options), mode[key]);
+      select.addEventListener("change", () => save({ [key]: select.value }));
+      return select;
+    };
+    const announcements = { all: "All", timers: "Timers only", off: "None" };
+    line("Do not disturb", switchInput(mode.quiet, (on) => save({ quiet: on })));
+    line("Short answers", switchInput(mode.short, (on) => save({ short: on })));
+    line("Spoken announcements", pick("alerts_voice", announcements));
+    line("Windows notifications", pick("alerts_desktop", announcements));
+    line("Jarvis's voice", pick("volume", { 100: "Normal", 80: "A little quieter", 60: "Quieter", 35: "Very quiet" }));
+    const protocol = make("input");
+    protocol.type = "text";
+    protocol.placeholder = "None";
+    protocol.value = mode.protocol;
+    protocol.addEventListener("change", () => save({ protocol: protocol.value }));
+    line("Start the protocol", protocol);
+    return card;
+  }));
+}
+
+/* The first start: four short steps, each of which can be skipped */
+
+let guideStep = 0;
+const GUIDE = [
+  ["Connect Claude", () => {
+    const connected = !state.error;
+    const box = [make("p", "", "Jarvis thinks with Claude. It needs your own API key from Anthropic; the questions cost a fraction of a cent each.")];
+    if (connected) return [...box, make("p", "good-text", "Your key is there. Go on.")];
+    const form = make("form", "inline-form");
+    const input = make("input");
+    input.type = "password";
+    input.placeholder = "sk-ant-…";
+    input.setAttribute("aria-label", "Claude API key");
+    const save = make("button", "primary small", "Save");
+    save.type = "submit";
+    const note = make("p", "note");
+    form.append(input, save);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      save.disabled = true;
+      note.textContent = "Checking with Claude…";
+      const result = await window.pywebview.api.connect_claude(input.value.trim());
+      input.value = "";
+      save.disabled = false;
+      note.textContent = result?.error || "It works.";
+      if (!result?.error) { state.error = null; hideBanner(); }
+    });
+    return [...box, form, note, smallButton("Get a key", () => window.pywebview.api.open_setup_page("claude"))];
+  }],
+  ["Can Jarvis hear you?", () => {
+    const pick = make("select");
+    fillSelect(pick, [["", "System default"], ...state.devices.map((device) => [device.index, device.name])], state.settings.input_device ?? "");
+    pick.setAttribute("aria-label", "Microphone");
+    pick.addEventListener("change", () => quickSetting("input_device", pick.value === "" ? null : Number(pick.value)));
+    const meter = make("div", "guide-meter");
+    meter.append(make("i"));
+    const heard = make("p", "guide-heard", "Hold Ctrl+1, say “What time is it?”, and let go.");
+    heard.id = "guide-heard";
+    return [make("p", "", "Pick your microphone and try it."), pick, meter, heard];
+  }],
+  ["Pick a voice", () => {
+    const voices = state.settings.language === "ro" ? state.edge_voices_ro : state.edge_voices;
+    const now = state.settings[state.settings.language === "ro" ? "edge_voice_ro" : "edge_voice"];
+    const list = make("div", "filters");
+    const draw = (chosen) => list.replaceChildren(...Object.entries(voices).slice(0, 10).map(([key, name]) => filterButton(name, key === chosen, async () => {
+      draw(key);
+      await prefs("set_voice", key);
+      state.settings[state.settings.language === "ro" ? "edge_voice_ro" : "edge_voice"] = key;
+    })));
+    draw(now);
+    return [make("p", "", "Click one, wait a few seconds until Jarvis is ready again, then listen."), list,
+      smallButton("Listen", () => soundCheck(false))];
+  }],
+  ["Try three things", () => {
+    const list = make("div", "guide-try");
+    list.append(...["What time is it?", "Set a timer for 5 minutes", "What can you do for me?"].map((text) => {
+      const button = make("button", "idea", text);
+      button.type = "button";
+      button.addEventListener("click", () => { endGuide(); showHome(false); ask(text)(); });
+      return button;
+    }));
+    return [make("p", "", "Hold Ctrl+1 and say one of these, or click it:"), list,
+      make("p", "note", "Press “?” any time to see all keys. This guide stays in Settings › General.")];
+  }],
+];
+
+function openGuide() {
+  guideStep = 0;
+  drawGuide();
+  if (!$("first-start").open) $("first-start").showModal();
+}
+
+function drawGuide() {
+  const [title, body] = GUIDE[guideStep];
+  $("first-start-title").textContent = title;
+  $("first-start-body").replaceChildren(...body());
+  $("first-start-place").textContent = `${guideStep + 1} of ${GUIDE.length}`;
+  $("first-start-back").hidden = guideStep === 0;
+  $("first-start-next").textContent = guideStep === GUIDE.length - 1 ? "Done" : "Next";
+}
+
+function endGuide() {
+  $("first-start").close();
+  prefs("guide_done");
+}
+
+/* What Jarvis heard while the guide asks for it */
+function guideHeard(text) {
+  if ($("first-start").open && $("guide-heard")) $("guide-heard").textContent = `I heard: “${text}”`;
+}
+
+$("settings-find").addEventListener("input", findSettings);
+$("settings-find").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") $("settings-found").querySelector("button")?.click();
+  if (event.key === "Escape" && $("settings-find").value) {
+    event.preventDefault();
+    $("settings-find").value = "";
+    findSettings();
+  }
+});
+$("prefs-export").addEventListener("click", async () => {
+  const saved = await prefs("export");
+  $("prefs-note").textContent = saved.error || `Saved as ${saved.name} in ${saved.folder}.`;
+});
+$("prefs-import").addEventListener("click", async () => {
+  const result = await prefs("import_file");
+  if (!result || !("count" in result || result.error)) return;
+  $("prefs-note").textContent = result.error || (result.count ? `${some(result.count, "setting", "settings")} taken over. Close and open Settings to see them.` : "Everything in it was already like that.");
+});
+$("guide-open").addEventListener("click", () => { closePanels(); openGuide(); });
+$("first-start-next").addEventListener("click", () => {
+  if (guideStep === GUIDE.length - 1) return endGuide();
+  guideStep += 1;
+  drawGuide();
+});
+$("first-start-back").addEventListener("click", () => { guideStep -= 1; drawGuide(); });
+$("first-start-close").addEventListener("click", endGuide);
+$("first-start").addEventListener("cancel", (event) => { event.preventDefault(); endGuide(); });
+document.addEventListener("layout-ready", () => { if (state.settings.guide_done === false) openGuide(); });
+
+/* Kinds of question the user keeps with Haiku (a click on an answer's cost) */
+const HAIKU_KINDS = { deep: "careful reasoning", research: "research" };
+
+function showNeverUpgrade(kinds) {
+  state.settings.never_upgrade = kinds;
+  $("never-upgrade").hidden = !kinds.length;
+  $("never-upgrade-kinds").textContent = `You said: never a bigger model for ${kinds.map((kind) => HAIKU_KINDS[kind]).join(" and ")}.`;
+}
+
+$("never-upgrade-clear").addEventListener("click", async () => {
+  let kinds = [];
+  for (const kind of Object.keys(HAIKU_KINDS)) kinds = await prefs("keep_haiku", kind, false);
+  showNeverUpgrade(kinds);
+});
+
+$("offline-try").addEventListener("click", async () => {
+  $("offline-try").disabled = true;
+  $("offline-note").textContent = "Trying it…";
+  const tried = await prefs("set_offline_model", $("offline-model").value);
+  $("offline-note").textContent = tried.message;
+  $("offline-try").disabled = false;
+});
+
+/* Backups in Google Drive, and a second PC through a shared folder */
+
+function folderField(title, value, suggested, save) {
+  const box = make("span", "setting-actions folder-field");
+  const input = make("input");
+  input.type = "text";
+  input.value = value;
+  input.placeholder = suggested || "G:\\My Drive\\Jarvis";
+  input.setAttribute("aria-label", title);
+  input.addEventListener("change", () => save(input.value));
+  box.append(input);
+  if (!value && suggested) box.append(smallButton("Use Google Drive or OneDrive", () => save(suggested)));
+  return box;
+}
+
+function renderCare(data) {
+  if (!data) return;
+  const { backup, sync } = data;
+  const during = async (action, ...args) => renderCare(await prefs(action, ...args));
+  const copied = backup.last ? `Last copy: ${shortTimeLabel(new Date(backup.last * 1000))}.` : "No copy there yet; the next daily backup makes one.";
+  const rows = [extraRow("Copy backups to", data.error || (backup.copy ? copied : "A folder Google Drive or OneDrive keeps online. A backup has your memories, notes and conversations in it, not your keys."),
+    folderField("Copy backups to", backup.copy, backup.suggested[0], (folder) => during("backup_copy", folder)))];
+  rows.push(extraRow("Second PC", sync.error || sync.message || "Choose the same shared folder on both PCs. Settings and protocols go over only when you click; keys never do.",
+    folderField("Folder for the second PC", sync.folder, sync.suggested[0], (folder) => during("sync_folder", folder))));
+  if (sync.folder) {
+    const send = make("span", "setting-actions");
+    send.append(smallButton("Save this PC's settings there", () => during("sync_send")));
+    rows.push(extraRow(sync.pc, "This PC. Click it after you changed something you want on the other one.", send));
+    for (const other of sync.others) {
+      const take = smallButton("Take over", () => (take.dataset.sure ? during("sync_take", other.pc) : (take.dataset.sure = "1", take.textContent = "Replace my settings?")));
+      const box = make("span", "setting-actions");
+      box.append(take);
+      rows.push(extraRow(other.pc, `Saved ${shortTimeLabel(new Date(other.when * 1000))}. Protocols you already have stay as they are.`, box));
+    }
+  }
+  $("care-rows").replaceChildren(...rows);
+}

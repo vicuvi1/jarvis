@@ -1,0 +1,23 @@
+{
+  "name": "goals",
+  "version": "1.0.0",
+  "description": "Goals you work towards: \"my goal is to finish the thesis by June\", \"I worked an hour on the thesis\", \"how are my goals going?\". Jarvis plans sessions in your calendar with you (each one asks first) and checks in once a week when a goal is left behind. Your goals are stored only on this PC.",
+  "class": "GoalsPlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {
+    "check_in": {
+      "type": "boolean",
+      "title": "Weekly check-in",
+      "description": "Once a week Jarvis says it when you worked less on a goal than you planned.",
+      "default": true
+    },
+    "check_in_day": {
+      "type": "string",
+      "title": "Day of the check-in",
+      "description": "In the evening, from 18:00, while you are at the PC.",
+      "default": "Sunday",
+      "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    }
+  }
+}

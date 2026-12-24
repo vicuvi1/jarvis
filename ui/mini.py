@@ -19,7 +19,8 @@ WIDTH, HEIGHT = 396, 176
 MARGIN = 16
 STAYS_SECS = 6
 SHOWN_FOR = {"listening", "thinking", "speaking"}
-FOR_THE_PAGE = {"status", "user", "assistant", "assistant_end", "confirm", "work", "overheard"}
+FOR_THE_PAGE = {"status", "user", "assistant", "assistant_end", "confirm", "work", "overheard", "privacy"}
+PLACE = "mini_place"  # setting: where the user dragged it, as [left, top]
 
 SW_HIDE, SW_SHOWNOACTIVATE = 0, 4
 TOPMOST, NO_SIZE_NO_ACTIVATE = -1, 0x0001 | 0x0010
@@ -58,6 +59,11 @@ def full_screen_in_front() -> bool:
     return state.value in FULL_SCREEN
 
 
+def other_app_full_screen(own_window) -> bool:
+    """The same, but Jarvis's own big screen doesn't count."""
+    return full_screen_in_front() and windows().GetForegroundWindow() != handle(own_window)
+
+
 class MiniApi:
     """What the buttons of the small window may do."""
 
@@ -82,17 +88,19 @@ class MiniJarvis:
     """Decides when the small window is there, and tells its page what happens. on_event() only
     puts the event in a queue: the work is done on an own thread."""
 
-    def __init__(self, page: str, main_window, send_text, open_jarvis):
-        self.page, self.main_window = page, main_window
+    def __init__(self, page: str, main_window, send_text, open_jarvis, timers=list):
+        """timers(): the running ones, shown at the bottom."""
+        self.page, self.main_window, self.timers = page, main_window, timers
         self.api = MiniApi(send_text, open_jarvis, self.dismiss)
         self.dismissed = False
         self.settings = None
         self.seconds = STAYS_SECS
-        self.corner = "bottom-right"
+        self.corner = ""
         self.approvals_only = False
         self.window = None
         self.enabled = False
         self.shown = False
+        self.put_at: tuple[int, int] | None = None
         self.asking = False
         self.hide_timer: threading.Timer | None = None
         self.events = queue.Queue()
@@ -101,7 +109,10 @@ class MiniJarvis:
     def configure(self, settings):
         self.settings = settings
         self.seconds = settings.get("mini_seconds")
-        self.corner = settings.get("mini_corner")
+        if self.corner != settings.get("mini_corner"):  # a newly chosen corner beats the old place
+            if self.corner:
+                settings.set(PLACE, None)
+            self.corner = settings.get("mini_corner")
         self.approvals_only = settings.get("mini_mode") == "approvals"
         if self.shown:
             self.hide()
@@ -190,13 +201,35 @@ class MiniJarvis:
         area = monitor.rcWork
         x = area.left + MARGIN if self.corner.endswith("left") else area.right - (size.right - size.left) - MARGIN
         y = area.top + MARGIN if self.corner.startswith("top") else area.bottom - (size.bottom - size.top) - MARGIN
+        x, y = self.dragged_place(area, size) or (x, y)
+        self.put_at = (x, y)
         user32.SetWindowPos(hwnd, TOPMOST, x, y, 0, 0, NO_SIZE_NO_ACTIVATE)
         user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
         self.shown = True
         if self.settings is not None:
+            self.events.put({"type": "facts", "timers": [
+                {"label": timer["label"], "due": timer["due"]} for timer in self.timers()][:2]})
             look = (self.settings.get("signal_appearance") or {}).get("current", {})
             still = self.settings.get("graphics") == "minimal" or look.get("motion") == "still"
-            self.events.put({"type": "arrive", "still": still})
+            light = (self.settings.get("layout") or {}).get("theme") or "dark"
+            self.events.put({"type": "arrive", "still": still, "theme": light})
+
+    def dragged_place(self, area, size) -> tuple[int, int] | None:
+        """Where the user left it, if that is still wholly on the screen they work on."""
+        place = self.settings.get(PLACE) if self.settings else None
+        if not place:
+            return None
+        x, y = place
+        fits = (area.left <= x <= area.right - (size.right - size.left)
+                and area.top <= y <= area.bottom - (size.bottom - size.top))
+        return (x, y) if fits else None
+
+    def remember_place(self):
+        """The user moved it by its top bar: next time it opens there."""
+        size = wintypes.RECT()
+        windows().GetWindowRect(handle(self.window), ctypes.byref(size))
+        if self.settings and self.put_at and (size.left, size.top) != self.put_at:
+            self.settings.set(PLACE, [size.left, size.top])
 
     def hide_soon(self):
         """Leave time to read the answer. A question stays until it is answered."""
@@ -209,6 +242,7 @@ class MiniJarvis:
 
     def hide(self):
         if self.shown and self.window:
+            self.remember_place()
             windows().ShowWindow(handle(self.window), SW_HIDE)
             self.shown = False
 

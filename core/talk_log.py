@@ -1,0 +1,381 @@
+"""What the Talk log page shows: the kept turns, searched, filtered and counted.
+
+Everything here is plain Python over the rows of table `turns` (core/turns.py writes them): no AI
+and no internet. A page asks with a query like
+
+    {"text": "timer", "by": ["Claude Haiku"], "how": ["key"], "plugin": [], "problem": [],
+     "flags": ["slow"], "day": "2026-12-24", "after": 812}
+
+where every part may be missing. "day" starts the list at the end of that day, "after" is the
+last turn the page already has.
+"""
+import csv
+import io
+import json
+import re
+import sqlite3
+import time
+from bisect import bisect_left
+from collections import Counter
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from statistics import median
+
+from core.mistakes import CORRECTED, REPEATED
+from core.questions import misheard
+from core.turns import SHORT_ANSWER, SLOW_MS, clear_words, recent_turns, recording_path
+
+PAGE = 100
+STRIP_DAYS = 35
+HEARD_WRONG = {"Nothing understood", CORRECTED, REPEATED}
+BAD, GOOD = -1, 1
+YOUR_NOTE, YOU_MARKED = "Your note", "You marked it as bad"
+HOW = {"key": "Talk key", "voice": "Voice", "typed": "Typed", "button": "Confirmation button",
+       "phone": "Phone", "jarvis": "Jarvis on its own"}
+WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+ASKED_OFTEN = 3
+
+
+# Reading and filtering
+
+def add_details(db: sqlite3.Connection):
+    """2026-12-24: which conversation a turn belongs to, what it cost, which microphone and
+    recogniser heard it, and what the user said about it (star, good or bad, a note). Older turns
+    get their conversation from the history; the rest stays empty ("not known")."""
+    have = {row[1] for row in db.execute("PRAGMA table_info(turns)")}
+    for column, kind in (("conversation", "INTEGER"), ("dollars", "REAL"), ("mic", "TEXT"),
+                         ("stt", "TEXT"), ("starred", "INTEGER"), ("rating", "INTEGER"), ("note", "TEXT")):
+        if column not in have:
+            db.execute(f"ALTER TABLE turns ADD COLUMN {column} {kind}")
+    said = db.execute("SELECT ts, text, conversation FROM history WHERE role = 'user' "
+                      "AND conversation IS NOT NULL ORDER BY ts").fetchall()
+    times = [ts for ts, _, _ in said]
+    for turn_id, ts, text in db.execute("SELECT id, ts, text FROM turns WHERE text IS NOT NULL").fetchall():
+        for _, other, conversation in said[bisect_left(times, ts - 5):bisect_left(times, ts + 60)]:
+            if other == text:
+                db.execute("UPDATE turns SET conversation = ? WHERE id = ?", (conversation, turn_id))
+                break
+
+
+def everything(db: sqlite3.Connection, folder: Path, now: float | None = None) -> list[dict]:
+    """Every kept turn, newest first, with its problems."""
+    return recent_turns(db, -1, folder, now)
+
+
+def who(turn: dict) -> str:
+    """Who answered, as the column shows it: every instant command is one group."""
+    by = turn["answered_by"] or "nobody"
+    return "Instant command" if by.startswith("instant") else by
+
+
+def plugins(turn: dict) -> set[str]:
+    by = turn["answered_by"] or ""
+    names = {action["name"].split("__")[0] for action in turn["actions"] if "__" in action["name"]}
+    return names | ({by[9:]} if by.startswith("instant: ") else set())
+
+
+def problems(turn: dict) -> set[str]:
+    return {problem["kind"] for problem in turn["problems"]}
+
+
+FLAGS = {
+    "wrong": lambda turn: bool(turn["problems"]),
+    "slow": lambda turn: (turn["audio_ms"] or 0) > SLOW_MS,
+    "tool": lambda turn: any("__" in action["name"] for action in turn["actions"]),
+    "yes": lambda turn: any(action["name"] == "confirmed" or action["status"] == "asked for a yes"
+                            for action in turn["actions"]),
+    "recording": lambda turn: turn["recording"],
+    "typed": lambda turn: turn["how"] == "typed",
+    "starred": lambda turn: bool(turn["starred"]),
+    "note": lambda turn: bool(turn["note"]) or bool(turn["rating"]),
+}
+COLUMNS = {"by": lambda turn: {who(turn)}, "how": lambda turn: {HOW.get(turn["how"], turn["how"])},
+           "plugin": plugins, "problem": problems}
+
+
+def matches(turn: dict, query: dict, but: str = "") -> bool:
+    """Whether the turn fits the query. but: one column to leave out (its own menu counts what
+    it would show, like a filter in Excel)."""
+    words = (query.get("text") or "").lower().split()
+    if words:
+        text = f"{turn['text'] or ''} {turn['heard'] or ''} {turn['reply'] or ''} {turn['note'] or ''}".lower()
+        if not all(word in text for word in words):
+            return False
+    for column, values in COLUMNS.items():
+        wanted = query.get(column)
+        if wanted and column != but and not values(turn) & set(wanted):
+            return False
+    return all(FLAGS[flag](turn) for flag in query.get("flags") or [] if flag in FLAGS)
+
+
+def day_of(ts: float) -> str:
+    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+
+
+def page(turns: list[dict], query: dict, size: int = PAGE) -> dict:
+    """One page of the turns that fit, and the counts for the filters, the strip of days and the
+    day headers. The counts come with the first page only: scrolling on doesn't change them."""
+    found = [turn for turn in turns if matches(turn, query)]
+    rest = found
+    if query.get("day"):
+        rest = [turn for turn in rest if day_of(turn["ts"]) <= query["day"]]
+    if query.get("after"):
+        rest = [turn for turn in rest if turn["id"] < query["after"]]
+    answer = {"turns": rest[:size], "more": len(rest) > size}
+    if query.get("after"):
+        return answer
+    menus = {column: Counter(value for turn in turns if matches(turn, query, but=column)
+                             for value in values(turn)).most_common()
+             for column, values in COLUMNS.items()}
+    without_flags = [turn for turn in turns if matches(turn, {**query, "flags": []})]
+    return answer | {"found": len(found), "total": len(turns), "menus": menus,
+                     "flags": {name: sum(map(test, without_flags)) for name, test in FLAGS.items()},
+                     "days": days(found)}
+
+
+def days(turns: list[dict]) -> dict[str, dict]:
+    """day -> how many turns and how many of them went wrong."""
+    found: dict[str, dict] = {}
+    for turn in turns:
+        one = found.setdefault(day_of(turn["ts"]), {"turns": 0, "bad": 0})
+        one["turns"] += 1
+        one["bad"] += bool(turn["problems"])
+    return found
+
+
+def parse_day(text: str, today: date | None = None) -> str | None:
+    """ "yesterday", "last friday", "12", "12 dec", "dec 12" or "2026-12-12" as a day that is
+    not in the future; None when it isn't a day."""
+    today = today or date.today()
+    text = " ".join(text.lower().replace(",", " ").split())
+    if text in ("today", "yesterday"):
+        return (today - timedelta(days=text == "yesterday")).isoformat()
+    try:
+        return date.fromisoformat(text).isoformat()
+    except ValueError:
+        pass
+    weekday = re.fullmatch(r"(?:(last|on|this) )?(\w{3,})", text)
+    if weekday:
+        for number, name in enumerate(WEEKDAYS):
+            if name.startswith(weekday[2]):
+                back = (today.weekday() - number) % 7
+                return (today - timedelta(days=back or 7 * (weekday[1] == "last"))).isoformat()
+    found = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?(?: ([a-z]{3,}))?", text) or None
+    if not found:
+        turned = re.fullmatch(r"([a-z]{3,}) (\d{1,2})(?:st|nd|rd|th)?", text)
+        found = turned and [None, turned[2], turned[1]]
+    if not found:
+        return None
+    month = MONTHS.index(found[2][:3]) + 1 if found[2] and found[2][:3] in MONTHS else None
+    if found[2] and not month:
+        return None
+    year, wanted = today.year, month or today.month
+    for _ in range(12):
+        try:
+            day = date(year, wanted, int(found[1]))
+            if day <= today:
+                return day.isoformat()
+        except ValueError:
+            pass
+        if month:
+            year -= 1
+        else:
+            year, wanted = (year, wanted - 1) if wanted > 1 else (year - 1, 12)
+    return None
+
+
+# What the user says about a turn
+
+def star(db: sqlite3.Connection, turn_id: int, on: bool):
+    db.execute("UPDATE turns SET starred = ? WHERE id = ?", (1 if on else None, int(turn_id)))
+
+
+def rate(db: sqlite3.Connection, turn_id: int, rating: int | None):
+    """Good (1), bad (-1) or neither. A bad one goes into the report, a good one is listed there
+    as something that must stay as it is."""
+    rating = rating if rating in (GOOD, BAD) else None
+    db.execute("UPDATE turns SET rating = ? WHERE id = ?", (rating, int(turn_id)))
+    in_report(db, turn_id, YOU_MARKED, "You marked this answer as bad." if rating == BAD else "")
+
+
+def set_note(db: sqlite3.Connection, turn_id: int, note: str):
+    """What should have happened, in the user's words: it goes into the report with the turn."""
+    note = " ".join(note.split())[:500]
+    db.execute("UPDATE turns SET note = ? WHERE id = ?", (note or None, int(turn_id)))
+    in_report(db, turn_id, YOUR_NOTE, note)
+
+
+def in_report(db: sqlite3.Connection, turn_id: int, kind: str, detail: str):
+    """One entry of this kind for the turn in the mistakes database, or none (detail "")."""
+    db.execute("DELETE FROM mistakes WHERE turn_id = ? AND kind = ?", (int(turn_id), kind))
+    row = db.execute("SELECT ts, text, answered_by, actions, reply FROM turns WHERE id = ?",
+                     (int(turn_id),)).fetchone()
+    if not detail or not row:
+        return
+    ts, text, answered_by, actions, reply = row
+    actions = [{"name": one["name"], "args": one["args"], "status": one["status"]}
+               for one in json.loads(actions or "[]")]
+    db.execute("INSERT INTO mistakes (ts, turn_id, kind, detail, said, answered_by, actions, reply) "
+               "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+               (ts, int(turn_id), kind, detail, text, answered_by, json.dumps(actions), reply))
+
+
+def delete_turns(db: sqlite3.Connection, folder: Path, ids: list[int]) -> int:
+    """The words, the recording and the notes of these turns; the timings stay. The conversation
+    itself (table history) is not touched. Returns how many turns lost something."""
+    done = 0
+    for turn_id in {int(one) for one in ids}:
+        if not db.execute("SELECT 1 FROM turns WHERE id = ?", (turn_id,)).fetchone():
+            continue
+        clear_words(db, "id = ?", (turn_id,))
+        db.execute("DELETE FROM mistakes WHERE turn_id = ?", (turn_id,))
+        recording_path(folder, turn_id).unlink(missing_ok=True)
+        done += 1
+    if done:
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    return done
+
+
+# As text: for the clipboard, a file, or a question about some turns
+
+def as_text(turn: dict) -> str:
+    """Everything about one turn, for whoever improves Jarvis."""
+    lines = [f"{datetime.fromtimestamp(turn['ts']):%Y-%m-%d %H:%M} · {HOW.get(turn['how'], turn['how'])}",
+             f"Heard: {turn['heard'] or '(nothing)'}"]
+    if turn["text"] != turn["heard"]:
+        lines.append(f"Corrected to: {turn['text'] or '(nothing)'}")
+    lines.append(f"Answered by: {turn['answered_by'] or 'nobody'}")
+    for action in turn["actions"]:
+        why = f": {action['detail']}" if action.get("detail") else ""
+        lines.append(f"Action: {action['name']} {json.dumps(action['args'])} ({action['status']}{why})")
+    lines.append(f"Said: {turn['reply'] or '(nothing)'}")
+    lines += [f"Problem: {problem['kind']}: {problem['text']}" for problem in turn["problems"]]
+    if turn["error"]:
+        lines.append(f"Error: {turn['error']}")
+    times = [f"{name} {turn[key]} ms" for name, key in
+             (("words", "stt_ms"), ("answer", "llm_ms"), ("voice", "audio_ms")) if turn[key] is not None]
+    if times:
+        lines.append(f"Times: {', '.join(times)}")
+    if turn["mic"] or turn["stt"]:
+        lines.append(f"Heard with: {turn['mic'] or 'unknown microphone'}, {turn['stt'] or 'unknown recogniser'}")
+    if turn["note"]:
+        lines.append(f"What should have happened: {turn['note']}")
+    return "\n".join(lines)
+
+
+def cell(value) -> str:
+    """A spreadsheet runs a cell that starts like a formula: a quote in front keeps it text."""
+    text = "" if value is None else str(value)
+    return f"'{text}" if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def as_csv(turns: list[dict]) -> str:
+    out = io.StringIO()
+    table = csv.writer(out, lineterminator="\r\n")
+    table.writerow(["Time", "How", "You", "Heard", "Jarvis", "Answered by", "First sound (ms)",
+                    "Cost ($)", "Problems", "Your note"])
+    for turn in reversed(turns):
+        table.writerow([f"{datetime.fromtimestamp(turn['ts']):%Y-%m-%d %H:%M:%S}",
+                        *map(cell, (HOW.get(turn["how"], turn["how"]), turn["text"], turn["heard"],
+                                    turn["reply"], turn["answered_by"])),
+                        turn["audio_ms"], turn["dollars"],
+                        cell(", ".join(sorted(problems(turn)))), cell(turn["note"])])
+    return out.getvalue()
+
+
+# What the log knows
+
+def spoken(turns: list[dict]) -> list[dict]:
+    return [turn for turn in turns if turn["how"] in ("key", "voice") and turn["text_kept"] != 0]
+
+
+def share_heard_wrong(turns: list[dict]) -> float | None:
+    """Of what was spoken, the part that was probably heard wrong (0 to 1)."""
+    said = spoken(turns)
+    return sum(bool(problems(turn) & HEARD_WRONG) for turn in said) / len(said) if said else None
+
+
+def week(turns: list[dict], now: float | None = None) -> dict:
+    """The last seven days next to the seven before."""
+    now = now or time.time()
+    this = [turn for turn in turns if turn["ts"] > now - 7 * 86400]
+    before = [turn for turn in turns if now - 14 * 86400 < turn["ts"] <= now - 7 * 86400]
+    sounds = [turn["audio_ms"] for turn in this if turn["audio_ms"] is not None]
+    return {"turns": len(this), "misheard": share_heard_wrong(this),
+            "misheard_before": share_heard_wrong(before),
+            "voice_ms": median(sounds) if sounds else None}
+
+
+def changed_words(heard: str, meant: str) -> tuple[str, str]:
+    """The part that differs: ("a chimer for ten", "a timer for ten") -> ("chimer", "timer")."""
+    old, new = heard.split(), meant.split()
+    while old and new and old[0].lower() == new[0].lower():
+        old, new = old[1:], new[1:]
+    while old and new and old[-1].lower() == new[-1].lower():
+        old, new = old[:-1], new[:-1]
+    return " ".join(old), " ".join(new)
+
+
+def times_heard(turns: list[dict], phrase: str) -> int:
+    together = r"\W+".join(map(re.escape, phrase.split()))
+    words = re.compile(rf"(?<!\w){together}(?!\w)", re.IGNORECASE)
+    return sum(bool(words.search(turn["heard"] or "")) for turn in turns)
+
+
+def wrong_words(turns: list[dict], corrections: list[dict], custom_words: list[str], learn) -> list[dict]:
+    """The words that are heard wrong, most often first: {heard, meant, times, sentence, said,
+    taught, known}. They come from what the user said again or corrected, and from the
+    corrections already taught. learn(heard, meant) raises ValueError when two sentences don't
+    make a correction."""
+    said = spoken(turns)
+    known = {word.lower() for word in custom_words}
+    found: dict[tuple, dict] = {}
+    pairs = [(one["heard"], one["meant"], True) for one in corrections if not one["whole"]]
+    pairs += [(heard, meant, False) for heard, meant in misheard(turns, 0)]
+    for heard, meant, taught in pairs:
+        if not taught:
+            try:
+                if learn(heard, meant)["whole"]:
+                    continue
+            except ValueError:
+                continue
+        old, new = changed_words(heard, meant)
+        if not old or not new or len(new.split()) > 4:
+            continue
+        one = found.setdefault((old.lower(), new.lower()), {
+            "heard": old, "meant": new, "times": max(1, times_heard(said, old)), "sentence": heard,
+            "said": meant, "taught": False, "known": new.lower() in known})
+        one["taught"] = one["taught"] or taught
+    return sorted(found.values(), key=lambda one: -one["times"])
+
+
+def asked_most(turns: list[dict], most: int = 12) -> list[dict]:
+    """What the user asks again and again, with who answers it."""
+    groups: dict[str, list[dict]] = {}
+    for turn in turns:
+        text = turn["text"] or ""
+        if turn["how"] == "jarvis" or SHORT_ANSWER.fullmatch(text) or turn["answered_by"] in ("stop", "quiet"):
+            continue
+        key = " ".join(re.findall(r"[\w']+", text.lower()))
+        if key:
+            groups.setdefault(key, []).append(turn)
+    often = sorted((group for group in groups.values() if len(group) >= ASKED_OFTEN),
+                   key=len, reverse=True)[:most]
+    return [{"text": group[0]["text"], "times": len(group),
+             "by": Counter(map(who, group)).most_common(1)[0][0]} for group in often]
+
+
+def by_microphone(turns: list[dict]) -> list[dict]:
+    groups: dict[str, list[dict]] = {}
+    for turn in spoken(turns):
+        if turn["mic"]:
+            groups.setdefault(turn["mic"], []).append(turn)
+    return sorted(({"mic": mic, "turns": len(group), "misheard": share_heard_wrong(group)}
+                   for mic, group in groups.items()), key=lambda one: one["misheard"])
+
+
+def by_hour(turns: list[dict]) -> list[int]:
+    """How many turns began in each hour of the day (Jarvis's own don't count)."""
+    hours = Counter(datetime.fromtimestamp(turn["ts"]).hour for turn in turns if turn["how"] != "jarvis")
+    return [hours[hour] for hour in range(24)]

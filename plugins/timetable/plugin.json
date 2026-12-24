@@ -1,0 +1,24 @@
+{
+  "name": "timetable",
+  "version": "1.0.0",
+  "description": "Your university timetable: drop the file and say \"this is my timetable\". Then ask \"what's my next class?\", \"what do I have on Tuesday?\" or \"when is my algorithms exam?\". Knows odd and even weeks, and can tell you before a class starts.",
+  "class": "TimetablePlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {
+    "remind_minutes": {
+      "type": "integer",
+      "title": "Say it before a class (minutes)",
+      "description": "0: Jarvis doesn't remind you.",
+      "default": 0,
+      "min": 0,
+      "max": 120
+    },
+    "first_week": {
+      "type": "string",
+      "title": "First week of the semester",
+      "description": "The date of its Monday, like 2027-02-01. Needed for odd and even weeks; that week counts as odd.",
+      "default": ""
+    }
+  }
+}

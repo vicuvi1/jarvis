@@ -67,9 +67,9 @@ def fix_words(text: str, custom: list[str]) -> str:
 class CustomWords(FrameProcessor):
     """Sits right after the STT and fixes the custom words in every transcript, then what the
     user corrected in the talk log, so the router, Claude, dictation and the chat window all
-    get the corrected text. corrections() is asked each time: a new one works at once."""
+    get the corrected text. Both lists are asked for each time: a new word works at once."""
 
-    def __init__(self, custom: list[str], corrections: Callable[[], list[dict]] = list):
+    def __init__(self, custom: Callable[[], list[str]], corrections: Callable[[], list[dict]] = list):
         super().__init__()
         self.custom = custom
         self.corrections = corrections
@@ -77,7 +77,7 @@ class CustomWords(FrameProcessor):
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
         if isinstance(frame, TranscriptionFrame):
-            fixed = fix_words(frame.text, self.custom)
+            fixed = fix_words(frame.text, self.custom())
             if fixed != frame.text:
                 frame.metadata["custom_fixed"] = True
             corrected = apply_corrections(fixed, self.corrections())

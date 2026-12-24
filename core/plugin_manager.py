@@ -166,15 +166,14 @@ class PluginManager:
     def match(self, text: str) -> tuple[PluginInfo, Intent, IntentMatch] | None:
         """Find the first loaded intent whose pattern matches the whole sentence."""
         cleaned = text.strip().rstrip(".!?,").strip()
-        for info in self.plugins.values():
-            if info.status != "loaded":
-                continue
-            for intent in info.intents:
-                for pattern in intent.compiled:
-                    found = pattern.fullmatch(cleaned)
-                    if found:
-                        groups = {k: v for k, v in found.groupdict().items() if v is not None}
-                        return info, intent, IntentMatch(text=text, groups=groups)
+        intents = [(info, intent) for info in self.plugins.values() if info.status == "loaded"
+                   for intent in info.intents]
+        for info, intent in sorted(intents, key=lambda each: each[1].last):
+            for pattern in intent.compiled:
+                found = pattern.fullmatch(cleaned)
+                if found:
+                    groups = {k: v for k, v in found.groupdict().items() if v is not None}
+                    return info, intent, IntentMatch(text=text, groups=groups)
         return None
 
     async def run_intent(self, info: PluginInfo, intent: Intent, match: IntentMatch) -> str | None:

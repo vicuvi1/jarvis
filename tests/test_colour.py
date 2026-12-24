@@ -2,9 +2,11 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from pipecat.frames.frames import TTSAudioRawFrame
 
 from voice import colour
+from voice.colour import Polish, convolve
 
 
 def test_mood_follows_the_words():
@@ -62,3 +64,13 @@ async def test_each_piece_gets_the_mood_voice_and_the_voice_comes_back():
     assert len(frames) > 2
     total = sum(len(np.frombuffer(frame.audio, np.int16)) for frame in frames)
     assert total >= int(24000 * (2 * colour.SENTENCE_PAUSE))
+
+
+def test_the_filters_sound_like_scipys():
+    """The app has its own small filters, so the installer doesn't carry scipy (120 MB)."""
+    signal = pytest.importorskip("scipy.signal")
+    x = np.random.default_rng(3).standard_normal(24000) * 0.2
+    polish = Polish()
+    assert np.allclose(convolve(x, polish.warm), signal.lfilter(*signal.butter(2, 250 / 12000, "low"), x), atol=1e-6)
+    assert np.allclose(convolve(np.abs(x), polish.follow), signal.lfilter([0.01], [1, -0.99], np.abs(x)), atol=1e-6)
+    assert np.allclose(convolve(x, polish.room), signal.fftconvolve(x, polish.room)[:len(x)], atol=1e-9)

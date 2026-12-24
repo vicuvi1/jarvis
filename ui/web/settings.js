@@ -78,6 +78,8 @@ function fillSettings() {
   for (const key of ["trust_youtube","trust_wikipedia"]) $(key).checked = state.settings[key] === true;
   $("cloud-sample").hidden = !state.cloud_sample || state.private;
   $("intelligence").value = state.settings.intelligence || "adaptive";
+  $("offline-model").value = state.settings.offline_model || "";
+  showNeverUpgrade(state.settings.never_upgrade || []);
   $("pronunciations").value = state.settings.pronunciations || "";
   $("graphics").value = document.body.dataset.graphics = state.settings.graphics || "balanced";
   const devices = [["", "System default"], ...state.devices.map((d) => [d.index, d.name])];
@@ -161,6 +163,7 @@ function openPanel(id) {
 
 function closePanels() {
   if (!$("stop-check").hidden) window.pywebview.api.stop_sound_check();
+  stopTurnSound();
   const active = document.activeElement;
   const hadFocus = !active || active === document.body || Boolean(active.closest(".panel"));
   const wasOpen = !$("scrim").hidden;
@@ -177,8 +180,16 @@ function make(tag, className, text) {
   return node;
 }
 
+function filterButton(text, pressed, onClick) {
+  const button = make("button", "filter", text);
+  button.type = "button";
+  button.setAttribute("aria-pressed", pressed);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
 async function refreshPerformance() {
-  const { rows, cuts, gaps, weeks } = await window.pywebview.api.performance();
+  const { rows, cuts, gaps, weeks, start } = await window.pywebview.api.performance();
   const measures = [
     ["turns", "Requests"], ["ms", "Average to audio", " ms"], ["instant", "Instant replies", "%"],
     ["missed", "Missed speech"], ["cuts", "False interruptions"], ["success", "Tool success", "%"],
@@ -211,9 +222,16 @@ async function refreshPerformance() {
   }));
   const cpu = rows.length ? `Jarvis CPU during startup of replies · ${mean(samples("cpu")).toFixed(1)}%. ` : "";
   $("performance-health").textContent = cpu +
-    `Last 24 hours · ${cuts} speech interruptions · ${gaps} output gaps over 150 ms, including possible pauses.`;
+    startLine(start) + `Last 24 hours · ${cuts} speech interruptions · ${gaps} output gaps over 150 ms, including possible pauses.`;
 }
 
+
+/* How long the last start took, from opening Jarvis and from the window being there */
+function startLine(start) {
+  if (!start?.ready) return "";
+  return `Last start · window after ${start.window} s, then ${start.ready} s until Mic ready ` +
+    `(plugins ${start.plugins ?? 0} s, speech recognition ${start.ears} s, voice ${start.voice} s, partly at the same time). `;
+}
 
 function showSettingsTab(tab) {
   document.querySelector(".settings-footer").hidden = ["alerts", "speed"].includes(tab);
@@ -233,7 +251,9 @@ async function openSettings(tab = "general") {
   refreshUpdates();
   renderCorrections(await window.pywebview.api.corrections());
   renderProviders(await window.pywebview.api.providers());
+  pluginSentences = await prefs("sentences") || {};
   renderPlugins(await window.pywebview.api.plugins());
+  renderPrefs();
   renderMcpServers(await window.pywebview.api.mcp_servers());
 }
 
@@ -262,9 +282,24 @@ function mcpCard(server) {
   return card;
 }
 
-function renderPlugins(plugins) {
-  $("plugins").innerHTML = "";
-  for (const plugin of plugins) $("plugins").appendChild(pluginCard(plugin));
+/* One line for each plugin; the chips show only those that are on, off or need something. */
+let pluginsShown = "all";
+let pluginList = [];
+let pluginSentences = {};
+const PLUGIN_KINDS = {
+  all: ["All", () => true], on: ["On", (plugin) => plugin.enabled && !plugin.needs], off: ["Off", (plugin) => !plugin.enabled],
+  needs: ["Needs something", (plugin) => Boolean(plugin.needs || plugin.error)],
+};
+
+function renderPlugins(plugins = pluginList) {
+  pluginList = plugins;
+  $("plugin-kinds").replaceChildren(...Object.entries(PLUGIN_KINDS).map(([key, [title, fits]]) =>
+    filterButton(`${title} ${plugins.filter(fits).length}`, key === pluginsShown, () => {
+      pluginsShown = key;
+      renderPlugins();
+    })));
+  const sorted = plugins.filter(PLUGIN_KINDS[pluginsShown][1]).sort((a, b) => a.name.localeCompare(b.name));
+  $("plugins").replaceChildren(...sorted.map(pluginCard));
 }
 
 function switchInput(checked, onChange) {
@@ -277,48 +312,56 @@ function switchInput(checked, onChange) {
   return wrapper;
 }
 
-/* A plugin's settings stay folded until you open them, and stay open when the list redraws. */
+/* One line for each plugin. Opened, it shows what it does, two sentences to try and its settings;
+   it stays open when the list redraws. */
 const openPlugins = new Set();
 
 function pluginCard(plugin) {
-  const card = make("div", "card plugin");
+  const card = make("details", "card plugin plugin-line");
   card.id = `plugin-${plugin.name}`;
-  const top = make("div", "plugin-top");
+  card.open = openPlugins.has(plugin.name);
+  card.addEventListener("toggle", () => openPlugins[card.open ? "add" : "delete"](plugin.name));
+  const top = make("summary", "plugin-top");
   top.append(make("span", "plugin-name", plugin.name.replaceAll("_", " ")));
-  if (plugin.version) top.append(make("span", "plugin-version", `v${plugin.version}`));
   // The switch already says on or off
   if (!["loaded", "disabled"].includes(plugin.status)) {
     top.append(make("span", `badge ${plugin.status}`, STATUS_NAMES[plugin.status] || plugin.status));
   }
+  top.append(plugin.needs ? make("span", "plugin-short plugin-needs", plugin.needs) : make("span", "plugin-short", plugin.description || ""));
   if (plugin.enabled !== undefined) {
     const toggle = switchInput(plugin.enabled, async (checked) => {
       const result = await window.pywebview.api.set_plugin_enabled(plugin.name, checked);
       renderPlugins(result.plugins);
     });
     toggle.title = "Turn on or off";
+    toggle.querySelector("input").setAttribute("aria-label", `${plugin.name} on or off`);
     top.append(toggle);
   }
   card.append(top);
-  if (plugin.description) card.append(make("p", "plugin-description", plugin.description));
   if (plugin.error) card.append(make("p", "plugin-problem", plugin.error));
-  const fields = plugin.settings || [];
-  if (!fields.length && !plugin.permissions?.length) return card;
-  const more = make("details", "plugin-more");
-  more.open = openPlugins.has(plugin.name);
-  more.addEventListener("toggle", () => openPlugins[more.open ? "add" : "delete"](plugin.name));
-  more.append(make("summary", "", fields.length ? some(fields.length, "setting", "settings") : "Permissions"));
-  const inside = make("div", "plugin-fields");
-  inside.append(...fields.map((field) => settingField(plugin.name, field)));
-  if (plugin.permissions?.length) {
-    inside.append(make("p", "note", `Permissions: ${plugin.permissions.join(", ")}`));
+  if (plugin.description) card.append(make("p", "plugin-description", plugin.description));
+  const sentences = plugin.enabled ? pluginSentences[plugin.name] : null;
+  if (sentences?.length) {
+    const row = make("div", "plugin-try");
+    row.append(make("small", "", "Try it:"), ...sentences.map((text) => {
+      const button = make("button", "idea", text);
+      button.type = "button";
+      button.addEventListener("click", () => { closePanels(); ask(text)(); });
+      return button;
+    }));
+    card.append(row);
   }
-  more.append(inside);
-  card.append(more);
+  const inside = make("div", "plugin-fields");
+  inside.append(...(plugin.settings || []).map((field) => settingField(plugin.name, field)));
+  if (plugin.settings?.length) card.append(inside);
+  const small = [plugin.version && `Version ${plugin.version}`, plugin.permissions?.length && `Permissions: ${plugin.permissions.join(", ")}`].filter(Boolean);
+  if (small.length) card.append(make("p", "note", small.join(" · ")));
   return card;
 }
 
 function settingField(pluginName, field) {
   const label = make("label", field.type === "boolean" ? "checkbox" : "", field.title);
+  label.dataset.key = field.key;
   let input;
   if (field.enum) {
     input = make("select");
@@ -364,6 +407,7 @@ function phoneAlertKinds(value) {
 
 function fillAlerts() {
   const prefs = state.settings;
+  $("quiet-full-screen").checked = prefs.quiet_full_screen !== false;
   $("mini-window").checked = prefs.mini_window;
   for (const input of document.querySelectorAll("[data-alert]")) {
     input.value = prefs[input.dataset.alert];
@@ -381,7 +425,7 @@ function fillAlerts() {
   for (const b of document.querySelectorAll("[data-pause]")) b.hidden = (b.dataset.pause === "0") !== paused;
   for (const b of document.querySelectorAll(".alerts-shortcut")) {
     b.classList.toggle("paused", paused);
-    b.title = paused ? $("quiet-state").textContent : "Notifications";
+    b.dataset.name = paused ? $("quiet-state").textContent : "Alerts";
   }
   if (paused) quietTimer = setTimeout(fillAlerts, until - Date.now() + 100);
 }

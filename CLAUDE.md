@@ -159,8 +159,8 @@ Haiku, easy to add many plugins over time.
   `ui/web/answer.js` draws it, with the same split rule as `core/replies.py`: change both together.
 - Spoken job progress (`plugins/tasks/narration.py`, tasks setting `spoken_progress`): at most one
   line a minute for all jobs together, after 20 s, only while the engine is idle; never private or paused.
-- Background tasks (`plugins/tasks`) are the one place a second model runs: `claude-opus-5-5`
-  (the user can pick `claude-sonnet-5-5` in settings) in a plain Messages API tool loop inside
+- Background tasks (`plugins/tasks`) are the one place a second model runs: `claude-opus-5-6`
+  (the user can pick `claude-sonnet-5-6` in settings) in a plain Messages API tool loop inside
   the plugin, not through Pipecat. It is an agent (permission `"agent"`: `ctx.agent_tools`,
   `ctx.run_agent_tool`): every tool except screen/window/selection/protocols/system ones
   (`NOT_FOR_WORKER`), its own `update_plan` checklist (shown on the job card), four jobs at a time,
@@ -188,6 +188,12 @@ Haiku, easy to add many plugins over time.
   the same row again with an empty checkpoint, what was said before goes along as untrusted data, and the action journal
   still stops a repeated send. The window: `ui/web/desk.js`, `desk.css` (right column; on the big screen
   opposite the chat). The open thread is `plugin.focus`, told to Claude in `prompt_context`
+- The user's hand on a job (`plugins/tasks/desk.py` `Desk`, API method `task(action, ...)`): pause (status `paused`; the
+  worker waits between two steps with its whole conversation, gives up its place, and stays paused after a restart), resume,
+  run again with other words, order of the waiting ones (`priority`), repeat (routines plugin), find any old job. Each
+  checkpoint keeps `spent`, `secs` and `steps` ("How it was done"). A file dropped on a job is lent to that job only (bus topic
+  `"lend_file"`, `FilesPlugin.lent`). A new job that will probably cost more than setting `ask_above` (median of
+  the user's own jobs like it) asks for a yes first (`ask_about_price`); scheduled ones and those with a budget don't
 - Check-in (`plugins/watchers/checkin.py`, settings `checkin`, `checkin_hours`): every 3 hours at the PC, never in quiet
   time, private chat or past the daily limit. Our code finds important email without an answer (asks Gmail's Sent) and promises due by
   tomorrow; one Haiku call decides whether to speak, and nothing new means no call. A draft reply is written by a second
@@ -333,6 +339,13 @@ Each plugin = folder `plugins/<name>/` with:
   reply, timings) and the last 50 recordings (setting `keep_recordings`), filled in by
   `voice/engine.py`. Dictation is never logged, and a tool's result only when it failed.
   `find_problems` marks what went wrong with plain rules
+- Talk log page (`core/talk_log.py` rows, filters and counts; `ui/talk_page.py` the page's actions, reached
+  through one API method `talk(action, ...)` with an allowlist; `ui/web/talk.js`, `talk.css`): a whole-window
+  table, opened with Ctrl+L. All filtering is plain Python over all kept turns (9,000 turns: 0.2 s). A turn also
+  keeps `conversation`, `dollars`, `mic`, `stt`, `starred`, `rating`, `note`. Notes and 👎 go into the mistakes report;
+  a star keeps the recording past the newest 50. Deleting a turn clears words, notes, mistakes and the
+  recording, never the conversation history. A question about chosen turns gives them to Claude with
+  `engine.recall` as untrusted data. Custom words are read for every transcript now (no restart)
 - Retention (Phase 11, `core/retention.py`, `documentation/data-map.md`): a new profile records
   nothing until the user says yes; an older one keeps its choice (absent: on, as before, and is
   asked). Switches never delete: "Delete recordings…" / "Delete talk log text…" plan first (count,
@@ -374,6 +387,60 @@ Each plugin = folder `plugins/<name>/` with:
 - What the user gives Jarvis for one conversation ends with it: files dropped on the window
   (`FilesPlugin.give`, the only files readable outside the chosen folders) and the open project
   (`plugins/projects`, bus topic `"project"`)
+- Chat helps (`ui/chat_tools.py`, API method `chat(action, ...)`; `ui/web/chat.js`, `menu.js` the one context menu):
+  conversations are renamed, pinned, saved and deleted (`delete_messages` cleans the search index too, and the talk log words
+  of those turns); slash commands only write the sentence Jarvis understands anyway; `Router.route` says "instant", "asks" or
+  "ai" without running anything; pasted pictures live a day in `data/pasted`. The last line of a written part may be
+  `Next: a | b` (`core/replies.py` `NEXT_STEPS`, same rule in `answer.js`): buttons in the window, taken out everywhere else.
+  Pages a web tool read come as event `"sources"`
+- What the user arranges (dragged widths, wide views, theme, folded menu, big screen cards) is one setting, `layout`
+  (`ui/web/layout.js` `saveLayout`). Light theme: `body.light:not(.stage-on)` in `tokens.css`, contrast checked in both themes.
+  `ui/web/look.js`: keys sheet ("?"), Ctrl+letter for every place (`PLACES_KEYS`), cards round the hologram (`WIDGETS`).
+  Never give a button a class that the body also uses as a state (`desk-open`, `stage-on`...)
+- Settings helpers (`ui/settings_tools.py`, API method `prefs(action, ...)`; `ui/web/prefs.js`): find any setting, what differs
+  from the default (never secrets), connections with a test (`BasePlugin.test_connection`), export/import (values checked with
+  `fits`, never keys or recording), the first-start guide (`guide_done`, False only for a new profile, set after
+  `settle_recordings` so a new profile still records nothing). `JarvisApp.settings_changed(keys)` is the one place that decides
+  between live, no restart and an engine restart
+- Voice extras: live words while the user speaks (`voice/live_words.py`, event `"hearing"`, only shown); "only my voice"
+  (`voice/my_voice.py`, a voice print in `data/my_voice.npy`; the talk key is never checked; it isn't a lock); English and
+  Romanian together (`both_languages`, Parakeet v3 in `voice/parakeet.py`); unsure words (frame metadata `"unsure"`) are
+  added to a yes-question (`ConfirmGate.with_doubt`); a favourite microphone (`microphone_to_use`); dictation edits by
+  voice (`edit_command`), its history (`ui/dictated.py`, in memory only) and bubble (`ui/bubble.py`); another talk button
+  (`HoldButton`) and "read this to me" (Ctrl+5, bus topic `"read_aloud"`); names learned from email and calendar with a yes
+  (`plugins/mistakes/names.py`, bus topic `"learn_words"`)
+- Modes (`core/modes.py`, `plugins/modes`, bus topic `"mode"` `{"name", "done"}` → `on_mode` in `ui/app.py`): Work, Study, Night
+  write app settings and keep the earlier ones in `mode_before` for "normal". `Intent(last=True)` is tried after every other
+  plugin's intents, so the user's own protocol "work" wins. Night voice: bus topic `"night_voice"`; `EchoCancellingOutput.volume`
+  scales only Jarvis's own sound
+- Windows notifications with buttons (`ui/toast.py`, winrt): only for a job's yes while the window is hidden; answered by approval
+  id like a click in the window; when there is a preview the toast says "Look at it" in place of "Yes"
+- Your own instant commands (`core/instant.py`, setting `instant_commands`, table `instant_ideas`): a sentence that led to one
+  safe tool call with the same arguments three times is offered as instant in the talk log; the router then runs that tool without
+  Claude, after every plugin's intents. Follow-ups ("and tomorrow?") reuse the last clock, weather or timer intent (`follow_up`)
+- Why this AI: `assistant_end` carries `why` (`why()` in `brain/pipeline.py`); "not for questions like this" saves the kind in
+  setting `never_upgrade`, which `choose` respects. Bus topic `"memories_used"`: which memories share words with the answer
+- Reviews: `briefing__evening` and `briefing__week` gather everything in one call; the settings `evening_review` and
+  `weekly_review` (Sundays) are a time, empty = off. `ui/since.py` "Since yesterday" and `core/usual.py` "You usually start Study
+  now" only count what is already saved, without Claude
+- `plugins/goals` (steps, due day, sessions done) and `plugins/habits` (a tick per day, streaks): said in one sentence, shown on My
+  things. `plugins/inbox/piles.py` sorts unread email by plain rules first; one Haiku call only for what is left, as untrusted data
+- Services of the user's own, each a small plugin with its key in the keyring: `money` (Finance Helper's capture link; "confirm"),
+  `notion` ("confirm"), `lights` (Home Assistant; lights "safe", the rest `switch` "confirm", doors/locks/gates/alarms never, and the
+  token only goes to a home address or https). `prices` reads a page's published price once a day. `timetable` hands its events to
+  `google__calendar_add_many` (one yes for all, weekly rules). `interpreter` takes "steer" words while it runs, and only speaks
+- Full screen (`core/alerts.py` `full_screen`, `NEVER_WAIT`): other alerts wait in `held_alerts` (`ui/app.py`) and are told in one go.
+  Bus topics `"found_files"` (buttons under the answer) and `"shared_picture"` (a photo from the companion)
+- `ui/sync.py`: settings and protocols to a second PC through a shared folder, only by click; protocols arrive without triggers.
+  `plugins/windows/layouts.py`: named window layouts; it moves open windows and never opens or closes one
+- Start: the voice code is imported while the window opens, Parakeet and the turn model load in a thread while the plugins start,
+  hearing and voice load side by side, and MCP servers join later (`add_mcp_tools` in `brain/pipeline.py`). Never wait for a server in
+  `_start`. `VoiceEngine.stages` holds the seconds, shown in Settings > Speed
+- A voice part that stopped sends event `"broken"` `{"error"}`; `ui/broken.py` turns it into plain words and the report behind "Copy
+  for Claude" (no keys, emails or user name). No microphone is an ordinary error
+- Installer size: `jarvis.spec` keeps two of Google's service files and leaves scipy out (`voice/colour.py` has its own filters)
+- Screens are checked at 1920x1080, 1440x900 and 1024x768 with `scripts/ui_tour.py`, which also prints cut-off text
+- Without internet `core/offline.py` asks a model of Ollama on this PC (setting `offline_model`): no tools, no history
 - `core/questions.py` picks the few questions about mistakes only the user can answer, with plain rules
 - Protocols (`plugins/protocols`, page `ui/protocols.py` + `ui/web/protocols.js`): the user's own lists of
   steps, also clicks, typing and keys (`hands.py`, the only code that moves the mouse). A click

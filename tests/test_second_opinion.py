@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from core.db import add_history
+from core.llm import ADAPTIVE, BINDING_BETA, FALLBACK_BETA
 from tests.test_first_plugins import claude_says, jarvis, say, text  # noqa: F401
 
 
@@ -36,16 +37,16 @@ async def test_think_harder_sends_the_last_question_and_reads_the_answer(jarvis,
     assert jarvis.announced == [("Second opinion: Fixing for five years is the safer choice. "
                                  "I'm fairly sure. That cost about 1 cent.")]
     request = sent[0]
-    assert request["model"] == "claude-opus-5-5" and request["fallbacks"] == "default"
-    assert request["thinking"] == {"type": "adaptive"}
+    assert request["model"] == "claude-opus-5-6" and request["fallbacks"] == "default"
+    assert request["thinking"] == ADAPTIVE
     assert request["output_config"] == {"effort": "high"}
-    assert request["betas"] == ["server-side-fallback-2026-07-01"] and "tools" not in request
+    assert request["betas"] == [FALLBACK_BETA, BINDING_BETA] and "tools" not in request
     question = request["messages"][0]["content"]
     assert question.endswith("The question: Should I fix the rate for five years?")
     assert "200,000 euro mortgage" in question and "second opinion" not in question
 
     logged = db.execute("SELECT source, model, tokens_in, tokens_out FROM usage").fetchall()
-    assert logged == [("second_opinion", "claude-opus-5-5", 1000, 500)]
+    assert logged == [("second_opinion", "claude-opus-5-6", 1000, 500)]
     context = (await jarvis.manager.prompt_context())["second_opinion"]
     assert "Should I fix the rate" in context and "safer choice" in context
 

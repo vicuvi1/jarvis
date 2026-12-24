@@ -47,6 +47,8 @@ class Intent:
     confirm_prompt: str | None = None
     quick: bool = False
     preview: Callable[[IntentMatch], str] | None = None
+    # Tried only when no other plugin's intent fits ("work mode" is first the user's own protocol)
+    last: bool = False
     prepare: Callable[[IntentMatch], str | None] | None = None
     compiled: list[re.Pattern] = field(default_factory=list, init=False, repr=False)
 
@@ -215,6 +217,11 @@ class BasePlugin:
 
     async def teardown(self):
         pass
+
+    async def test_connection(self) -> str | None:
+        """The "Test" button in Settings > Connections: one small real request. Returns what is
+        wrong in plain words, or None."""
+        return self.not_ready() or self.problem()
 
     def problem(self) -> str | None:
         """Something the self-check should report although the plugin loaded (Telegram

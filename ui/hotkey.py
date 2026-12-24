@@ -3,7 +3,7 @@ screen or the selected text explained) and typing, using pynput."""
 import time
 from collections.abc import Callable
 
-from pynput import keyboard
+from pynput import keyboard, mouse
 
 CTRL_KEYS = {keyboard.Key.ctrl, keyboard.Key.ctrl_l, keyboard.Key.ctrl_r}
 TALK_KEY_VK = 0x31
@@ -76,6 +76,56 @@ class HoldHotkey:
         elif not pressed and self.active:
             self.active = False
             self.on_release()
+
+
+# Another button to hold and talk (setting talk_button): the mouse's own numbers, or a Windows key code.
+MOUSE_BUTTONS = {"mouse_back": (0x020B, 0x020C, 1), "mouse_forward": (0x020B, 0x020C, 2), "mouse_wheel": (0x0207, 0x0208, 0)}
+TALK_KEYS = {"right_ctrl": 0xA3, "right_alt": 0xA5, "menu": 0x5D, "pause": 0x13, "scroll_lock": 0x91, "insert": 0x2D,
+             **{f"f{number}": 0x6F + number for number in range(1, 13)}}
+TALK_BUTTONS = {"off": "Only Ctrl+1", "mouse_back": "Mouse: the back button", "mouse_forward": "Mouse: the forward button",
+                "mouse_wheel": "Mouse: the wheel pressed", "right_ctrl": "Right Ctrl", "right_alt": "Right Alt", "menu": "Menu key",
+                "pause": "Pause", "scroll_lock": "Scroll Lock", "insert": "Insert",
+                **{f"f{number}": f"F{number}" for number in range(1, 13)}}
+
+
+class HoldButton:
+    """One mouse button or key to hold and talk, next to Ctrl+1. Other apps don't see it while it is
+    chosen: the mouse's back button then no longer goes back."""
+
+    def __init__(self, name: str, on_press: Callable, on_release: Callable):
+        self.on_press, self.on_release = on_press, on_release
+        self.down = False
+        if name in MOUSE_BUTTONS:
+            self.went_down, self.went_up, self.which = MOUSE_BUTTONS[name]
+            self.listener = mouse.Listener(win32_event_filter=self._mouse)
+        else:
+            self.vk = TALK_KEYS[name]
+            self.listener = keyboard.Listener(win32_event_filter=self._key)
+
+    def start(self):
+        self.listener.start()
+
+    def stop(self):
+        self.listener.stop()
+
+    def _mouse(self, message: int, data) -> bool:
+        if message in (self.went_down, self.went_up) and (not self.which or data.mouseData >> 16 == self.which):
+            self._now(message == self.went_down)
+            self.listener.suppress_event()
+        return True
+
+    def _key(self, message: int, data) -> bool:
+        if data.vkCode == self.vk and message in KEY_DOWN_MESSAGES | KEY_UP_MESSAGES:
+            self._now(message in KEY_DOWN_MESSAGES)
+            self.listener.suppress_event()
+        return True
+
+    def _now(self, down: bool):
+        """Holding a key repeats it: only a change counts."""
+        if down == self.down:
+            return
+        self.down = down
+        (self.on_press if down else self.on_release)()
 
 
 def number_key_vk(digit: str) -> int:

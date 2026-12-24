@@ -1,15 +1,21 @@
 {
   "name": "mistakes",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Jarvis learns from its mistakes. Say \"that was wrong\" and how it should have been, and it keeps a lesson for next time (asks first). \"What mistakes did you make?\" and \"What did you learn?\" tell you what it has.",
   "class": "MistakesPlugin",
   "enabled": true,
-  "permissions": ["history"],
+  "permissions": ["history", "plugins"],
   "settings": {
     "ask": {
       "type": "boolean",
       "title": "Ask about repeated mistakes",
       "description": "When Jarvis gets the same sentence wrong a second time, it asks once what it should have done, at most once a day.",
+      "default": true
+    },
+    "learn_names": {
+      "type": "boolean",
+      "title": "Learn names by itself",
+      "description": "Once a week Jarvis looks for names it may mishear: people you wrote to, people in your calendar, words that come back in your file names. It asks once before adding them to your custom words.",
       "default": true
     }
   }

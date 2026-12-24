@@ -1,10 +1,13 @@
 {
   "name": "inbox",
-  "version": "1.0.0",
-  "description": "Email triage: say \"go through my inbox\" and Jarvis reads your unread important emails one by one, says what each wants and proposes a short reply where one is needed. Nothing is sent unless you say yes to that email. Needs the google plugin set up.",
+  "version": "1.1.0",
+  "description": "Email triage: say \"go through my inbox\" and Jarvis reads your unread important emails one by one, says what each wants and proposes a short reply where one is needed. Nothing is sent unless you say yes to that email. Needs the google plugin set up. \"Sort my inbox\" puts the unread emails in three piles (answer, read, ignore) and saves draft replies in Gmail for the ones that need an answer.",
   "class": "InboxPlugin",
   "enabled": true,
-  "permissions": ["plugins"],
+  "permissions": [
+    "plugins",
+    "network"
+  ],
   "settings": {
     "query": {
       "type": "string",

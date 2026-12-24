@@ -41,6 +41,7 @@ from pipecat.frames.frames import InputAudioRawFrame, ProposedUserStoppedSpeakin
 from brain.confirm import CUT_SHORT, words_only
 from voice.audio import apply_gain, gain_db_for
 from voice.name import after_name
+from voice.parakeet import load_parakeet
 from voice.push_to_talk import PushToTalkGate
 
 SAMPLE_RATE = 16000
@@ -72,6 +73,13 @@ def load_turn_model():
 
     params = SmartTurnParams(stop_secs=FALLBACK_PAUSE_SECS - SHORT_PAUSE_SECS)
     return LocalSmartTurnAnalyzerV3(params=params)
+
+
+def load_ears(parakeet: bool):
+    """Everything the gate needs to listen: returns the turn model; Parakeet stays loaded for later."""
+    if parakeet:
+        load_parakeet()
+    return load_turn_model()
 
 
 class WakeWordGate(PushToTalkGate):
@@ -113,6 +121,9 @@ class WakeWordGate(PushToTalkGate):
         self.always_open = False
         self.on_speakers = False
         self.hear = hear
+        # is_me(samples): False drops a turn that was opened without the key (setting only_my_voice)
+        self.is_me: Callable[[np.ndarray], bool] | None = None
+        self.on_stranger: Callable[[], None] | None = None
         self.extended = False
         self.extra_left = 0.0
 
@@ -240,13 +251,26 @@ class WakeWordGate(PushToTalkGate):
         self.turn_model.clear()
         if self.turn_task and self.turn_task is not asyncio.current_task():
             self.turn_task.cancel()
-        if self.heard_speech:
+        if self.heard_speech and not await self.sounds_like_user():
+            self.held = False
+            self.heard_speech = False
+            await self.push_frame(ProposedUserStoppedSpeakingFrame())
+            had_speech = False
+            if self.on_stranger:
+                self.on_stranger()
+        elif self.heard_speech:
             had_speech = await super().release()
         else:
             self.held = False
             await self.push_frame(ProposedUserStoppedSpeakingFrame())
             had_speech = False
         self.on_end(had_speech)
+
+    async def sounds_like_user(self) -> bool:
+        if not self.is_me or not self.chunks:
+            return True
+        samples = np.frombuffer(b"".join(chunk.audio for chunk in self.chunks), dtype=np.int16)
+        return await asyncio.to_thread(self.is_me, samples)
 
     async def limit_turn(self):
         """Give up if nothing is said after the name, and cap very long turns."""

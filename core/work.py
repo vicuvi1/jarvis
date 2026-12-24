@@ -9,12 +9,12 @@ from dataclasses import dataclass
 
 # Every job and work status, the one list (ui/web/activity.js TASK_STATUS mirrors it; a test
 # compares). waiting: blocked on a resource, a time or another job. needs_you: an approval or a
-# question is open. verifying: the worker finished and our code checks the deliverables.
+# question is open. paused: the user paused a background job; it goes on when they say so. verifying: the worker finished and our code checks the deliverables.
 # done: every deliverable has a verified receipt. partial: some do. uncertain: an action's
 # outcome is unknown and our code could not find out.
-STATUSES = ("queued", "working", "waiting", "needs_you", "verifying", "done", "partial",
-            "failed", "cancelled", "uncertain")
-ACTIVE = {"queued", "working", "waiting", "needs_you", "verifying"}
+STATUSES = ("queued", "working", "waiting", "needs_you", "paused", "verifying", "done",
+            "partial", "failed", "cancelled", "uncertain")
+ACTIVE = {"queued", "working", "waiting", "needs_you", "paused", "verifying"}
 ANNOUNCEMENTS = {"done": "Background task done.", "partial": "Some steps need attention.",
                  "failed": "Task failed.", "cancelled": "Task cancelled.",
                  "uncertain": "I'm not sure everything went through."}

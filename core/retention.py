@@ -11,6 +11,7 @@ import sqlite3
 from pathlib import Path
 
 from core.settings import Settings
+from core.turns import clear_words
 
 RECORDING_NAME = re.compile(r"[0-9]+\.wav")
 SCOPES = {
@@ -21,7 +22,6 @@ SCOPES = {
 }
 STALE = "Something changed since you were asked, so nothing was deleted. Look at it again."
 UNKNOWN_SCOPE = "Jarvis doesn't know what to delete there, so nothing was deleted."
-TEXT_DELETED = "Error (details deleted)"
 BACKUPS = " Backups made before now still hold them until they are replaced (14 days)."
 
 
@@ -99,11 +99,7 @@ def delete(db: sqlite3.Connection, folder: Path, scope: str, token: str) -> dict
 
 
 def clear_talk_log_text(db: sqlite3.Connection):
-    """The words go, the row and its timings stay (so recordings keep their turn). Deleted
-    content is overwritten in the file, not only unlinked."""
-    db.execute("PRAGMA secure_delete = ON")
-    db.execute("UPDATE turns SET heard = NULL, text = NULL, reply = NULL, actions = '[]', "
-               "error = CASE WHEN error IS NULL THEN NULL ELSE ? END, text_kept = 0 "
-               "WHERE COALESCE(text_kept, 1) = 1", (TEXT_DELETED,))
+    """The words go, the row and its timings stay (so recordings keep their turn)."""
+    clear_words(db, "COALESCE(text_kept, 1) = 1")
     db.execute("DELETE FROM mistakes")
     db.execute("PRAGMA wal_checkpoint(TRUNCATE)")

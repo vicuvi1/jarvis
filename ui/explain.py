@@ -9,6 +9,16 @@ TERMINALS = ("windowsterminal", "cmd", "powershell", "pwsh", "conhost", "wezterm
              "alacritty", "mintty")
 
 
+def in_terminal(window: int) -> bool:
+    return next((name for handle, _, name in open_windows() if handle == window), "") in TERMINALS
+
+
+def selected_text() -> str:
+    """What is selected in the app in front; "" for nothing, and never in a terminal."""
+    window = front_window()
+    return (copy_selection() or "") if window and not in_terminal(window) else ""
+
+
 def explain_request(can_read_selection: bool) -> str:
     """The question to ask. Finding out whether text is selected presses Ctrl+C in the app
     in front, so it is never tried in a terminal: there Ctrl+C without a selection stops
@@ -16,7 +26,6 @@ def explain_request(can_read_selection: bool) -> str:
     window = front_window()
     if not can_read_selection or not window:
         return EXPLAIN_SCREEN
-    program = next((name for handle, _, name in open_windows() if handle == window), "")
-    if program in TERMINALS:
+    if in_terminal(window):
         return EXPLAIN_SCREEN
     return EXPLAIN_SELECTION if copy_selection() else EXPLAIN_SCREEN

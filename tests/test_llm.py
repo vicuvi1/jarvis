@@ -26,7 +26,7 @@ def claude_client(response=None, error=None):
 def claude_reply(*blocks, stop="end_turn"):
     usage = SimpleNamespace(input_tokens=1000, output_tokens=500, cache_read_input_tokens=2000,
                             cache_creation_input_tokens=None)
-    return SimpleNamespace(content=list(blocks), stop_reason=stop, model="claude-opus-5-5",
+    return SimpleNamespace(content=list(blocks), stop_reason=stop, model="claude-opus-5-6",
                            usage=usage)
 
 
@@ -51,14 +51,15 @@ async def test_claude_call_logs_its_usage_and_keeps_claudes_features():
     client, sent = claude_client(claude_reply(SimpleNamespace(type="text", text="Hello.")))
     logged = []
     reply = await llm.complete([{"role": "user", "content": "Hi"}], system="Be brief.",
-                               model="claude-opus-5-5", max_tokens=100, effort="medium",
+                               model="claude-opus-5-6", max_tokens=100, effort="medium",
                                fallbacks=True, cache=True, client=client,
                                log_usage=lambda *args, **kw: logged.append((args, kw)))
     assert reply.text == "Hello." and reply.stop_reason == "end_turn"
-    assert sent[0]["betas"] == [llm.FALLBACK_BETA] and sent[0]["fallbacks"] == "default"
+    assert sent[0]["betas"] == [llm.FALLBACK_BETA, llm.BINDING_BETA]
+    assert sent[0]["fallbacks"] == "default" and sent[0]["thinking"] == llm.ADAPTIVE
     assert sent[0]["output_config"] == {"effort": "medium"}
     assert sent[0]["cache_control"] == {"type": "ephemeral"}
-    assert logged == [(("claude-opus-5-5", 1000, 500, 2000, 0), {})]
+    assert logged == [(("claude-opus-5-6", 1000, 500, 2000, 0), {})]
     assert reply.dollars == pytest.approx((1000 * 4 + 500 * 20 + 2000 * 0.2) / 1e6)
 
 
@@ -100,7 +101,7 @@ async def test_a_provider_gets_openai_messages_and_answers_in_claudes_shape():
     tools = [{"name": "notes__add", "description": "Add a note.",
               "input_schema": {"type": "object", "properties": {"text": {"type": "string"}}}},
              {"type": "web_search_20250305", "name": "web_search"}]
-    reply = await llm.complete(messages, system="Be brief.", model="claude-opus-5-5",
+    reply = await llm.complete(messages, system="Be brief.", model="claude-opus-5-6",
                                max_tokens=100, tools=tools, effort="high", provider=PROVIDER,
                                client=client, log_usage=lambda *a, **kw: logged.append((a, kw)))
     request = sent[0]
@@ -168,3 +169,14 @@ def test_removing_a_provider_gives_its_jobs_back_to_claude(jarvis, monkeypatch):
     monkeypatch.setattr(providers.Secrets, "delete", lambda self, name: None)
     providers.remove(settings, "p1")
     assert settings.get("jobs_brain") == "claude"
+
+
+def test_a_saved_earlier_model_moves_to_todays_one(tmp_path):
+    from core.db import connect, use_current_models
+
+    db = connect(tmp_path / "jarvis.db")
+    db.execute("INSERT INTO settings VALUES ('plugin.tasks.model', '\"claude-sonnet-5-5\"')")
+    db.execute("INSERT INTO settings VALUES ('plugin.meetings.model', '\"claude-haiku-5-5\"')")
+    use_current_models(db)
+    assert dict(db.execute("SELECT key, value FROM settings")) == {
+        "plugin.tasks.model": '"claude-sonnet-5-6"', "plugin.meetings.model": '"claude-haiku-5-5"'}

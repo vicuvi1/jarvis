@@ -58,6 +58,7 @@ from plugins.tasks.computer import (
     WindowsDesktop,
     same_glance,
 )
+from plugins.tasks.desk import Desk, estimate, price_question
 from plugins.tasks.narration import Narrator
 from plugins.tasks.news import News, status_line
 
@@ -228,6 +229,7 @@ def spoken_part(result: str) -> str:
 
 # Two row states live only in the tasks table: recovering (a job Jarvis was closed in the middle
 # of, resumed soon) and cancelling. The window sees them as queued and working.
+STEPS_KEPT = 80
 ROW_ONLY = {"recovering": "queued", "cancelling": "working"}
 ACTIVE = JOB_ACTIVE | set(ROW_ONLY)
 
@@ -298,6 +300,9 @@ class TasksPlugin(BasePlugin):
         self.latest = None
         self.notices = set()
         self.asked_parent = set()
+        self.asked_price = set()
+        self.desk = Desk(self)
+        self.alike = similar
         self.closing = False
         self.presenting = self.heard = None
         self.guide = self.guiding = None
@@ -459,6 +464,10 @@ class TasksPlugin(BasePlugin):
             Intent(patterns=[(r"how(?:'s| is| are) (?:the |my |that )?(?P<job>.+?)"
                               r"(?: (?:one|job|task))? (?:going|coming along|getting on)")],
                    handler=self.say_status, examples=["how's the hotel one going?"]),
+            Intent(patterns=[r"(?:please )?(?P<what>pause|resume|go on with|continue) (?:the |my |that )?(?P<job>.+?) "
+                             r"(?:task|job)(?: please)?"],
+                   handler=self.pause_intent,
+                   examples=["Pause the hotel job", "Go on with the hotel job"]),
             Intent(patterns=[r"what are you (?:working on|busy with)(?: right now| now| at the moment)?",
                              r"(?:how are|how's|what about) (?:the|your|my) (?:background )?(?:jobs|tasks)"
                              r"(?: going| coming along)?"],
@@ -485,6 +494,16 @@ class TasksPlugin(BasePlugin):
         """None when it isn't about a job of ours: then Claude answers."""
         found = self.named_jobs(match.groups["job"])
         return " ".join(status_line(job) for job in found) or None
+
+    async def pause_intent(self, match: IntentMatch) -> str | None:
+        """None when it names no job of ours, or several: then Claude answers."""
+        pause = match.groups["what"].lower() == "pause"
+        found = [job for job in self.named_jobs(match.groups["job"])
+                 if job["status"] in (JOB_ACTIVE - {"queued", "paused"} if pause else {"paused"})]
+        if len(found) != 1:
+            return None
+        problem = await (self.desk.pause if pause else self.desk.resume)(found[0]["id"])
+        return problem or ("Paused. It keeps what it has." if pause else "Going on with it.")
 
     async def say_all(self, match: IntentMatch) -> str:
         jobs = self.overview()
@@ -516,8 +535,20 @@ class TasksPlugin(BasePlugin):
                     for who, text, ts in self.ctx.store.execute(
                         "SELECT who, text, ts FROM thread WHERE task=? ORDER BY ts", (number,))]
         first = goal.split("\nChange from the user: ")[0]
-        return {"id": task_id, "goal": first,
+        return {"id": task_id, "goal": first, **self.how_it_was_done(number),
                 "messages": [{"who": "user", "text": first, "ts": started}, *messages]}
+
+    def how_it_was_done(self, number: int) -> dict:
+        """Its steps and the pages it read, also after it ended."""
+        job = self.active.get(number)
+        if job:
+            return {"steps": job.steps_done(), "sources": job.board["sources"]}
+        row = self.ctx.store.execute("SELECT checkpoint FROM tasks WHERE id=?", (number,)).fetchone()
+        try:
+            saved = json.loads(row[0] or "{}")
+            return {"steps": saved.get("steps", []), "sources": saved.get("board", {}).get("sources", [])}
+        except (ValueError, AttributeError):
+            return {"steps": [], "sources": []}
 
     async def message(self, task_id: str, text: str) -> ToolResult:
         """What the user typed in a job's thread: a change while it runs, else a follow-up."""
@@ -554,10 +585,15 @@ class TasksPlugin(BasePlugin):
         scope["follow_up"] = {"said": text, "before": [
             f"{who}: {said[:THREAD_CHARS]}" for who, said in reversed(before)]}
         self.note(number, "user", text)
-        # An empty checkpoint: the action journal (core/actions.py) still knows what was sent.
+        # A checkpoint with only its cost and time: the action journal (core/actions.py) still knows
+        # what was sent.
+        saved = json.loads(db.execute("SELECT checkpoint FROM tasks WHERE id=?", (number,)).fetchone()[0] or "{}")
+        kept = {key: saved[key] for key in ("spent", "secs") if saved.get(key)}
+        if scope.get("budget"):  # each round may spend what the user allowed
+            scope["budget"] += kept.get("spent", 0.0)
         db.execute("UPDATE tasks SET status='queued', finished=NULL, reviewed=NULL, parent=NULL, "
-                   "plan=NULL, log=NULL, checkpoint='{}', scope=? WHERE id=?",
-                   (json.dumps(scope), number))
+                   "plan=NULL, log=NULL, checkpoint=?, scope=? WHERE id=?",
+                   (json.dumps(kept), json.dumps(scope), number))
         self.pump()
         self.spawn_notice(number)
         return ToolResult(f"Going on with job {number}: {text}")
@@ -750,11 +786,15 @@ class TasksPlugin(BasePlugin):
             elif started and event.get("value") == "idle":
                 return True
 
-    def rows(self):
+    def rows(self, only: list[int] | None = None):
+        """The jobs of the Tasks list, or exactly these ones."""
+        columns = ("SELECT id,goal,status,result,started,summary,priority,parent,board IS NOT NULL,scope,"
+                   "reviewed IS NOT NULL,finished,checkpoint FROM tasks ")
+        if only is not None:
+            return self.ctx.store.execute(
+                f"{columns} WHERE id IN ({','.join('?' * len(only))}) ORDER BY id DESC", only).fetchall()
         return self.ctx.store.execute(
-            "SELECT id,goal,status,result,started,summary,priority,parent,board IS NOT NULL,scope,"
-            "reviewed IS NOT NULL,finished "
-            "FROM tasks WHERE status IN ('queued','working','cancelling','recovering') "
+            columns + "WHERE status IN ('queued','working','cancelling','recovering') "
             "OR started > ? OR (reviewed IS NULL AND finished > ?) ORDER BY id DESC",
             (time.time() - SHOWN_FOR_SECS, time.time() - REVIEW_KEPT_SECS)).fetchall()
 
@@ -763,23 +803,27 @@ class TasksPlugin(BasePlugin):
         return same_scope(scope, current) or not any(
             data.get("project") or data.get("conversation") for data in (scope, current))
 
-    def overview(self, *, scoped=False):
+    def overview(self, *, scoped=False, only: list[int] | None = None):
         jobs = []
         current_scope = self.ctx.continuity.capture() if scoped else {}
         for (number, goal, status, result, started, saved, priority, parent, board, raw, reviewed,
-             finished) in self.rows():
+             finished, checkpoint) in self.rows(only):
             scope = json.loads(raw or "{}")
             if scoped and not self.matches_chat(scope, current_scope):
                 continue
-            step, plan = "", []
+            step, plan, spent, secs = "", [], None, None
             try:
                 summary = json.loads(saved or "{}")
                 receipts = summary.get("receipts", [])
                 status = ROW_ONLY.get(status, status)
+                saved = json.loads(checkpoint or "{}")
+                spent, secs = saved.get("spent"), saved.get("secs")
                 if status == "working":
                     current = self.active.get(number)
                     plan = current.progress.plan if current else []
-                    if current and current.progress.status in ("waiting", "needs_you"):
+                    if current:
+                        spent, secs = current.spent, current.worked()
+                    if current and current.progress.status in ("waiting", "needs_you", "paused"):
                         status = current.progress.status
                     if current and status == "working":
                         step = next((s["title"] for s in reversed(current.progress.steps)
@@ -792,7 +836,8 @@ class TasksPlugin(BasePlugin):
                          "step": step, "done": sum(bool(item.get("done")) for item in plan),
                          "total": len(plan), "reviewed": bool(reviewed), "finished": finished,
                          "receipts": receipts, "project": scope.get("name"),
-                         "format_from": scope.get("format_from"),
+                         "format_from": scope.get("format_from"), "spent": spent, "worked": secs,
+                         "estimate": scope.get("estimate") if status == "queued" else None,
                          "sources": scope.get("used", [])})
         return jobs
 
@@ -896,6 +941,10 @@ class TasksPlugin(BasePlugin):
         if question := self.choose_format(scope, goal, args.get("format_from")):
             return ToolResult(question, is_error=True)
         self.recall(goal, scope)
+        most = self.ctx.settings.get("ask_above")
+        guess = estimate(db, goal, similar) if most and not occurrence and "budget" not in scope else None
+        if guess and guess["dollars"] >= most:
+            scope["estimate"] = guess
         if parent and not db.execute(
                 "SELECT 1 FROM tasks WHERE 'task-' || id=?", (parent,)).fetchone():
             return ToolResult("Unknown prerequisite job.", is_error=True)
@@ -1031,7 +1080,7 @@ class TasksPlugin(BasePlugin):
         await keep_running("tasks queue", step, 5)
 
     def places_taken(self) -> int:
-        return sum(job.progress.status != "needs_you" for job in self.active.values())
+        return sum(job.progress.status not in ("needs_you", "paused") for job in self.active.values())
 
     def full(self) -> bool:
         return self.places_taken() >= JOBS_AT_ONCE or len(self.active) >= MOST_OPEN_JOBS
@@ -1063,6 +1112,8 @@ class TasksPlugin(BasePlugin):
                 continue
             if self.ctx.pause_reason() or not env_var("ANTHROPIC_API_KEY"):
                 return
+            if state == "queued" and self.ask_about_price(number, goal):
+                continue
             if not db.execute("UPDATE tasks SET status='working' WHERE id=? AND status=?",
                               (number, state)).rowcount:
                 continue
@@ -1074,6 +1125,36 @@ class TasksPlugin(BasePlugin):
         self.latest = job
         job.running = asyncio.create_task(job.execute(goal, state, plan, log, saved))
         job.running.add_done_callback(lambda task, n=number: self.retire(n, task))
+
+    def ask_about_price(self, number: int, goal: str) -> bool:
+        """A job that will probably cost more than the setting asks before it starts. True while
+        the answer is open."""
+        db = self.ctx.store
+        scope = json.loads(db.execute("SELECT scope FROM tasks WHERE id=?", (number,)).fetchone()[0] or "{}")
+        guess = scope.get("estimate")
+        if not guess or scope.get("price_ok"):
+            return False
+        if number in self.asked_price:
+            return True
+        self.asked_price.add(number)
+
+        async def run():
+            scope["price_ok"] = True
+            db.execute("UPDATE tasks SET scope=? WHERE id=?", (json.dumps(scope), number))
+            self.pump()
+            return f"Starting job {number}."
+
+        def declined():
+            db.execute("UPDATE tasks SET status='cancelled',finished=?,reviewed=?,result='Not started: you "
+                       "said no to the price.' WHERE id=? AND status='queued'", (time.time(), time.time(), number))
+            self.spawn_notice(number)
+
+        notice = asyncio.create_task(self.ctx.bus.publish("ask_yes", {
+            "prompt": price_question(guess, goal), "run": run, "declined": declined, "source": "job",
+            "job_id": f"task-{number}"}))
+        self.notices.add(notice)
+        notice.add_done_callback(self.notices.discard)
+        return True
 
     def ask_about_parent(self, number, parent):
         """The job before this one was only partly done: start this one anyway?"""
@@ -1313,6 +1394,14 @@ class Worker:
         saved = saved or {}
         self.journal = saved.get("actions", [])
         self.spent = saved.get("spent", 0.0)
+        self.worked_before = saved.get("secs", 0.0)
+        self.begun = time.monotonic()
+        self.old_steps = saved.get("steps", [])
+        self.running_again = asyncio.Event()
+        self.running_again.set()
+        if saved.get("paused"):
+            self.running_again.clear()
+            self.begun = None
         self.over_limit_ok = False
         self.deliverables = saved.get("deliverables", [])
         self.inbox = saved.get("inbox", [])
@@ -1365,10 +1454,44 @@ class Worker:
         if self.ctx.pause_reason() or not env_var("ANTHROPIC_API_KEY"):
             await self.finish(task_id, "cancelled", "Jarvis was closed before it finished.")
             return
+        await self.wait_while_paused()
         await self.show()
         await self.ctx.bus.publish("announce", "I'm going on with the background job I was "
                                                "doing before Jarvis closed.")
         await self.work(task_id, goal)
+
+    # Paused by the user: the job waits between two steps and keeps its whole conversation.
+
+    @property
+    def paused(self) -> bool:
+        return not self.running_again.is_set()
+
+    async def pause(self):
+        self.running_again.clear()
+        self.worked_before, self.begun = self.worked(), None
+        self.progress.status = "paused"
+        self.save_progress()
+        await self.show()
+
+    async def wait_while_paused(self):
+        if self.paused:
+            self.progress.status = "paused"
+            await self.show()
+            await self.running_again.wait()
+
+    async def go_on(self):
+        self.begun = time.monotonic()
+        self.running_again.set()
+        self.progress.status = "working"
+        await self.show()
+
+    def worked(self) -> float:
+        """Seconds it worked, without the time it was paused."""
+        return self.worked_before + (time.monotonic() - self.begun if self.begun is not None else 0.0)
+
+    def steps_done(self) -> list[dict]:
+        steps = [{key: step.get(key) for key in ("title", "detail", "status", "secs")} for step in self.progress.steps]
+        return [*self.old_steps, *steps][-STEPS_KEPT:]
 
     def unproven(self) -> str:
         """The outward actions that ran without a receipt our code read back."""
@@ -1384,7 +1507,8 @@ class Worker:
     def save_progress(self):
         # One autocommitted SQLite statement binds effects, plan and report to the same step.
         saved = {"actions": self.journal, "board": self.board, "step": self.progress.counts["step"],
-                 "deliverables": self.deliverables, "inbox": self.inbox, "spent": self.spent}
+                 "deliverables": self.deliverables, "inbox": self.inbox, "spent": self.spent,
+                 "secs": round(self.worked(), 1), "steps": self.steps_done(), "paused": self.paused}
         summary = {"receipts": [receipt_line(a["receipt"]) for a in self.journal if a.get("receipt")]}
         row = (json.dumps(self.progress.plan), json.dumps(self.done_log), json.dumps(saved),
                json.dumps(summary))
@@ -1428,6 +1552,7 @@ class Worker:
 
     async def finish(self, task_id: int, status: str, result: str):
         board = json.dumps(self.board | {"made": time.time()}) if self.board["cards"] else None
+        self.save_progress()
         self.ctx.store.execute(
             "UPDATE tasks SET status = ?, result = ?, finished = ?, board = ?, reviewed = ? "
             "WHERE id = ?",
@@ -1551,6 +1676,7 @@ class Worker:
         answer = ""
         for step in range(self.progress.counts["step"], steps):
             self.progress.counts["step"] = step + 1
+            await self.wait_while_paused()
             await self.show()
             await self.check_pause()
             response = await self.ask_claude(tools, messages)
@@ -1912,7 +2038,7 @@ class Worker:
             await self.check_pause()
             action.update(state="uncertain", attempts=action["attempts"] + 1)
             self.save_progress()
-            token = worker_scope.set(self.scope)
+            token = worker_scope.set({**self.scope, "job": self.task_id})
             try:
                 async with self.using(resource_for(name, f"task-{self.task_id}")):
                     result = await self.ctx.run_agent_tool(name, args)

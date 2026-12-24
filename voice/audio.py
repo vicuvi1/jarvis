@@ -46,6 +46,15 @@ def existing_input_device(index: int | None) -> int | None:
     return index if any(device["index"] == index for device in input_devices()) else None
 
 
+def microphone_to_use(chosen: int | None, favourite: str, devices: list[dict]) -> int | None:
+    """The favourite one whenever it is connected (setting favourite_mic, a name), else the chosen
+    one, else None: Windows' default."""
+    for device in devices:
+        if favourite and (device["name"].startswith(favourite) or favourite.startswith(device["name"])):
+            return device["index"]
+    return chosen if any(device["index"] == chosen for device in devices) else None
+
+
 def input_devices() -> list[dict]:
     """Microphones from Windows' default audio API (MME), as {"index", "name"}."""
     audio = pyaudio.PyAudio()

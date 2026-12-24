@@ -18,7 +18,7 @@ LONG = "Compare the three apartments near the university by rent, commute, noise
 def job(number, goal, status, **more):
     return {"id": f"task-{number}", "kind": "background", "goal": goal, "status": status, "started": NOW - 340,
             "secs": 340, "priority": 0, "result": "", "receipts": [], "sources": [], "step": "",
-            "steps": [], "plan": [], "counts": {}, "done": 0, "total": 0, "reviewed": False} | more
+            "steps": [], "plan": [], "counts": {}, "done": 0, "total": 0, "reviewed": False, "spent": 0.12, "worked": 372, "estimate": None} | more
 
 
 WORKING = job(12, "Find a quiet weekend trip under 300 euro", "working", step="Comparing trains to Brașov",
@@ -35,7 +35,9 @@ JOBS = [WORKING, job(13, "Email Dana the numbers from the lab report", "needs_yo
         job(10, "Summarise the operating systems lecture", "done", result="Saved Lecture 9.docx in Documents\\Jarvis.",
             board=True),
         job(9, "Find a cheaper phone plan", "done", result="Saved the comparison.", reviewed=True)]
-THREAD = {"id": "task-10", "goal": JOBS[3]["goal"], "messages": [
+THREAD = {"id": "task-10", "goal": JOBS[3]["goal"], "sources": [{"title": "Scheduling notes", "url": "https://example.org/a"}],
+          "steps": [{"title": "Read a file", "detail": "Lecture 9.pptx", "status": "ok", "secs": 1.2},
+                    {"title": "Make a Word document", "detail": "", "status": "ok", "secs": 4.1}], "messages": [
     {"who": "user", "text": JOBS[3]["goal"], "ts": NOW - 900},
     {"who": "jarvis", "text": "The lecture is about scheduling: round robin, priorities and starvation.\n---\n"
                               "## Main points\n- **Round robin** gives each process a slice\n- **Aging** prevents starvation",
@@ -54,6 +56,12 @@ THINGS = {
     "notes": [{"id": 1, "text": "Ask the landlord about the heating before Friday", "ts": NOW - 4000},
               {"id": 2, "text": "Book idea: Thinking in Systems", "ts": NOW - 90000}],
     "pins": [{"id": 1, "title": "Exam dates", "text": "Algebra on 14 January, Databases on 21 January."}],
+    "has_clipboard": True, "clipboard_on": True,
+    "clips": [{"id": 3, "ts": NOW - 90, "text": "https://library.example.edu/room/204", "pinned": False},
+              {"id": 1, "ts": NOW - 9000, "text": "12 Garden Street, apartment 4", "pinned": True}],
+    "goals": [{"id": 1, "text": "Finish the thesis", "due": "2027-06-01", "per_week": 3, "this_week": 2, "progress": "2 of 3 sessions this week, 159 days left"}],
+    "habits": [{"id": 1, "name": "gym", "per_week": 3, "today": False, "this_week": 2, "streak": 4, "week": [True, False, True, False, False, False, False], "progress": "2 of 3 this week, 4 weeks in a row"}],
+    "has_goals": True, "has_habits": True,
     "timers": [{"id": 1, "label": "Pasta", "due": NOW + 540}, {"id": 2, "label": "Call the dentist", "due": NOW + 9000}],
     "projects": [{"id": 1, "name": "Apartment search", "open": True, "items": [], "pins": []},
                  {"id": 2, "name": "Rome trip", "open": False, "items": [
@@ -67,7 +75,9 @@ PROTOCOLS = {
                   ("Morning", "End of day", "Meeting prep", "Important university email")],
     "protocols": [
         {"id": 1, "name": "study", "words": ["Open Notion", "Play lo-fi", "Set a timer for 50 minutes"],
-         "when": ["every weekday at 17:00"], "steps": [{"do": "open_app", "name": "Notion"}, {"do": "say", "text": "Good luck"},
+         "when": ["every weekday at 17:00"], "next": NOW + 4000,
+         "runs": [{"started": NOW - 80000, "status": "done", "test": False, "report": "all three steps done"},
+                  {"started": NOW - 180000, "status": "failed", "test": False, "report": "Notion didn't open"}], "steps": [{"do": "open_app", "name": "Notion"}, {"do": "say", "text": "Good luck"},
                                                       {"do": "wait", "seconds": 5}],
          "triggers": [], "last_run": NOW - 80000, "last_result": "all three steps done"},
         {"id": 2, "name": "good night", "words": ["Pause the music", "Dim the screen"], "when": [], "steps": [],
@@ -76,19 +86,45 @@ PROTOCOLS = {
 
 
 def turn(number, text, reply, problems=(), **more):
-    return {"id": number, "ts": NOW - number * 900, "how": "key", "text": text, "heard": text, "reply": reply,
-            "problems": list(problems), "actions": [], "answered_by": "Claude Haiku", "text_kept": 1,
-            "recording": False, "stt_ms": 210, "llm_ms": 640, "audio_ms": 910} | more
+    return {"id": 1000 - number, "ts": NOW - number * 1900, "how": "key", "text": text, "heard": text, "reply": reply,
+            "problems": [{"kind": kind, "text": why} for kind, why in problems], "actions": [], "answered_by": "Claude Haiku",
+            "text_kept": 1, "recording": number % 3 == 1, "stt_ms": 210, "llm_ms": 640, "audio_ms": 910, "error": None,
+            "conversation": 99 - number // 5, "dollars": 0.0021, "mic": "Webcam", "stt": "parakeet", "starred": None,
+            "rating": None, "note": None} | more
 
 
-TALK_LOG = {
-    "turns": [turn(1, "What's the weather tomorrow?", "Light rain, nine degrees."),
-              turn(2, "Set a chimer for ten minutes", "I can't set a chimer.",
-                   [{"kind": "Misheard", "text": "“chimer” is probably “timer”."}]),
-              turn(3, "Next song", "Skipped.", answered_by="instant: media", llm_ms=None)],
-    "speeds": [{"name": "Claude Haiku", "ms": 910, "turns": 48}, {"name": "Claude Sonnet", "ms": 1700, "turns": 6}],
-    "keep_recordings": True, "recordings_asked": True, "recordings_count": 31, "keep_history": True,
-}
+SAID = [
+    turn(1, "What's the weather tomorrow?", "Light rain, nine degrees."),
+    turn(2, "Set a chimer for ten minutes", "I can't set a chimer.",
+         [("You corrected it", "Next you said: “No, I said timer”")], audio_ms=1100),
+    turn(3, "Next song", "Skipped.", answered_by="instant: media", llm_ms=None, audio_ms=260, dollars=None, stt_ms=190),
+    turn(4, "Compare the two phones we looked at yesterday", "The second one is cheaper and lasts longer.",
+         [("Slow", "3.1 s until the first sound")], answered_by="Claude Sonnet", llm_ms=2500, audio_ms=3100, dollars=0.021,
+         starred=1),
+    turn(5, "Add milk to my list", "Added milk.", how="typed", recording=False, mic=None,
+         actions=[{"id": "a", "name": "todo__add", "args": {}, "status": "ok"}]),
+    turn(6, "Play some jazz", "Playing Jazz Radio.", rating=-1, note="should have used my playlist", mic="Buds"),
+]
+MORE_SAID = ["What's on my calendar?", "Open Notion", "Volume to 30", "How long is left on the timer?", "Read my new email",
+             "What is an eigenvector?", "Remind me to call the dentist at six"]
+SAID += [turn(n, MORE_SAID[n % 7], "Here you go: a short answer to that.", mic="Buds" if n % 2 else "Webcam") for n in range(7, 160)]
+TALK_LOG = {"keep_recordings": True, "recordings_asked": True, "recordings_count": 31, "keep_history": True}
+
+
+def talk_answers():
+    from core import talk_log
+
+    look = {"columns": None, "grouped": False, "views": [{"name": "Slow answers", "query": {"flags": ["slow"]}, "columns": ["time", "you", "speed"]}]}
+    return {
+        "talk.page": talk_log.page(SAID, {}, 60) | {
+            "titles": {number: title for number, title in enumerate(["Dinner ideas", "Weekend trip", "Exam plan", "Music"] * 25)}, "look": look,
+            "undo": {"turn": 995, "what": "milk is off your list"}, "week": talk_log.week(SAID, NOW)},
+        "talk.words": [{"heard": "chimer", "meant": "timer", "times": 6, "sentence": "Set a chimer", "said": "Set a timer",
+                        "taught": False, "known": False},
+                       {"heard": "brush off", "meant": "Brașov", "times": 3, "sentence": "", "said": "", "taught": True, "known": False}],
+        "talk.insights": {"asked": talk_log.asked_most(SAID), "mics": talk_log.by_microphone(SAID), "hours": talk_log.by_hour(SAID),
+                          "speeds": [{"name": "Claude Haiku", "ms": 910, "turns": 48}, {"name": "Claude Sonnet", "ms": 1700, "turns": 6}]},
+    }
 
 
 def cost(name, dollars, calls):
@@ -125,6 +161,10 @@ DASHBOARD = {
     "todos": ["Call the bank", "Finish the algebra sheet"], "name": "Alex", "noticed": 1,
     "routines": ["study", "good night"], "task": None, "briefing": None, "pins": THINGS["pins"],
     "today": {"questions": 1, "spent": cost("", 0.42, 61), "limit": 3}, "setup": [],
+    "since": [{"text": "2 jobs finished: Compare three hotels in Rome, Find a used road bike", "ask": "What did my jobs find?"},
+              {"text": "1 promise due: send Alex the slides", "ask": "What am I forgetting?"},
+              {"text": "Yesterday: 34 questions, $0.61", "ask": ""}],
+    "usual": {"kind": "mode", "name": "study", "days": 5},
 }
 CONVERSATIONS = [{"id": n, "title": title, "ts": NOW - age * 3600, "asked": 3} for n, (title, age) in enumerate([
     ("Weekend trip under 300 euro", 1), ("Explain page replacement", 3), ("Email to the library", 5),
@@ -183,7 +223,36 @@ def answers(empty=False):
         "spending": SPENDING, "activity": ACTIVITY, "about_you": ABOUT, "everything": everything,
         "automation": {"jobs": JOBS, "quiet": {"available": True, "on": False, "until": None}},
         "player": {"title": "Weightless", "artist": "Marconi Union", "paused": False, "volume": 40},
+        **talk_answers(), **prefs_answers(), "teach": {"learned": {"heard": "a chimer", "meant": "a timer", "whole": False}, "error": None},
         "corrections": [{"heard": "chimer", "meant": "timer", "whole": False}],
+    }
+
+
+def prefs_answers():
+    from core import modes
+    from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS
+
+    class Nothing:
+        get = staticmethod(lambda key: {})
+
+    return {
+        "prefs.sentences": {"timers": ["Set a timer for 5 minutes", "10 minute timer"], "clock": ["What time is it?"]},
+        "prefs.voice": {"values": {"live_words": True, "favourite_mic": "Headset (Galaxy Buds)", "talk_button": "off", "read_key": "5", "box_key": "6",
+                                   "only_my_voice": False, "both_languages": False}, "buttons": TALK_BUTTONS, "keys": DICTATION_KEYS,
+                        "microphones": ["Webcam", "Headset (Galaxy Buds)"], "knows_me": False, "other_language": False,
+                        "dictated": [{"text": "Dear Ana, thanks for the notes.", "ts": 1.7664e9}]},
+        "prefs.modes": {"modes": modes.all_modes(Nothing), "now": "study"},
+        "prefs.changed": [{"plugin": "", "key": "graphics", "title": "Graphics", "value": "minimal", "default": "balanced"},
+                          {"plugin": "tasks", "key": "max_steps", "title": "Most steps per task", "value": 60, "default": 40}],
+        "prefs.connections": [
+            {"key": "claude", "name": "Claude", "note": "Answers you and does background tasks", "state": "connected"},
+            {"key": "google", "name": "Google Calendar and Gmail", "note": "Sign in to Google again", "state": "missing"},
+            {"key": "telegram", "name": "Telegram", "note": "Ask Jarvis from your phone", "state": "off"}],
+        "prefs.test": {"ok": True, "text": "Claude answers."},
+        "broken_report": "# Jarvis: the voice part stopped\n\nError: OSError: [Errno -9999] Unanticipated host error",
+        "prefs.care": {"backup": {"on": True, "copy": "", "last": None, "suggested": ["G:\\My Drive\\Jarvis backups"]},
+                       "sync": {"folder": "G:\\My Drive\\Jarvis sync", "suggested": [], "pc": "Laptop",
+                                "others": [{"pc": "Desktop", "when": 1.7664e9}]}},
     }
 
 
@@ -220,6 +289,11 @@ def screens(send):
     def desk(page):
         working(page)
         page.evaluate("openDrawer(null); if (document.getElementById('desk').hidden) toggleDesk(true)")
+
+    def desk_wide(page):
+        send(page, {"type": "approvals", "approvals": [APPROVAL | {"job_id": "task-13", "source": "job"}]})
+        desk(page)
+        page.evaluate("setDeskWide(true)")
 
     def desk_and_chat(page):
         desk(page)
@@ -264,13 +338,21 @@ def screens(send):
         "protocols": (False, False, click("#protocols-button")), "protocol-edit": (False, False, edit_protocol),
         "everything": (False, False, click("#everything-button")),
         "about": (False, False, click("#about-button")), "activity": (False, False, click("#activity-button")),
-        "talk-log": (False, False, click("#talk-log-button")), "spending": (False, False, click("#spending-button")),
+        "talk-log": (False, False, click("#talk-log-button")),
+        "talk-detail": (False, False, run("openTalkLog().then(() => { chooseTurn(998); pickTurn(998); pickTurn(996) })")),
+        "talk-grouped": (False, False, run("openTalkLog().then(() => document.getElementById('talk-group').click())")),
+        "talk-words": (False, False, run("openTalkLog().then(() => showTalkTab('words'))")),
+        "talk-insights": (False, False, run("openTalkLog().then(() => showTalkTab('insights'))")),
+        "talk-mistakes": (False, False, run("openTalkLog().then(() => showTalkTab('mistakes'))")),
+        "talk-kept": (False, False, run("openTalkLog().then(() => showTalkTab('kept'))")),
+        "spending": (False, False, click("#spending-button")),
         "connect": (False, False, run("renderSetup(['weather','todo','google'].map(plugin=>({plugin}))); openConnect()")),
         "commands": (False, False, click("[data-commands]")),
         "stage-idle": (True, False, nothing), "stage-listening": (True, False, listening),
         "stage-speaking": (True, False, speaking), "stage-answer": (True, False, answer),
         "stage-approval": (True, False, approval), "stage-working": (True, False, working),
         "tasks": (False, False, desk), "task-thread": (False, False, thread),
+        "tasks-wide": (False, False, desk_wide), "stage-tasks-wide": (True, False, desk_wide),
         "stage-tasks": (True, False, desk), "stage-tasks-chat": (True, False, desk_and_chat),
         "stage-menu": (True, False, click("#stage-menu")),
         "stage-appearance": (True, False, click("#signal-options")),
@@ -282,7 +364,27 @@ def screens(send):
             "message": "I'm offline. Timers, volume, protocols and other instant commands still work."},
             {"type": "status", "value": "idle"})),
     }
-    for tab in ("general", "alerts", "voice", "keys", "ai", "plugins", "speed"):
+    light = "layout = {theme: 'light'}; showTheme();"
+    found |= {
+        "light-home": (False, False, run(light)), "light-chat": (False, False, lambda page: (page.evaluate(light), answer(page))),
+        "light-approval": (False, False, lambda page: (page.evaluate(light), approval(page))),
+        "light-tasks": (False, False, lambda page: (page.evaluate(light), desk(page))),
+        "light-talk": (False, False, run(light + "openTalkLog().then(() => chooseTurn(998))")),
+        "light-things": (False, False, run(light + "openThings()")), "light-settings": (False, False, run(light + "openSettings()")),
+        "light-stage": (True, False, run(light)), "folded": (False, False, run("foldRail(true)")),
+        "keys": (False, False, run("showKeys()")),
+    }
+    found["found-files"] = (False, False, lambda page: (answer(page), page.evaluate("""() => {
+        foundFiles = [{name: 'Rental contract 2026.pdf', folder: 'Documents', path: 'C:/a.pdf', changed: 1766000000},
+                      {name: 'Rental contract, old and signed by both of us, scanned.pdf', folder: 'Downloads', path: 'C:/b.pdf', changed: 1736000000}];
+        showFoundFiles();
+        carry({files: [{name: 'Biology notes.pdf', path: 'C:/c.pdf', picture: false}]});
+    }""")))
+    found["broken"] = (False, False, run("showBroken('Windows didn\\'t give Jarvis the microphone or the speakers. Another app may be holding them, or one was unplugged.')"))
+    found["broken-stage"] = (True, False, found["broken"][2])
+    found["first-start"] = (False, True, run("openGuide()"))
+    found["settings-find"] = (False, False, run("openSettings('voice').then(() => { document.getElementById('settings-find').value = 'micro'; findSettings(); })"))
+    for tab in ("general", "connections", "modes", "alerts", "voice", "keys", "ai", "plugins", "speed"):
         found[f"settings-{tab}"] = (False, False, run(f"openSettings('{tab}')"))
     return found
 

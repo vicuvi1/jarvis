@@ -22,6 +22,7 @@ DURATION = rf"{NUMBER} (?P<unit>second|minute|hour)s?"
 # "1 hour and 30 minutes", "an hour and a half": only for a timer's length.
 TIMER_LENGTH = (rf"{DURATION}(?: and (?:(?P<half>a half)|"
                 rf"(?P<amount2>\d+|[a-z]+(?:[ -][a-z]+)?) (?P<unit2>second|minute)s?))?")
+TIMER_NAME = r"(?P<label>(?!(?:me|us|now|today|it|that)\b)[a-z][a-z' -]{1,30}?)"
 # "Remind me to pay rent on Friday at 9": a day we don't read here, so Claude sets the reminder.
 OTHER_DAY = re.compile(r"\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|tomorrow|today|tonight|every|"
                        r"each|next|daily|weekly|this (?:morning|afternoon|evening)|"
@@ -249,9 +250,12 @@ class TimersPlugin(BasePlugin):
                     rf"(?:set |start )?(?:a |an )?{NUMBER}[ -](?P<unit>second|minute|hour) timer",
                     rf"timer (?:for )?{TIMER_LENGTH}",
                     rf"(?:please )?wake me(?: up)? in {DURATION}",
+                    (rf"(?:please )?(?:set|start|put|make) (?:a |an )?timer for {TIMER_LENGTH} "
+                     rf"(?:for|called|named) (?:the |my )?{TIMER_NAME}(?: please)?"),
+                    rf"(?:please )?(?:set|start) (?:a |an |the |my )?{TIMER_NAME} timer for {TIMER_LENGTH}",
                 ],
                 handler=self.timer_intent,
-                examples=["Set a timer for 5 minutes", "10 minute timer",
+                examples=["Set a timer for 5 minutes", "10 minute timer", "Set a pasta timer for 9 minutes",
                           "Set a timer for 1 hour and 30 minutes"],
             ),
             Intent(
@@ -483,7 +487,7 @@ class TimersPlugin(BasePlugin):
             seconds = seconds + more if more else None
         if not seconds:
             return "Sorry, I didn't get how long."
-        said = self.start_timer(seconds)
+        said = self.start_timer(seconds, groups.get("label") or "")
         await self.offer_undo()
         return said
 

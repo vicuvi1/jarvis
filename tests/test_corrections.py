@@ -46,7 +46,7 @@ def test_the_newest_correction_of_the_same_words_wins():
 
 async def test_a_new_correction_works_without_a_restart(monkeypatch):
     saved, passed = [], []
-    words = CustomWords(["Spotify"], lambda: saved)
+    words = CustomWords(lambda: ["Spotify"], lambda: saved)
 
     async def push(frame, direction):
         passed.append(frame.text)

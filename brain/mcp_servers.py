@@ -15,8 +15,6 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from loguru import logger
-from mcp import StdioServerParameters
-from pipecat.services.mcp_service import MCPClient
 
 from brain.window_at import target_window
 from core.db import log_tool_call
@@ -199,14 +197,17 @@ SERVERS = {server.name: server for server in [WINDOWS, BROWSER]}
 RESULT_CUT = "\n[The rest was cut: the page is longer than Jarvis reads at once.]"
 
 
-class JarvisMcpClient(MCPClient):
-    """Pipecat's MCP client, with one method to call a tool and get its text back."""
+def make_client(server: McpServer):
+    """Imported only here: loading the MCP package takes about half a second at start."""
+    from mcp import StdioServerParameters
+    from pipecat.services.mcp_service import MCPClient
 
-    async def call(self, tool_name: str, args: dict) -> str:
-        return await self._call_tool_text(tool_name, args)
+    class JarvisMcpClient(MCPClient):
+        """Pipecat's MCP client, with one method to call a tool and get its text back."""
 
+        async def call(self, tool_name: str, args: dict) -> str:
+            return await self._call_tool_text(tool_name, args)
 
-def make_client(server: McpServer) -> JarvisMcpClient:
     return JarvisMcpClient(
         StdioServerParameters(command=server.command, args=server.args),
         tools_filter=list(server.tools),
@@ -222,7 +223,7 @@ class ServerState:
     server: McpServer
     status: str = "disabled"
     error: str | None = None
-    client: JarvisMcpClient | None = None
+    client: object | None = None
     tools: list[Tool] = field(default_factory=list)
     failures: int = 0
 

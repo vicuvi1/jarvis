@@ -84,6 +84,9 @@ VOICE_SYSTEM_PROMPT = (
     "doing something in order, bullets for separate items, code in a block with its language. "
     "Short paragraphs, **bold** for the few words that matter, ## headings only when there are "
     "several sections. No introduction, no filler, no closing question.\n"
+    "- When one to three next steps are useful after a written part, end it with one line like "
+    "Next: Book the 18:10 train | Compare hotels. Each is something they could say to you, at "
+    "most 6 words. The window makes buttons of it. Leave it out when nothing is worth offering.\n"
     "- When a picture explains it better (a process, a decision, how parts connect, who "
     "belongs to what), draw a diagram: a code block with the language diagram and one arrow on "
     "each line, like Kettle -> Cup: hot water. At most 12 boxes, names of at most 5 words, "
@@ -548,14 +551,27 @@ def _local_tts(language: str, name: str, voice: str | None,
     return use_first_clause_chunks(tts) if chunk_first_clause else tts
 
 
+def in_pieces(text: str, longest: int = 600) -> list[str]:
+    """A long text in parts of whole sentences, so the voice starts soon and Stop takes effect."""
+    pieces = [""]
+    for sentence in re.split(r"(?<=[.!?…])\s+|\n+", text.strip()):
+        if pieces[-1] and len(pieces[-1]) + len(sentence) > longest:
+            pieces.append("")
+        pieces[-1] = f"{pieces[-1]} {sentence}".strip()
+    return [piece for piece in pieces if piece]
+
+
 async def pronounce_english(text: str, text_type: str) -> str:
     """Spell common technical initialisms only on the way to the voice."""
     return re.sub(r"\b(?:CPU|GPU|API|USB|URL|GPT|SSD|HTML|PDF|AI)\b",
                   lambda match: " ".join(match[0]), text)
 
 
-def voice_prompt(language: str = "en") -> str:
-    return VOICE_SYSTEM_PROMPT.format(language=LANGUAGES[language][0])
+BOTH = "the language of their last sentence, English or Romanian"
+
+
+def voice_prompt(language: str = "en", both: bool = False) -> str:
+    return VOICE_SYSTEM_PROMPT.format(language=BOTH if both else LANGUAGES[language][0])
 
 
 # Haiku 5.5 everyday turns disable thinking for < 1 s latency; upgraded Sonnet/Opus turns
@@ -592,22 +608,22 @@ class OtherLLM(CountsUsage, OpenAILLMService):
     supports_developer_role = False
 
 
-def make_other_llm(provider: dict, language: str = "en") -> OtherLLM:
+def make_other_llm(provider: dict, language: str = "en", both: bool = False) -> OtherLLM:
     """The provider the user chose to answer instead of Claude."""
     return OtherLLM(
         api_key=api_key(provider),
         base_url=provider["base_url"],
         settings=OpenAILLMService.Settings(
-            model=provider["model"], system_instruction=voice_prompt(language)),
+            model=provider["model"], system_instruction=voice_prompt(language, both)),
     )
 
 
-def make_llm(api_key: str, language: str = "en") -> CountingLLM:
+def make_llm(api_key: str, language: str = "en", both: bool = False) -> CountingLLM:
     return CountingLLM(
         api_key=api_key,
         settings=AnthropicLLMService.Settings(
             model=LLM_MODEL,
-            system_instruction=voice_prompt(language),
+            system_instruction=voice_prompt(language, both),
             enable_prompt_caching=True,
             system_prompt_cache_ttl="1h",
             effort=None,

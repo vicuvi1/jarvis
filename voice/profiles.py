@@ -26,6 +26,25 @@ def is_speaker_output(pair: str) -> bool:
     return not any(word in output for word in HEADPHONE_WORDS)
 
 
+def microphones_connected() -> list[str]:
+    """The full names of the microphones that are connected right now, from Windows itself: the
+    audio library only looks again after everything that uses it was closed."""
+    import comtypes
+    from pycaw.pycaw import AudioUtilities
+
+    comtypes.CoInitialize()
+    try:
+        return [device.FriendlyName for device in AudioUtilities.GetAllDevices()
+                if device.id.startswith("{0.0.1.") and device.state.value == 1 and device.FriendlyName]
+    except (OSError, comtypes.COMError, AttributeError):
+        return []
+
+
+def same_microphone(one: str, other: str) -> bool:
+    """The audio library cuts names after 31 letters; Windows gives the whole name."""
+    return bool(one and other) and (one.startswith(other) or other.startswith(one))
+
+
 def device_pair(index):
     """Windows endpoint changes can leave the old PortAudio stream alive."""
     import comtypes

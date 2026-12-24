@@ -30,6 +30,7 @@ PER_MINUTE = 60
 PAIR_PER_MINUTE = 5
 MAX_TEXT = 1000
 MAX_AUDIO = 5_000_000
+MAX_PICTURE = 15_000_000
 
 
 class RateLimit:
@@ -117,6 +118,15 @@ def make_app(companion) -> web.Application:
             return problem(422, "I couldn't make out any words")
         return web.json_response({"text": text, "request_id": await companion.ask(request["device"], text)})
 
+    async def picture(request: web.Request):
+        data = bytearray()
+        async for chunk in request.content.iter_chunked(65536):
+            data += chunk
+            if len(data) > MAX_PICTURE:
+                return problem(400, "That picture is too big")
+        wrong = await companion.take_picture(bytes(data)) if data else "There is no picture in it"
+        return problem(422, wrong) if wrong else web.json_response({"ok": True})
+
     async def events(request: web.Request):
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream", **HEADERS})
         await response.prepare(request)
@@ -162,6 +172,7 @@ def make_app(companion) -> web.Application:
     app.router.add_get("/api/state", state)
     app.router.add_post("/api/ask", ask)
     app.router.add_post("/api/voice", voice)
+    app.router.add_post("/api/picture", picture)
     app.router.add_get("/api/events", events)
     app.router.add_get("/api/files", file_list)
     app.router.add_get("/api/files/{file_id}", file)

@@ -484,6 +484,7 @@ day back.
 **Clipboard history** (off by default, clipboard plugin settings). Jarvis keeps the last 30
 texts you copy for one day, only on this PC: "what did I copy before this?", "put back the link
 I copied an hour ago". Text that password managers mark as private is never kept.
+My things shows them too: copy one again, pin it (pinned ones stay) or delete it.
 
 **Focus sessions.** "Focus for 45 minutes" turns do not disturb on for that time; at the end
 Jarvis tells you what it held back. "Stop focusing" ends it early.
@@ -544,6 +545,51 @@ newer. After an update the window shows what changed, once; all notes
 under "What's new". The installed app can update itself; a copy run from the source code can't.
 While the repository is private, save a GitHub token that can only read it in Settings →
 Plugins → updates.
+
+**Goals, habits and reviews.** "My goal is to finish the thesis by June", "I went to the gym", "how are my habits?". "Do my
+evening review" and "do my weekly review" bring jobs, goals, habits, promises and the calendar together; the briefing plugin's
+settings can start both by themselves.
+
+**Money by voice.** "I spent 35 lei on coffee", "I got 500 lei for tutoring", "how much can I spend today?". It writes to Finance
+Helper after a yes. Paste its quick-capture link in Settings → Plugins → money once.
+
+**Prices.** "Tell me when these headphones get cheaper" with the shop's link: Jarvis looks once a day and tells you when the price
+drops. It reads the price shops publish for search engines; a shop that hides it can't be watched, and Jarvis says so.
+
+**Timetable.** Drop a photo or PDF of your timetable on the window and say "save my timetable". Then "what's my next class?",
+"when is my algorithms exam?", a reminder before each class if you want one, and all classes into Google Calendar with one yes.
+
+**Interpreter.** "Start interpreting" (needs English and Romanian together, Settings → Voice): what is said in one language is spoken
+in the other until "stop interpreting".
+
+**Lights and plugs.** Through Home Assistant (its address and a token in Settings → Plugins → lights): "turn off the kitchen light",
+"dim the bedroom to 30 percent". Plugs and other things ask first; doors, locks, gates and alarms are never touched.
+
+**Notion.** "Save this to Notion" makes a page under the page you chose, after a yes (token and page in Settings → Plugins → notion).
+
+**Find my file.** "Find the PDF about taxes", "where is my thesis document?": the files found are buttons under the answer.
+
+**Window layouts.** "Save this window layout as study", "restore my study layout". Windows that aren't open are named, not opened.
+
+**Part of the screen.** Ctrl+6, draw a box, then ask about it. The picture also lands on your clipboard.
+
+**Games and presentations.** While something is full screen, Jarvis keeps its alerts and tells you them afterwards in one go. Timers,
+alarms and reminders still come.
+
+**From the phone.** 📷 on Jarvis's phone page sends a photo into the conversation. On Android, with the page on the home screen,
+"Share" in another app fills in the question; nothing is asked until you press send.
+
+**Backups and a second PC.** Settings → General: a folder Google Drive or OneDrive keeps online gets a copy of each daily backup
+(it holds your memories, notes and conversations, never your keys). A shared folder also carries settings and protocols to a
+second PC, only when you click. Protocols arrive without what starts them by itself.
+
+**When the voice stops.** The window says what happened in plain words, tries again by itself and has "Copy for Claude": a report
+with the last errors, without keys, email addresses or your Windows name. Look at it first under "What gets copied".
+
+**How fast it starts.** Settings → Speed shows the seconds the last start took and which part took them.
+
+**Without internet.** With Ollama on this PC, Settings → AI → "Without internet" lets a small local model answer simple
+questions. It has no tools and doesn't see your conversation.
 
 **Tool cost.** `python scripts\tool_cost.py` shows the tokens each plugin's tools cost; the
 tools are cached, so their number does not slow answers (448 ms to the first word with all 60,

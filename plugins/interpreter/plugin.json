@@ -1,0 +1,11 @@
+{
+  "name": "interpreter",
+  "version": "1.0.0",
+  "description": "A live interpreter between Romanian and English: say \"start interpreting\", then every sentence is said again in the other language, until \"stop interpreting\". Needs \"English and Romanian together\" in Settings, Voice. Each sentence goes to Claude.",
+  "class": "InterpreterPlugin",
+  "enabled": true,
+  "permissions": [
+    "network"
+  ],
+  "settings": {}
+}

@@ -16,8 +16,18 @@ def fit_notice(message: str) -> str:
     return units[:(LONGEST_NOTICE - 1) * 2].decode("utf-16-le", "ignore").rstrip() + "…"
 
 
+LONGEST_LINE = 60
+
+
+def one_line(text: str) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= LONGEST_LINE else text[:LONGEST_LINE - 1].rstrip() + "…"
+
+
 class Tray:
-    """The tray icon and its menu. Clicking the icon shows or hides the window."""
+    """The tray icon and its menu. Clicking the icon shows or hides the window.
+    facts() is asked each time the menu is drawn: {"private", "answer" (the last one, spoken
+    part), "protocols" (names)}."""
 
     def __init__(
         self,
@@ -26,12 +36,25 @@ class Tray:
         on_toggle_mute: Callable,
         is_muted: Callable[[], bool],
         on_quit: Callable,
+        facts: Callable[[], dict] = dict,
+        on_private: Callable = lambda: None,
+        on_protocol: Callable[[str], None] = lambda name: None,
     ):
+        def protocols():
+            return [pystray.MenuItem(name, lambda icon, item: on_protocol(item.text))
+                    for name in facts().get("protocols", [])]
+
         menu = pystray.Menu(
             pystray.MenuItem("Show / hide Jarvis", lambda: on_toggle_window(), default=True),
+            pystray.MenuItem(lambda item: one_line(f"Last: {facts().get('answer', '')}"),
+                             lambda: on_toggle_window(), visible=lambda item: bool(facts().get("answer"))),
+            pystray.MenuItem("Protocols", pystray.Menu(protocols),
+                             visible=lambda item: bool(facts().get("protocols"))),
             pystray.MenuItem(
                 "Mute microphone", lambda: on_toggle_mute(), checked=lambda item: is_muted()
             ),
+            pystray.MenuItem("Private chat", lambda: on_private(),
+                             checked=lambda item: bool(facts().get("private"))),
             pystray.MenuItem("Quit Jarvis", lambda: on_quit()),
         )
         self.icon = pystray.Icon("jarvis", Image.open(icon_path), "Jarvis", menu)

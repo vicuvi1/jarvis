@@ -633,6 +633,7 @@ def test_saving_settings_restarts_the_engine_only_when_needed():
                                apply_live=lambda settings: live.append(settings)),
         api_key="k", claude_knows=1, set_dictate_hotkey=lambda: None,
         set_explain_hotkey=lambda: None)
+    app.settings_changed = app_module.JarvisApp.settings_changed.__get__(app)
     save = app_module.JarvisApp.save_settings.__get__(app)
     save(values | {"dictation_key": "4", "graphics": "minimal"})
     assert started == [] and app.claude_knows == 1

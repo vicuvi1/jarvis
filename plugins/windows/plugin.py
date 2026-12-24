@@ -14,6 +14,7 @@ from ctypes import wintypes
 
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from plugins.system.plugin import BROWSERS, ask_to_close, open_windows, windows_of
+from plugins.windows.layouts import Layouts
 
 SW_MAXIMIZE = 3
 SW_MINIMIZE = 6
@@ -124,6 +125,9 @@ def app_name(title: str) -> str:
 class WindowsPlugin(BasePlugin):
     """Instant intents for the common phrases, and the same actions as tools for Claude."""
 
+    async def setup(self):
+        self.layouts = Layouts(self.ctx.store)
+
     def intents(self) -> list[Intent]:
         return [
             Intent(
@@ -154,6 +158,17 @@ class WindowsPlugin(BasePlugin):
                 patterns=[r"switch(?: over)? to (?:the |my )?(?P<app>.+?)(?: window| app)?"],
                 handler=self.switch_intent,
                 examples=["Switch to the browser", "Switch to Notepad"],
+            ),
+            Intent(
+                patterns=[r"(?:save|remember) (?:this|my|the|these) (?:window )?(?:layout|windows|window positions) as (?P<name>[\w -]{2,30})"],
+                handler=self.save_layout_intent,
+                examples=["Save this window layout as study"],
+            ),
+            Intent(
+                patterns=[r"(?:restore|open|load|use|go to) (?:my |the )?(?P<name>[\w -]{2,30}?) (?:window )?layout",
+                          r"put my windows back(?: (?:like|to|as) (?:my |the )?(?P<name>[\w -]{2,30}?)(?: layout)?)?"],
+                handler=self.layout_intent,
+                examples=["Restore my study layout"],
             ),
             Intent(
                 patterns=[r"close (?:this|that|it|the window|this window|that window)"],
@@ -187,6 +202,19 @@ class WindowsPlugin(BasePlugin):
                  description="The open windows, topmost first, as title and program name.",
                  input_schema={"type": "object", "properties": {}},
                  handler=self.list_tool),
+            Tool(name="save_layout",
+                 description="Remember where all open windows are now, under a short name, to restore it later.",
+                 input_schema={"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+                 handler=self.save_layout_tool),
+            Tool(name="restore_layout",
+                 description="Put the open windows back where they were in a saved layout. Without a name: which there are. "
+                             "Apps that aren't open are named; open them first with system__open_app.",
+                 input_schema={"type": "object", "properties": {"name": {"type": "string", "default": ""}}},
+                 handler=self.restore_layout_tool),
+            Tool(name="delete_layout", description="Forget a saved window layout.", risk="confirm",
+                 confirm_prompt="Forget the window layout {name}?",
+                 input_schema={"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+                 handler=self.delete_layout_tool),
             Tool(name="close_front",
                  description="Close only the window the user is working in, like clicking "
                              "its X. To close an app by name use system__close_app.",
@@ -195,6 +223,37 @@ class WindowsPlugin(BasePlugin):
                  risk="confirm", target=self.close_target,
                  confirm_prompt="Close the window in front?"),
         ]
+
+    def save_layout(self, name: str) -> str:
+        count = self.layouts.save(name.strip().lower(), open_windows())
+        return f"Saved {count} window{'s' if count != 1 else ''} as {name.strip().lower()}." if count else "There are no open windows to remember."
+
+    def restore_layout(self, name: str) -> str | None:
+        """None for a layout nobody saved."""
+        found = self.layouts.restore(name.strip().lower(), open_windows())
+        if not found:
+            return None
+        put_back, missing = found
+        gone = f" Not open: {', '.join(missing)}." if missing else ""
+        return (f"Put {put_back} window{'s' if put_back != 1 else ''} back." if put_back else "None of those apps are open.") + gone
+
+    async def save_layout_intent(self, match: IntentMatch) -> str:
+        return self.save_layout(match.groups["name"])
+
+    async def layout_intent(self, match: IntentMatch) -> str | None:
+        names = self.layouts.names()
+        return self.restore_layout(match.groups.get("name") or (names[0] if len(names) == 1 else ""))
+
+    async def save_layout_tool(self, args: dict) -> ToolResult:
+        return ToolResult(self.save_layout(args["name"]))
+
+    async def restore_layout_tool(self, args: dict) -> ToolResult:
+        done = self.restore_layout(args.get("name") or "")
+        return ToolResult(done or f"Saved layouts: {', '.join(self.layouts.names()) or 'none'}.", is_error=bool(args.get("name")) and not done)
+
+    async def delete_layout_tool(self, args: dict) -> ToolResult:
+        gone = self.layouts.delete(args["name"].strip().lower())
+        return ToolResult("Forgotten.") if gone else ToolResult("There is no layout with that name.", is_error=True)
 
     def arrange_front(self, how: str) -> str | None:
         """Arrange the window in front and return what to say; None when there is none."""

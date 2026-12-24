@@ -393,7 +393,7 @@ def test_google_tools_that_add_or_send_need_a_yes(jarvis):
              if name.startswith("google__")}
     risks = {name.removeprefix("google__"): tool.risk for name, tool in tools.items()}
     assert risks == {"calendar_today": "safe", "calendar_events": "safe",
-                     "calendar_add_event": "confirm", "calendar_update_event": "confirm",
+                     "calendar_add_event": "confirm", "calendar_update_event": "confirm", "calendar_add_many": "confirm",
                      "calendar_delete_event": "confirm", "gmail_search": "safe",
                      "gmail_read": "safe", "gmail_send": "confirm", "gmail_draft": "safe"}
     assert tools["google__gmail_send"].confirm_prompt.format(to="anna@x.com", subject="Hi") == (

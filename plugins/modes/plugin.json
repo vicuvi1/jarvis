@@ -1,0 +1,36 @@
+{
+  "name": "modes",
+  "version": "1.0.0",
+  "description": "Work, Study and Night: one sentence (\"study mode\") changes several settings at once: do not disturb, which announcements are spoken or shown, how loud Jarvis speaks and how short its answers are, and it can start one of your protocols. \"Normal mode\" puts everything back as it was. What each mode does is set on the settings page. The night voice makes answers quieter and shorter by itself between two hours you choose.",
+  "class": "ModesPlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {
+    "night_voice": {
+      "type": "boolean",
+      "title": "Quieter and shorter at night",
+      "description": "Between the two hours below, without switching a mode.",
+      "default": false
+    },
+    "night_from": {
+      "type": "string",
+      "title": "Night begins at",
+      "description": "Like 22:30.",
+      "default": "22:30"
+    },
+    "night_until": {
+      "type": "string",
+      "title": "Night ends at",
+      "description": "Like 07:00.",
+      "default": "07:00"
+    },
+    "night_volume": {
+      "type": "integer",
+      "title": "How loud at night (percent)",
+      "description": "Of Jarvis's own voice. The PC's volume stays as it is.",
+      "default": 40,
+      "min": 10,
+      "max": 100
+    }
+  }
+}

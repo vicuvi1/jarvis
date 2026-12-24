@@ -124,3 +124,23 @@ def language_wanted(text: str) -> str | None:
     if not found:
         return None
     return "ro" if (found["en"] or found["ro"]).startswith(("rom", "româ")) else "en"
+
+
+# Which of the two languages a text is in (setting both_languages): the voice changes with it.
+ROMANIAN_LETTERS = re.compile(r"[ăâîșşțţ]", re.IGNORECASE)
+ROMANIAN_WORDS = {"și", "si", "este", "sunt", "nu", "da", "am", "ai", "ce", "cum", "cand", "unde", "pentru", "din", "la", "cu",
+                  "pe", "un", "o", "mai", "sau", "dar", "ca", "de", "te", "îți", "iti", "mi", "ma", "azi", "maine", "acum",
+                  "bine", "gata", "vreau", "poți", "poti", "grade", "ora", "minute", "care", "fost", "fi", "se", "sa", "în", "in"}
+ENGLISH_WORDS = {"the", "is", "are", "and", "you", "your", "to", "of", "it", "that", "this", "for", "on", "with", "was", "what",
+                 "have", "has", "at", "be", "will", "can", "not", "i", "a", "do", "my", "me", "in", "or", "but", "from"}
+
+
+def is_romanian(text: str) -> bool:
+    """True when the text is Romanian and not English. A name with ș in an English sentence
+    ("Take the train to Brașov") doesn't make it Romanian."""
+    words = re.findall(r"[a-zăâîșşțţ]+", text.lower())
+    romanian = sum(word in ROMANIAN_WORDS for word in words)
+    english = sum(word in ENGLISH_WORDS for word in words)
+    if romanian == english:
+        return bool(ROMANIAN_LETTERS.search(text)) and not english
+    return romanian > english

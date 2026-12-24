@@ -86,6 +86,11 @@ class PushToTalkGate(FrameProcessor):
             audio=samples.tobytes(), sample_rate=first.sample_rate, num_channels=first.num_channels
         )
 
+    def so_far(self) -> np.ndarray:
+        """What was said so far in this turn, with gain."""
+        samples = np.frombuffer(b"".join(chunk.audio for chunk in self.chunks), dtype=np.int16)
+        return apply_gain(samples, gain_db_for(samples, self.gain)) if len(samples) else samples
+
     def at_pause(self, heard: int, pause_ms: int) -> tuple[np.ndarray | None, int]:
         """The recording so far, with gain, when the user just paused after new words; and how
         many samples had been spoken by then. heard: that number from the pause before."""

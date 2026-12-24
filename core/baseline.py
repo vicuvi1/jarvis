@@ -38,9 +38,12 @@ TIMING_COLUMNS = (*(f"{name}_ms" for name in NEW_TURN_MARKERS), *(name for name,
 PRIVACY_COLUMNS = ("text_kept",)
 # Phase 09 (core/db.py add_speech_chunking): how the reply was cut for the voice.
 SPEECH_COLUMNS = ("speech_chunking",)
+# 2026-12-24 (core/talk_log.py add_details): what the talk log page shows about a turn.
+TALK_LOG_COLUMNS = ("conversation", "dollars", "mic", "stt", "starred", "rating", "note")
+TALK_LOG_COLUMNS = ("conversation", "dollars", "mic", "stt", "starred", "rating", "note")  # 2026-12-24
 TURN_COLUMNS = ("id", "ts", "how", "secs", "heard", "text", "answered_by", "actions", "reply",
                 "error", "stt_ms", "llm_ms", "audio_ms", *NEW_TURN_COLUMNS, *TIMING_COLUMNS,
-                *PRIVACY_COLUMNS, *SPEECH_COLUMNS)
+                *PRIVACY_COLUMNS, *SPEECH_COLUMNS, *TALK_LOG_COLUMNS)
 READ_COLUMNS = ("how", "answered_by", "actions", "reply", "error", "stt_ms", "llm_ms",
                 "audio_ms", *NEW_TURN_COLUMNS)
 PERFORMANCE_COLUMNS = ("endpoint_ms", "stt_ms", "model_ms", "tts_ms", "output_ms", "total_ms")
@@ -209,7 +212,8 @@ FIXTURE_PERFORMANCE = [  # in the order of PERFORMANCE_COLUMNS
 FIXTURE_START = 1_765_800_000.0
 COLUMN_TYPES = {"id": "INTEGER PRIMARY KEY", "ts": "REAL", "secs": "REAL", "how": "TEXT",
                 "heard": "TEXT", "text": "TEXT", "answered_by": "TEXT", "actions": "TEXT",
-                "reply": "TEXT", "error": "TEXT", "speech_chunking": "TEXT", **dict(TURN_DETAILS)}
+                "reply": "TEXT", "error": "TEXT", "speech_chunking": "TEXT", "dollars": "REAL", "mic": "TEXT", "stt": "TEXT",
+                "note": "TEXT", **dict(TURN_DETAILS)}
 
 
 def write_fixture(path: Path, previous_schema: bool = False) -> Path:
@@ -219,7 +223,7 @@ def write_fixture(path: Path, previous_schema: bool = False) -> Path:
     columns = [column for column in TURN_COLUMNS
                if not (previous_schema
                        and column in (*NEW_TURN_COLUMNS, *TIMING_COLUMNS, *PRIVACY_COLUMNS,
-                                      *SPEECH_COLUMNS))]
+                                      *SPEECH_COLUMNS, *TALK_LOG_COLUMNS))]
     details = "" if previous_schema else "".join(f", {name} {kind}" for name, kind in PERFORMANCE_DETAILS)
     db = sqlite3.connect(path)
     with db:

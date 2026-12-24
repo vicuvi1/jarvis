@@ -18,8 +18,8 @@
       "type": "string",
       "title": "Model for the summary",
       "description": "Sonnet copes better with misheard words; Haiku is cheaper. One call per meeting.",
-      "default": "claude-sonnet-5-5",
-      "enum": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
+      "default": "claude-sonnet-5-6",
+      "enum": ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]
     }
   }
 }

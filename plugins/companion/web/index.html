@@ -36,6 +36,8 @@
     <section id="tab-chat" class="tab">
       <div id="chat" aria-live="polite"></div>
       <form id="ask-form">
+        <button type="button" id="photo" title="Send a photo" aria-label="Send a photo">📷</button>
+        <input id="photo-file" type="file" accept="image/*" hidden>
         <input id="ask" placeholder="Ask Jarvis…" maxlength="1000" autocomplete="off">
         <button type="button" id="record" title="Hold to talk" aria-label="Voice note">🎙</button>
         <button id="send" aria-label="Send">➤</button>

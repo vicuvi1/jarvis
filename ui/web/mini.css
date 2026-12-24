@@ -19,10 +19,13 @@ main { min-height:0; overflow:hidden; padding:0 4px }
 p { margin:0; overflow-wrap:anywhere }
 #heard { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:var(--fs-small); color:var(--muted); margin-bottom:4px }
 #heard:empty,.asking #heard { display:none }
-#said { font-size:var(--fs-body); line-height:20px; max-height:60px; overflow:hidden }
+#said { font-size:var(--fs-body); line-height:20px; max-height:60px; overflow:auto; scrollbar-width:thin }
+header { cursor:move }
+#facts { flex:1; min-width:0; overflow:hidden; color:var(--faint); font-size:var(--fs-caption); font-variant-numeric:tabular-nums; text-align:right; text-overflow:ellipsis; white-space:nowrap }
+.asking #facts { display:none }
 #heard:empty + #said,.asking #said { max-height:80px }
 #expand { color:var(--muted) }
-#stop,#buttons { margin-left:auto }
+#buttons { margin-left:auto }
 #yes,#look { background:var(--accent); color:var(--ink) }
 @media (prefers-reduced-motion:no-preference) {
   body:is([data-state=listening],[data-state=speaking],[data-state=thinking]) i { animation:pulse 1.3s ease-in-out infinite alternate }

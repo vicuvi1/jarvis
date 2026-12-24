@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="mini.css">
 </head>
 <body data-state="idle">
-  <header>
+  <header class="pywebview-drag-region" title="Drag to move">
     <button id="open" title="Open Jarvis" aria-label="Open Jarvis"><i></i>Jarvis</button>
     <span id="status" role="status">Ready</span>
     <button id="dismiss" title="Dismiss this pop-up" aria-label="Dismiss this pop-up">×</button>
@@ -18,6 +18,7 @@
   </main>
   <footer>
     <button id="expand">Open chat ↗</button>
+    <span id="facts"></span>
     <button id="stop" hidden>Stop</button>
     <div id="buttons" hidden>
       <button id="no">Decline</button>

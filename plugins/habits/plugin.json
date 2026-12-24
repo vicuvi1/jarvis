@@ -1,0 +1,16 @@
+{
+  "name": "habits",
+  "version": "1.0.0",
+  "description": "Small things you want to do regularly: \"track a habit: gym three times a week\", \"I went to the gym\", \"how are my habits?\". Jarvis counts your streaks and can remind you in the evening of what is still open. The days are stored only on this PC.",
+  "class": "HabitsPlugin",
+  "enabled": true,
+  "permissions": [],
+  "settings": {
+    "remind_at": {
+      "type": "string",
+      "title": "Evening reminder",
+      "description": "A time like 20:00. Jarvis then says once which habits are still open today. Empty: no reminder.",
+      "default": ""
+    }
+  }
+}

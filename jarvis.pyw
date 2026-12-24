@@ -6,6 +6,7 @@ because the built app has no console to show it.
 Pipecat imports Piper by its old name "piper", an alias that only works outside the build,
 so the old names are pointed at the real package (piper_tts) first.
 """
+import ctypes
 import os
 import sys
 import traceback
@@ -25,4 +26,7 @@ except Exception:
     crash_file = Path(os.environ["LOCALAPPDATA"]) / "Jarvis" / "crash.txt"
     crash_file.parent.mkdir(parents=True, exist_ok=True)
     crash_file.write_text(traceback.format_exc(), encoding="utf-8")
+    ctypes.windll.user32.MessageBoxW(
+        None, "Jarvis couldn't start. Opening it again often helps. If it doesn't, give this file to Claude:\n\n"
+        f"{crash_file}\n\nInstalling the newest version over it keeps your data.", "Jarvis", 0x10)
     raise
