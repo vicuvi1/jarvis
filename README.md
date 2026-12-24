@@ -309,6 +309,14 @@ failed, kept talking, you corrected it, slow. The last 50 recordings stay on thi
 logged. New tool logs omit private arguments and failure details. Your own words and ordinary
 replies still appear in conversation history. Older logs are unchanged.
 
+**Working in the talk log (Ctrl+L).** The line under the table lists the keys. ↑ ↓ move, Shift+↓
+selects more rows and Ctrl+A all that fit; S, G, B and N then star, mark or note all of them. Notes
+are typed in the table: Enter saves and goes to the next row. A click on a column title sorts.
+The search ignores accents and forgives a wrong letter, and says so when it guessed. "Open
+mistakes" shows what you haven't reviewed: R marks a row as reviewed, A does the suggested next
+step (teach the word, make it instant, write a note), H hides that suggestion. Ctrl+Z takes back
+anything you did there; a deleted turn can come back for one minute.
+
 **Mistakes database.** Every problem the talk log finds is kept in a database, and so is what could
 be better: things you asked for that Jarvis can't do, your wishes ("I wish you could...",
 "Improvement: ..."), and commands that went to Claude but could be instant. "Copy report" in

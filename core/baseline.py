@@ -39,8 +39,7 @@ PRIVACY_COLUMNS = ("text_kept",)
 # Phase 09 (core/db.py add_speech_chunking): how the reply was cut for the voice.
 SPEECH_COLUMNS = ("speech_chunking",)
 # 2026-12-24 (core/talk_log.py add_details): what the talk log page shows about a turn.
-TALK_LOG_COLUMNS = ("conversation", "dollars", "mic", "stt", "starred", "rating", "note")
-TALK_LOG_COLUMNS = ("conversation", "dollars", "mic", "stt", "starred", "rating", "note")  # 2026-12-24
+TALK_LOG_COLUMNS = ("conversation", "dollars", "mic", "stt", "starred", "rating", "note", "reviewed", "hint_off")
 TURN_COLUMNS = ("id", "ts", "how", "secs", "heard", "text", "answered_by", "actions", "reply",
                 "error", "stt_ms", "llm_ms", "audio_ms", *NEW_TURN_COLUMNS, *TIMING_COLUMNS,
                 *PRIVACY_COLUMNS, *SPEECH_COLUMNS, *TALK_LOG_COLUMNS)

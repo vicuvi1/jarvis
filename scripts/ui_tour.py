@@ -96,7 +96,8 @@ def turn(number, text, reply, problems=(), **more):
 SAID = [
     turn(1, "What's the weather tomorrow?", "Light rain, nine degrees."),
     turn(2, "Set a chimer for ten minutes", "I can't set a chimer.",
-         [("You corrected it", "Next you said: “No, I said timer”")], audio_ms=1100),
+         [("You corrected it", "Next you said: “No, I said timer”")], audio_ms=1100,
+         next={"kind": "teach", "text": "Teach “a chimer” → “a timer”"}),
     turn(3, "Next song", "Skipped.", answered_by="instant: media", llm_ms=None, audio_ms=260, dollars=None, stt_ms=190),
     turn(4, "Compare the two phones we looked at yesterday", "The second one is cheaper and lasts longer.",
          [("Slow", "3.1 s until the first sound")], answered_by="Claude Sonnet", llm_ms=2500, audio_ms=3100, dollars=0.021,
