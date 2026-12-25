@@ -990,7 +990,9 @@ class MorningPlugin(BasePlugin):
         minutes = minutes_said(match.groups["amount"])
         return None if minutes is None else self.save_latency(minutes)
 
-    async def away_intent(self, match: IntentMatch) -> str:
+    async def away_intent(self, match: IntentMatch) -> str | None:
+        if re.fullmatch(r"\d{1,2}(?:[:.]\d{2})?(?: ?[ap]\.? ?m\.?| o'?clock)?", match.groups["until"].strip().lower()):
+            return None  # "until 6" is a time of day, not the 6th
         last = until_day(match.groups["until"], date.today())
         if not last:
             return "Sorry, until when? Say a day like Friday or the 20th."

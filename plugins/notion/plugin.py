@@ -18,8 +18,11 @@ WHY = {401: "Notion rejected the token. Paste a new one in the notion plugin's s
 
 
 def page_id(address: str) -> str | None:
-    found = re.findall(r"[0-9a-f]{32}", address.replace("-", "").lower().split("?")[0])
-    return found[-1] if found else None
+    """The id is the last 32 hex characters of the page's part of the address; a title before it
+    may end in hex letters or digits too ("Journal-2026-<id>")."""
+    last_part = address.split("?")[0].split("#")[0].rstrip("/").split("/")[-1]
+    found = re.search(r"[0-9a-f]{32}$", last_part.replace("-", "").lower())
+    return found[0] if found else None
 
 
 def blocks_of(text: str) -> list[dict]:

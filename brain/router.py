@@ -20,11 +20,14 @@ SOUND_ALIKES = {
     "opens": "open",
     "opened": "open",
 }
+STOVE_TIMER = re.compile(r"\bstove (?:timer|alarm)\b", re.IGNORECASE)  # the name of a timer
 SOUND_ALIKE_WORDS = re.compile(r"\b(" + "|".join(SOUND_ALIKES) + r")\b", re.IGNORECASE)
 
 
 def fix_sound_alikes(text: str) -> str:
     """ "What chime is it?" -> "What time is it?"."""
+    if STOVE_TIMER.search(text):
+        return text
     return SOUND_ALIKE_WORDS.sub(lambda word: SOUND_ALIKES[word[0].lower()], text)
 
 

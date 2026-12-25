@@ -13,10 +13,11 @@ import os
 import sys
 import time
 from ctypes import wintypes
+from pathlib import Path
 
 from pynput import keyboard
 
-from core.clipboard import clipboard_changes, clipboard_text, set_clipboard_text
+from core.clipboard import clipboard_changes, clipboard_text, copied_privately, set_clipboard_text
 from core.plugin import BasePlugin, Intent, Tool, ToolResult
 
 MAX_CHARS = 8000
@@ -25,6 +26,12 @@ KEYS_UP_WAIT_SECS = 2
 COPY_WAIT_SECS = 1
 PASTE_WAIT_SECS = 0.3
 HELD_KEYS = (0x10, 0x11, 0x12, 0x5B, 0x5C)
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+TERMINALS = ("windowsterminal", "cmd", "powershell", "pwsh", "conhost", "wezterm-gui",
+             "alacritty", "mintty")
+IN_A_TERMINAL = ("The app in front is a terminal, where Ctrl+C can stop the program that runs. "
+                 "Nothing was copied: the user can copy the text themselves and ask about "
+                 "what they copied.")
 NOT_IN_AN_APP = ("No other app is in front. The user must select text in an app, stay in "
                  "it and ask by voice.")
 
@@ -38,6 +45,31 @@ def front_window() -> int | None:
     owner = wintypes.DWORD()
     user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
     return window if window and owner.value != os.getpid() else None
+
+
+def in_terminal(window: int) -> bool:
+    """True when the window belongs to a terminal: Ctrl+C without a selection stops the
+    running program there, so we never press it."""
+    if sys.platform != "win32":
+        return False
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    owner = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+    process = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, owner.value)
+    if not process:
+        return False
+    path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+    found = kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
+    kernel32.CloseHandle(process)
+    return bool(found) and Path(path.value).stem.lower() in TERMINALS
+
+
+def put_back(before: str, private: bool):
+    """The user's own copied text returns, still marked private if a password manager copied it."""
+    if before and private:
+        set_clipboard_text(before, private=True)
+    elif before:
+        set_clipboard_text(before)
 
 
 def keys_released() -> bool:
@@ -63,7 +95,7 @@ def copy_selection() -> str | None:
     when the keys couldn't be pressed. The user's own clipboard text is put back."""
     if not keys_released():
         return None
-    before = clipboard_text()
+    before, private = clipboard_text(), copied_privately()
     changes = clipboard_changes()
     press_ctrl("c")
     deadline = time.monotonic() + COPY_WAIT_SECS
@@ -72,8 +104,7 @@ def copy_selection() -> str | None:
             return ""
         time.sleep(0.02)
     selected = clipboard_text()
-    if before:
-        set_clipboard_text(before)
+    put_back(before, private)
     return selected
 
 
@@ -82,13 +113,12 @@ def paste(text: str) -> bool:
     back."""
     if not keys_released():
         return False
-    before = clipboard_text()
+    before, private = clipboard_text(), copied_privately()
     if not set_clipboard_text(text):
         return False
     press_ctrl("v")
     time.sleep(PASTE_WAIT_SECS)
-    if before:
-        set_clipboard_text(before)
+    put_back(before, private)
     return True
 
 
@@ -117,7 +147,10 @@ class SelectionPlugin(BasePlugin):
 
     async def read_aloud(self, match) -> str:
         """The text itself never becomes Jarvis's reply, so it isn't in Claude's conversation."""
-        text = await asyncio.to_thread(copy_selection) if front_window() else None
+        window = front_window()
+        if window and in_terminal(window):
+            return "I don't copy from a terminal: Ctrl+C could stop what runs there."
+        text = await asyncio.to_thread(copy_selection) if window else None
         if not text:
             return "Select some text in an app first, then say it again."
         await self.ctx.bus.publish("read_aloud", {"text": text})
@@ -154,6 +187,8 @@ class SelectionPlugin(BasePlugin):
         window = front_window()
         if not window:
             return ToolResult(NOT_IN_AN_APP, is_error=True)
+        if in_terminal(window):
+            return ToolResult(IN_A_TERMINAL, is_error=True)
         selected = await asyncio.to_thread(copy_selection)
         if selected is None:
             return ToolResult("A key is still held down, so I couldn't copy.", is_error=True)

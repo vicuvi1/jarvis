@@ -15,6 +15,7 @@ TIMEOUT_SECS = 8
 NOT_SET_UP = "Your home isn't connected yet: fill in the address and token of Home Assistant in the lights plugin's settings."
 ASKS_FIRST = ("switch", "fan", "climate", "cover", "scene", "media_player", "input_boolean")
 NEVER = ("garage", "gate", "door", "lock", "alarm")
+HARMLESS = re.compile(r"(?:out|in)doors?(?![a-z])")  # an outdoor lamp is not a door
 ALL = r"(?:all (?:the |my )?lights|the lights|lights|everything)"
 
 
@@ -63,7 +64,8 @@ class LightsPlugin(BasePlugin):
             level = state["attributes"].get("brightness")
             if thing["id"].startswith("light.") and level is not None:
                 thing["brightness"] = max(1, round(level / 255 * 100))
-            if thing["id"].split(".")[0] in domains and not any(word in f"{thing['id']} {thing['name']}".lower() for word in NEVER):
+            told = HARMLESS.sub("", f"{thing['id']} {thing['name']}".lower())
+            if thing["id"].split(".")[0] in domains and not any(word in told for word in NEVER):
                 found.append(thing)
         return found
 
@@ -96,6 +98,8 @@ class LightsPlugin(BasePlugin):
             return ToolResult(NOT_SET_UP, is_error=True, reason="not_set_up")
         try:
             lights = await self.things(("light",))
+            if not words(name):  # "the light", "the lights": no name was said
+                name = ""
             chosen = named(lights, name) if name else lights
             if not chosen:
                 return ToolResult(f"I found no light called {name}. There are: {', '.join(one['name'] for one in lights[:12])}.",

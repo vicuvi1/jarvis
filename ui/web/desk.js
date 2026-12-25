@@ -53,6 +53,7 @@ async function refreshDesk() {
   deskJobs = jobs;
   const waiting = deskJobs.filter((job) => job.status === "needs_you").length;
   $("tasks-waiting").textContent = $("desk-count").textContent = waiting || "";
+  $("tasks-waiting").title = waiting ? "Tasks that need you" : "";
   if (deskTask) await renderThread();
   else if (!$("desk").hidden && !document.querySelector(".task.dragged")) renderDesk();
   showTasksAround();

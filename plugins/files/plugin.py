@@ -513,7 +513,7 @@ class FilesPlugin(BasePlugin):
             find_files, self.folders(), words, f".{extension}" if extension else "", newer_than)
         if not found:
             return ToolResult("No file matches. Try fewer or other words.")
-        if worker_scope.get() is None:
+        if worker_scope.get() is None and not args.get("background"):
             await self.show_found([Path(path) for _, _, _, path in found])
         lines = [f"{path} | {size_text(size)} | changed {datetime.fromtimestamp(changed):%Y-%m-%d %H:%M}"
                  for _, changed, size, path in found[:MAX_RESULTS]]

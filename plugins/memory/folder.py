@@ -18,8 +18,9 @@ SECRET = re.compile(
 HEADER = (
     "# About me\n\n"
     "What Jarvis remembers about you, one fact per line. You can add, change or delete lines "
-    "that start with \"- \": Jarvis reads them back within a minute. Passwords, keys and card "
-    "numbers are never written here.\n\n"
+    "that start with \"- \": Jarvis reads them back within a minute. A file without any such "
+    "line changes nothing: to clear the memory, say \"forget everything\". Passwords, keys and "
+    "card numbers are never written here.\n\n"
 )
 
 

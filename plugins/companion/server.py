@@ -280,6 +280,7 @@ def make_app(companion) -> web.Application:
         await ws.prepare(request)
         node_id = f"dev-{device['id']}"
         registered = False
+        send = ws.send_json
         try:
             async for msg in ws:
                 if msg.type != web.WSMsgType.TEXT:
@@ -296,7 +297,7 @@ def make_app(companion) -> web.Application:
                         str(data.get("name") or device["name"]),
                         str(data.get("kind") or "pc"),
                         data.get("capabilities") if isinstance(data.get("capabilities"), list) else [],
-                        ws.send_json,
+                        send,
                         platform=str(data.get("platform") or ""),
                         mac=str(data.get("mac") or ""),
                     )
@@ -308,7 +309,7 @@ def make_app(companion) -> web.Application:
                         await ws.send_json(reply)
         finally:
             if registered:
-                companion.node_hub.unregister(node_id)
+                companion.node_hub.unregister(node_id, send)
         return ws
 
     async def phone_state_post(request: web.Request):
@@ -360,7 +361,23 @@ def make_app(companion) -> web.Application:
                     text = heard
                 else:
                     await ws.send_json({"type": "status", "state": "thinking"})
-                req_id, reply = await companion.ask_and_wait(device, text)
+                req_id = ""
+
+                async def asked(request_id: str):
+                    nonlocal req_id
+                    req_id = request_id
+                    if not ws.closed:
+                        await ws.send_json({"type": "asked", "request_id": request_id})
+
+                try:
+                    _, reply = await companion.ask_and_wait(device, text, asked=asked)
+                except TimeoutError:
+                    await ws.send_json({"type": "late", "request_id": req_id})
+                    await ws.send_json({"type": "status", "state": "listening"})
+                    return
+                if ws.closed:
+                    companion.reply_on_stream(device["id"], req_id, reply)
+                    return
                 await ws.send_json({"type": "reply_text", "request_id": req_id, "text": reply})
                 mp3 = await companion.speak(reply)
                 if mp3:
@@ -381,6 +398,8 @@ def make_app(companion) -> web.Application:
         await ws.send_json({"type": "status", "state": "listening"})
         try:
             async for msg in ws:
+                if all(one["id"] != device["id"] for one in companion.phones()):
+                    break
                 if msg.type == web.WSMsgType.BINARY:
                     if not msg.data or len(msg.data) > MAX_AUDIO:
                         await ws.send_json({"type": "error", "error": "Recording empty or too long."})

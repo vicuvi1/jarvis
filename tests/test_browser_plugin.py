@@ -1,4 +1,5 @@
-"""The browser plugin with a real hidden Edge and a small test site on this PC."""
+"""The browser plugin with a real hidden browser (Edge, or Playwright's own where there is no Edge)
+and a small test site on this PC."""
 import asyncio
 import threading
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -7,6 +8,7 @@ from pathlib import Path
 import pytest
 from playwright.async_api import Error as PlaywrightError
 
+from core.continuity import worker_scope
 from core.db import connect
 from core.paths import PLUGINS_DIR
 from core.plugin_manager import PluginManager
@@ -14,7 +16,9 @@ from core.settings import Settings
 from plugins.hidden_browser.plugin import BrowserPlugin
 
 EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
-pytestmark = pytest.mark.skipif(not EDGE.exists(), reason="needs Microsoft Edge")
+
+CHROMIUM = Path("/opt/pw-browsers/chromium")
+OTHER_BROWSER = {"executable_path": str(CHROMIUM)} if CHROMIUM.exists() else {}
 
 PAGES = {
     "index.html": """<title>Shop</title><h1>Cheap kettles</h1>
@@ -59,6 +63,8 @@ async def browser(tmp_path, monkeypatch):
     await manager.load_all()
     plugin = manager.plugins["hidden_browser"].plugin
     monkeypatch.setattr("jarvis_plugin_hidden_browser.DOWNLOADS", tmp_path / "downloads")
+    if not EDGE.exists():
+        monkeypatch.setattr("jarvis_plugin_hidden_browser.BROWSER", OTHER_BROWSER)
     yield manager, plugin
     await manager.teardown_all()
     db.close()
@@ -212,6 +218,28 @@ async def test_redirects_and_websockets_never_reach_private_addresses(browser, m
         public.shutdown()
 
 
+async def test_two_jobs_at_once_each_keep_their_own_page(browser, site, monkeypatch):
+    manager, plugin = browser
+
+    async def local_is_fine(url):
+        return url.startswith((site, "data:"))
+
+    monkeypatch.setattr(plugin, "public", local_is_fine)
+
+    async def as_job(number, tool, args):
+        token = worker_scope.set({"job": number})
+        try:
+            return await manager.run_tool(f"hidden_browser__{tool}", args)
+        finally:
+            worker_scope.reset(token)
+
+    await as_job(1, "open", {"url": site + "/index.html"})
+    await as_job(2, "open", {"url": site + "/results.html"})
+    assert "Cheap kettles" in (await as_job(1, "read", {})).content
+    assert "Price: 25 euros" in (await as_job(1, "click", {"number": 2})).content
+    assert "3 kettles found" in (await as_job(2, "read", {})).content
+
+
 async def test_a_page_that_was_interrupted_twice_still_opens(monkeypatch):
     plugin = object.__new__(BrowserPlugin)
     asked = []
@@ -222,6 +250,7 @@ async def test_a_page_that_was_interrupted_twice_still_opens(monkeypatch):
             if len(asked) < 3:
                 raise PlaywrightError(f'Navigation to "{url}" is interrupted by another navigation to "{url}"')
 
-    plugin.page = Page()
+    plugin.tabs = {}
+    plugin.tab.page = Page()
     await plugin.go("https://example.com/")
     assert len(asked) == 3

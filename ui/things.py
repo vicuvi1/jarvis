@@ -57,7 +57,9 @@ class Things:
             message = changes[kind](action, item, text.strip()[:MAX_TEXT])
         except Exception as error:  # noqa: BLE001
             logger.warning(f"My things: {action} {kind} failed: {type(error).__name__}")
-            message = str(error) or "That didn't work. Try again."
+            # Plugins say what went wrong with a RuntimeError; anything else is no sentence for the user.
+            message = str(error) if type(error) is RuntimeError else ""
+            message = message or "That didn't work. Try again."
         return self.all() | {"message": message or ""}
 
     def files(self) -> list[Path]:

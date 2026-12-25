@@ -49,6 +49,7 @@ body.stage-on:not(.chat-open) { --gap: 0px; }
 [data-slide="row"] > button { min-height: 30px; padding: 0 11px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: 500 var(--fs-small)/1.2 var(--font); }
 [data-slide="row"] > button:hover { background: var(--fill-strong); color: var(--text); }
 [data-slide="row"]:empty { display: none; }
+@media (max-width: 1100px) { [data-slide="row"] > button { padding: 0 8px; } }
 
 /* Arriving: a title comes up letter by letter, what is under it follows part by part */
 .letters .word { display: inline-block; vertical-align: top; margin-block: -0.14em; padding-block: 0.14em; overflow: hidden; white-space: nowrap; }

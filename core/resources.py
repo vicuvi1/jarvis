@@ -19,7 +19,7 @@ def resource_for(tool: str, job_id: str = "") -> str | None:
     if tool.startswith(("computer__", "protocols__")) or tool in ("windows-mcp__Click",
                                                                   "windows-mcp__Type"):
         return "hands"
-    if tool.startswith("hidden_browser__"):
+    if tool.startswith("hidden_browser__"):  # each job has its own tab (plugins/hidden_browser)
         return f"browser:{job_id}"
     if tool in ("google__calendar_add_event", "google__calendar_update_event",
                 "google__calendar_delete_event"):
@@ -48,3 +48,18 @@ async def hold(name: str | None, owner: str):
             yield
         finally:
             holders.pop(name, None)
+
+
+@asynccontextmanager
+async def let_go(name: str, owner: str):
+    """Inside hold(name, owner): others may have it while the owner waits for the user's yes."""
+    if holders.get(name) != owner:
+        yield
+        return
+    holders.pop(name)
+    lock_for(name).release()
+    try:
+        yield
+    finally:
+        await lock_for(name).acquire()
+        holders[name] = owner
