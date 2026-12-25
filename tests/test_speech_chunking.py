@@ -134,7 +134,7 @@ async def test_later_phrases_are_long():
 
 
 def test_the_setting_defaults_to_the_current_chunking():
-    assert DEFAULTS["speech_chunking"] == "current"
+    assert DEFAULTS["speech_chunking"] == "first_clause"
     assert set(speech.SPEECH_CHUNKING) == {"current", "first_clause"}
 
 

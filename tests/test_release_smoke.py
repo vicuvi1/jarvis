@@ -98,7 +98,7 @@ def test_an_upgraded_profile_starts_keeps_its_data_and_restarts_the_same(tmp_pat
     assert app.settings.get("language") == "en"
     assert app.settings.get("keep_recordings") is True
     assert app.talk_log()["recordings_asked"] is False
-    assert app.settings.get("keep_history") is True and app.settings.get("speech_chunking") == "current"
+    assert app.settings.get("keep_history") is True and app.settings.get("speech_chunking") == "first_clause"
     assert wav_names(folder) == ["1.wav", "2.wav"]
     state = app.initial_state()
     assert state["settings"]["language"] == "en" and state["private"] is False

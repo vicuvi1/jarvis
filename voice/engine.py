@@ -211,9 +211,9 @@ class VoiceEngine:
         self.turn_seq = 0
         self.contexts: OrderedDict[str, dict] = OrderedDict()
         self.tts = None
-        # Phase 09: how replies are cut for the voice (setting speech_chunking), and the task
-        # that makes a few generic replies ahead of time when the candidate is on.
-        self.chunking = "current"
+        # Phase 09/J: how replies are cut for the voice (setting speech_chunking), and the task
+        # that makes a few generic replies ahead of time when first_clause is on.
+        self.chunking = "first_clause"
         self.warming: asyncio.Task | None = None
         self.live_words_task: asyncio.Task | None = None
         self.language = "en"
@@ -467,8 +467,13 @@ class VoiceEngine:
             add_mcp_tools(self.brain, self.manager, self.mcp, self._on_reply)
 
     def _stt_words(self) -> list[str]:
-        """Custom words plus known People and Project names, for STT keyterm biasing and CustomWords."""
-        words = list(parse_words(self.manager.app_settings.get("custom_words")))
+        """Custom words plus known People and Project names, cached for 30 s for STT & CustomWords."""
+        raw = self.manager.app_settings.get("custom_words") or ""
+        now = time.monotonic()
+        cached = getattr(self, "_stt_words_cache", None)
+        if cached and cached[1] == raw and now - cached[0] < 30.0:
+            return cached[2]
+        words = list(parse_words(raw))
         seen = {w.lower() for w in words}
         for plugin_name, query in (("people", "SELECT name FROM people"), ("projects", "SELECT name FROM projects")):
             info = self.manager.plugins.get(plugin_name)
@@ -482,10 +487,13 @@ class VoiceEngine:
                         seen.add(cleaned.lower())
                         words.append(cleaned)
                         if len(words) >= 50:
-                            return words
+                            break
             except Exception as error:  # noqa: BLE001
                 logger.debug(f"Skipping STT keyterms from {plugin_name}: {type(error).__name__}")
                 continue
+            if len(words) >= 50:
+                break
+        self._stt_words_cache = (now, raw, words)
         return words
 
     async def _start(self, settings: dict, api_key: str):
@@ -545,7 +553,7 @@ class VoiceEngine:
         cloud = {"openai": "OpenAI gpt-4o-mini-tts", "cartesia": "Cartesia Sonic"}.get(edge_mode)
         label = f"{edge.voice} via edge-tts ({edge_mode})" if edge else (cloud or "local only")
         logger.info(f"Voice: {label}")
-        self.chunking = settings.get("speech_chunking", "current")
+        self.chunking = settings.get("speech_chunking", "first_clause")
         stt, tts = await asyncio.gather(
             asyncio.to_thread(make_stt, settings["stt"], self.session, language, both,
                               self._stt_words()),

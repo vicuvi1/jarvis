@@ -99,6 +99,7 @@ LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)",
                 "wake_word": "Wake word: start with \"Jarvis\""}
 WEATHER_EVERY_SECS = 600
 GOOGLE_EVERY_SECS = 300
+GOOGLE_ERROR_SECS = 15
 UNREAD_EMAIL = "in:inbox is:unread newer_than:2d"
 SPEED_DAYS = 7
 QUESTIONS_EVERY_SECS = 300
@@ -753,13 +754,17 @@ class JarvisApp:
             if self.engine:
                 self.engine.stop()
         finally:
-            self.hotkey.stop()
-            if self.dictate_hotkey:
-                self.dictate_hotkey.stop()
-            if self.explain_hotkey:
-                self.explain_hotkey.stop()
-            if self.stop_hotkey:
-                self.stop_hotkey.stop()
+            for listener in (
+                self.hotkey,
+                self.dictate_hotkey,
+                self.explain_hotkey,
+                self.stop_hotkey,
+                self.read_hotkey,
+                self.box_hotkey,
+                self.talk_button,
+            ):
+                if listener:
+                    listener.stop()
             self.tray.stop()
             problem_log.close()
 
@@ -1265,7 +1270,8 @@ class JarvisApp:
         if event.get("type") == "level":
             self.live_overlay.set_level(event["value"])
         self.remember(event)
-        self.to_page.put(event)
+        if not (event.get("type") in ("level", "output_level") and not self.visible):
+            self.to_page.put(event)
         if self.mini and not event.get("private"):
             self.mini.on_event(event)
 
@@ -1285,12 +1291,25 @@ class JarvisApp:
     def send_to_page(self):
         """Own thread: evaluate_js waits for the window, which must not slow down the audio."""
         while True:
-            event = self.to_page.get()
-            try:
-                if self.window:
-                    self.window.evaluate_js(f"jarvis.onEvent({json.dumps(event)})")
-            except Exception:  # noqa: BLE001
-                logger.exception("Couldn't send an event to the window")
+            batch = [self.to_page.get()]
+            while len(batch) < 32:
+                try:
+                    batch.append(self.to_page.get_nowait())
+                except queue.Empty:
+                    break
+            events = []
+            for event in batch:
+                kind = event.get("type")
+                if kind in ("level", "output_level") and events and events[-1].get("type") == kind:
+                    events[-1] = event
+                else:
+                    events.append(event)
+            for event in events:
+                try:
+                    if self.window:
+                        self.window.evaluate_js(f"jarvis.onEvent({json.dumps(event)})")
+                except Exception:  # noqa: BLE001
+                    logger.exception("Couldn't send an event to the window")
 
     def remember(self, event: dict):
         """History, timings and sound events from the engine. With text history off the
@@ -1467,22 +1486,33 @@ class JarvisApp:
 
     def google(self) -> dict | None:
         """Today's meetings and the unread emails for the Today and Mail cards, fetched at
-        most every five minutes. None when Google isn't connected."""
+        most every five minutes (retried quickly on error or right after OAuth finishes)."""
         fetched_at, cached = self.google_cache
-        if not self.plugin("google") or not self.engine:
+        plugin = self.plugin("google")
+        if not plugin or not self.engine:
             return None
-        if time.time() - fetched_at < GOOGLE_EVERY_SECS:
+        signing_in = bool(getattr(plugin, "signing_in", False))
+        connected_at = float(getattr(plugin, "connected_at", 0.0) or 0.0)
+        ttl = GOOGLE_ERROR_SECS if (cached and "error" in cached) else GOOGLE_EVERY_SECS
+        if (cached is not None and not signing_in and connected_at <= fetched_at
+                and time.time() - fetched_at < ttl):
             return cached
         try:
-            calendar = self.engine.run(self.manager.run_safe_tool(
-                "google__calendar_today", {"background": True}), timeout=15)
-            inbox = self.engine.run(self.manager.run_safe_tool(
-                "google__gmail_search", {"query": UNREAD_EMAIL, "count": 3, "background": True}),
-                timeout=15)
+            async def fetch_both():
+                return await asyncio.gather(
+                    self.manager.run_safe_tool("google__calendar_today", {"background": True}),
+                    self.manager.run_safe_tool(
+                        "google__gmail_search",
+                        {"query": UNREAD_EMAIL, "count": 3, "background": True},
+                    ),
+                )
+
+            calendar, inbox = self.engine.run(fetch_both(), timeout=15)
         except Exception:  # noqa: BLE001
             return cached
         found = google_card(calendar, inbox)
-        self.google_cache = (time.time(), found)
+        if not getattr(plugin, "signing_in", False):
+            self.google_cache = (time.time(), found)
         return found
 
     def dashboard(self) -> dict:

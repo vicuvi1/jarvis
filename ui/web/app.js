@@ -96,6 +96,7 @@ const jarvis = {
       if (!$("settings").hidden) prefs("modes").then(renderModes);
     }
     else if (event.type === "assistant_end") {
+      flushStreamReply();
       talkLogChanged();
       if (event.cost && currentReply) showCost(currentReply, event.cost, event.why);
       stageWho = "";
@@ -1101,13 +1102,24 @@ function markOverheard() {
   renderRuns();
 }
 
+let streamRenderRaf = 0;
+
+function flushStreamReply() {
+  if (streamRenderRaf) {
+    cancelAnimationFrame(streamRenderRaf);
+    streamRenderRaf = 0;
+  }
+  if (!currentReply) return;
+  renderReply(currentReply.querySelector(".bubble"), currentReply.raw);
+  followReply();
+}
+
 function addReplyText(text) {
   if (!currentReply && !$("confirm").hidden && text.trim() === $("confirm").dataset.prompt) return;
   if (!currentReply) currentReply = addMessage("jarvis", "");
   currentReply.raw += text;
-  renderReply(currentReply.querySelector(".bubble"), currentReply.raw);
   $("thinking").hidden = true;
-  followReply();
+  if (!streamRenderRaf) streamRenderRaf = requestAnimationFrame(flushStreamReply);
 }
 
 function addHistoryMessage(item) {
@@ -1454,8 +1466,12 @@ function offersFrom(data) {
   if (data.google?.error) {
     const connect = data.google.action === "connect";
     offer("mail", data.google.error, connect ? "Your calendar and email show here again after that"
-      : "Your calendar and email couldn't be read just now", connect ? "Connect" : "Try again",
-      connect ? () => openConnect("google") : ask("What's on my calendar today?"));
+      : "Your calendar and email couldn't be read just now", connect ? "Reconnect" : "Try again",
+      connect ? async () => {
+        const res = await window.pywebview.api.connect_google();
+        if (res?.error) openConnect("google");
+        else showBanner("Google sign-in opened in your browser. Your cards will refresh once you finish.");
+      } : ask("What's on my calendar today?"));
   }
   if (coming.length) {
     offer("today", `${coming[0].title} ${inWords(minutesUntil(coming[0].time))}`,
@@ -2218,9 +2234,17 @@ $("provider-form").addEventListener("submit", saveProvider);
 $("quiet-switch").addEventListener("change", async (event) => {
   renderAutomation(await window.pywebview.api.set_do_not_disturb(event.target.checked));
 });
-setInterval(refreshAutomation, 5000);
-setInterval(leaveOldConversation, 30000);
-setInterval(refreshPlayer, PLAYER_EVERY_SECS * 1000);
+setInterval(() => { if (!document.hidden) refreshAutomation(); }, 5000);
+setInterval(() => { if (!document.hidden) leaveOldConversation(); }, 30000);
+setInterval(() => { if (!document.hidden) refreshPlayer(); }, PLAYER_EVERY_SECS * 1000);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !window.pywebview?.api) return;
+  tickClock();
+  tickStageClock();
+  refreshDashboard();
+  refreshAutomation();
+  refreshPlayer();
+});
 let findTimer = null;
 $("find").addEventListener("input", () => {
   clearTimeout(findTimer);
@@ -2296,10 +2320,10 @@ $("sunrise-rate").addEventListener("click", (event) => {
   if (rating) window.pywebview.api.rate_sleep(Number(rating));
 });
 $("stage-chat").addEventListener("click", () => openDrawer("chat", true));
-setInterval(tickStageClock, 15000);
+setInterval(() => { if (!document.hidden) tickStageClock(); }, 15000);
 $("board-close").addEventListener("click", closeBoard);
 tickClock();
-setInterval(tickClock, 1000);
+setInterval(() => { if (!document.hidden) tickClock(); }, 1000);
 
 $("backup-data")?.addEventListener("click", async () => {
   const status = $("backup-status");
@@ -2342,7 +2366,7 @@ window.addEventListener("pywebviewready", async () => {
   refreshConversations().catch(console.warn);
   window.pywebview.api.providers().then(renderProviders).catch(console.warn);
   refreshDashboard();
-  setInterval(refreshDashboard, 30000);
+  setInterval(() => { if (!document.hidden) refreshDashboard(); }, 30000);
   setMuted(state.muted);
   if (state.error) {
     setStatus("error");

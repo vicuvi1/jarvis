@@ -5,6 +5,21 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.8.3", "date": "2026-12-25", "items": [
+        "Faster voice replies and startup: enabled first-clause streaming speech (PhraseAggregator) "
+        "by default so Jarvis starts speaking 1-3 seconds sooner, skipped eager local Kokoro warm-up "
+        "at startup when the online voice is active, cached People/Project STT keyterms, and ensured "
+        "the crash log folder is created cleanly on first launch.",
+        "Smoother, zero-waste desktop UI: Calendar and Gmail dashboard cards now load in parallel, "
+        "streaming replies batch Markdown updates via requestAnimationFrame, the hologram sleeps at "
+        "0% CPU when resting or minimized, background pollers pause while hidden in the tray, "
+        "audio level events are skipped when hidden and coalesced in bursts, and all global hotkeys "
+        "clean up on exit.",
+        "Cleaner daily UX and 1-click Google reconnect: typed keyboard typos no longer turn into "
+        "voice-recognition nag cards, stale week-old failures stop suggesting 'Write a note', the "
+        "Tasks drawer stops duplicating Start-page offers, and Google OAuth errors retry quickly "
+        "with a 1-click Reconnect button that clears automatically as soon as sign-in finishes.",
+    ]},
     {"version": "0.8.2", "date": "2026-12-25", "items": [
         "Smarter confirmations and fewer awkward moments: phrases like 'No problem, what's the weather?' "
         "or 'Nu stiu ce sa fac azi' no longer cancel pending approvals, parallel confirmation prompts no "

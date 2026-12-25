@@ -61,7 +61,10 @@ def collect(db: sqlite3.Connection, now: float | None = None) -> None:
             continue
         actions = [{"name": action["name"], "args": action["args"], "status": action["status"]}
                    for action in turn["actions"]]
-        found = list(turn["problems"])
+        found = [
+            problem for problem in turn["problems"]
+            if not (turn["how"] == "typed" and problem["kind"] in (CORRECTED, REPEATED))
+        ]
         slow_command = could_be_instant(turn)
         if slow_command:
             found.append({"kind": COULD_BE_INSTANT, "text": slow_command})

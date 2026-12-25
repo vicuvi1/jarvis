@@ -688,6 +688,7 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
     tts.voice_engine = tts_for_language(name, language)
     if edge:
         tts.edge, tts.edge_mode, tts.online = edge, edge_mode, Online()
+        tts.skip_warm_up = True
         chunks = PhraseAggregator if chunking == "first_clause" else WholeReplyAggregator
         tts._text_aggregator = chunks(
             aggregation_type=tts._text_aggregation_mode,
