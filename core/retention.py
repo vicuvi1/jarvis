@@ -10,6 +10,7 @@ import re
 import sqlite3
 from pathlib import Path
 
+from core import problems
 from core.settings import Settings
 from core.turns import clear_words
 
@@ -102,4 +103,5 @@ def clear_talk_log_text(db: sqlite3.Connection):
     """The words go, the row and its timings stay (so recordings keep their turn)."""
     clear_words(db, "COALESCE(text_kept, 1) = 1")
     db.execute("DELETE FROM mistakes")
+    problems.forget_words(db)
     db.execute("PRAGMA wal_checkpoint(TRUNCATE)")

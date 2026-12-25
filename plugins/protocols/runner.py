@@ -160,6 +160,7 @@ class Run:
             return status
         except CantDo as problem:
             status = "failed"
+            self.ctx.log.warning(f"A protocol stopped at a step of the kind {self.current[1]['do'] if self.current else 'none'}")
             report = (f"{self.name} stopped at step {self.label()}, {describe(self.current[1])}. "
                       f"{problem}" if self.current else f"{self.name} stopped. {problem}")
         except Exception:

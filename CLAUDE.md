@@ -467,6 +467,10 @@ Each plugin = folder `plugins/<name>/` with:
   YYYY-MM-DD) and `memory__add_decision` (kept for the open project) save only the user's own
   words; `memory__commitment_done` removes one. "What am I forgetting?" lists the open ones
   without Claude
+- Problems inside Jarvis (`core/problems.py`, table `problems`): every WARNING/ERROR of our log, of libraries (`catch_everything`),
+  uncaught errors, the window (`ui/web/errors.js`), failed tools (`log_tool_call`) and jobs/protocols that failed: one row per problem
+  with a count, in the mistakes report and on the talk log's Mistakes tab. Reviewed ones that happen again are open and `came_back`.
+  Read it first when improving Jarvis. Log lines never quote what the user said
 - Mistakes: `core/mistakes.py` copies each problem from the talk log into table `mistakes` once (the
   turn must be 2 minutes old), until somebody reviews them, next to what could be better (kinds in `IMPROVEMENTS`:
   ideas from the user or Claude, and commands that could be instant). Before improving Jarvis, read

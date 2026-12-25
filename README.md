@@ -327,7 +327,9 @@ anything you did there; a deleted turn can come back for one minute.
 be better: things you asked for that Jarvis can't do, your wishes ("I wish you could...",
 "Improvement: ..."), and commands that went to Claude but could be instant. "Copy report" in
 the talk log copies the open ones, the most frequent kind first, to paste to Claude; "Mark as
-reviewed" closes them, so the next report only has new ones. In a terminal:
+reviewed" closes them, so the next report only has new ones. The report also has every error inside
+Jarvis itself (libraries, background tasks, the window, failed actions) with how often it happened;
+one that comes back after a review says so. In a terminal:
 `.\.venv\Scripts\python scripts\mistakes.py`. When Jarvis does the wrong thing, say "That was
 wrong, next time do this instead": it asks, then keeps the lesson for good. "What did you learn?"
 and "What mistakes did you make?" tell you what it has. When it gets the same sentence wrong a

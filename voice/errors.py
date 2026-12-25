@@ -1,8 +1,9 @@
 """Turn provider errors into a screen message and a short spoken explanation."""
-import re
 
 import anthropic
 from pipecat.utils.errors import ErrorCategory
+
+from core.privacy import SECRET
 
 KEY_REJECTED = ("Claude rejected the API key. Paste a new one in the settings, under "
                 "AI that answers.")
@@ -16,7 +17,6 @@ OFFLINE = "I'm offline. Timers, volume, routines and other instant commands stil
 
 
 SHOWN_CHARS = 160
-SECRET = re.compile(r"\b(?:sk|pk|rk|key|tok)[-_][\w-]{12,}|\bBearer\s+\S+|\b[A-Za-z0-9_\-]{32,}\b")
 
 
 def plain_error(text: str) -> str:

@@ -18,7 +18,7 @@ from webview.dom import DOMEventHandler
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from brain.pipeline import IDLE_RESET_SECS
-from core import alerts, backup, llm, mistakes, modes, providers, retention
+from core import alerts, backup, llm, mistakes, modes, problems, providers, retention
 from core.clipboard import set_clipboard_text
 from core.continuity import pin, pinned
 from core.conversations import Conversations, write_titles
@@ -182,6 +182,10 @@ class Api:
         state = self._app.initial_state()
         threading.Thread(target=self._app.start_engine, daemon=True).start()
         return state
+
+    def page_error(self, text: str, place: str):
+        """An error in the window's own code, which nobody would see otherwise (ui/web/errors.js)."""
+        logger.error("The window, {}: {}", str(place)[:200], str(text)[:1000])
 
     def press(self):
         self._app.press()
@@ -730,6 +734,7 @@ class JarvisApp:
         self.last_answer = ""
 
     def run(self):
+        problem_log = problems.ProblemLog(self.db, self.settings)
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
             width=1180, height=800, min_size=(760, 560), fullscreen=False,
@@ -755,6 +760,7 @@ class JarvisApp:
             if self.stop_hotkey:
                 self.stop_hotkey.stop()
             self.tray.stop()
+            problem_log.close()
 
     def on_closing(self):
         """Closing the window hides it to the tray; only Quit ends Jarvis."""
@@ -2026,6 +2032,7 @@ class JarvisApp:
 
 def main():
     setup_logging()
+    problems.catch_everything(LOG_DIR)
     if not single_instance.claim():
         single_instance.show_running_window()
         return

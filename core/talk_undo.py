@@ -74,8 +74,10 @@ def marks(db: sqlite3.Connection, ids: list[int], *columns: str) -> Callable[[],
 
 def reviews(db: sqlite3.Connection, ids: list[int] | None) -> Callable[[], None]:
     """Which of these turns (None: all) are reviewed now, with their entries in the report."""
+    inside = []
     if ids is None:
         ids = [one for (one,) in db.execute("SELECT id FROM turns")]
+        inside = db.execute("SELECT key FROM problems WHERE reviewed IS NULL").fetchall()
     turns = rows_of(db, ids, "reviewed, id")
     entries = db.execute("SELECT reviewed, turn_id, kind, id FROM mistakes").fetchall()
 
@@ -83,6 +85,7 @@ def reviews(db: sqlite3.Connection, ids: list[int] | None) -> Callable[[], None]
         db.executemany("UPDATE turns SET reviewed = ? WHERE id = ?", turns)
         # by turn and kind, because an entry that came back has a new number; a wish has no turn
         db.executemany("UPDATE mistakes SET reviewed = ? WHERE turn_id IS ? AND kind = ? AND (turn_id NOT NULL OR id = ?)", entries)
+        db.executemany("UPDATE problems SET reviewed = NULL WHERE key = ?", inside)
     return put_back
 
 

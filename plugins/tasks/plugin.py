@@ -1605,6 +1605,8 @@ class Worker:
             (status, result, time.time(), board,
              time.time() if self.live or status == "cancelled" else None, task_id))
         self.owner.note(task_id, "jarvis", result)
+        if status in ("failed", "partial", "uncertain"):
+            self.ctx.log.warning(f"Background task {task_id} ended as {status}")
         if "hands" in self.progress.counts:
             self.progress.counts["hands"] = False
         self.progress.finish(status, result.replace(SPOKEN_END, "\n"))

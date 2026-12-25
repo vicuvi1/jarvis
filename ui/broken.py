@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from core.build import build_id
-from voice.errors import SECRET
+from core.privacy import without_private
 
 # What the error says -> what happened and what helps. The first that fits counts.
 CAUSES = [
@@ -24,8 +24,6 @@ CAUSES = [
      "Windows didn't give Jarvis the microphone or the speakers. Another app may be holding them, or one was unplugged."),
 ]
 UNKNOWN = "The part that listens and speaks stopped, and I don't know why."
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
-USER_FOLDER = re.compile(r"(?i)([a-z]:\\+users\\+|/home/|/Users/)[^\\/\s\"']+")
 ENTRY = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+ \| (\w+)")
 ERRORS_KEPT = 3
 LINES_PER_ERROR = 45
@@ -34,10 +32,6 @@ PARTS = ("listen_mode", "stt", "tts", "tts_engine", "language", "both_languages"
 
 def what_happened(error: str) -> str:
     return next((words for pattern, words in CAUSES if re.search(pattern, error, re.IGNORECASE)), UNKNOWN)
-
-
-def without_private(text: str) -> str:
-    return USER_FOLDER.sub(r"\1[me]", EMAIL.sub("[email]", SECRET.sub("[hidden]", text)))
 
 
 def last_errors(log_file: Path) -> list[str]:
