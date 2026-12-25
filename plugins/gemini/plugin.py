@@ -7,9 +7,9 @@ The file is moved into Documents\\Jarvis and opened, and Jarvis says it is ready
 time, in the background. Claude only ever gives a prompt: the window only goes to Gemini.
 """
 import asyncio
-import os
 import shutil
 
+from core.open_file import open_file
 from core.plugin import BasePlugin, Tool, ToolResult
 from plugins.documents.plugin import documents_folder, free_path
 from plugins.gemini import chrome
@@ -105,7 +105,7 @@ class GeminiPlugin(BasePlugin):
             text = f"Making the {WORDS[kind]} in Gemini didn't work: {first_sentences(str(error), 160)}"
         else:
             try:
-                await asyncio.to_thread(os.startfile, path)
+                await open_file(path)
             except OSError:
                 pass
             await self.ctx.bus.publish("show_media", {"path": str(path), "kind": kind,

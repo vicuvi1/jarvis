@@ -83,6 +83,12 @@ def isolated_keyring():
     keyring.set_keyring(MemoryKeyring())
 
 
+@pytest.fixture(autouse=True)
+def nothing_opens_on_the_desktop(monkeypatch):
+    """Tests never open files or apps for real. One that checks what was opened puts its own here."""
+    monkeypatch.setattr(os, "startfile", lambda *args: None, raising=False)
+
+
 LOCAL_HOSTS = ("127.", "::1", "localhost", "0.0.0.0")
 
 

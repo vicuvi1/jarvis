@@ -11,11 +11,11 @@ changes when the user clicks Keep, or edits a line themselves (work_on, only fro
 import asyncio
 import ctypes
 import hashlib
-import os
 import re
 import time
 from pathlib import Path
 
+from core.open_file import open_file
 from core.plugin import BasePlugin, Tool, ToolResult
 from core.receipts import receipt
 from plugins.documents import lines, makers
@@ -351,8 +351,7 @@ class DocumentsPlugin(BasePlugin):
         opened = ""
         if self.ctx.settings.get("open_when_done"):
             try:
-                await asyncio.to_thread(os.startfile, path)
-                opened = " and opened it"
+                opened = " and opened it" if await open_file(path) else ". Windows is still opening it"
             except OSError:
                 opened = ", but Windows couldn't open it"
         return ToolResult(f"Saved {path.name}{detail or ''} in {folder}{opened}.",

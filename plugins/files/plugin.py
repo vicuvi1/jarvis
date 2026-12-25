@@ -26,6 +26,7 @@ from pathlib import Path
 from PIL import Image
 
 from core.continuity import worker_scope
+from core.open_file import open_file
 from core.pictures import to_jpeg
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
@@ -595,5 +596,6 @@ class FilesPlugin(BasePlugin):
             return ToolResult(f"Jarvis doesn't open {path.suffix or 'this type of'} files "
                               "(only documents and media, never programs or scripts).",
                               is_error=True)
-        os.startfile(path)
+        if not await open_file(path):
+            return ToolResult(f"Windows is still opening {path.name}.")
         return ToolResult(f"Opened {path.name}.")
