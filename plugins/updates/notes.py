@@ -13,6 +13,7 @@ NOTES = [
         "What you spent today is in the menu, when the window is tall enough for it.",
         "Titles, buttons and numbers move a little. Prefer it still? Set Motion to Still in Appearance.",
         "Fixed: in a small window, the \"Yes, do it\" button could be hidden when Jarvis asked for your yes.",
+        "Fixed: in the simple chat window, the choices under the text box could overlap.",
     ]},
     {"version": "0.6.1", "date": "2026-12-25", "items": [
         "Fixed: the hologram stayed on top of My things, Protocols, What I can do and reports.",
