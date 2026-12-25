@@ -84,7 +84,7 @@ body.rail-hidden .rail { display: none; }
 .more-menu { inset: auto auto calc(var(--gap) + 10px) calc(var(--gap) + 10px); width: min(720px, calc(100vw - 28px)); height: min(620px, calc(100vh - 28px)); margin: 0; padding: 0; border: 1px solid; border-color: var(--glass-edge); border-radius: var(--r-xl); background: var(--surface-1); box-shadow: var(--shadow-float); color: var(--text); overflow: hidden; }
 .more-menu:popover-open { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); animation: pop 0.4s cubic-bezier(0.2, 1.1, 0.4, 1); transform-origin: 0 100%; }
 .more-chats { display: flex; flex-direction: column; min-height: 0; padding: 16px 8px 0 16px; border-right: 1px solid var(--hairline); }
-.more-places { min-height: 0; padding: 16px 12px; overflow-y: auto; scrollbar-width: thin; }
+.more-places { min-height: 0; padding: 16px 12px 28px; overflow-y: auto; scrollbar-width: thin; mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
 .more-now { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px 8px; color: var(--muted); font-size: var(--fs-small); }
 .more-now .weather { margin-right: auto; }
 .places + .places { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hairline); }
@@ -189,7 +189,7 @@ body[data-state="speaking"]:not(.resting) .message.jarvis.newest .say-wave i { a
 .to-newest { position: absolute; z-index: 6; right: 24px; bottom: 16px; width: 44px; height: 44px; border-radius: 50%; background: var(--raised); box-shadow: var(--shadow-float); }
 
 /* The start page: a greeting, what is new, then what Jarvis can do for you now */
-.start { flex: 1 1 0; width: 100%; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 26px clamp(16px, 4vw, 56px) 20px; overflow-y: auto; scrollbar-width: none; mask-image: linear-gradient(transparent, #000 30px, #000 calc(100% - 18px), transparent); }
+.start { flex: 1 1 0; width: 100%; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 26px clamp(16px, 4vw, 56px) 20px; overflow-y: auto; scrollbar-width: none; mask-image: linear-gradient(transparent, #000 30px, #000 calc(100% - 48px), transparent); }
 .start::before { content: ""; margin-top: auto; }
 .start > * { flex: none; }
 .start .say { margin-bottom: 14px; }

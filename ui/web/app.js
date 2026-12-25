@@ -73,7 +73,7 @@ const jarvis = {
     else if (event.type === "privacy") showPrivacy(event.enabled);
     else if (event.type === "update") onUpdateEvent(event);
     else if (event.type === "hearing") { if (!event.dictate && lastStatus === "listening") showHearing(event.text); }
-    else if (event.type === "overheard") $("announcer").textContent = "That didn't sound like you, so I left it.";
+    else if (event.type === "stranger") $("announcer").textContent = "That didn't sound like you, so I left it.";
     else if (event.type === "dictated") { if (!$("settings").hidden) prefs("dictated").then(renderDictated); }
     else if (event.type === "user") {
       endHearing();
@@ -154,6 +154,7 @@ function setStatus(value) {
   document.body.classList.toggle("understanding", understanding);
   if (understanding) requestAnimationFrame(() => window.pywebview?.api?.mark?.("ack"));
   lastStatus = value;
+  settingsStatus(value);
   if (value === "idle" || value === "speaking") endHearing();
   if (value === "thinking" || value === "error") held = latched = false; // the turn is over
   const shown = muted && value === "idle" ? "muted" : value;
@@ -1024,6 +1025,7 @@ function showError(event) {
   if (event.outcome === "incomplete") {
     setOutcome({ kind: "incomplete", label: "Speech incomplete", text, action: canAskAgain() ? askAgainAction() : null });
   } else if (event.outcome === "not_heard") {
+    wordsPending = false; // the recording is over: what comes next is a new turn
     setOutcome({ kind: "not_heard", label: "Didn't catch that", text, action: null });
   } else if (event.reason === "offline") {
     setOutcome({ kind: "offline", label: "Offline", text, action: canAskAgain() ? askAgainAction() : null });
@@ -1675,7 +1677,7 @@ async function changeThing(kind, action, id = null, text = "") {
   refreshDashboard();
 }
 
-const THING_KINDS = { all: "All", notes: "Notes", todos: "To-dos", goals: "Goals", habits: "Habits", projects: "Projects", pins: "Pinned", files: "Files", clips: "Copied", timers: "Timers", routines: "Protocols" };
+const THING_KINDS = { all: "All", notes: "Notes", todos: "To-dos", goals: "Goals", habits: "Habits", projects: "Channels", pins: "Pinned", files: "Files", clips: "Copied", timers: "Timers", routines: "Protocols" };
 let thingKind = "all";
 let thingsShown = null;
 
@@ -2205,6 +2207,7 @@ $("jobs-brain").addEventListener("change", async (event) => {
 });
 $("bar-brain").addEventListener("change", async (event) => {
   if (event.target.value !== ADD_PROVIDER) return chooseBrain(event.target.value);
+  event.target.value = $("brain").value; // still the one that answers, until another is added
   await openSettings("ai");
   openProviderForm();
   $("provider-form").scrollIntoView({ block: "center" });
@@ -2238,7 +2241,6 @@ $("confirm-more").addEventListener("click", openActivity);
 $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mute());
 $("settings-close").addEventListener("click", closePanels);
 $("scrim").addEventListener("click", closePanels);
-$("settings-save").addEventListener("click", saveSettings);
 $("start-with-windows").addEventListener("change", async (event) => {
   event.target.checked = await window.pywebview.api.set_start_with_windows(event.target.checked);
 });
@@ -2246,9 +2248,11 @@ $("language").addEventListener("change", () => {
   fillSttOptions($("language").value, $("stt").value);
   fillTtsOptions($("language").value, $("tts").value);
   showEdgeVoice();
+  saveSoon("stt", "tts"); // another language can need another one
 });
 $("tts").addEventListener("change", showKokoroVoice);
 $("tts-engine").addEventListener("change", showEdgeVoice);
+for (const id of ["edge-rate", "edge-pitch"]) $(id).addEventListener("input", showVoiceSliders);
 $("reset-profile").addEventListener("click", async () => {
   const cleared = await window.pywebview.api.reset_audio_profile($("reset-profile").dataset.pair);
   $("sound-check").textContent = cleared ? "Using default levels." : "Wait until Jarvis is ready and retry.";

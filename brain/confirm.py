@@ -55,6 +55,8 @@ UNFINISHED = re.compile(r"(okay|ok|and|but|so|well|um|uh|then|i mean|because|wou
                         r"could you| )+")
 # "Now search for lofi beats and": these words never end a sentence.
 CUT_SHORT = re.compile(r".+ (and|or|but|the|a|an|my|your|because|if|put it|set it to)")
+# "Vitamin A", "plan A": a name, not an "a" before something that never came.
+NAMED_A = re.compile(r"\bA\W*$")
 # Said while Jarvis talks, only to show the user is listening (Romanian "da", "aha", "bine" too).
 LISTENING = r"(okay|ok|mm hmm|mhm|mm|hmm|uh huh|yeah|yep|right|sure|i see|got it|aha|ah|da|bine)"
 BACKCHANNEL = re.compile(rf"{LISTENING}( {LISTENING})*")
@@ -169,6 +171,9 @@ def waiting_list(actions: list[PendingAction]) -> str:
         f"One thing is waiting: {joined}.")
 
 
+DOUBT = re.compile(r"^I'm not sure I heard .+? right\. ")
+
+
 def is_yes(text: str, question: str = "") -> bool:
     """Only a plain yes ("yes", "okay, do it"): "okay, never mind, don't" is not a yes.
     question: what was asked; then "yes, save it" counts too when it asked about saving."""
@@ -180,7 +185,7 @@ def is_yes(text: str, question: str = "") -> bool:
         return False
     verb = match["verb"].lower()
     same = next((group for group in SAME_ACTION if verb in group), {verb})
-    asked_verb = next((word for word in re.findall(r"\w+", question.lower())
+    asked_verb = next((word for word in re.findall(r"\w+", DOUBT.sub("", question).lower())
                        if word not in QUESTION_START), "")
     return asked_verb in same
 
@@ -228,12 +233,15 @@ def interruption_stop(text: str) -> bool:
     }
 
 
-def needs_no_answer(text: str, jarvis_asked: bool) -> bool:
+def needs_no_answer(text: str, jarvis_asked: bool, typed: bool = False) -> bool:
     """ "Okay, very good, thank you" a lone "Okay, so" or "Open the": better to stay quiet and listen.
-    jarvis_asked: Jarvis's last words were a question, so "okay" is an answer to it."""
+    jarvis_asked: Jarvis's last words were a question, so "okay" is an answer to it.
+    typed: a sentence the user wrote and sent is never one that broke off."""
     words = words_only(text)
     if not words or text.strip().endswith("?"):
         return False
     if ACKNOWLEDGED.fullmatch(words):
         return not jarvis_asked
-    return bool(UNFINISHED.fullmatch(words) or CUT_SHORT.fullmatch(words))
+    if typed:
+        return False
+    return bool(UNFINISHED.fullmatch(words) or (CUT_SHORT.fullmatch(words) and not NAMED_A.search(text)))

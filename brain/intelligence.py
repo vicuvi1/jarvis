@@ -33,8 +33,9 @@ DEEP = re.compile(r"\b(?:think (?:hard|harder|carefully|deeply|it through)|reaso
                   r"pro [sșş]i contra|care (?:e|este) mai bun[aă]?)\b", re.IGNORECASE)
 CHEAPEST = re.compile(r"^(?:please )?(?:use|switch to|go back to) (?:the )?(?:cheapest|cheaper|"
                       r"everyday|normal) model(?: (?:for now|from now on|please))?[.!]*$", re.IGNORECASE)
+# "Spend up to $2 on this" is about the job; "spend at most $50 on a gift" is part of the question.
 SPEND = re.compile(r",? ?(?:and )?(?:spend|use) (?:up to|at most|no more than|max(?:imum)?) "
-                   r"\$ ?(?P<dollars>\d+(?:\.\d+)?)(?: dollars?)?(?: (?:on|for) (?:this|it|that))?",
+                   r"\$ ?(?P<dollars>\d+(?:\.\d+)?)(?: dollars?)? (?:on|for) (?:this|it|that)(?= *(?:[.,:;!?]|$))",
                    re.IGNORECASE)
 WHY = re.compile(r"^why did you (?:use|pick|choose|switch to) (?:opus|sonnet|haiku|that model|"
                  r"a (?:bigger|stronger|smarter|different|cheaper) model)\??$", re.IGNORECASE)

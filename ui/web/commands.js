@@ -110,7 +110,7 @@
     if (personal) {
       for (const [id, title, note] of [
         ["pick-file", "Attach a file", "Choose from this device"],
-        ["things-button", "My things", "Projects and saved items"],
+        ["things-button", "My things", "Channels and saved items"],
         ["activity-button", "Activity", "Review recent work"],
         ["settings-button", "Settings", "Jarvis preferences"]
       ]) {

@@ -2,6 +2,7 @@
 settings as a file, the first-start guide."""
 import json
 from datetime import datetime, time
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -14,6 +15,8 @@ from core.settings import CLAUDE_KEY
 from tests.test_desktop_app import make_app
 from tests.test_first_plugins import jarvis, say  # noqa: F401
 from ui.settings_tools import fits
+
+ROOT = Path(__file__).parents[1]
 
 
 @pytest.fixture
@@ -290,3 +293,80 @@ def test_the_guide_opens_once_and_hears_the_first_words(browser):
     page.click("#first-start-next")
     assert page.locator("#first-start").is_hidden() and ["guide_done"] in prefs_calls(page)
     assert not errors
+
+
+def saving_answers():
+    return answers() | {"save_settings": initial_state()["settings"]}
+
+
+def saves(page):
+    return page.evaluate("window.calls.filter(call => call[0] === 'save_settings').map(call => call[1])")
+
+
+def test_a_change_saves_itself_and_only_itself(browser):
+    page, errors = open_page(browser, width=1440, height=900, answers=saving_answers())
+    page.evaluate("openSettings('voice')")
+    page.wait_for_selector(".plugin-line", state="attached")
+    page.uncheck("#follow-up", force=True)
+    page.uncheck("#quiet-music", force=True)
+    page.wait_for_function("window.calls.some(call => call[0] === 'save_settings')")
+    assert saves(page) == [{"follow_up": False, "quiet_music": False}], "two quick changes are saved once"
+    page.fill("#custom-words", "Ana, Obsidian")
+    page.keyboard.press("Escape")
+    page.wait_for_function("window.calls.filter(call => call[0] === 'save_settings').length === 2")
+    assert saves(page)[1] == {"custom_words": "Ana, Obsidian"}, "typed and closed at once: still saved"
+    assert page.locator("#settings").is_hidden() and not errors
+
+
+def test_the_page_says_when_the_voice_starts_again_or_nothing_was_saved(browser):
+    page, errors = open_page(browser, width=1440, height=900, answers=saving_answers())
+    page.evaluate("openSettings('voice')")
+    page.wait_for_selector(".plugin-line", state="attached")
+    line = page.locator("#settings-saved")
+    page.evaluate("$('edge-rate').value = -10; $('edge-rate').dispatchEvent(new Event('input')); $('edge-rate').dispatchEvent(new Event('change'))")
+    assert page.locator("#edge-rate-now").inner_text() == "10% slower"
+    page.wait_for_function("document.getElementById('settings-saved').textContent === 'Saved.'")
+    assert saves(page) == [{"edge_rate": "-10%"}]
+    send(page, {"type": "status", "value": "loading"})
+    assert "gets ready again" in line.inner_text()
+    send(page, {"type": "status", "value": "idle"})
+    assert line.inner_text() == "Saved. Jarvis is ready again."
+    page.evaluate("window.pywebview = {api: new Proxy({}, {get: () => () => Promise.reject(new Error('no'))})}; saveSoon('follow_up'); void saveSettings()")
+    page.wait_for_function("document.getElementById('settings-saved').classList.contains('failed')")
+    assert not errors
+
+
+def test_every_plugin_has_its_group_on_the_settings_page(browser):
+    page, _ = open_page(browser)
+    listed = [name for names in page.evaluate("Object.values(PLUGIN_GROUPS)") for name in names]
+    there = {folder.parent.name for folder in (ROOT / "plugins").glob("*/plugin.json")}
+    assert sorted(listed) == sorted(there), "a new plugin goes into PLUGIN_GROUPS in ui/web/settings.js"
+
+
+def test_a_plugins_settings_show_what_they_mean(browser):
+    page, errors = open_page(browser, width=1440, height=900, answers=answers())
+    page.evaluate("openPlugins.add('second_opinion'); openSettings('plugins')")
+    field = page.locator("#plugin-second_opinion [data-key=model]")
+    field.wait_for()
+    assert field.locator("select option").all_inner_texts() == ["Claude Opus 5.6", "Claude Sonnet 5.6"]
+    assert len(field.locator(".note").inner_text()) > 10
+    assert not errors
+
+
+def test_the_modes_stand_next_to_each_other_in_one_table(browser):
+    page, errors = open_page(browser, width=1440, height=900, answers=answers())
+    page.evaluate("openSettings('modes')")
+    page.wait_for_selector(".modes-table")
+    page.get_by_label("Night: Jarvis's voice").select_option("60")
+    page.wait_for_function("window.calls.some(call => call[1] === 'save_mode')")
+    saved = next(call for call in prefs_calls(page) if call[0] == "save_mode")
+    assert saved[1] == "night" and saved[2]["volume"] == 60, "a number: Python ignores a text"
+    assert not errors
+
+
+def test_saving_one_setting_leaves_the_others_alone(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    app.engine = None
+    app.settings.set("language", "ro")
+    app.save_settings({"follow_up": False})
+    assert app.settings.get("follow_up") is False and app.settings.get("language") == "ro"

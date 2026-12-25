@@ -178,10 +178,12 @@ class PluginManager:
 
     async def run_intent(self, info: PluginInfo, intent: Intent, match: IntentMatch) -> str | None:
         try:
-            reply = await asyncio.wait_for(intent.handler(match), TOOL_TIMEOUT_SECS)
+            # An approved action is not cut off: stopping it in the middle can't be told from "not done".
+            reply = await asyncio.wait_for(intent.handler(match),
+                                           None if intent.risk == "confirm" else TOOL_TIMEOUT_SECS)
         except TEMPORARY_ERRORS as error:
             logger.warning(f"Plugin {info.name}: temporary error: {error!r}")
-            return OFFLINE_REPLY
+            return OUTWARD_UNKNOWN if intent.risk == "confirm" else OFFLINE_REPLY
         except Exception as error:  # noqa: BLE001
             await self._record_failure(info, error)
             return FAILED_REPLY
@@ -228,7 +230,8 @@ class PluginManager:
             return ToolResult(f"{full_name} needs the user's confirmation", is_error=True)
         reason = found[0].plugin.not_ready() if found and args.get("background") else None
         if reason:
-            return ToolResult(reason, is_error=True)
+            return ToolResult(reason, is_error=True,
+                              reason="sign_in_needed" if found[0].plugin.problem() else "not_set_up")
         result = await self.run_tool(full_name, args)
         if result.is_error and args.get("background") and found:
             self.service_error(found[0].name)
