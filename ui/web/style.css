@@ -965,6 +965,25 @@ body.waking .stage::before { content: ""; position: absolute; inset: 0; pointer-
 /* A field and its button are one line of the same height */
 .inline-form :is(input, .primary, .secondary) { min-height: 40px; height: 40px; padding-block: 0; }
 
+/* Your phone (your_phone.js): the steps, the QR code and the connected phones */
+#your-phone .hint { max-width: none; margin: 0 0 8px; text-align: left; }
+.phone-steps { display: grid; margin: 4px 0 0; padding: 0; list-style: none; counter-reset: step; }
+.phone-steps li { display: grid; grid-template-columns: 28px 1fr auto; gap: 4px 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); color: var(--muted); counter-increment: step; }
+.phone-steps li::before { content: counter(step); display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line-strong); border-radius: var(--r-full); font-size: var(--fs-small); }
+.phone-steps li.done::before { content: "✓"; border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+.phone-steps li.now { color: var(--text); }
+.phone-steps li small { grid-column: 2 / -1; color: var(--muted); font-size: var(--fs-small); line-height: 1.5; }
+.phone-steps li .buttons { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.phone-code { display: grid; grid-template-columns: 188px 1fr; gap: 18px; align-items: center; margin-top: 8px; }
+.phone-code[hidden] { display: none; }
+.phone-code svg { width: 188px; height: 188px; border-radius: var(--r-md); background: var(--paper); fill: var(--paper-ink); }
+.phone-code p { margin: 0; color: var(--muted); font-size: var(--fs-small); line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+.phone-code b { display: block; margin: 6px 0; color: var(--text); font-size: var(--fs-heading); letter-spacing: 0.08em; }
+.phone-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.phone-row div { flex: 1; display: grid; min-width: 0; overflow-wrap: anywhere; }
+.phone-row small { color: var(--muted); font-size: var(--fs-small); }
+#phone-test { margin-top: 12px; }
+
 /* Updates (updates.js): the card in Settings > General and the "What's new" panel */
 #update-progress { width: 100%; height: 4px; margin-bottom: 12px; border: 0; border-radius: var(--r-full); overflow: hidden; background: var(--fill-strong); appearance: none; }
 #update-progress::-webkit-progress-bar { background: var(--fill-strong); }

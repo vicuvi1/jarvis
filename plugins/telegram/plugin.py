@@ -362,8 +362,16 @@ class TelegramPlugin(BasePlugin):
                     raise httpx.TransportError(type(error).__name__) from None
             if response.status_code != 200 or len(response.content) > VOICE_LIMIT:
                 return ""
-            language = self.ctx.settings.app_settings.get("language", "en")
-            return await asyncio.to_thread(words, response.content, language)
+            app = self.ctx.settings.app_settings
+            language = app.get("language", "en")
+            extra = {}
+            if app.get("both_languages"):
+                extra["both"] = True
+            if custom := app.get("custom_words"):
+                extra["custom_words"] = custom
+            if corrections := app.get("corrections"):
+                extra["corrections"] = corrections
+            return await asyncio.to_thread(words, response.content, language, **extra)
         except Exception as error:  # noqa: BLE001
             self.ctx.log.warning(f"Telegram voice note failed: {type(error).__name__}")
             return ""

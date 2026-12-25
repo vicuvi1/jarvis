@@ -59,6 +59,33 @@ def test_the_choice_is_kept_and_the_big_screen_stays_the_big_screen(browser):
     page.context.close()
 
 
+@pytest.mark.parametrize("tasks_open", [False, True])
+@pytest.mark.parametrize(("width", "height"), [(1920, 1080), (1440, 900), (1024, 768), (760, 560)])
+def test_the_choices_under_the_box_never_overlap(browser, width, height, tasks_open):
+    page, errors = open_page(browser, width=width, height=height)
+    page.evaluate("chooseSimple(true)")
+    page.evaluate("open => toggleDesk(open)", tasks_open)
+    page.evaluate("""() => {
+      for (const pick of document.querySelectorAll(".more-picks select")) {
+        pick.closest("label").hidden = false;
+        pick.replaceChildren(new Option("Microphone (USB Webcam C920 High Definition)"));
+      }
+    }""")
+    page.wait_for_timeout(700)
+    boxes = page.evaluate("""() => [...document.querySelectorAll("#pick-file, .more-picks select, #ask-main")]
+      .map((one) => one.getBoundingClientRect()).filter((box) => box.width)
+      .map((box) => [box.left, box.top, box.right, box.bottom])""")
+    card = page.locator("#ask").bounding_box()
+    assert len(boxes) == 5
+    assert len({top for _, top, _, _ in boxes[1:4]}) <= 2, "two lines at most"
+    for number, (left, top, right, bottom) in enumerate(boxes):
+        assert card["x"] <= left < right <= card["x"] + card["width"]
+        for other in boxes[number + 1:]:
+            assert right <= other[0] or other[2] <= left or bottom <= other[1] or other[3] <= top
+    assert not errors
+    page.context.close()
+
+
 def test_you_and_jarvis_work_on_one_file(browser):
     job = {"id": "task-1", "kind": "background", "goal": "Write the report", "status": "done", "started": time.time(),
            "secs": 60, "priority": 0, "result": "It's ready.", "receipts": [], "sources": [], "step": "", "steps": [],

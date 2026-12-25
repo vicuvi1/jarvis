@@ -17,6 +17,7 @@ import asyncio
 import ctypes
 import os
 import re
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
@@ -76,6 +77,15 @@ def process_called(program: str) -> int | None:
 
 def window_in_front() -> int:
     return ctypes.windll.user32.GetForegroundWindow()
+
+
+def installed(app: str) -> bool:
+    """Whether Windows has an app that opens this kind of link ("whatsapp", "viber")."""
+    if sys.platform != "win32":
+        return False
+    program = 4  # ASSOCSTR_FRIENDLYAPPNAME
+    name, size = ctypes.create_unicode_buffer(260), ctypes.c_ulong(260)
+    return ctypes.windll.shlwapi.AssocQueryStringW(0, program, app, None, name, ctypes.byref(size)) == 0
 
 
 def windows_of(process_id: int) -> list[int]:

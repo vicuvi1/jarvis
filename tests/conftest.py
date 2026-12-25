@@ -137,3 +137,9 @@ def no_internet(request, monkeypatch):
             return real_proactor(proactor, conn, address)
 
         monkeypatch.setattr(windows_events.IocpProactor, "connect", proactor_connect)
+
+
+@pytest.fixture(autouse=True)
+def no_tailscale(monkeypatch):
+    """The phone app never finds this PC's real Tailscale, so tests open no server and ask for no certificate."""
+    monkeypatch.setattr("plugins.companion.connect.find_tailscale", lambda: None)

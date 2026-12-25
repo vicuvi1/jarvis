@@ -117,7 +117,8 @@ async def test_a_question_from_the_phone_gets_only_its_own_answer(companion):
     queue = companion.listen(companion.devices.find(headers["Authorization"][7:]))
     await companion.manager.bus.publish("reply", {"text": "Asked at the PC", "request_id": "pc0000000001"})
     await companion.manager.bus.publish("reply", {"text": "Two meetings.", "request_id": request_id})
-    assert queue.get_nowait() == {"type": "reply", "request_id": request_id, "text": "Two meetings."}
+    event = queue.get_nowait()
+    assert event.pop("ts") > 0 and event == {"type": "reply", "request_id": request_id, "text": "Two meetings."}
     assert queue.empty()
 
 

@@ -1,13 +1,12 @@
-"""Make Kokoro sound less like reading: pauses, a mood for each sentence, and voice polish.
+"""Make Kokoro sound less like reading: pauses, a mood for each sentence, and optional polish.
 
-- Pauses: each sentence is spoken in pieces cut at commas and sentence ends, with a short
-  breath (0.14 s) after a comma and a real pause (0.32 s) after a sentence.
+- Pauses: each sentence is spoken in pieces cut at sentence ends, with a short pause (0.14 s)
+  after a sentence (0.06 s for a clause without sentence-ending punctuation).
 - Mood: a blended voice (KOKORO_BLENDS in voice/speech.py) shifts its mix per sentence. Good
   news leans to the brighter Fable, bad news to the deeper George. Speed already follows
   the mood in voice/delivery.py (rate_for); the blend's own speed is applied on top.
-- Polish: a little warmth, gentle compression and a short room echo, on the CPU in a few ms.
-  Kept light on purpose: a stronger version scored lower with a speech-quality model (DNSMOS
-  3.38 against 3.42 without polish; these settings stay at 3.40-3.42).
+- Polish: optional warmth, gentle compression and a short room echo (use_polish, off by default).
+  When off, Kokoro frames stream out immediately without whole-sentence buffering.
 """
 import asyncio
 import re
@@ -98,7 +97,7 @@ class Polish:
 
 
 class Colour:
-    """Mixin before KokoroTTSService: speaks each sentence in pieces with mood and polish."""
+    """Mixin before KokoroTTSService: speaks each sentence in pieces with mood and optional polish."""
 
     blend_speed = 1.0
     moods = None  # mood -> voice name, set for blended voices
@@ -108,13 +107,26 @@ class Colour:
     async def run_tts(self, text: str, context_id: str):
         settings = self._settings
         voice, speed = settings.voice, settings.speed
-        self.polish = self.polish or Polish()
         try:
             feel = mood(text)
             if self.moods:
                 settings.voice = self.moods[feel]
             settings.speed = round(speed * self.blend_speed * MOOD_PACE.get(feel, 1), 3)
             for piece, pause in pieces(text):
+                if not self.use_polish:
+                    rate = None
+                    async for frame in super().run_tts(piece, context_id):
+                        if isinstance(frame, TTSAudioRawFrame):
+                            rate = frame.sample_rate
+                        yield frame
+                    if rate:
+                        silence = np.zeros(int(rate * pause), dtype=np.int16)
+                        step = max(1, rate // 25)
+                        for start in range(0, len(silence), step):
+                            yield TTSAudioRawFrame(audio=silence[start:start + step].tobytes(),
+                                                   sample_rate=rate, num_channels=1, context_id=context_id)
+                    continue
+                self.polish = self.polish or Polish()
                 audio, rate = [], None
                 async for frame in super().run_tts(piece, context_id):
                     if not isinstance(frame, TTSAudioRawFrame):
@@ -127,11 +139,8 @@ class Colour:
                 if rate != self.polish.rate:
                     self.polish = Polish(rate)
                 raw = np.concatenate(audio) / 32767
-                if self.use_polish:
-                    sound = await asyncio.to_thread(self.polish, raw)
-                    tail = len(self.polish.room) - 1
-                else:
-                    sound, tail = raw, 0
+                sound = await asyncio.to_thread(self.polish, raw)
+                tail = len(self.polish.room) - 1
                 sound = np.concatenate([sound, np.zeros(max(0, int(rate * pause) - tail))])
                 pcm = (sound * 32767).astype(np.int16)
                 step = max(1, rate // 25)

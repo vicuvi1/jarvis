@@ -68,9 +68,10 @@ body.simple.desk-open .more-now { display: none; }
 .simple .voice-mode { display: none; }
 .simple .simple-tools { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--hairline); }
 .simple .simple-tools #pick-file { width: 32px; height: 32px; border: 1px solid var(--edge); background: var(--surface-3); }
-.simple .more-picks { flex: 1; min-width: 0; display: flex; gap: 8px; margin: 0; padding: 0; border: 0; }
-.simple .more-picks label:not([hidden]) { display: block; min-width: 0; font-size: 0; }
-.simple .more-picks select { width: auto; max-width: 190px; min-height: 32px; padding: 0 28px 0 12px; border: 1px solid var(--edge); border-radius: var(--r-md); background-color: var(--surface-3); color: var(--soft); font: 500 var(--fs-small) var(--font); text-overflow: ellipsis; }
+.simple .more-picks { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
+/* At most half the row each, so without room for three they take two lines, never three */
+.simple .more-picks label:not([hidden]) { display: block; min-width: 0; max-width: calc(50% - 4px); font-size: 0; }
+.simple .more-picks select { width: auto; max-width: min(190px, 100%); min-height: 32px; padding: 0 28px 0 12px; border: 1px solid var(--edge); border-radius: var(--r-md); background-color: var(--surface-3); color: var(--soft); font: 500 var(--fs-small) var(--font); text-overflow: ellipsis; }
 .simple .ask-main { width: 40px; height: 40px; border-radius: var(--r-lg); background: var(--accent); color: var(--ink); }
 .simple .ask-main:hover:not(:disabled) { background: var(--accent-hover); }
 .simple[data-state="listening"] .ask-main { background: var(--listening); color: var(--ink); }

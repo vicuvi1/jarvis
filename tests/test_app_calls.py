@@ -244,6 +244,14 @@ class PretendApp:
         self.done.append("close")
 
 
+async def test_calls_are_ready_with_an_app_and_without_a_phone_provider(calls, monkeypatch):  # noqa: F811
+    calls.saved["provider"] = "off"
+    monkeypatch.setattr(apps, "installed", lambda app: False)
+    assert "phone provider" in calls.not_ready()
+    monkeypatch.setattr(apps, "installed", lambda app: app == "viber")
+    assert calls.not_ready() is None
+
+
 @pytest.fixture
 def in_app(calls, monkeypatch):  # noqa: F811
     """The calls plugin without a phone provider, and a way to choose what the app does."""

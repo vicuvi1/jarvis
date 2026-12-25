@@ -1,5 +1,7 @@
 """The pages that stand in the place of the conversation (My things, Protocols, What I can do):
 nothing of the conversation stays on them, and an error that is only news goes away."""
+import time
+
 import pytest
 
 playwright_api = pytest.importorskip("playwright.sync_api")
@@ -94,3 +96,25 @@ def test_a_timer_and_an_error_stand_above_the_title(browser, name, title, width,
     assert error["y"] + error["height"] <= heading["y"]
     assert not errors
     page.context.close()
+
+
+@pytest.mark.parametrize("full_screen", [False, True])
+@pytest.mark.parametrize(("width", "height"), [(1920, 1080), (1440, 900), (1024, 768)])
+def test_the_whole_yes_button_is_in_sight(browser, width, height, full_screen):
+    page, errors = open_page(browser, width=width, height=height)
+    if full_screen:
+        page.evaluate("setStage(true)")
+    email = "To: dana@example.org\nSubject: Budget\n\n" + "The numbers are attached.\n" * 30
+    approval = {"id": "a1", "summary": "Send the email to Dana?", "preview": email, "source": "voice", "job_id": None,
+                "tool": "google__gmail_send", "target": "dana@example.org", "expires": time.time() + 60}
+    send(page, {"type": "user", "text": "Email Dana that the numbers are attached"},
+         {"type": "approvals", "approvals": [approval]},
+         {"type": "confirm", "prompt": "Send the email to Dana? Say yes or no.", "preview": email},
+         {"type": "status", "value": "idle"})
+    page.wait_for_timeout(1200)
+    under = page.evaluate("""() => {
+      const yes = document.querySelector("#confirm-yes").getBoundingClientRect();
+      return document.querySelector("#chat").getBoundingClientRect().bottom - yes.bottom;
+    }""")
+    assert under >= 0
+    assert errors == []

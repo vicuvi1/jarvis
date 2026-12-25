@@ -37,7 +37,12 @@ Haiku, easy to add many plugins over time.
   Haiku 5.5 binds thinking blocks to the exact history, and interrupted replies / memory changes
   edit it, which otherwise makes the next request fail with a 400 and stops the voice engine.
   Each transcript sent to Claude ends with a `[Now: <local date, time>]` note, so date/time
-  answers need no clock-tool round trip.
+  answers need no clock-tool round trip, plus `[Low-confidence words: ...]` when Parakeet flags
+  unsure tokens. Stable plugin data (`memory`, `personality`, etc.) stays in `system_instruction`
+  while volatile per-turn plugin data (`tasks`, `study`, `files`, `projects`, `second_opinion`)
+  attaches to the user turn so Anthropic's cached system + tools prefix stays valid. Unconfigured
+  external-integration plugins (`SKIP_WHEN_NOT_READY` in `brain/tool_bridge.py`) are excluded from
+  the voice tools schema until set up.
 - Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
   OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
   confirm gate). https only, except localhost; keys in the keyring. Second opinions, dictation
@@ -50,26 +55,35 @@ Haiku, easy to add many plugins over time.
   `llm.claude_client()` open and pass it in (tests put stand-ins there).
 - Model choice (`brain/intelligence.py` `choose`, setting `intelligence`: `"adaptive"` = Automatic,
   the default): plain rules on what the user said or typed at the PC, never on other text. Order:
-  "think harder" / "maximum intelligence" (Opus high), the daily limit, research (background job),
-  careful reasoning (Sonnet medium), else Haiku. Automatic upgrades need the daily limit on.
+  "think harder" / "maximum intelligence" (Opus high), the daily limit, research (background job,
+  including polite English prefixes and Romanian research requests), careful reasoning (Sonnet
+  medium, English & Romanian), else Haiku. Automatic upgrades need the daily limit on.
   "Use the cheapest model" holds for the conversation; "spend up to $N on this" becomes the job's
   `budget`. Each answer's cost line comes from `RouterProcessor.cost_line` via `assistant_end`.
 - STT (all via Pipecat, chosen in settings):
-  - **Default: Parakeet** (NVIDIA Parakeet TDT 0.6B v2 via onnx-asr, CPU int8, English only;
-    `voice/parakeet.py`). The user's decision after the accuracy test on their webcam/Buds
-    recordings: Parakeet 18–26 % word errors at 0.16–0.38 s per clip, Whisper small 7–26 % at
-    1.6–3.1 s, Moonshine base 39–60 % at ~0.1 s. Non-English falls back to Whisper small.
-  - Options: Whisper small.en (faster-whisper, CPU int8), Moonshine base (CPU, ONNX, English model; ~90 ms per clip, 464 ms end of speech →
-    transcript in the spike), Whisper base, and Deepgram (cloud, needs a key).
+  - **Default: Parakeet** (NVIDIA Parakeet TDT 0.6B v2 for English, or v3 `"parakeet-multi"` for
+    Romanian and bilingual English+Romanian via onnx-asr, CPU int8; `voice/parakeet.py`). The user's
+    decision after the accuracy test on their webcam/Buds recordings: Parakeet 18–26 % word errors at
+    0.16–0.38 s per clip, Whisper small 7–26 % at 1.6–3.1 s, Moonshine base 39–60 % at ~0.1 s. Other
+    non-English languages fall back to Whisper small.
+  - Options: Parakeet v3 (`parakeet-multi`, English & Romanian), Whisper small.en (faster-whisper,
+    CPU int8, `no_speech_prob=0.6` + `custom_words` as `hotwords`/`initial_prompt`), Moonshine base
+    (CPU, ONNX, English model; ~90 ms per clip, 464 ms end of speech → transcript in the spike),
+    Whisper base, and Deepgram (`nova-3`, `smart_format=True`, `custom_words` as `keyterm`,
+    `language="multi"` + `language_hint=["en", "ro"]` in bilingual mode; cloud, needs a key).
+  - Voice notes (`voice/voice_note.py`, used by Telegram & Companion): auto-gain normalized, Parakeet
+    v2 (EN) or v3 (RO/bilingual), Whisper with VAD + hallucination guard for other languages, plus
+    `custom_words` and `corrections`.
   - Language setting (`voice/speech.py` LANGUAGES): sets the STT language, the reply language
     in the system prompt and the Piper voice.
   - **Moonshine is treated as English-only.** We use only its English model. Non-English mode
-    must use Whisper or Deepgram: when the language setting isn't English, the settings must
-    not offer Moonshine. Moonshine's few non-English models are not used; some of them
-    are under a non-commercial license.
+    must use Whisper, Parakeet v3 (Romanian), or Deepgram: when the language setting isn't English,
+    the settings must not offer Moonshine. Moonshine's few non-English models are not used; some of
+    them are under a non-commercial license.
 - Custom words (`voice/custom_words.py`, right after the STT): the user's list of names and
-  terms (setting `custom_words`) replaces near-misses in every transcript (difflib similarity
-  ≥ 0.8, words of 5+ letters; shorter ones only on an exact letter match).
+  terms (setting `custom_words`) replaces near-misses in every transcript with Unicode diacritic
+  folding (difflib similarity ≥ 0.8 for 5+ letters, guarded phonetic matching for 6+ letters,
+  shorter words only on exact folded letter match).
 - Corrections (`voice/corrections.py`, setting `corrections`): taught by the user in the talk log,
   applied right after the custom words, read for every transcript (no restart). Learned with the
   neighbouring words, or for the whole sentence only, so common words are never replaced alone.
@@ -77,10 +91,11 @@ Haiku, easy to add many plugins over time.
   `voice/wake_word.py`), then Pipecat's Smart Turn v3 decides whether the sentence is over
   (1.5 s of silence ends it anyway). With push-to-talk, key release ends the turn (no VAD wait).
 - Talking over Jarvis (setting `barge_in`, on by default): `voice/echo.py` wraps Pipecat's local
-  transport with WebRTC echo cancelling (`livekit` package, CPU), fed with everything we play.
+  transport with WebRTC echo cancelling, noise suppression and high-pass filtering (`livekit` package, CPU),
+  fed with everything we play and flushed (`clear_played`) on Stop/barge-in.
   `WakeWordGate` listens while Jarvis thinks and speaks; speech opens a turn, which interrupts.
-  Sound that lost more than 14 dB to the canceller is Jarvis's own leftover echo and is ignored
-  (simulated with the user's recordings: 0 self-interruptions in 51 trials).
+  While Jarvis is playing, sound that lost more than 14 dB to the canceller is Jarvis's own leftover echo and is ignored
+  (simulated with the user's recordings: 0 self-interruptions in 51 trials); when Jarvis is quiet `lost_db()` is 0 so room noise suppression never blocks follow-ups.
 - Open conversation ("Let's talk", `plugins/conversation`, bus topic `"conversation"`): the gate's
   `always_open` lets every sentence open a turn until "that's all" or 3 quiet minutes. Claude gets
   `[Open microphone]` with each sentence and answers `(silent)` to what isn't meant for Jarvis;
@@ -126,9 +141,12 @@ Haiku, easy to add many plugins over time.
   to cancel a typed question the router is already working on.
 - Online voice first (`voice/edge.py`, setting `tts_engine`, default `"auto"`): edge-tts (Microsoft
   Edge's online voices, `edge_voice`, `edge_voice_ro`) speaks; Kokoro/Piper take over when it fails or
-  the PC is offline. The spoken text goes to Microsoft (documentation/privacy.md).
-  Speech that breaks off (Phase 05): first audio must come within `FIRST_AUDIO_TIMEOUT` (metadata
-  doesn't count), then gaps of at most `GAP_TIMEOUT`. Before any audio the local voice says the phrase
+  the PC is offline. Optional cloud engines (`openai` `gpt-4o-mini-tts`, `cartesia` Sonic) use `CloudFallback`
+  in `voice/speech.py` for offline bypass, timeout/error failover to a lazy local voice, and `LocalReplayFrame`
+  replays (with `ReplyCache` and mood-aware instructions on OpenAI). Local phonetic delivery (`spoken_english`)
+  runs only for local English voices, never for online or bilingual Romanian voices. The spoken text goes to the chosen cloud provider (documentation/privacy.md).
+  Speech that breaks off (Phase 05): first audio must come within `FIRST_AUDIO_TIMEOUT` (2.5 s; metadata
+  doesn't count), then gaps of at most `GAP_TIMEOUT` (3.0 s). Before any audio the local voice says the phrase
   once; after audio nothing is repeated by itself: the rest of that context stays local and the window
   offers "Say it again" (`replay_speech` → `LocalReplayFrame`, the phrase's text only, kept in memory,
   never a new request, tool or yes). A new turn or Stop clears it. A cut phrase is never cached.
@@ -141,7 +159,7 @@ Haiku, easy to add many plugins over time.
   Reply cache (`voice/reply_cache.py`, Phase 06): only `COMMON`/`NUMBERED` replies; 64 clips in memory
   (least recently used out, disk hits too); disk clips are checked before reading (size, 16-bit, 1-2
   channels, length) and written whole (temp file + `os.replace`); key = format version, engine
-  (`voice_engine`), voice, language, speed and the speaker; disk budget 50 MB → 40 MB, own files only.
+  (`voice_engine`), voice, language, speed and the speaker (including bilingual `second` voice); disk budget 50 MB → 40 MB, own files only.
 - TTS: Kokoro (`KokoroTTSService`, default because it sounds human, English only,
   full model by default since 2026-12-14: measured as fast as int8 on this PC, 0.35 x real time, and it sounds cleaner; other languages use Piper) or Piper (`PiperTTSService`), while the LLM streams. First chunk of each reply goes
   to Piper at the first clause break or after 8 words (`FirstClauseAggregator`; for Kokoro,
@@ -151,8 +169,8 @@ Haiku, easy to add many plugins over time.
   to load (Kokoro: 1.8 s). Voice system prompt asks for a < 8-word first sentence.
 - Kokoro voice: default `bm_george_fable`, a blend (`KOKORO_BLENDS` in `voice/speech.py`, the user's pick
   from samples, 2026-12-13). `voice/colour.py` speaks each sentence in pieces with pauses (0.14 s after a
-  comma, 0.32 s after a sentence), shifts the blend per mood (happy leans to Fable, bad news to George) and
-  adds warmth, gentle compression and a short room echo. Custom voice: `scripts/eleven_reference.py` makes a
+  sentence, 0.06 s for a clause), shifts the blend per mood (happy leans to Fable, bad news to George),
+  streams frames directly while `use_polish` is off, and supports optional warmth/compression/room polish. Custom voice: `scripts/eleven_reference.py` makes a
   reference once with ElevenLabs' free credits, `scripts/voice_search.py` walks a Kokoro voice towards it.
 - A reply has a spoken and a written part (`core/replies.py`): Claude writes a short sentence, a line
   with only `---`, then Markdown for the window (tables, steps, code, diagrams as "A -> B: label").
@@ -524,7 +542,21 @@ Each plugin = folder `plugins/<name>/` with:
   API: state, ask, SSE events, voice, files (only files directly in Documents\Jarvis, by id), approvals,
   job cancel. Phone approvals (the user's decision, 2026-12-14): only job/protocol/schedule ones, never
   payments, deleting, calls or the hidden browser's `press_final` (`phone_may_answer`), with the PIN; the engine takes them on bus topic
-  `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js` as is
+  `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js`, `tokens.css` and the fonts as they are
+- The phone app's control (2026-12-25): `POST /api/control/<action>` → bus topic `"phone_control"` → `ui/phone_control.py`
+  (`ACTIONS`), so the phone reaches nothing else. A tap is the yes, like a click in the window. `TAPS` act at once; `NEEDS_PIN`
+  (sleep, switches, protocols, seeing the screen) opens for 5 minutes with one right PIN, which never answers an approval. A new
+  action goes in exactly one of the two sets (a test checks). The chat is no way around it: `core/phone_pin.py` `pin_missing`
+  guards "good night", protocols by name and the screen tools (`SHOWS_THE_SCREEN`) for channel "phone". Nothing works in private chat; the tool log keeps no arguments
+- Phone setup and notifications: `connect.py` finds Tailscale and gets the certificate itself (kept in the data folder, renewed
+  daily; a refused one is asked again after 10 minutes or "Check again"; the saved one is used while Tailscale gives none), `step` in `plugin.py` says what is missing, and the panel
+  "Your phone" (`ui/web/your_phone.js`, API method `phone(action, id)`) shows it with a QR code (`qr.py`). `push.py` is Web Push
+  (RFC 8291/8292), only to the browsers' own push services; `only_when_away` keeps them for when nobody is at the PC. Tests: the
+  autouse fixture `no_tailscale`, `tests/test_phone_app.py`, `tests/test_phone_page.py` (the page in a browser at phone size)
+- Phone pitfalls: on Windows asyncio stops listening for good after one bad accept, so `look_after` knocks on its own port each
+  minute (`answers`). A sleeping PC never refuses, so every request has a time limit and a silent event stream is hung up after
+  50 s. An iPhone's Home Screen app has its own storage (pair there), opens no new pages (files show in a dialog), and allows
+  sound, sharing and the notification question only right after a tap. Bump `CACHE` in `sw.js` with every change of the page
 - Phone calls (`plugins/calls`, `brain/calls.py`, `voice/call_pipeline.py`; roadmap phase 7): `calls__plan`
   (safe) checks the number (`check_number`: E.164, never emergency/short or premium-rate numbers) and fills
   safe limits (commit nothing unless the user said so for that call, forbidden facts); `calls__place`

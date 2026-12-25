@@ -1,10 +1,20 @@
 {
+  "id": "/",
   "name": "Jarvis",
   "short_name": "Jarvis",
+  "description": "Your assistant and your PC, from your phone",
   "start_url": "/",
   "share_target": {"action": "/", "method": "GET", "params": {"title": "title", "text": "text", "url": "url"}},
   "display": "standalone",
-  "background_color": "#070b14",
-  "theme_color": "#070b14",
-  "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]
+  "background_color": "#09110c",
+  "theme_color": "#09110c",
+  "icons": [
+    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "shortcuts": [
+    {"name": "Talk to Jarvis", "url": "/?tab=chat", "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]},
+    {"name": "Control", "url": "/?tab=control", "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]}
+  ]
 }

@@ -6,6 +6,7 @@ TurnLog is filled in by the voice engine while a turn happens. find_problems loo
 finished rows and says in plain words what seems to have gone wrong, with simple rules and
 no AI: so it is free, instant and the same every time.
 """
+import asyncio
 import base64
 import json
 import re
@@ -20,6 +21,7 @@ import numpy as np
 
 from core import instant
 from core.latency import NEW_TURN_MARKERS, ROUTE_TARGETS, breakdown
+from core.loops import spawn
 from core.paths import DATA_DIR
 from core.privacy import logged_args
 from core.replies import spoken_part
@@ -77,8 +79,18 @@ class TurnLog:
                               (time.time(), how, secs, kept))
         self.turn = {"id": row.lastrowid, "actions": [], "text_kept": kept}
         if audio and self.keep_recordings():
-            starred = {turn_id for (turn_id,) in self.db.execute("SELECT id FROM turns WHERE starred = 1")}
-            save_recording(self.folder, row.lastrowid, audio, sample_rate, starred)
+            starred = frozenset(
+                turn_id for (turn_id,) in self.db.execute("SELECT id FROM turns WHERE starred = 1")
+            )
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                save_recording(self.folder, row.lastrowid, audio, sample_rate, starred)
+            else:
+                spawn(
+                    asyncio.to_thread(save_recording, self.folder, row.lastrowid, audio, sample_rate, starred),
+                    "save turn recording",
+                )
 
     def current_id(self) -> int | None:
         """The talk-log row of the open turn: its performance row points at it."""

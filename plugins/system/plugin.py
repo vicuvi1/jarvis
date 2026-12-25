@@ -628,6 +628,13 @@ class SystemPlugin(BasePlugin):
         Moving a slider is not an action to undo."""
         return get_volume() if level is None else set_volume(level)
 
+    async def speakers_now(self) -> tuple[int | None, bool]:
+        """(volume, muted) for the phone's Control page; (None, False) without speakers."""
+        try:
+            return get_volume(), is_muted()
+        except Exception:  # noqa: BLE001 - no sound device
+            return None, False
+
     async def change_speakers(self, level: int | None, muted: bool
                               ) -> tuple[AudioState, AudioState, str]:
         """Set the speakers (level None keeps it) and offer "undo that" for exactly what changed.

@@ -10,6 +10,7 @@ clip, and DISK_BUDGET_BYTES on disk. A clip is 16-bit mono at 22-24 kHz, about 4
 every voice change starts a new set. Past the budget the least recently used clips are removed
 until DISK_KEEP_BYTES are left. Only this cache's own files are ever removed.
 """
+import asyncio
 import hashlib
 import os
 import re
@@ -68,16 +69,19 @@ class ReplyCache:
 
     async def run_tts(self, text: str, context_id: str):
         original = text
+        speaker = self.speaker(context_id, original) if hasattr(self, "speaker") else "local"
+        local_english = (speaker == "local" and getattr(self, "english_delivery", False)
+                         and not (getattr(self, "second", None) and self.second_for(original)))
         if self.style:
             style = self.style()
-            if getattr(self, "english_delivery", False):
+            if local_english:
                 text = delivery(text, style)
             speed = rate_for(text, style)
             if hasattr(self._settings, "speed"):
                 self._settings.speed = speed
             elif hasattr(self._settings, "length_scale"):
                 self._settings.length_scale = 1 / speed
-        if getattr(self, "english_delivery", False):
+        if local_english:
             text = spoken_english(text)
         self.from_cache = False
         if not allowed(original):
@@ -88,16 +92,15 @@ class ReplyCache:
 
         # Pipecat resamples these source frames at playback. The output rate
         # is still unset during warm-up and can change without changing the clip.
-        speaker = self.speaker(context_id) if hasattr(self, "speaker") else "local"
         key = self._identity(text, speaker)
-        if key not in self._replies and (saved := self._load(key)):
+        if key not in self._replies and (saved := await asyncio.to_thread(self._load, key)):
             self._remember(key, saved)
         if key in self._replies:
             chunks = self._replies[key]
             self._replies.move_to_end(key)
             self.from_cache = True
             if hasattr(self, "speaker"):
-                self.last_voice = "edge" if speaker.startswith("edge") else None
+                self.last_voice = speaker.split(":", 1)[0] if speaker != "local" else None
                 self.fallback = self.why_local(context_id) if speaker == "local" else ""
             await self.stop_ttfb_metrics()
             for audio, rate, channels in chunks:
@@ -121,15 +124,15 @@ class ReplyCache:
         # Interrupted generators never reach this point. A voice that took over halfway
         # (the online voice failed) is not the one the key names, and a phrase the online
         # voice cut short is never complete.
-        spoken_by = self.speaker(context_id) if hasattr(self, "speaker") else "local"
+        spoken_by = self.speaker(context_id, original) if hasattr(self, "speaker") else "local"
         complete = getattr(self, "phrase_complete", True)
         if 0 < size <= MAX_BYTES_PER_REPLY and spoken_by == speaker and complete:
             self._remember(key, chunks)
-            self._save(key, chunks)
+            await asyncio.to_thread(self._save, key, chunks)
 
     def _identity(self, text: str, speaker: str) -> tuple:
         """Everything that changes the sound, and nothing else."""
-        if speaker.startswith("edge"):
+        if speaker != "local":
             return (FORMAT_VERSION, speaker, text)
         settings = self._settings
         return (FORMAT_VERSION, self.voice_engine, text, settings.voice, settings.language,

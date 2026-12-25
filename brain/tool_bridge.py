@@ -19,6 +19,7 @@ from brain.confirm import ConfirmGate, PendingAction
 from core.actions import action_key
 from core.approvals import new_id
 from core.db import log_tool_call
+from core.phone_pin import SEE_SCREEN, pin_missing
 from core.plugin import Tool, ToolResult, result_text
 from core.plugin_manager import PluginManager
 
@@ -37,7 +38,11 @@ IMAGE_NOTE = (
 
 
 NOT_FOR_VOICE = ("hidden_browser__", "clock__now")
-SKIP_WHEN_NOT_READY = {"coding", "phone", "todo", "google", "telegram"}
+SHOWS_THE_SCREEN = {"screen__look", "windows_mcp__Snapshot"}
+SKIP_WHEN_NOT_READY = {
+    "coding", "phone", "todo", "google", "telegram",
+    "lights", "money", "notion", "gemini", "companion", "calls",
+}
 
 
 def tool_sources(manager: PluginManager, mcp=None) -> list:
@@ -114,8 +119,9 @@ def register_tools(
     are parked in the confirm gate and the prompt is spoken; the router runs them on a yes."""
     for source in tool_sources(manager, mcp):
         for full_name, (_, tool) in source.tools().items():
-            llm.register_function(full_name, make_handler(full_name, tool, source, confirm, on_say,
-                                                          getattr(manager, "actions", None)))
+            llm.register_function(full_name, make_handler(
+                full_name, tool, source, confirm, on_say, getattr(manager, "actions", None),
+                lambda: pin_missing(manager.bus, manager.current_request)))
 
 
 def routine_navigation(name: str, args: dict) -> bool:
@@ -135,8 +141,9 @@ def routine_navigation(name: str, args: dict) -> bool:
     return False
 
 
-def make_handler(full_name, tool, source, confirm, on_say, actions=None):
-    """actions: the journal (core/actions.py); every "confirm" tool runs through run_once."""
+def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=None):
+    """actions: the journal (core/actions.py); every "confirm" tool runs through run_once.
+    locked: whether this turn came from a phone without its PIN (core/phone_pin.py)."""
     actions = actions or getattr(source, "actions", None)
 
     async def once(args: dict, request_id: str) -> ToolResult:
@@ -203,6 +210,10 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None):
             )
             on_say(prompt)
             await params.llm.push_frame(TTSSpeakFrame(prompt, append_to_context=False))
+            return
+        if full_name in SHOWS_THE_SCREEN and locked and await locked():
+            log_tool_call(source.db, *full_name.split("__", 1), args, "refused: phone without PIN")
+            await params.result_callback(f"Error: {SEE_SCREEN}")
             return
         result = await source.run_tool(full_name, args)
         if hasattr(confirm, "ran"):

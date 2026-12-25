@@ -42,6 +42,7 @@ from datetime import date, datetime, timedelta
 from core.idle import seconds_since_input
 from core.loops import keep_running
 from core.paths import DATA_DIR
+from core.phone_pin import SLEEP, pin_missing
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from plugins.morning.sleep import (
     FALL_ASLEEP_MINUTES,
@@ -1021,7 +1022,9 @@ class MorningPlugin(BasePlugin):
         elif alarm:
             soon = alarm.date() <= date.today() + timedelta(days=1)
             parts.append(f"I'll wake you at {alarm:%H:%M}" + ("." if soon else f" on {alarm:%A}."))
-        if self.setting("sleep_pc"):
+        if self.setting("sleep_pc") and await pin_missing(self.ctx.bus, self.ctx.current_request()):
+            parts.append(SLEEP)
+        elif self.setting("sleep_pc"):
             parts.append(f"The PC goes to sleep in {SLEEP_AFTER_SECS} seconds.")
             turn_screens_off()
             self.sleep_pc_in(SLEEP_AFTER_SECS)

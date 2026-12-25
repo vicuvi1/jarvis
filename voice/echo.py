@@ -22,6 +22,7 @@ from pipecat.transports.local.audio import (
 STEPS_PER_SEC = 100
 SMOOTHING = 0.9
 MAX_BACKLOG_SECS = 4
+ECHO_TAIL_STEPS = 50  # 0.5 s acoustic room tail after the last played speaker audio
 
 
 def power(audio: bytes) -> float:
@@ -38,25 +39,41 @@ class EchoCanceller(BaseAudioFilter):
     WebRTC works in steps of 10 ms. Each step of mic audio is paired with the next step of
     played audio, or with silence when Jarvis is quiet. Both move at the same speed, so the
     delay between a sound and its echo stays the same, which is what WebRTC needs to find it.
+    Noise suppression and a high-pass filter clean room hum and hiss before VAD and STT.
     """
 
     def __init__(self):
-        self.canceller = AudioProcessingModule(echo_cancellation=True)
+        self.canceller = AudioProcessingModule(
+            echo_cancellation=True,
+            noise_suppression=True,
+            high_pass_filter=True,
+        )
         self.mic_rate = 16000
         self.speaker_rate = 24000
         self.waiting = bytearray()
+        self._mic_leftover = bytearray()
+        self.echo_active_steps = 0
         self.measurements = None
         self.power_before = 1.0
         self.power_after = 1.0
 
     async def start(self, sample_rate: int):
         self.mic_rate = sample_rate
+        self._mic_leftover.clear()
 
     async def stop(self):
-        self.waiting.clear()
+        self.clear_played()
+        self._mic_leftover.clear()
 
     async def process_frame(self, frame):
         pass
+
+    def clear_played(self):
+        """Drop queued speaker reference audio after Stop or barge-in so stale echo is not subtracted."""
+        self.waiting.clear()
+        self.echo_active_steps = 0
+        self.power_before = 1.0
+        self.power_after = 1.0
 
     def played(self, audio: bytes, rate: int):
         if rate != self.speaker_rate:
@@ -68,30 +85,48 @@ class EchoCanceller(BaseAudioFilter):
             del self.waiting[:min(excess, len(self.waiting))]
         self.waiting += audio
 
-    def next_played(self) -> bytes:
+    def next_played(self) -> tuple[bytes, bool]:
         size = self.speaker_rate // STEPS_PER_SEC * 2
+        has_audio = bool(self.waiting)
         step = bytes(self.waiting[:size])
         del self.waiting[:size]
-        return step.ljust(size, b"\0")
+        return step.ljust(size, b"\0"), has_audio
 
     async def filter(self, audio: bytes) -> bytes:
         size = self.mic_rate // STEPS_PER_SEC * 2
+        self._mic_leftover += audio
+        usable = len(self._mic_leftover) - (len(self._mic_leftover) % size)
+        if not usable:
+            return b""
+        chunk = bytes(self._mic_leftover[:usable])
+        del self._mic_leftover[:usable]
         cleaned = bytearray()
-        for start in range(0, len(audio), size):
-            self.canceller.process_reverse_stream(
-                ten_ms_frame(self.next_played(), self.speaker_rate))
-            mic = ten_ms_frame(audio[start:start + size], self.mic_rate)
+        for start in range(0, usable, size):
+            played, has_audio = self.next_played()
+            if has_audio:
+                self.echo_active_steps = ECHO_TAIL_STEPS
+            elif self.echo_active_steps > 0:
+                self.echo_active_steps -= 1
+            self.canceller.process_reverse_stream(ten_ms_frame(played, self.speaker_rate))
+            mic = ten_ms_frame(chunk[start:start + size], self.mic_rate)
             self.canceller.process_stream(mic)
             cleaned += mic.data.tobytes()
-        self.power_before = SMOOTHING * self.power_before + (1 - SMOOTHING) * power(audio)
-        self.power_after = SMOOTHING * self.power_after + (1 - SMOOTHING) * power(cleaned)
+        cleaned_bytes = bytes(cleaned)
+        if self.echo_active_steps > 0:
+            self.power_before = SMOOTHING * self.power_before + (1 - SMOOTHING) * power(chunk)
+            self.power_after = SMOOTHING * self.power_after + (1 - SMOOTHING) * power(cleaned_bytes)
+        else:
+            self.power_before = 1.0
+            self.power_after = 1.0
         if self.measurements is not None:
-            self.measurements.append(10 * float(np.log10(power(cleaned) / 32768**2)))
-        return bytes(cleaned)
+            self.measurements.append(10 * float(np.log10(power(cleaned_bytes) / 32768**2)))
+        return cleaned_bytes
 
     def lost_db(self) -> float:
-        """How much quieter the mic audio of the last moment became: about 40 dB when it only
-        heard Jarvis, little when the user was talking."""
+        """How much quieter the mic audio of the last moment became while Jarvis was playing:
+        about 40 dB when it only heard Jarvis, little when the user was talking, 0 when quiet."""
+        if self.echo_active_steps <= 0:
+            return 0.0
         return 10 * float(np.log10(self.power_before / self.power_after))
 
 

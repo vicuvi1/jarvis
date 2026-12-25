@@ -1,55 +1,69 @@
-/* The companion page: chat, tasks, approvals and files, talking to Jarvis on the PC.
-   The device token stays in this browser's storage; every API call sends it. */
+/* Pairing, chat, calling Jarvis, tasks, approvals and files, and the live connection to the PC.
+   Loaded last: phone.js has the helpers, control.js the Home and Control pages. */
 
-const $ = (id) => document.getElementById(id);
-let token = localStorage.getItem("jarvis-token") || "";
-let state = null;
 const waiting = new Map();
 const early = new Map();
+let sending = 0; // things on their way: the chat isn't drawn again meanwhile
+let drawLater = false; // it should have been: a phone that shows its camera leaves the page for a moment
 
-function make(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-/* answer.js opens links through the desktop app; here they open in the phone's browser. */
-window.pywebview = { api: { open_link: (url) => window.open(url, "_blank", "noopener") } };
-
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    ...options, headers: { Authorization: `Bearer ${token}`, ...(options.headers || {}) },
-  });
-  if (response.status === 401) {
-    forget();
-    throw new Error("Not paired");
-  }
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Something went wrong");
-  return data;
-}
-
-function forget() {
-  token = "";
-  localStorage.removeItem("jarvis-token");
-  $("app").hidden = true;
-  $("pair").hidden = false;
+function sent() {
+  sending -= 1;
+  if (sending || !drawLater) return;
+  refresh().then(drawChat).catch(() => {});
 }
 
 $("pair-form").onsubmit = async (event) => {
   event.preventDefault();
   $("pair-error").textContent = "";
-  const response = await fetch("/api/pair", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code: $("code").value.replace(/\D/g, ""), pin: $("pin").value,
-                           name: $("device-name").value }),
-  });
+  let response;
+  try {
+    response = await fetch("/api/pair", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: $("code").value.replace(/\D/g, ""), pin: $("pin").value,
+                             name: $("device-name").value }),
+    });
+  } catch {
+    return ($("pair-error").textContent = "I can't reach your PC. Is Tailscale on, here and there?");
+  }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) return ($("pair-error").textContent = data.error || "That didn't work.");
+  if (!response.ok) {
+    if (response.status === 403) {
+      scanned = ""; // a code works once, also a wrong try
+      showPairing();
+    }
+    return ($("pair-error").textContent = data.error || "That didn't work.");
+  }
+  $("pair-form").reset();
+  scanned = "";
   token = data.token;
   localStorage.setItem("jarvis-token", token);
   start();
+};
+
+/* The QR code on the PC opens this page with "#code=123456": then only the PIN is missing. It is kept
+   while this phone still has an old token, in case the PC has forgotten that one. */
+let scanned = "";
+let inSafari = false; // the user of an iPhone wants it without the Home Screen
+const HOW = $("pair-how").textContent;
+
+function takeCode() {
+  scanned = /^#code=(\d{6})$/.exec(location.hash)?.[1] || "";
+  if (scanned) history.replaceState(null, "", "/");
+}
+
+function showPairing() {
+  const installFirst = onIphone() && !installed() && !inSafari;
+  $("install-first").hidden = !installFirst;
+  $("pair-form").hidden = installFirst;
+  $("install-code").textContent = scanned ? `${scanned.slice(0, 3)} ${scanned.slice(3)}` : "from the PC";
+  $("code").value = scanned;
+  $("code-field").hidden = Boolean(scanned);
+  $("pair-how").textContent = installFirst ? "Two steps first, then it works like any app on your iPhone."
+    : scanned ? "Almost done. Choose a PIN for this phone." : HOW;
+}
+$("pair-here").onclick = () => {
+  inSafari = true;
+  showPairing();
 };
 
 /* Chat */
@@ -63,16 +77,20 @@ function addMessage(role, text) {
   return message;
 }
 
+const SLOW_MS = 60000;
+
 async function ask(text) {
   addMessage("you", text);
-  const pending = addMessage("jarvis waiting", "…");
+  const pending = addMessage("jarvis waiting", "Thinking…");
+  sending += 1;
   try {
-    const { request_id } = await api("/api/ask", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    const { request_id } = await (await post("/api/ask", { text })).json();
     expect(request_id, pending);
   } catch (error) {
     pending.textContent = error.message;
+    toast(error.message, true);
   }
+  sent();
 }
 
 /* An instant reply can arrive before the answer to the request itself. */
@@ -80,7 +98,12 @@ function expect(requestId, pending) {
   if (early.has(requestId)) {
     showReply(pending, early.get(requestId));
     early.delete(requestId);
-  } else waiting.set(requestId, pending);
+  } else {
+    waiting.set(requestId, pending);
+    setTimeout(() => {
+      if (waiting.get(requestId) === pending) pending.textContent = "Still waiting. Jarvis may be busy at the PC. The answer comes here.";
+    }, SLOW_MS);
+  }
 }
 
 function showReply(pending, text) {
@@ -105,6 +128,7 @@ $("photo-file").onchange = async () => {
   $("photo-file").value = "";
   if (!file) return;
   const note = addMessage("jarvis waiting", "Sending the photo…");
+  sending += 1;
   try {
     const picture = await createImageBitmap(file);
     const scale = Math.min(1, 1600 / Math.max(picture.width, picture.height));
@@ -118,7 +142,9 @@ $("photo-file").onchange = async () => {
     $("ask").focus();
   } catch (error) {
     note.textContent = error.message || "That photo couldn't be sent.";
+    toast(note.textContent, true);
   }
+  sent();
 };
 
 /* "Share" in another app (Android, once Jarvis is on the home screen) opens this page with the text. It only
@@ -128,85 +154,167 @@ function takeShared() {
   const parts = ["title", "text", "url"].map((name) => shared.get(name)).filter(Boolean);
   if (!parts.length) return;
   history.replaceState(null, "", "/");
+  openTab("chat");
   $("ask").value = [...new Set(parts)].join(" ").slice(0, 1000);
   $("ask").focus();
 }
-takeShared();
 
+const LONGEST_NOTE_MS = 115000; // the PC listens to two minutes
 let recorder = null;
+
+function dropRecording() {
+  if (!recorder) return;
+  recorder.dropped = true;
+  recorder.stop();
+}
+
 $("record").onclick = async () => {
   if (recorder) return recorder.stop();
+  if (call.on) return stopCall();
+  $("record").disabled = true; // a second tap while the phone asks for the microphone
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch {
-    return addMessage("jarvis", "The microphone isn't allowed for this page.");
+    return toast("Allow the microphone for Jarvis in your phone's settings.", true);
+  } finally {
+    $("record").disabled = false;
   }
   const chunks = [];
-  recorder = new MediaRecorder(stream);
+  const mine = (recorder = new MediaRecorder(stream));
+  const tooLong = setTimeout(() => mine.stop(), LONGEST_NOTE_MS);
   recorder.ondataavailable = (event) => chunks.push(event.data);
   recorder.onstop = async () => {
     stream.getTracks().forEach((track) => track.stop());
     $("record").classList.remove("on");
+    $("record").setAttribute("aria-label", "Voice note");
     recorder = null;
+    clearTimeout(tooLong);
+    if (mine.dropped) return;
+    sending += 1;
     const pending = addMessage("jarvis waiting", "Listening to your voice note…");
     try {
       const { text, request_id } = await api("/api/voice", { method: "POST", body: new Blob(chunks) });
-      pending.before(Object.assign(make("div", "msg you"), { textContent: `🎙 ${text}` }));
-      pending.textContent = "…";
+      pending.before(make("div", "msg you", text));
+      pending.textContent = "Thinking…";
       expect(request_id, pending);
     } catch (error) {
       pending.textContent = error.message;
+      toast(error.message, true);
     }
+    sent();
   };
   recorder.start();
   $("record").classList.add("on");
+  $("record").setAttribute("aria-label", "Stop and send");
 };
 
 /* Calling Jarvis: hands-free, like a phone call. Free: it runs over Tailscale like the rest of
-   the page. A sentence ends after a second of quiet; it goes up as a voice note, and the
-   spoken part of the answer is read out by the phone's own voice. The mic rests meanwhile. */
+   the page. It records all the time while it listens, so the first word isn't cut off; a sentence
+   ends after a second of quiet and goes up as a voice note, and the spoken part of the answer is
+   read out by the phone's own voice. The mic rests meanwhile. */
 
 const call = { on: false, stream: null, context: null, meter: null, recorder: null, state: "",
-               loudAt: 0, quietSince: 0, floor: 0.01, timer: null, lock: null, timeout: null };
+               startedAt: 0, loudAt: 0, quietSince: 0, floor: 0.01, timer: null, lock: null, timeout: null };
 const QUIET_MS = 1000;
 const LONGEST_MS = 30000;
+const SHORTEST_MS = 250; // a click or a cough
+const NOTHING_SAID_MS = 8000; // then the recording starts again, so it never gets long
 
 function callState(state, words) {
   call.state = state;
-  $("call-state").textContent = words;
+  $("call-state").textContent = $("talk-label").textContent = words;
+  $("call").dataset.state = state;
 }
 
 async function startCall() {
-  try {
-    call.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-  } catch {
-    return addMessage("jarvis", "The microphone isn't allowed for this page.");
-  }
+  if (call.on) return;
   call.on = true;
+  const mine = (call.id = {});
+  // Both only work right after a tap on an iPhone, so before the question about the microphone
+  speechSynthesis.speak(new SpeechSynthesisUtterance(""));
   call.context = new AudioContext();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch {
+    if (call.id !== mine) return;
+    stopCall();
+    return toast("Allow the microphone for Jarvis in your phone's settings.", true);
+  }
+  if (call.id !== mine) return stream.getTracks().forEach((track) => track.stop()); // ended while the phone asked
+  call.stream = stream;
+  stream.getAudioTracks()[0].onended = () => call.id === mine && micGone();
+  await call.context.resume();
+  if (call.id !== mine) return;
   call.meter = call.context.createAnalyser();
   call.meter.fftSize = 1024;
   call.context.createMediaStreamSource(call.stream).connect(call.meter);
-  call.lock = await navigator.wakeLock?.request("screen").catch(() => null);
   $("call").classList.add("on");
   $("call-bar").hidden = false;
-  callState("listening", "Listening…");
   call.timer = setInterval(callTick, 50);
+  callListen();
+  stayOn();
+}
+
+/* The screen stays on during a call. The phone lets go of this each time the page is left. */
+async function stayOn() {
+  const lock = await navigator.wakeLock?.request("screen").catch(() => null);
+  if (call.on) call.lock = lock;
+  else lock?.release();
+}
+
+function micGone() {
+  stopCall();
+  toast("The phone took the microphone away. Tap Talk to Jarvis to go on.", true);
+}
+
+/* Back after a locked screen or a real phone call: the sound was paused, or the microphone is gone. */
+async function wakeCall() {
+  if (!call.stream) return;
+  if (call.stream.getAudioTracks()[0].readyState === "ended") return micGone();
+  stayOn();
+  await call.context.resume().catch(() => {});
+  if (call.state === "listening") callListen();
 }
 
 function stopCall() {
+  if (!call.on) return;
   call.on = false;
+  call.id = null;
   clearInterval(call.timer);
   clearTimeout(call.timeout);
-  if (call.recorder && call.recorder.state !== "inactive") { call.recorder.onstop = null; call.recorder.stop(); }
-  call.recorder = null;
+  endRecording(false);
   call.stream?.getTracks().forEach((track) => track.stop());
   call.context?.close();
   call.lock?.release?.();
+  call.stream = call.context = call.lock = null;
   speechSynthesis.cancel();
   $("call").classList.remove("on");
+  $("talk-label").textContent = "Talk to Jarvis";
   $("call-bar").hidden = true;
+}
+
+function callListen() {
+  if (!call.on) return;
+  clearTimeout(call.timeout);
+  endRecording(false);
+  callState("listening", "Listening…");
+  call.startedAt = Date.now();
+  call.loudAt = call.quietSince = 0;
+  const chunks = [];
+  const mine = (call.recorder = new MediaRecorder(call.stream));
+  mine.ondataavailable = (event) => chunks.push(event.data);
+  mine.onstop = () => mine.wanted && sendCallSentence(new Blob(chunks));
+  mine.start();
+}
+
+function endRecording(wanted) {
+  const mine = call.recorder;
+  call.recorder = null;
+  if (!mine || mine.state === "inactive") return;
+  mine.wanted = wanted;
+  mine.stop();
 }
 
 function level() {
@@ -219,54 +327,58 @@ function callTick() {
   if (!call.on || call.state !== "listening") return;
   const now = Date.now();
   const loud = level();
-  if (!call.recorder) call.floor = call.floor * 0.95 + loud * 0.05;
-  const speaking = loud > Math.max(0.02, call.floor * 3);
-  if (speaking) {
+  if (!call.loudAt) call.floor = call.floor * 0.95 + loud * 0.05;
+  if (loud > Math.max(0.02, call.floor * 3)) {
+    call.loudAt = call.loudAt || now;
     call.quietSince = 0;
-    if (!call.recorder) {
-      call.loudAt = now;
-      const chunks = [];
-      call.recorder = new MediaRecorder(call.stream);
-      call.recorder.ondataavailable = (event) => chunks.push(event.data);
-      call.recorder.onstop = () => sendCallSentence(new Blob(chunks), Date.now() - call.loudAt);
-      call.recorder.start();
-    }
-  } else if (call.recorder) {
-    call.quietSince = call.quietSince || now;
-    if (now - call.quietSince > QUIET_MS || now - call.loudAt > LONGEST_MS) {
-      callState("thinking", "Jarvis is thinking…");
-      call.recorder.stop();
-      call.recorder = null;
-    }
+  } else if (call.loudAt) call.quietSince = call.quietSince || now;
+  if (!call.loudAt) {
+    if (now - call.startedAt > NOTHING_SAID_MS) callListen();
+    return;
+  }
+  const quiet = call.quietSince && now - call.quietSince > QUIET_MS;
+  if (quiet && call.quietSince - call.loudAt < SHORTEST_MS) return callListen();
+  if (quiet || now - call.loudAt > LONGEST_MS) {
+    callState("thinking", "Jarvis is thinking…");
+    endRecording(true);
   }
 }
 
-async function sendCallSentence(blob, ms) {
+async function sendCallSentence(blob) {
   if (!call.on) return;
-  if (ms < 1300) return callState("listening", "Listening…");
-  const pending = addMessage("jarvis waiting", "…");
+  const pending = addMessage("jarvis waiting", "Thinking…");
   pending.dataset.call = "1";
+  sending += 1;
   try {
     const { text, request_id } = await api("/api/voice", { method: "POST", body: blob });
-    pending.before(Object.assign(make("div", "msg you"), { textContent: `📞 ${text}` }));
+    pending.before(make("div", "msg you", text));
+    call.timeout = setTimeout(() => call.state === "thinking" && callListen(), 45000);
     expect(request_id, pending);
-    call.timeout = setTimeout(() => call.state === "thinking" && callState("listening", "Listening…"), 45000);
   } catch (error) {
     pending.textContent = error.message;
     pending.dataset.call = "";
-    callState("listening", "Listening…");
+    callListen();
   }
+  sent();
 }
 
 function callSpeak(text) {
   if (!call.on) return;
   clearTimeout(call.timeout);
+  endRecording(false);
   const spoken = splitReply(text).spoken.replace(/[*_#`>|]/g, " ").trim();
-  if (!spoken) return callState("listening", "Listening…");
+  if (!spoken) return callListen();
   callState("speaking", "Jarvis is speaking…");
   const line = new SpeechSynthesisUtterance(spoken);
-  line.lang = document.documentElement.lang || "en";
-  line.onend = line.onerror = () => call.on && setTimeout(() => callState("listening", "Listening…"), 300);
+  line.lang = state?.language || "en";
+  const over = () => {
+    if (call.line !== line) return;
+    call.line = null;
+    call.timeout = setTimeout(callListen, 300);
+  };
+  call.line = line; // also keeps it: some browsers drop a line that nothing holds, and never say that it ended
+  line.onend = line.onerror = over;
+  call.timeout = setTimeout(over, 6000 + spoken.length * 110);
   speechSynthesis.speak(line);
 }
 
@@ -275,84 +387,136 @@ $("hang-up").onclick = stopCall;
 
 /* Tasks, approvals, files */
 
-function fill(list, items, draw, empty) {
-  list.replaceChildren(...(items.length ? items.map(draw) : [make("li", "empty", empty)]));
-}
+const JOB_WORDS = { queued: "Waiting for its turn", working: "Working", waiting: "Waiting", needs_you: "Needs you", paused: "Paused",
+  verifying: "Checking", done: "Done", partial: "Partly done", failed: "Didn't work", cancelled: "Cancelled", uncertain: "May have run" };
+const GOING_ON = ["queued", "working", "waiting", "needs_you", "paused", "verifying"];
 
 function drawJob(job) {
-  const item = make("li");
-  item.append(make("span", "status", job.status.replace("_", " ")), make("span", "", job.goal));
-  if (["queued", "working", "waiting", "needs_you", "paused", "verifying"].includes(job.status)) {
-    const cancel = make("button", "", "Cancel");
-    cancel.onclick = async () => {
+  const item = make("li", "job");
+  const words = make("div");
+  words.append(make("span", "", job.goal), make("small", job.status === "needs_you" ? "amber" : "", JOB_WORDS[job.status] || job.status));
+  item.append(words);
+  if (GOING_ON.includes(job.status)) {
+    const cancel = button("Cancel", async () => {
       cancel.disabled = true;
-      const { said } = await api(`/api/jobs/${job.id}/cancel`, { method: "POST" });
-      item.append(make("small", "", said));
+      try {
+        toast((await api(`/api/jobs/${job.id}/cancel`, { method: "POST" })).said);
+      } catch (error) {
+        toast(error.message, true);
+      }
       refresh();
-    };
-    const row = make("div", "row");
-    row.append(cancel);
-    item.append(row);
+    });
+    item.append(cancel);
   }
   return item;
 }
 
 function drawApproval(approval) {
-  const item = make("li");
-  item.append(make("span", "", approval.summary));
-  if (approval.preview) item.append(make("small", "", approval.preview));
-  const row = make("div", "row");
+  const item = make("article", "card needs");
+  item.append(make("b", "", approval.summary));
+  if (approval.preview) item.append(make("p", "preview", approval.preview));
   if (approval.phone_ok && state.can_approve) {
-    for (const yes of [false, true]) {
-      const button = make("button", "", yes ? "Yes" : "No");
-      button.onclick = () => answer(approval, yes, item);
-      row.append(button);
-    }
-  } else {
-    row.append(make("small", "", "Answer this one at the PC."));
-  }
-  item.append(row);
+    const row = make("div", "answers");
+    row.append(button("No", () => answer(approval, false, item)), button("Yes", () => answer(approval, true, item), "main"));
+    item.append(row);
+  } else item.append(make("small", "", "Answer this one at the PC."));
   return item;
-}
-
-function askPin(question) {
-  return new Promise((resolve) => {
-    $("pin-question").textContent = question;
-    $("pin-answer").value = "";
-    $("pin-dialog").onclose = () => resolve($("pin-dialog").returnValue === "ok" ? $("pin-answer").value : null);
-    $("pin-dialog").showModal();
-  });
 }
 
 async function answer(approval, yes, item) {
-  const pin = await askPin(`${yes ? "Approve" : "Decline"}: ${approval.summary}`);
-  if (pin === null) return;
-  try {
-    const { said } = await api(`/api/approvals/${approval.id}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ yes, pin }) });
-    item.replaceChildren(make("small", "", said));
-  } catch (error) {
-    item.append(make("small", "error", error.message));
+  let wrong = "";
+  for (;;) {
+    const pin = await askPin(`${yes ? "Yes" : "No"} to: ${approval.summary}`, wrong);
+    if (pin === null) return;
+    try {
+      const { said } = await (await post(`/api/approvals/${approval.id}`, { yes, pin })).json();
+      toast(said);
+      return item.remove();
+    } catch (error) {
+      if (error.message !== "Wrong PIN.") return toast(error.message, true);
+      wrong = error.message;
+    }
   }
 }
 
+const FILE_MS = 10 * 60000;
+let shownFile = null; // {file, url} while the dialog is open
+
+/* A file is shown here, and saved or shared with a second tap: a Home Screen app on an iPhone can't open
+   it in a new page, and a phone shares only right after a tap. */
+function showFile(blob, name) {
+  const url = URL.createObjectURL(blob);
+  shownFile = { file: new File([blob], name, { type: blob.type }), url };
+  $("file-name").textContent = name;
+  const kind = blob.type.split("/")[0];
+  const tag = { image: "img", video: "video", audio: "audio" }[kind];
+  const preview = tag ? make(tag) : make("p", "hint", "Save it, or share it to an app that opens it.");
+  if (tag) preview.src = url;
+  if (tag === "img") preview.alt = name;
+  else if (tag) preview.controls = preview.playsInline = true;
+  $("file-preview").replaceChildren(preview);
+  $("file-dialog").showModal();
+}
+
+$("file-save").onclick = async () => {
+  const { file, url } = shownFile;
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      return await navigator.share({ files: [file] });
+    } catch (error) {
+      if (error.name === "AbortError") return; // the user closed the share sheet
+    }
+  }
+  const link = make("a");
+  Object.assign(link, { href: url, download: file.name });
+  link.click();
+};
+$("file-close").onclick = () => $("file-dialog").close();
+$("file-dialog").onclose = () => {
+  $("file-preview").replaceChildren();
+  const { url } = shownFile;
+  setTimeout(() => URL.revokeObjectURL(url), 60000); // a download may still be reading it
+};
+
 function drawFile(file) {
-  const item = make("li");
-  const open = make("a", "", file.name);
-  open.href = "#";
-  open.onclick = async (event) => {
-    event.preventDefault();
-    const response = await fetch(`/api/files/${file.id}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (!response.ok) return item.append(make("small", "error", "It isn't there any more."));
-    window.open(URL.createObjectURL(await response.blob()), "_blank");
-  };
-  item.append(open, make("small", "", `${new Date(file.made * 1000).toLocaleString()} · ${Math.ceil(file.size / 1024)} KB`));
+  const item = make("li", "file");
+  const open = button("", async () => {
+    open.disabled = true;
+    try {
+      showFile(await (await request(`/api/files/${file.id}`, { wait: FILE_MS })).blob(), file.name);
+    } catch (error) {
+      toast(error.message, true);
+    }
+    open.disabled = false;
+  }, "open");
+  const size = file.size > 900000 ? `${(file.size / 1048576).toFixed(1)} MB` : `${Math.ceil(file.size / 1024)} KB`;
+  open.append(make("span", "", file.name),
+    make("small", "", `${new Date(file.made * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}, ${size}`));
+  item.append(open);
   return item;
 }
 
+$("send-file").onclick = () => $("file-picker").click();
+$("file-picker").onchange = async () => {
+  const file = $("file-picker").files[0];
+  $("file-picker").value = "";
+  if (!file) return;
+  $("send-file").disabled = true;
+  $("send-file").textContent = "Sending…";
+  try {
+    toast((await api("/api/files", { method: "POST", body: file, wait: FILE_MS, headers: { "X-File-Name": encodeURIComponent(file.name) } })).said);
+    refresh();
+  } catch (error) {
+    toast(error.message, true);
+  }
+  $("send-file").disabled = false;
+  $("send-file").textContent = "Send a file to the PC";
+};
+
 function showApprovals(approvals) {
   state.approvals = approvals;
-  fill($("approvals"), approvals, drawApproval, "Nothing waits for your yes.");
+  $("approvals").replaceChildren(...approvals.map(drawApproval));
+  $("home-needs").replaceChildren(...approvals.map(drawApproval));
   $("needs-count").hidden = !approvals.length;
   $("needs-count").textContent = approvals.length;
 }
@@ -360,85 +524,175 @@ function showApprovals(approvals) {
 async function refresh() {
   state = await api("/api/state");
   $("private").hidden = !state.private;
-  fill($("jobs"), state.jobs, drawJob, "No recent jobs.");
-  fill($("files"), state.files, drawFile, "Jarvis hasn't made any files yet.");
+  rows($("jobs"), state.jobs, drawJob, "No background tasks. Ask for one in the chat, like “research a weekend trip in the background”.");
+  rows($("files"), state.files, drawFile, "Nothing yet. What Jarvis makes for you shows up here.");
   showApprovals(state.approvals);
 }
 
-/* Live updates: replies to this phone's questions, approvals and jobs. */
-
-function listen() {
-  const source = new EventSourceWithToken();
-  source.onmessage = (event) => {
-    if (event.type === "reply") {
-      const pending = waiting.get(event.request_id);
-      waiting.delete(event.request_id);
-      if (pending) showReply(pending, event.text);
-      else {
-        early.set(event.request_id, event.text);
-        setTimeout(() => {
-          if (early.delete(event.request_id)) addMessage("jarvis", event.text);
-        }, 3000);
-      }
-    } else if (event.type === "note") addMessage("jarvis", event.text);
-    else if (event.type === "approvals") showApprovals(event.approvals);
-    else if (event.type === "job") refresh();
-    else if (event.type === "bye") forget();
-  };
+function refreshTab() {
+  if (tab === "home") showHome();
+  if (tab === "control") look();
+  refresh().catch(() => {});
 }
 
-/* EventSource can't send headers, so read the stream with fetch. Reconnects after a break. */
-function EventSourceWithToken() {
-  const source = { onmessage: null };
-  (async function connect() {
-    while (token) {
-      try {
-        const response = await fetch("/api/events", { headers: { Authorization: `Bearer ${token}` } });
-        if (response.status === 401) return forget();
-        $("connection").classList.add("on");
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          let end;
-          while ((end = buffer.indexOf("\n\n")) >= 0) {
-            const line = buffer.slice(0, end);
-            buffer = buffer.slice(end + 2);
-            if (line.startsWith("data: ")) source.onmessage?.(JSON.parse(line.slice(6)));
-          }
-        }
-      } catch { /* the PC is asleep or Tailscale is off: try again */ }
-      $("connection").classList.remove("on");
-      await new Promise((resolve) => setTimeout(resolve, 5000));
-    }
-  })();
-  return source;
-}
+let drawnUntil = 0; // the time of the newest line in the chat; the PC's clock
 
-for (const button of document.querySelectorAll("nav button")) {
-  button.onclick = () => {
-    for (const other of document.querySelectorAll("nav button")) other.classList.toggle("on", other === button);
-    for (const tab of document.querySelectorAll(".tab")) tab.hidden = tab.id !== `tab-${button.dataset.tab}`;
-    if (button.dataset.tab !== "chat") refresh();
-  };
-}
-
-async function start() {
-  $("pair").hidden = true;
-  $("app").hidden = false;
-  try {
-    await refresh();
-  } catch {
-    return;
-  }
+function drawChat() {
+  drawLater = sending > 0;
+  if (drawLater) return;
+  drawnUntil = state.chat.at(-1)?.ts || 0;
+  const last = [...waiting.keys()].pop();
+  const forCall = waiting.get(last)?.dataset.call;
+  waiting.clear();
   $("chat").replaceChildren();
   for (const line of state.chat) addMessage(line.role === "you" ? "you" : "jarvis", line.text);
+  if (!state.chat.length) $("chat").append(make("p", "empty", "Ask anything, or hold a conversation with the microphone. It is the same conversation as on your PC."));
+  if (last && state.chat.at(-1)?.role === "you") {
+    const pending = addMessage("jarvis waiting", "Thinking…");
+    if (forCall) pending.dataset.call = forCall;
+    waiting.set(last, pending);
+  }
+}
+
+/* Live updates while the page is open: answers, approvals and jobs. EventSource can't send the token,
+   so the stream is read with fetch. A closed page lets go of it: then answers come as notifications. */
+
+const ALERT_MS = 30000; // a timer: until a tap, or half a minute
+let refreshSoon = 0;
+
+function onEvent(event) {
+  if (event.ts && event.ts <= drawnUntil) return; // it came while the chat was being drawn with it
+  if (event.type === "reply") {
+    const pending = waiting.get(event.request_id);
+    waiting.delete(event.request_id);
+    if (pending) return showReply(pending, event.text);
+    early.set(event.request_id, event.text);
+    setTimeout(() => {
+      if (early.delete(event.request_id)) addMessage("jarvis", event.text);
+    }, 3000);
+  } else if (event.type === "note") addMessage("jarvis", event.text);
+  else if (event.type === "alert") {
+    toast(event.text, false, ALERT_MS);
+    navigator.vibrate?.([200, 100, 200]);
+    if (tab === "home") showHome();
+  }
+  else if (event.type === "approvals") showApprovals(event.approvals);
+  else if (event.type === "job") {
+    clearTimeout(refreshSoon);
+    refreshSoon = setTimeout(() => refresh().catch(() => {}), 500);
+  }
+  else if (event.type === "bye") forget();
+}
+
+let stream = null; // an AbortController while connected or trying
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const LOST_MS = 6000;
+const CONNECT_MS = 10000;
+const SILENCE_MS = 50000; // the PC says something every 20 seconds
+let lostTimer = 0;
+
+function connection(on) {
+  $("connection").textContent = on ? "Connected" : "Connecting…";
+  $("connection").classList.toggle("on", on);
+  if (on) $("lost").hidden = true;
+  if (on || !lostTimer) {
+    clearTimeout(lostTimer);
+    lostTimer = on ? 0 : setTimeout(() => ($("lost").hidden = false), LOST_MS);
+  }
+}
+
+/* A phone that changes networks or a PC that falls asleep leaves the line open but dead: too long
+   without a word means it is gone. */
+async function readStream(signal) {
+  const line = new AbortController();
+  const hangUp = () => line.abort();
+  signal.addEventListener("abort", hangUp);
+  let quiet = setTimeout(hangUp, CONNECT_MS);
+  try {
+    const response = await request("/api/events", { signal: line.signal });
+    await refresh();
+    drawChat();
+    connection(true);
+    refreshTab();
+    healPush().catch(() => {});
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      clearTimeout(quiet);
+      quiet = setTimeout(hangUp, SILENCE_MS);
+      const { value, done } = await reader.read();
+      if (done) return;
+      buffer += decoder.decode(value, { stream: true });
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const event = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (event.startsWith("data: ")) onEvent(JSON.parse(event.slice(6)));
+      }
+    }
+  } finally {
+    clearTimeout(quiet);
+    signal.removeEventListener("abort", hangUp);
+    line.abort();
+  }
+}
+
+async function listen() {
+  if (stream) return;
+  const mine = (stream = new AbortController());
+  let tries = 0;
+  while (token && !mine.signal.aborted) {
+    try {
+      await readStream(mine.signal);
+      tries = 0;
+    } catch { tries += 1; }
+    if (mine.signal.aborted) return;
+    connection(false);
+    await pause(tries < 3 ? 1000 : 4000);
+  }
+  if (stream === mine) stream = null;
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    if (token && !stream) start();
+    if (call.on) wakeCall();
+  } else if (!call.on) {
+    stream?.abort();
+    stream = null;
+  }
+});
+
+function start() {
+  $("pair").hidden = true;
+  $("app").hidden = false;
+  hello();
+  connection(false);
   listen();
 }
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
-if (token) start();
-else forget();
+/* The keyboard: an iPhone puts it over the page instead of making the page smaller. */
+const screenPart = window.visualViewport;
+function fitKeyboard() {
+  if (screenPart.scale > 1.01) return; // zoomed in with two fingers
+  const covered = innerHeight - screenPart.height > 120;
+  $("app").style.height = covered ? `${screenPart.height}px` : "";
+  document.body.classList.toggle("typing", ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) && (covered || screenPart.height < screen.height * 0.62));
+  if (covered) scrollTo(0, 0);
+  if (tab === "chat") $("chat").scrollTop = $("chat").scrollHeight;
+}
+screenPart?.addEventListener("resize", fitKeyboard);
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js");
+  navigator.serviceWorker.addEventListener("message", (event) => openTab(event.data?.tab));
+}
+takeCode();
+const wanted = new URLSearchParams(location.search).get("tab");
+takeShared();
+if (token) {
+  start();
+  if (wanted) openTab(wanted);
+} else forget();

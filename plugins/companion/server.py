@@ -1,21 +1,31 @@
 """The companion's HTTPS server (aiohttp, on Jarvis's own event loop).
 
 Everything under /api/ except /api/pair needs "Authorization: Bearer <device token>". The page
-itself (one HTML, one CSS, one JS, the manifest and a service worker for the shell) needs no
-token: it holds no data. Every request must name this PC in its Host header, and each device
+itself (HTML, CSS, scripts, icons, the manifest and a service worker for the shell) needs no
+token: it holds no data. The colours, the font and answer.js are the desktop window's own files. Every request must name this PC in its Host header, and each device
 and address gets only a few requests a minute. What the phone sends is untrusted text.
 """
 import asyncio
 import json
+import secrets
 import time
 from collections import defaultdict, deque
 from pathlib import Path
+from urllib.parse import unquote
 
 from aiohttp import web
 
+from plugins.companion.devices import PIN
+
 WEB = Path(__file__).with_name("web")
-ANSWER_JS = Path(__file__).parents[2] / "ui" / "web" / "answer.js"
+WINDOW = Path(__file__).parents[2] / "ui" / "web"
+SHARED = {"/answer.js": ("answer.js", "text/javascript"), "/tokens.css": ("tokens.css", "text/css"),
+          "/fonts/Urbanist-Latin.woff2": ("fonts/Urbanist-Latin.woff2", "font/woff2"),
+          "/fonts/Urbanist-LatinExt.woff2": ("fonts/Urbanist-LatinExt.woff2", "font/woff2")}
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/control.js": ("control.js", "text/javascript"), "/phone.js": ("phone.js", "text/javascript"),
+          "/icon-180.png": ("icon-180.png", "image/png"), "/icon-192.png": ("icon-192.png", "image/png"),
+          "/icon-512.png": ("icon-512.png", "image/png"), "/badge.png": ("badge.png", "image/png"),
           "/app.css": ("app.css", "text/css"), "/manifest.json": ("manifest.json", "application/manifest+json"),
           "/sw.js": ("sw.js", "text/javascript"), "/icon.svg": ("icon.svg", "image/svg+xml")}
 HEADERS = {
@@ -26,11 +36,24 @@ HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
 }
-PER_MINUTE = 60
+PER_MINUTE = 150
 PAIR_PER_MINUTE = 5
 MAX_TEXT = 1000
 MAX_AUDIO = 5_000_000
 MAX_PICTURE = 15_000_000
+MAX_FILE = 100_000_000
+LOOK_SECS = 2  # how soon a closed page is noticed, so an answer comes as a notification
+BEAT_SECS = 20
+
+
+async def read_all(request: web.Request, most: int) -> bytes | None:
+    """The whole body, however many pieces it comes in, or None when it is longer than `most`."""
+    data = bytearray()
+    async for chunk in request.content.iter_chunked(65536):
+        data += chunk
+        if len(data) > most:
+            return None
+    return bytes(data)
 
 
 class RateLimit:
@@ -78,8 +101,9 @@ def make_app(companion) -> web.Application:
         return response
 
     async def static(request: web.Request):
-        if request.path == "/answer.js":
-            return web.FileResponse(ANSWER_JS, headers={"Content-Type": "text/javascript"})
+        if request.path in SHARED:
+            name, kind = SHARED[request.path]
+            return web.FileResponse(WINDOW / name, headers={"Content-Type": kind})
         name, kind = STATIC[request.path]
         return web.FileResponse(WEB / name, headers={"Content-Type": kind})
 
@@ -94,10 +118,12 @@ def make_app(companion) -> web.Application:
         if not pair_limit.allows(request.remote or "?"):
             return problem(429, "Too many tries")
         data = await body(request)
+        if not PIN.match(str(data.get("pin", ""))):
+            return problem(400, "Choose a PIN of 4 to 6 digits")  # the code stays good
         token = companion.devices.pair(str(data.get("code", "")), str(data.get("pin", "")),
                                        str(data.get("name", "Phone")))
         if not token:
-            return problem(403, "Wrong or expired code, or the PIN isn't 4 to 6 digits")
+            return problem(403, "That code is wrong or too old. Show a new one at the PC")
         return web.json_response({"token": token})
 
     async def state(request: web.Request):
@@ -110,8 +136,8 @@ def make_app(companion) -> web.Application:
         return web.json_response({"request_id": await companion.ask(request["device"], text)})
 
     async def voice(request: web.Request):
-        audio = await request.content.read(MAX_AUDIO + 1)
-        if not audio or len(audio) > MAX_AUDIO:
+        audio = await read_all(request, MAX_AUDIO)
+        if not audio:
             return problem(400, "The recording is empty or too long")
         text = await companion.hear(audio)
         if not text:
@@ -119,27 +145,28 @@ def make_app(companion) -> web.Application:
         return web.json_response({"text": text, "request_id": await companion.ask(request["device"], text)})
 
     async def picture(request: web.Request):
-        data = bytearray()
-        async for chunk in request.content.iter_chunked(65536):
-            data += chunk
-            if len(data) > MAX_PICTURE:
-                return problem(400, "That picture is too big")
-        wrong = await companion.take_picture(bytes(data)) if data else "There is no picture in it"
+        data = await read_all(request, MAX_PICTURE)
+        if data is None:
+            return problem(400, "That picture is too big")
+        wrong = await companion.take_picture(request["device"], data) if data else "There is no picture in it"
         return problem(422, wrong) if wrong else web.json_response({"ok": True})
 
     async def events(request: web.Request):
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream", **HEADERS})
         await response.prepare(request)
         queue = companion.listen(request["device"])
+        written = time.monotonic()
         try:
-            while True:
+            while request.transport and not request.transport.is_closing():
                 try:
-                    event = await asyncio.wait_for(queue.get(), 20)
+                    event = await asyncio.wait_for(queue.get(), LOOK_SECS)
                     await response.write(f"data: {json.dumps(event)}\n\n".encode())
                     if event.get("type") in ("bye", "closing"):
                         break
                 except TimeoutError:
-                    await response.write(b": still here\n\n")
+                    if time.monotonic() - written > BEAT_SECS:
+                        await response.write(b": still here\n\n")
+                        written = time.monotonic()
         except (ConnectionResetError, asyncio.CancelledError):
             pass
         finally:
@@ -156,6 +183,49 @@ def make_app(companion) -> web.Application:
         return web.FileResponse(path, headers={
             "Content-Disposition": f'inline; filename="{path.name.replace(chr(34), "")}"'})
 
+    async def take_file(request: web.Request):
+        """A file from the phone, written next to its final name first, so half a file never shows."""
+        path = None if companion.ctx.is_private() else companion.place_for(unquote(request.headers.get("X-File-Name", "")))
+        if not path:
+            return problem(422, "Jarvis takes pictures, documents, sound and video, and nothing in private chat")
+        half, size = path.with_name(f"{path.stem}.tmp.{secrets.token_hex(4)}{path.suffix}"), 0
+        try:
+            with half.open("wb") as file:
+                async for chunk in request.content.iter_chunked(65536):
+                    size += len(chunk)
+                    if size > MAX_FILE:
+                        return problem(400, "That file is too big")
+                    file.write(chunk)
+            if not size:
+                return problem(400, "That file is empty")
+            half.rename(path)
+        except OSError:
+            return problem(500, "Windows couldn't save it")
+        finally:
+            half.unlink(missing_ok=True)
+        return web.json_response({"said": f"Saved as {path.name} on your PC."})
+
+    async def control(request: web.Request):
+        data = await body(request)
+        args = data.get("args")
+        status, answer = await companion.control(request["device"], request.match_info["action"],
+                                                 args if isinstance(args, dict) else {}, str(data.get("pin", "")))
+        if status == 200 and isinstance(answer["data"], bytes):
+            return web.Response(body=answer["data"], content_type="image/jpeg")
+        return web.json_response(answer, status=status)
+
+    async def push_on(request: web.Request):
+        ok = companion.subscribe(request["device"], await body(request))
+        return web.json_response({"ok": True}) if ok else problem(400, "This browser's notifications aren't supported")
+
+    async def push_off(request: web.Request):
+        companion.unsubscribe_push(request["device"])
+        return web.json_response({"ok": True})
+
+    async def leave(request: web.Request):
+        companion.forget_phone(request["device"]["id"])
+        return web.json_response({"ok": True})
+
     async def approve(request: web.Request):
         data = await body(request)
         status, text = await companion.approve(request["device"], request.match_info["approval_id"],
@@ -166,7 +236,7 @@ def make_app(companion) -> web.Application:
         return web.json_response({"said": await companion.cancel(request.match_info["job_id"])})
 
     app = web.Application(middlewares=[guard], client_max_size=MAX_AUDIO + 1024)
-    for path in [*STATIC, "/answer.js"]:
+    for path in [*STATIC, *SHARED]:
         app.router.add_get(path, static)
     app.router.add_post("/api/pair", pair)
     app.router.add_get("/api/state", state)
@@ -175,7 +245,12 @@ def make_app(companion) -> web.Application:
     app.router.add_post("/api/picture", picture)
     app.router.add_get("/api/events", events)
     app.router.add_get("/api/files", file_list)
+    app.router.add_post("/api/files", take_file)
     app.router.add_get("/api/files/{file_id}", file)
+    app.router.add_post("/api/control/{action}", control)
+    app.router.add_post("/api/push", push_on)
+    app.router.add_delete("/api/push", push_off)
+    app.router.add_delete("/api/device", leave)
     app.router.add_post("/api/approvals/{approval_id}", approve)
     app.router.add_post("/api/jobs/{job_id}/cancel", cancel)
     return app

@@ -5,6 +5,44 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.7.0", "date": "2026-12-25", "items": [
+        "Jarvis on your phone, iPhone and Android: open More > Your phone, follow the steps and scan the QR code. "
+        "It needs Tailscale, a free private network, on the PC and the phone.",
+        "Control from the phone: music, volume, lock, sleep, the PC's screen, modes, your protocols, and lights, "
+        "plugs and TVs through Home Assistant. Send text, links and files to the PC.",
+        "Talk hands-free, send a voice note or a photo, and see your calendar, timers and tasks.",
+        "Notifications on the phone while the app is closed: timers, finished tasks and questions.",
+        "Sleep, plugs and TVs, protocols and seeing the screen ask for your PIN. Music, volume, lock, modes and lights don't.",
+        "Fixed on the phone: long voice notes were cut off, the connection could stop until Jarvis was restarted, "
+        "hands-free talk missed the first word, and files didn't open in the iPhone app.",
+        "On an iPhone, add Jarvis to the Home Screen before you enter the code: the page shows you how.",
+    ]},
+    {"version": "0.6.3", "date": "2026-12-25", "items": [
+        "Cleaner microphone: WebRTC noise suppression and a high-pass filter now clean room hum "
+        "and hiss before speech recognition, and stopping Jarvis flushes leftover speaker echo.",
+        "Faster, smoother voice: online voices use a smaller speaker buffer and shorter fail-over "
+        "timeouts, local Kokoro streams audio right away, and wake listening uses a ring buffer.",
+        "Fixed: English + Romanian online speech no longer turns Romanian cities or times into "
+        "English phonetics, and OpenAI / Cartesia cloud voices fall back locally when offline.",
+        "Jarvis on your phone: easier setup with a QR code, phone controls, and push notifications.",
+    ]},
+    {"version": "0.6.2", "date": "2026-12-25", "items": [
+        "A new look: the whole window is one sheet of glass in soft light, with a new font.",
+        "Choose your accent colour: mint, gold, sky or violet, in Settings > General or in Appearance. Mini Jarvis "
+        "and the hologram follow it.",
+        "Search is in the menu now, also with Ctrl+K: find a page, a conversation or a file, or give a command.",
+        "What you spent today is in the menu, when the window is tall enough for it.",
+        "Titles, buttons and numbers move a little. Prefer it still? Set Motion to Still in Appearance.",
+        "Fixed: in a small window, the \"Yes, do it\" button could be hidden when Jarvis asked for your yes.",
+        "Fixed: in the simple chat window, the choices under the text box could overlap.",
+    ]},
+    {"version": "0.6.1", "date": "2026-12-25", "items": [
+        "Fixed: the hologram stayed on top of My things, Protocols, What I can do and reports.",
+        "Fixed: \"Didn't catch that\" stayed on the screen for good. If Windows gives Jarvis a virtual cable "
+        "in place of your microphone, it now says so.",
+        "Fixed: music commands hung when Windows' media controls were stuck.",
+        "Fixed: the hidden browser sometimes said a page didn't open when it could.",
+    ]},
     {"version": "0.6.0", "date": "2026-12-24", "items": [
         "Keep your mouse: when Jarvis works on your screen, you go on using your own windows. It waits when you "
         "cover its window, and types only when your keyboard is quiet.",
@@ -17,10 +55,6 @@ NOTES = [
         "Rather have it stop when you move the mouse? Turn off \"Keep your mouse in live mode\" in the settings "
         "of Background tasks.",
         "Fixed: \"Update now\" closed Jarvis without installing anything.",
-        "Fixed: the hologram stayed on top of My things, Protocols, What I can do and reports.",
-        "Fixed: \"Didn't catch that\" stayed on the screen for good. If Windows gives Jarvis a virtual cable "
-        "in place of your microphone, it now says so.",
-        "Fixed: music commands hung when Windows' media controls were stuck.",
     ]},
     {"version": "0.5.1", "date": "2026-12-24", "items": [
         "Talk log: Ctrl+Z can no longer bring back the words of a turn you deleted more than a minute ago.",
