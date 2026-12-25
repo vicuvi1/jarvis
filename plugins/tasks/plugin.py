@@ -2039,7 +2039,7 @@ class Worker:
 
         self.progress.end_step(call_id, "asking")
         await self.show()
-        yes = False
+        yes = expired = False
         try:
             async with asyncio.timeout_at(expires):
                 await self.ctx.bus.publish("ask_yes", {
@@ -2048,12 +2048,12 @@ class Worker:
                     "tool": action["name"] if action else "", "expires_in": ASK_WAIT_SECS})
                 yes = await answer
         except TimeoutError:
-            pass
+            expired = True
         finally:
             answer.cancel()
             if action is not None:
                 action["approval"] = ("approved" if yes else
-                                      "expired" if loop.time() >= expires else "closed")
+                                      "expired" if expired or loop.time() >= expires else "closed")
                 self.save_progress()
             await self.ctx.bus.publish("withdraw_yes", run)
         self.progress.answered(yes)

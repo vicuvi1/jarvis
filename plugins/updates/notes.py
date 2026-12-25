@@ -5,6 +5,13 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.6.1", "date": "2026-12-25", "items": [
+        "Fixed: the hologram stayed on top of My things, Protocols, What I can do and reports.",
+        "Fixed: \"Didn't catch that\" stayed on the screen for good. If Windows gives Jarvis a virtual cable "
+        "in place of your microphone, it now says so.",
+        "Fixed: music commands hung when Windows' media controls were stuck.",
+        "Fixed: the hidden browser sometimes said a page didn't open when it could.",
+    ]},
     {"version": "0.6.0", "date": "2026-12-24", "items": [
         "Keep your mouse: when Jarvis works on your screen, you go on using your own windows. It waits when you "
         "cover its window, and types only when your keyboard is quiet.",
@@ -17,10 +24,6 @@ NOTES = [
         "Rather have it stop when you move the mouse? Turn off \"Keep your mouse in live mode\" in the settings "
         "of Background tasks.",
         "Fixed: \"Update now\" closed Jarvis without installing anything.",
-        "Fixed: the hologram stayed on top of My things, Protocols, What I can do and reports.",
-        "Fixed: \"Didn't catch that\" stayed on the screen for good. If Windows gives Jarvis a virtual cable "
-        "in place of your microphone, it now says so.",
-        "Fixed: music commands hung when Windows' media controls were stuck.",
     ]},
     {"version": "0.5.1", "date": "2026-12-24", "items": [
         "Talk log: Ctrl+Z can no longer bring back the words of a turn you deleted more than a minute ago.",
