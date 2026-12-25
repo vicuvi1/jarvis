@@ -68,6 +68,8 @@
 {"id": "APP7", "area": "apps and windows", "text": "When I say the money thing I mean Excel", "expect": [{"tool": "system__remember_name", "args": {"name": "money thing", "target": "Excel"}}]},
 {"id": "APP8", "area": "apps and windows", "text": "Turn on night light in the Windows settings for me, do it on my screen", "expect": [{"tool": "tasks__on_screen", "args": {"goal": "night light"}}]},
 {"id": "APP9", "area": "apps and windows", "text": "Where do I click to add page numbers in Word? I want to do it myself", "expect": [{"tool": "tasks__guide", "args": {"goal": "page number"}}]},
+{"id": "APP10", "area": "apps and windows", "text": "open viber find mamica and write to her hi", "expect": [{"tool": "tasks__on_screen", "args": {"goal": "mamica"}}]},
+{"id": "APP11", "area": "apps and windows", "text": "Send Andrei a WhatsApp message that I'm running ten minutes late", "expect": [{"tool": "tasks__on_screen", "args": {"goal": "WhatsApp"}}]},
 
 {"id": "SND1", "area": "sound and music", "text": "I can barely hear you, make the speakers seventy percent", "expect": [{"tool": "system__set_volume", "args": {"level": 70}}]},
 {"id": "SND2", "area": "sound and music", "text": "I'm in the mood for some calm piano music", "expect": [{"tool": "media__play_song", "args": {"query": "piano"}}]},
@@ -104,6 +106,7 @@
 {"id": "HOM5", "area": "home and money", "text": "Can I afford to go out for dinner tonight?", "expect": [{"tool": "money__safe_to_spend"}]},
 {"id": "HOM6", "area": "home and money", "text": "Send the address Strada Florilor 5 to my phone", "expect": [{"tool": ["companion__send_to_phone", "phone__send"], "args": {"text": "Florilor 5"}}]},
 {"id": "HOM7", "area": "home and money", "text": "Call the hairdresser at +40 21 555 0123 and ask if they have a free spot on Saturday morning, but don't book it", "expect": [{"tool": "calls__plan", "args": {"objective": "Saturday"}}]},
+{"id": "HOM8", "area": "home and money", "text": "Call Ana on WhatsApp at +40 21 555 0124 and ask her if dinner at eight is fine", "expect": [{"tool": "calls__plan", "args": {"via": "whatsapp"}}]},
 
 {"id": "JAR1", "area": "Jarvis and the PC", "text": "My laptop is so loud and slow today, what's eating it?", "expect": [{"tool": "pc_health__look"}]},
 {"id": "JAR2", "area": "Jarvis and the PC", "text": "Something is wrong with you today, can you test yourself?", "expect": [{"tool": "selfcheck__run"}], "fine": ["housekeeping__health"]},

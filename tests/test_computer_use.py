@@ -165,6 +165,28 @@ async def test_enter_asks_except_in_a_search_field():
     computer_.end()
 
 
+async def test_a_message_in_a_chat_app_is_sent_only_after_a_yes():
+    computer_, desktop, asked, _ = hands(answers=[True, False])
+    await computer_.grant()
+    desktop.front, desktop.field = "viber", ("unknown", "")  # Viber names nothing
+    assert await computer_.run("type", {"text": "hi"}) == ("OK", False)
+    assert await computer_.run("key", {"text": "Return"}) == ("OK", False)
+    assert "sends the message to the chat that is open" in asked[0]
+    desktop.button_name = lambda x, y: computer.risk_in_type("SendToolbarButton_QMLTYPE_12")
+    _, is_error = await computer_.run("left_click", {"coordinate": [100, 50]})
+    assert is_error and "Send" in asked[1]
+    assert desktop.done == [("type", "hi"), ("press", (), "enter", 1)]
+    computer_.end()
+
+
+@pytest.mark.parametrize("made_as, risk", [
+    ("SendToolbarButton", "Send"), ("AISendButton_QMLTYPE_1418", "Send"), ("DeleteChatButton_QMLTYPE_3", "Delete"),
+    ("RoundIconButton_QMLTYPE_4", ""), ("ViberCallButton_QMLTYPE_8", ""), ("Button", ""), ("", ""),
+])
+def test_a_button_without_a_name_is_known_by_its_type(made_as, risk):
+    assert computer.risk_in_type(made_as) == risk
+
+
 async def test_enter_makes_a_new_line_in_notepad_but_asks_on_its_buttons():
     computer_, desktop, asked, _ = hands(answers=[False])
     await computer_.grant()

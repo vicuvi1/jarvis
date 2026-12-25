@@ -380,7 +380,9 @@ class TasksPlugin(BasePlugin):
                  description="Do one thing on the user's own screen right now, with their mouse "
                              "and keyboard, while they watch: click and type in an app or a "
                              "website they are logged in to (\"fill this in\", \"turn on night "
-                             "light in Settings\", \"do it on my screen\"). Only when no other "
+                             "light in Settings\", \"do it on my screen\"), or write to somebody in a "
+                             "chat app like Viber or WhatsApp (\"open Viber, find Ana and write "
+                             "hi\"): one call does all of it. Only when no other "
                              "tool of yours does it. Jarvis asks the user first. It starts with "
                              "what is on the screen and can open apps itself.",
                  input_schema={"type": "object", "properties": {"goal": {

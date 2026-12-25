@@ -211,7 +211,8 @@ class PeoplePlugin(BasePlugin):
             description=(
                 "Find a person the user knows by name or relation ('Ana', 'my sister'): their "
                 "email address, who they are, and their newest email in Gmail. Call it before "
-                "emailing someone by name, or when asked when they last heard from someone."
+                "emailing someone by name, or when asked when they last heard from someone. Not for "
+                "writing on Viber or WhatsApp: those apps know their own contacts."
             ),
             input_schema={"type": "object", "properties": {"who": {"type": "string"}},
                           "required": ["who"]},

@@ -686,12 +686,30 @@ assistant calling for you, agrees to nothing unless you allowed it for that call
 with the options that fit. Say "hang up" or "pass the call to me" at any time; "tell the call …"
 answers its questions. Emergency and premium-rate numbers are never called. No audio is recorded.
 
-Real calls cost money (every carrier charges for the normal phone network). Jarvis uses **Telnyx**,
+**On WhatsApp and Viber, for free.** "Call Ana on WhatsApp at +40 721 000 000 and ask if dinner at 8
+is fine." Jarvis opens the chat in the Windows app, checks that the number the app shows is the one in
+the plan, presses the call button and speaks to the person itself. If it can't be sure whose chat is
+open, it doesn't call. It never presses Viber Out, Viber's paid calls. The next time the name is
+enough. You need:
+
+- WhatsApp or Viber for Windows, signed in on this PC
+- the free [VB-CABLE](https://vb-audio.com/Cable), which carries Jarvis's voice into the app. Jarvis
+  sets it as that one app's microphone for the call and gives the app its own back afterwards
+
+Calls need the PC awake and unlocked, and the chat window comes to the front for a moment. You hear the
+other person through your speakers; Jarvis's side is in the task card. Jarvis can call, not answer.
+
+Phone calls cost money (every carrier charges for the normal phone network). Jarvis uses **Telnyx**,
 about $1 a month for a number plus about a cent a minute: make an account, buy a number, create a
 Call Control connection, then fill in ⚙ → Plugins → calls (provider, key, connection id, number,
 your name, your mobile). The call audio reaches this PC through **Tailscale Funnel**: run once
 `tailscale funnel --bg --https=8443 http://127.0.0.1:8767` and enter the Funnel name. Limits by
 default: 10 minutes a call, 5 calls a day, $10 a month.
+
+**Messages on Viber and WhatsApp.** "Open Viber, find Ana and write hi." After your yes Jarvis does it on
+your screen while you watch: it searches for the name, opens the chat, checks the name at the top, types
+and asks once more before it sends. When nobody or more than one person fits, it writes nothing and says
+so. To see what is on the screen, Claude gets pictures of it, so also of the chats that show.
 
 **You call Jarvis, for free.** In the companion app on your phone, tap 📞: talk hands-free, Jarvis
 answers in your phone's voice. It goes over Tailscale like the rest of the app, so it costs

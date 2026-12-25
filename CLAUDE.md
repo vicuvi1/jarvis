@@ -234,6 +234,11 @@ Haiku, easy to add many plugins over time.
   Automation Invoke, plain buttons only, never twice), `borrowed` (pointer there and back), typing that stops at the user's
   first key (pynput's `injected` tells theirs from ours; only the time is kept). The user's window is black in screenshots
   (`private_windows.grab(theirs=...)`). Esc and "stop" still end it. Tests: `tests/test_live_beside.py`
+- Messages in Viber/WhatsApp ("open Viber, find Ana and write hi") are a live mode job (`tasks__on_screen`), not a plugin: Viber's
+  contacts are encrypted and its window names nothing. How to do it is in `live.SYSTEM`; sending always asks (`CHAT_APPS` for Enter,
+  `risk_in_type` for a Send button without a name, known by its class `SendToolbarButton`). Keep both
+- Files and Windows: open a file with `core/open_file.py` `open_file` (its own daemon thread, 5 s), never by waiting for `os.startfile`:
+  it can hang forever. In tests `os.startfile` does nothing (`nothing_opens_on_the_desktop` in `tests/conftest.py`)
 - Steering live mode: `RouterProcessor.steered` offers the user's words (mic or typed at the PC, never the phone)
   on bus topic `"steer"` `{"text", "question_of", "reply"}` before intents and Claude; `TasksPlugin.steer` puts them in
   the job's inbox, `carry_out` drops the actions still planned (`steered()`), and Claude gets them as `<user_update>`
@@ -534,6 +539,15 @@ Each plugin = folder `plugins/<name>/` with:
   transcripts 30 days. Real calls need Telnyx (setting `provider`, off by default); tests use
   `tests/calls/fake_business.py`. Calling Jarvis yourself is free: the companion's 📞 call mode
   (browser VAD, voice notes up, the phone's own voice reads the spoken part)
+- Calls on WhatsApp and Viber (2026-12-25; plan field `via`, free, no Telnyx): same plan, yes, `CallSession`, guard and limits,
+  other ends. `plugins/calls/apps.py` `AppLine` opens the chat by link and presses the buttons through UI Automation in the
+  line's own thread; before pressing, the number the app shows must equal the plan's, and "Viber Out" (paid) is never
+  pressed: keep both rules. `voice/app_audio.py`: the app's own sound through Windows' process loopback (`AppSound`), Jarvis's voice
+  through VB-CABLE, set as that app's microphone only (`AppMicrophone`; what it had is in `data/call_microphone.json` until it is
+  back). The plugin watches the window (`watch_app`): `call["answered"]` and `call["gone"]` tell the pipeline, and a call whose app
+  doesn't record from the cable ends (`NO_VOICE`). The call id is noted before the button is pressed, so a retry never rings twice.
+  `ducker.leave_alone` keeps the app loud. Our code's sentences exist in English and Romanian (`SAYINGS`). The apps' button names
+  and ids are constants at the top of `apps.py`: look there first when an app update breaks calls. Tests: `tests/test_app_calls.py`
 - ntfy (`plugins/phone`): full text only for the categories ticked in setting `alerts_phone` (default
   timer, reminder, alarm, job_done, approval); the others get one line without details (`REDACTED`),
   "other" gets nothing; nothing in private mode; errors log only the status, never the topic

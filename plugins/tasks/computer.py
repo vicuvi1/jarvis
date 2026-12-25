@@ -66,6 +66,8 @@ RISKY = re.compile(
     r"submit|post|publish|share|transfer|confirm|accept|agree|install|uninstall|format|reset|"
     r"shut ?down|restart|sign out|log ?out|recycle bin|empty|discard|forward|reply|merge|"
     r"deploy|approve|allow|authori[sz]e|grant|sign in|log ?in|upload|yes)\b", re.IGNORECASE)
+# Apps where Enter sends what was typed to a person.
+CHAT_APPS = re.compile(r"viber|whatsapp|telegram|signal|messenger|discord|slack|teams", re.IGNORECASE)
 PROGRAM_FILE = re.compile(r"\.(exe|msi|bat|cmd|ps1|vbs|js|scr|lnk|reg|hta|com)\b", re.IGNORECASE)
 CARD_NUMBER = re.compile(r"\b(?:\d[ -]?){13,19}\b")
 EDITORS = {"notepad", "wordpad", "winword", "notepad++", "obsidian", "onenote"}
@@ -98,6 +100,14 @@ def same_glance(one, other) -> bool:
 
     shades = ImageChops.difference(one, other).histogram()
     return sum(shades[GLANCE_SHADES:]) < GLANCE_PIXELS
+
+
+def risk_in_type(made_as: str) -> str:
+    """ "Send" for "SendToolbarButton" or "AISendButton_QMLTYPE_1418". Viber's buttons have no names, but the type of
+    the button says what it does."""
+    words = re.sub(r"(?<=[a-z])(?=[A-Z])|(?=[A-Z][a-z])", " ", made_as.partition("_")[0])
+    risky = RISKY.search(words)
+    return risky.group().capitalize() if risky else ""
 
 
 class HandsOff(Exception):
@@ -629,6 +639,8 @@ class Computer:
             searching = kind == "text" and program != "explorer" and SEARCH_FIELD.search(field)
             question = (f"press Enter in {program or 'the app in front'} (it may send, open or "
                         "confirm something)")
+            if CHAT_APPS.search(program):
+                question = "press Enter, which sends the message to the chat that is open now"
             if not (new_line or searching):
                 if not await self.ask_user(question):
                     raise HandsOff("The user didn't say yes to Enter. Click a clearly named button "
@@ -729,7 +741,9 @@ class WindowsDesktop:
         try:
             with self.hands.real_pixels():
                 element, _ = self.button_element(x, y)
-                return self.hands.short(element.CurrentName or "") if element else ""
+                if not element:
+                    return ""
+                return self.hands.short(element.CurrentName or risk_in_type(element.CurrentClassName or ""))
         except Exception:  # noqa: BLE001  (many apps don't take part)
             return ""
 
