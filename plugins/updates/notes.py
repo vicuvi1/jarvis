@@ -5,6 +5,16 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.7.2", "date": "2026-12-25", "items": [
+        "Unified personal knowledge search: ask Jarvis anything across your memories, notes, projects, "
+        "people, meetings, journal, goals, past conversations, local files, and full Obsidian or Markdown "
+        "vaults in one fast hybrid search (handles Romanian diacritics and word endings offline, with "
+        "optional OpenAI semantic embeddings).",
+        "Read and search Notion: Jarvis can now search and read your Notion pages, not just save new ones.",
+        "Google Drive search and reading: search and read Google Docs, Sheets, Slides, PDFs, and text "
+        "files from your Drive (press Connect once in Settings > Plugins > google to grant read-only access).",
+        "WhatsApp and Viber calls and messages on your screen, plus faster glass rendering and safer file opening.",
+    ]},
     {"version": "0.7.1", "date": "2026-12-25", "items": [
         "Much faster Romanian speech recognition: local Romanian and bilingual English + Romanian now use "
         "Parakeet v3 (~200 ms instead of 2-3 seconds on Whisper), and Deepgram upgrades to Nova-3 with "

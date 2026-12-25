@@ -1,0 +1,28 @@
+{
+  "name": "knowledge",
+  "version": "1.0.0",
+  "description": "One unified search across everything Jarvis knows about you: memories, notes, projects, people, meetings, journal, goals, past conversations, indexed local files, your Obsidian/notes vault, and connected Notion or Google Drive pages.",
+  "class": "KnowledgePlugin",
+  "enabled": true,
+  "permissions": ["maintenance", "files", "plugins", "history", "network"],
+  "settings": {
+    "vault_folder": {
+      "type": "string",
+      "title": "Obsidian or notes vault folder",
+      "description": "Full path (or multiple paths separated by ;) to your Markdown/Obsidian notes vault. If you already set a Memory folder, it is indexed too.",
+      "default": ""
+    },
+    "index_conversations": {
+      "type": "boolean",
+      "title": "Include past conversations",
+      "description": "Index past Jarvis conversations so unified knowledge search can recall earlier discussions.",
+      "default": true
+    },
+    "semantic_embeddings": {
+      "type": "boolean",
+      "title": "Semantic embeddings (OpenAI)",
+      "description": "Optional: also compute multilingual semantic embeddings using OPENAI_API_KEY (text-embedding-3-small) alongside the built-in offline hybrid search.",
+      "default": false
+    }
+  }
+}

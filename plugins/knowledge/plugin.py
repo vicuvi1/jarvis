@@ -1,0 +1,209 @@
+"""Unified personal knowledge search across all local Jarvis databases, Obsidian/Markdown vaults,
+and connected cloud sources (Notion, Google Drive)."""
+import asyncio
+import os
+import time
+from pathlib import Path
+
+from core import knowledge
+from core.plugin import BasePlugin, Tool, ToolResult
+
+SYNC_START_SECS = 45
+SYNC_EVERY_SECS = 15 * 60
+STALE_SECS = 60
+DEFAULT_LIMIT = 8
+MAX_LIMIT = 15
+CLOUD_SOURCES = {"notion", "drive"}
+
+
+class KnowledgePlugin(BasePlugin):
+    """Maintains one unified hybrid knowledge index and exposes knowledge__search / sync."""
+
+    async def setup(self):
+        knowledge.init_db(self.ctx.store)
+        self.last_sync = 0.0
+        self.sync_lock = asyncio.Lock()
+        self.syncing: asyncio.Task | None = asyncio.create_task(self._background_sync())
+
+    async def teardown(self):
+        if self.syncing:
+            self.syncing.cancel()
+            self.syncing = None
+
+    def vault_folders(self) -> list[Path]:
+        raw = [str(self.ctx.settings.get("vault_folder") or "")]
+        mem_folder = str(self.ctx.settings.app_settings.get("plugin.memory.folder", "") or "")
+        if mem_folder:
+            raw.append(mem_folder)
+        folders: list[Path] = []
+        seen: set[Path] = set()
+        for entry in raw:
+            for part in entry.split(";"):
+                cleaned = part.strip()
+                if not cleaned:
+                    continue
+                path = Path(cleaned).expanduser()
+                if path.is_dir():
+                    resolved = path.resolve()
+                    if resolved not in seen:
+                        seen.add(resolved)
+                        folders.append(path)
+        return folders
+
+    def _api_key(self) -> str:
+        return os.environ.get("OPENAI_API_KEY", "").strip()
+
+    async def sync_now(self) -> knowledge.SyncStats:
+        async with self.sync_lock:
+            store_dir = Path(self.ctx.plugin_store_dir) if self.ctx.plugin_store_dir else None
+            include_conv = bool(self.ctx.settings.get("index_conversations")) and bool(
+                self.ctx.settings.app_settings.get("keep_history", True)
+            )
+            stats = await asyncio.to_thread(
+                knowledge.sync_local,
+                self.ctx.store,
+                store_dir,
+                self.ctx.main_db,
+                self.vault_folders(),
+                include_conv,
+            )
+            if self.ctx.settings.get("semantic_embeddings") and (key := self._api_key()):
+                try:
+                    await asyncio.to_thread(knowledge.populate_embeddings, self.ctx.store, key)
+                except Exception as error:  # noqa: BLE001 - optional cloud embeddings never fail sync
+                    self.ctx.log.warning(f"Knowledge embeddings skipped: {type(error).__name__}")
+            self.last_sync = time.monotonic()
+            return stats
+
+    async def _background_sync(self):
+        try:
+            await asyncio.sleep(SYNC_START_SECS)
+            while True:
+                if not self.ctx.is_private():
+                    try:
+                        await self.sync_now()
+                    except Exception as error:  # noqa: BLE001
+                        self.ctx.log.warning(f"Knowledge background sync failed: {type(error).__name__}")
+                await asyncio.sleep(SYNC_EVERY_SECS)
+        except asyncio.CancelledError:
+            return
+
+    def tools(self) -> list[Tool]:
+        return [
+            Tool(
+                name="search",
+                description=(
+                    "Search across all of the user's personal knowledge in one call: memories, notes, "
+                    "projects, people, meetings, journal, goals, past conversations, indexed local "
+                    "files, Obsidian/Markdown vault, plus connected Notion and Google Drive. "
+                    "Optional sources filter: memory, note, project, person, meeting, journal, goal, "
+                    "conversation, file, obsidian, notion, drive."
+                ),
+                input_schema={
+                    "type": "object",
+                    "required": ["query"],
+                    "properties": {
+                        "query": {"type": "string", "minLength": 1, "maxLength": 300},
+                        "sources": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Optional list of source names to restrict the search.",
+                        },
+                        "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": DEFAULT_LIMIT},
+                        "include_cloud": {
+                            "type": "boolean",
+                            "default": True,
+                            "description": "Also check connected Notion and Google Drive when available.",
+                        },
+                    },
+                },
+                handler=self.search_tool,
+            ),
+            Tool(
+                name="sync",
+                description="Refresh the unified personal knowledge index from all local stores and vaults now.",
+                input_schema={"type": "object", "properties": {}},
+                handler=self.sync_tool,
+            ),
+        ]
+
+    async def _search_cloud(self, query: str, wanted: set[str] | None) -> list[tuple[str, str]]:
+        if not (self.ctx.run_tool and self.ctx.safe_tools):
+            return []
+        available = self.ctx.safe_tools()
+        tasks: list[tuple[str, asyncio.Future | asyncio.Task]] = []
+        if (not wanted or "notion" in wanted) and "notion__search" in available:
+            tasks.append(("notion", asyncio.create_task(
+                self.ctx.run_tool("notion__search", {"query": query, "limit": 3, "background": True})
+            )))
+        if (not wanted or "drive" in wanted) and "google__drive_search" in available:
+            tasks.append(("drive", asyncio.create_task(
+                self.ctx.run_tool("google__drive_search", {"query": query, "limit": 3, "background": True})
+            )))
+        found: list[tuple[str, str]] = []
+        for source, task in tasks:
+            try:
+                result = await task
+            except Exception as error:  # noqa: BLE001
+                self.ctx.log.warning(f"Knowledge {source} search skipped: {type(error).__name__}")
+                continue
+            if not result.is_error and not result.empty and result.content.strip():
+                found.append((source, result.content.strip()))
+        return found
+
+    async def search_tool(self, args: dict) -> ToolResult:
+        if self.ctx.is_private():
+            return ToolResult("Personal knowledge search is paused in private mode.", is_error=True)
+        query = str(args.get("query") or "").strip()
+        if not query:
+            return ToolResult("Tell me what to search for.", is_error=True)
+
+        if time.monotonic() - self.last_sync > STALE_SECS:
+            await self.sync_now()
+
+        raw_sources = args.get("sources") or []
+        wanted = {str(s).strip().lower() for s in raw_sources if str(s).strip()} or None
+        local_sources = sorted(wanted - CLOUD_SOURCES) if wanted else None
+        limit = max(1, min(int(args.get("limit") or DEFAULT_LIMIT), MAX_LIMIT))
+
+        q_emb = None
+        if self.ctx.settings.get("semantic_embeddings") and (key := self._api_key()):
+            try:
+                vecs = await asyncio.to_thread(knowledge.embed_texts, [query], key)
+                q_emb = vecs[0] if vecs else None
+            except Exception:  # noqa: BLE001
+                q_emb = None
+
+        hits: list[knowledge.Hit] = []
+        if wanted is None or local_sources:
+            hits = await asyncio.to_thread(
+                knowledge.search, self.ctx.store, query, local_sources, limit, q_emb
+            )
+
+        cloud_hits: list[tuple[str, str]] = []
+        if args.get("include_cloud", True) and (wanted is None or wanted & CLOUD_SOURCES):
+            cloud_hits = await self._search_cloud(query, wanted)
+
+        if not hits and not cloud_hits:
+            return ToolResult("Nothing found in your personal knowledge for that.", empty=True)
+
+        lines: list[str] = []
+        has_untrusted = bool(cloud_hits)
+        for hit in hits:
+            if hit.trust != "trusted":
+                has_untrusted = True
+            where = f" ({hit.uri})" if hit.uri and not hit.uri.startswith("jarvis://") else ""
+            lines.append(f"[{hit.source}] {hit.title}{where}\n{hit.snippet}")
+        for source, text in cloud_hits:
+            lines.append(f"[{source}]\n{text}")
+
+        return ToolResult("\n\n".join(lines), untrusted=has_untrusted)
+
+    async def sync_tool(self, args: dict) -> ToolResult:
+        if self.ctx.is_private():
+            return ToolResult("Knowledge indexing is paused in private mode.", is_error=True)
+        stats = await self.sync_now()
+        return ToolResult(
+            f"Knowledge index updated: {stats.total} items indexed "
+            f"({stats.added} added, {stats.updated} updated, {stats.removed} removed)."
+        )

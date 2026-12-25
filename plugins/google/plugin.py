@@ -12,6 +12,7 @@ writes (events, email, drafts) is sent once and never repeated.
 """
 import asyncio
 import base64
+import io
 import json
 import threading
 import time
@@ -31,15 +32,19 @@ from core.failures import ACCOUNT_REASONS, REASONS, failure
 from core.plugin import BasePlugin, Tool, ToolResult
 from core.receipts import receipt
 
+COMPOSE = "https://www.googleapis.com/auth/gmail.compose"
+DRIVE = "https://www.googleapis.com/auth/drive.readonly"
 SCOPES = [
     "https://www.googleapis.com/auth/calendar.events",
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/gmail.send",
-    "https://www.googleapis.com/auth/gmail.compose",
+    COMPOSE,
+    DRIVE,
 ]
-COMPOSE = SCOPES[-1]
 NEEDS_COMPOSE = ("Drafts need one more Google permission. Open Jarvis settings, google plugin, "
                  "and press Connect again.")
+NEEDS_DRIVE = ("Google Drive search needs one more Google permission. Open Jarvis settings, "
+               "google plugin, and press Connect again.")
 SIGN_IN_AGAIN = "Google needs you to sign in again. Press Connect in Jarvis."
 READ_BACK_TRIES = 3
 READ_BACK_PAUSE = 1.0
@@ -51,7 +56,14 @@ NO_CLIENT_FILE = "I can't find the file in your Downloads folder. Its name start
 NOT_SIGNED_IN = "Not signed in to Google."
 MAX_EMAILS = 10
 MAX_EMAIL_CHARS = 4000
-SERVICE_NAMES = {"calendar": "Google Calendar", "gmail": "Gmail"}
+MAX_DRIVE_FILES = 8
+MAX_DRIVE_CHARS = 8000
+GOOGLE_EXPORTS = {
+    "application/vnd.google-apps.document": "text/plain",
+    "application/vnd.google-apps.spreadsheet": "text/csv",
+    "application/vnd.google-apps.presentation": "text/plain",
+}
+SERVICE_NAMES = {"calendar": "Google Calendar", "gmail": "Gmail", "drive": "Google Drive"}
 # A read and its retries end within READ_DEADLINE seconds (the tool timeout is 25 s).
 READ_DEADLINE = 12.0
 READ_TRIES = 3
@@ -405,6 +417,12 @@ class GooglePlugin(BasePlugin):
         scopes = (json.loads(saved).get("scopes") if saved else None) or SCOPES
         return COMPOSE in scopes
 
+    def can_drive(self) -> bool:
+        """Tokens from before Drive support existed lack the drive.readonly permission."""
+        saved = self.ctx.secrets.get("token")
+        scopes = (json.loads(saved).get("scopes") if saved else None) or SCOPES
+        return DRIVE in scopes
+
     async def call(self, work, name: str, version: str, sign_in: bool = True,
                    read: bool = False) -> ToolResult:
         """Run work(api). sign_in False is for checks in the background (their tool args have
@@ -525,6 +543,20 @@ class GooglePlugin(BasePlugin):
                      "reply_to_id": {"type": "string", "default": ""}},
                      "required": ["to", "subject", "body"]},
                  handler=self.gmail_draft),
+            Tool(name="drive_search",
+                 description="Search the user's Google Drive files (Docs, Sheets, PDFs, text files) "
+                             "by name or words inside them.",
+                 input_schema={"type": "object", "properties": {
+                     "query": {"type": "string", "minLength": 1, "maxLength": 200},
+                     "limit": {"type": "integer", "minimum": 1, "maximum": MAX_DRIVE_FILES, "default": 5}},
+                     "required": ["query"]},
+                 handler=self.drive_search),
+            Tool(name="drive_read",
+                 description="Read the text of a Google Doc, Sheet, Slide, text file or PDF from "
+                             "Google Drive. file_id is the [id ...] from drive_search.",
+                 input_schema={"type": "object", "properties": {"file_id": {"type": "string"}},
+                               "required": ["file_id"]},
+                 handler=self.drive_read),
         ]
 
     def list_events(self, api, start: datetime, end: datetime) -> ToolResult:
@@ -721,3 +753,57 @@ class GooglePlugin(BasePlugin):
             return ToolResult(f"Saved a draft to {args['to']} in Gmail."
                               + ("" if found else UNCHECKED), receipt=proof)
         return await self.call(draft, "gmail", "v1", sign_in=not args.get("background"))
+
+    async def drive_search(self, args: dict) -> ToolResult:
+        if self.ctx.secrets.get("token") and not self.can_drive():
+            return ToolResult(NEEDS_DRIVE, is_error=True, reason="permission_denied")
+
+        def search(api):
+            escaped = args["query"].replace("\\", "\\\\").replace("'", "\\'")
+            limit = max(1, min(int(args.get("limit") or 5), MAX_DRIVE_FILES))
+            found = api.files().list(
+                q=f"trashed = false and (name contains '{escaped}' or fullText contains '{escaped}')",
+                pageSize=limit,
+                orderBy="modifiedTime desc",
+                fields="files(id, name, mimeType, modifiedTime)",
+            ).execute().get("files", [])
+            if not found:
+                return ToolResult("No Google Drive files found.", empty=True)
+            lines = []
+            for item in found:
+                modified = str(item.get("modifiedTime") or "")[:10]
+                mime = str(item.get("mimeType") or "").split(".")[-1].split("/")[-1]
+                lines.append(f"[id {item['id']}] {item.get('name', 'Untitled')} ({mime}, {modified})")
+            return ToolResult("\n".join(lines), untrusted=True)
+
+        return await self.call(search, "drive", "v3", sign_in=not args.get("background"), read=True)
+
+    async def drive_read(self, args: dict) -> ToolResult:
+        if self.ctx.secrets.get("token") and not self.can_drive():
+            return ToolResult(NEEDS_DRIVE, is_error=True, reason="permission_denied")
+
+        def read(api):
+            fid = args["file_id"]
+            meta = api.files().get(fileId=fid, fields="name, mimeType, size").execute()
+            name = meta.get("name", "Untitled")
+            mime = meta.get("mimeType", "")
+            if mime in GOOGLE_EXPORTS:
+                raw = api.files().export(fileId=fid, mimeType=GOOGLE_EXPORTS[mime]).execute()
+                text = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+            elif mime == "application/pdf":
+                raw = api.files().get_media(fileId=fid).execute()
+                from pypdf import PdfReader
+                reader = PdfReader(io.BytesIO(raw))
+                text = "\n".join(page.extract_text() or "" for page in reader.pages[:30])
+            elif mime.startswith("text/") or mime in ("application/json", "application/xml"):
+                raw = api.files().get_media(fileId=fid).execute()
+                text = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+            else:
+                return ToolResult(f"I can read Google Docs, Sheets, Slides, PDFs and text files, not {mime or 'that file type'}.",
+                                  is_error=True)
+            text = text.strip()
+            if not text:
+                return ToolResult(f"{name} (empty file)", untrusted=True)
+            return ToolResult(f"{name}\n\n{text[:MAX_DRIVE_CHARS]}", untrusted=True)
+
+        return await self.call(read, "drive", "v3", sign_in=not args.get("background"), read=True)
