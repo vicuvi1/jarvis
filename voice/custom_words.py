@@ -39,10 +39,10 @@ PHONETIC_RULES = (
 
 
 def letters(text: str) -> str:
-    """Lowercase ASCII letters and digits with diacritics folded: "Chișinău" -> "chisinau"."""
+    """Lowercase letters and digits of any alphabet, without accents: "Chișinău" -> "chisinau"."""
     decomposed = unicodedata.normalize("NFKD", text.lower())
     folded = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    return re.sub(r"[^a-z0-9]", "", folded)
+    return re.sub(r"[\W_]", "", folded)
 
 
 def phonetic(folded: str) -> str:

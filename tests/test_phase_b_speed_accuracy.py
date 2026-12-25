@@ -137,6 +137,15 @@ def test_custom_words_diacritic_folding_and_guarded_phonetic_matching():
     assert fix_words("my name is Dan", ["Ana"]) == "my name is Dan"
 
 
+def test_custom_words_in_cyrillic_work_too():
+    assert fix_words("Погода в Кишинёве.", ["Кишинёв"]) == "Погода в Кишинёв."
+    assert fix_words("Позвони Екатирина", ["Екатерина"]) == "Позвони Екатерина"
+    assert fix_words("открой ютуб", ["Ютуб"]) == "открой Ютуб"
+    assert fix_words("Как дела сегодня?", ["Кишинёв", "Екатерина"]) == "Как дела сегодня?"
+    assert fix_words("What's the weather today?", ["Кишинёв"]) == "What's the weather today?"
+    assert fix_words("Погода сегодня", ["Chișinău"]) == "Погода сегодня"
+
+
 def test_romanian_detection_avoids_english_am_and_localizes_confirmations():
     assert is_romanian("Set an alarm for 9 am") is False
     assert is_romanian("I am in Paris right now") is False

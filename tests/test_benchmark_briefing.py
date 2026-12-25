@@ -91,7 +91,7 @@ def ready(jarvis, monkeypatch, tmp_path, google, gmail, replies):
     return plugin, sent, gate
 
 
-async def until(check, secs=5):
+async def until(check, secs=30):  # the first PDF loads its library and fonts, slow on a busy PC
     async with asyncio.timeout(secs):
         while not check():
             await asyncio.sleep(0.01)
