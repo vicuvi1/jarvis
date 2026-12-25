@@ -5,6 +5,15 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.8.1", "date": "2026-12-25", "items": [
+        "Fixed Viber and WhatsApp call chat verification: local phone formats (like 069 650 225 "
+        "matching +37369650225) and localized/updated Viber free-call menus (English and Romanian) "
+        "are now recognized accurately while still refusing wrong numbers and Viber Out.",
+        "Fixed double-calling and contradictory call messages: Jarvis now calls calls__place "
+        "immediately after planning (no awkward manual 'shall I place it?' loop), finishes Viber "
+        "verification inside the action timeout, and never retries or claims a call is dialing "
+        "while it is still connecting.",
+    ]},
     {"version": "0.8.0", "date": "2026-12-25", "items": [
         "See exactly what changed: Settings > General > Updates > Show lists every version with what's new and, "
         "under \"Every change\", each single change and the parts of Jarvis it touched. Type a word to find a change.",

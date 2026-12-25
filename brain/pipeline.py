@@ -574,7 +574,15 @@ class RouterProcessor(FrameProcessor):
         self.on_handled("ran", result)
         if action.from_tool:
             await self.select_model(EVERYDAY)
-            message = with_time_note(f"{text}\n[The user confirmed. The action ran. Result: {result}]")
+            if result == STILL_GOING:
+                raw_note = (
+                    f"{text}\n[The user confirmed. The action is still running in the background; "
+                    "Jarvis will announce the outcome automatically when it finishes. Briefly say "
+                    "it is in progress. Do NOT call the tool again and do NOT claim it already succeeded.]"
+                )
+            else:
+                raw_note = f"{text}\n[The user confirmed. The action ran. Result: {result}]"
+            message = with_time_note(raw_note)
             await self.refresh_system_prompt()
             if self.turn_context:
                 message += f"\n\n{self.turn_context}"
