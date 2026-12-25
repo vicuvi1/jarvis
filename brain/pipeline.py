@@ -66,6 +66,7 @@ from brain.tool_bridge import register_tools, tools_schema
 from core import instant, providers
 from core.actions import STILL_GOING
 from core.approvals import SMALL_WORDS, approved_request, new_id
+from core.db import cross_channel_context
 from core.loops import spawn
 from core.plugin_manager import PluginManager
 from core.replies import spoken_part
@@ -209,6 +210,7 @@ class RouterProcessor(FrameProcessor):
         # turn opened (a slow instant reply that was already on its way).
         self.interrupt_on_stop = False
         self.over_speech = False
+        self._last_cross_id = 0
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
@@ -236,6 +238,17 @@ class RouterProcessor(FrameProcessor):
                 frame.text += f"\n[Low-confidence words: {', '.join(unsure[:6])}]"
             if self.open_microphone():
                 frame.text += f"\n{OPEN_MICROPHONE_NOTE}"
+            manager = getattr(self.router, "manager", None)
+            if (not self.private and manager is not None and getattr(manager, "db", None) is not None
+                    and getattr(manager, "app_settings", None)
+                    and manager.app_settings.get("keep_history")):
+                channel = frame.metadata.get("channel") or origin or "pc"
+                note, newest_id = cross_channel_context(
+                    manager.db, channel, since_id=self._last_cross_id
+                )
+                if note:
+                    frame.text += f"\n\n{note}"
+                    self._last_cross_id = newest_id
             if self.turn_context:
                 frame.text += f"\n\n{self.turn_context}"
                 self.turn_context = ""

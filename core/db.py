@@ -193,6 +193,74 @@ def add_history(db: sqlite3.Connection, role: str, text: str, conversation: int 
                (time.time(), role, text, conversation, channel or ""))
 
 
+CHANNEL_LABELS = {
+    "pc": "PC",
+    "phone": "Phone",
+    "telegram": "Telegram",
+}
+
+
+def normalize_channel(channel: str | None) -> str:
+    """Group local PC origins ('', 'voice', 'typed', 'mic', 'button') as 'pc'."""
+    raw = (channel or "").strip().lower()
+    if raw in ("", "voice", "typed", "mic", "button", "pc", "window"):
+        return "pc"
+    return raw
+
+
+def cross_channel_context(
+    db: sqlite3.Connection | None,
+    current_channel: str | None,
+    *,
+    since_id: int = 0,
+    max_age_secs: float = 1800,
+    limit: int = 6,
+    max_chars: int = 1200,
+) -> tuple[str, int]:
+    """Build a compact snippet of recent turns from OTHER devices (last 30m) so Jarvis keeps
+    continuity when you move between PC, Phone Companion, and Telegram. Returns (note, max_id)."""
+    if db is None:
+        return "", since_id
+    current = normalize_channel(current_channel)
+    cutoff = time.time() - max_age_secs
+    try:
+        rows = db.execute(
+            "SELECT id, role, text, COALESCE(channel, '') FROM history "
+            "WHERE ts >= ? AND id > ? ORDER BY id DESC LIMIT ?",
+            (cutoff, since_id, limit * 3),
+        ).fetchall()
+    except sqlite3.Error:
+        return "", since_id
+    foreign = []
+    for row_id, role, text, ch in rows:
+        norm = normalize_channel(ch)
+        if norm != current and (text or "").strip():
+            foreign.append((row_id, role, text.strip(), norm))
+            if len(foreign) >= limit:
+                break
+    if not foreign:
+        return "", since_id
+    newest_id = foreign[0][0]
+    foreign.reverse()
+    lines = ["[Recent conversation on your other devices:]"]
+    used = len(lines[0]) + 2
+    for _, role, text, norm in foreign:
+        who = "User" if role == "user" else "Jarvis"
+        label = CHANNEL_LABELS.get(norm, norm.title())
+        compact = " ".join(text.split())
+        if len(compact) > 220:
+            compact = compact[:217].rstrip() + "..."
+        line = f"- {who} ({label}): {compact}"
+        if used + len(line) + 1 > max_chars:
+            break
+        lines.append(line)
+        used += len(line) + 1
+    if len(lines) == 1:
+        return "", newest_id
+    lines.append("]")
+    return "\n".join(lines), newest_id
+
+
 def find_requests(db: sqlite3.Connection, query: str, limit: int = 30) -> list[dict]:
     """What the user asked that contains the words as typed, newest first (the search box).
     lower_all: SQLite's own lower() leaves "Ș" and "Î" as they are."""

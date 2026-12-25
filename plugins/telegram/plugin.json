@@ -1,7 +1,7 @@
 {
   "name": "telegram",
-  "version": "1.3.0",
-  "description": "Sends and reads Telegram messages through your own bot (\"tell Ana I'm ten minutes late\"), and lets you talk to Jarvis from your phone, wherever you are: write to your bot and Jarvis answers in the chat. Off until you enter a bot token. A bot can only write to people who opened a chat with it first, and Jarvis only writes to the contacts you list here. Every message is read back to you and needs a yes. Telegram is not end-to-end encrypted: don't use it for secrets.",
+  "version": "1.4.0",
+  "description": "Sends and reads Telegram messages through your own bot (\"tell Ana I'm ten minutes late\"), and lets you talk to Jarvis from your phone by text or voice note (with Jarvis replying back in voice), check live PC health (/pc), grab PC files (/file) or screenshots (/screen), and manage safe approvals with a PIN (/approve). Off until you enter a bot token. Telegram is not end-to-end encrypted: don't use it for secrets.",
   "class": "TelegramPlugin",
   "enabled": true,
   "permissions": [
@@ -26,8 +26,26 @@
     "owner_chat_id": {
       "type": "string",
       "title": "Your chat id (talk to Jarvis from your phone)",
-      "description": "Write anything to your bot from your own Telegram, then ask Jarvis \"any Telegram messages?\" to hear your chat id, and enter it here. From then on, what you write or say (voice notes) to the bot is a question to Jarvis, answered in the chat, not out loud at the PC. /tasks lists your jobs, /waiting what waits for a yes. Only this chat can ask. A yes is never taken from Telegram.",
+      "description": "Write anything to your bot from your own Telegram, then ask Jarvis \"any Telegram messages?\" to hear your chat id, and enter it here. From then on, what you write or say (voice notes) to the bot is answered in the chat, not out loud at the PC. Use /help in Telegram for commands (/voice, /pc, /screen, /file, /tasks, /waiting, /approve).",
       "default": ""
+    },
+    "voice_replies": {
+      "type": "string",
+      "title": "Voice replies",
+      "description": "auto: reply with a Jarvis voice note when you send a voice note (or toggle /voice). always: always send a voice note too. off: text only.",
+      "enum": [
+        "auto",
+        "always",
+        "off"
+      ],
+      "default": "auto"
+    },
+    "approval_pin": {
+      "type": "string",
+      "title": "Approval PIN (optional, 4-6 digits)",
+      "description": "Optional PIN for /approve, /deny, and /screen on Telegram. Only safe background job, protocol, or schedule approvals are allowed; payments, deletes, and phone calls still require the PC.",
+      "default": "",
+      "secret": true
     }
   }
 }

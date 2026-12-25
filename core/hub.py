@@ -30,7 +30,7 @@ from brain.router import Router
 from brain.tool_bridge import SHOWS_THE_SCREEN, _include_in_voice, confirm_prompt, preview
 from core import llm, providers
 from core.approvals import approved_request, new_id
-from core.db import add_history, connect
+from core.db import add_history, connect, cross_channel_context
 from core.loops import spawn
 from core.paths import DATA_DIR, PLUGINS_DIR
 from core.phone_pin import SEE_SCREEN, pin_missing
@@ -53,6 +53,7 @@ class Session:
     key: str
     messages: list[dict] = field(default_factory=list)
     last_turn: float = field(default_factory=time.monotonic)
+    last_cross_id: int = 0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def reset_if_idle(self):
@@ -118,7 +119,7 @@ class JarvisHub:
         self.router: Router | None = None
         self.confirm: ConfirmGate | None = None
         self.sessions = SessionPool()
-        self._unsub = None
+        self._unsubs: list = []
 
     async def start(self):
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -128,19 +129,35 @@ class JarvisHub:
         await self.manager.load_all()
         self.confirm = ConfirmGate(approvals=self.manager.approvals)
         self.router = Router(self.manager, self.confirm)
-        self._unsub = self.manager.bus.subscribe("ask", self._on_ask)
+        self._unsubs = [
+            self.manager.bus.subscribe("ask", self._on_ask),
+            self.manager.bus.subscribe("answer_approval", self._on_answer_approval),
+        ]
         loaded = sum(1 for info in self.manager.plugins.values() if info.status == "loaded")
         logger.info(f"JarvisHub started ({loaded} plugins loaded).")
 
     async def stop(self):
-        if self._unsub:
-            self._unsub()
-            self._unsub = None
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
         if self.manager:
             await self.manager.teardown_all()
         if self.db:
             self.db.close()
             self.db = None
+
+    async def _on_answer_approval(self, answer):
+        """Execute or decline an approval answered remotely from Companion or Telegram."""
+        if not isinstance(answer, dict) or not answer.get("id"):
+            return
+        yes = bool(answer.get("yes"))
+        via = answer.get("via") if answer.get("via") in ("phone", "telegram") else "phone"
+        action = self.manager.approvals.take(answer["id"], "yes" if yes else "no", via)
+        if action and yes:
+            if action.request_id:
+                approved_request.set({"request_id": action.request_id, "channel": via})
+            result = await action.run()
+            await self.manager.bus.publish("announce", result)
 
     async def _on_ask(self, event):
         if not isinstance(event, dict):
@@ -185,14 +202,14 @@ class JarvisHub:
                 session.messages.append({"role": "assistant", "content": instant.text})
                 session.trim()
                 if self.settings.get("keep_history"):
-                    add_history(self.db, "user", text)
-                    add_history(self.db, "assistant", instant.text)
+                    add_history(self.db, "user", text, channel=channel)
+                    add_history(self.db, "assistant", instant.text, channel=channel)
                 return instant.text
 
             answer = await self._run_llm(session, text, channel, req_id)
             if self.settings.get("keep_history"):
-                add_history(self.db, "user", text)
-                add_history(self.db, "assistant", answer)
+                add_history(self.db, "user", text, channel=channel)
+                add_history(self.db, "assistant", answer, channel=channel)
             return answer
 
     async def _run_llm(self, session: Session, text: str, channel: str, request_id: str) -> str:
@@ -204,6 +221,13 @@ class JarvisHub:
         sys_text = system_prompt(voice_prompt(language, both), stable)
 
         user_content = with_time_note(text)
+        if not self.manager.private and self.settings.get("keep_history"):
+            note, newest_id = cross_channel_context(
+                self.db, channel, since_id=session.last_cross_id
+            )
+            if note:
+                user_content += f"\n\n{note}"
+                session.last_cross_id = newest_id
         if blocks := plugin_data_blocks(volatile):
             user_content += f"\n\n{blocks}"
         session.messages.append({"role": "user", "content": user_content})

@@ -15,16 +15,20 @@ are transcribed on the PC. /tasks and /waiting list jobs and approvals. Telegram
 end-to-end encrypted.
 """
 import asyncio
+import hmac
+import os
+import re
 import time
 from pathlib import Path
 
 import httpx
 
 from brain.confirm import is_yes
-from core.approvals import new_id
+from core.approvals import new_id, phone_may_answer
 from core.loops import spawn
 from core.plugin import BasePlugin, Tool, ToolResult
 from core.replies import split_reply
+from voice.phone_tts import speak_ogg_opus
 from voice.voice_note import words
 
 API = "https://api.telegram.org"
@@ -32,6 +36,7 @@ POLL_SECS = 300
 KEEP_MESSAGES = 200
 MAX_TEXT = 1000
 NO_TOKEN = "Telegram isn't set up: enter the bot token in Jarvis settings."
+NO_OWNER = "Set your chat id in Telegram settings first so Jarvis knows which chat is yours."
 WAIT_FOR_MESSAGES_SECS = 25
 WAIT_FOR_REPLY_SECS = 120
 RETRY_SECS = 15
@@ -39,6 +44,7 @@ TELEGRAM_LIMIT = 4000
 NO_REPLY = "Jarvis didn't answer."
 STILL_WORKING = "Jarvis is still busy with it; the answer will come here when it's ready."
 YES_AT_PC = "A yes only counts at the PC (or in the companion app): say it or press Yes there."
+PRIVATE_CHAT = "Private chat is on at the PC, so Telegram commands are paused."
 KEEP_ASKED_SECS = 30 * 60
 REFUSED_TIMES = 3
 TOKEN_REFUSED = ("Telegram refused the bot token three times in a row. Check it in Jarvis "
@@ -48,6 +54,29 @@ NOT_HEARD = "I couldn't make out any words in that voice message."
 PHOTO_LIMIT = 10_000_000
 UPLOAD_LIMIT = 50_000_000
 UPLOAD_SECS = 180
+MAX_WRONG_PINS = 5
+PIN_LOCKOUT_SECS = 15 * 60
+VALID_PIN = re.compile(r"^\d{4,6}$")
+HOME_FOLDERS = ("Documents", "Downloads", "Desktop")
+PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+SEND_FILE_KINDS = {
+    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".bmp",
+    ".pdf", ".txt", ".md", ".csv", ".docx", ".doc", ".xlsx", ".xls",
+    ".pptx", ".ppt", ".odt", ".epub", ".rtf",
+    ".mp3", ".m4a", ".wav", ".ogg", ".flac",
+    ".mp4", ".mov", ".webm", ".mkv", ".zip",
+}
+HELP_TEXT = (
+    "Jarvis Telegram commands:\n"
+    "• /voice [on|off|auto] — voice-note replies in Jarvis's voice\n"
+    "• /pc — live PC health (CPU, RAM, disk, battery, top apps)\n"
+    "• /screen <pin> — screenshot of your PC (requires Approval PIN)\n"
+    "• /file <name> — find and send a file from Documents/Downloads/Desktop\n"
+    "• /tasks — list background jobs\n"
+    "• /waiting — list pending approvals with their IDs\n"
+    "• /approve <id> <pin> — approve a safe background action\n"
+    "• /deny <id> <pin> — decline a pending action"
+)
 
 
 def checked(response: httpx.Response) -> dict:
@@ -96,18 +125,50 @@ def parse_contacts(text: str) -> dict[str, int]:
     return contacts
 
 
+def allowed_pc_folders() -> list[Path]:
+    """Documents, Downloads, and Desktop (including OneDrive copies if present)."""
+    bases = [Path.home()]
+    if os.environ.get("OneDrive"):
+        bases.append(Path(os.environ["OneDrive"]))
+    return [base / name for base in bases for name in HOME_FOLDERS if (base / name).is_dir()]
+
+
+def allowed_owner_file(raw_path: str, folders: list[Path] | None = None) -> Path | None:
+    """Verify a path is a non-hidden safe document/media file inside the user's PC folders."""
+    try:
+        real = Path(raw_path).expanduser().resolve()
+    except OSError:
+        return None
+    if not real.is_file() or real.suffix.lower() not in SEND_FILE_KINDS:
+        return None
+    roots = folders if folders is not None else allowed_pc_folders()
+    for folder in roots:
+        try:
+            rel = real.relative_to(folder.resolve())
+        except (ValueError, OSError):
+            continue
+        if any(part.startswith(".") for part in rel.parts):
+            return None
+        return real
+    return None
+
+
 class TelegramPlugin(BasePlugin):
     """Sends a message to a listed contact (after a yes), reads what people wrote, and lets
-    the user talk to Jarvis from their own Telegram."""
+    the user talk to Jarvis from their own Telegram (by text or voice) with live PC access."""
 
     async def setup(self):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS messages (update_id INTEGER PRIMARY KEY, "
             "chat_id INTEGER, sender TEXT, text TEXT, ts REAL, unread INTEGER DEFAULT 1)")
-        # request id -> {"question", "future", "at", "late"}: questions this chat asked.
+        # request id -> {"question", "future", "at", "late", "voice"}: questions this chat asked.
         self.questions: dict[str, dict] = {}
         self.approvals: list[dict] = []
         self.refused = ""
+        self.voice_mode: str | None = None
+        self.wrong_pins = 0
+        self.pin_locked_until = 0.0
+        self._voice_tasks: set[asyncio.Task] = set()
         self.unsubscribe = [
             self.ctx.bus.subscribe("reply", self.on_reply, background=True),
             self.ctx.bus.subscribe("phone", self.to_my_phone, background=True),
@@ -121,6 +182,9 @@ class TelegramPlugin(BasePlugin):
             unsubscribe()
         if self.task:
             self.task.cancel()
+        for task in list(self._voice_tasks):
+            task.cancel()
+        self._voice_tasks.clear()
 
     def not_ready(self) -> str | None:
         return self.refused or None
@@ -137,6 +201,9 @@ class TelegramPlugin(BasePlugin):
             if self.task:
                 self.task.cancel()
             self.task = asyncio.create_task(self.poll()) if self.token() else None
+        elif key == "approval_pin":
+            self.wrong_pins = 0
+            self.pin_locked_until = 0.0
 
     def owner(self) -> int | None:
         return parse_chat_id(self.ctx.settings.get("owner_chat_id"))
@@ -144,8 +211,20 @@ class TelegramPlugin(BasePlugin):
     def token(self) -> str:
         return (self.ctx.settings.get("bot_token") or "").strip()
 
+    def approval_pin(self) -> str:
+        pin = (self.ctx.settings.get("approval_pin") or "").strip()
+        return pin if VALID_PIN.match(pin) else ""
+
     def contacts(self) -> dict[str, int]:
         return parse_contacts(self.ctx.settings.get("contacts") or "")
+
+    def wants_voice_reply(self, from_voice: bool) -> bool:
+        mode = self.voice_mode or str(self.ctx.settings.get("voice_replies") or "auto").lower()
+        if mode == "always":
+            return True
+        if mode == "off":
+            return False
+        return from_voice
 
     def tools(self) -> list[Tool]:
         if not self.token():
@@ -166,6 +245,19 @@ class TelegramPlugin(BasePlugin):
                              "the last time this was called.",
                  input_schema={"type": "object", "properties": {}},
                  handler=self.read),
+            Tool(name="send_file_to_me",
+                 description="Send a document or photo from the user's PC (Documents, Downloads, "
+                             "or Desktop) directly to the user's own Telegram chat (\"send me my "
+                             "tax PDF on Telegram\"). Only ever sends to the owner's own chat, "
+                             "never to contacts. Find the path with files__find first.",
+                 input_schema={"type": "object",
+                               "properties": {
+                                   "path": {"type": "string",
+                                            "description": "Full path from files__find"},
+                                   "caption": {"type": "string",
+                                               "description": "Optional short note"}},
+                               "required": ["path"]},
+                 handler=self.send_file_to_me),
         ]
 
     async def call(self, method: str, body: dict) -> dict:
@@ -195,6 +287,20 @@ class TelegramPlugin(BasePlugin):
                 raise httpx.TransportError(type(error).__name__) from None
         return checked(response)
 
+    async def upload_bytes(self, method: str, field: str, filename: str, data: bytes,
+                           body: dict, content_type: str = "application/octet-stream") -> dict:
+        """One Bot API call that uploads in-memory bytes (voice note or screenshot). Token-safe."""
+        async with httpx.AsyncClient(timeout=UPLOAD_SECS) as client:
+            try:
+                response = await client.post(
+                    f"{API}/bot{self.token()}/{method}",
+                    data=body,
+                    files={field: (filename, data, content_type)},
+                )
+            except httpx.TransportError as error:
+                raise httpx.TransportError(type(error).__name__) from None
+        return checked(response)
+
     async def send(self, args: dict) -> ToolResult:
         if not self.token():
             return ToolResult(NO_TOKEN, is_error=True)
@@ -213,6 +319,40 @@ class TelegramPlugin(BasePlugin):
         except RuntimeError as error:
             return ToolResult(f"Not sent. {error}", is_error=True)
         return ToolResult(f"Telegram accepted the message to {args['to']}.")
+
+    async def send_file_to_me(self, args: dict) -> ToolResult:
+        """Send an allowed PC document/media file directly to the owner's own Telegram chat."""
+        if not self.token():
+            return ToolResult(NO_TOKEN, is_error=True)
+        owner = self.owner()
+        if owner is None:
+            return ToolResult(NO_OWNER, is_error=True)
+        if self.ctx.is_private():
+            return ToolResult(PRIVATE_CHAT, is_error=True)
+        path = allowed_owner_file(args.get("path") or "")
+        if not path:
+            return ToolResult(
+                "File not sent: only non-hidden documents and media inside Documents, "
+                "Downloads, or Desktop can be sent to your Telegram.",
+                is_error=True,
+            )
+        size = path.stat().st_size
+        if size > UPLOAD_LIMIT:
+            return ToolResult(
+                f"{path.name} is too big for Telegram ({size // (1024 * 1024)} MB; limit 50 MB).",
+                is_error=True,
+            )
+        caption = (args.get("caption") or f"From your PC: {path.name}")[:200]
+        as_photo = path.suffix.lower() in PHOTO_EXTS and size <= PHOTO_LIMIT
+        tries = ([("sendPhoto", "photo"), ("sendDocument", "document")]
+                 if as_photo else [("sendDocument", "document")])
+        for method, field in tries:
+            try:
+                await self.upload(method, field, path, {"chat_id": str(owner), "caption": caption})
+                return ToolResult(f"Sent {path.name} to your Telegram.")
+            except Exception as error:  # noqa: BLE001
+                self.ctx.log.warning(f"Telegram {method} failed: {type(error).__name__}")
+        return ToolResult(f"Couldn't send {path.name} to Telegram right now.", is_error=True)
 
     async def read(self, args: dict) -> ToolResult:
         if not self.token():
@@ -289,19 +429,80 @@ class TelegramPlugin(BasePlugin):
             for question in questions:
                 spawn(self.answer(question), "telegram question")
 
+    def _spawn_voice_reply(self, chat_id: int, text: str):
+        task = asyncio.create_task(self.send_voice_reply(chat_id, text))
+        self._voice_tasks.add(task)
+        task.add_done_callback(self._voice_tasks.discard)
+
+    async def send_voice_reply(self, chat_id: int, text: str) -> bool:
+        """Synthesize Jarvis's reply and send it as a Telegram voice bubble (OGG/Opus) or MP3."""
+        if not self.token() or chat_id is None or not text.strip():
+            return False
+        try:
+            audio, fmt = await speak_ogg_opus(text, self.ctx.settings.app_settings)
+            if not audio:
+                return False
+            try:
+                await self.call("sendChatAction", {"chat_id": chat_id, "action": "record_voice"})
+            except Exception as error:  # noqa: BLE001
+                self.ctx.log.debug(f"Telegram record_voice action failed: {type(error).__name__}")
+            if fmt == "ogg":
+                await self.upload_bytes(
+                    "sendVoice", "voice", "jarvis.ogg", audio,
+                    {"chat_id": str(chat_id)}, "audio/ogg",
+                )
+            else:
+                await self.upload_bytes(
+                    "sendAudio", "audio", "jarvis.mp3", audio,
+                    {"chat_id": str(chat_id), "title": "Jarvis"}, "audio/mpeg",
+                )
+            return True
+        except Exception as error:  # noqa: BLE001
+            self.ctx.log.warning(f"Telegram voice reply failed: {type(error).__name__}")
+            return False
+
+    def verify_pin(self, entered: str) -> tuple[bool, str]:
+        """Constant-time PIN check with 5-attempt lockout. Never logs or echoes the PIN."""
+        expected = self.approval_pin()
+        if not expected:
+            return False, (
+                "Set a 4-6 digit Approval PIN in Jarvis Telegram settings first."
+            )
+        now = time.monotonic()
+        if now < self.pin_locked_until:
+            mins = max(1, int((self.pin_locked_until - now + 59) // 60))
+            return False, f"Too many wrong PINs. Telegram PIN commands are locked for {mins} min."
+        if entered and hmac.compare_digest(entered.strip(), expected):
+            self.wrong_pins = 0
+            return True, ""
+        self.wrong_pins += 1
+        if self.wrong_pins >= MAX_WRONG_PINS:
+            self.pin_locked_until = now + PIN_LOCKOUT_SECS
+            self.wrong_pins = 0
+            self.ctx.log.warning("Telegram PIN locked for 15 minutes after 5 wrong attempts.")
+            return False, "Wrong PIN. Telegram PIN commands are locked for 15 minutes."
+        left = MAX_WRONG_PINS - self.wrong_pins
+        return False, f"Wrong PIN ({left} {'try' if left == 1 else 'tries'} left)."
+
     async def answer(self, question):
         """One question from the user's phone (text, or a voice note): Jarvis answers it as if
         it were typed, without saying it out loud at the PC, and the reply goes back to the
-        chat. A reply that comes after the wait is still sent, marked as late."""
+        chat (plus a voice note when requested). Late replies are still sent, marked as late."""
         owner = self.owner()
-        if isinstance(question, dict):
+        from_voice = isinstance(question, dict)
+        if from_voice:
             question = await self.hear(question["voice"])
             if not question:
                 await self.tell(owner, NOT_HEARD)
                 return
             await self.tell(owner, f"🎙 {question}")
-        if question.strip().lower() in ("/tasks", "/waiting"):
-            await self.tell(owner, await self.command(question.strip().lower()))
+        stripped = question.strip()
+        cmd = stripped.split()[0].lower() if stripped else ""
+        if cmd in ("/help", "/voice", "/pc", "/screen", "/file", "/tasks", "/waiting",
+                   "/approve", "/deny"):
+            reply = await self.command(stripped, owner)
+            if reply:
+                await self.tell(owner, reply)
             return
         request = {"text": question, "reply": None}
         await self.ctx.bus.publish("phone_reply", request)
@@ -309,13 +510,16 @@ class TelegramPlugin(BasePlugin):
             await self.tell(owner, request["reply"])
             return
         if is_yes(question):
-            await self.tell(owner, YES_AT_PC)
+            hint = ("\nOr use /approve <id> <pin> for safe background approvals."
+                    if self.approval_pin() else "")
+            await self.tell(owner, YES_AT_PC + hint)
             return
         request_id = new_id()
         future = asyncio.get_running_loop().create_future()
         self.forget_old()
+        voice_back = self.wants_voice_reply(from_voice)
         self.questions[request_id] = {"question": question, "future": future,
-                                  "at": time.monotonic(), "late": False}
+                                      "at": time.monotonic(), "late": False, "voice": voice_back}
         try:
             await self.call("sendChatAction", {"chat_id": owner, "action": "typing"})
         except Exception as error:  # noqa: BLE001
@@ -329,6 +533,8 @@ class TelegramPlugin(BasePlugin):
             await self.tell(owner, STILL_WORKING)
             return
         await self.tell(owner, for_the_chat(reply) or NO_REPLY)
+        if voice_back and reply:
+            self._spawn_voice_reply(owner, reply)
 
     def forget_old(self):
         now = time.monotonic()
@@ -344,8 +550,11 @@ class TelegramPlugin(BasePlugin):
             return
         if asked["late"]:
             asked["late"] = False
+            reply = event.get("text", "")
             await self.tell(self.owner(), f"(late answer to: {first_words(asked['question'])})\n\n"
-                                          f"{for_the_chat(event.get('text', '')) or NO_REPLY}")
+                                          f"{for_the_chat(reply) or NO_REPLY}")
+            if asked.get("voice") and reply:
+                self._spawn_voice_reply(self.owner(), reply)
         elif not asked["future"].done():
             asked["future"].set_result(event.get("text", ""))
 
@@ -376,18 +585,132 @@ class TelegramPlugin(BasePlugin):
             self.ctx.log.warning(f"Telegram voice note failed: {type(error).__name__}")
             return ""
 
-    async def command(self, command: str) -> str:
-        """/tasks: the background jobs. /waiting: what waits for a yes (answer it at the PC
-        or in the companion app)."""
-        if command == "/waiting":
+    async def command(self, raw: str, owner: int | None = None) -> str:
+        """Slash commands from the owner's Telegram chat."""
+        parts = raw.strip().split(maxsplit=2)
+        cmd = parts[0].lower()
+        arg1 = parts[1].strip() if len(parts) > 1 else ""
+        arg2 = parts[2].strip() if len(parts) > 2 else ""
+
+        if cmd == "/help":
+            return HELP_TEXT
+
+        if cmd == "/voice":
+            arg = arg1.lower()
+            if arg in ("on", "always"):
+                self.voice_mode = "always"
+            elif arg == "off":
+                self.voice_mode = "off"
+            elif arg == "auto":
+                self.voice_mode = "auto"
+            else:
+                current = self.voice_mode or str(self.ctx.settings.get("voice_replies") or "auto").lower()
+                self.voice_mode = "off" if current == "always" else "always"
+            labels = {
+                "always": "Voice replies are now ON (every reply gets a voice note).",
+                "auto": "Voice replies are now AUTO (voice note when you send a voice note).",
+                "off": "Voice replies are now OFF (text only).",
+            }
+            return labels[self.voice_mode]
+
+        if cmd == "/waiting":
             if not self.approvals:
                 return "Nothing waits for your yes."
-            return "Waiting for your yes (answer at the PC or in the companion app):\n" + "\n".join(
-                f"• {a['summary']}" for a in self.approvals)
-        if not self.ctx.run_tool:
-            return "Jobs can't be listed."
-        result = await self.ctx.run_tool("tasks__list", {})
-        return result.content if not result.is_error else "Jobs can't be listed right now."
+            has_pin = bool(self.approval_pin())
+            lines = []
+            for a in self.approvals:
+                short_id = str(a.get("id") or "")
+                badge = " (PIN ok)" if has_pin and phone_may_answer(a) else ""
+                lines.append(f"• [{short_id}] {a['summary']}{badge}")
+            header = ("Waiting for your yes (use /approve <id> <pin> or /deny <id> <pin> for "
+                      "PIN-ok items, or answer at the PC):" if has_pin else
+                      "Waiting for your yes (answer at the PC or in the companion app):")
+            return header + "\n" + "\n".join(lines)
+
+        if cmd in ("/approve", "/deny"):
+            if self.ctx.is_private():
+                return PRIVATE_CHAT
+            if not arg1 or not arg2:
+                return f"Usage: {cmd} <id> <pin> (see /waiting for IDs)."
+            matches = [a for a in self.approvals
+                       if str(a.get("id") or "").lower().startswith(arg1.lower())]
+            if not matches:
+                return "That approval isn't waiting any more (check /waiting)."
+            if len(matches) > 1:
+                return "More than one approval matches that ID; type a few more characters."
+            approval = matches[0]
+            if not phone_may_answer(approval):
+                return "This one can only be answered at the PC."
+            ok, message = self.verify_pin(arg2)
+            if not ok:
+                return message
+            yes = cmd == "/approve"
+            await self.ctx.bus.publish(
+                "answer_approval", {"id": approval["id"], "yes": yes, "via": "telegram"}
+            )
+            return f"{'Approved' if yes else 'Declined'}: {approval['summary']}"
+
+        if cmd == "/tasks":
+            if not self.ctx.run_tool:
+                return "Jobs can't be listed."
+            result = await self.ctx.run_tool("tasks__list", {})
+            return result.content if not result.is_error else "Jobs can't be listed right now."
+
+        if cmd == "/pc":
+            if self.ctx.is_private():
+                return PRIVATE_CHAT
+            if not self.ctx.run_tool:
+                return "PC health isn't available right now."
+            result = await self.ctx.run_tool("pc_health__look", {})
+            return result.content if not result.is_error else "Couldn't read PC health right now."
+
+        if cmd == "/screen":
+            if self.ctx.is_private():
+                return PRIVATE_CHAT
+            ok, message = self.verify_pin(arg1)
+            if not ok:
+                return message if arg1 else "Usage: /screen <pin> (requires Approval PIN in Telegram settings)."
+            if not self.ctx.run_tool or owner is None:
+                return "Screen capture isn't available right now."
+            result = await self.ctx.run_tool("screen__look", {"area": "screen"})
+            if result.is_error or not result.image:
+                return "Couldn't capture the PC screen right now."
+            try:
+                await self.upload_bytes(
+                    "sendPhoto", "photo", "screen.jpg", result.image,
+                    {"chat_id": str(owner), "caption": "Your PC screen"}, "image/jpeg",
+                )
+                return ""
+            except Exception as error:  # noqa: BLE001
+                self.ctx.log.warning(f"Telegram /screen upload failed: {type(error).__name__}")
+                return "Captured the screen, but sending it to Telegram failed."
+
+        if cmd == "/file":
+            if self.ctx.is_private():
+                return PRIVATE_CHAT
+            query = raw.strip()[len("/file"):].strip()
+            if not query:
+                return "Usage: /file <file name> (searches Documents, Downloads, and Desktop)."
+            if not self.ctx.run_tool:
+                return "File search isn't available right now."
+            found = await self.ctx.run_tool("files__find", {"query": query})
+            if found.is_error or not found.content or found.content.startswith("No file"):
+                return f"No file matched {query!r} in Documents, Downloads, or Desktop."
+            paths = []
+            for line in found.content.splitlines():
+                if " | " in line:
+                    paths.append(line.split(" | ", 1)[0].strip())
+            if not paths:
+                return f"No file matched {query!r}."
+            sent_res = await self.send_file_to_me({"path": paths[0]})
+            if sent_res.is_error:
+                return sent_res.content
+            if len(paths) > 1:
+                others = ", ".join(Path(p).name for p in paths[1:4])
+                return f"Sent {Path(paths[0]).name}. Other matches: {others}."
+            return ""
+
+        return HELP_TEXT
 
     async def to_my_phone(self, text: str):
         """Bus topic "phone": a note from Jarvis to the user's own chat (the wake-up alarm

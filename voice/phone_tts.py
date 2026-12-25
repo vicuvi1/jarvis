@@ -2,6 +2,7 @@
 (OpenAI gpt-4o-mini-tts or Microsoft Edge neural voices, with automatic English/Romanian
 switching). No Pipecat imports so plugins stay decoupled from the voice pipeline."""
 import asyncio
+import io
 import os
 
 import edge_tts
@@ -76,3 +77,43 @@ async def speak_mp3(text: str, settings: dict) -> bytes:
         return await asyncio.wait_for(_edge_mp3(clean, voice), timeout=TTS_TIMEOUT_SECS)
     except Exception:  # noqa: BLE001
         return b""
+
+
+def mp3_to_ogg_opus(mp3_bytes: bytes) -> bytes:
+    """Transcode MP3 bytes into OGG/Opus bytes in memory for native Telegram voice bubbles."""
+    if not mp3_bytes:
+        return b""
+    try:
+        import av
+
+        out_buf = io.BytesIO()
+        with (
+            av.open(io.BytesIO(mp3_bytes), mode="r") as inp,
+            av.open(out_buf, mode="w", format="ogg") as out,
+        ):
+            ostream = out.add_stream("libopus", rate=48000, layout="mono")
+            resampler = av.AudioResampler(format="s16", layout="mono", rate=48000)
+            for frame in inp.decode(audio=0):
+                for rframe in resampler.resample(frame):
+                    for packet in ostream.encode(rframe):
+                        out.mux(packet)
+            for rframe in resampler.resample(None):
+                for packet in ostream.encode(rframe):
+                    out.mux(packet)
+            for packet in ostream.encode(None):
+                out.mux(packet)
+        return out_buf.getvalue()
+    except Exception as error:  # noqa: BLE001 - callers fall back to MP3 sendAudio
+        logger.debug(f"MP3->OGG/Opus transcode failed ({type(error).__name__}), falling back to MP3")
+        return b""
+
+
+async def speak_ogg_opus(text: str, settings: dict) -> tuple[bytes, str]:
+    """Return (audio_bytes, 'ogg'|'mp3') for Telegram voice replies, or (b'', '') on failure."""
+    mp3 = await speak_mp3(text, settings)
+    if not mp3:
+        return b"", ""
+    ogg = await asyncio.to_thread(mp3_to_ogg_opus, mp3)
+    if ogg:
+        return ogg, "ogg"
+    return mp3, "mp3"

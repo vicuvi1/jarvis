@@ -5,6 +5,21 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.7.5", "date": "2026-12-25", "items": [
+        "Telegram voice-back replies: send Jarvis a voice note on Telegram and Jarvis replies with "
+        "a native OGG/Opus voice note in its real configured neural voice (English and Romanian "
+        "auto-switching). Use /voice in Telegram to toggle voice replies on, off, or auto.",
+        "Live PC data, screenshots, and files on Telegram: run /pc for instant CPU, memory, disk, "
+        "battery, and top apps; /file <name> (or ask naturally) to pull documents and photos from "
+        "Documents, Downloads, or Desktop straight to Telegram; /screen <pin> for a PIN-protected "
+        "screenshot; and /help to see all commands.",
+        "PIN-protected remote approvals on Telegram: set an optional 4-6 digit Approval PIN in "
+        "Telegram settings to approve or decline safe background job, protocol, and schedule "
+        "requests with /approve <id> <pin> and /deny <id> <pin> (with 5-try lockout; payments, "
+        "deletes, calls, and plain 'yes' still require the PC).",
+        "Unified cross-channel continuity: Jarvis now remembers your recent conversation (last 30 "
+        "minutes) seamlessly as you switch between your PC, Phone Companion app, and Telegram.",
+    ]},
     {"version": "0.7.4", "date": "2026-12-25", "items": [
         "Phone App 2.0: search all of your personal knowledge (memories, notes, Obsidian vault, files, "
         "Notion, and Google Drive) right from the Files tab on your phone, and see, lock, or Wake-on-LAN "

@@ -1492,9 +1492,10 @@ class VoiceEngine:
         asyncio.run_coroutine_threadsafe(self._answer_approval(approval_id, yes), self.loop)
 
     async def _approval_from_phone(self, answer: dict):
-        """Bus topic "answer_approval": the companion app checked the device, its PIN and the
-        user's rules for phone approvals; logged with answered_via "phone"."""
-        await self._answer_approval(answer["id"], answer["yes"], "phone")
+        """Bus topic "answer_approval": the companion app or Telegram checked its PIN and the
+        user's rules for remote approvals; logged with answered_via ("phone" or "telegram")."""
+        via = answer.get("via") if answer.get("via") in ("phone", "telegram") else "phone"
+        await self._answer_approval(answer["id"], answer["yes"], via)
 
     async def _answer_approval(self, approval_id: str, yes: bool, via: str = "window"):
         if self.brain:

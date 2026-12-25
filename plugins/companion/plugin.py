@@ -30,7 +30,7 @@ import httpx
 from aiohttp import web
 
 from core.alerts import Alert, for_phone
-from core.approvals import new_id
+from core.approvals import PHONE_SOURCES, new_id, phone_may_answer
 from core.idle import seconds_since_input
 from core.loops import keep_running, spawn
 from core.nodes import NodeHub
@@ -50,14 +50,6 @@ from voice.voice_note import words
 TAPS = {"home", "look", "player", "volume", "mute", "play", "mode", "lock", "light", "clipboard", "open"}
 NEEDS_PIN = {"sleep", "switch", "protocol", "screen"}
 UNLOCKED_SECS = 5 * 60
-PHONE_SOURCES = ("job", "protocol", "schedule")
-NEVER_FROM_PHONE = {"hidden_browser__press_final"}
-RISKY = re.compile(r"\b(pay|payment|paid|purchase|buy|order|checkout|check out|transfer|money|"
-                   r"donate|subscribe|subscription|delete|deleting|remove|trash|erase|wipe|"
-                   r"call|calls|dial|phone call|"
-                   r"pl[aă]t\w*|cump[aă]r\w*|comand\w*|doneaz\w*|abon\w*|"
-                   r"[sșş]terg\w*|elimin\w*|sun[aă])\b|__delete|__call",
-                   re.IGNORECASE)
 CHAT_KEPT = 50
 FILES_SHOWN = 40
 # What a phone may put in Documents\Jarvis: nothing that Windows would run.
@@ -88,12 +80,6 @@ PIN_FIRST = "Enter your PIN first."
 PRIVATE = "Private chat is on at the PC, so the phone can't control it now."
 NOT_FROM_PHONE = "This one can only be answered at the PC."
 JOB_LINE = re.compile(r"^(?P<id>task-\d+) \[(?P<status>[a-z_]+)\] (?P<goal>.*)$")
-
-
-def phone_may_answer(approval: dict) -> bool:
-    words = " ".join(str(approval.get(key) or "") for key in ("tool", "summary", "target"))
-    return (approval.get("source") in PHONE_SOURCES
-            and approval.get("tool") not in NEVER_FROM_PHONE and not RISKY.search(words))
 
 
 def file_id(path: Path) -> str:

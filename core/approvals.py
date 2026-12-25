@@ -25,6 +25,29 @@ SMALL_WORDS = {"the", "a", "an", "one", "to", "for", "my", "that", "this", "it",
 # While an approved action runs: the turn that asked for it ({"request_id", "channel"}).
 approved_request: ContextVar[dict | None] = ContextVar("approved_request", default=None)
 
+# Remote approvals (phone companion and Telegram): only for background jobs, protocols and
+# schedules, never for payments, deleting or calls.
+PHONE_SOURCES = ("job", "protocol", "schedule")
+NEVER_FROM_PHONE = {"hidden_browser__press_final"}
+RISKY = re.compile(
+    r"\b(pay|payment|paid|purchase|buy|order|checkout|check out|transfer|money|"
+    r"donate|subscribe|subscription|delete|deleting|remove|trash|erase|wipe|"
+    r"call|calls|dial|phone call|"
+    r"pl[aă]t\w*|cump[aă]r\w*|comand\w*|doneaz\w*|abon\w*|"
+    r"[sșş]terg\w*|elimin\w*|sun[aă])\b|__delete|__call",
+    re.IGNORECASE,
+)
+
+
+def phone_may_answer(approval: dict) -> bool:
+    """True when an approval is safe to confirm remotely (with PIN) from Companion or Telegram."""
+    words = " ".join(str(approval.get(key) or "") for key in ("tool", "summary", "target"))
+    return (
+        approval.get("source") in PHONE_SOURCES
+        and approval.get("tool") not in NEVER_FROM_PHONE
+        and not RISKY.search(words)
+    )
+
 
 def new_id() -> str:
     return uuid.uuid4().hex[:12]

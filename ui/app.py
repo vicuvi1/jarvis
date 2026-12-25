@@ -691,6 +691,7 @@ class JarvisApp:
         self.manager.bus.subscribe("project", self.on_project)
         self.mcp = McpManager(self.settings, self.db)
         self.reply = ""
+        self.last_channel = ""
         self.api_key = env_var(CLAUDE_KEY)
         self.window = None
         self.mini: MiniJarvis | None = None
@@ -1300,8 +1301,9 @@ class JarvisApp:
             return
         if event["type"] == "user" and event["text"]:
             self.begin_conversation()
+            self.last_channel = event.get("channel", "")
             add_history(self.db, "user", event["text"], self.conversations.current,
-                        event.get("channel", ""))
+                        self.last_channel)
         elif event["type"] == "assistant" and not event.get("private"):
             if not self.reply:
                 self.begin_conversation()
@@ -1309,7 +1311,8 @@ class JarvisApp:
         elif event["type"] == "assistant_end" and self.reply:
             self.last_answer = spoken_part(self.reply).strip()
             self.tray.refresh()
-            add_history(self.db, "assistant", self.reply, self.conversations.current)
+            add_history(self.db, "assistant", self.reply, self.conversations.current,
+                        self.last_channel)
             self.reply = ""
         elif event["type"] == "audio_event":
             self.db.execute("INSERT INTO audio_events VALUES (?, ?)", (time.time(), event["kind"]))
