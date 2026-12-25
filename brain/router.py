@@ -68,13 +68,13 @@ def follow_ups(before: str, text: str) -> list[str]:
     before, rest = before.strip().rstrip(".?!"), found["rest"]
     if re.fullmatch(DAY_WORD, rest, re.IGNORECASE):
         if re.search(rf"\b{DAY_WORD}\b", before, re.IGNORECASE):
-            return [re.sub(rf"\b{DAY_WORD}\b", rest, before, count=1, flags=re.IGNORECASE)]
+            return [re.sub(rf"\b{DAY_WORD}\b", lambda _: rest, before, count=1, flags=re.IGNORECASE)]
         return [f"{before} {rest}"]
     if another := ANOTHER.match(rest):
-        return [re.sub(r"\bfor .+$", f"for {another['what']}", before, flags=re.IGNORECASE)]
+        return [re.sub(r"\bfor .+$", lambda _: f"for {another['what']}", before, flags=re.IGNORECASE)]
     place = re.sub(r"^in ", "", rest, flags=re.IGNORECASE)
     if re.search(r"\bin [A-Z]", before) and place[:1].isupper():
-        return [re.sub(r"\bin [A-Z].*$", f"in {place}", before)]
+        return [re.sub(r"\bin [A-Z].*$", lambda _: f"in {place}", before)]
     return []
 
 

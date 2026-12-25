@@ -774,8 +774,8 @@ def test_an_update_shows_its_progress_and_can_be_stopped(browser):
     now_it_is(page, **busy, stage="waiting", in_the_way="a phone call")
     page.wait_for_selector("[data-update=now]:not([hidden])")
     assert page.inner_text("#update-line") == "Ready. Waiting for a phone call to end."
-    now_it_is(page, stage="failed", message="It didn't finish.", log="Error 5")
     page.click("[data-update=stop]")
+    now_it_is(page, stage="failed", message="It didn't finish.", log="Error 5")
     page.wait_for_selector("#update-log:not([hidden])")
     assert page.inner_text("#whats-new [data-update=install]") == "Try again"
     assert page.inner_text("#rail-update") == "Update didn't finish" and errors == []

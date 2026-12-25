@@ -74,7 +74,7 @@ def test_an_instant_reply_and_the_windows_sign_are_timed(engine):  # noqa: F811
 async def test_talking_over_jarvis_is_timed_until_it_is_silent(engine):  # noqa: F811
     engine.turns = Saved()
     engine.gate = FakeGate()
-    engine.dictation = SimpleNamespace(on=False)
+    engine.dictation = SimpleNamespace()
     engine._on_audio(BotStartedSpeakingFrame())
     engine._on_wake()
     engine._on_audio(BotStoppedSpeakingFrame())

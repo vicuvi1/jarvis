@@ -163,7 +163,8 @@ class Approvals:
 
     def expire_due(self):
         for action in [a for a in self.open if a.left() <= 0]:
-            self.close(action, "expired", "")
+            if action in self.open:  # closing one tells listeners, who may end the next one here
+                self.close(action, "expired", "")
 
     def cancel(self, predicate) -> int:
         """Cancel every open approval for which predicate(action) is true."""

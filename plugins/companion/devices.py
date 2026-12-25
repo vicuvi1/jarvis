@@ -50,7 +50,7 @@ class Devices:
             return None
         expected, until = self.code
         self.code = None
-        if now > until or not hmac.compare_digest(str(code), expected) or not PIN.match(str(pin)):
+        if now > until or not hmac.compare_digest(str(code).encode(), expected.encode()) or not PIN.match(str(pin)):
             return None
         token = secrets.token_urlsafe(32)
         salt = secrets.token_bytes(16)

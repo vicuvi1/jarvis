@@ -192,7 +192,7 @@ def test_the_setting_turns_it_off(engine):  # noqa: F811
 
 def test_pressing_the_key_forgets_the_interrupted_reply(engine):  # noqa: F811
     listening_engine(engine)
-    engine.dictation = SimpleNamespace(on=False)
+    engine.dictation = SimpleNamespace()
     claude_says(engine)
 
     async def press():

@@ -75,7 +75,7 @@ class Room:
         router.interrupt_on_stop = True
         self.router = router
         voice.gate = FakeGate()
-        voice.dictation = SimpleNamespace(on=False)
+        voice.dictation = SimpleNamespace()
         voice.brain = SimpleNamespace(router=router, llm=None)
         voice.barge_in = True
         voice.follow_up = True
@@ -709,15 +709,16 @@ async def test_the_end_of_a_cut_off_answer_does_not_finish_the_next_request(room
     assert voice.work.status == "working"
 
 
-async def test_a_second_dictation_is_not_switched_off_by_the_first(room, monkeypatch):
+async def test_a_second_dictation_is_not_ended_by_the_first(room, monkeypatch):
     monkeypatch.setattr("voice.engine.NO_TRANSCRIPT_TIMEOUT_SECS", 1)
     voice = room.engine
-    voice.dictation.on = True
     first = asyncio.create_task(voice._after_dictation(True))
     await asyncio.sleep(0.05)
     voice._begin_input(True)
+    before = len(voice.events)
     await first
-    assert voice.dictation.on
+    assert "idle" not in [e.get("value") for e in voice.events[before:]]
+    assert len(voice.waiting_for_words) == 1  # the first one's words are still on their way
 
 
 async def test_a_restart_while_jarvis_speaks_leaves_nothing_behind(room):

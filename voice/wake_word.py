@@ -43,7 +43,7 @@ from brain.confirm import CUT_SHORT, words_only
 from voice.audio import apply_gain, gain_db_for
 from voice.name import after_name
 from voice.parakeet import load_parakeet
-from voice.push_to_talk import PushToTalkGate
+from voice.push_to_talk import PRE_ROLL_SECS, PushToTalkGate
 
 SAMPLE_RATE = 16000
 SHORT_PAUSE_SECS = 0.2
@@ -160,7 +160,13 @@ class WakeWordGate(PushToTalkGate):
     async def press(self):
         """The talk key while a turn is already open by itself: from now on the key decides when
         it ends. What was said so far stays."""
+        self.follow_up_until = 0.0  # opened for a reply this turn just ended
         if not self.by_wake:
+            before = self._recent_tail(int(PRE_ROLL_SECS * SAMPLE_RATE))
+            if len(before) and not self.held:
+                self.pre_roll = [InputAudioRawFrame(audio=before.tobytes(), sample_rate=SAMPLE_RATE,
+                                                    num_channels=1)]
+                self.recent = np.zeros(0, dtype=np.int16)
             await super().press()
             return
         self.by_wake = False

@@ -77,7 +77,7 @@ def clock_time(text: str, day: str | None, now: datetime,
         return start.replace(hour=hour, minute=minute)
     candidates = [start.replace(hour=hour, minute=minute)]
     if not half and 1 <= hour <= 12 and not repeats:
-        candidates.append(start.replace(hour=(hour + 12) % 24, minute=minute))
+        candidates.append(candidates[0] + timedelta(hours=12))
     future = [moment for moment in candidates if moment > now]
     if future:
         return min(future)

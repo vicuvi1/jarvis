@@ -32,10 +32,13 @@ class PushToTalkGate(FrameProcessor):
         self.on_level = on_level
         self.level_sent_at = 0.0
         self.held = False
+        # The open turn is dictation: its frames say so (voice/dictation.py)
+        self.dictated = False
         self.muted = False
         self.last_audio_at = time.monotonic()
         self.chunks: list[InputAudioRawFrame] = []
         self.pre_roll: list[InputAudioRawFrame] = []
+        self.lead = 0  # samples from just before the key went down
         self.released_at: float | None = None
         self.trailing_ms = None
 
@@ -44,9 +47,10 @@ class PushToTalkGate(FrameProcessor):
             return
         self.held = True
         self.chunks = list(self.pre_roll)
+        self.lead = sum(len(frame.audio) // 2 for frame in self.chunks)
         self.pre_roll.clear()
         await self.broadcast_interruption()
-        await self.push_frame(ProposedUserStartedSpeakingFrame())
+        await self.push_turn_frame(ProposedUserStartedSpeakingFrame())
 
     async def release(self) -> bool:
         """End the turn. Returns False if the recording was too short to transcribe."""
@@ -57,11 +61,15 @@ class PushToTalkGate(FrameProcessor):
         self.trailing_ms = None
         speech = self.recording()
         if speech is not None:
-            await self.push_frame(VADUserStartedSpeakingFrame())
-            await self.push_frame(speech)
-            await self.push_frame(VADUserStoppedSpeakingFrame())
-        await self.push_frame(ProposedUserStoppedSpeakingFrame())
+            await self.push_turn_frame(VADUserStartedSpeakingFrame())
+            await self.push_turn_frame(speech)
+            await self.push_turn_frame(VADUserStoppedSpeakingFrame())
+        await self.push_turn_frame(ProposedUserStoppedSpeakingFrame())
         return speech is not None
+
+    async def push_turn_frame(self, frame):
+        frame.metadata["dictated"] = self.dictated
+        await self.push_frame(frame)
 
     def report_level(self, frame: InputAudioRawFrame):
         """Send the mic volume (dBFS) to on_level a few times a second, for the UI."""
@@ -78,7 +86,7 @@ class PushToTalkGate(FrameProcessor):
             return None
         first = self.chunks[0]
         samples = np.frombuffer(b"".join(c.audio for c in self.chunks), dtype=np.int16)
-        if len(samples) < MIN_SECONDS * first.sample_rate * first.num_channels:
+        if len(samples) - self.lead < MIN_SECONDS * first.sample_rate * first.num_channels:
             return None
         self.trailing_ms = trailing_quiet_ms(samples, first.sample_rate * first.num_channels)
         samples = apply_gain(samples, gain_db_for(samples, self.gain))

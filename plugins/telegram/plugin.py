@@ -482,7 +482,7 @@ class TelegramPlugin(BasePlugin):
         if now < self.pin_locked_until:
             mins = max(1, int((self.pin_locked_until - now + 59) // 60))
             return False, f"Too many wrong PINs. Telegram PIN commands are locked for {mins} min."
-        if entered and hmac.compare_digest(entered.strip(), expected):
+        if entered and hmac.compare_digest(entered.strip().encode(), expected.encode()):
             self.wrong_pins = 0
             return True, ""
         self.wrong_pins += 1

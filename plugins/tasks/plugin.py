@@ -624,7 +624,8 @@ class TasksPlugin(BasePlugin):
         saved = json.loads(db.execute("SELECT checkpoint FROM tasks WHERE id=?", (number,)).fetchone()[0] or "{}")
         kept = {key: saved[key] for key in ("spent", "secs") if saved.get(key)}
         if scope.get("budget"):  # each round may spend what the user allowed
-            scope["budget"] += kept.get("spent", 0.0)
+            allowed = scope.setdefault("allowed", scope["budget"])
+            scope["budget"] = allowed + kept.get("spent", 0.0)
         db.execute("UPDATE tasks SET status='queued', finished=NULL, reviewed=NULL, parent=NULL, "
                    "plan=NULL, log=NULL, checkpoint=?, scope=? WHERE id=?",
                    (json.dumps(kept), json.dumps(scope), number))
@@ -1753,7 +1754,8 @@ class Worker:
             budget = self.scope.get("budget")
             if budget and self.spent >= budget:
                 self.save_progress()
-                return Outcome("partial", f"I stopped at the ${budget:g} you allowed for this job, "
+                allowed = self.scope.get("allowed", budget)
+                return Outcome("partial", f"I stopped at the ${allowed:g} you allowed for this job, "
                                           f"after {step + 1} steps.{SPOKEN_END}\n{answer}")
             messages.append({"role": "assistant", "content": response.content})
             if answer:

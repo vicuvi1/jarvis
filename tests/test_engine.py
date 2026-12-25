@@ -232,7 +232,7 @@ def test_startup_time_is_logged(engine, monkeypatch):
     assert any(line.startswith("Startup: voice engine ready in") for line in logged)
 
 
-async def test_dictation_switch_takes_one_transcript_and_hides_the_turn():
+async def test_dictation_switch_takes_the_dictated_words_and_hides_the_turn():
     typed, passed = [], []
     switch = DictationSwitch(typed.append)
 
@@ -241,11 +241,12 @@ async def test_dictation_switch_takes_one_transcript_and_hides_the_turn():
 
     switch.push_frame = push_frame
     hello = TranscriptionFrame(text=" Hello there. ", user_id="", timestamp="")
-    switch.on = True
     for frame in (ProposedUserStartedSpeakingFrame(), ProposedUserStoppedSpeakingFrame(), hello):
+        frame.metadata["dictated"] = True
         await switch.process_frame(frame, FrameDirection.DOWNSTREAM)
-    assert typed == ["Hello there."] and passed == [] and switch.on is False
+    assert typed == ["Hello there."] and passed == []
 
+    hello.metadata["dictated"] = False
     await switch.process_frame(hello, FrameDirection.DOWNSTREAM)
     assert typed == ["Hello there."] and passed == [hello]
 
@@ -260,17 +261,16 @@ def test_dictation_key_types_instead_of_asking(engine):
     gate.push_frame = push_frame
     engine.gate, engine.dictation = gate, DictationSwitch(engine._on_dictated)
     engine.run(engine._press(dictate=True))
-    assert engine.dictation.on and gate.held
+    assert gate.dictated and gate.held
     engine.run(engine._release())
     assert engine.events == [{"type": "status", "value": "listening"},
                              {"type": "status", "value": "idle"}]
-    assert engine.dictation.on is False
 
     engine._on_dictated("Dear Ana,")
     assert engine.events[-2:] == [{"type": "dictation", "text": "Dear Ana,"},
                                   {"type": "status", "value": "idle"}]
     engine.run(engine._press())
-    assert engine.dictation.on is False
+    assert gate.dictated is False
     engine.gate = engine.dictation = None
 
 

@@ -28,7 +28,7 @@ from datetime import date, datetime
 from core import llm
 from core.continuity import pin, pinned, prepare_pins, worker_scope
 from core.idle import seconds_since_input
-from core.loops import spawn
+from core.loops import keep_running, spawn
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.settings import env_var
 from plugins.memory import folder
@@ -245,6 +245,10 @@ class MemoryPlugin(BasePlugin):
             "CREATE TABLE IF NOT EXISTS old_facts (id INTEGER, ts REAL, text TEXT, "
             "became INTEGER, tidied REAL, row TEXT)")
         migrate_facts(self.ctx.store)
+        # What a forgotten fact was tidied from; its number may belong to a newer fact by now.
+        self.ctx.store.execute(
+            "DELETE FROM old_facts WHERE became IN (SELECT id FROM memories WHERE created > tidied) "
+            "OR became NOT IN (SELECT id FROM memories UNION SELECT id FROM old_facts)")
         if "due" not in [column[1] for column in self.ctx.store.execute("PRAGMA table_info(memories)")]:
             self.ctx.store.execute("ALTER TABLE memories ADD COLUMN due TEXT")
         prepare_pins(self.ctx.store, "memories")
@@ -258,7 +262,7 @@ class MemoryPlugin(BasePlugin):
         self.ctx.bus.subscribe("project", self.on_project)
         self.ctx.bus.subscribe("reply", self.on_reply)
         self.client = llm.claude_client(timeout=60)
-        self.task = asyncio.create_task(self.watch_days())
+        self.task = asyncio.create_task(keep_running("memory", self.look_after, SUGGEST_CHECK_SECS))
 
     async def on_heard(self, text: str):
         """What the user just said or typed: the memories shown to Claude are picked for it."""
@@ -277,27 +281,26 @@ class MemoryPlugin(BasePlugin):
         self.task.cancel()
         await self.client.close()
 
-    async def watch_days(self):
-        while True:
-            await asyncio.sleep(SUGGEST_CHECK_SECS)
-            await self.sync_folder()
-            if self.ctx.pause_reason():
-                continue
-            last = self.last_run()
-            if self.ctx.settings.get("suggest") and suggest_due(
-                    date.today().isoformat(), last[0], seconds_since_input()):
-                try:
-                    await self.suggest(time.time())
-                except Exception:
-                    self.ctx.service_error()
-                    self.ctx.log.exception("Memory suggestions failed")
-            if self.ctx.settings.get("tidy") and suggest_due(
-                    date.today().isoformat(), self.last_tidy()[0], seconds_since_input()):
-                try:
-                    await self.tidy(time.time())
-                except Exception:
-                    self.ctx.service_error()
-                    self.ctx.log.exception("Tidying the memory failed")
+    async def look_after(self):
+        """Once a minute: the folder, and once a day suggestions and tidying."""
+        await self.sync_folder()
+        if self.ctx.pause_reason():
+            return
+        last = self.last_run()
+        if self.ctx.settings.get("suggest") and suggest_due(
+                date.today().isoformat(), last[0], seconds_since_input()):
+            try:
+                await self.suggest(time.time())
+            except Exception:
+                self.ctx.service_error()
+                self.ctx.log.exception("Memory suggestions failed")
+        if self.ctx.settings.get("tidy") and suggest_due(
+                date.today().isoformat(), self.last_tidy()[0], seconds_since_input()):
+            try:
+                await self.tidy(time.time())
+            except Exception:
+                self.ctx.service_error()
+                self.ctx.log.exception("Tidying the memory failed")
 
     async def on_settings_changed(self, key, value):
         if key == "folder":
@@ -333,7 +336,7 @@ class MemoryPlugin(BasePlugin):
             self.ctx.store.execute("INSERT INTO folder_state VALUES (?, ?, ?)",
                                    (str(path), written, mtime))
             self.folder_problem = ""
-        except OSError as error:
+        except (OSError, UnicodeError) as error:  # not there, or not written as UTF-8
             if str(error) != self.folder_problem:
                 self.ctx.log.warning(f"Memory folder: {error}")
             self.folder_problem = str(error)
@@ -393,7 +396,8 @@ class MemoryPlugin(BasePlugin):
             old = self.memory(fact_id)
             self.ctx.store.execute("INSERT INTO old_facts VALUES (?, ?, ?, ?, ?, ?)",
                                    (fact_id, old["created"], old["text"], new_id, now, json.dumps(old)))
-            self.forget(fact_id)
+            self.ctx.store.execute("DELETE FROM memories WHERE id = ?", (fact_id,))
+        self.sync_soon()
 
     def tidied(self) -> list[dict]:
         """What tidying changed, newest first: the fact now, and the ones it replaced."""
@@ -542,9 +546,19 @@ class MemoryPlugin(BasePlugin):
 
     def forget(self, fact_id: int, sync: bool = True) -> bool:
         gone = self.ctx.store.execute("DELETE FROM memories WHERE id = ?", (fact_id,)).rowcount > 0
+        if gone:
+            self.drop_old(fact_id)
         if gone and sync:
             self.sync_soon()
         return gone
+
+    def drop_old(self, fact_id: int):
+        """The facts it was tidied from go with it: a new fact can get its number, and "Put back"
+        would then replace that one."""
+        old = self.ctx.store.execute("SELECT id FROM old_facts WHERE became = ?", (fact_id,)).fetchall()
+        self.ctx.store.execute("DELETE FROM old_facts WHERE became = ?", (fact_id,))
+        for (old_id,) in old:
+            self.drop_old(old_id)
 
     def update(self, fact_id: int, fact: str) -> bool:
         """Replace a fact's text, keeping its id and when it was first saved. False if no fact

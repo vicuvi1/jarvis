@@ -150,8 +150,11 @@ class NodeHub:
         self._save(node)
         return node
 
-    def unregister(self, node_id: str):
-        """Mark a device offline and fail any in-flight command waiting on it."""
+    def unregister(self, node_id: str, send_fn: Callable[[dict], Awaitable[None]] | None = None):
+        """Mark a device offline and fail any in-flight command waiting on it. send_fn: the
+        connection that ended; nothing happens when the device already has a newer one."""
+        if send_fn is not None and self._senders.get(node_id) != send_fn:
+            return
         self._senders.pop(node_id, None)
         if prev := self._nodes.get(node_id):
             node = NodeInfo(

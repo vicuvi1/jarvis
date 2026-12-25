@@ -84,21 +84,19 @@ TURN_FRAMES = (
 
 
 class DictationSwitch(FrameProcessor):
-    """Sits right after the STT. While on, the next transcript goes to on_text instead of
-    Jarvis, and the frames that mark the user's turn are dropped, so the router and Claude
-    never notice the recording. The engine turns it on when the dictation key goes down; it
-    turns itself off after the transcript."""
+    """Sits right after the STT. The words of a dictated recording go to on_text instead of
+    Jarvis, and the frames that mark its turn are dropped, so the router and Claude never
+    notice it. Each frame says itself whether it was dictated (metadata "dictated"), because
+    the other key may be down again before the words are back."""
 
     def __init__(self, on_text: Callable[[str], None]):
         super().__init__()
         self.on_text = on_text
-        self.on = False
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
-        if self.on and direction == FrameDirection.DOWNSTREAM:
+        if frame.metadata.get("dictated") and direction == FrameDirection.DOWNSTREAM:
             if isinstance(frame, TranscriptionFrame):
-                self.on = False
                 if frame.text.strip():
                     self.on_text(frame.text.strip())
                 return

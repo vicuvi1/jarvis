@@ -20,6 +20,8 @@ SAID = re.compile(r"^(?:(?:yeah|yes|ok|okay|no),? )?(?:i )?said,? (?=yes|yeah|ok
 YES_AND_VERB = re.compile(
     rf"{YES_WORD},?( please,?)? (?P<verb>\w+) (it|that|this|them|those|these|all|both|all of (it|them))"
     r"( now)?(,? please)?", re.IGNORECASE)
+# How with_doubt begins a question: not a part of what is asked.
+DOUBT = re.compile(r"^I'm not sure I heard .*? right\. ")
 QUESTION_START = {"should", "shall", "do", "want", "you", "me", "i", "to", "okay", "really"}
 SAME_ACTION = [
     {"save", "remember", "update", "note", "add"},
@@ -30,7 +32,8 @@ SAME_ACTION = [
 # "Okay, don't send it" is a no; "don't forget to add milk" is a new request.
 NO = re.compile(
     r"^(no|nope|nah|cancel|stop|not now|nu|las-o|lasă|lasa|anulează|anuleaza|renunță|renunta|"
-    r"((yes|yeah|ok|okay),? (but )?)?(never ?mind|(don['’]t|do not)(?! (let me )?forget\b)))(\b|$)",
+    r"((yes|yeah|sure|ok|okay),? (but )?)?(never ?mind|forget (about )?(it|that)(?=[\s.!]*$)|"
+    r"(don['’]t|do not)(?! (let me )?forget\b)))(\b|$)",
     re.IGNORECASE
 )
 # Words around a stop command that don't change it: "Okay, just stop talking and listen."
@@ -53,8 +56,10 @@ ACKNOWLEDGED = re.compile(
 # The start of a sentence that never came: wait for the rest.
 UNFINISHED = re.compile(r"(okay|ok|and|but|so|well|um|uh|then|i mean|because|would you|can you|"
                         r"could you| )+")
-# "Now search for lofi beats and": these words never end a sentence.
-CUT_SHORT = re.compile(r".+ (and|or|but|the|a|an|my|your|because|if|put it|set it to)")
+# "Now search for lofi beats and": these words don't end a sentence. Not "an": Romanian for "year".
+CUT_SHORT = re.compile(r".+ (and|or|but|the|a|my|your|because|if|and put it|set it to)")
+# "Tell me about vitamin A": the letter does end one.
+LETTER_A = re.compile(r"\bA\W*$")
 # Said while Jarvis talks, only to show the user is listening (Romanian "da", "aha", "bine" too).
 LISTENING = r"(okay|ok|mm hmm|mhm|mm|hmm|uh huh|yeah|yep|right|sure|i see|got it|aha|ah|da|bine)"
 BACKCHANNEL = re.compile(rf"{LISTENING}( {LISTENING})*")
@@ -179,9 +184,12 @@ def is_yes(text: str, question: str = "") -> bool:
     if not match:
         return False
     verb = match["verb"].lower()
+    question = DOUBT.sub("", question)
     same = next((group for group in SAME_ACTION if verb in group), {verb})
     asked_verb = next((word for word in re.findall(r"\w+", question.lower())
                        if word not in QUESTION_START), "")
+    if verb == "forget" and asked_verb != "forget":  # "okay, forget it" means no
+        return False
     return asked_verb in same
 
 
@@ -228,12 +236,15 @@ def interruption_stop(text: str) -> bool:
     }
 
 
-def needs_no_answer(text: str, jarvis_asked: bool) -> bool:
+def needs_no_answer(text: str, jarvis_asked: bool, typed: bool = False) -> bool:
     """ "Okay, very good, thank you" a lone "Okay, so" or "Open the": better to stay quiet and listen.
-    jarvis_asked: Jarvis's last words were a question, so "okay" is an answer to it."""
+    jarvis_asked: Jarvis's last words were a question, so "okay" is an answer to it.
+    typed: written words are never the start of a sentence that goes on."""
     words = words_only(text)
     if not words or text.strip().endswith("?"):
         return False
     if ACKNOWLEDGED.fullmatch(words):
         return not jarvis_asked
+    if typed or LETTER_A.search(text):
+        return False
     return bool(UNFINISHED.fullmatch(words) or CUT_SHORT.fullmatch(words))

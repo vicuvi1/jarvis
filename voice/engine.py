@@ -203,6 +203,7 @@ class VoiceEngine:
         self.live_calls: dict[int, object] = {}  # paired phone → its voice/live_call.py LiveCall
         self.heard_by_name = {"pc": ("", 0.0), "phone": ("", 0.0)}
         self.remote_queue: deque[dict] = deque()
+        self.asking: asyncio.Future | None = None  # the phone question that is just being asked
         self.remote_turn: dict | None = None
         self.request: dict = {}
         self.work: Work | None = None
@@ -277,13 +278,15 @@ class VoiceEngine:
         self.replay = ""
         self.no_replay_turn: dict | None = None
         # Phase 10. inputs: turns opened so far; waiting_for_words: for each recording sent to
-        # speech recognition, the turn number it belongs to (results come back in order).
+        # speech recognition, the turn number it belongs to and whether it was dictated (results
+        # come back in order); words_dictated: the same for the words that came back last.
         # stopped_contexts: speech requests of what the user stopped; their audio is dropped.
         # played_by: who started what is playing (model, instant, question, announcement,
         # recovery, replay).
         self.inputs = 0
         self.answering: Work | None = None  # the request Claude is writing the answer to
-        self.waiting_for_words: deque[int] = deque(maxlen=8)
+        self.waiting_for_words: deque[tuple[int, bool]] = deque(maxlen=8)
+        self.words_dictated = False
         self.stopped_contexts: set[str] = set()
         self.played_by = ""
 
@@ -754,7 +757,7 @@ class VoiceEngine:
             self.reply_given = False
             self._new_reply()
             self.turn_opened_by = "key"
-            self.dictation.on = dictate
+            self.gate.dictated = dictate
             self._stop_work()
             self.on_event({"type": "status", "value": "listening"})
             await self.gate.press()
@@ -806,7 +809,7 @@ class VoiceEngine:
             return
         self._cancel_live_words()
         had_speech = await self.gate.release()
-        if self.dictation.on:
+        if self.gate.dictated:
             await self._after_dictation(had_speech)
         else:
             self._after_turn(had_speech)
@@ -814,23 +817,27 @@ class VoiceEngine:
     async def _after_dictation(self, had_speech: bool):
         """Wait for the words to be typed; if the STT heard none, go back to idle quietly."""
         if had_speech:
-            self.waiting_for_words.append(self.inputs)
+            recording = (self.inputs, True)
+            self.waiting_for_words.append(recording)
             self.on_event({"type": "status", "value": "thinking"})
-            switch, turn = self.dictation, self.inputs
             for _ in range(NO_TRANSCRIPT_TIMEOUT_SECS * 10):
-                if not switch.on:
-                    return
                 await asyncio.sleep(0.1)
-                if self.inputs != turn:  # they pressed a key again: that turn decides now
+                # The words came, or they pressed a key again: that turn decides now
+                if recording not in self.waiting_for_words or self.inputs != recording[0]:
                     return
-        if self.dictation:
-            self.dictation.on = False
+            self.waiting_for_words.remove(recording)
+            self.words_dictated = True
         self.on_event({"type": "status", "value": "idle"})
+
+    def _dictation_over(self):
+        """The words were typed. Another turn that already began keeps its own status."""
+        if not self.waiting_for_words and not (self.gate and self.gate.held):
+            self.on_event({"type": "status", "value": "idle"})
 
     def _on_dictated(self, text: str):
         if command := edit_command(text):
             self.on_event({"type": "dictation", "text": "", "command": command})
-            self.on_event({"type": "status", "value": "idle"})
+            self._dictation_over()
             return
         text = spoken_commands(text)
         if self.clean_dictation and self.started_with[1]:
@@ -845,7 +852,7 @@ class VoiceEngine:
 
     def _type(self, text: str):
         self.on_event({"type": "dictation", "text": text})
-        self.on_event({"type": "status", "value": "idle"})
+        self._dictation_over()
 
     async def _on_ask(self, data):
         """Bus topic "ask": a plugin asks as if the user had said it (a plain string), or a
@@ -899,12 +906,13 @@ class VoiceEngine:
                 asyncio.ensure_future(self._publish_reply(PRIVATE_ON_PC, request))
             self.remote_queue.clear()
             return
-        if (self.remote_turn or not self.remote_queue or not self.transcript_tap
+        if (self.remote_turn or (self.asking and not self.asking.done())
+                or not self.remote_queue or not self.transcript_tap
                 or self.status != "idle" or self.claude_busy or self.switching_privacy
                 or (self.gate and self.gate.held)):
             return
         request = self.remote_queue.popleft()
-        asyncio.ensure_future(self._send_text(request["text"], how="phone", request=request))
+        self.asking = asyncio.ensure_future(self._send_text(request["text"], how="phone", request=request))
 
     def _remote_idle(self):
         """Jarvis is idle: a phone turn that ended without a reply (stop, nothing to say)
@@ -999,7 +1007,7 @@ class VoiceEngine:
                 return
             self.on_event({"type": "status", "value": "idle"})
             return
-        self.waiting_for_words.append(self.inputs)
+        self.waiting_for_words.append((self.inputs, False))
         self.cpu_started = time.process_time()
         self.turn = self._new_turn(released=self.gate.released_at,
                                    endpoint=getattr(self.gate, "trailing_ms", None))
@@ -1044,7 +1052,7 @@ class VoiceEngine:
         self._remember_cut_off()
         self.reply_given = False
         self.turn_opened_by = "voice"
-        self.dictation.on = False
+        self.gate.dictated = False
         self._stop_work()
         self.on_event({"type": "status", "value": "listening"})
         spawn(self._hear_early(), "early words")
@@ -1146,8 +1154,12 @@ class VoiceEngine:
         """Speech recognition found no words in a recording (a cough, a door, music). If the
         user opened another turn since that recording, this result is stale: the newer turn
         decides what happens (it may be a Stop), so nothing is resumed."""
-        turn_number = self.waiting_for_words.popleft() if self.waiting_for_words else self.inputs
+        turn_number, dictated = (self.waiting_for_words.popleft() if self.waiting_for_words
+                                 else (self.inputs, False))
         if turn_number != self.inputs:
+            return
+        if dictated:
+            self._dictation_over()
             return
         self._nothing_heard()
 
@@ -1162,8 +1174,6 @@ class VoiceEngine:
     def _nothing_heard(self):
         """The sound had no words in it."""
         self._cancel_transcript_timeout()
-        if self.dictation.on:
-            return
         self.turn = {}
         if self.turn_opened_by == "key":
             self._say_not_heard()
@@ -1213,6 +1223,7 @@ class VoiceEngine:
     def _transcript_missing(self, turn: dict):
         self.transcript_timeout = None
         self.waiting_for_words.clear()
+        self.words_dictated = False
         if self.turn is turn and "stt" not in turn:
             self.on_event({"type": "status", "value": "idle"})
             self._say_not_heard()
@@ -1337,15 +1348,16 @@ class VoiceEngine:
     def _on_recording(self, frame: InputAudioRawFrame):
         """What the gate lets through is one whole recording: a new turn in the talk log.
         Dictation is typed, not answered, so it isn't logged."""
-        if not self.dictation.on:
+        if not frame.metadata.get("dictated"):
             self.turns.begin(self.turn_opened_by, frame.audio, frame.sample_rate)
             self.turns.set(mic=self._microphone_name() or None, stt=self.manager.app_settings.get("stt"))
 
     def _on_heard(self, frame: TranscriptionFrame):
         """The words exactly as speech recognition heard them, before anything fixes them."""
         if self.waiting_for_words:
-            self.waiting_for_words.popleft()
-        if not self.dictation.on:
+            self.words_dictated = self.waiting_for_words.popleft()[1]
+        frame.metadata["dictated"] = self.words_dictated
+        if not self.words_dictated:
             frame.metadata.update(origin="mic", raw=without_name(frame.text.strip()))
             if gate := getattr(getattr(self.brain, "router", None), "confirm", None):
                 gate.unsure = frame.metadata.get("unsure", [])
@@ -1639,8 +1651,12 @@ class VoiceEngine:
         if self.brain:
             await self.brain.router.answer_by_id(approval_id, yes, via)
             return
+        action = self.approvals.get(approval_id)
+        if action and yes and action.from_tool:  # it needs the voice engine: the question stays open
+            self.on_event({"type": "error", "message": "Jarvis is still starting. Press Yes again."})
+            return
         action = self.approvals.take(approval_id, "yes" if yes else "no", via)
-        if action and yes and not action.from_tool:
+        if action and yes:
             await self._announce(await action.run())
 
     def _on_confirm(self, prompt: str | None, preview: str = ""):

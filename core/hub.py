@@ -63,8 +63,17 @@ class Session:
         self.last_turn = now
 
     def trim(self):
+        """Forget the oldest turns, whole ones: Claude refuses a tool's result without its call."""
         if len(self.messages) > MAX_SESSION_MESSAGES:
             del self.messages[:-MAX_SESSION_MESSAGES]
+            while self.messages and not starts_a_turn(self.messages[0]):
+                del self.messages[0]
+
+
+def starts_a_turn(message: dict) -> bool:
+    content = message["content"]
+    return message["role"] == "user" and (
+        isinstance(content, str) or not any(block.get("type") == "tool_result" for block in content))
 
 
 class SessionPool:

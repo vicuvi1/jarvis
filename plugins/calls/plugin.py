@@ -599,7 +599,7 @@ class CallsPlugin(BasePlugin):
         """Handle a Telnyx Call Control webhook for inbound calls. Strictly rejects any caller
         other than the user's configured mobile number."""
         secret = str(self.ctx.settings.get("inbound_webhook_secret") or "").strip()
-        if secret and not hmac.compare_digest((token or "").strip(), secret):
+        if secret and not hmac.compare_digest((token or "").strip().encode(), secret.encode()):
             return 403, {"error": "Invalid webhook token."}
         data = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(data, dict):
@@ -667,7 +667,7 @@ class CallsPlugin(BasePlugin):
             await telnyx.speak(self.key(), call_control_id, greeting, language=lang)
         except telnyx.ProviderError as error:
             self.ctx.log.warning(f"Inbound greeting failed: {error}")
-        await self.ctx.bus.publish("announce", Alert("Answered an inbound call from your mobile.", "info"))
+        await self.ctx.bus.publish("announce", Alert("Answered an inbound call from your mobile.", "other"))
         return 200, {"action": "answered", "call_id": call_id}
 
 

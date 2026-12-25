@@ -55,7 +55,7 @@ def kinds(one: dict, newer: dict | None = None) -> list[str]:
 
 def test_a_spoken_turn_is_logged_from_the_recording_to_the_answer(engine, db, tmp_path):  # noqa: F811
     engine.turns = TurnLog(db, lambda: True, tmp_path / "recordings")
-    engine.dictation = SimpleNamespace(on=False)
+    engine.dictation = SimpleNamespace()
     engine.turn = {"released": time.perf_counter() - 0.5}
     engine._on_recording(InputAudioRawFrame(SOUND, 16000, 1))
     engine._on_heard(heard("Jarvis, open obsidien."))
@@ -87,8 +87,10 @@ def test_a_spoken_turn_is_logged_from_the_recording_to_the_answer(engine, db, tm
 
 def test_dictation_is_never_logged(engine, db, tmp_path):  # noqa: F811
     engine.turns = TurnLog(db, lambda: True, tmp_path / "recordings")
-    engine.dictation = SimpleNamespace(on=True)
-    engine._on_recording(InputAudioRawFrame(SOUND, 16000, 1))
+    recording = InputAudioRawFrame(SOUND, 16000, 1)
+    recording.metadata["dictated"] = True  # as the gate marks it (voice/push_to_talk.py)
+    engine._on_recording(recording)
+    engine.waiting_for_words.append((engine.inputs, True))
     engine._on_heard(heard("my secret letter"))
     assert recent_turns(db) == [] and not (tmp_path / "recordings").exists()
 

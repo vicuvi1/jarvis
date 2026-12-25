@@ -108,7 +108,7 @@ def test_a_noise_while_writing_never_asks_claude_to_write_it_again(engine):  # n
         pushed.append(frame)
 
     engine.brain = SimpleNamespace(router=SimpleNamespace(push_frame=push_frame, written=""))
-    engine.dictation = SimpleNamespace(on=False)
+    engine.dictation = SimpleNamespace()
     engine.claude_busy = True
     engine.reply_text, engine.words_spoken = "Go by train.\n---\n| a", 3
     engine._on_written("| a")

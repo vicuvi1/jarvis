@@ -85,6 +85,13 @@ THINGS = {"message": "", "has_todos": False, "notes": [], "timers": [], "routine
           "projects": [{"id": 1, "name": "Rome trip", "open": False, "items": []}],
           "files": [{"id": "a", "name": "cat.png", "made": 1.0}, {"id": "b", "name": "odd.pdf", "made": 1.0}]}
 SHOWN = "document.getElementById('hover-preview').dataset.shown === 'yes'"
+# The page still moves right after it opens: a row could slide away from under the mouse
+STANDS_STILL = """() => {
+    const top = document.querySelector("#made-list button").getBoundingClientRect().top;
+    window.stillFor = window.lastTop === top ? window.stillFor + 1 : 0;
+    window.lastTop = top;
+    return window.stillFor > 20;
+}"""
 
 
 @pytest.fixture
@@ -92,6 +99,7 @@ def my_things(browser):
     page, errors = open_page(browser, answers={"things": THINGS, "file_preview": {"kind": "picture", "src": PIXEL}})
     page.evaluate("setStage(false); openThings()")
     page.wait_for_selector("#made-list button")
+    page.wait_for_function(STANDS_STILL)
     yield page
     page.context.close()
     assert errors == []

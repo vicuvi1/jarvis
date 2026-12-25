@@ -97,7 +97,7 @@ def talking(engine):  # noqa: F811
         pushed.append(frame)
 
     engine.gate = FakeGate()
-    engine.dictation = SimpleNamespace(on=False)
+    engine.dictation = SimpleNamespace()
     engine.brain = SimpleNamespace(router=SimpleNamespace(push_frame=push_frame), llm=None)
     engine.pushed = pushed
     engine._on_llm(LLMFullResponseStartFrame())

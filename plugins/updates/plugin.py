@@ -324,6 +324,8 @@ class UpdatesPlugin(BasePlugin):
         return await self.begin(release) if release else "I have no earlier version to go back to."
 
     async def begin(self, release: Release) -> str:
+        if self.busy():  # another request began while this one asked GitHub
+            return "I'm already updating."
         self.target, self.stage, self.message = release, "downloading", ""
         self.done, self.arrived, self.hurry, self.in_the_way = 0, [], False, ""
         self.working = asyncio.create_task(self.download_and_install(release, as_text(own_version())))

@@ -306,7 +306,7 @@ def make_app(companion) -> web.Application:
                         await ws.send_json(reply)
         finally:
             if registered:
-                companion.node_hub.unregister(node_id)
+                companion.node_hub.unregister(node_id, ws.send_json)
         return ws
 
     async def phone_state_post(request: web.Request):
