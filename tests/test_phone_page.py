@@ -479,6 +479,25 @@ async def test_private_chat_and_an_unpaired_phone(companion, app):  # noqa: F811
     await use(companion, SMALLEST, go)
 
 
+async def test_one_tap_installs_it(companion, app):  # noqa: F811
+    """Chromium's own question can't be answered in a test, so the page gets a pretend event."""
+    offer = """() => { const event = new Event('beforeinstallprompt', {cancelable: true});
+                       event.prompt = () => { window.prompted = true; }; dispatchEvent(event); return event.defaultPrevented; }"""
+
+    def go(phone):
+        page = phone.page
+        assert not page.is_visible("#install")
+        assert page.evaluate(offer) and page.is_visible("#install") and phone.sticks_out() == []
+        page.click("#install-now")
+        assert page.evaluate("window.prompted") and not page.is_visible("#install")
+        page.evaluate(offer)
+        page.click("#install-later")
+        page.evaluate(offer)
+        assert not page.is_visible("#install"), "not now means it doesn't ask again"
+
+    await use(companion, SMALLEST, go)
+
+
 def test_the_panel_on_the_pc_shows_the_steps_the_code_and_the_phones():
     from plugins.companion.qr import svg_path
     from tests.desktop_page import open_page, press
@@ -497,10 +516,15 @@ def test_the_panel_on_the_pc_shows_the_steps_the_code_and_the_phones():
         page.click("text=Check again")
         page.wait_for_selector("text=Notifications on.")
         page.evaluate("answer => window.sampleAnswers.phone = answer",
-                      ready | {"code": "123456", "qr": svg_path(f"{url}/#code=123456")})
-        page.click("text=Show the code")
+                      ready | {"get": "https://tailscale.com/download", "qr": svg_path("https://tailscale.com/download")})
+        page.click("text=Get Tailscale on the phone")
         page.wait_for_selector("#phone-code svg")
-        assert "123 456" in page.inner_text("#phone-code")
+        assert "tailscale.com/download" in page.inner_text("#phone-code") and "enter" not in page.inner_text("#phone-code")
+        page.evaluate("answer => window.sampleAnswers.phone = answer",
+                      ready | {"code": "123456", "qr": svg_path(f"{url}/#code=123456")})
+        page.click("text=Show Jarvis's code")
+        page.wait_for_selector("#phone-code svg")
+        expect(page.locator("#phone-code")).to_contain_text("123 456")
         page.click("text=Disconnect")
         calls = page.evaluate("window.calls.filter(call => call[0] === 'phone').map(call => call.slice(1, 3))")
         assert calls[0] == [] and ["check", None] in calls and ["pair", None] in calls and ["unpair", 3] in calls

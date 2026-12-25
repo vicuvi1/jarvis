@@ -165,6 +165,34 @@ const canPush = () => "serviceWorker" in navigator && "PushManager" in window &&
 const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 const onIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
+/* Android's browser tells when Jarvis can be installed; one tap then does it. A browser that never tells
+   (Firefox) gets the words in Options. */
+let installer = null;
+
+function showInstall() {
+  $("install").hidden = !installer || installed() || localStorage.getItem("jarvis-install") === "later";
+}
+
+addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  installer = event;
+  showInstall();
+});
+addEventListener("appinstalled", () => {
+  installer = null;
+  showInstall();
+  toast("Installed. Open Jarvis from your home screen from now on.");
+});
+$("install-now").onclick = () => {
+  installer?.prompt();
+  installer = null; // the browser allows one question; it sends a new event when it may ask again
+  showInstall();
+};
+$("install-later").onclick = () => {
+  localStorage.setItem("jarvis-install", "later");
+  showInstall();
+};
+
 async function pushNow() {
   if (!canPush()) return null;
   const worker = await navigator.serviceWorker.getRegistration();

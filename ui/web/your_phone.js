@@ -6,7 +6,7 @@ const PHONE_STEPS = [
   { key: "sign_in", title: "Sign in to Tailscale", text: "Click its icon next to the clock and sign in." },
   { key: "https", title: "Allow a secure address", text: "On the DNS page of your Tailscale account, turn on MagicDNS and HTTPS Certificates. This PC's Tailscale name then appears in the public list of certificates.",
     link: ["Open that page", "https://login.tailscale.com/admin/dns"] },
-  { key: "ready", title: "Tailscale on your phone", text: "Install it from your phone's app store, sign in with the same account and turn it on. Then scan the code." },
+  { key: "ready", title: "Tailscale on your phone", text: "Your phone needs it too: scan the first code to get it, sign in with the same account and turn it on. Then show Jarvis's own code." },
 ];
 let phoneTimer = 0;
 
@@ -28,7 +28,8 @@ function phoneStep(step, place, now) {
   if (place !== now) return item;
   const buttons = make("div", "buttons");
   if (step.link) buttons.append(phoneButton(step.link[0], "secondary", () => window.pywebview.api.open_link(step.link[1])));
-  if (step.key === "ready") buttons.append(phoneButton("Show the code", "primary", () => phoneDo("Making a code…", "pair")));
+  if (step.key === "ready") buttons.append(phoneButton("Get Tailscale on the phone", "secondary", () => phoneDo("", "app")),
+    phoneButton("Show Jarvis's code", "primary", () => phoneDo("Making a code…", "pair")));
   else buttons.append(phoneButton("Check again", "primary", () => phoneDo("Asking Tailscale. This can take a minute…", "check")));
   item.append(make("small", "", step.text), buttons);
   return item;
@@ -43,10 +44,10 @@ function showPhoneCode(panel) {
   svg.setAttribute("aria-label", "QR code for your phone's camera");
   path.setAttribute("d", panel.qr.path);
   svg.append(path);
-  const words = make("p", "", "Scan this with your phone's camera. Or open");
-  words.append(make("br"), panel.url, make("br"), "and enter", make("b", "", `${panel.code.slice(0, 3)} ${panel.code.slice(3)}`),
-    "It works once, for 5 minutes.");
-  phoneCodeUntil = Date.now() + CODE_MS;
+  const words = make("p", "", panel.get ? "Scan this with your phone's camera to get Tailscale. Or open" : "Scan this with your phone's camera. Or open");
+  words.append(make("br"), panel.get || panel.url);
+  if (panel.code) words.append(make("br"), "and enter", make("b", "", `${panel.code.slice(0, 3)} ${panel.code.slice(3)}`), "It works once, for 5 minutes.");
+  phoneCodeUntil = panel.code ? Date.now() + CODE_MS : Infinity;
   $("phone-code").replaceChildren(svg, words);
   $("phone-code").hidden = false;
 }

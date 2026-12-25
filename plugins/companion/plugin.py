@@ -52,6 +52,7 @@ from voice.voice_note import words
 TAPS = {"home", "look", "player", "volume", "mute", "play", "mode", "lock", "light", "clipboard", "open"}
 NEEDS_PIN = {"sleep", "switch", "protocol", "screen"}
 UNLOCKED_SECS = 5 * 60
+TAILSCALE_APP = "https://tailscale.com/download"  # sends each phone to its own app store
 CHAT_KEPT = 50
 LONGEST_SENTENCE = 1000
 FILES_SHOWN = 40
@@ -301,13 +302,16 @@ class CompanionPlugin(BasePlugin):
     # The panel "Your phone" in the window
 
     async def panel(self, action: str = "", device_id: int | None = None) -> dict:
-        """What the panel shows, after "check", "pair", "unpair" (one phone) or "test"."""
+        """What the panel shows, after "check", "app" (a code that opens Tailscale's download on the phone),
+        "pair", "unpair" (one phone) or "test"."""
         extra = {}
         if action == "check":
             await self.start(asked=True)
         elif action == "pair" and self.runner:
             code = self.devices.new_code()
             extra = {"code": code, "qr": svg_path(f"{self.url}/#code={code}")}
+        elif action == "app":
+            extra = {"get": TAILSCALE_APP, "qr": svg_path(TAILSCALE_APP)}
         elif action == "unpair" and device_id:
             self.forget_phone(int(device_id))
         elif action == "test":

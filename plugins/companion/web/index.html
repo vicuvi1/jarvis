@@ -76,6 +76,11 @@
     <section id="tab-home" class="tab" data-title="Home">
       <div class="hello"><h1 id="hello">Hello</h1><p id="weather"></p></div>
       <button type="button" id="call" class="talk"><span class="ring"><svg aria-hidden="true"><use href="#i-mic"/></svg></span><span id="talk-label">Talk to Jarvis</span></button>
+      <section id="install" class="card" hidden>
+        <b>Put Jarvis on your home screen</b>
+        <small id="install-how">Then it opens like any other app, and stays connected to your PC.</small>
+        <div class="answers"><button type="button" id="install-later">Not now</button><button type="button" id="install-now" class="main">Install</button></div>
+      </section>
       <div id="home-needs" class="stack"></div>
       <div id="chips" class="chips"></div>
       <section id="home-player" class="card" hidden></section>
@@ -162,7 +167,7 @@
     <h2 id="options-title">Options</h2>
     <div class="option"><div><b>Notifications</b><small id="push-note">Timers, finished tasks and questions, also while Jarvis is closed.</small></div>
       <button type="button" id="push-switch" class="switch" role="switch" aria-checked="false" aria-label="Notifications"></button></div>
-    <p id="install-note" class="hint" hidden>For the full app: open your browser's menu (Share on an iPhone) and choose “Add to Home Screen”.</p>
+    <p id="install-note" class="hint" hidden>For the full app: open your browser's menu (Share on an iPhone) and choose “Install” or “Add to Home Screen”.</p>
     <menu><button type="button" id="disconnect" class="danger">Disconnect this phone</button><button type="button" id="options-close" class="main">Done</button></menu>
   </dialog>
 

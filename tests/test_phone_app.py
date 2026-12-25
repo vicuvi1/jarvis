@@ -485,6 +485,7 @@ async def test_it_really_serves_over_https_once_tailscale_is_there(companion, mo
 async def test_the_panel_pairs_with_a_qr_code_and_disconnects_one_phone(companion):  # noqa: F811
     assert "qr" not in await companion.panel("pair"), "nothing to scan while the server is off"
     companion.runner, companion.url = SimpleNamespace(cleanup=lambda: asyncio.sleep(0)), "https://pc.example.ts.net:8765"
+    assert (await companion.panel("app"))["qr"] == qr.svg_path("https://tailscale.com/download")
     panel = await companion.panel("pair")
     assert panel["qr"] == qr.svg_path(f"https://pc.example.ts.net:8765/#code={panel['code']}")
     headers = {"Authorization": "Bearer " + companion.devices.pair(panel["code"], "1234", "Pixel")}
