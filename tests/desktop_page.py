@@ -7,6 +7,7 @@ exactly as ui/app.py sends them. The initial state comes from the real settings 
 import glob
 import json
 import os
+import sys
 from types import SimpleNamespace
 
 from core.paths import PROJECT_DIR
@@ -59,12 +60,14 @@ API_STUB = """(() => {
 
 def chromium(playwright):
     """The bundled Chromium; on a machine whose browser build doesn't match the installed
-    Playwright, the newest one in PLAYWRIGHT_BROWSERS_PATH."""
+    Playwright, the newest one in PLAYWRIGHT_BROWSERS_PATH, or on Windows Microsoft Edge."""
     try:
         return playwright.chromium.launch()
     except Exception:
         folder = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "")
         found = sorted(glob.glob(os.path.join(folder, "chromium-*", "chrome-linux*", "chrome")))
+        if not found and sys.platform == "win32":
+            return playwright.chromium.launch(channel="msedge")
         if not found:
             raise
         return playwright.chromium.launch(executable_path=found[-1])

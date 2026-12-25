@@ -22,7 +22,8 @@ Tests never reach the internet (`tests/conftest.py` `no_internet`).
 | Telegram | Your messages to the bot and Jarvis's replies, voice notes. **Not end-to-end encrypted** | If the bot is set up | `plugins/telegram` |
 | ntfy.sh | Announcements you ticked (full text); others as one line without details. **Public: anyone who knows the topic can read it** | If a topic is set | `plugins/phone`, `core/alerts.py` `for_phone` |
 | Telnyx | The number you call; the call audio | Only real calls, after your yes, provider set | `plugins/calls/telnyx.py` |
-| The companion | Nothing outside: Tailscale between your own PC and phone | Paired phone | `plugins/companion` |
+| The phone app | Nothing outside: Tailscale between your own PC and phone. The PC's Tailscale name is in the public list of web certificates (Let's Encrypt) | Paired phone | `plugins/companion` |
+| Phone notifications (Google, Apple, Mozilla or Microsoft, by the phone's browser) | The text, encrypted so only that phone can read it; the service sees when and how long. Nothing in private chat | Only after you turn them on in the phone app | `plugins/companion/push.py` |
 | GitHub | Only the version check, and the installer download when you ask for an update. Your GitHub token, if you saved one for a private repository, goes to api.github.com only | Once a day; an update when you say so | `plugins/updates` |
 
 Never sent anywhere: passwords and keys (Windows keyring, `core/secrets.py`), the action

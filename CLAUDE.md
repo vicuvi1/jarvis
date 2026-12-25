@@ -77,10 +77,11 @@ Haiku, easy to add many plugins over time.
   `voice/wake_word.py`), then Pipecat's Smart Turn v3 decides whether the sentence is over
   (1.5 s of silence ends it anyway). With push-to-talk, key release ends the turn (no VAD wait).
 - Talking over Jarvis (setting `barge_in`, on by default): `voice/echo.py` wraps Pipecat's local
-  transport with WebRTC echo cancelling (`livekit` package, CPU), fed with everything we play.
+  transport with WebRTC echo cancelling, noise suppression and high-pass filtering (`livekit` package, CPU),
+  fed with everything we play and flushed (`clear_played`) on Stop/barge-in.
   `WakeWordGate` listens while Jarvis thinks and speaks; speech opens a turn, which interrupts.
-  Sound that lost more than 14 dB to the canceller is Jarvis's own leftover echo and is ignored
-  (simulated with the user's recordings: 0 self-interruptions in 51 trials).
+  While Jarvis is playing, sound that lost more than 14 dB to the canceller is Jarvis's own leftover echo and is ignored
+  (simulated with the user's recordings: 0 self-interruptions in 51 trials); when Jarvis is quiet `lost_db()` is 0 so room noise suppression never blocks follow-ups.
 - Open conversation ("Let's talk", `plugins/conversation`, bus topic `"conversation"`): the gate's
   `always_open` lets every sentence open a turn until "that's all" or 3 quiet minutes. Claude gets
   `[Open microphone]` with each sentence and answers `(silent)` to what isn't meant for Jarvis;
@@ -126,9 +127,12 @@ Haiku, easy to add many plugins over time.
   to cancel a typed question the router is already working on.
 - Online voice first (`voice/edge.py`, setting `tts_engine`, default `"auto"`): edge-tts (Microsoft
   Edge's online voices, `edge_voice`, `edge_voice_ro`) speaks; Kokoro/Piper take over when it fails or
-  the PC is offline. The spoken text goes to Microsoft (documentation/privacy.md).
-  Speech that breaks off (Phase 05): first audio must come within `FIRST_AUDIO_TIMEOUT` (metadata
-  doesn't count), then gaps of at most `GAP_TIMEOUT`. Before any audio the local voice says the phrase
+  the PC is offline. Optional cloud engines (`openai` `gpt-4o-mini-tts`, `cartesia` Sonic) use `CloudFallback`
+  in `voice/speech.py` for offline bypass, timeout/error failover to a lazy local voice, and `LocalReplayFrame`
+  replays (with `ReplyCache` and mood-aware instructions on OpenAI). Local phonetic delivery (`spoken_english`)
+  runs only for local English voices, never for online or bilingual Romanian voices. The spoken text goes to the chosen cloud provider (documentation/privacy.md).
+  Speech that breaks off (Phase 05): first audio must come within `FIRST_AUDIO_TIMEOUT` (2.5 s; metadata
+  doesn't count), then gaps of at most `GAP_TIMEOUT` (3.0 s). Before any audio the local voice says the phrase
   once; after audio nothing is repeated by itself: the rest of that context stays local and the window
   offers "Say it again" (`replay_speech` → `LocalReplayFrame`, the phrase's text only, kept in memory,
   never a new request, tool or yes). A new turn or Stop clears it. A cut phrase is never cached.
@@ -141,7 +145,7 @@ Haiku, easy to add many plugins over time.
   Reply cache (`voice/reply_cache.py`, Phase 06): only `COMMON`/`NUMBERED` replies; 64 clips in memory
   (least recently used out, disk hits too); disk clips are checked before reading (size, 16-bit, 1-2
   channels, length) and written whole (temp file + `os.replace`); key = format version, engine
-  (`voice_engine`), voice, language, speed and the speaker; disk budget 50 MB → 40 MB, own files only.
+  (`voice_engine`), voice, language, speed and the speaker (including bilingual `second` voice); disk budget 50 MB → 40 MB, own files only.
 - TTS: Kokoro (`KokoroTTSService`, default because it sounds human, English only,
   full model by default since 2026-12-14: measured as fast as int8 on this PC, 0.35 x real time, and it sounds cleaner; other languages use Piper) or Piper (`PiperTTSService`), while the LLM streams. First chunk of each reply goes
   to Piper at the first clause break or after 8 words (`FirstClauseAggregator`; for Kokoro,
@@ -151,8 +155,8 @@ Haiku, easy to add many plugins over time.
   to load (Kokoro: 1.8 s). Voice system prompt asks for a < 8-word first sentence.
 - Kokoro voice: default `bm_george_fable`, a blend (`KOKORO_BLENDS` in `voice/speech.py`, the user's pick
   from samples, 2026-12-13). `voice/colour.py` speaks each sentence in pieces with pauses (0.14 s after a
-  comma, 0.32 s after a sentence), shifts the blend per mood (happy leans to Fable, bad news to George) and
-  adds warmth, gentle compression and a short room echo. Custom voice: `scripts/eleven_reference.py` makes a
+  sentence, 0.06 s for a clause), shifts the blend per mood (happy leans to Fable, bad news to George),
+  streams frames directly while `use_polish` is off, and supports optional warmth/compression/room polish. Custom voice: `scripts/eleven_reference.py` makes a
   reference once with ElevenLabs' free credits, `scripts/voice_search.py` walks a Kokoro voice towards it.
 - A reply has a spoken and a written part (`core/replies.py`): Claude writes a short sentence, a line
   with only `---`, then Markdown for the window (tables, steps, code, diagrams as "A -> B: label").
@@ -519,7 +523,16 @@ Each plugin = folder `plugins/<name>/` with:
   API: state, ask, SSE events, voice, files (only files directly in Documents\Jarvis, by id), approvals,
   job cancel. Phone approvals (the user's decision, 2026-12-14): only job/protocol/schedule ones, never
   payments, deleting, calls or the hidden browser's `press_final` (`phone_may_answer`), with the PIN; the engine takes them on bus topic
-  `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js` as is
+  `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js`, `tokens.css` and the fonts as they are
+- The phone app's control (2026-12-25): `POST /api/control/<action>` → bus topic `"phone_control"` → `ui/phone_control.py`
+  (`ACTIONS`), so the phone reaches nothing else. A tap is the yes, like a click in the window. `TAPS` act at once; `NEEDS_PIN`
+  (sleep, switches, protocols, seeing the screen) opens for 5 minutes with one right PIN, which never answers an approval. A new
+  action goes in exactly one of the two sets (a test checks). Nothing works in private chat; the tool log keeps no arguments
+- Phone setup and notifications: `connect.py` finds Tailscale and gets the certificate itself (kept in the data folder, renewed
+  daily; a refused one is asked again after an hour or "Check again"), `step` in `plugin.py` says what is missing, and the panel
+  "Your phone" (`ui/web/your_phone.js`, API method `phone(action, id)`) shows it with a QR code (`qr.py`). `push.py` is Web Push
+  (RFC 8291/8292), only to the browsers' own push services; `only_when_away` keeps them for when nobody is at the PC. Tests: the
+  autouse fixture `no_tailscale`, `tests/test_phone_app.py`, `tests/test_phone_page.py` (the page in a browser at phone size)
 - Phone calls (`plugins/calls`, `brain/calls.py`, `voice/call_pipeline.py`; roadmap phase 7): `calls__plan`
   (safe) checks the number (`check_number`: E.164, never emergency/short or premium-rate numbers) and fills
   safe limits (commit nothing unless the user said so for that call, forbidden facts); `calls__place`

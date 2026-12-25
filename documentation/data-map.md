@@ -33,6 +33,7 @@ app (`core/paths.py`). "Main database" is `jarvis.db` there.
 | Interpreter | Memory only | Until you stop it | "Stop interpreting" | Claude gets each sentence to translate |
 | Lights, Notion | Address and page in the settings, tokens in Windows Credential Manager | Until you clear them | Settings | Your Home Assistant; Notion gets the page after a yes |
 | Window layouts | Windows plugin database: program, window title, place | Until deleted | "Delete the study layout" (asks) | None |
+| Phone app | Companion plugin database: each phone's name, hashes of its token and PIN, its last 50 chat lines, its notification address. The certificate is in the data folder `companion\`, the notification key in Windows Credential Manager | Chat lines: the newest 50; a phone's notification address until it is disconnected | More > Your phone > Disconnect, or "unpair my phones" | See privacy.md: Tailscale, and the push service with encrypted text |
 | Second PC | `Jarvis on <PC>.json` in the folder you chose: settings and protocols, never keys, memories or conversations | Replaced at each click | Delete the file | Whoever keeps that folder online |
 | Sentences that could be instant | `data/jarvis.db`, table `instant_ideas`: the sentence and the tool it led to | Goes with the talk log text | "Delete talk log text…" | None |
 | Exchange rates | Quick plugin database: one table of rates, no amounts | Replaced daily | Turn the quick plugin off | Exchange Rate API gets only the request for the table |

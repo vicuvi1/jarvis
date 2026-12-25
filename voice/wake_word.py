@@ -29,6 +29,7 @@ always, and only a follow-up or talking over Jarvis is heard without it.
 import asyncio
 import re
 import time
+from collections import deque
 from collections.abc import Callable
 
 import numpy as np
@@ -109,10 +110,11 @@ class WakeWordGate(PushToTalkGate):
         self.vad.set_sample_rate(SAMPLE_RATE)
         self.turn_model.set_sample_rate(SAMPLE_RATE)
         self.turn_model.update_vad_start_secs(self.vad.params.start_secs)
-        self.recent = np.zeros(0, dtype=np.int16)
+        self._recent_chunks: deque[np.ndarray] = deque()
+        self._recent_samples = 0
         self.talking_secs: float | None = None
         self.checks_left: list[float] = []
-        self.turn_gain_db = FIRST_GAIN_DB if gain == "auto" else gain_db_for(self.recent, gain)
+        self.turn_gain_db = FIRST_GAIN_DB if gain == "auto" else gain_db_for(np.zeros(0, dtype=np.int16), gain)
         self.by_wake = False
         self.heard_speech = False
         self.speaking = False
@@ -174,10 +176,42 @@ class WakeWordGate(PushToTalkGate):
             self.turn_gain_db = gain_db_for(samples, self.gain)
         return await super().release()
 
+    @property
+    def recent(self) -> np.ndarray:
+        return self._recent_tail(RECENT_SECS * SAMPLE_RATE)
+
+    @recent.setter
+    def recent(self, value: np.ndarray):
+        self._recent_chunks.clear()
+        self._recent_samples = 0
+        if len(value):
+            trimmed = np.asarray(value, dtype=np.int16)[-RECENT_SECS * SAMPLE_RATE:]
+            self._recent_chunks.append(trimmed)
+            self._recent_samples = len(trimmed)
+
+    def _recent_tail(self, max_samples: int) -> np.ndarray:
+        if max_samples <= 0 or not self._recent_chunks:
+            return np.zeros(0, dtype=np.int16)
+        parts = []
+        total = 0
+        for chunk in reversed(self._recent_chunks):
+            parts.append(chunk)
+            total += len(chunk)
+            if total >= max_samples:
+                break
+        combined = np.concatenate(parts[::-1]) if len(parts) > 1 else parts[0]
+        return combined[-max_samples:]
+
     def remember(self, frame: InputAudioRawFrame):
-        """Keep the last RECENT_SECS of audio."""
+        """Keep the last RECENT_SECS of audio without copying the full buffer on every frame."""
         samples = np.frombuffer(frame.audio, dtype=np.int16)
-        self.recent = np.concatenate([self.recent, samples])[-RECENT_SECS * SAMPLE_RATE:]
+        if not len(samples):
+            return
+        self._recent_chunks.append(samples)
+        self._recent_samples += len(samples)
+        limit = RECENT_SECS * SAMPLE_RATE
+        while len(self._recent_chunks) > 1 and self._recent_samples - len(self._recent_chunks[0]) >= limit:
+            self._recent_samples -= len(self._recent_chunks.popleft())
 
     async def listen_for_name(self, frame: InputAudioRawFrame):
         """Someone starts talking: look at their first words, after each time in
@@ -199,10 +233,10 @@ class WakeWordGate(PushToTalkGate):
 
     async def check_name(self, paused: bool):
         """Open a turn if the words so far start with the name."""
-        said = self.recent[-int((self.talking_secs + FOLLOW_UP_LEAD_SECS) * SAMPLE_RATE):]
+        said = self._recent_tail(int((self.talking_secs + FOLLOW_UP_LEAD_SECS) * SAMPLE_RATE))
         gain_db = gain_db_for(said, self.gain)
         rest = after_name(await asyncio.to_thread(self.transcribe, apply_gain(said, gain_db)))
-        if rest is None or (not rest and not paused):
+        if self.muted or self.held or rest is None or (not rest and not paused):
             return
         self.talking_secs = None
         self.turn_gain_db = gain_db
@@ -236,7 +270,8 @@ class WakeWordGate(PushToTalkGate):
         self.extended = False
         self.extra_left = 0.0
         self.follow_up_until = 0.0
-        self.recent = np.zeros(0, dtype=np.int16)
+        self._recent_chunks.clear()
+        self._recent_samples = 0
         self.heard_speech = False
         self.speaking = False
         self.turn_model.clear()
@@ -339,6 +374,6 @@ class WakeWordGate(PushToTalkGate):
         if self.always_open or time.monotonic() <= self.follow_up_until:
             self.talking_secs = None
             if await self.user_started_talking(frame):
-                await self.start_turn_with(self.recent[-int(FOLLOW_UP_LEAD_SECS * SAMPLE_RATE):])
+                await self.start_turn_with(self._recent_tail(int(FOLLOW_UP_LEAD_SECS * SAMPLE_RATE)))
         elif self.transcribe:
             await self.listen_for_name(frame)

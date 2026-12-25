@@ -812,3 +812,19 @@ list existed already.
 1. "What's 15 percent of 240?", "What time is it in Tokyo?", "100 dollars in lei"
 2. "Why is my PC slow?" and compare with the Task Manager
 3. Drop a PDF on the window, "make flashcards from this", then "Let's talk" and "quiz me"
+
+## Jarvis on the phone — built 2026-12-25
+The user asked for a phone version with really good control of their devices and services. It grew out of the
+companion page, so one app works on iPhone and Android without a store.
+- Home, Chat, Control, Tasks and Files in the window's glass look; Control has music, volume, lock, sleep, the
+  screen, text and links for the PC, modes, protocols and everything in Home Assistant
+- Notifications while the app is closed; files from the phone to the PC
+- Setup in the window (More > Your phone): Jarvis gets the certificate itself, and a QR code pairs the phone
+- Tested in a browser at phone size with made-up data. Not tried yet: a real phone, the real Tailscale and
+  its certificate, real notifications, a real Home Assistant
+
+### Manual test
+1. More > Your phone, follow the steps, scan the code, choose a PIN, add the page to the Home Screen
+2. Control: change the volume, lock the PC, see the screen (asks for the PIN), send a link
+3. Turn on notifications, press "Send a test notification" at the PC, then set a timer, close the app and
+   leave the PC alone for two minutes

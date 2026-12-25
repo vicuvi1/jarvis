@@ -2,67 +2,150 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#070b14">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#09110c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Jarvis">
   <title>Jarvis</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
+  <!-- The icons, drawn once and used by name (icon() in phone.js) -->
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H11l-5 4v-4H4z"/></symbol>
+    <symbol id="i-control" viewBox="0 0 24 24"><path d="M4 7h7m5 0h4M4 17h4m5 0h7"/><circle cx="13.5" cy="7" r="2.5"/><circle cx="10.5" cy="17" r="2.5"/></symbol>
+    <symbol id="i-tasks" viewBox="0 0 24 24"><path d="M4 7l2 2 3-4M4 16l2 2 3-4M13 7h7M13 17h7"/></symbol>
+    <symbol id="i-files" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-photo" viewBox="0 0 24 24"><path d="M4 7h4l1.5-2h5L16 7h4v12H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path class="solid" d="M8 5l11 7-11 7z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path class="solid" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path class="solid" d="M6 6l9 6-9 6zM16.5 6H18v12h-1.5z"/></symbol>
+    <symbol id="i-previous" viewBox="0 0 24 24"><path class="solid" d="M18 6l-9 6 9 6zM6 6h1.5v12H6z"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4zM16.5 9a4 4 0 0 1 0 6"/></symbol>
+    <symbol id="i-muted" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4zM16 10l4 4m0-4l-4 4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><path d="M8 10V7a4 4 0 0 1 8 0v3M6 10h12v10H6z"/></symbol>
+    <symbol id="i-sleep" viewBox="0 0 24 24"><path d="M19 14.5A8 8 0 0 1 9.5 5 8 8 0 1 0 19 14.5z"/></symbol>
+    <symbol id="i-screen" viewBox="0 0 24 24"><path d="M3 5h18v11H3zM9 20h6M12 16v4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM15 9V4H4v11h5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M3 7h9m6 0h3M3 17h3m6 0h9M15 4.5v5M9 14.5v5"/></symbol>
+    <symbol id="i-light" viewBox="0 0 24 24"><path d="M9 17a6 6 0 1 1 6 0v1.5H9zM10 21h4"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></symbol>
+  </svg>
+
   <section id="pair" hidden>
-    <img src="/icon.svg" alt="" class="mark">
-    <h1>Pair with Jarvis</h1>
-    <p>Say “pair my phone” at the PC and enter the code it shows.</p>
+    <img src="/icon-192.png" alt="" class="mark">
+    <h1>Connect to Jarvis</h1>
+    <p id="pair-how">At the PC open More, Your phone, and scan the code there. Or say “pair my phone”.</p>
     <form id="pair-form">
-      <label>Code <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
-      <label>Choose a PIN (4–6 digits) <input id="pin" type="password" inputmode="numeric" maxlength="6" required></label>
-      <label>Name for this phone <input id="device-name" maxlength="40" value="My phone"></label>
-      <button>Pair</button>
+      <label id="code-field">Code from the PC <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+      <label>Choose a PIN, 4 to 6 digits <input id="pin" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{4,6}" maxlength="6" required>
+        <small>You enter it before the phone does something important.</small></label>
+      <label>Name for this phone <input id="device-name" maxlength="40" value="My phone" autocomplete="off"></label>
+      <button class="main">Connect</button>
       <p id="pair-error" class="error" role="alert"></p>
     </form>
   </section>
 
   <main id="app" hidden>
     <header>
-      <img src="/icon.svg" alt="" class="mark small">
-      <span>Jarvis</span>
-      <span id="connection" class="dot" title="Connecting"></span>
-      <button type="button" id="call" class="call" aria-label="Call Jarvis" title="Call Jarvis: talk hands-free">📞</button>
+      <span class="name">Jarvis</span>
+      <span id="connection" role="status">Connecting…</span>
+      <button type="button" id="options-button" class="round" aria-label="Options"><svg><use href="#i-gear"/></svg></button>
     </header>
-    <p id="call-bar" class="banner call-bar" hidden><span id="call-state">Listening…</span> <button type="button" id="hang-up">End call</button></p>
-    <p id="private" class="banner" hidden>Jarvis is in private mode on the PC.</p>
+    <p id="call-bar" class="banner call-bar" hidden><span id="call-state" role="status">Listening…</span> <button type="button" id="hang-up">End</button></p>
+    <p id="private" class="banner" hidden>Private chat is on at the PC. Control, tasks and files are off until it ends.</p>
+    <div id="lost" class="lost" hidden><b>I can't reach your PC</b><span>It may be asleep or off, or Tailscale is off on this phone. I keep trying.</span></div>
 
-    <section id="tab-chat" class="tab">
+    <section id="tab-home" class="tab" data-title="Home">
+      <div class="hello"><h1 id="hello">Hello</h1><p id="weather"></p></div>
+      <button type="button" id="call" class="talk"><span class="ring"><svg aria-hidden="true"><use href="#i-mic"/></svg></span><span id="talk-label">Talk to Jarvis</span></button>
+      <div id="home-needs" class="stack"></div>
+      <div id="chips" class="chips"></div>
+      <section id="home-player" class="card" hidden></section>
+      <section class="card" id="today-card"><h2>Today</h2><ul id="today" class="rows"></ul></section>
+    </section>
+
+    <section id="tab-chat" class="tab" hidden>
       <div id="chat" aria-live="polite"></div>
       <form id="ask-form">
-        <button type="button" id="photo" title="Send a photo" aria-label="Send a photo">📷</button>
+        <button type="button" id="photo" class="round" aria-label="Send a photo"><svg><use href="#i-photo"/></svg></button>
         <input id="photo-file" type="file" accept="image/*" hidden>
-        <input id="ask" placeholder="Ask Jarvis…" maxlength="1000" autocomplete="off">
-        <button type="button" id="record" title="Hold to talk" aria-label="Voice note">🎙</button>
-        <button id="send" aria-label="Send">➤</button>
+        <input id="ask" placeholder="Ask Jarvis" aria-label="Ask Jarvis" maxlength="1000" autocomplete="off" enterkeyhint="send">
+        <button type="button" id="record" class="round" aria-label="Voice note"><svg><use href="#i-mic"/></svg></button>
+        <button id="send" class="round main" aria-label="Send"><svg><use href="#i-send"/></svg></button>
       </form>
     </section>
-    <section id="tab-tasks" class="tab" hidden><ul id="jobs" class="list"></ul></section>
-    <section id="tab-needs" class="tab" hidden><ul id="approvals" class="list"></ul></section>
-    <section id="tab-files" class="tab" hidden><ul id="files" class="list"></ul></section>
 
-    <nav>
-      <button data-tab="chat" class="on">Chat</button>
-      <button data-tab="tasks">Tasks</button>
-      <button data-tab="needs">Needs you <b id="needs-count" hidden></b></button>
-      <button data-tab="files">Files</button>
+    <section id="tab-control" class="tab" hidden>
+      <section class="card" id="player"></section>
+      <section class="card"><h2>This PC</h2>
+        <div class="tiles">
+          <button type="button" data-do="lock"><svg><use href="#i-lock"/></svg>Lock</button>
+          <button type="button" data-do="sleep" id="sleep"><svg><use href="#i-sleep"/></svg>Sleep</button>
+          <button type="button" id="see-screen"><svg><use href="#i-screen"/></svg>See screen</button>
+        </div>
+        <form id="to-pc" class="line"><input id="to-pc-text" placeholder="Text or link for the PC" aria-label="Text or link for the PC" autocomplete="off"><button id="to-pc-send">Copy there</button></form>
+      </section>
+      <section class="card"><h2>Mode</h2><div id="modes" class="pill" role="group" aria-label="Mode"></div></section>
+      <section class="card"><h2>Home</h2><ul id="house" class="rows"></ul></section>
+      <section class="card"><h2>Protocols</h2><ul id="protocols" class="rows"></ul></section>
+    </section>
+
+    <section id="tab-tasks" class="tab" hidden>
+      <div id="approvals" class="stack"></div>
+      <section class="card"><h2>Background tasks</h2><ul id="jobs" class="rows"></ul></section>
+    </section>
+
+    <section id="tab-files" class="tab" hidden>
+      <button type="button" id="send-file" class="wide">Send a file to the PC</button>
+      <input id="file-picker" type="file" hidden>
+      <section class="card"><h2>In Documents\Jarvis</h2><ul id="files" class="rows"></ul></section>
+    </section>
+
+    <nav aria-label="Pages">
+      <button data-tab="home" aria-current="page"><svg><use href="#i-home"/></svg>Home</button>
+      <button data-tab="chat"><svg><use href="#i-chat"/></svg>Chat</button>
+      <button data-tab="control"><svg><use href="#i-control"/></svg>Control</button>
+      <button data-tab="tasks"><svg><use href="#i-tasks"/></svg>Tasks<b id="needs-count" hidden></b></button>
+      <button data-tab="files"><svg><use href="#i-files"/></svg>Files</button>
     </nav>
   </main>
 
-  <dialog id="pin-dialog">
+  <p id="toast" role="status" hidden></p>
+
+  <dialog id="pin-dialog" aria-labelledby="pin-question">
     <form method="dialog">
       <p id="pin-question"></p>
-      <input id="pin-answer" type="password" inputmode="numeric" maxlength="6" placeholder="PIN">
-      <menu><button value="cancel">Cancel</button><button value="ok" id="pin-ok">OK</button></menu>
+      <p id="pin-wrong" class="error"></p>
+      <input id="pin-answer" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="PIN" aria-label="PIN">
+      <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" id="pin-ok" class="main">OK</button></menu>
     </form>
   </dialog>
+
+  <dialog id="screen-dialog" aria-label="Your PC's screen">
+    <div class="screen-bar"><button type="button" id="screen-again">Look again</button><button type="button" id="screen-close">Close</button></div>
+    <div class="screen-place"><img id="screen-picture" alt="What is on your PC's screen now"></div>
+  </dialog>
+
+  <dialog id="options" aria-labelledby="options-title">
+    <h2 id="options-title">Options</h2>
+    <div class="option"><div><b>Notifications</b><small id="push-note">Timers, finished tasks and questions, also while Jarvis is closed.</small></div>
+      <button type="button" id="push-switch" class="switch" role="switch" aria-checked="false" aria-label="Notifications"></button></div>
+    <p id="install-note" class="hint" hidden>For the full app: open your browser's menu (Share on an iPhone) and choose “Add to Home Screen”.</p>
+    <menu><button type="button" id="disconnect" class="danger">Disconnect this phone</button><button type="button" id="options-close" class="main">Done</button></menu>
+  </dialog>
+
   <script src="/answer.js"></script>
+  <script src="/phone.js"></script>
+  <script src="/control.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

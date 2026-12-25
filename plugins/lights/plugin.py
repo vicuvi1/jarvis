@@ -60,9 +60,19 @@ class LightsPlugin(BasePlugin):
         for state in await self.call("GET", "/states"):
             thing = {"id": state["entity_id"], "name": state["attributes"].get("friendly_name") or state["entity_id"],
                      "state": state["state"]}
+            level = state["attributes"].get("brightness")
+            if thing["id"].startswith("light.") and level is not None:
+                thing["brightness"] = max(1, round(level / 255 * 100))
             if thing["id"].split(".")[0] in domains and not any(word in f"{thing['id']} {thing['name']}".lower() for word in NEVER):
                 found.append(thing)
         return found
+
+    async def overview(self) -> tuple[list[dict], str]:
+        """(everything Jarvis may switch, what is wrong or "") for the phone's Control page."""
+        try:
+            return await self.things(("light", *ASKS_FIRST)), ""
+        except httpx.HTTPError as error:
+            return [], self.why(error)
 
     async def test_connection(self) -> str:
         """What is wrong, or ""."""
@@ -90,14 +100,30 @@ class LightsPlugin(BasePlugin):
             if not chosen:
                 return ToolResult(f"I found no light called {name}. There are: {', '.join(one['name'] for one in lights[:12])}.",
                                   is_error=True)
-            body = {"entity_id": [light["id"] for light in chosen]}
-            if on and brightness is not None:
-                body["brightness_pct"] = min(max(int(brightness), 1), 100)
-            await self.call("POST", f"/services/light/turn_{'on' if on else 'off'}", body)
+            await self.turn(chosen, on, brightness)
         except httpx.HTTPError as error:
             return ToolResult(self.why(error), is_error=True, reason="offline")
         what = "All lights are" if not name else f"{chosen[0]['name']} is" if len(chosen) == 1 else f"{len(chosen)} lights are"
         return ToolResult(f"{what} {'at ' + str(brightness) + ' percent' if on and brightness is not None else 'on' if on else 'off'}.")
+
+    async def turn(self, lights: list[dict], on: bool, brightness: int | None):
+        body = {"entity_id": [light["id"] for light in lights]}
+        if on and brightness is not None:
+            body["brightness_pct"] = min(max(int(brightness), 1), 100)
+        await self.call("POST", f"/services/light/turn_{'on' if on else 'off'}", body)
+
+    async def set_light(self, light_id: str, on: bool, brightness: int | None = None) -> ToolResult:
+        """One light by its id (the phone's Control page)."""
+        if self.not_ready():
+            return ToolResult(NOT_SET_UP, is_error=True, reason="not_set_up")
+        try:
+            light = next((one for one in await self.things(("light",)) if one["id"] == light_id), None)
+            if not light:
+                return ToolResult("That light is gone.", is_error=True)
+            await self.turn([light], on, brightness)
+        except httpx.HTTPError as error:
+            return ToolResult(self.why(error), is_error=True, reason="offline")
+        return ToolResult(f"{light['name']} is {'on' if on else 'off'}.")
 
     def intents(self) -> list[Intent]:
         return [

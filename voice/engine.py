@@ -86,7 +86,7 @@ from voice.speech import (
     warm_up,
 )
 from voice.stt import make_stt
-from voice.wake_word import BARGE_IN_VAD, WakeWordGate, load_ears
+from voice.wake_word import BARGE_IN_VAD, SPEAKER_BARGE_IN_VAD, WakeWordGate, load_ears
 from voice.written import WrittenPart
 
 EARLY_LOOK_SECS = 0.1
@@ -211,6 +211,7 @@ class VoiceEngine:
         # that makes a few generic replies ahead of time when the candidate is on.
         self.chunking = "current"
         self.warming: asyncio.Task | None = None
+        self.live_words_task: asyncio.Task | None = None
         self.language = "en"
         self.output = None
         self.night_volume: int | None = None
@@ -476,12 +477,16 @@ class VoiceEngine:
         self.session = aiohttp.ClientSession()
         self.device_index = await asyncio.to_thread(self._microphone, settings)
         self.pair = await asyncio.to_thread(device_pair, self.device_index)
+        language = self.language = settings["language"]
+        edge, edge_mode = edge_for(settings)
+        online_tts = bool(edge) or edge_mode in ("openai", "cartesia")
+        out_chunks = 4 if online_tts else {"piper": 4, "kokoro": 10, "natural": 10}.get(settings["tts"], 4)
         transport = EchoCancellingTransport(
             LocalAudioTransportParams(
                 audio_in_enabled=True,
                 audio_out_enabled=True,
                 # Pipecat buffers 10 ms blocks before each hardware write.
-                audio_out_10ms_chunks={"piper": 4, "kokoro": 10, "natural": 10}.get(settings["tts"], 4),
+                audio_out_10ms_chunks=out_chunks,
                 input_device_index=self.device_index,
             )
         )
@@ -504,8 +509,6 @@ class VoiceEngine:
         self.on_event({"type": "audio_profile", "speakers": self.gate.on_speakers, "pair": self.pair})
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
-        language = self.language = settings["language"]
-        edge, edge_mode = edge_for(settings)
         cloud = {"openai": "OpenAI gpt-4o-mini-tts", "cartesia": "Cartesia Sonic"}.get(edge_mode)
         label = f"{edge.voice} via edge-tts ({edge_mode})" if edge else (cloud or "local only")
         logger.info(f"Voice: {label}")
@@ -666,6 +669,7 @@ class VoiceEngine:
 
     async def _stop(self):
         self._cancel_transcript_timeout()
+        self._cancel_live_words()
         self.waiting_for_words.clear()
         if self.warming:
             self.warming.cancel()
@@ -699,16 +703,23 @@ class VoiceEngine:
                 spawn(self._hear_early(), "early words")
             self._show_live_words(dictate)
 
+    def _cancel_live_words(self):
+        if self.live_words_task and not self.live_words_task.done():
+            self.live_words_task.cancel()
+        self.live_words_task = None
+
     def _show_live_words(self, dictate: bool):
         """The window (and the bubble while dictating) shows the words while they are said. They
         are made on this PC and never kept, sent or acted on (voice/live_words.py)."""
+        self._cancel_live_words()
         gate, turn = self.gate, self.inputs
         if not getattr(gate, "hear", None) or not self.manager.app_settings.get("live_words"):
             return
-        spawn(show_words(gate.so_far, gate.hear,
-                         lambda: gate.held and self.gate is gate and self.inputs == turn,
-                         lambda text: self.on_event({"type": "hearing", "text": text, "dictate": dictate})),
-              "live words")
+        self.live_words_task = spawn(
+            show_words(gate.so_far, gate.hear,
+                       lambda: gate.held and self.gate is gate and self.inputs == turn,
+                       lambda text: self.on_event({"type": "hearing", "text": text, "dictate": dictate})),
+            "live words")
 
     async def _hear_early(self):
         """Live mode plans while the user still talks: at each pause it gets the words so far
@@ -734,6 +745,7 @@ class VoiceEngine:
     async def _release(self):
         if not self.gate or not self.gate.held:
             return
+        self._cancel_live_words()
         had_speech = await self.gate.release()
         if self.dictation.on:
             await self._after_dictation(had_speech)
@@ -885,6 +897,7 @@ class VoiceEngine:
         self.manager.current_request = dict(self.request)
 
     def _after_turn(self, had_speech: bool):
+        self._cancel_live_words()
         if not had_speech:
             # A noise can be too short even to reach recognition. Resume only
             # already generated speech, never start a new tool or model request.
@@ -908,9 +921,15 @@ class VoiceEngine:
     def _on_level(self, dbfs: float):
         self.on_event({"type": "level", "value": dbfs})
 
+    def _clear_echo(self):
+        echo = getattr(self.output, "echo", None)
+        if echo and hasattr(echo, "clear_played"):
+            echo.clear_played()
+
     def _begin_input(self, dictate: bool, lead_secs: float = 0.0):
         """lead_secs: how long the user had been talking before the gate noticed it."""
         self.inputs += 1
+        self._cancel_live_words()
         self._cancel_transcript_timeout()
         self.no_replay_turn = self.turn
         self._forget_replay()
@@ -918,6 +937,7 @@ class VoiceEngine:
             self._remote_waits()
         self.interrupted_speech = self.speaking and not dictate
         if self.speaking:
+            self._clear_echo()
             self.on_event({"type": "audio_event", "kind": "cut", "by": self.played_by})
             self.cut_at = time.perf_counter() - lead_secs
             if not self.claude_busy and self._unspoken():
@@ -926,7 +946,8 @@ class VoiceEngine:
             self.output.on_first_write = None
 
     def _on_wake(self):
-        self._begin_input(False, BARGE_IN_VAD.start_secs)
+        lead = (SPEAKER_BARGE_IN_VAD if getattr(self.gate, "on_speakers", False) else BARGE_IN_VAD).start_secs
+        self._begin_input(False, lead)
         self._remember_cut_off()
         self.reply_given = False
         self.turn_opened_by = "voice"
@@ -1372,6 +1393,7 @@ class VoiceEngine:
         """Every speech request made so far belongs to what was stopped: its audio, however
         late it comes (a network chunk, a cached clip), is never played."""
         self.stopped_contexts = set(self.contexts)
+        self._clear_echo()
 
     async def _notification(self, text: str):
         if allowed(self.manager.app_settings, "alerts_voice", text):

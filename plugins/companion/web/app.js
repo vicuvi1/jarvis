@@ -1,56 +1,44 @@
-/* The companion page: chat, tasks, approvals and files, talking to Jarvis on the PC.
-   The device token stays in this browser's storage; every API call sends it. */
+/* Pairing, chat, calling Jarvis, tasks, approvals and files, and the live connection to the PC.
+   Loaded last: phone.js has the helpers, control.js the Home and Control pages. */
 
-const $ = (id) => document.getElementById(id);
-let token = localStorage.getItem("jarvis-token") || "";
-let state = null;
 const waiting = new Map();
 const early = new Map();
-
-function make(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-/* answer.js opens links through the desktop app; here they open in the phone's browser. */
-window.pywebview = { api: { open_link: (url) => window.open(url, "_blank", "noopener") } };
-
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    ...options, headers: { Authorization: `Bearer ${token}`, ...(options.headers || {}) },
-  });
-  if (response.status === 401) {
-    forget();
-    throw new Error("Not paired");
-  }
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Something went wrong");
-  return data;
-}
-
-function forget() {
-  token = "";
-  localStorage.removeItem("jarvis-token");
-  $("app").hidden = true;
-  $("pair").hidden = false;
-}
+let sending = 0; // questions on their way: the chat isn't drawn again meanwhile
 
 $("pair-form").onsubmit = async (event) => {
   event.preventDefault();
   $("pair-error").textContent = "";
-  const response = await fetch("/api/pair", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code: $("code").value.replace(/\D/g, ""), pin: $("pin").value,
-                           name: $("device-name").value }),
-  });
+  let response;
+  try {
+    response = await fetch("/api/pair", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: $("code").value.replace(/\D/g, ""), pin: $("pin").value,
+                             name: $("device-name").value }),
+    });
+  } catch {
+    return ($("pair-error").textContent = "I can't reach your PC. Is Tailscale on, here and there?");
+  }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) return ($("pair-error").textContent = data.error || "That didn't work.");
+  if (!response.ok) {
+    $("code-field").hidden = false;
+    return ($("pair-error").textContent = data.error || "That didn't work.");
+  }
+  $("pair-form").reset();
   token = data.token;
   localStorage.setItem("jarvis-token", token);
   start();
 };
+
+/* The QR code on the PC opens this page with "#code=123456": then only the PIN is missing. */
+function takeCode() {
+  const code = /^#code=(\d{6})$/.exec(location.hash)?.[1];
+  if (!code) return;
+  history.replaceState(null, "", "/");
+  if (token) return;
+  $("code").value = code;
+  $("code-field").hidden = true;
+  $("pair-how").textContent = "Almost done. Choose a PIN for this phone.";
+}
 
 /* Chat */
 
@@ -65,14 +53,15 @@ function addMessage(role, text) {
 
 async function ask(text) {
   addMessage("you", text);
-  const pending = addMessage("jarvis waiting", "…");
+  const pending = addMessage("jarvis waiting", "Thinking…");
+  sending += 1;
   try {
-    const { request_id } = await api("/api/ask", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    const { request_id } = await (await post("/api/ask", { text })).json();
     expect(request_id, pending);
   } catch (error) {
     pending.textContent = error.message;
   }
+  sending -= 1;
 }
 
 /* An instant reply can arrive before the answer to the request itself. */
@@ -128,10 +117,10 @@ function takeShared() {
   const parts = ["title", "text", "url"].map((name) => shared.get(name)).filter(Boolean);
   if (!parts.length) return;
   history.replaceState(null, "", "/");
+  openTab("chat");
   $("ask").value = [...new Set(parts)].join(" ").slice(0, 1000);
   $("ask").focus();
 }
-takeShared();
 
 let recorder = null;
 $("record").onclick = async () => {
@@ -140,7 +129,7 @@ $("record").onclick = async () => {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch {
-    return addMessage("jarvis", "The microphone isn't allowed for this page.");
+    return toast("Allow the microphone for Jarvis in your phone's settings.", true);
   }
   const chunks = [];
   recorder = new MediaRecorder(stream);
@@ -148,19 +137,23 @@ $("record").onclick = async () => {
   recorder.onstop = async () => {
     stream.getTracks().forEach((track) => track.stop());
     $("record").classList.remove("on");
+    $("record").setAttribute("aria-label", "Voice note");
     recorder = null;
+    sending += 1;
     const pending = addMessage("jarvis waiting", "Listening to your voice note…");
     try {
       const { text, request_id } = await api("/api/voice", { method: "POST", body: new Blob(chunks) });
-      pending.before(Object.assign(make("div", "msg you"), { textContent: `🎙 ${text}` }));
-      pending.textContent = "…";
+      pending.before(make("div", "msg you", text));
+      pending.textContent = "Thinking…";
       expect(request_id, pending);
     } catch (error) {
       pending.textContent = error.message;
     }
+    sending -= 1;
   };
   recorder.start();
   $("record").classList.add("on");
+  $("record").setAttribute("aria-label", "Stop and send");
 };
 
 /* Calling Jarvis: hands-free, like a phone call. Free: it runs over Tailscale like the rest of
@@ -174,14 +167,15 @@ const LONGEST_MS = 30000;
 
 function callState(state, words) {
   call.state = state;
-  $("call-state").textContent = words;
+  $("call-state").textContent = $("talk-label").textContent = words;
+  $("call").dataset.state = state;
 }
 
 async function startCall() {
   try {
     call.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   } catch {
-    return addMessage("jarvis", "The microphone isn't allowed for this page.");
+    return toast("Allow the microphone for Jarvis in your phone's settings.", true);
   }
   call.on = true;
   call.context = new AudioContext();
@@ -191,6 +185,8 @@ async function startCall() {
   call.lock = await navigator.wakeLock?.request("screen").catch(() => null);
   $("call").classList.add("on");
   $("call-bar").hidden = false;
+  // iPhones speak later only if they spoke once right after a tap
+  speechSynthesis.speak(new SpeechSynthesisUtterance(""));
   callState("listening", "Listening…");
   call.timer = setInterval(callTick, 50);
 }
@@ -206,6 +202,7 @@ function stopCall() {
   call.lock?.release?.();
   speechSynthesis.cancel();
   $("call").classList.remove("on");
+  $("talk-label").textContent = "Talk to Jarvis";
   $("call-bar").hidden = true;
 }
 
@@ -244,11 +241,12 @@ function callTick() {
 async function sendCallSentence(blob, ms) {
   if (!call.on) return;
   if (ms < 1300) return callState("listening", "Listening…");
-  const pending = addMessage("jarvis waiting", "…");
+  const pending = addMessage("jarvis waiting", "Thinking…");
   pending.dataset.call = "1";
+  sending += 1;
   try {
     const { text, request_id } = await api("/api/voice", { method: "POST", body: blob });
-    pending.before(Object.assign(make("div", "msg you"), { textContent: `📞 ${text}` }));
+    pending.before(make("div", "msg you", text));
     expect(request_id, pending);
     call.timeout = setTimeout(() => call.state === "thinking" && callState("listening", "Listening…"), 45000);
   } catch (error) {
@@ -256,6 +254,7 @@ async function sendCallSentence(blob, ms) {
     pending.dataset.call = "";
     callState("listening", "Listening…");
   }
+  sending -= 1;
 }
 
 function callSpeak(text) {
@@ -275,84 +274,102 @@ $("hang-up").onclick = stopCall;
 
 /* Tasks, approvals, files */
 
-function fill(list, items, draw, empty) {
-  list.replaceChildren(...(items.length ? items.map(draw) : [make("li", "empty", empty)]));
-}
+const JOB_WORDS = { queued: "Waiting for its turn", working: "Working", waiting: "Waiting", needs_you: "Needs you", paused: "Paused",
+  verifying: "Checking", done: "Done", partial: "Partly done", failed: "Didn't work", cancelled: "Cancelled", uncertain: "May have run" };
+const GOING_ON = ["queued", "working", "waiting", "needs_you", "paused", "verifying"];
 
 function drawJob(job) {
-  const item = make("li");
-  item.append(make("span", "status", job.status.replace("_", " ")), make("span", "", job.goal));
-  if (["queued", "working", "waiting", "needs_you", "paused", "verifying"].includes(job.status)) {
-    const cancel = make("button", "", "Cancel");
-    cancel.onclick = async () => {
+  const item = make("li", "job");
+  const words = make("div");
+  words.append(make("span", "", job.goal), make("small", job.status === "needs_you" ? "amber" : "", JOB_WORDS[job.status] || job.status));
+  item.append(words);
+  if (GOING_ON.includes(job.status)) {
+    const cancel = button("Cancel", async () => {
       cancel.disabled = true;
-      const { said } = await api(`/api/jobs/${job.id}/cancel`, { method: "POST" });
-      item.append(make("small", "", said));
+      try {
+        toast((await api(`/api/jobs/${job.id}/cancel`, { method: "POST" })).said);
+      } catch (error) {
+        toast(error.message, true);
+      }
       refresh();
-    };
-    const row = make("div", "row");
-    row.append(cancel);
-    item.append(row);
+    });
+    item.append(cancel);
   }
   return item;
 }
 
 function drawApproval(approval) {
-  const item = make("li");
-  item.append(make("span", "", approval.summary));
-  if (approval.preview) item.append(make("small", "", approval.preview));
-  const row = make("div", "row");
+  const item = make("article", "card needs");
+  item.append(make("b", "", approval.summary));
+  if (approval.preview) item.append(make("p", "preview", approval.preview));
   if (approval.phone_ok && state.can_approve) {
-    for (const yes of [false, true]) {
-      const button = make("button", "", yes ? "Yes" : "No");
-      button.onclick = () => answer(approval, yes, item);
-      row.append(button);
-    }
-  } else {
-    row.append(make("small", "", "Answer this one at the PC."));
-  }
-  item.append(row);
+    const row = make("div", "answers");
+    row.append(button("No", () => answer(approval, false, item)), button("Yes", () => answer(approval, true, item), "main"));
+    item.append(row);
+  } else item.append(make("small", "", "Answer this one at the PC."));
   return item;
 }
 
-function askPin(question) {
-  return new Promise((resolve) => {
-    $("pin-question").textContent = question;
-    $("pin-answer").value = "";
-    $("pin-dialog").onclose = () => resolve($("pin-dialog").returnValue === "ok" ? $("pin-answer").value : null);
-    $("pin-dialog").showModal();
-  });
-}
-
 async function answer(approval, yes, item) {
-  const pin = await askPin(`${yes ? "Approve" : "Decline"}: ${approval.summary}`);
-  if (pin === null) return;
-  try {
-    const { said } = await api(`/api/approvals/${approval.id}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ yes, pin }) });
-    item.replaceChildren(make("small", "", said));
-  } catch (error) {
-    item.append(make("small", "error", error.message));
+  let wrong = "";
+  for (;;) {
+    const pin = await askPin(`${yes ? "Yes" : "No"} to: ${approval.summary}`, wrong);
+    if (pin === null) return;
+    try {
+      const { said } = await (await post(`/api/approvals/${approval.id}`, { yes, pin })).json();
+      toast(said);
+      return item.remove();
+    } catch (error) {
+      if (error.message !== "Wrong PIN.") return toast(error.message, true);
+      wrong = error.message;
+    }
   }
 }
 
 function drawFile(file) {
-  const item = make("li");
-  const open = make("a", "", file.name);
-  open.href = "#";
-  open.onclick = async (event) => {
-    event.preventDefault();
-    const response = await fetch(`/api/files/${file.id}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (!response.ok) return item.append(make("small", "error", "It isn't there any more."));
-    window.open(URL.createObjectURL(await response.blob()), "_blank");
-  };
-  item.append(open, make("small", "", `${new Date(file.made * 1000).toLocaleString()} · ${Math.ceil(file.size / 1024)} KB`));
+  const item = make("li", "file");
+  const open = button("", async () => {
+    open.disabled = true;
+    try {
+      const url = URL.createObjectURL(await (await request(`/api/files/${file.id}`)).blob());
+      const link = make("a");
+      Object.assign(link, { href: url, target: "_blank", rel: "noopener" });
+      if (!/\.(pdf|png|jpe?g|gif|webp|svg|txt|mp[34]|webm)$/i.test(file.name)) link.download = file.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      toast(error.message, true);
+    }
+    open.disabled = false;
+  }, "open");
+  const size = file.size > 900000 ? `${(file.size / 1048576).toFixed(1)} MB` : `${Math.ceil(file.size / 1024)} KB`;
+  open.append(make("span", "", file.name),
+    make("small", "", `${new Date(file.made * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}, ${size}`));
+  item.append(open);
   return item;
 }
 
+$("send-file").onclick = () => $("file-picker").click();
+$("file-picker").onchange = async () => {
+  const file = $("file-picker").files[0];
+  $("file-picker").value = "";
+  if (!file) return;
+  $("send-file").disabled = true;
+  $("send-file").textContent = "Sending…";
+  try {
+    toast((await api("/api/files", { method: "POST", body: file, headers: { "X-File-Name": encodeURIComponent(file.name) } })).said);
+    refresh();
+  } catch (error) {
+    toast(error.message, true);
+  }
+  $("send-file").disabled = false;
+  $("send-file").textContent = "Send a file to the PC";
+};
+
 function showApprovals(approvals) {
   state.approvals = approvals;
-  fill($("approvals"), approvals, drawApproval, "Nothing waits for your yes.");
+  $("approvals").replaceChildren(...approvals.map(drawApproval));
+  $("home-needs").replaceChildren(...approvals.map(drawApproval));
   $("needs-count").hidden = !approvals.length;
   $("needs-count").textContent = approvals.length;
 }
@@ -360,85 +377,122 @@ function showApprovals(approvals) {
 async function refresh() {
   state = await api("/api/state");
   $("private").hidden = !state.private;
-  fill($("jobs"), state.jobs, drawJob, "No recent jobs.");
-  fill($("files"), state.files, drawFile, "Jarvis hasn't made any files yet.");
+  rows($("jobs"), state.jobs, drawJob, "No background tasks. Ask for one in the chat, like “research a weekend trip in the background”.");
+  rows($("files"), state.files, drawFile, "Nothing yet. What Jarvis makes for you shows up here.");
   showApprovals(state.approvals);
 }
 
-/* Live updates: replies to this phone's questions, approvals and jobs. */
-
-function listen() {
-  const source = new EventSourceWithToken();
-  source.onmessage = (event) => {
-    if (event.type === "reply") {
-      const pending = waiting.get(event.request_id);
-      waiting.delete(event.request_id);
-      if (pending) showReply(pending, event.text);
-      else {
-        early.set(event.request_id, event.text);
-        setTimeout(() => {
-          if (early.delete(event.request_id)) addMessage("jarvis", event.text);
-        }, 3000);
-      }
-    } else if (event.type === "note") addMessage("jarvis", event.text);
-    else if (event.type === "approvals") showApprovals(event.approvals);
-    else if (event.type === "job") refresh();
-    else if (event.type === "bye") forget();
-  };
+function refreshTab() {
+  if (tab === "home") showHome();
+  if (tab === "control") look();
+  refresh().catch(() => {});
 }
 
-/* EventSource can't send headers, so read the stream with fetch. Reconnects after a break. */
-function EventSourceWithToken() {
-  const source = { onmessage: null };
-  (async function connect() {
-    while (token) {
-      try {
-        const response = await fetch("/api/events", { headers: { Authorization: `Bearer ${token}` } });
-        if (response.status === 401) return forget();
-        $("connection").classList.add("on");
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          let end;
-          while ((end = buffer.indexOf("\n\n")) >= 0) {
-            const line = buffer.slice(0, end);
-            buffer = buffer.slice(end + 2);
-            if (line.startsWith("data: ")) source.onmessage?.(JSON.parse(line.slice(6)));
-          }
-        }
-      } catch { /* the PC is asleep or Tailscale is off: try again */ }
-      $("connection").classList.remove("on");
-      await new Promise((resolve) => setTimeout(resolve, 5000));
-    }
-  })();
-  return source;
-}
-
-for (const button of document.querySelectorAll("nav button")) {
-  button.onclick = () => {
-    for (const other of document.querySelectorAll("nav button")) other.classList.toggle("on", other === button);
-    for (const tab of document.querySelectorAll(".tab")) tab.hidden = tab.id !== `tab-${button.dataset.tab}`;
-    if (button.dataset.tab !== "chat") refresh();
-  };
-}
-
-async function start() {
-  $("pair").hidden = true;
-  $("app").hidden = false;
-  try {
-    await refresh();
-  } catch {
-    return;
-  }
+function drawChat() {
+  if (sending) return;
+  const last = [...waiting.keys()].pop();
+  const forCall = waiting.get(last)?.dataset.call;
+  waiting.clear();
   $("chat").replaceChildren();
   for (const line of state.chat) addMessage(line.role === "you" ? "you" : "jarvis", line.text);
+  if (!state.chat.length) $("chat").append(make("p", "empty", "Ask anything, or hold a conversation with the microphone. It is the same conversation as on your PC."));
+  if (last && state.chat.at(-1)?.role === "you") {
+    const pending = addMessage("jarvis waiting", "Thinking…");
+    if (forCall) pending.dataset.call = forCall;
+    waiting.set(last, pending);
+  }
+}
+
+/* Live updates while the page is open: answers, approvals and jobs. EventSource can't send the token,
+   so the stream is read with fetch. A closed page lets go of it: then answers come as notifications. */
+
+function onEvent(event) {
+  if (event.type === "reply") {
+    const pending = waiting.get(event.request_id);
+    waiting.delete(event.request_id);
+    if (pending) return showReply(pending, event.text);
+    early.set(event.request_id, event.text);
+    setTimeout(() => {
+      if (early.delete(event.request_id)) addMessage("jarvis", event.text);
+    }, 3000);
+  } else if (event.type === "note") addMessage("jarvis", event.text);
+  else if (event.type === "approvals") showApprovals(event.approvals);
+  else if (event.type === "job") refresh().catch(() => {});
+  else if (event.type === "bye") forget();
+}
+
+let stream = null; // an AbortController while connected or trying
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function connection(on) {
+  $("connection").textContent = on ? "Connected" : "Connecting…";
+  $("connection").classList.toggle("on", on);
+  if (on) $("lost").hidden = true;
+}
+
+async function readStream(signal) {
+  const response = await request("/api/events", { signal });
+  await refresh();
+  drawChat();
+  connection(true);
+  refreshTab();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, { stream: true });
+    let end;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const line = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      if (line.startsWith("data: ")) onEvent(JSON.parse(line.slice(6)));
+    }
+  }
+}
+
+async function listen() {
+  if (stream) return;
+  const mine = (stream = new AbortController());
+  let tries = 0;
+  while (token && !mine.signal.aborted) {
+    try {
+      await readStream(mine.signal);
+      tries = 0;
+    } catch { tries += 1; }
+    if (mine.signal.aborted) return;
+    connection(false);
+    $("lost").hidden = tries < 2;
+    await pause(tries < 3 ? 1500 : 5000);
+  }
+  if (stream === mine) stream = null;
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    if (token) listen();
+  } else if (!call.on) {
+    stream?.abort();
+    stream = null;
+  }
+});
+
+function start() {
+  $("pair").hidden = true;
+  $("app").hidden = false;
+  hello();
   listen();
 }
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
-if (token) start();
-else forget();
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js");
+  navigator.serviceWorker.addEventListener("message", (event) => openTab(event.data?.tab));
+}
+takeCode();
+const wanted = new URLSearchParams(location.search).get("tab");
+takeShared();
+if (token) {
+  start();
+  if (wanted) openTab(wanted);
+} else forget();

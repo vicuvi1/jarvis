@@ -5,8 +5,17 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
-    {"version": "0.6.3", "date": "2026-12-25", "items": [
+    {"version": "0.6.4", "date": "2026-12-25", "items": [
         "The glass look is less work for the PC: while the hologram moves, only the part around it is drawn again.",
+    ]},
+    {"version": "0.6.3", "date": "2026-12-25", "items": [
+        "Cleaner microphone: WebRTC noise suppression and a high-pass filter now clean room hum "
+        "and hiss before speech recognition, and stopping Jarvis flushes leftover speaker echo.",
+        "Faster, smoother voice: online voices use a smaller speaker buffer and shorter fail-over "
+        "timeouts, local Kokoro streams audio right away, and wake listening uses a ring buffer.",
+        "Fixed: English + Romanian online speech no longer turns Romanian cities or times into "
+        "English phonetics, and OpenAI / Cartesia cloud voices fall back locally when offline.",
+        "Jarvis on your phone: easier setup with a QR code, phone controls, and push notifications.",
     ]},
     {"version": "0.6.2", "date": "2026-12-25", "items": [
         "A new look: the whole window is one sheet of glass in soft light, with a new font.",

@@ -22,18 +22,23 @@ async def show_words(recording: Callable[[], np.ndarray], hear: Callable[[np.nda
                      going_on: Callable[[], bool], show: Callable[[str], None]):
     """recording(): what was said so far. show(text) is called when the words changed."""
     shown, wait, before = "", FIRST_LOOK_SECS, 0
-    while True:
-        await asyncio.sleep(wait)
-        if not going_on():
-            return
-        samples = recording()
-        if len(samples) > LONGEST_SECS * RATE:
-            return
-        if len(samples) == before or not len(samples):
-            continue
-        before, began = len(samples), time.perf_counter()
-        text = (await asyncio.to_thread(hear, samples)).strip()
-        wait = max(SHORTEST_WAIT_SECS, REST * (time.perf_counter() - began))
-        if going_on() and text and text != shown:
-            shown = text
-            show(text)
+    try:
+        while True:
+            await asyncio.sleep(wait)
+            if not going_on():
+                return
+            samples = recording()
+            if len(samples) > LONGEST_SECS * RATE:
+                return
+            if len(samples) == before or not len(samples):
+                continue
+            if not going_on():
+                return
+            before, began = len(samples), time.perf_counter()
+            text = (await asyncio.to_thread(hear, samples)).strip()
+            wait = max(SHORTEST_WAIT_SECS, REST * (time.perf_counter() - began))
+            if going_on() and text and text != shown:
+                shown = text
+                show(text)
+    except asyncio.CancelledError:
+        return
