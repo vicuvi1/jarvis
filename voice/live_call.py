@@ -1,0 +1,282 @@
+"""A live call with the user's own phone: the microphone stays open and both sides can talk at once.
+
+The phone app (plugins/companion/web/live.js) and the PC are joined by WebRTC: encrypted, straight
+from one to the other, without a server in between. What the phone hears goes through the same gate as the desk's open
+conversation (VAD and Smart Turn, voice/wake_word.py) and the same speech recognition. The words
+are then asked like any question from the phone, so the router, the PIN and the yes/no rules are
+the same. Jarvis's voice is what the desk's voice makes for that answer (voice/engine.py).
+
+When the user starts to talk, Jarvis's voice pauses at once. Real words end that answer; a cough
+or "mm-hmm" lets it go on where it was.
+"""
+import asyncio
+import fractions
+import re
+import time
+from collections.abc import Awaitable, Callable
+
+from aiortc.exceptions import InvalidStateError
+from aiortc.mediastreams import MediaStreamError, MediaStreamTrack
+from av import AudioFrame, AudioResampler
+from loguru import logger
+from pipecat.frames.frames import TranscriptionFrame, TTSAudioRawFrame
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
+from pipecat.processors.frame_processor import FrameProcessor
+from pipecat.transports.base_transport import TransportParams
+from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
+from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+from pipecat.workers.runner import WorkerRunner
+
+from brain.confirm import is_backchannel, is_stop
+from core.approvals import new_id
+from voice.name import without_name
+from voice.wake_word import NORMAL_VAD, SAMPLE_RATE, WakeWordGate
+
+VOICE_RATE = 48000  # what Opus, the call's sound format, works with
+PIECE = VOICE_RATE // 50  # 20 ms
+CONNECT_SECS = 20
+NO_WORDS_SECS = 10
+CANDIDATE_ADDRESS = re.compile(r"a=candidate:\S+ \d+ \S+ \d+ (\S+) ")
+
+
+def only_from(sdp: str, address: str) -> str:
+    """The answer with only the Tailscale address in it, so the phone never learns or uses
+    another one. Unchanged when that address isn't among them (tests, no Tailscale)."""
+    lines = sdp.splitlines(keepends=True)
+    ours = [line for line in lines
+            if not (found := CANDIDATE_ADDRESS.match(line)) or found[1] == address]
+    return "".join(ours) if any(line.startswith("a=candidate:") for line in ours) else sdp
+
+
+class PhoneVoice(MediaStreamTrack):
+    """Jarvis's voice on its way to the phone, played at the speed of speech. Between answers,
+    and while it is paused, it sends silence."""
+
+    kind = "audio"
+
+    def __init__(self, on_change: Callable[[], None]):
+        """on_change(): the voice starts, or everything was played."""
+        super().__init__()
+        self.on_change = on_change
+        self.sound = bytearray()
+        self.paused = False
+        self.sounds_like = (0, 0)
+        self.resampler: AudioResampler | None = None
+        self.started: float | None = None
+        self.sent = 0
+
+    def play(self, frame: TTSAudioRawFrame):
+        if self.sounds_like != (frame.sample_rate, frame.num_channels):  # another voice took over
+            self.sounds_like = (frame.sample_rate, frame.num_channels)
+            self.resampler = AudioResampler(format="s16", layout="mono", rate=VOICE_RATE)
+        piece = AudioFrame(format="s16", layout="mono" if frame.num_channels == 1 else "stereo",
+                           samples=len(frame.audio) // 2 // frame.num_channels)
+        piece.planes[0].update(frame.audio)
+        piece.sample_rate = frame.sample_rate
+        silent_before = not self.sound
+        for ready in self.resampler.resample(piece):
+            self.sound += ready.to_ndarray().tobytes()
+        if silent_before and self.sound:
+            self.on_change()
+
+    def clear(self):
+        if self.sound:
+            self.sound.clear()
+            self.on_change()
+
+    async def recv(self) -> AudioFrame:
+        if self.readyState != "live":
+            raise MediaStreamError
+        if self.started is None:
+            self.started = time.monotonic()
+        wait = self.started + self.sent / VOICE_RATE - time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        sound = b""
+        if self.sound and not self.paused:
+            sound = bytes(self.sound[:PIECE * 2])
+            del self.sound[:PIECE * 2]
+            if not self.sound:
+                self.on_change()
+        frame = AudioFrame(format="s16", layout="mono", samples=PIECE)
+        frame.planes[0].update(sound.ljust(PIECE * 2, b"\0"))
+        frame.sample_rate = VOICE_RATE
+        frame.pts = self.sent
+        frame.time_base = fractions.Fraction(1, VOICE_RATE)
+        self.sent += PIECE
+        return frame
+
+
+class CallWords(FrameProcessor):
+    """The end of the call's pipeline: hands on what speech recognition heard."""
+
+    def __init__(self, on_words: Callable[[str], Awaitable[None]]):
+        super().__init__()
+        self.on_words = on_words
+
+    async def process_frame(self, frame, direction):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, TranscriptionFrame):
+            await self.on_words(frame.text)
+        await self.push_frame(frame, direction)
+
+
+class LiveCall:
+    """One call. States the phone shows: listening, hearing (the user talks), thinking, speaking."""
+
+    def __init__(self, ask: Callable[[str, str], Awaitable], cut: Callable[[], Awaitable[None]]):
+        """ask(words, request_id): asks Jarvis.
+        cut(): the user has something else to say, so the answer being made ends."""
+        self.ask = ask
+        self.cut = cut
+        self.connection = SmallWebRTCConnection(connection_timeout_secs=CONNECT_SECS)
+        self.voice = PhoneVoice(self.voice_changed)
+        self.gate: WakeWordGate | None = None
+        self.runner: WorkerRunner | None = None
+        self.no_words: asyncio.TimerHandle | None = None
+        self.asked = ""  # the request id of the question whose answer isn't complete
+        self.said_before = ""
+        self.state = ""
+        self.over = asyncio.Event()
+
+    async def start(self, offer: dict, stt, turn_model, hear=None, fix_words: FrameProcessor | None = None,
+                    address: str = "") -> dict:
+        """Takes the phone's offer and gives the answer for it.
+        stt: a Pipecat speech recognition service; turn_model: its own Smart Turn model;
+        hear: for noticing hesitations (WakeWordGate); fix_words: the user's own words;
+        address: the only address of this PC the phone may use."""
+        if "m=audio" not in offer["sdp"]:
+            raise ValueError("the phone's offer has no sound in it")
+        await self.connection.initialize(sdp=offer["sdp"], type=offer["type"])
+        self.connection.replace_audio_track(self.voice)
+        for ending in ("disconnected", "closed", "failed"):
+            self.connection.add_event_handler(ending, self.line_ended)
+        self.connection.add_event_handler("app-message", self.phone_says)
+        self.gate = WakeWordGate("auto", None, turn_model, self.user_talks, self.user_stopped, hear=hear)
+        self.gate.always_open = True
+        self.gate.on_speakers = True
+        if hasattr(stt, "on_nothing_heard"):
+            stt.on_nothing_heard = self.nothing_heard
+        transport = SmallWebRTCTransport(self.connection, TransportParams(audio_in_enabled=True))
+        parts = [transport.input(), self.gate, stt, fix_words, CallWords(self.heard)]
+        self.runner = WorkerRunner(handle_sigint=False)
+        await self.runner.add_workers(PipelineWorker(
+            Pipeline([part for part in parts if part]),
+            params=PipelineParams(audio_in_sample_rate=SAMPLE_RATE), cancel_on_idle_timeout=False))
+        answer = self.connection.get_answer()
+        self.show()
+        return {"type": answer["type"], "sdp": only_from(answer["sdp"], address)}
+
+    async def run(self):
+        """Until either side hangs up or the line is lost."""
+        running = asyncio.create_task(self.runner.run())
+        over = asyncio.create_task(self.over.wait())
+        try:
+            await asyncio.wait({running, over}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            over.cancel()
+            if self.no_words:
+                self.no_words.cancel()
+            self.voice.stop()
+            await self.runner.cancel()
+            await asyncio.gather(running, return_exceptions=True)
+            await self.connection.disconnect()
+
+    async def line_ended(self, *_):
+        self.over.set()
+
+    def hang_up(self):
+        self.over.set()
+
+    async def phone_says(self, _connection, message: dict):
+        """A tap on the phone while Jarvis speaks."""
+        if message.get("type") == "quiet":
+            await self.heard("stop")
+
+    # What the user says
+
+    def user_talks(self):
+        """The first moment of a sentence, or of a noise: Jarvis is quiet until we know which."""
+        self.voice.paused = True
+        self.stop_waiting()
+        self.show("hearing")
+
+    def user_stopped(self, had_speech: bool):
+        if not had_speech:
+            self.go_on()
+            return
+        self.show("thinking")
+        self.no_words = asyncio.get_running_loop().call_later(NO_WORDS_SECS, self.nothing_heard)
+
+    def stop_waiting(self):
+        if self.no_words:
+            self.no_words.cancel()
+            self.no_words = None
+
+    def nothing_heard(self):
+        self.stop_waiting()
+        self.go_on()
+
+    def go_on(self):
+        """It was no sentence: the answer goes on where it was paused."""
+        if self.gate.held:
+            return
+        self.voice.paused = False
+        self.show()
+
+    async def heard(self, text: str):
+        self.stop_waiting()
+        text = without_name((text or "").strip())
+        answering = bool(self.asked or self.voice.sound)
+        if not text or (answering and is_backchannel(text)):
+            self.go_on()
+            return
+        if self.gate.held and not is_stop(text):  # they are talking on: it is one question
+            self.said_before = f"{self.said_before} {text}".strip()
+            return
+        self.asked = "" if is_stop(text) else new_id()
+        text, self.said_before = f"{self.said_before} {text}".strip(), ""
+        self.voice.clear()
+        self.voice.paused = self.gate.held
+        await self.cut()
+        if self.asked:
+            self.tell({"type": "heard", "text": text, "request_id": self.asked})
+            await self.ask(text, self.asked)
+        self.show()
+
+    # What Jarvis says
+
+    def play(self, frame: TTSAudioRawFrame):
+        self.voice.play(frame)
+
+    def answered(self, request_id: str):
+        """That answer is complete; its last words may still be on their way."""
+        if request_id == self.asked:
+            self.asked = ""
+            self.show()
+
+    def voice_changed(self):
+        """While Jarvis speaks only a clear voice interrupts, so its own sound from the phone's
+        speaker doesn't. In an open conversation the gate only needs the right VAD settings."""
+        if self.voice.sound:
+            self.gate.open_while_speaking()
+        else:
+            self.gate.listen(0, NORMAL_VAD)
+        self.show()
+
+    def show(self, state: str = ""):
+        """Tell the phone what happens now, once per change."""
+        if not state and self.gate.held:
+            state = "hearing"
+        state = state or ("speaking" if self.voice.sound else "thinking" if self.asked else "listening")
+        if state != self.state:
+            self.state = state
+            self.tell({"type": "state", "state": state})
+
+    def tell(self, message: dict):
+        try:
+            self.connection.send_app_message(message)
+        except InvalidStateError:
+            logger.debug("The phone didn't get a message: the line is closing")
+

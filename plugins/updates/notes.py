@@ -5,6 +5,14 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.8.1", "date": "2026-12-25", "items": [
+        "Real calls with Jarvis from the phone app: the microphone stays open, Jarvis answers in its own voice, and "
+        "you can talk over it. A cough or \"mm-hmm\" only pauses it.",
+        "A dropped call comes back by itself. When no live call is possible, you take turns like before.",
+        "Live answers in the phone chat: you see what Jarvis is doing, like \"Check today's calendar\", and the answer "
+        "grows while it is being written.",
+        "Fixed: the PC could say answers out loud that were meant for the phone.",
+    ]},
     {"version": "0.8.0", "date": "2026-12-25", "items": [
         "See exactly what changed: Settings > General > Updates > Show lists every version with what's new and, "
         "under \"Every change\", each single change and the parts of Jarvis it touched. Type a word to find a change.",

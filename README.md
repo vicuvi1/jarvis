@@ -731,9 +731,12 @@ your screen while you watch: it searches for the name, opens the chat, checks th
 and asks once more before it sends. When nobody or more than one person fits, it writes nothing and says
 so. To see what is on the screen, Claude gets pictures of it, so also of the chats that show.
 
-**You call Jarvis, for free.** In Jarvis on your phone, tap Talk to Jarvis: talk hands-free, Jarvis
-answers in your phone's voice. It goes over Tailscale like the rest of the app, so it costs
-nothing and only your paired phone can do it. (Telegram bots can't take voice calls; send a voice
+**You call Jarvis, for free.** In Jarvis on your phone, tap Talk to Jarvis. It is a live call: the
+microphone stays open, Jarvis answers in its own voice, and you can talk over it. A cough or "mm-hmm"
+only pauses it; "stop" or a tap on the bar at the top ends the answer. If the connection drops, the
+phone calls back by itself. Keep the app open and the screen on during a call. When no live line is
+possible, the call takes turns: say a sentence, then wait for the answer. The sound is encrypted and goes
+straight between your phone and your PC, so the call itself costs nothing and only your paired phone can do it. (Telegram bots can't take voice calls; send a voice
 note there instead.)
 
 ### Alarms and reminders on your phone

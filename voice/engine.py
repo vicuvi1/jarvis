@@ -86,7 +86,13 @@ from voice.speech import (
     warm_up,
 )
 from voice.stt import make_stt
-from voice.wake_word import BARGE_IN_VAD, SPEAKER_BARGE_IN_VAD, WakeWordGate, load_ears
+from voice.wake_word import (
+    BARGE_IN_VAD,
+    SPEAKER_BARGE_IN_VAD,
+    WakeWordGate,
+    load_ears,
+    load_turn_model,
+)
 from voice.written import WrittenPart
 
 EARLY_LOOK_SECS = 0.1
@@ -100,6 +106,7 @@ RETRY_AFTER_FAILURE_SECS = 30
 QUICK_RESTARTS_BEFORE_SLOWING_DOWN = 3
 PRIVATE_ON_PC = "Jarvis is in private mode on the PC, so it can't answer the phone now."
 NOTHING_TO_SAY = "(Nothing to answer.)"
+CUT_ON_PHONE = "(You went on before I answered.)"
 REMOTE_CHANNELS = ("telegram", "phone")
 REPLY_PART_SECS = 0.15  # how often the phone gets the answer so far
 CHANNEL_OF = {"typed": "typed", "button": "window", "jarvis": "jarvis", "key": "voice", "voice": "voice"}
@@ -177,6 +184,9 @@ class VoiceEngine:
         self.manager.bus.subscribe("night_voice", self._on_night_voice)
         self.manager.bus.subscribe("read_aloud", self._on_read_aloud, background=True)
         self.manager.bus.subscribe("call_start", self._on_call_start)
+        self.manager.bus.subscribe("live_call", self._on_live_call)
+        self.manager.bus.subscribe("live_call_end", self._on_live_call_end)
+        self.live_calls: dict[int, object] = {}  # paired phone → its voice/live_call.py LiveCall
         self.remote_queue: deque[dict] = deque()
         self.remote_turn: dict | None = None
         self.request: dict = {}
@@ -214,6 +224,7 @@ class VoiceEngine:
         self.warming: asyncio.Task | None = None
         self.live_words_task: asyncio.Task | None = None
         self.language = "en"
+        self.hear: Callable | None = None  # Parakeet, when it is the chosen speech recognition
         self.output = None
         self.night_volume: int | None = None
         self.cpu_started = 0.0
@@ -266,7 +277,8 @@ class VoiceEngine:
         if event["type"] == "status":
             self.status = event["value"]
             self.ducker.follow("listening" if self.conversation else event["value"])
-            if event["value"] == "idle" and (self.remote_turn or self.remote_queue):
+            if event["value"] == "idle" and (self.remote_turn or self.remote_queue or self.live_calls
+                                              or getattr(self.output, "silent", False)):
                 self.loop.call_soon_threadsafe(self._remote_idle)
         if self.private and event["type"] in ("user", "assistant", "assistant_end", "work",
                                               "latency", "performance"):
@@ -409,6 +421,7 @@ class VoiceEngine:
             self.on_event({"type": "status", "value": "idle"})
             return
         self.switching_privacy = True
+        await self._on_live_call_end({})
         try:
             await self._restart(*self.started_with, privacy=enabled)
         finally:
@@ -526,10 +539,11 @@ class VoiceEngine:
         turn_model = await ears
         self.stages["ears"] = round(time.perf_counter() - began, 1)
         hear = transcribe_any if multi_parakeet else transcribe
+        self.hear = hear if parakeet else None
         self.gate = WakeWordGate(settings["gain"], hear if wake_word else None, turn_model,
                                  self._on_wake, self._after_turn, on_level=self._on_level,
                                  echo_lost_db=transport.echo.lost_db,
-                                 hear=hear if parakeet else None)
+                                 hear=self.hear)
         if settings.get("only_my_voice"):
             self.gate.is_me = (await asyncio.to_thread(MyVoice)).is_me
             self.gate.on_stranger = lambda: self.on_event({"type": "overheard"})
@@ -690,6 +704,7 @@ class VoiceEngine:
 
     async def shutdown(self):
         self.started_with = None
+        await self._on_live_call_end({})
         async with self.restart_lock:
             await self._stop()
             log.PRIVATE_SESSION = False
@@ -827,7 +842,8 @@ class VoiceEngine:
             return
         request = {"text": str(data.get("text", "")).strip(),
                    "request_id": data.get("request_id") or new_id(),
-                   "channel": data.get("channel") if data.get("channel") in REMOTE_CHANNELS else "phone"}
+                   "channel": data.get("channel") if data.get("channel") in REMOTE_CHANNELS else "phone",
+                   "call": data.get("call")}
         if not request["text"]:
             return
         if self.private or self.switching_privacy:
@@ -856,7 +872,11 @@ class VoiceEngine:
         if self.remote_turn and not self.claude_busy and self.status == "idle":
             asyncio.ensure_future(self._publish_reply(self.reply_text.strip() or NOTHING_TO_SAY,
                                                       self.remote_turn))
-            self._end_remote_turn()
+            self.remote_turn = None
+        if not self.claude_busy and self.status == "idle":
+            self._speak_aloud_again()
+            if call := self.live_calls.get(self.turn.get("call")):
+                call.answered(self.turn["request_id"])
         self._next_remote()
 
     def _remote_waits(self):
@@ -864,10 +884,11 @@ class VoiceEngine:
         phone question is asked again after it."""
         if self.remote_turn:
             self.remote_queue.appendleft(self.remote_turn)
-            self._end_remote_turn()
+            self.remote_turn = None
+        self._speak_aloud_again()
 
-    def _end_remote_turn(self):
-        self.remote_turn = None
+    def _speak_aloud_again(self):
+        """The answer for the phone is over, its voice too (the text is complete much earlier)."""
         if self.output:
             self.output.silent = False
 
@@ -899,6 +920,8 @@ class VoiceEngine:
         self._cancel_transcript_timeout()
         self.last_sent, self.last_sent_at = (how, text), now
         self.turn = self._new_turn(released=time.perf_counter(), typed=True)
+        if request.get("call"):
+            self.turn.update(call=request["call"], request_id=request["request_id"])
         self._new_reply()
         self.turns.begin(how)
         self.turn["turn_id"] = self.turns.current_id()
@@ -1442,6 +1465,7 @@ class VoiceEngine:
         While the engine is (re)starting, it is spoken as soon as the engine is ready."""
         self._on_say(text)
         self.played_by = "announcement"
+        self._speak_aloud_again()
         if self.brain:
             await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
         else:
@@ -1473,6 +1497,64 @@ class VoiceEngine:
         if not event["done"].done():
             event["done"].set_result(session)
         event["ready"].set()
+
+    async def _on_live_call(self, event: dict):
+        """The user calls Jarvis from a paired phone (plugins/companion). event: device, offer (WebRTC),
+        address, ask(words, request_id). It gets "answer"; without one the phone calls the older way."""
+        if self.private or self.switching_privacy or not self.brain or not self.started_with:
+            return
+        settings, http, call = self.started_with[0], aiohttp.ClientSession(), None
+        try:
+            from voice.live_call import LiveCall
+
+            call = LiveCall(event["ask"], partial(self._cut_call, event["device"]))
+            stt, turn_model = await asyncio.gather(
+                asyncio.to_thread(make_stt, settings["stt"], http, self.language, self.both, self._stt_words()),
+                asyncio.to_thread(load_turn_model))
+            words = CustomWords(self._stt_words, lambda: self.manager.app_settings.get("corrections"))
+            answer = await call.start(event["offer"], stt, turn_model, self.hear, words, event.get("address", ""))
+        except Exception:  # noqa: BLE001 - a call that can't start must not stop Jarvis
+            logger.exception("The live call couldn't start")
+            answer = None
+        if not answer or self.private or self.switching_privacy or not self.started_with:
+            await http.close()
+            if call:
+                await call.connection.disconnect()
+            return
+        await self._on_live_call_end({"device": event["device"]})
+        self.live_calls[event["device"]] = call
+        event["answer"] = answer
+        spawn(self._run_live_call(event["device"], call, http), "live call")
+
+    async def _run_live_call(self, device: int, call, http: aiohttp.ClientSession):
+        try:
+            await call.run()
+        finally:
+            await http.close()
+            if self.live_calls.get(device) is call:
+                del self.live_calls[device]
+
+    async def _on_live_call_end(self, event: dict):
+        """Hang up the call of one phone, or all. The answer being made still comes in the chat."""
+        for device in list(self.live_calls):
+            if event.get("device") in (None, device):
+                self.live_calls.pop(device).hang_up()
+
+    async def _cut_call(self, device: int):
+        """The user says something new in their live call: what they asked before ends. Never
+        touches a turn at the PC."""
+        self.remote_queue = deque(one for one in self.remote_queue if one.get("call") != device)
+        if (self.turn.get("call") != device or not self.brain or (self.gate and self.gate.held)
+                or (self.status == "idle" and not self.claude_busy)):
+            return
+        cut, self.remote_turn = self.remote_turn, None
+        await self.brain.router.broadcast_interruption()
+        self._drop_stopped_speech()
+        self._stop_work()
+        self._answer_is_over()
+        if cut:
+            await self._publish_reply(self.reply_text.strip() or CUT_ON_PHONE, cut)
+        self.on_event({"type": "status", "value": "idle"})
 
     async def _ask_yes(self, question: dict):
         """A plugin that is already at work needs a yes for its next step (a protocol that is
@@ -1582,8 +1664,7 @@ class VoiceEngine:
         if self.private:
             return
         request = self.remote_turn or self.request
-        if self.remote_turn:
-            self._end_remote_turn()
+        self.remote_turn = None
         asyncio.ensure_future(self._publish_reply(text, request))
 
     def _on_llm(self, frame):
@@ -1672,6 +1753,8 @@ class VoiceEngine:
             if context_id in self.stopped_contexts:
                 return False
             turn = self.contexts.get(context_id, self.turn)
+            if call := self.live_calls.get(turn.get("call")):
+                call.play(frame)
             if turn is not self.turn or not ("stt" in turn or turn.get("typed")):
                 return
             now = self._ms_since_release()

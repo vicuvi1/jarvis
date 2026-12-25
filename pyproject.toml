@@ -1,6 +1,6 @@
 [project]
 name = "jarvis"
-version = "0.8.0"
+version = "0.8.1"
 description = "Personal desktop voice assistant for Windows"
 requires-python = ">=3.11"
 dependencies = [
@@ -33,6 +33,7 @@ dependencies = [
     "psutil>=6",
     "tzdata>=2025.1",
     "cryptography>=44",
+    "aiortc>=1.17,<2",
 ]
 
 [project.optional-dependencies]

@@ -233,7 +233,8 @@ $("record").onclick = async () => {
 };
 
 /* Calling Jarvis: hands-free, like a phone call. Free: it runs over Tailscale like the rest of
-   the page. It records all the time while it listens, so the first word isn't cut off; a sentence
+   the page. First a live line (live.js), where both sides can talk at once. When the PC has none, the
+   call takes turns: it records all the time while it listens, so the first word isn't cut off; a sentence
    ends after a second of quiet and goes up as a voice note, and the spoken part of the answer is
    read out by the phone's own voice. The mic rests meanwhile. */
 
@@ -243,6 +244,9 @@ const QUIET_MS = 1000;
 const LONGEST_MS = 30000;
 const SHORTEST_MS = 250; // a click or a cough
 const NOTHING_SAID_MS = 8000; // then the recording starts again, so it never gets long
+
+const LIVE_WORDS = { listening: "Listening…", hearing: "I hear you…", thinking: "Jarvis is thinking…", speaking: "Jarvis is speaking…" };
+const CALL_BACK_MS = [300, 1000, 2000, 4000, 8000]; // the line dropped: how long before each new try
 
 function callState(state, words) {
   call.state = state;
@@ -355,15 +359,59 @@ async function startCall() {
   stream.getAudioTracks()[0].onended = () => call.id === mine && micGone();
   await call.context.resume();
   if (call.id !== mine) return;
+  $("call").classList.add("on");
+  $("call-bar").hidden = false;
+  callState("calling", "Calling Jarvis…");
+  stayOn();
+  if (!(await goLive(mine))) takeTurns();
+}
+
+/* True when the live line is there, or the call ended meanwhile. */
+async function goLive(mine) {
+  let line;
+  try {
+    line = await openLine(call.stream, {
+      state: (name) => call.id === mine && callState(name, LIVE_WORDS[name] || ""),
+      heard: (words, requestId) => call.id === mine && liveHeard(words, requestId),
+      lost: () => call.id === mine && callBack(mine),
+    });
+  } catch (error) {
+    if (call.id !== mine) return true;
+    if (error.status !== 403) return false;
+    stopCall();
+    toast(error.message, true);
+    return true;
+  }
+  if (call.id !== mine) line.close();
+  else call.live = line;
+  return true;
+}
+
+/* The line dropped (another network, Jarvis was closed): the call goes on by itself once it can. */
+async function callBack(mine) {
+  call.live = null;
+  callState("calling", "Calling Jarvis back…");
+  for (const wait of CALL_BACK_MS) {
+    await pause(wait);
+    if (call.id !== mine || (await goLive(mine))) return;
+  }
+  takeTurns();
+}
+
+function liveHeard(words, requestId) {
+  addMessage("you", words);
+  expect(requestId, addMessage("jarvis waiting", "Thinking…"));
+}
+
+/* Without a live line: one sentence, then its answer. */
+function takeTurns() {
+  if (!call.on) return;
   call.meter = call.context.createAnalyser();
   call.meter.fftSize = 1024;
   call.context.createMediaStreamSource(call.stream).connect(call.meter);
-  $("call").classList.add("on");
-  $("call-bar").hidden = false;
   call.timer = setInterval(callTick, 50);
   openCallSocket();
   callListen();
-  stayOn();
 }
 
 /* The screen stays on during a call. The phone lets go of this each time the page is left. */
@@ -384,7 +432,8 @@ async function wakeCall() {
   if (call.stream.getAudioTracks()[0].readyState === "ended") return micGone();
   stayOn();
   await call.context.resume().catch(() => {});
-  if (call.state === "listening") callListen();
+  if (call.live) call.live.audio.play().catch(() => {});
+  else if (call.state === "listening") callListen();
 }
 
 function stopCall() {
@@ -395,6 +444,8 @@ function stopCall() {
   clearTimeout(call.timeout);
   endRecording(false);
   closeCallSocket();
+  call.live?.close();
+  call.live = null;
   call.stream?.getTracks().forEach((track) => track.stop());
   call.context?.close();
   call.lock?.release?.();
@@ -546,6 +597,7 @@ $("call").onclick = () => (call.on ? stopCall() : startCall());
 $("hang-up").onclick = stopCall;
 $("call-state").onclick = () => {
   if (!call.on || call.state !== "speaking") return;
+  if (call.live) return call.live.quiet();
   stopPhoneAudio();
   speechSynthesis.cancel();
   if (call.ws?.readyState === WebSocket.OPEN) call.ws.send(JSON.stringify({ type: "interrupt" }));

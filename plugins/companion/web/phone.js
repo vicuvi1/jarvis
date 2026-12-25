@@ -63,6 +63,7 @@ async function request(path, { wait = ANSWER_MS, signal, headers, ...options } =
   const data = await response.json().catch(() => ({}));
   const problem = new Refused(data.error || "Something went wrong.");
   problem.needPin = Boolean(data.need_pin);
+  problem.status = response.status;
   throw problem;
 }
 
