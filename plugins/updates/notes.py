@@ -5,6 +5,9 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.6.3", "date": "2026-12-25", "items": [
+        "The glass look is less work for the PC: while the hologram moves, only the part around it is drawn again.",
+    ]},
     {"version": "0.6.2", "date": "2026-12-25", "items": [
         "A new look: the whole window is one sheet of glass in soft light, with a new font.",
         "Choose your accent colour: mint, gold, sky or violet, in Settings > General or in Appearance. Mini Jarvis "
