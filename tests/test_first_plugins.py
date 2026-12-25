@@ -82,8 +82,8 @@ async def confirm(jarvis) -> str:
 
 def test_all_plugins_load(jarvis):
     statuses = {name: info.status for name, info in jarvis.manager.plugins.items()}
-    names = ["briefing", "calls", "capture", "clipboard", "clock", "coding", "companion", "conversation", "documents", "files", "focus", "gemini", "goals", "google", "habits", "hidden_browser", "housekeeping",
-             "inbox", "interpreter", "journal", "lights", "media", "meetings", "memory", "mistakes", "modes", "money", "morning", "notes", "notion", "pc_health", "people",
+    names = ["briefing", "calls", "capture", "clipboard", "clock", "coding", "companion", "conversation", "devices", "documents", "files", "focus", "gemini", "goals", "google", "habits", "hidden_browser", "housekeeping",
+             "inbox", "interpreter", "journal", "knowledge", "lights", "media", "meetings", "memory", "mistakes", "modes", "money", "morning", "notes", "notion", "pc_health", "people",
              "personality", "phone", "prices", "projects", "protocols", "quick", "routines", "screen",
              "second_opinion", "selection",
              "selfcheck", "spend", "stage", "study", "system", "tasks", "telegram", "timers", "timetable", "todo", "undo",
