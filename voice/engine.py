@@ -101,6 +101,7 @@ QUICK_RESTARTS_BEFORE_SLOWING_DOWN = 3
 PRIVATE_ON_PC = "Jarvis is in private mode on the PC, so it can't answer the phone now."
 NOTHING_TO_SAY = "(Nothing to answer.)"
 REMOTE_CHANNELS = ("telegram", "phone")
+REPLY_PART_SECS = 0.15  # how often the phone gets the answer so far
 CHANNEL_OF = {"typed": "typed", "button": "window", "jarvis": "jarvis", "key": "voice", "voice": "voice"}
 NO_MICROPHONE = "No microphone found. Plug one in: Jarvis tries again every 30 seconds."
 KEEPS_STOPPING = "The voice engine keeps stopping. Trying again every 30 seconds; see logs\\jarvis.log."
@@ -230,6 +231,7 @@ class VoiceEngine:
         self.claude_busy = False
         self.tools_running = False
         self.reply_text = ""
+        self.part_due: asyncio.TimerHandle | None = None
         self.sources: list[dict] = []
         self.words_spoken = 0
         self.claude_silent = False
@@ -1335,6 +1337,7 @@ class VoiceEngine:
         """The window shows the steps under the request, from the first one on."""
         if self.work and self.work.steps:
             self.on_event({"type": "work", "work": self.work.snapshot()})
+            self._reply_grows()
 
     def _on_tool(self, frame):
         """The tools Claude uses, and how each one went, for the talk log."""
@@ -1552,6 +1555,29 @@ class VoiceEngine:
         if not self.private:
             self.loop.call_soon_threadsafe(self._tell_reply, without_next_steps(self.reply_text.strip()))
 
+    def _reply_grows(self):
+        """More words or another step of an answer for the phone."""
+        if self.remote_turn and not self.private:
+            self.loop.call_soon_threadsafe(self._part_soon)
+
+    def _part_soon(self):
+        if not self.part_due:
+            self.part_due = self.loop.call_later(REPLY_PART_SECS, self._tell_part)
+
+    def _tell_part(self):
+        """Bus topic "reply_part": the answer so far and the step Jarvis is on, as {"text", "step",
+        "request_id", "channel"}. Only while a phone question is being answered; "reply" ends it."""
+        self.part_due = None
+        if self.private or not self.remote_turn:
+            return
+        steps = self.work.steps if self.work and self.work.status == "working" else []
+        step = next((one["title"] for one in reversed(steps) if one["status"] == "running"), "")
+        text = without_next_steps(self.reply_text.strip())
+        if text or step:
+            asyncio.ensure_future(self.manager.bus.publish("reply_part", {
+                "text": text, "step": step, "request_id": self.remote_turn["request_id"],
+                "channel": self.remote_turn["channel"]}))
+
     def _tell_reply(self, text: str):
         if self.private:
             return
@@ -1591,6 +1617,7 @@ class VoiceEngine:
                 self._answer_begins("model")
             self.turns.add_reply(frame.text)
             self.on_event({"type": "assistant", "text": frame.text})
+            self._reply_grows()
         else:
             self.turns.save()
             self.claude_busy = self.tools_running

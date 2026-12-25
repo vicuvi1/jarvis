@@ -78,6 +78,7 @@ PAIR_TEXT = ("On your phone (with Tailscale on) open {url} and enter the code {c
              "once, for 5 minutes. There is a QR code under More, Your phone.")
 HAVE_PHOTO = "I have your photo. What would you like to know about it?"
 WRONG_PIN = "Wrong PIN."
+EVENTS_WAITING = 100  # for one open page
 PIN_FIRST = "Enter your PIN first."
 PRIVATE = "Private chat is on at the PC, so the phone can't control it now."
 NOT_FROM_PHONE = "This one can only be answered at the PC."
@@ -117,6 +118,7 @@ class CompanionPlugin(BasePlugin):
         self.unsubscribe = [
             self.ctx.bus.subscribe("announce", self.on_announce, background=True),
             self.ctx.bus.subscribe("reply", self.on_reply),
+            self.ctx.bus.subscribe("reply_part", self.on_reply_part),
             self.ctx.bus.subscribe("approvals", self.on_approvals),
             self.ctx.bus.subscribe("work", self.on_work),
             self.ctx.bus.subscribe("phone_pin", self.on_phone_pin),
@@ -660,6 +662,15 @@ class CompanionPlugin(BasePlugin):
             # The page was closed while Jarvis worked on it. The sender doesn't wait for the push service.
             spawn(self.notify(spoken_part(text), "chat", device_id, always=True), "phone answer")
 
+    async def on_reply_part(self, part: dict):
+        """The answer as it is being written. Each part has the whole text so far, so a slow phone
+        misses nothing when some are left out: they never take the place of the answer itself."""
+        device_id = self.owners.get(part["request_id"])
+        event = {"type": "part", "request_id": part["request_id"], "text": part["text"], "step": part["step"]}
+        for queue, owner in list(self.listeners.items()):
+            if owner == device_id and queue.qsize() < EVENTS_WAITING // 2:
+                queue.put_nowait(event)
+
     async def on_approvals(self, approvals: list[dict]):
         self.broadcast({"type": "approvals", "approvals": self.approvals()})
         new = [one for one in approvals
@@ -730,7 +741,7 @@ class CompanionPlugin(BasePlugin):
             self.broadcast({"type": "job", "id": job_id, "status": shown[0], "goal": shown[1]})
 
     def listen(self, device: dict) -> asyncio.Queue:
-        queue = asyncio.Queue(maxsize=100)
+        queue = asyncio.Queue(maxsize=EVENTS_WAITING)
         self.listeners[queue] = device["id"]
         return queue
 

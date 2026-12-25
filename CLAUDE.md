@@ -577,6 +577,9 @@ Each plugin = folder `plugins/<name>/` with:
   turn at the PC goes first (the phone question is asked again after it). Private mode answers the phone at
   once. Telegram and the companion send only replies with their own request ids; `"show_media"` carries
   the request id too (Gemini captures it), so media goes only to the device that asked
+- Bus topic `"reply_part"` `{"text", "step", "request_id", "channel"}` (`_tell_part` in `voice/engine.py`): a phone question's answer
+  while it is being written, always the whole text so far, at most every 0.15 s, never private. The companion sends it as event
+  `"part"` (`showPart` in its `app.js`); `"reply"` ends it. The headless hub (`core/hub.py`) sends only the whole answer
 - `plugins/telegram`: the user's own chat asks (text and voice notes, transcribed by `voice/voice_note.py`),
   /tasks and /waiting; late answers come labelled; a refused token stops polling after 3 tries and shows
   in the self-check (`BasePlugin.problem()`). A "yes" is never taken from Telegram

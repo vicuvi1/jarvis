@@ -97,6 +97,7 @@ nav b { position: absolute; top: 5px; left: calc(50% + 7px); min-width: 18px; pa
 .msg a { color: var(--accent); }
 .msg p, .msg ul, .msg ol { margin: 0 0 6px; }
 .msg :is(p, ul, ol, table):last-child { margin-bottom: 0; }
+.msg .step { color: var(--muted); }
 .msg .written { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 #ask-form { display: flex; gap: 8px; padding: 8px 14px 10px; }
 #ask-form input { min-width: 0; border-radius: var(--r-full); }
