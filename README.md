@@ -129,7 +129,8 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 - While you talk, the light through the hologram follows your voice, so you can see it hears you.
 - ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
   (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram
-  if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins.
+  if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins. What you change is saved by itself, and the
+  line at the bottom says so when the voice has to start again.
 - Voice: **edge-tts** (Microsoft's online voices, default `en-GB-RyanNeural`) speaks first, with
   the local voice below as an automatic fallback (see "Online voice (edge-tts)").
 - Local voice: **Kokoro** (default) or **Piper**. Kokoro sounds more natural but starts speaking about
