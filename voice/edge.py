@@ -7,6 +7,7 @@ without a pause between sentences; with the setting speech_chunking "first_claus
 clause goes ahead on its own (PhraseAggregator).
 """
 import asyncio
+import math
 import os
 import re
 import socket
@@ -22,6 +23,7 @@ from loguru import logger
 from pipecat.frames.frames import ErrorFrame, TTSAudioRawFrame, TTSSpeakFrame
 
 from core.settings import env_var
+from voice.delivery import spoken_english
 
 TTS_ENGINES = {
     "auto": "Online voice, Kokoro when offline",
@@ -53,9 +55,9 @@ RATE = re.compile(r"[+-][0-9]{1,3}%")
 PITCH = re.compile(r"[+-][0-9]{1,3}Hz")
 SAMPLE_RATE = 24000
 # No audio this long after asking (metadata doesn't count) and the local voice speaks instead.
-FIRST_AUDIO_TIMEOUT = 4.5
+FIRST_AUDIO_TIMEOUT = 2.5
 # Audio had started, then nothing for this long: the phrase is cut (a stall).
-GAP_TIMEOUT = 4.5
+GAP_TIMEOUT = 3.0
 KEPT_LOCAL_CONTEXTS = 64
 # Why a phrase wasn't spoken by the online voice, as said in the window and the log.
 FAILURES = {
@@ -166,7 +168,8 @@ class EdgeVoice:
         communicate = edge_tts.Communicate(
             text, self.voice, rate=self.rate, pitch=self.pitch,
             connector=self._get_connector(),
-            connect_timeout=int(FIRST_AUDIO_TIMEOUT), receive_timeout=int(FIRST_AUDIO_TIMEOUT),
+            connect_timeout=max(1, math.ceil(FIRST_AUDIO_TIMEOUT)),
+            receive_timeout=max(1, math.ceil(FIRST_AUDIO_TIMEOUT)),
             max_retries=0,
         )
         decoder = Mp3Decoder()
@@ -198,10 +201,11 @@ class EdgeVoice:
 
 
 class Online:
-    """Remembers whether Microsoft's speech server can be reached, checked in the background at
+    """Remembers whether an online speech server can be reached, checked in the background at
     most every CHECK_EVERY seconds, so an offline PC goes straight to the local voice."""
 
-    def __init__(self):
+    def __init__(self, host: str = HOST):
+        self.host = host
         self.ok = True
         self.checked = 0.0
         self.task = None
@@ -218,7 +222,7 @@ class Online:
 
     def _probe(self):
         try:
-            socket.create_connection((HOST, 443), timeout=0.5).close()
+            socket.create_connection((self.host, 443), timeout=0.5).close()
             self.ok = True
         except OSError:
             self.ok = False
@@ -286,14 +290,20 @@ class EdgeFirst:
             return ""
         return "earlier_failure" if context_id in self._local_contexts() else "offline"
 
-    def speaker(self, context_id: str) -> str:
+    def voice_for_text(self, text: str) -> EdgeVoice | None:
+        if self.second and text and self.second_for(text):
+            return self.second
+        return self.edge
+
+    def speaker(self, context_id: str, text: str = "") -> str:
         """Who speaks this piece: "edge:<voice> <rate> <pitch>" or "local"."""
         if self.edge is None or context_id == "warm-up":
             return "local"
         if self.edge_mode == "auto" and (context_id in self._local_contexts()
                                          or not self.online.reachable()):
             return "local"
-        return f"edge:{self.edge.voice} {self.edge.rate} {self.edge.pitch}"
+        voice = self.voice_for_text(text)
+        return f"edge:{voice.voice} {voice.rate} {voice.pitch}"
 
     async def run_tts(self, text: str, context_id: str):
         if self.edge is None:
@@ -301,7 +311,7 @@ class EdgeFirst:
                 async for frame in frames:
                     yield frame
             return
-        if self.speaker(context_id) == "local":
+        if self.speaker(context_id, text) == "local":
             self.last_voice, self.fallback = None, self.why_local(context_id)
             async for frame in self._speak_locally(text, context_id):
                 yield frame
@@ -310,7 +320,7 @@ class EdgeFirst:
         self.phrase_complete = False
         started = False
         try:
-            voice = self.second if self.second and self.second_for(text) else self.edge
+            voice = self.voice_for_text(text)
             async with aclosing(voice.stream(text)) as pieces:
                 async for pcm in pieces:
                     if not started:
@@ -342,12 +352,15 @@ class EdgeFirst:
             self._report(context_id, text, category, replay=True)
             return
         logger.warning(f"edge-tts failed before audio: {category}; the local voice speaks it")
-        async for frame in self._speak_locally(text, context_id):
+        async for frame in self._speak_locally(text, context_id, from_online=True):
             yield frame
 
-    async def _speak_locally(self, text: str, context_id: str):
+    async def _speak_locally(self, text: str, context_id: str, from_online: bool = False):
         """The local voice speaks the phrase once. If it fails too, the answer stays written:
         no retry, no loop."""
+        if (from_online and getattr(self, "english_delivery", False)
+                and not (self.second and self.second_for(text))):
+            text = spoken_english(text)
         self.phrase_complete = False
         spoke = failed = False
         try:
