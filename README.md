@@ -540,9 +540,10 @@ Only the answer to your own question goes back, never something asked at the PC 
 "yes" is never taken from Telegram. Telegram is not end-to-end encrypted.
 
 **Jarvis on your phone** (iPhone and Android). Open More → Your phone at the PC and follow the
-steps: install Tailscale on the PC and the phone (free, the same account on both), turn on
-MagicDNS and HTTPS Certificates in your Tailscale account, then scan the QR code (5 minutes, one
-use) and choose a PIN. On Android, add the page to your Home Screen after that. On an iPhone, add it first and
+steps: install Tailscale on the PC and the phone (free, the same account on both; the panel has a QR
+code that opens it on the phone), turn on MagicDNS and HTTPS Certificates in your Tailscale account,
+then scan Jarvis's QR code (5 minutes, one use) and choose a PIN. On Android, tap Install on the page
+after that. On an iPhone, add it first and
 enter the code in the app on your Home Screen (the page says so): it is separate from Safari there. In it:
 - **Home:** talk hands-free, today's calendar and timers, what waits for your yes
 - **Chat:** type, send a voice note or a photo
@@ -738,6 +739,14 @@ phone calls back by itself. Keep the app open and the screen on during a call. W
 possible, the call takes turns: say a sentence, then wait for the answer. The sound is encrypted and goes
 straight between your phone and your PC, so the call itself costs nothing and only your paired phone can do it. (Telegram bots can't take voice calls; send a voice
 note there instead.)
+
+**Just say "Jarvis".** In Jarvis on your phone, switch on "Listen for Jarvis" and put the phone near you,
+best on the charger. Then say "Jarvis, play some jazz" or "Jarvis, what's on tomorrow?" without touching
+anything; for ten seconds after an answer you can go on without the name. The screen turns almost black
+but stays on, and your PC stays awake meanwhile. It goes on until you switch it off, also after a real phone
+call or after you closed the page (open it again). What is said without the name is dropped on your PC. What
+needs your yes still needs it at the PC or, for background tasks, with your PIN. On Android, hold the Jarvis
+icon for a "Listen for Jarvis" shortcut.
 
 ### Alarms and reminders on your phone
 

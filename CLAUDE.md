@@ -95,6 +95,14 @@ Haiku, easy to add many plugins over time.
   turn to the call, `output.silent` keeps them from the PC's speakers until Jarvis is idle. When the user starts to talk the voice only
   pauses: words end the answer (`_cut_call`, never a turn at the PC), a cough or "mm-hmm" lets it go on. A new call of the same
   phone replaces the old one; private chat, unpairing and closing Jarvis hang up (`"live_call_end"`). Tests: `tests/test_live_call.py`
+- The phone nearby ("Listen for Jarvis" on the phone's Home): the same live line with `"by_name"`: the gate waits for the name like
+  the PC's own microphone (state "waiting"), follow-ups need none for 10 s. It never takes turns instead (that would answer everybody):
+  the page keeps trying, and `localStorage` "jarvis-listen" starts it again after a closed page or a real phone call, until the user
+  switches it off (`endCall`; `stopCall` alone keeps it). `keep_pc_awake` runs while a line is open. What the PC's microphone and the phone
+  both hear runs once (`_heard_twice`, `_done_by_phone`). Confirm rules don't change: a spoken yes on the phone approves nothing.
+  Tests: `tests/test_phone_listens.py`
+- Installing on the phone: `beforeinstallprompt` shows the card `#install` on Home; "Get Tailscale on the phone" in the panel is a QR code
+  for Tailscale's download page (`panel("app")`)
 - Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
   OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
   confirm gate). https only, except localhost; keys in the keyring. Second opinions, dictation
