@@ -3,7 +3,7 @@ that come up letter by letter, numbers that count up, the accents and the search
 import pytest
 
 playwright_api = pytest.importorskip("playwright.sync_api")
-from tests.desktop_page import chromium, initial_state, open_page
+from tests.desktop_page import chromium, initial_state, open_page, send
 
 ANSWERS = {"todo_list": {"tasks": [], "error": None}}  # My things asks for it
 
@@ -26,6 +26,57 @@ def browser():
 def wait_under(page, group, button):
     page.wait_for_function(UNDER, arg=[group, button], timeout=5000)
     assert page.locator(f"{group} > .pill").count() == 1
+
+
+def test_the_room_has_no_layer_of_its_own(browser):
+    """A full-screen layer under the hologram is mixed in again for every frame (no graphics card)."""
+    page, _ = open_page(browser, width=1440, height=900)
+    session = page.context.new_cdp_session(page)
+    layers = []
+    session.on("LayerTree.layerTreeDidChange", lambda event: layers.append(event.get("layers", [])))
+    session.send("DOM.enable")
+    session.send("LayerTree.enable")
+    page.wait_for_timeout(500)
+    owners = [session.send("DOM.describeNode", {"backendNodeId": layer["backendNodeId"]})["node"]
+              for layer in layers[-1] if layer.get("backendNodeId")]
+    names = [" ".join(owner.get("attributes", [])) for owner in owners]
+    assert any("holo-light" in name for name in names), "the hologram's layer shows that the list is right"
+    assert not any("room" in name.split() for name in names)
+    page.context.close()
+
+
+# What the hologram drew outside the part of its canvas that is shown, in pixels
+CUT_OFF = """() => {
+  const canvas = document.getElementById('holo-light'), { width, height } = canvas, scale = width / canvas.clientWidth;
+  const [top, right, bottom, left] = canvas.style.clipPath.match(/[\\d.]+/g).map((px) => px * scale);
+  const drawn = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+  let inside = 0, cut = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (!drawn[(y * width + x) * 4 + 3]) continue;
+    if (x >= left && x < width - right && y >= top && y < height - bottom) inside++; else cut++;
+  }
+  return { inside, cut, shown: (width - left - right) * (height - top - bottom) / (width * height) };
+}"""
+
+
+def test_only_the_strip_around_the_hologram_is_shown_and_nothing_is_cut_off(browser):
+    page, errors = open_page(browser, width=1440, height=900)
+    for state in ("idle", "listening", "thinking", "speaking"):
+        send(page, {"type": "status", "value": state})
+        page.evaluate("holo.level(1)")
+        page.wait_for_timeout(500)
+        found = page.evaluate(CUT_OFF)
+        assert found["inside"] > 1000 and found["cut"] == 0, state
+        assert found["shown"] < 0.5
+    page.evaluate("setStage(true)")
+    page.wait_for_function("document.getElementById('holo-light').style.clipPath === ''")
+    page.evaluate("setStage(false)")
+    page.wait_for_function("document.getElementById('holo-light').style.clipPath !== ''")
+    for _ in range(6):  # on its way back to its place
+        assert page.evaluate(CUT_OFF)["cut"] == 0
+        page.wait_for_timeout(60)
+    assert errors == []
+    page.context.close()
 
 
 def test_the_pill_follows_what_is_chosen(browser):

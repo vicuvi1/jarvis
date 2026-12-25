@@ -435,6 +435,14 @@ const holo = (() => {
     beam = 0;
   }
 
+  /* Only the part of the canvas around the hologram is shown: the rest is empty, and Windows would
+     still have to put the whole window together again for every frame. In voice mode it needs it all. */
+  function showOnly(left, top, right, bottom) {
+    const step = (px) => Math.max(0, Math.floor(px / 20) * 20);
+    const shown = `inset(${step(top)}px ${step(canvas.clientWidth - right)}px ${step(canvas.clientHeight - bottom)}px ${step(left)}px)`;
+    if (canvas.style.clipPath !== shown) canvas.style.clipPath = shown;
+  }
+
   function draw(now) {
     requestAnimationFrame(draw);
     if (document.hidden) return;
@@ -467,6 +475,8 @@ const holo = (() => {
     const x0 = glide("x0", box.x, 7, 0.9, dt), x1 = glide("x1", box.right, 7, 0.9, dt);
     drawCore(c, { X: X - own.x, Y: Y - own.y, R, x0: x0 - own.x, x1: x1 - own.x }, t, dt, resting || still() ? 0 : dt);
     if (big && Math.abs(R - reach) < 24) drawLeads(c, own);
+    if (big) canvas.style.clipPath = "";
+    else showOnly(x0 - own.x - R, Y - own.y - R * 2, x1 - own.x + R, Y - own.y + R * 2);
     drawSparks(X, Y, R, t, dt);
     cost = cost * 0.95 + (performance.now() - from) * 0.05;
   }

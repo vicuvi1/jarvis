@@ -1,8 +1,10 @@
 /* The glass look: the dim room, the one sheet of glass that everything lies on, the pill that
    slides to what is chosen, and how a page arrives. This PC has no graphics card, so nothing here
-   is really blurred: the light behind the glass is painted with soft edges and never moves. */
+   is really blurred: the light behind the glass is painted with soft edges and never moves. The room
+   is "absolute", not "fixed": a fixed one gets a full-screen layer of its own, which is mixed in again
+   for every frame of the hologram. */
 
-.room { --light: 222 238 224; position: fixed; inset: 0; z-index: -1; overflow: hidden; background:
+.room { --light: 222 238 224; position: absolute; inset: 0; z-index: -1; overflow: hidden; background:
   linear-gradient(90deg, transparent 13%, rgb(var(--light) / 0.34) 14% 19.5%, transparent 20.5%),
   linear-gradient(90deg, transparent 28%, rgb(var(--light) / 0.44) 30% 35.5%, transparent 38%) 0 0 / 100% 62% no-repeat,
   linear-gradient(172deg, transparent 2%, color-mix(in oklab, var(--accent) 30%, transparent) 2.4%, transparent 5%),
