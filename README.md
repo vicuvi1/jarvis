@@ -545,7 +545,7 @@ MagicDNS and HTTPS Certificates in your Tailscale account, then scan the QR code
 use) and choose a PIN. On Android, add the page to your Home Screen after that. On an iPhone, add it first and
 enter the code in the app on your Home Screen (the page says so): it is separate from Safari there. In it:
 - **Home:** talk hands-free, today's calendar and timers, what waits for your yes
-- **Chat:** type, send a voice note or a photo
+- **Chat:** type, send a voice note or a photo. The answer shows while it is being written, with what Jarvis is doing
 - **Control:** music, volume, mute, lock, sleep, see the PC's screen, send text or a link to the PC,
   modes, your protocols, and lights, plugs and TVs through Home Assistant
 - **Tasks and Files:** see and cancel background jobs, open what Jarvis made, send a file to the PC

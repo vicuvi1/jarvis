@@ -4,7 +4,7 @@ import asyncio
 import time
 from types import SimpleNamespace
 
-from pipecat.frames.frames import TranscriptionFrame
+from pipecat.frames.frames import LLMTextFrame, TranscriptionFrame
 
 from tests.test_engine import engine  # noqa: F401
 from voice.engine import PRIVATE_ON_PC
@@ -68,6 +68,56 @@ def test_a_phone_question_is_asked_silently_with_its_id(engine):  # noqa: F811
     answer(voice, "Sunny.")
     assert voice.replies == [{"text": "Sunny.", "request_id": "phone0000001", "channel": "telegram"}]
     assert not voice.output.silent and voice.remote_turn is None
+
+
+def listen_to_parts(voice):
+    parts = []
+
+    async def on_part(event):
+        parts.append(event)
+
+    voice.manager.bus.subscribe("reply_part", on_part)
+    return parts
+
+
+def words(voice, *pieces):
+    for piece in pieces:
+        voice.loop.call_soon_threadsafe(voice._on_llm, LLMTextFrame(piece))
+
+
+def test_the_phone_sees_the_answer_grow_and_what_jarvis_does(engine):  # noqa: F811
+    voice = ready(engine)
+    parts = listen_to_parts(voice)
+    ask(voice, "What's on today?", "phone0000001", "phone")
+    assert parts == [], "nothing to show yet"
+    voice.work.add_step("call1", "google__calendar_today", {})
+    voice.loop.call_soon_threadsafe(voice._show_work)
+    wait(voice, 0.3)
+    who = {"request_id": "phone0000001", "channel": "phone"}
+    assert parts == [{"text": "", "step": "Check today's calendar", **who}]
+    voice.work.end_step("call1", "ok")
+    words(voice, "Two ", "meet", "ings ")
+    wait(voice, 0.3)
+    assert parts[1:] == [{"text": "Two meetings", "step": "", **who}], "quick pieces go together"
+    words(voice, "today.")
+    answer(voice, "Two meetings today.")
+    wait(voice, 0.3)
+    assert len(parts) == 2 and voice.replies[-1]["text"] == "Two meetings today.", "no part after the answer"
+
+
+def test_what_is_said_at_the_pc_or_in_private_is_never_a_part(engine):  # noqa: F811
+    voice = ready(engine)
+    parts = listen_to_parts(voice)
+    voice.run(voice._send_text("Desktop question"))
+    words(voice, "Desktop answer")
+    wait(voice, 0.3)
+    answer(voice, "Desktop answer")
+    ask(voice, "Phone question", "phone0000001", "phone")
+    words(voice, "Something ")
+    wait(voice)
+    voice.private = True
+    wait(voice, 0.3)
+    assert parts == []
 
 
 def test_the_phone_is_spoken_aloud_only_when_asked_for(engine):  # noqa: F811
