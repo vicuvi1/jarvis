@@ -46,9 +46,14 @@ class FakeSpeakers:
         return FakeSpeakers.muted
 
 
+async def nothing_open(plugin):
+    """Stands in for Windows' media service. A real answer makes Windows raise a harmless error inside, for
+    which pytest's faulthandler prints every thread, and that sometimes crashes Python."""
+
+
 @pytest.fixture
 async def jarvis(tmp_path, monkeypatch):
-    """All real plugins loaded with a temporary database; no PowerShell, speakers or web."""
+    """All real plugins loaded with a temporary database; no PowerShell, speakers, music player or web."""
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(
         stdout=json.dumps(FAKE_APPS)))
     monkeypatch.setattr("pycaw.pycaw.AudioUtilities.GetSpeakers",
@@ -58,6 +63,8 @@ async def jarvis(tmp_path, monkeypatch):
     await manager.load_all()
     monkeypatch.setattr(sys.modules["jarvis_plugin_system"], "open_windows", list)
     monkeypatch.setattr(sys.modules["jarvis_plugin_files"], "default_folders", list)
+    monkeypatch.setattr(sys.modules["jarvis_plugin_media"].MediaPlugin, "session", nothing_open)
+    monkeypatch.setattr(sys.modules["jarvis_plugin_media"], "Controller", lambda: SimpleNamespace(tap=lambda key: None))
     announced = []
 
     async def on_announce(text):
