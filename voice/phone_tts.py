@@ -1,0 +1,78 @@
+"""Synthesize MP3 speech for the phone companion app using Jarvis's real configured voice
+(OpenAI gpt-4o-mini-tts or Microsoft Edge neural voices, with automatic English/Romanian
+switching). No Pipecat imports so plugins stay decoupled from the voice pipeline."""
+import asyncio
+import os
+
+import edge_tts
+import httpx
+from loguru import logger
+
+from brain.romanian import is_romanian
+from core.replies import spoken_part
+from core.settings import env_var
+
+DEFAULT_EN_VOICE = "en-GB-RyanNeural"
+DEFAULT_RO_VOICE = "ro-RO-EmilNeural"
+MAX_SPEAK_CHARS = 1500
+TTS_TIMEOUT_SECS = 8.0
+OPENAI_SPEECH_URL = "https://api.openai.com/v1/audio/speech"
+
+
+def pick_edge_voice(text: str, settings: dict) -> str:
+    """Choose the English or Romanian neural voice matching settings and reply language."""
+    lang = str(settings.get("language") or "en")
+    both = bool(settings.get("both_languages"))
+    use_ro = lang == "ro" or (both and is_romanian(text))
+    if use_ro:
+        return str(settings.get("edge_voice_ro") or DEFAULT_RO_VOICE)
+    return str(settings.get("edge_voice") or DEFAULT_EN_VOICE)
+
+
+async def _openai_mp3(text: str, settings: dict) -> bytes:
+    key = env_var("OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY", "").strip()
+    if not key:
+        return b""
+    voice = str(settings.get("openai_voice") or "ash")
+    async with httpx.AsyncClient(timeout=TTS_TIMEOUT_SECS) as client:
+        resp = await client.post(
+            OPENAI_SPEECH_URL,
+            headers={"Authorization": f"Bearer {key}"},
+            json={
+                "model": "gpt-4o-mini-tts",
+                "voice": voice,
+                "input": text,
+                "response_format": "mp3",
+            },
+        )
+        resp.raise_for_status()
+        return resp.content
+
+
+async def _edge_mp3(text: str, voice: str) -> bytes:
+    communicate = edge_tts.Communicate(text, voice)
+    chunks: list[bytes] = []
+    async for chunk in communicate.stream():
+        if chunk.get("type") == "audio":
+            chunks.append(chunk["data"])
+    return b"".join(chunks)
+
+
+async def speak_mp3(text: str, settings: dict) -> bytes:
+    """Turn a Jarvis reply into MP3 bytes for playback in the phone browser."""
+    clean = spoken_part(text or "").strip()[:MAX_SPEAK_CHARS]
+    if not clean:
+        return b""
+    engine = str(settings.get("tts_engine") or "auto").lower()
+    if engine == "openai":
+        try:
+            audio = await _openai_mp3(clean, settings)
+            if audio:
+                return audio
+        except Exception as error:  # noqa: BLE001 - fall back cleanly to Edge neural voice
+            logger.debug(f"Phone OpenAI TTS failed ({type(error).__name__}), using Edge voice")
+    voice = pick_edge_voice(clean, settings)
+    try:
+        return await asyncio.wait_for(_edge_mp3(clean, voice), timeout=TTS_TIMEOUT_SECS)
+    except Exception:  # noqa: BLE001
+        return b""

@@ -289,10 +289,25 @@ function stopCall() {
   call.context?.close();
   call.lock?.release?.();
   call.stream = call.context = call.lock = null;
+  stopPhoneAudio();
   speechSynthesis.cancel();
   $("call").classList.remove("on");
   $("talk-label").textContent = "Talk to Jarvis";
   $("call-bar").hidden = true;
+}
+
+function stopPhoneAudio() {
+  call.audioAbort?.abort();
+  call.audioAbort = null;
+  if (call.audio) {
+    call.audio.onended = call.audio.onerror = null;
+    call.audio.pause();
+    call.audio = null;
+  }
+  if (call.audioUrl) {
+    URL.revokeObjectURL(call.audioUrl);
+    call.audioUrl = null;
+  }
 }
 
 function callListen() {
@@ -362,13 +377,8 @@ async function sendCallSentence(blob) {
   sent();
 }
 
-function callSpeak(text) {
+function fallbackSpeak(spoken) {
   if (!call.on) return;
-  clearTimeout(call.timeout);
-  endRecording(false);
-  const spoken = splitReply(text).spoken.replace(/[*_#`>|]/g, " ").trim();
-  if (!spoken) return callListen();
-  callState("speaking", "Jarvis is speaking…");
   const line = new SpeechSynthesisUtterance(spoken);
   line.lang = state?.language || "en";
   const over = () => {
@@ -380,6 +390,49 @@ function callSpeak(text) {
   line.onend = line.onerror = over;
   call.timeout = setTimeout(over, 6000 + spoken.length * 110);
   speechSynthesis.speak(line);
+}
+
+async function callSpeak(text) {
+  if (!call.on) return;
+  clearTimeout(call.timeout);
+  endRecording(false);
+  stopPhoneAudio();
+  const spoken = splitReply(text).spoken.replace(/[*_#`>|]/g, " ").trim();
+  if (!spoken) return callListen();
+  callState("speaking", "Jarvis is speaking…");
+  const abort = (call.audioAbort = new AbortController());
+  try {
+    const resp = await request("/api/speak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: spoken }),
+      signal: abort.signal,
+    });
+    if (!call.on || abort.signal.aborted) return;
+    if (resp.status === 204) return fallbackSpeak(spoken);
+    const blob = await resp.blob();
+    if (!call.on || abort.signal.aborted || !blob.size) return fallbackSpeak(spoken);
+    const url = (call.audioUrl = URL.createObjectURL(blob));
+    const audio = (call.audio = new Audio(url));
+    const done = () => {
+      if (call.audio !== audio) return;
+      stopPhoneAudio();
+      call.timeout = setTimeout(callListen, 250);
+    };
+    audio.onended = done;
+    audio.onerror = () => {
+      if (call.audio !== audio) return;
+      stopPhoneAudio();
+      fallbackSpeak(spoken);
+    };
+    call.timeout = setTimeout(done, 8000 + spoken.length * 110);
+    await audio.play();
+  } catch {
+    if (call.on && !abort.signal.aborted) {
+      stopPhoneAudio();
+      fallbackSpeak(spoken);
+    }
+  }
 }
 
 $("call").onclick = () => (call.on ? stopCall() : startCall());

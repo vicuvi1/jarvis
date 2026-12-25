@@ -5,6 +5,17 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.7.3", "date": "2026-12-25", "items": [
+        "Real Jarvis voice on your phone: hands-free phone calls now speak with Jarvis's actual neural "
+        "voice (English and Romanian auto-switching via OpenAI or Edge neural TTS), falling back cleanly "
+        "to your phone's built-in voice when offline.",
+        "Multi-device mesh and Wake-on-LAN: connect extra laptops or PCs over Tailscale with the lightweight "
+        "node agent (python -m core.node_agent), ask Jarvis which devices are online, run confirmed actions "
+        "across devices, and wake sleeping PCs with Wake-on-LAN.",
+        "Always-On Hub mode: run Jarvis headless without a screen or microphone (python -m core.hub) on a "
+        "Linux server, Raspberry Pi, or mini-PC, with concurrent per-device sessions so phone and Telegram "
+        "never block each other.",
+    ]},
     {"version": "0.7.2", "date": "2026-12-25", "items": [
         "Unified personal knowledge search: ask Jarvis anything across your memories, notes, projects, "
         "people, meetings, journal, goals, past conversations, local files, and full Obsidian or Markdown "
