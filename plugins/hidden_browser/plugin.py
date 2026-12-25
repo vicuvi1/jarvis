@@ -21,9 +21,11 @@ from urllib.parse import urlparse
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import async_playwright
 
+from core.continuity import worker_scope
 from core.plugin import BasePlugin, Tool, ToolResult
 from plugins.hidden_browser.proxy import FilterProxy
 
+BROWSER = {"channel": "msedge"}  # the Edge that comes with Windows
 PART_CHARS = 6000
 MAX_THINGS = 120
 LABEL_CHARS = 80
@@ -110,13 +112,21 @@ def described(thing: dict) -> str:
     return f"[{thing['n']}] {thing['kind']}{extra}: {thing['label'][:LABEL_CHARS] or '(no words)'}"
 
 
-class BrowserPlugin(BasePlugin):
-    """One hidden Edge window with one page; closed after five quiet minutes."""
+class Tab:
+    """What one job sees: its page, the numbered things on it and the page's text."""
 
-    async def setup(self):
-        self.playwright = self.browser = self.page = None
+    def __init__(self):
+        self.page = None
         self.things: dict[int, dict] = {}
         self.text = ""
+
+
+class BrowserPlugin(BasePlugin):
+    """One hidden Edge with a tab for each job; closed after five quiet minutes."""
+
+    async def setup(self):
+        self.playwright = self.browser = self.context = None
+        self.tabs: dict[object, Tab] = {}
         self.proxy: FilterProxy | None = None
         self.public_hosts: dict[str, tuple[list[str], float]] = {}  # its addresses, until when
         self.lock = asyncio.Lock()
@@ -127,6 +137,12 @@ class BrowserPlugin(BasePlugin):
         if self.closer:
             self.closer.cancel()
         await self.close()
+
+    @property
+    def tab(self) -> Tab:
+        """The tab of the job that is asking (jobs run side by side and must not mix up pages)."""
+        job = (worker_scope.get() or {}).get("job")
+        return self.tabs.setdefault(job, Tab())
 
     def tools(self) -> list[Tool]:
         number = {"type": "object", "properties": {"number": {"type": "integer"}},
@@ -212,25 +228,31 @@ class BrowserPlugin(BasePlugin):
             await route.abort("blockedbyclient")
 
     async def start(self):
-        if self.page and not self.page.is_closed():
+        if self.tab.page and not self.tab.page.is_closed():
+            return
+        if self.browser and self.browser.is_connected():
+            self.tab.page = await self.context.new_page()
             return
         await self.close()
         self.proxy = FilterProxy(self.resolve)
         address = await self.proxy.start()
         self.playwright = await async_playwright().start()
         self.browser = await self.playwright.chromium.launch(
-            channel="msedge", headless=True, proxy={"server": address},
+            **BROWSER, headless=True, proxy={"server": address},
             args=["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"])
-        context = await self.browser.new_context(accept_downloads=True, locale="en-US",
-                                                 service_workers="block",
-                                                 viewport={"width": 1280, "height": 900})
-        await context.route("**/*", self.guard)
-        context.on("page", self.switch_to)
-        self.page = await context.new_page()
+        self.context = await self.browser.new_context(accept_downloads=True, locale="en-US",
+                                                      service_workers="block",
+                                                      viewport={"width": 1280, "height": 900})
+        await self.context.route("**/*", self.guard)
+        self.context.on("page", self.switch_to)
+        self.tab.page = await self.context.new_page()
 
-    def switch_to(self, page):
-        """A click opened a new tab: go on in it."""
-        self.page = page
+    async def switch_to(self, page):
+        """A click opened a new tab: the job that clicked goes on in it."""
+        opener = await page.opener()
+        for tab in self.tabs.values():
+            if opener and tab.page is opener:
+                tab.page = page
 
     async def close(self):
         if self.browser:
@@ -239,8 +261,8 @@ class BrowserPlugin(BasePlugin):
             await self.playwright.stop()
         if self.proxy:
             self.proxy.stop()
-        self.playwright = self.browser = self.page = self.proxy = None
-        self.things = {}
+        self.playwright = self.browser = self.context = self.proxy = None
+        self.tabs = {}
 
     async def close_when_quiet(self):
         while time.monotonic() - self.last_used < IDLE_SECS:
@@ -255,31 +277,31 @@ class BrowserPlugin(BasePlugin):
 
     async def snapshot(self, part: int = 1) -> ToolResult:
         """The page as Claude reads it: title, address, text (one part) and the numbered things."""
-        page = self.page
+        page = self.tab.page
         try:
             await page.wait_for_load_state("domcontentloaded", timeout=LOAD_MS)
         except PlaywrightError:
             pass
         await asyncio.sleep(0.5)
         try:
-            self.text = (await page.inner_text("body")).strip()
+            self.tab.text = (await page.inner_text("body")).strip()
         except PlaywrightError:
-            self.text = ""
+            self.tab.text = ""
         things = await page.evaluate(THINGS_SCRIPT, MAX_THINGS)
-        self.things = {thing["n"]: thing for thing in things}
-        parts = max(1, -(-len(self.text) // PART_CHARS))
+        self.tab.things = {thing["n"]: thing for thing in things}
+        parts = max(1, -(-len(self.tab.text) // PART_CHARS))
         part = min(max(part, 1), parts)
-        text = self.text[(part - 1) * PART_CHARS:part * PART_CHARS]
+        text = self.tab.text[(part - 1) * PART_CHARS:part * PART_CHARS]
         more = f"\n(Part {part} of {parts}: read with part {part + 1} for more.)" if part < parts else ""
         lines = "\n".join(described(thing) for thing in things) or "(nothing to click)"
         return ToolResult(f"{await page.title()}\n{page.url}\n\nPage text:\n{text}{more}\n\n"
                           f"What you can use, by number:\n{lines}", untrusted=True)
 
     def thing(self, args: dict) -> dict | None:
-        return self.things.get(args.get("number")) if self.page else None
+        return self.tab.things.get(args.get("number")) if self.tab.page else None
 
     def element(self, thing: dict):
-        return self.page.locator(f'[data-jarvis="{thing["n"]}"]').first
+        return self.tab.page.locator(f'[data-jarvis="{thing["n"]}"]').first
 
     async def open(self, args: dict) -> ToolResult:
         url = args["url"].strip()
@@ -306,7 +328,7 @@ class BrowserPlugin(BasePlugin):
         try before this one was."""
         for tries_left in reversed(range(OPEN_TRIES)):
             try:
-                await self.page.goto(url, wait_until="domcontentloaded", timeout=LOAD_MS)
+                await self.tab.page.goto(url, wait_until="domcontentloaded", timeout=LOAD_MS)
                 return
             except PlaywrightError as error:
                 if "interrupted by another navigation" not in str(error) or not tries_left:
@@ -314,7 +336,7 @@ class BrowserPlugin(BasePlugin):
                 await asyncio.sleep(0.3)
 
     async def read(self, args: dict) -> ToolResult:
-        if not self.page:
+        if not self.tab.page:
             return ToolResult("No page is open: use open first.", is_error=True)
         async with self.lock:
             self.used()
@@ -376,12 +398,12 @@ class BrowserPlugin(BasePlugin):
             still_there = await self.element(thing).count()
         except PlaywrightError:
             return ""
-        site = urlparse(self.page.url).hostname or "the page"
+        site = urlparse(self.tab.page.url).hostname or "the page"
         return f"\"{thing['label'][:LABEL_CHARS] or 'the button'}\" on {site}" if still_there else ""
 
     def preview(self, args: dict) -> str:
         thing = self.thing(args)
-        return f"{thing['label']}\n{self.page.url}" if thing else ""
+        return f"{thing['label']}\n{self.tab.page.url}" if thing else ""
 
     async def press_final(self, args: dict) -> ToolResult:
         thing = self.thing(args)
@@ -398,7 +420,7 @@ class BrowserPlugin(BasePlugin):
         async with self.lock:
             self.used()
             try:
-                async with self.page.expect_download(timeout=LOAD_MS) as waiting:
+                async with self.tab.page.expect_download(timeout=LOAD_MS) as waiting:
                     await self.element(thing).click(timeout=LOAD_MS)
                 file = await waiting.value
             except PlaywrightError as error:
@@ -421,9 +443,9 @@ class BrowserPlugin(BasePlugin):
             return ToolResult(f"Saved {target}")
 
     async def look(self, args: dict) -> ToolResult:
-        if not self.page:
+        if not self.tab.page:
             return ToolResult("No page is open: use open first.", is_error=True)
         async with self.lock:
             self.used()
-            picture = await self.page.screenshot(type="jpeg", quality=60)
-            return ToolResult(f"What the browser shows at {self.page.url}.", image=picture)
+            picture = await self.tab.page.screenshot(type="jpeg", quality=60)
+            return ToolResult(f"What the browser shows at {self.tab.page.url}.", image=picture)

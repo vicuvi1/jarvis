@@ -114,6 +114,12 @@ class HandsOff(Exception):
     """An action that may not run, with the reason Claude gets."""
 
 
+def typed_lines(text: str) -> list[str]:
+    """The lines to type. Pressed as keys, a "\\r" would be a plain Enter (it sends in a chat app) and
+    a tab would jump to the next button."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ").split("\n")
+
+
 def parse_keys(text: str) -> tuple[list[str], str]:
     """ "ctrl+Return" -> (["ctrl"], "enter"). The Windows key is never pressed."""
     names = [KEY_NAMES.get(name, name) for name in
@@ -844,7 +850,7 @@ class WindowsDesktop:
         self.hands.wait_for_free_keys()
         keyboard = self.keys()
         keys = keyboard.Controller()
-        for number, line in enumerate(text.split("\n")):
+        for number, line in enumerate(typed_lines(text)):
             if number:
                 with keys.pressed(keyboard.Key.shift):
                     keys.tap(keyboard.Key.enter)
