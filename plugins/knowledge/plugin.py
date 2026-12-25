@@ -10,6 +10,7 @@ from core.plugin import BasePlugin, Tool, ToolResult
 
 SYNC_START_SECS = 45
 SYNC_EVERY_SECS = 15 * 60
+DEBOUNCE_SYNC_SECS = 5.0
 STALE_SECS = 60
 DEFAULT_LIMIT = 8
 MAX_LIMIT = 15
@@ -23,12 +24,40 @@ class KnowledgePlugin(BasePlugin):
         knowledge.init_db(self.ctx.store)
         self.last_sync = 0.0
         self.sync_lock = asyncio.Lock()
+        self.debounce_task: asyncio.Task | None = None
+        self.unsubscribe = [
+            self.ctx.bus.subscribe("reply", self._on_dirty),
+            self.ctx.bus.subscribe("knowledge_dirty", self._on_dirty),
+        ]
         self.syncing: asyncio.Task | None = asyncio.create_task(self._background_sync())
 
     async def teardown(self):
+        for unsub in getattr(self, "unsubscribe", ()):
+            unsub()
+        if self.debounce_task:
+            self.debounce_task.cancel()
+            self.debounce_task = None
         if self.syncing:
             self.syncing.cancel()
             self.syncing = None
+
+    async def _on_dirty(self, _event=None):
+        """Schedule a debounced incremental sync shortly after new facts or replies arrive."""
+        if self.ctx.is_private():
+            return
+        if self.debounce_task and not self.debounce_task.done():
+            return
+        self.debounce_task = asyncio.create_task(self._debounced_sync())
+
+    async def _debounced_sync(self):
+        try:
+            await asyncio.sleep(DEBOUNCE_SYNC_SECS)
+            if not self.ctx.is_private():
+                await self.sync_now()
+        except asyncio.CancelledError:
+            return
+        except Exception as error:  # noqa: BLE001
+            self.ctx.log.warning(f"Knowledge live sync failed: {type(error).__name__}")
 
     def vault_folders(self) -> list[Path]:
         raw = [str(self.ctx.settings.get("vault_folder") or "")]

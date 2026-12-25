@@ -460,6 +460,28 @@ class VoiceEngine:
         if self.brain and not self.private and self.mcp.tools():
             add_mcp_tools(self.brain, self.manager, self.mcp, self._on_reply)
 
+    def _stt_words(self) -> list[str]:
+        """Custom words plus known People and Project names, for STT keyterm biasing and CustomWords."""
+        words = list(parse_words(self.manager.app_settings.get("custom_words")))
+        seen = {w.lower() for w in words}
+        for plugin_name, query in (("people", "SELECT name FROM people"), ("projects", "SELECT name FROM projects")):
+            info = self.manager.plugins.get(plugin_name)
+            store = getattr(info, "store", None) if info and info.status == "loaded" else None
+            if not store:
+                continue
+            try:
+                for (name,) in store.execute(query):
+                    cleaned = str(name or "").strip()
+                    if len(cleaned) >= 3 and cleaned.lower() not in seen:
+                        seen.add(cleaned.lower())
+                        words.append(cleaned)
+                        if len(words) >= 50:
+                            return words
+            except Exception as error:  # noqa: BLE001
+                logger.debug(f"Skipping STT keyterms from {plugin_name}: {type(error).__name__}")
+                continue
+        return words
+
     async def _start(self, settings: dict, api_key: str):
         # The models load in threads while the plugins start.
         began, self.stages = time.perf_counter(), {}
@@ -520,7 +542,7 @@ class VoiceEngine:
         self.chunking = settings.get("speech_chunking", "current")
         stt, tts = await asyncio.gather(
             asyncio.to_thread(make_stt, settings["stt"], self.session, language, both,
-                              parse_words(settings.get("custom_words"))),
+                              self._stt_words()),
             asyncio.to_thread(make_tts, language, settings["tts"], voice_for(settings), edge, edge_mode, self.chunking),
         )
         if isinstance(stt, ParakeetSTTService):
@@ -582,7 +604,7 @@ class VoiceEngine:
             EventTap((InputAudioRawFrame,), self._on_recording),
             stt,
             EventTap((TranscriptionFrame,), self._on_heard),
-            CustomWords(lambda: parse_words(self.manager.app_settings.get("custom_words")),
+            CustomWords(self._stt_words,
                         lambda: self.manager.app_settings.get("corrections")),
             self.dictation,
             self.transcript_tap,

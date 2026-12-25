@@ -247,6 +247,27 @@ def make_app(companion) -> web.Application:
     async def nodes(request: web.Request):
         return web.json_response({"nodes": companion.nodes_list()})
 
+    async def knowledge_search(request: web.Request):
+        query = str(request.rel_url.query.get("q") or "").strip()[:200]
+        status, payload = await companion.search_knowledge(query)
+        return web.json_response(payload, status=status)
+
+    async def node_wake(request: web.Request):
+        data = await body(request)
+        status, payload = await companion.wake_node(
+            request["device"], request.match_info["node_id"], str(data.get("pin", "")),
+        )
+        return web.json_response(payload, status=status)
+
+    async def node_run(request: web.Request):
+        data = await body(request)
+        args = data.get("args")
+        status, payload = await companion.run_node(
+            request["device"], request.match_info["node_id"], str(data.get("action", "")),
+            args if isinstance(args, dict) else {}, str(data.get("pin", "")),
+        )
+        return web.json_response(payload, status=status)
+
     async def node_ws(request: web.Request):
         device = request["device"]
         ws = web.WebSocketResponse(heartbeat=BEAT_SECS)
@@ -294,7 +315,10 @@ def make_app(companion) -> web.Application:
     app.router.add_post("/api/speak", speak)
     app.router.add_post("/api/picture", picture)
     app.router.add_get("/api/events", events)
+    app.router.add_get("/api/knowledge", knowledge_search)
     app.router.add_get("/api/nodes", nodes)
+    app.router.add_post("/api/nodes/{node_id}/wake", node_wake)
+    app.router.add_post("/api/nodes/{node_id}/run", node_run)
     app.router.add_get("/api/node/ws", node_ws)
     app.router.add_get("/api/files", file_list)
     app.router.add_post("/api/files", take_file)
