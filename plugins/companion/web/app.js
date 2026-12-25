@@ -741,12 +741,38 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+let telemetryTimer = null;
+let batteryWired = false;
+
+async function reportPhoneState() {
+  if (!token) return;
+  const payload = {
+    network: navigator.onLine ? (navigator.connection?.effectiveType || "online") : "offline",
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+  };
+  if (typeof navigator.getBattery === "function") {
+    try {
+      const bat = await navigator.getBattery();
+      payload.battery = Math.round(bat.level * 100);
+      payload.charging = Boolean(bat.charging);
+      if (!batteryWired) {
+        batteryWired = true;
+        bat.addEventListener("levelchange", () => reportPhoneState().catch(() => {}));
+        bat.addEventListener("chargingchange", () => reportPhoneState().catch(() => {}));
+      }
+    } catch { /* Battery API unavailable (e.g. Safari iOS — use iOS Shortcut for battery) */ }
+  }
+  post("/api/phone/state", payload).catch(() => {});
+}
+
 function start() {
   $("pair").hidden = true;
   $("app").hidden = false;
   hello();
   connection(false);
   listen();
+  reportPhoneState();
+  if (!telemetryTimer) telemetryTimer = setInterval(() => reportPhoneState(), 5 * 60 * 1000);
 }
 
 /* The keyboard: an iPhone puts it over the page instead of making the page smaller. */

@@ -1,7 +1,7 @@
 {
   "name": "watchers",
-  "version": "1.1.0",
-  "description": "Jarvis speaks up on its own: a meeting is about to start, a new important email arrived, a package is out for delivery (off by default), rain is coming. Say \"do not disturb\" to silence it (\"do not disturb off\" to undo). Meetings and email need the google plugin set up, rain needs your city in the weather plugin. Every few hours it also checks in: when someone is still waiting for your answer or a promise is due, it says so and can put a draft reply in Gmail (it never sends one). It also tells protocols with an event trigger what it saw.",
+  "version": "1.2.0",
+  "description": "Jarvis speaks up on its own: a meeting is about to start, a new important email arrived, a package is out for delivery (off by default), rain is coming, or your paired phone battery is running low. Say \"do not disturb\" to silence it (\"do not disturb off\" to undo). Every few hours it also checks in on unanswered emails and due promises (and can reach you on Telegram when you're away from the PC).",
   "class": "WatchersPlugin",
   "enabled": true,
   "permissions": ["plugins", "network"],
@@ -9,7 +9,7 @@
     "checkin": {
       "type": "boolean",
       "title": "Check in with me",
-      "description": "Every few hours, while you are at the PC, Jarvis looks for important email you haven't answered and promises that are due, and speaks up only when something matters. Costs well under a cent each time, and nothing when there is nothing new.",
+      "description": "Every few hours, Jarvis looks for important email you haven't answered and promises that are due, and speaks up only when something matters. Costs well under a cent each time, and nothing when there is nothing new.",
       "default": true
     },
     "checkin_hours": {
@@ -24,6 +24,25 @@
       "title": "Prepare draft replies",
       "description": "A check-in may save a draft reply in your Gmail for an email that waits. It is never sent. Needs Gmail connected with drafts allowed.",
       "default": true
+    },
+    "checkin_to_telegram": {
+      "type": "boolean",
+      "title": "Send check-ins to Telegram when away",
+      "description": "When you're away from the PC and something matters (or your phone battery is low), Jarvis sends a short check-in to your own Telegram chat. Respects quiet hours and private mode.",
+      "default": false
+    },
+    "phone_battery_alert": {
+      "type": "boolean",
+      "title": "Warn when phone battery is low",
+      "description": "Heads up when your paired phone reports low battery and isn't charging (at most once every 2 hours).",
+      "default": true
+    },
+    "phone_battery_percent": {
+      "type": "integer",
+      "title": "Low phone battery threshold (%)",
+      "default": 15,
+      "min": 5,
+      "max": 40
     },
     "meetings": {
       "type": "boolean",

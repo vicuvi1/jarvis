@@ -212,6 +212,7 @@ class WatchersPlugin(BasePlugin):
         self.announced: set[tuple[datetime, str]] = set()
         self.previews: dict[str, str] = {}
         self.rain_warned_at = 0.0
+        self.phone_battery_warned: dict[int, float] = {}
         self.client = llm.claude_client()
         self.checkin = CheckIn(self.ctx.store, lambda name, args: self.ctx.run_tool(name, args),
                                self.ask_haiku)
@@ -225,6 +226,12 @@ class WatchersPlugin(BasePlugin):
         await self.client.close()
 
     async def ask_haiku(self, system: str, text: str) -> str:
+        style = str(self.ctx.settings.app_settings.get("plugin.personality.style") or "")
+        if style == "friend":
+            system = (
+                f"{system}\nTone: speak like a warm, loyal close friend checking in naturally "
+                "(brief, human, never stiff)."
+            )
         reply = await llm.complete(
             [{"role": "user", "content": text}], system=system, model=MODEL, max_tokens=700,
             thinking={"type": "disabled"}, effort="low", client=self.client,
@@ -232,10 +239,13 @@ class WatchersPlugin(BasePlugin):
         return reply.text if reply.stop_reason == "end_turn" else ""
 
     def check_in_due(self, now: datetime) -> bool:
-        """Every few hours, only while the user is at the PC and nothing keeps Jarvis quiet."""
+        """Every few hours when nothing keeps Jarvis quiet (at the PC, or away if Telegram check-ins
+        are enabled)."""
         every = self.ctx.settings.get("checkin_hours") * 3600
+        active = seconds_since_input() < ACTIVE_WITHIN_SECS
+        can_reach = active or bool(self.ctx.settings.get("checkin_to_telegram"))
         return (self.ctx.settings.get("checkin") and now.timestamp() - self.checkin.last() >= every
-                and not self.quiet_now(now) and seconds_since_input() < ACTIVE_WITHIN_SECS
+                and not self.quiet_now(now) and can_reach
                 and not self.ctx.pause_reason() and bool(env_var("ANTHROPIC_API_KEY")))
 
     async def check_in(self, now: datetime, asked: bool = False):
@@ -257,6 +267,30 @@ class WatchersPlugin(BasePlugin):
             await self.ctx.bus.publish("announce", said or NOTHING_SLIPPING)
         elif said:
             await self.say(now, said, later=said)
+            if (self.ctx.settings.get("checkin_to_telegram")
+                    and seconds_since_input() >= ACTIVE_WITHIN_SECS):
+                await self.ctx.bus.publish("phone", said)
+
+    async def check_phone_battery(self, now: datetime):
+        """Warn at most once every 2 hours when a paired phone is <= threshold% and not charging."""
+        if not self.ctx.settings.get("phone_battery_alert") or self.ctx.is_private():
+            return
+        if self.quiet_now(now) or self.ctx.pause_reason():
+            return
+        threshold = int(self.ctx.settings.get("phone_battery_percent") or 15)
+        request: dict = {"action": "low_battery", "threshold": threshold, "alerts": []}
+        await self.ctx.bus.publish("phone_state_request", request)
+        now_ts = time.time()
+        for phone in request.get("alerts") or []:
+            dev_id = int(phone.get("device_id") or 0)
+            if now_ts - self.phone_battery_warned.get(dev_id, 0.0) < 2 * 3600:
+                continue
+            self.phone_battery_warned[dev_id] = now_ts
+            msg = (f"Heads up — {phone['name']} is down to {phone['battery']}% battery "
+                   "and isn't charging.")
+            await self.say(now, msg)
+            if self.ctx.settings.get("checkin_to_telegram"):
+                await self.ctx.bus.publish("phone", msg)
 
     async def watch(self):
         await keep_running("watchers", lambda: self.check(datetime.now()), CHECK_EVERY_SECS)
@@ -292,6 +326,8 @@ class WatchersPlugin(BasePlugin):
                 if events:
                     await self.ctx.bus.publish("event", {"source": "weather", "data": {
                         "kind": "rain", "hour": hour, "key": f"rain {now:%Y-%m-%d %H}"}})
+        if fetch:
+            await self.check_phone_battery(now)
         await self.catch_up(now)
         if self.check_in_due(now):
             await self.check_in(now)

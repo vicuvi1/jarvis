@@ -289,6 +289,7 @@ REVIEWED_SAFE = {
     "selection__undo_replace": "documented exception: Ctrl+Z of that paste",
     "tasks__cancel": "stops Jarvis's own background job",
     "tasks__change": "adds the user's words to Jarvis's own job",
+    "telegram__send_file_to_me": "only to the user's own Telegram chat, non-hidden Documents/Downloads/Desktop only",
     "timers__set_alarm": "Jarvis's own alarm list",
     "timers__set_reminder": "Jarvis's own reminder list",
     "timers__set_timer": "Jarvis's own timer list",

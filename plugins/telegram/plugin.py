@@ -70,6 +70,7 @@ HELP_TEXT = (
     "Jarvis Telegram commands:\n"
     "• /voice [on|off|auto] — voice-note replies in Jarvis's voice\n"
     "• /pc — live PC health (CPU, RAM, disk, battery, top apps)\n"
+    "• /phone — live phone status (battery, charging, network, place)\n"
     "• /screen <pin> — screenshot of your PC (requires Approval PIN)\n"
     "• /file <name> — find and send a file from Documents/Downloads/Desktop\n"
     "• /tasks — list background jobs\n"
@@ -498,7 +499,7 @@ class TelegramPlugin(BasePlugin):
             await self.tell(owner, f"🎙 {question}")
         stripped = question.strip()
         cmd = stripped.split()[0].lower() if stripped else ""
-        if cmd in ("/help", "/voice", "/pc", "/screen", "/file", "/tasks", "/waiting",
+        if cmd in ("/help", "/voice", "/pc", "/phone", "/screen", "/file", "/tasks", "/waiting",
                    "/approve", "/deny"):
             reply = await self.command(stripped, owner)
             if reply:
@@ -663,6 +664,14 @@ class TelegramPlugin(BasePlugin):
                 return "PC health isn't available right now."
             result = await self.ctx.run_tool("pc_health__look", {})
             return result.content if not result.is_error else "Couldn't read PC health right now."
+
+        if cmd == "/phone":
+            if self.ctx.is_private():
+                return PRIVATE_CHAT
+            if not self.ctx.run_tool:
+                return "Phone status isn't available right now."
+            result = await self.ctx.run_tool("companion__phone_status", {})
+            return result.content if not result.is_error else "Couldn't read phone status right now."
 
         if cmd == "/screen":
             if self.ctx.is_private():

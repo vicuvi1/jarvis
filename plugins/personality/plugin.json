@@ -1,7 +1,7 @@
 {
   "name": "personality",
-  "version": "1.0.0",
-  "description": "How Jarvis sounds: friendly (the default), cheeky like a sidekick who teases you and then does it anyway, calm, or formal like a butler. And what he calls you, like \"boss\".",
+  "version": "1.1.0",
+  "description": "How Jarvis sounds: friendly (the default), friend (warm, natural close-friend tone), cheeky like a sidekick, calm, or formal like a butler. And what he calls you, like \"boss\".",
   "class": "PersonalityPlugin",
   "enabled": true,
   "permissions": [],
@@ -9,9 +9,9 @@
     "style": {
       "type": "string",
       "title": "Style",
-      "description": "Friendly is relaxed. Professional is precise. Cinematic is slower and composed. Minimal uses short answers. Preview your selection in Voice settings. cheeky: dry jokes and a little teasing (late nights, the same thing twice), then he does it well anyway. calm: warm and quiet, few words. formal: polite like a butler, no slang.",
+      "description": "Friendly is relaxed. Friend talks naturally like a sharp, loyal close friend who knows your life. Professional is precise. Cinematic is slower and composed. Minimal uses short answers. Preview your selection in Voice settings. cheeky: dry jokes and a little teasing. calm: warm and quiet. formal: polite like a butler.",
       "default": "friendly",
-      "enum": ["friendly", "professional", "cinematic", "minimal", "cheeky", "calm", "formal"]
+      "enum": ["friendly", "friend", "professional", "cinematic", "minimal", "cheeky", "calm", "formal"]
     },
     "call_me": {
       "type": "string",

@@ -71,6 +71,14 @@ Haiku, easy to add many plugins over time.
   `"yes"` remains refused; 5-try PIN lockout). `core.db.cross_channel_context` attaches recent turns from
   other devices (last 30 min, deduplicated per session) onto user messages in `RouterProcessor` and
   `JarvisHub` without invalidating Anthropic's cached `system_instruction`.
+- Live Phone Bridge, Friend Personality & Proactive Check-Ins (`core/phone_state.py`,
+  `plugins/companion`, `plugins/personality`, `plugins/watchers`): authenticated Tailscale HTTPS endpoints
+  `POST /api/phone/state`, `GET /api/phone/state`, and `POST /api/phone/notifications` accept live battery,
+  charging, network/Wi-Fi, place/GPS, DND, active app, and opt-in notifications from the Companion PWA
+  (`app.js` auto-telemetry), iOS Shortcuts, or Android MacroDroid/Tasker; exposed via `companion__phone_status`,
+  `companion__phone_notifications` (`untrusted=True`), priority-10 phone battery intent, and Telegram `/phone`.
+  `personality` adds `"friend"` style; `watchers` adds low-phone-battery alerts (2 h dedupe) and opt-in
+  away-from-PC Telegram check-ins (`checkin_to_telegram`), respecting quiet hours and private mode.
 - Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
   OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
   confirm gate). https only, except localhost; keys in the keyring. Second opinions, dictation

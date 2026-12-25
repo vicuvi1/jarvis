@@ -5,6 +5,20 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.7.6", "date": "2026-12-25", "items": [
+        "Live Phone Access Bridge (Android & iPhone): your paired phone now shares live battery, "
+        "charging, network, place, and opt-in notifications with Jarvis over Tailscale HTTPS "
+        "(/api/phone/state and /api/phone/notifications, automatic from the Companion app plus "
+        "ready for iOS Shortcuts and Android MacroDroid/Tasker). Ask Jarvis 'how is my phone "
+        "battery?', 'any notifications on my phone?', or run /phone on Telegram.",
+        "Friend personality mode: choose 'friend' in Settings > Plugins > personality for a warm, "
+        "direct, natural close-friend voice that remembers context across your devices and switches "
+        "smoothly between English and Romanian while keeping every safety rule intact.",
+        "Proactive friend check-ins & low phone battery alerts: Jarvis now warns you when your "
+        "paired phone drops below 15% and isn't charging (at most once every 2 hours), and can "
+        "optionally send important check-ins to your Telegram when you're away from the PC "
+        "(respecting quiet hours and private mode).",
+    ]},
     {"version": "0.7.5", "date": "2026-12-25", "items": [
         "Telegram voice-back replies: send Jarvis a voice note on Telegram and Jarvis replies with "
         "a native OGG/Opus voice note in its real configured neural voice (English and Romanian "

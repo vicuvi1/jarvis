@@ -305,6 +305,17 @@ def make_app(companion) -> web.Application:
                 companion.node_hub.unregister(node_id)
         return ws
 
+    async def phone_state_post(request: web.Request):
+        status, payload = companion.update_phone_state(request["device"], await body(request))
+        return web.json_response(payload, status=status)
+
+    async def phone_state_get(request: web.Request):
+        return web.json_response({"phones": companion.phone_states()})
+
+    async def phone_notifications_post(request: web.Request):
+        status, payload = companion.add_phone_notifications(request["device"], await body(request))
+        return web.json_response(payload, status=status)
+
     app = web.Application(middlewares=[guard], client_max_size=MAX_AUDIO + 1024)
     for path in [*STATIC, *SHARED]:
         app.router.add_get(path, static)
@@ -320,6 +331,9 @@ def make_app(companion) -> web.Application:
     app.router.add_post("/api/nodes/{node_id}/wake", node_wake)
     app.router.add_post("/api/nodes/{node_id}/run", node_run)
     app.router.add_get("/api/node/ws", node_ws)
+    app.router.add_post("/api/phone/state", phone_state_post)
+    app.router.add_get("/api/phone/state", phone_state_get)
+    app.router.add_post("/api/phone/notifications", phone_notifications_post)
     app.router.add_get("/api/files", file_list)
     app.router.add_post("/api/files", take_file)
     app.router.add_get("/api/files/{file_id}", file)

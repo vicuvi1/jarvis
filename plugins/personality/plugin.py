@@ -3,6 +3,13 @@ from core.plugin import BasePlugin
 
 STYLES = {
     "friendly": "",
+    "friend": (
+        "be like a sharp, warm, loyal close friend who really knows the user's life. "
+        "Talk naturally and directly like a real person (never stiff, corporate, or robotic), "
+        "remember context across conversations, give honest practical takes when asked, and switch "
+        "smoothly between English and Romanian if they do. Keep spoken answers concise and human, "
+        "and still follow every safety rule and confirmation."
+    ),
     "professional": "Be calm and precise. Give the decision first, then the reason.",
     "cinematic": "Speak with quiet confidence. Use measured phrases and restrained warmth.",
     "minimal": "Use the shortest clear reply. Skip greetings. Keep safety warnings and confirmations.",

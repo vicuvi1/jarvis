@@ -35,6 +35,7 @@ from core.idle import seconds_since_input
 from core.loops import keep_running, spawn
 from core.nodes import NodeHub
 from core.paths import DATA_DIR
+from core.phone_state import PhoneBridge, format_phone_notifications, format_phone_status
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.replies import spoken_part
 from plugins.companion import connect, push
@@ -92,6 +93,7 @@ class CompanionPlugin(BasePlugin):
     async def setup(self):
         self.devices = Devices(self.ctx.store)
         self.node_hub = NodeHub(self.ctx.store)
+        self.phone_bridge = PhoneBridge(self.ctx.store)
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS chat (device INTEGER, ts REAL, "
                                "role TEXT, text TEXT)")
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS pushes (endpoint TEXT PRIMARY KEY, "
@@ -116,6 +118,7 @@ class CompanionPlugin(BasePlugin):
             self.ctx.bus.subscribe("work", self.on_work),
             self.ctx.bus.subscribe("phone_pin", self.on_phone_pin),
             self.ctx.bus.subscribe("nodes_request", self.on_nodes_request),
+            self.ctx.bus.subscribe("phone_state_request", self.on_phone_state_request),
         ]
         self.watching = asyncio.create_task(keep_running("phone app", self.look_after, LOOK_EVERY_SECS))
         spawn(self.start(), "phone app start")
@@ -253,6 +256,12 @@ class CompanionPlugin(BasePlugin):
                    handler=self.unpair, examples=["Unpair my phones"]),
             Intent(patterns=[r"^(?:which|what) phones? (?:are|is) (?:paired|connected)$"],
                    handler=self.paired, examples=["Which phones are paired?"]),
+            Intent(patterns=[
+                r"^(?:how(?:'s| is)|what(?:'s| is)) (?:my |the )?phone(?:'s)? (?:battery|status|charge)(?: level| percentage| doing)?$",
+                r"^is my phone charging$",
+                r"^how much battery (?:does my phone have|is left on my phone)$",
+            ], handler=self.phone_status_intent, priority=10,
+                examples=["How's my phone battery?", "Is my phone charging?"]),
         ]
 
     async def pair(self, match: IntentMatch) -> str:
@@ -264,6 +273,8 @@ class CompanionPlugin(BasePlugin):
     async def unpair(self, match: IntentMatch) -> str:
         count = self.devices.revoke()
         self.ctx.store.execute("DELETE FROM pushes")
+        self.ctx.store.execute("DELETE FROM phone_state")
+        self.ctx.store.execute("DELETE FROM phone_notifications")
         self.unlocked.clear()
         self.end_streams("bye")
         return f"Unpaired {count} phone{'s' if count != 1 else ''}." if count else "No phone was paired."
@@ -271,6 +282,11 @@ class CompanionPlugin(BasePlugin):
     async def paired(self, match: IntentMatch) -> str:
         names = [d["name"] for d in self.phones()]
         return ("Paired: " + ", ".join(names) + ".") if names else "No phone is paired."
+
+    async def phone_status_intent(self, match: IntentMatch) -> str:
+        if self.ctx.is_private():
+            return PRIVATE
+        return format_phone_status(self.phone_bridge.latest_states())
 
     def phones(self) -> list[dict]:
         return [device for device in self.devices.all() if not device["revoked"]]
@@ -299,19 +315,79 @@ class CompanionPlugin(BasePlugin):
     def forget_phone(self, device_id: int):
         self.devices.revoke(device_id)
         self.ctx.store.execute("DELETE FROM pushes WHERE device=?", (device_id,))
+        self.phone_bridge.clear_device(device_id)
         self.unlocked.pop(device_id, None)
         self.end_streams("bye", device_id)
+
+    # Live phone telemetry bridge
+
+    def update_phone_state(self, device: dict, data: dict) -> tuple[int, dict]:
+        if self.ctx.is_private():
+            return 403, {"error": PRIVATE}
+        saved = self.phone_bridge.update_state(device["id"], device["name"], data)
+        return 200, {"ok": True, "state": saved}
+
+    def add_phone_notifications(self, device: dict, data: dict) -> tuple[int, dict]:
+        if self.ctx.is_private():
+            return 403, {"error": PRIVATE}
+        items = data.get("items") if isinstance(data.get("items"), list) else [data]
+        count = self.phone_bridge.add_notifications(device["id"], items)
+        return 200, {"ok": True, "added": count}
+
+    def phone_states(self) -> list[dict]:
+        if self.ctx.is_private():
+            return []
+        return self.phone_bridge.latest_states()
+
+    async def on_phone_state_request(self, request: dict):
+        """Bus helper for WatchersPlugin: returns live phone states or low-battery alerts."""
+        if not isinstance(request, dict) or self.ctx.is_private():
+            return
+        if request.get("action") == "low_battery":
+            threshold = int(request.get("threshold") or 15)
+            request["alerts"] = self.phone_bridge.low_battery_alerts(threshold=threshold)
+        else:
+            request["phones"] = self.phone_bridge.latest_states()
 
     # What the phone sees
 
     def tools(self) -> list[Tool]:
-        return [Tool(name="send_to_phone",
-                     description="Send a text (the last answer, an address, a list) to the user's "
-                                 "own phone: the companion app, and their own Telegram chat if "
-                                 "set up (\"send this to my phone\", \"continue on the phone\").",
-                     input_schema={"type": "object", "properties": {"text": {"type": "string"}},
-                                   "required": ["text"]},
-                     handler=self.send_to_phone)]
+        return [
+            Tool(name="send_to_phone",
+                 description="Send a text (the last answer, an address, a list) to the user's "
+                             "own phone: the companion app, and their own Telegram chat if "
+                             "set up (\"send this to my phone\", \"continue on the phone\").",
+                 input_schema={"type": "object", "properties": {"text": {"type": "string"}},
+                               "required": ["text"]},
+                 handler=self.send_to_phone),
+            Tool(name="phone_status",
+                 description="Check the user's phone live status: battery level, charging, Wi-Fi "
+                             "or network, place/location, Do Not Disturb, and active app "
+                             "(\"how's my phone battery?\", \"is my phone charging?\", "
+                             "\"where is my phone?\").",
+                 input_schema={"type": "object", "properties": {}},
+                 handler=self.phone_status),
+            Tool(name="phone_notifications",
+                 description="Read recent notifications forwarded from the user's phone "
+                             "(\"any notifications on my phone?\", \"what popped up on my phone?\").",
+                 input_schema={"type": "object",
+                               "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 20}}},
+                 handler=self.phone_notifications),
+        ]
+
+    async def phone_status(self, args: dict) -> ToolResult:
+        if self.ctx.is_private():
+            return ToolResult(PRIVATE, is_error=True)
+        return ToolResult(format_phone_status(self.phone_bridge.latest_states()))
+
+    async def phone_notifications(self, args: dict) -> ToolResult:
+        if self.ctx.is_private():
+            return ToolResult(PRIVATE, is_error=True)
+        limit = int(args.get("limit") or 10)
+        items = self.phone_bridge.recent_notifications(limit=limit)
+        if not items:
+            return ToolResult("No recent phone notifications.")
+        return ToolResult(format_phone_notifications(items), untrusted=True)
 
     async def send_to_phone(self, args: dict) -> ToolResult:
         text = str(args.get("text", "")).strip()[:4000]
