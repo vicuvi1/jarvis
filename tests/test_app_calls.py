@@ -299,7 +299,8 @@ async def planned_in_app(calls) -> str:  # noqa: F811
 
 
 async def until_over(calls):  # noqa: F811
-    for _ in range(300):
+    until = time.monotonic() + 5  # by the clock: on Python 3.12 a wait of 10 ms can end at once
+    while time.monotonic() < until:
         await asyncio.sleep(0.01)
         if calls.session is None and calls.line is None:
             return

@@ -63,7 +63,7 @@ MAX_TRIGRAM_SCAN = 400
 EMBED_URL = "https://api.openai.com/v1/embeddings"
 EMBED_MODEL = "text-embedding-3-small"
 HEADING_RE = re.compile(r"^(#{1,3})\s+(.+?)\s*$")
-WORD_RE = re.compile(r"[a-z0-9]+")
+WORD_RE = re.compile(r"[^\W_]+")
 RRF_K = 60
 
 
@@ -430,6 +430,7 @@ def _read_files_index(store_dir: Path, device: str) -> list[Document]:
 
 
 def _read_conversations(main_db: sqlite3.Connection | None, device: str, limit_rows: int = 1200) -> list[Document]:
+    """Past messages. Untrusted, because they can quote emails and web pages."""
     if main_db is None:
         return []
     docs = []
@@ -464,7 +465,7 @@ def _read_conversations(main_db: sqlite3.Connection | None, device: str, limit_r
                 docs.append(Document(
                     doc_id=f"conversation:{conv_id}:{chunk_idx}", source="conversation",
                     title=title, body="\n".join(window), uri=f"jarvis://conversation/{conv_id}",
-                    device=device, updated_at=last_ts, trust="trusted",
+                    device=device, updated_at=last_ts, trust="untrusted",
                 ))
                 window, size, chunk_idx = [], 0, chunk_idx + 1
             window.append(line)
@@ -473,7 +474,7 @@ def _read_conversations(main_db: sqlite3.Connection | None, device: str, limit_r
             docs.append(Document(
                 doc_id=f"conversation:{conv_id}:{chunk_idx}", source="conversation",
                 title=title, body="\n".join(window), uri=f"jarvis://conversation/{conv_id}",
-                device=device, updated_at=last_ts, trust="trusted",
+                device=device, updated_at=last_ts, trust="untrusted",
             ))
     return docs
 
