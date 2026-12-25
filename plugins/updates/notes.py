@@ -5,6 +5,14 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.7.8", "date": "2026-12-25", "items": [
+        "Safer Telegram files: when Jarvis wants to send a file from your PC to your Telegram, it asks "
+        "for your yes first and shows the whole path. The /file command you type yourself works as before.",
+        "Safer talks across devices: what was said on your phone or Telegram can quote emails, so Claude "
+        "now gets it marked as data and never as instructions.",
+        "Good to know: calling Jarvis from your own mobile number (0.7.7) isn't connected yet, so turning "
+        "that setting on does nothing for now.",
+    ]},
     {"version": "0.7.7", "date": "2026-12-25", "items": [
         "Real-time streaming WebSocket voice calls in the phone app: hands-free calls now stream "
         "audio and Jarvis's neural voice replies over a persistent /api/call/ws socket (secured "
