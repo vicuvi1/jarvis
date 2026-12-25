@@ -24,7 +24,8 @@ interface.
 8. **Movement only with `transform` and `opacity`**, and nothing endless while Jarvis rests (no graphics card). The pill is
    the exception: it is one small box that moves only when you choose something.
 9. **No live blur.** `backdrop-filter` under the moving hologram would cost the processor in every frame. The light behind
-   the glass is painted with soft edges instead, once.
+   the glass is painted with soft edges instead, once. For the same reason the room has no layer of its own (`absolute`,
+   not `fixed`), and outside voice mode only the strip around the hologram is shown of its canvas (`showOnly` in `holo.js`).
 
 **The pill.** A group of choices gets `data-slide` in `index.html`: `row` (next to each other), `line` (tabs) or `list` (below
 each other). `glass.js` then lays the accent pill under the chosen button, whoever changes the choice. The edge in front

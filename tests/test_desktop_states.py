@@ -120,8 +120,12 @@ def calls(page, name=None) -> list:
 
 
 def voice_turn(page, words, spoken=True):
+    """What the user said, up to the page's note for the latency report ("mark"). The note goes out
+    with the next drawn frame, which on a slow machine can come in the middle of a test."""
+    notes = len(calls(page, "mark"))
     send(page, {"type": "status", "value": "listening"}, {"type": "status", "value": "thinking"},
          {"type": "user", "text": words, "spoken": spoken})
+    page.wait_for_function("notes => window.calls.filter(call => call[0] === 'mark').length > notes", arg=notes)
 
 
 def work(id_, status, steps, goal="What's on my calendar tomorrow?"):
