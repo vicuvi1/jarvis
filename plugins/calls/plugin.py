@@ -14,7 +14,9 @@ calls need Telnyx (setting `provider`); calls in an app need the app and VB-CABL
 presses the buttons. Both keep the same rules: the plan, the yes, the guard, the limits.
 """
 import asyncio
+import hmac
 import json
+import re
 import time
 
 from brain.calls import CallSession, PlanError, make_plan, plan_preview, status_of, summarize
@@ -571,3 +573,118 @@ class CallsPlugin(BasePlugin):
         lines = [f"{time.strftime('%d %b %H:%M', time.localtime(row[3]))} {json.loads(row[0])['to']['name']} "
                  f"[{row[1]}]: {row[2] or ''}" for row in rows]
         return ToolResult("\n".join(lines), untrusted=True)
+
+    # Inbound calls locked strictly to the user's own mobile number
+
+    def is_owner_caller(self, caller: str) -> bool:
+        """True ONLY when inbound calling is enabled, not private, and caller matches your_mobile."""
+        if not self.ctx.settings.get("allow_inbound_from_owner") or self.ctx.is_private():
+            return False
+        owner = normalize_phone(str(self.ctx.settings.get("your_mobile") or ""))
+        incoming = normalize_phone(caller)
+        if len(owner) < 8 or len(incoming) < 8:
+            return False
+        return hmac.compare_digest(incoming, owner)
+
+    async def handle_inbound_webhook(self, payload: dict, token: str = "") -> tuple[int, dict]:
+        """Handle a Telnyx Call Control webhook for inbound calls. Strictly rejects any caller
+        other than the user's configured mobile number."""
+        secret = str(self.ctx.settings.get("inbound_webhook_secret") or "").strip()
+        if secret and not hmac.compare_digest((token or "").strip(), secret):
+            return 403, {"error": "Invalid webhook token."}
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict):
+            return 400, {"error": "Missing webhook data."}
+        event_type = str(data.get("event_type") or "")
+        info = data.get("payload") if isinstance(data.get("payload"), dict) else {}
+        call_control_id = str(info.get("call_control_id") or "").strip()
+        if not call_control_id:
+            return 400, {"error": "Missing call_control_id."}
+
+        if event_type == "call.hangup":
+            self.ctx.store.execute(
+                "UPDATE calls SET status='done', ended=?, how_ended='Caller hung up' "
+                "WHERE provider_call_id=? AND status='talking'",
+                (time.time(), call_control_id),
+            )
+            if self.provider_id == call_control_id:
+                self.provider_id = ""
+                self.call_id = ""
+            return 200, {"action": "ended"}
+
+        if event_type != "call.initiated":
+            return 200, {"action": "ignored", "event": event_type}
+
+        if not self.phone_works():
+            return 503, {"error": "Telnyx isn't configured."}
+
+        caller = str(info.get("from") or "")
+        if not self.is_owner_caller(caller):
+            self.ctx.log.warning("Rejected inbound call from unauthorized or disabled caller.")
+            try:
+                await telnyx.reject(self.key(), call_control_id)
+            except telnyx.ProviderError as error:
+                self.ctx.log.warning(f"Inbound reject failed: {error}")
+            return 200, {"action": "rejected"}
+
+        if self.session or busy("phone_line"):
+            try:
+                await telnyx.reject(self.key(), call_control_id, cause="USER_BUSY")
+            except telnyx.ProviderError as error:
+                self.ctx.log.warning(f"Inbound busy reject failed: {error}")
+            return 200, {"action": "busy"}
+
+        funnel = str(self.ctx.settings.get("funnel_host") or "").strip()
+        call_id = new_id()
+        stream_url = f"wss://{funnel}:8443/telnyx/{call_id}" if funnel else ""
+        try:
+            await telnyx.answer(self.key(), call_control_id, stream_url=stream_url)
+        except telnyx.ProviderError as error:
+            return 502, {"error": str(error)}
+
+        self.call_id = call_id
+        self.provider_id = call_control_id
+        plan = {"to": {"name": self.user(), "number": normalize_phone(caller)},
+                "via": "phone", "objective": "Inbound call from owner"}
+        now = time.time()
+        self.ctx.store.execute(
+            "INSERT INTO calls (id, plan, request_id, created, started, status, provider_call_id) "
+            "VALUES (?, ?, '', ?, ?, 'talking', ?)",
+            (call_id, json.dumps(plan, ensure_ascii=False), now, now, call_control_id),
+        )
+        greeting = f"Hey {self.user()}, Jarvis here. What's up?" if self.user() != "my user" else "Hey, Jarvis here. What's up?"
+        lang = "ro-RO" if self.ctx.settings.app_settings.get("language") == "ro" else "en-US"
+        try:
+            await telnyx.speak(self.key(), call_control_id, greeting, language=lang)
+        except telnyx.ProviderError as error:
+            self.ctx.log.warning(f"Inbound greeting failed: {error}")
+        await self.ctx.bus.publish("announce", Alert("Answered an inbound call from your mobile.", "info"))
+        return 200, {"action": "answered", "call_id": call_id}
+
+
+def normalize_phone(number: str) -> str:
+    """Normalize a phone number to E.164-like digits with leading '+' for exact matching."""
+    cleaned = re.sub(r"[\s().-]+", "", (number or "").strip())
+    if cleaned.startswith("00"):
+        cleaned = "+" + cleaned[2:]
+    if cleaned and not cleaned.startswith("+") and cleaned.isdigit():
+        cleaned = "+" + cleaned
+    return cleaned if re.fullmatch(r"\+\d{8,15}", cleaned) else ""
+
+
+def make_inbound_app(plugin: CallsPlugin):
+    """Lightweight aiohttp app for receiving Telnyx inbound Call Control webhooks over Funnel."""
+    from aiohttp import web
+
+    async def inbound(request: web.Request):
+        try:
+            payload = await request.json()
+        except (ValueError, UnicodeDecodeError):
+            return web.json_response({"error": "Invalid JSON"}, status=400)
+        token = str(request.rel_url.query.get("token") or "")
+        status, body = await plugin.handle_inbound_webhook(payload, token=token)
+        return web.json_response(body, status=status)
+
+    app = web.Application()
+    app.router.add_post("/telnyx/inbound", inbound)
+    return app

@@ -79,6 +79,14 @@ Haiku, easy to add many plugins over time.
   `companion__phone_notifications` (`untrusted=True`), priority-10 phone battery intent, and Telegram `/phone`.
   `personality` adds `"friend"` style; `watchers` adds low-phone-battery alerts (2 h dedupe) and opt-in
   away-from-PC Telegram check-ins (`checkin_to_telegram`), respecting quiet hours and private mode.
+- Real-Time Streaming Voice Calls & Inbound Calling (`plugins/companion`, `plugins/telegram`,
+  `plugins/calls`): `POST /api/call/ticket` issues 60 s single-use tickets for `GET /api/call/ws`
+  (bi-directional binary audio + neural MP3 streaming with instant `interrupt` barge-in; Companion PWA
+  uses it with automatic HTTP fallback). Telegram `/call` queries `call_link_request` and sends a one-tap
+  inline button to `https://<pc>:<port>/?tab=chat&call=1`. `plugins/calls` adds `allow_inbound_from_owner`
+  and `make_inbound_app` (`/telnyx/inbound`, optional `inbound_webhook_secret`): strictly matches caller
+  against normalized `your_mobile` (`hmac.compare_digest`), rejects all other callers immediately, and
+  disables inbound calls in private mode.
 - Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
   OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
   confirm gate). https only, except localhost; keys in the keyring. Second opinions, dictation

@@ -22,6 +22,7 @@ text, with channel "phone", and are not spoken at the PC.
 import asyncio
 import hashlib
 import re
+import secrets
 import ssl
 import time
 from pathlib import Path
@@ -99,6 +100,8 @@ class CompanionPlugin(BasePlugin):
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS pushes (endpoint TEXT PRIMARY KEY, "
                                "device INTEGER, p256dh TEXT, auth TEXT)")
         self.owners: dict[str, int] = {}
+        self.call_tickets: dict[str, tuple[int, float]] = {}
+        self.call_waiters: dict[str, asyncio.Future] = {}
         self.listeners: dict[asyncio.Queue, int] = {}
         self.unlocked: dict[int, float] = {}
         self.seen_approvals: set[str] = set()
@@ -119,6 +122,7 @@ class CompanionPlugin(BasePlugin):
             self.ctx.bus.subscribe("phone_pin", self.on_phone_pin),
             self.ctx.bus.subscribe("nodes_request", self.on_nodes_request),
             self.ctx.bus.subscribe("phone_state_request", self.on_phone_state_request),
+            self.ctx.bus.subscribe("call_link_request", self.on_call_link_request),
         ]
         self.watching = asyncio.create_task(keep_running("phone app", self.look_after, LOOK_EVERY_SECS))
         spawn(self.start(), "phone app start")
@@ -592,18 +596,69 @@ class CompanionPlugin(BasePlugin):
             self.log_chat(device["id"], "jarvis", HAVE_PHOTO)
         return picture["problem"]
 
+    def issue_call_ticket(self, device: dict) -> tuple[int, dict]:
+        """Issue a 60-second single-use ticket for opening the /api/call/ws WebSocket."""
+        if self.ctx.is_private():
+            return 403, {"error": PRIVATE}
+        now = time.monotonic()
+        for key in [k for k, (_, exp) in self.call_tickets.items() if exp <= now]:
+            del self.call_tickets[key]
+        ticket = secrets.token_urlsafe(24)
+        self.call_tickets[ticket] = (device["id"], now + 60.0)
+        return 200, {"ticket": ticket, "expires_in": 60}
+
+    def redeem_call_ticket(self, ticket: str) -> dict | None:
+        """Consume a single-use call ticket and return its paired non-revoked device."""
+        entry = self.call_tickets.pop(ticket, None)
+        if not entry or entry[1] <= time.monotonic():
+            return None
+        dev_id = entry[0]
+        return next((d for d in self.phones() if d["id"] == dev_id), None)
+
+    async def ask_and_wait(self, device: dict, text: str, timeout: float = 60.0) -> tuple[str, str]:
+        """Ask Jarvis and await the reply directly for a live WebSocket voice call turn."""
+        request_id = new_id()
+        future: asyncio.Future = asyncio.get_running_loop().create_future()
+        self.call_waiters[request_id] = future
+        self.owners[request_id] = device["id"]
+        self.log_chat(device["id"], "you", text)
+        await self.ctx.bus.publish("ask", {"text": text, "request_id": request_id, "channel": "phone"})
+        try:
+            reply = await asyncio.wait_for(future, timeout)
+            return request_id, reply
+        finally:
+            self.call_waiters.pop(request_id, None)
+
+    async def on_call_link_request(self, request: dict):
+        """Bus topic 'call_link_request': gives Telegram /call the live Companion call URL."""
+        if not isinstance(request, dict):
+            return
+        if self.ctx.is_private():
+            request["reason"] = PRIVATE
+            return
+        if self.runner and self.url:
+            request["ready"] = True
+            request["url"] = f"{self.url}/?tab=chat&call=1"
+        else:
+            request["reason"] = self.trouble or STEPS["install"]
+
     async def on_reply(self, event):
         if not isinstance(event, dict):
             return
-        device_id = self.owners.pop(event.get("request_id") or "", None)
+        request_id = event.get("request_id") or ""
+        device_id = self.owners.pop(request_id, None)
         if device_id is None:
             return
-        written = self.log_chat(device_id, "jarvis", event.get("text", ""))
-        self.send(device_id, {"type": "reply", "request_id": event["request_id"],
-                              "text": event.get("text", ""), "ts": written})
-        if device_id not in self.listeners.values() and event.get("text"):
+        text = event.get("text", "")
+        written = self.log_chat(device_id, "jarvis", text)
+        waiter = self.call_waiters.pop(request_id, None)
+        if waiter and not waiter.done():
+            waiter.set_result(text)
+        self.send(device_id, {"type": "reply", "request_id": request_id,
+                              "text": text, "ts": written})
+        if not waiter and device_id not in self.listeners.values() and text:
             # The page was closed while Jarvis worked on it. The sender doesn't wait for the push service.
-            spawn(self.notify(spoken_part(event["text"]), "chat", device_id, always=True), "phone answer")
+            spawn(self.notify(spoken_part(text), "chat", device_id, always=True), "phone answer")
 
     async def on_approvals(self, approvals: list[dict]):
         self.broadcast({"type": "approvals", "approvals": self.approvals()})

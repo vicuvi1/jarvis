@@ -68,6 +68,7 @@ SEND_FILE_KINDS = {
 }
 HELP_TEXT = (
     "Jarvis Telegram commands:\n"
+    "• /call — open a live hands-free voice call with Jarvis\n"
     "• /voice [on|off|auto] — voice-note replies in Jarvis's voice\n"
     "• /pc — live PC health (CPU, RAM, disk, battery, top apps)\n"
     "• /phone — live phone status (battery, charging, network, place)\n"
@@ -499,8 +500,8 @@ class TelegramPlugin(BasePlugin):
             await self.tell(owner, f"🎙 {question}")
         stripped = question.strip()
         cmd = stripped.split()[0].lower() if stripped else ""
-        if cmd in ("/help", "/voice", "/pc", "/phone", "/screen", "/file", "/tasks", "/waiting",
-                   "/approve", "/deny"):
+        if cmd in ("/help", "/call", "/voice", "/pc", "/phone", "/screen", "/file", "/tasks",
+                   "/waiting", "/approve", "/deny"):
             reply = await self.command(stripped, owner)
             if reply:
                 await self.tell(owner, reply)
@@ -595,6 +596,27 @@ class TelegramPlugin(BasePlugin):
 
         if cmd == "/help":
             return HELP_TEXT
+
+        if cmd == "/call":
+            if self.ctx.is_private():
+                return PRIVATE_CHAT
+            req: dict = {"url": "", "ready": False, "reason": ""}
+            await self.ctx.bus.publish("call_link_request", req)
+            if req.get("ready") and req.get("url") and owner is not None:
+                await self.call("sendMessage", {
+                    "chat_id": owner,
+                    "text": "Tap below to start a live hands-free voice call with Jarvis over Tailscale:",
+                    "reply_markup": {
+                        "inline_keyboard": [[{
+                            "text": "📞 Call Jarvis Live",
+                            "url": req["url"],
+                        }]],
+                    },
+                })
+                return ""
+            reason = req.get("reason") or "The Companion phone app isn't running over Tailscale right now."
+            return (f"{reason}\n\nYou can still talk to me right here with Telegram voice notes "
+                    "(use /voice on to always get voice replies back).")
 
         if cmd == "/voice":
             arg = arg1.lower()

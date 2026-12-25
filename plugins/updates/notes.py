@@ -5,6 +5,16 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.7.7", "date": "2026-12-25", "items": [
+        "Real-time streaming WebSocket voice calls in the phone app: hands-free calls now stream "
+        "audio and Jarvis's neural voice replies over a persistent /api/call/ws socket (secured "
+        "with single-use call tickets) with instant tap-to-interrupt barge-in and automatic fallback.",
+        "One-tap Telegram /call launcher: send /call to your Jarvis Telegram bot to get a one-tap "
+        "'Call Jarvis Live' button that jumps straight into a live voice call over Tailscale.",
+        "Owner-locked inbound phone calling: optionally enable 'Answer inbound calls from my mobile "
+        "number' in Settings > Plugins > calls so you can dial your Telnyx number from your own "
+        "mobile to talk to Jarvis (every other caller is rejected immediately; disabled in private mode).",
+    ]},
     {"version": "0.7.6", "date": "2026-12-25", "items": [
         "Live Phone Access Bridge (Android & iPhone): your paired phone now shares live battery, "
         "charging, network, place, and opt-in notifications with Jarvis over Tailscale HTTPS "

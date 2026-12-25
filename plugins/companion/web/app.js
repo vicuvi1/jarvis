@@ -227,6 +227,91 @@ function callState(state, words) {
   $("call").dataset.state = state;
 }
 
+async function openCallSocket() {
+  closeCallSocket();
+  try {
+    const resp = await post("/api/call/ticket", {});
+    const { ticket } = await resp.json();
+    if (!ticket || !call.on) return;
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${proto}//${location.host}/api/call/ws?ticket=${encodeURIComponent(ticket)}`);
+    ws.binaryType = "blob";
+    call.ws = ws;
+    ws.onmessage = (event) => {
+      if (call.ws !== ws || !call.on) return;
+      if (event.data instanceof Blob) {
+        playCallAudioBlob(event.data);
+        return;
+      }
+      let msg;
+      try { msg = JSON.parse(event.data); } catch { return; }
+      if (msg.type === "transcript" && msg.text) {
+        if (call.pending) call.pending.before(make("div", "msg you", msg.text));
+      } else if (msg.type === "reply_text") {
+        call.lastReply = msg.text || "";
+        if (call.pending) {
+          call.pending.className = "msg jarvis";
+          renderReply(call.pending, call.lastReply);
+          call.pending = null;
+        }
+      } else if (msg.type === "audio_end") {
+        if (!msg.has_audio && call.lastReply) {
+          const spoken = splitReply(call.lastReply).spoken.replace(/[*_#`>|]/g, " ").trim();
+          if (spoken) fallbackSpeak(spoken);
+          else callListen();
+        }
+      } else if (msg.type === "error") {
+        if (call.pending) {
+          call.pending.textContent = msg.error || "Didn't catch that.";
+          call.pending = null;
+        }
+        callListen();
+      }
+    };
+    ws.onclose = () => { if (call.ws === ws) call.ws = null; };
+    ws.onerror = () => { if (call.ws === ws) { ws.close(); call.ws = null; } };
+  } catch { /* fall back cleanly to HTTP /api/voice + /api/speak */ }
+}
+
+function closeCallSocket() {
+  if (call.ws) {
+    call.ws.onclose = call.ws.onerror = call.ws.onmessage = null;
+    try { call.ws.close(); } catch {}
+    call.ws = null;
+  }
+  call.pending = null;
+}
+
+function playCallAudioBlob(blob) {
+  if (!call.on || !blob?.size) return callListen();
+  clearTimeout(call.timeout);
+  endRecording(false);
+  stopPhoneAudio();
+  callState("speaking", "Jarvis is speaking…");
+  const url = (call.audioUrl = URL.createObjectURL(blob));
+  const audio = (call.audio = new Audio(url));
+  const done = () => {
+    if (call.audio !== audio) return;
+    stopPhoneAudio();
+    call.timeout = setTimeout(callListen, 220);
+  };
+  audio.onended = done;
+  audio.onerror = () => {
+    if (call.audio !== audio) return;
+    stopPhoneAudio();
+    const spoken = splitReply(call.lastReply || "").spoken.replace(/[*_#`>|]/g, " ").trim();
+    if (spoken) fallbackSpeak(spoken);
+    else callListen();
+  };
+  call.timeout = setTimeout(done, 45000);
+  audio.play().catch(() => {
+    stopPhoneAudio();
+    const spoken = splitReply(call.lastReply || "").spoken.replace(/[*_#`>|]/g, " ").trim();
+    if (spoken) fallbackSpeak(spoken);
+    else callListen();
+  });
+}
+
 async function startCall() {
   if (call.on) return;
   call.on = true;
@@ -253,6 +338,7 @@ async function startCall() {
   $("call").classList.add("on");
   $("call-bar").hidden = false;
   call.timer = setInterval(callTick, 50);
+  openCallSocket();
   callListen();
   stayOn();
 }
@@ -285,6 +371,7 @@ function stopCall() {
   clearInterval(call.timer);
   clearTimeout(call.timeout);
   endRecording(false);
+  closeCallSocket();
   call.stream?.getTracks().forEach((track) => track.stop());
   call.context?.close();
   call.lock?.release?.();
@@ -363,6 +450,17 @@ async function sendCallSentence(blob) {
   if (!call.on) return;
   const pending = addMessage("jarvis waiting", "Thinking…");
   pending.dataset.call = "1";
+  if (call.ws && call.ws.readyState === WebSocket.OPEN) {
+    call.pending = pending;
+    call.lastReply = "";
+    call.timeout = setTimeout(() => call.state === "thinking" && callListen(), 45000);
+    try {
+      call.ws.send(blob);
+      return;
+    } catch {
+      closeCallSocket();
+    }
+  }
   sending += 1;
   try {
     const { text, request_id } = await api("/api/voice", { method: "POST", body: blob });
@@ -412,21 +510,7 @@ async function callSpeak(text) {
     if (resp.status === 204) return fallbackSpeak(spoken);
     const blob = await resp.blob();
     if (!call.on || abort.signal.aborted || !blob.size) return fallbackSpeak(spoken);
-    const url = (call.audioUrl = URL.createObjectURL(blob));
-    const audio = (call.audio = new Audio(url));
-    const done = () => {
-      if (call.audio !== audio) return;
-      stopPhoneAudio();
-      call.timeout = setTimeout(callListen, 250);
-    };
-    audio.onended = done;
-    audio.onerror = () => {
-      if (call.audio !== audio) return;
-      stopPhoneAudio();
-      fallbackSpeak(spoken);
-    };
-    call.timeout = setTimeout(done, 8000 + spoken.length * 110);
-    await audio.play();
+    playCallAudioBlob(blob);
   } catch {
     if (call.on && !abort.signal.aborted) {
       stopPhoneAudio();
@@ -437,6 +521,13 @@ async function callSpeak(text) {
 
 $("call").onclick = () => (call.on ? stopCall() : startCall());
 $("hang-up").onclick = stopCall;
+$("call-state").onclick = () => {
+  if (!call.on || call.state !== "speaking") return;
+  stopPhoneAudio();
+  speechSynthesis.cancel();
+  if (call.ws?.readyState === WebSocket.OPEN) call.ws.send(JSON.stringify({ type: "interrupt" }));
+  callListen();
+};
 
 /* Tasks, approvals, files */
 
@@ -792,9 +883,16 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", (event) => openTab(event.data?.tab));
 }
 takeCode();
-const wanted = new URLSearchParams(location.search).get("tab");
+const params = new URLSearchParams(location.search);
+const wanted = params.get("tab");
+const wantCall = params.get("call") === "1";
 takeShared();
 if (token) {
   start();
   if (wanted) openTab(wanted);
+  if (wantCall) {
+    history.replaceState(null, "", "/");
+    toast("Tap Talk to Jarvis to start your live voice call.");
+    $("call").focus();
+  }
 } else forget();

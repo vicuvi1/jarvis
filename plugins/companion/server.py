@@ -30,7 +30,7 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/sw.js": ("sw.js", "text/javascript"), "/icon.svg": ("icon.svg", "image/svg+xml")}
 HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
-                               "style-src 'self'; script-src 'self'; connect-src 'self'; "
+                               "style-src 'self'; script-src 'self'; connect-src 'self' wss: ws:; "
                                "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -90,7 +90,10 @@ def make_app(companion) -> web.Application:
             return problem(429, "Too many requests")
         if request.path.startswith("/api/") and request.path != "/api/pair":
             token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
-            device = companion.devices.find(token)
+            device = companion.devices.find(token) if token else None
+            if not device and request.path == "/api/call/ws":
+                ticket = str(request.rel_url.query.get("ticket") or "").strip()
+                device = companion.redeem_call_ticket(ticket) if ticket else None
             if not device:
                 return problem(401, "Not paired")
             if not limit.allows(f"device {device['id']}"):
@@ -316,6 +319,93 @@ def make_app(companion) -> web.Application:
         status, payload = companion.add_phone_notifications(request["device"], await body(request))
         return web.json_response(payload, status=status)
 
+    async def call_ticket(request: web.Request):
+        status, payload = companion.issue_call_ticket(request["device"])
+        return web.json_response(payload, status=status)
+
+    async def call_ws(request: web.Request):
+        """Bi-directional streaming voice call over WebSocket with instant barge-in interrupt."""
+        device = request["device"]
+        if companion.ctx.is_private():
+            return problem(403, "Private chat is on at the PC, so phone calls are paused.")
+        ws = web.WebSocketResponse(heartbeat=BEAT_SECS, max_msg_size=MAX_AUDIO + 1024)
+        await ws.prepare(request)
+        active_turn: asyncio.Task | None = None
+
+        async def cancel_turn():
+            nonlocal active_turn
+            if active_turn and not active_turn.done():
+                active_turn.cancel()
+                try:
+                    await active_turn
+                except asyncio.CancelledError:
+                    return
+                finally:
+                    active_turn = None
+            active_turn = None
+
+        async def run_turn(*, audio: bytes | None = None, text: str = ""):
+            try:
+                if audio is not None:
+                    await ws.send_json({"type": "status", "state": "thinking"})
+                    heard = await companion.hear(audio)
+                    if not heard:
+                        await ws.send_json({"type": "error", "error": "I couldn't make out any words."})
+                        await ws.send_json({"type": "status", "state": "listening"})
+                        return
+                    await ws.send_json({"type": "transcript", "text": heard})
+                    text = heard
+                else:
+                    await ws.send_json({"type": "status", "state": "thinking"})
+                req_id, reply = await companion.ask_and_wait(device, text)
+                await ws.send_json({"type": "reply_text", "request_id": req_id, "text": reply})
+                mp3 = await companion.speak(reply)
+                if mp3:
+                    await ws.send_json({"type": "status", "state": "speaking", "request_id": req_id})
+                    await ws.send_bytes(mp3)
+                await ws.send_json({"type": "audio_end", "request_id": req_id, "has_audio": bool(mp3)})
+                await ws.send_json({"type": "status", "state": "listening"})
+            except asyncio.CancelledError:
+                raise
+            except TimeoutError:
+                await ws.send_json({"type": "error", "error": "Jarvis took too long to answer."})
+                await ws.send_json({"type": "status", "state": "listening"})
+            except Exception:  # noqa: BLE001
+                if not ws.closed:
+                    await ws.send_json({"type": "error", "error": "Call turn failed."})
+                    await ws.send_json({"type": "status", "state": "listening"})
+
+        await ws.send_json({"type": "status", "state": "listening"})
+        try:
+            async for msg in ws:
+                if msg.type == web.WSMsgType.BINARY:
+                    if not msg.data or len(msg.data) > MAX_AUDIO:
+                        await ws.send_json({"type": "error", "error": "Recording empty or too long."})
+                        continue
+                    await cancel_turn()
+                    active_turn = asyncio.create_task(run_turn(audio=msg.data))
+                elif msg.type == web.WSMsgType.TEXT:
+                    try:
+                        data = json.loads(msg.data)
+                    except ValueError:
+                        continue
+                    if not isinstance(data, dict):
+                        continue
+                    kind = data.get("type")
+                    if kind == "ping":
+                        await ws.send_json({"type": "pong"})
+                    elif kind == "interrupt":
+                        await cancel_turn()
+                        await ws.send_json({"type": "status", "state": "listening"})
+                    elif kind == "text":
+                        said = str(data.get("text") or "").strip()[:MAX_TEXT]
+                        if said:
+                            await cancel_turn()
+                            active_turn = asyncio.create_task(run_turn(text=said))
+        finally:
+            await cancel_turn()
+        return ws
+
     app = web.Application(middlewares=[guard], client_max_size=MAX_AUDIO + 1024)
     for path in [*STATIC, *SHARED]:
         app.router.add_get(path, static)
@@ -324,6 +414,8 @@ def make_app(companion) -> web.Application:
     app.router.add_post("/api/ask", ask)
     app.router.add_post("/api/voice", voice)
     app.router.add_post("/api/speak", speak)
+    app.router.add_post("/api/call/ticket", call_ticket)
+    app.router.add_get("/api/call/ws", call_ws)
     app.router.add_post("/api/picture", picture)
     app.router.add_get("/api/events", events)
     app.router.add_get("/api/knowledge", knowledge_search)
