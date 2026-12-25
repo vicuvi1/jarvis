@@ -87,6 +87,14 @@ Haiku, easy to add many plugins over time.
   and `make_inbound_app` (`/telnyx/inbound`, optional `inbound_webhook_secret`): strictly matches caller
   against normalized `your_mobile` (`hmac.compare_digest`), rejects all other callers immediately, and
   disables inbound calls in private mode.
+- Live call from the phone app (`voice/live_call.py`, `plugins/companion/web/live.js`): WebRTC (`aiortc` through Pipecat's
+  `smallwebrtc`, no STUN or TURN), both sides talk at once. `POST /api/call/offer` → bus topic `"live_call"` `{"device", "offer",
+  "address", "ask"}` → `_on_live_call` in `voice/engine.py` puts in `"answer"`; without one (hub, no `aiortc`) the page takes turns
+  as in Phase H. The phone's sound goes through its own `WakeWordGate` (`always_open`) and STT; the words are an ordinary `"ask"` with
+  channel "phone" plus `"call"`, so PIN and yes/no rules don't change. The voice is the desk's TTS: `_on_audio` hands frames of that
+  turn to the call, `output.silent` keeps them from the PC's speakers until Jarvis is idle. When the user starts to talk the voice only
+  pauses: words end the answer (`_cut_call`, never a turn at the PC), a cough or "mm-hmm" lets it go on. A new call of the same
+  phone replaces the old one; private chat, unpairing and closing Jarvis hang up (`"live_call_end"`). Tests: `tests/test_live_call.py`
 - Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
   OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
   confirm gate). https only, except localhost; keys in the keyring. Second opinions, dictation
@@ -613,8 +621,7 @@ Each plugin = folder `plugins/<name>/` with:
   commitments (and forbidden values, when given) before TTS; a forbidden fact never gets into the plan. Voicemail by its words (hang up, no message), 20 s silence, the
   minute cap. The summary's times must be recorded options (`only_recorded`). No audio is kept;
   transcripts 30 days. Real calls need Telnyx (setting `provider`, off by default); tests use
-  `tests/calls/fake_business.py`. Calling Jarvis yourself is free: the companion's 📞 call mode
-  (browser VAD, voice notes up, the phone's own voice reads the spoken part)
+  `tests/calls/fake_business.py`. Calling Jarvis yourself is free: the companion's live call
 - Calls on WhatsApp and Viber (2026-12-25; plan field `via`, free, no Telnyx): same plan, yes, `CallSession`, guard and limits,
   other ends. `plugins/calls/apps.py` `AppLine` opens the chat by link and presses the buttons through UI Automation in the
   line's own thread; before pressing, the number the app shows must equal the plan's, and "Viber Out" (paid) is never

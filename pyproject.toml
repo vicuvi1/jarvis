@@ -33,6 +33,7 @@ dependencies = [
     "psutil>=6",
     "tzdata>=2025.1",
     "cryptography>=44",
+    "aiortc>=1.17,<2",
 ]
 
 [project.optional-dependencies]

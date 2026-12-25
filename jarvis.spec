@@ -38,7 +38,7 @@ for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "pipe
                 "comtypes", "pycaw", "pipecat_resampler", "kokoro_onnx", "espeakng_loader",
                 "phonemizer", "winrt", "googleapiclient", "google_auth_oauthlib", "google.auth",
                 "google.oauth2", "httplib2", "oauthlib", "requests_oauthlib", "pypdf", "livekit",
-                "playwright", "fpdf", "docx", "openpyxl", "pptx", "matplotlib", "edge_tts", "av", "certifi", "psutil", "tzdata"]:
+                "aiortc", "aioice", "pylibsrtp", "playwright", "fpdf", "docx", "openpyxl", "pptx", "matplotlib", "edge_tts", "av", "certifi", "psutil", "tzdata"]:
     package_datas, package_binaries, package_imports = collect_all(package)
     datas += package_datas
     binaries += package_binaries

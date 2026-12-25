@@ -24,7 +24,7 @@ SHARED = {"/answer.js": ("answer.js", "text/javascript"), "/tokens.css": ("token
           "/fonts/Urbanist-LatinExt.woff2": ("fonts/Urbanist-LatinExt.woff2", "font/woff2")}
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/control.js": ("control.js", "text/javascript"), "/phone.js": ("phone.js", "text/javascript"),
-          "/icon-180.png": ("icon-180.png", "image/png"), "/icon-192.png": ("icon-192.png", "image/png"),
+          "/live.js": ("live.js", "text/javascript"), "/icon-180.png": ("icon-180.png", "image/png"), "/icon-192.png": ("icon-192.png", "image/png"),
           "/icon-512.png": ("icon-512.png", "image/png"), "/badge.png": ("badge.png", "image/png"),
           "/app.css": ("app.css", "text/css"), "/manifest.json": ("manifest.json", "application/manifest+json"),
           "/sw.js": ("sw.js", "text/javascript"), "/icon.svg": ("icon.svg", "image/svg+xml")}
@@ -39,6 +39,7 @@ HEADERS = {
 PER_MINUTE = 150
 PAIR_PER_MINUTE = 5
 MAX_TEXT = 1000
+MAX_OFFER = 50_000
 MAX_AUDIO = 5_000_000
 MAX_PICTURE = 15_000_000
 MAX_FILE = 100_000_000
@@ -323,6 +324,15 @@ def make_app(companion) -> web.Application:
         status, payload = companion.issue_call_ticket(request["device"])
         return web.json_response(payload, status=status)
 
+    async def call_offer(request: web.Request):
+        """The phone offers a live line (WebRTC); the answer joins both sides."""
+        offer = await body(request)
+        sdp = offer.get("sdp")
+        if offer.get("type") != "offer" or not isinstance(sdp, str) or not 0 < len(sdp) <= MAX_OFFER:
+            return problem(400, "That isn't an offer for a call")
+        status, payload = await companion.live_call(request["device"], {"type": "offer", "sdp": sdp})
+        return web.json_response(payload, status=status)
+
     async def call_ws(request: web.Request):
         """Bi-directional streaming voice call over WebSocket with instant barge-in interrupt."""
         device = request["device"]
@@ -416,6 +426,7 @@ def make_app(companion) -> web.Application:
     app.router.add_post("/api/speak", speak)
     app.router.add_post("/api/call/ticket", call_ticket)
     app.router.add_get("/api/call/ws", call_ws)
+    app.router.add_post("/api/call/offer", call_offer)
     app.router.add_post("/api/picture", picture)
     app.router.add_get("/api/events", events)
     app.router.add_get("/api/knowledge", knowledge_search)

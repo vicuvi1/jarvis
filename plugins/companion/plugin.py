@@ -53,6 +53,7 @@ TAPS = {"home", "look", "player", "volume", "mute", "play", "mode", "lock", "lig
 NEEDS_PIN = {"sleep", "switch", "protocol", "screen"}
 UNLOCKED_SECS = 5 * 60
 CHAT_KEPT = 50
+LONGEST_SENTENCE = 1000
 FILES_SHOWN = 40
 # What a phone may put in Documents\Jarvis: nothing that Windows would run.
 SENT_KINDS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".pdf", ".txt", ".md", ".csv", ".docx", ".xlsx",
@@ -131,6 +132,7 @@ class CompanionPlugin(BasePlugin):
         self.watching.cancel()
         for unsubscribe in self.unsubscribe:
             unsubscribe()
+        await self.ctx.bus.publish("live_call_end", {})
         await self.stop()
 
     async def on_settings_changed(self, key: str, value):
@@ -281,6 +283,7 @@ class CompanionPlugin(BasePlugin):
         self.ctx.store.execute("DELETE FROM phone_notifications")
         self.unlocked.clear()
         self.end_streams("bye")
+        await self.ctx.bus.publish("live_call_end", {})
         return f"Unpaired {count} phone{'s' if count != 1 else ''}." if count else "No phone was paired."
 
     async def paired(self, match: IntentMatch) -> str:
@@ -322,6 +325,7 @@ class CompanionPlugin(BasePlugin):
         self.phone_bridge.clear_device(device_id)
         self.unlocked.pop(device_id, None)
         self.end_streams("bye", device_id)
+        spawn(self.ctx.bus.publish("live_call_end", {"device": device_id}), "end the live call")
 
     # Live phone telemetry bridge
 
@@ -464,12 +468,31 @@ class CompanionPlugin(BasePlugin):
 
     # Talking
 
-    async def ask(self, device: dict, text: str) -> str:
-        request_id = new_id()
+    async def ask(self, device: dict, text: str, request_id: str = "", live: bool = False) -> str:
+        """live: said in a live call, so the answer is spoken there."""
+        request_id = request_id or new_id()
         self.owners[request_id] = device["id"]
         self.log_chat(device["id"], "you", text)
-        await self.ctx.bus.publish("ask", {"text": text, "request_id": request_id, "channel": "phone"})
+        question = {"text": text, "request_id": request_id, "channel": "phone"}
+        if live:
+            question["call"] = device["id"]
+        await self.ctx.bus.publish("ask", question)
         return request_id
+
+    async def live_call(self, device: dict, offer: dict) -> tuple[int, dict]:
+        """Bus topic "live_call": the voice engine takes the phone's call (voice/live_call.py). Without
+        one (the hub, Jarvis still starting) the phone takes turns instead."""
+        if self.ctx.is_private():
+            return 403, {"error": PRIVATE}
+
+        async def ask(words: str, request_id: str):
+            await self.ask(device, words[:LONGEST_SENTENCE], request_id, live=True)
+
+        event = {"device": device["id"], "offer": offer, "address": self.address, "ask": ask}
+        await self.ctx.bus.publish("live_call", event)
+        if not event.get("answer"):
+            return 503, {"error": "Jarvis can't take a live call now."}
+        return 200, event["answer"]
 
     async def hear(self, audio: bytes) -> str:
         app = self.ctx.settings.app_settings
