@@ -938,3 +938,5 @@ Implementation requests are directed to the coding tool when available.
 At the daily limit, a running background job asks once whether it may go on; new jobs don't
 start. An in-flight call can still go over the limit a little.
 Regular chat, manual tools and unpriced services can still incur charges.
+
+The window's font is [Urbanist](https://github.com/coreyhu/Urbanist) (SIL Open Font License, `ui/web/fonts/OFL.txt`).

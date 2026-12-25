@@ -191,7 +191,7 @@ function stateLabel() {
   return outcome ? outcome.label : STATUS_TEXT.idle;
 }
 
-/* The line under the hologram: what Jarvis is doing. The greeting is his first bubble. */
+/* The line under the hologram: what Jarvis is doing. The greeting is on the start page. */
 function showHeadline() {
   const shown = document.body.dataset.state;
   const running = works.now?.status === "working" && shown !== "listening";
@@ -199,7 +199,7 @@ function showHeadline() {
     : running ? "Working on it"
       : shown !== "idle" || (outcome && outcome.kind !== "failed") ? stateLabel()
         : talkingFreely ? "I'm here, just talk" : workingLabel() || (simpleOn() && !atHome() ? "What's next?" : STATUS_TEXT.idle);
-  $("hello").textContent = `${greeting()}. ${HELLO_NOTE}`;
+  spellOut($("hello"), greeting());
 }
 
 /* "Working on 2 tasks", or nothing */
@@ -566,6 +566,7 @@ let usedAt = Date.now();
 function showHome(on) {
   usedAt = Date.now();
   if (atHome() === on && !atThings()) return;
+  stayAwake();
   document.body.classList.remove("at-things", "at-protocols", "at-everything");
   document.body.classList.toggle("at-home", on);
   showHeadline();
@@ -577,6 +578,7 @@ function showHome(on) {
 /* My things, Protocols and What I can do stand in the place of the conversation. */
 function showPage(...names) {
   closePanels();
+  stayAwake();
   usedAt = Date.now();
   document.body.classList.remove("at-home", "at-protocols", "at-everything");
   document.body.classList.add("at-things", ...names);
@@ -606,7 +608,6 @@ function setMuted(value) {
 }
 
 let userName = "";
-const HELLO_NOTE = "What should we do?";
 
 function greeting() {
   const hour = new Date().getHours();
@@ -1360,6 +1361,7 @@ function tickClock() {
   const now = new Date();
   $("clock").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   $("today").textContent = now.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  $("brand-clock").textContent = `${$("clock").textContent}, ${$("today").textContent}`;
   renderTimers();
 }
 
@@ -1385,9 +1387,15 @@ function renderNumbers(today) {
   dailyLimit = today.limit;
   $("bar-questions").textContent = today.questions ? some(today.questions, "question", "questions") : "";
   const used = today.limit && today.spent ? today.spent.dollars / today.limit : 0;
-  $("bar-spent").textContent = (today.spent ? groupCost(today.spent) : "$0") + (today.limit ? ` of ${money(today.limit)}` : "");
-  $("bar-spent").classList.toggle("warn", used >= 0.8 && used < 1);
-  $("bar-spent").classList.toggle("bad", used >= 1);
+  const spent = today.spent ? groupCost(today.spent) : "$0";
+  $("bar-spent").textContent = spent + (today.limit ? ` of ${money(today.limit)}` : "");
+  $("rail-spent").hidden = !today.limit;
+  countTo($("rail-spent-now"), today.spent?.dollars >= 0.01 ? `$${today.spent.dollars.toFixed(2)}` : spent);
+  $("rail-spent-limit").textContent = today.limit ? `of ${money(today.limit)} a day` : "";
+  for (const place of [$("bar-spent"), $("rail-spent-now")]) {
+    place.classList.toggle("warn", used >= 0.8 && used < 1);
+    place.classList.toggle("bad", used >= 1);
+  }
 }
 
 /* Start page: what Jarvis can do for you right now. Each offer is one click. */
@@ -2175,6 +2183,7 @@ document.addEventListener("keydown", typeAnywhere);
 window.addEventListener("resize", showAskBox);
 $("pick-file").addEventListener("click", () => window.pywebview.api.pick_file());
 $("home-button").addEventListener("click", goHome);
+$("rail-spent").addEventListener("click", openSpending);
 document.querySelector(".brand").addEventListener("click", goHome);
 $("talk-freely").addEventListener("click", () => window.pywebview.api.set_conversation(!talkingFreely));
 $("bar-mode").addEventListener("change", (event) => quickSetting("listen_mode", event.target.value));

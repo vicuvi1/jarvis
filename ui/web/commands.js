@@ -175,7 +175,7 @@
   input.oninput = search;
   document.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229) return;
-    if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.code === "Space") {
+    if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && ["Space", "KeyK"].includes(event.code)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) dialog.open ? dismiss() : open();

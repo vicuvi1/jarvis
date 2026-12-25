@@ -26,7 +26,7 @@ header { cursor:move }
 #heard:empty + #said,.asking #said { max-height:80px }
 #expand { color:var(--muted) }
 #buttons { margin-left:auto }
-#yes,#look { background:var(--accent); color:var(--ink) }
+#yes,#look { background:var(--accent-fill); color:var(--ink) }
 @media (prefers-reduced-motion:no-preference) {
   body:is([data-state=listening],[data-state=speaking],[data-state=thinking]) i { animation:pulse 1.3s ease-in-out infinite alternate }
   @keyframes pulse { to { background:var(--accent) } }

@@ -1,0 +1,10 @@
+/* The accents to choose from in Appearance (<html data-accent>, look.js). Mint is the default and
+   stands in tokens.css. Each one also colours the ground a little, so the room fits. */
+
+:root[data-accent="gold"] { --bg: #100d08; --surface-1: #17130c; --surface-2: #211b12; --surface-3: #2e271b; --bubble: #1d1810; --raised: #372e20; --accent: #ecc987; --accent-hover: #f3d9a6; --ink: #1a1206; --warning: #ffb59a; --danger: #ff9797; }
+:root[data-accent="sky"] { --bg: #080e13; --surface-1: #0c141b; --surface-2: #131e27; --surface-3: #1d2b37; --bubble: #111b23; --raised: #243441; --accent: #8ecbf5; --accent-hover: #aedafa; --ink: #061420; }
+:root[data-accent="violet"] { --bg: #0c0a13; --surface-1: #12101c; --surface-2: #1b1828; --surface-3: #27223a; --bubble: #181524; --raised: #302a45; --accent: #c0b0fa; --accent-hover: #d3c8fc; --ink: #120b29; }
+
+:root[data-accent="gold"] body.light:not(.stage-on) { --bg: #efe9dd; --surface-2: #f6f2ea; --surface-3: #ece5d8; --accent: #7a5210; --accent-hover: #64420b; }
+:root[data-accent="sky"] body.light:not(.stage-on) { --bg: #dfe8ef; --surface-2: #eff4f8; --surface-3: #dfe8ef; --accent: #1a6290; --accent-hover: #134f76; }
+:root[data-accent="violet"] body.light:not(.stage-on) { --bg: #e7e4f2; --surface-2: #f3f1fa; --surface-3: #e6e2f2; --accent: #5b45b0; --accent-hover: #4b3896; }

@@ -1,24 +1,34 @@
 # The look of Jarvis
 
-One dark room with one light in it. The hologram (a thin ring in the simple window) is the only thing that glows. Everything else is quiet graphite, so your eyes go to what Jarvis is doing.
+One sheet of glass in a dim room (the user's design, "Glass dashboard", 2026-12-25). Shafts of light stand in the room,
+and the whole window lies on one glass sheet in front of them. The hologram (a thin ring in the simple window) is the only
+thing that glows, so your eyes go to what Jarvis is doing.
 
-All values live in `ui/web/tokens.css`. The other stylesheets use the names, never their own colours.
+All values live in `ui/web/tokens.css`, the other accents in `accents.css`. The other stylesheets use the names, never their
+own colours. The room, the sheet, the pill and how things arrive are in `glass.css`, the script for it in `glass.js`.
 Exceptions: the hologram, the round face, the sunrise and the Appearance backdrops. Those are light, not
 interface.
 
 ## Rules
 
-1. **One accent.** Periwinkle (`--accent`) means "you can press this", "this is chosen" or "the keyboard is
-   here". Never use it as decoration.
+1. **One accent.** Mint (`--accent`; the user can pick gold, sky or violet) means "this is chosen", "press this", "the
+   keyboard is here", or a good number. Never use it as decoration. The hologram has it too while it rests.
 2. **Colours with a meaning keep it.** Amber: waiting for your approval, or unsure. Coral: went wrong. Green: worked,
    or listening. Nothing else gets them.
 3. **One filled button in a view.** The other buttons have a border, or are only text.
-4. **No glow on cards.** Depth comes from the surface (`--bg` → `--surface-1` → `--surface-2` → `--surface-3`)
-   and a thin line. Only things floating over the page have a shadow (`--shadow-float`).
+4. **Glass, not glow.** Cards are darker glass (`--panel`), fields are sunk in (`--well`), and both have a hairline that is
+   lit at the top left (`border: 1px solid; border-color: var(--glass-edge)`). Only things floating over the page have a shadow (`--shadow-float`).
 5. **Normal sentences.** No capitals for headings or labels. The name on the big screen is the exception.
 6. **Never the same thing twice.** A job says its state once; a switch needs no "On" next to it.
 7. **What is long folds or scrolls.** Plugin settings are folded, lists fade out at the edge.
-8. **Movement only with `transform` and `opacity`**, and nothing endless while Jarvis rests (no graphics card).
+8. **Movement only with `transform` and `opacity`**, and nothing endless while Jarvis rests (no graphics card). The pill is
+   the exception: it is one small box that moves only when you choose something.
+9. **No live blur.** `backdrop-filter` under the moving hologram would cost the processor in every frame. The light behind
+   the glass is painted with soft edges instead, once.
+
+**The pill.** A group of choices gets `data-slide` in `index.html`: `row` (next to each other), `line` (tabs) or `list` (below
+each other). `glass.js` then lays the accent pill under the chosen button, whoever changes the choice. The edge in front
+moves first and the other follows, so it stretches on its way. It doesn't move on the first showing or when the window changes size.
 
 These movements have a meaning, run once and are off with Still, Minimal or reduced motion. A new picture or
 video is uncovered while it zooms out (`.reveal`). A new message grows out of its corner. When a task starts, a light flies from
@@ -33,10 +43,10 @@ tasks around it. The simple chat (`simple.css`) keeps only the chats and the con
 
 | What | Values |
 | --- | --- |
-| Text sizes | 12 caption, 13 small, 14 buttons, 15 reading, 18 title, 24 heading, 32 page title, 44 number |
-| Corners | 6 key caps, 10 buttons and fields, 14 rows, 20 cards and windows, round for chips |
-| Text contrast | at least 4.5 : 1 on every surface (`tests/test_design.py` checks it) |
-| Font | Segoe UI Variable, which Windows 11 has; Segoe UI before that |
+| Text sizes | 12 caption, 13 small, 14 buttons, 15 reading, 18 title, 24 heading, 36 page title, 45 number |
+| Corners | 7 key caps, 12 buttons and fields, 14 rows and the menu, 18 cards, 24 the window, round for chips |
+| Text contrast | at least 4.5 : 1 on every surface with every accent (`tests/test_design.py` checks it) |
+| Font | Urbanist (`ui/web/fonts`, SIL Open Font License, comes with the app); Segoe UI if it can't load |
 
 ## Checking a change
 
@@ -50,6 +60,6 @@ errors and text that is cut off. `--only home,board` takes just those.
 ## Decided for the 2026-12 redesign
 
 - The hologram stays the main view. The layout is the user's pick from 39 drafts (numbers 37 to 39), and the simple chat stays beside it.
-- Lime, blue and purple were three looks from three phases. They became one accent.
+- Lime, blue and purple were three looks from three phases. They became one accent, and the user picks its colour since the glass look.
 - The menu is in groups with icons: what you open, what Jarvis keeps about you, then private chat and settings.
 - The phone page (`plugins/companion/web`) and the offline inbox page (`brief.html`) keep their own look for now.

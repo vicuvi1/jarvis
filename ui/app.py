@@ -729,7 +729,7 @@ class JarvisApp:
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
             width=1180, height=800, min_size=(760, 560), fullscreen=False,
-            screen=main_screen(), background_color="#07080d",
+            screen=main_screen(), background_color="#09110c",
         )
         self.window.events.closing += self.on_closing
         self.window.events.loaded += self.accept_drops

@@ -10,12 +10,12 @@ from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 # The same values as in ui/web/tokens.css (tests/test_live_overlay.py compares them).
-TOP, BOTTOM, BUTTON = "#1f2430", "#0c0e15", "#12151e"
-TEXT, MUTED, INK = "#f1f3f9", "#aeb6c7", "#10131f"
-ACCENT, LISTENING, THINKING = "#a9b8ff", "#8fe6b4", "#b9a3ff"
-WARNING, SUCCESS, DANGER = "#ffc670", "#8fe6b4", "#ff937d"
-EDGE = (190, 204, 255, 70)  # over whatever is behind the bar
-LINE = "#434a5e"  # on the bar itself
+TOP, BOTTOM, BUTTON = "#1f2d25", "#0e1812", "#15211a"
+TEXT, MUTED, INK = "#f3f8f4", "#bac7be", "#07170d"
+ACCENT, LISTENING, THINKING = "#7de2a9", "#5fd9bf", "#c0b0fa"
+WARNING, SUCCESS, DANGER = "#f0c674", "#a9dc9b", "#f2a08a"
+EDGE = (226, 244, 232, 70)  # over whatever is behind the bar
+LINE = "#45544b"  # on the bar itself
 
 MARGIN = 16  # room for the shadow
 BAR_WIDTH, BAR_HEIGHT, CARD_WIDTH = 300, 44, 440
@@ -170,8 +170,8 @@ def ask(question: str, scale=1.0, pressed="") -> Image.Image:
     for name, box in buttons(question).items():
         box = [2 * value for value in box]
         yes = name == "yes"
-        fill = ("#e0ac5c" if pressed == name else WARNING) if yes else \
-               ("#2b3242" if pressed == name else BUTTON)
+        fill = ("#d4ac60" if pressed == name else WARNING) if yes else \
+               ("#2b3b32" if pressed == name else BUTTON)
         draw.rounded_rectangle(box, 20, fill, None if yes else LINE, 2)
         draw.text(((box[0] + box[2]) // 2, (box[1] + box[3]) // 2), "Yes" if yes else "No",
                   INK if yes else TEXT, font(28, True), anchor="mm")

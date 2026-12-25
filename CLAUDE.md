@@ -686,6 +686,10 @@ Each plugin = folder `plugins/<name>/` with:
   file stays as it is, table `suggestions`); the user's Keep writes it. A line is only changed when it still has the words it
   had, the version before is kept for Undo, tables are read-only
 - A task's steps show the worker's own short thoughts between them (`Work.add_thought`, status `"thought"`), never spoken
+- The glass look (the user's design, 2026-12-25; `glass.css`, `glass.js`, `accents.css`): `.room` is painted once, never add
+  `backdrop-filter` over the hologram. A group with `data-slide` gets the sliding pill: `layPill` finds the chosen button by its
+  aria state and gives it `on-pill`; a script that changes a choice only sets the aria state. The accent is the layout value
+  `accent` (`pickAccent` in `look.js`, `<html data-accent>`), also for the mini window. Tests: `tests/test_glass_look.py`
 - The look (`documentation/design.md`): colours, text sizes and corners come from `ui/web/tokens.css`; other
   stylesheets use the names, never their own values (`tests/test_design.py`). `scripts/ui_tour.py <folder>` takes
   a picture of every screen with made-up data

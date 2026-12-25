@@ -42,8 +42,10 @@ mark { border-radius: 3px; background: var(--warning-soft); color: var(--warning
 .panel-edge:hover, .panel-edge:focus-visible { outline: none; background: linear-gradient(90deg, transparent 3px, var(--accent) 3px 5px, transparent 5px); }
 
 /* The start page's "Since yesterday", and a habit's week */
-.since { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--raised); text-align: left; }
-.since-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-caption); color: var(--muted); }
+.since { align-self: flex-start; width: min(640px, 100%); margin-bottom: 8px; padding: 14px 18px 16px; border: 1px solid; border-color: var(--glass-edge); border-radius: var(--r-xl); background: var(--panel); }
+.since[hidden] { display: none; }
+.since-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-body); }
+.since-head b { font-weight: 600; }
 .since-lines { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .since-lines .link { padding: 2px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .since-lines .link:hover:not(:disabled) { color: var(--accent); text-decoration: underline; }

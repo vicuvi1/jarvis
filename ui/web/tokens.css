@@ -1,56 +1,59 @@
 /* The design tokens: every colour, text size, corner and shadow of the window (index.html) and
    Mini Jarvis (mini.html). The rules are in documentation/design.md. The other stylesheets use
-   these names and never their own values; the hologram, the eclipse, the sunrise and the
-   Appearance backdrops are the exceptions, because they are light and not interface. */
+   these names and never their own values; the hologram, the sunrise, the room behind the glass and
+   the choices in Appearance are the exceptions. The accents to choose from are in appearance.css. */
+@font-face { font-family: "Urbanist"; src: url("fonts/Urbanist-Latin.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+@font-face { font-family: "Urbanist"; src: url("fonts/Urbanist-LatinExt.woff2") format("woff2"); font-weight: 100 900; font-display: block; unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0; }
+
 :root {
-  /* Graphite, darkest at the back */
-  --bg: #07080d;
-  --surface-1: #0c0e15;
-  --surface-2: #12151e;
-  --surface-3: #1f2430;
-  /* The parts of the main window: what Jarvis says, what you say, and thin edges */
-  --bubble: #141823;
-  --bubble-mine: #343a78;
-  --raised: #232838;
-  --hairline: #171b25;
-  --edge: #2b3142;
-  --edge-strong: #3a4256;
-  --paper: #eceff7;
-  --paper-ink: #171a24;
-  --fill: rgba(190, 204, 255, 0.05);
-  --fill-strong: rgba(190, 204, 255, 0.1);
-  --line: rgba(190, 204, 255, 0.09);
-  --line-strong: rgba(190, 204, 255, 0.17);
-  --scrim: rgba(4, 5, 9, 0.66);
+  /* The ground, darkest at the back. Solid, for what lies over something else */
+  --bg: #09110c;
+  --surface-1: #0e1812;
+  --surface-2: #15211a;
+  --surface-3: #1f2d25;
+  /* Glass: panels you see the room through, and wells that are sunk into them */
+  --panel: linear-gradient(155deg, rgb(5 14 8 / 0.3), rgb(4 11 7 / 0.55));
+  --well: rgb(3 9 5 / 0.52);
+  --glass-edge: rgb(226 244 232 / 0.24) rgb(226 244 232 / 0.09) rgb(226 244 232 / 0.05) rgb(226 244 232 / 0.15);
+  --bubble: #121e17;
+  --raised: #26352c;
+  --hairline: rgb(226 244 232 / 0.1);
+  --edge: rgb(226 244 232 / 0.14);
+  --edge-strong: rgb(226 244 232 / 0.24);
+  --paper: #eef6f0;
+  --paper-ink: #16211a;
+  --fill: rgb(226 244 232 / 0.06);
+  --fill-strong: rgb(226 244 232 / 0.11);
+  --line: rgb(226 244 232 / 0.11);
+  --line-strong: rgb(226 244 232 / 0.2);
+  --scrim: rgb(2 6 4 / 0.66);
 
-  --text: #f1f3f9;
-  --soft: #c3cad9;
-  --muted: #aeb6c7;
-  --faint: #98a1b5;
-  --ink: #10131f;
+  --text: #f3f8f4;
+  --soft: #d3ddd6;
+  --muted: #bac7be;
+  --faint: #a3b2a8;
+  --ink: #07170d;
 
-  /* The one accent: what you can press, what is chosen, what has the keyboard */
-  --accent: #a9b8ff;
-  --accent-hover: #c2cdff;
-  --accent-soft: rgba(169, 184, 255, 0.13);
-  --accent-line: rgba(169, 184, 255, 0.36);
+  /* The one accent: what is chosen, the main button, a good number, what has the keyboard */
+  --accent: #7de2a9;
+  --accent-hover: #9aecbe;
 
-  /* Meanings. Amber only for "waiting for you", coral only for "went wrong". */
-  --success: #8fe6b4;
-  --warning: #ffc670;
-  --warning-soft: rgba(255, 198, 112, 0.09);
-  --warning-line: rgba(255, 198, 112, 0.4);
-  --danger: #ff937d;
-  --danger-soft: rgba(255, 147, 125, 0.11);
-  --danger-line: rgba(255, 147, 125, 0.36);
+  /* Meanings. Amber only for "waiting for you", rose only for "went wrong". */
+  --success: #a9dc9b;
+  --warning: #f0c674;
+  --warning-soft: rgb(240 198 116 / 0.12);
+  --warning-line: rgb(240 198 116 / 0.42);
+  --danger: #f2a08a;
+  --danger-soft: rgb(242 160 138 / 0.12);
+  --danger-line: rgb(242 160 138 / 0.4);
 
   /* What Jarvis is doing */
-  --listening: #8fe6b4;
-  --thinking: #b9a3ff;
-  --speaking: #86ccff;
+  --listening: #5fd9bf;
+  --thinking: #c0b0fa;
+  --speaking: #8ecbf5;
   --loading: var(--thinking);
-  --idea: #c4adff;
-  --thought: #6a58b4;
+  --idea: #c0b0fa;
+  --thought: #6f62ad;
 
   /* Text: caption, small, buttons, reading, messages, titles, headings, page titles, voice mode */
   --fs-caption: 12px;
@@ -60,63 +63,75 @@
   --fs-message: 16px;
   --fs-title: 18px;
   --fs-heading: 24px;
-  --fs-display: 32px;
-  --fs-hero: 42px;
-  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --fs-display: 36px;
+  --fs-hero: 45px;
+  --font: "Urbanist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: "Urbanist", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Mono", Consolas, monospace;
 
-  --r-sm: 6px;
-  --r-md: 10px;
+  --r-sm: 7px;
+  --r-md: 12px;
   --r-lg: 14px;
-  --r-xl: 20px;
+  --r-xl: 18px;
+  --r-window: 24px;
   --r-full: 999px;
+  --gap: 14px; /* between the edge of the window and the sheet of glass */
 
-  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
-  --shadow-float: 0 24px 64px -16px rgba(0, 0, 0, 0.75), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --shadow-float: 0 30px 80px -10px rgb(0 0 0 / 0.6);
+  /* Leaving slowly and arriving softly: --out for what comes, --in-out for what follows */
+  --ease: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --in-out: cubic-bezier(0.87, 0, 0.13, 1);
+}
+
+/* What follows from the accent. On the body too, because the light theme changes the accent there. */
+:root, body {
+  --accent-fill: linear-gradient(100deg, color-mix(in oklab, var(--accent) 86%, white), var(--accent));
+  --accent-soft: color-mix(in oklab, var(--accent) 17%, transparent);
+  --accent-line: color-mix(in oklab, var(--accent) 45%, transparent);
+  --bubble-mine: color-mix(in oklab, var(--accent) 30%, var(--surface-1));
 }
 
 /* The light theme (look.js). The big screen, the report board and the sunrise stay dark. */
 body.light:not(.stage-on) {
-  --bg: #f4f5f9;
-  --surface-1: #ffffff;
-  --surface-2: #f0f1f7;
-  --surface-3: #e6e8f1;
-  --bubble: #ffffff;
-  --bubble-mine: #dfe3ff;
-  --raised: #e6e8f1;
-  --hairline: #dfe2ec;
-  --edge: #cfd4e2;
-  --edge-strong: #b3bacd;
+  --bg: #e3ebe6;
+  --surface-1: #fbfdfb;
+  --surface-2: #f0f5f2;
+  --surface-3: #e2eae5;
+  --panel: linear-gradient(155deg, rgb(255 255 255 / 0.82), rgb(255 255 255 / 0.62));
+  --well: rgb(255 255 255 / 0.72);
+  --glass-edge: rgb(255 255 255) rgb(20 50 34 / 0.12) rgb(20 50 34 / 0.16) rgb(20 50 34 / 0.1);
+  --bubble: #fbfdfb;
+  --raised: #dfe8e2;
+  --hairline: rgb(20 50 34 / 0.12);
+  --edge: rgb(20 50 34 / 0.16);
+  --edge-strong: rgb(20 50 34 / 0.28);
   --paper: #ffffff;
-  --fill: rgba(38, 48, 96, 0.04);
-  --fill-strong: rgba(38, 48, 96, 0.09);
-  --line: rgba(38, 48, 96, 0.12);
-  --line-strong: rgba(38, 48, 96, 0.22);
-  --scrim: rgba(28, 32, 52, 0.42);
-  --text: #171a26;
-  --soft: #3a4154;
-  --muted: #474e62;
-  --faint: #596177;
+  --fill: rgb(20 50 34 / 0.05);
+  --fill-strong: rgb(20 50 34 / 0.1);
+  --line: rgb(20 50 34 / 0.12);
+  --line-strong: rgb(20 50 34 / 0.24);
+  --scrim: rgb(22 36 28 / 0.42);
+  --text: #13201a;
+  --soft: #31423a;
+  --muted: #3f5148;
+  --faint: #4d6056;
   --ink: #ffffff;
-  --accent: #3f4fc4;
-  --accent-hover: #3342ab;
-  --accent-soft: rgba(63, 79, 196, 0.1);
-  --accent-line: rgba(63, 79, 196, 0.4);
-  --success: #17683f;
-  --warning: #87500a;
-  --warning-soft: rgba(135, 80, 10, 0.1);
-  --warning-line: rgba(135, 80, 10, 0.4);
-  --danger: #b0301a;
-  --danger-soft: rgba(176, 48, 26, 0.09);
-  --danger-line: rgba(176, 48, 26, 0.35);
-  --listening: #17784a;
-  --thinking: #6a48c8;
-  --speaking: #1a6ea8;
-  --idea: #6a48c8;
+  --accent: #1b7044;
+  --accent-hover: #155c37;
+  --success: #2c6620;
+  --warning: #7f4b08;
+  --warning-soft: rgb(127 75 8 / 0.1);
+  --warning-line: rgb(127 75 8 / 0.4);
+  --danger: #a5301a;
+  --danger-soft: rgb(165 48 26 / 0.09);
+  --danger-line: rgb(165 48 26 / 0.35);
+  --listening: #0d6f61;
+  --thinking: #6246b8;
+  --speaking: #1a6495;
+  --idea: #6246b8;
   --thought: #a493e6;
-  --shadow-card: 0 1px 2px rgba(28, 32, 52, 0.06);
-  --shadow-float: 0 24px 64px -20px rgba(28, 32, 52, 0.35), 0 2px 8px rgba(28, 32, 52, 0.08);
+  --accent-fill: linear-gradient(100deg, var(--accent-hover), var(--accent));
+  --bubble-mine: color-mix(in oklab, var(--accent) 17%, white);
+  --shadow-float: 0 24px 64px -20px rgb(22 36 28 / 0.38), 0 2px 8px rgb(22 36 28 / 0.08);
   color-scheme: light;
 }

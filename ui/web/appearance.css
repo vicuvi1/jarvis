@@ -10,7 +10,8 @@
   margin:0;
   padding:20px;
   background:var(--surface-1);
-  border:1px solid var(--line-strong);
+  border:1px solid;
+  border-color:var(--glass-edge);
   border-radius:var(--r-xl);
   box-shadow:var(--shadow-float);
   color:var(--text);
@@ -32,6 +33,13 @@
 #signal-panel :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 #signal-panel :disabled { opacity:.5; }
 #signal-panel header button { font-size:var(--fs-title); line-height:1; padding:7px 11px; }
+.accent-picks { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:16px; }
+#signal-panel .accent-picks button { --pick:#7de2a9; padding:8px 4px; font-size:var(--fs-caption); background:var(--fill); }
+#signal-panel .accent-picks [data-pick=gold] { --pick:#ecc987; }
+#signal-panel .accent-picks [data-pick=sky] { --pick:#8ecbf5; }
+#signal-panel .accent-picks [data-pick=violet] { --pick:#c0b0fa; }
+.accent-picks button::before { content:""; display:block; width:26px; height:26px; margin:2px auto 7px; border-radius:50%; background:var(--pick); }
+#signal-panel .accent-picks [aria-pressed=true] { border-color:var(--pick); background:color-mix(in oklab,var(--pick) 14%,transparent); }
 .studio-looks { margin:18px 0; }
 #signal-panel .studio-looks button { flex:1; padding:9px 0; font-size:var(--fs-caption); background:var(--bg); }
 .studio-looks i {
@@ -45,9 +53,8 @@
 .studio-looks [data-look=Glacier] i { --light:#71ddff; transform:rotate(45deg) scale(.88); border-radius:26%; }
 .studio-looks [data-look=Quiet] i { --light:#69dfbd; box-shadow:none; background:radial-gradient(circle,#7de4cf 5%,transparent 50%); }
 #signal-panel .studio-looks [aria-pressed=true] { border-color:var(--accent); background:var(--accent-soft); color:var(--text); }
-.studio-tabs { background:var(--surface-1); padding:4px; border-radius:var(--r-lg); margin-bottom:10px; }
+#signal-panel .studio-tabs { width:100%; margin-bottom:10px; }
 #signal-panel .studio-tabs button { flex:1; border:none; background:none; color:var(--muted); }
-#signal-panel .studio-tabs [aria-pressed=true] { background:var(--surface-3); color:var(--text); }
 #signal-panel label { display:flex; flex-direction:row; align-items:center; gap:10px; min-height:46px; font-size:var(--fs-small); color:var(--muted); }
 #signal-panel label select[id] { margin-left:auto; width:56%; }
 #signal-panel input[type=range] { margin-left:auto; width:43%; accent-color:var(--accent); height:18px; }
@@ -68,9 +75,9 @@
   #signal-panel .studio-looks button { padding:6px 0; }
 }
 /* The background also colours the menu and the tasks. In the light window it stays light. */
-body:is(.stage-on, :not(.light))[data-backdrop="violet"] { --bg:#090612; --surface-1:#100c1a; }
-body:is(.stage-on, :not(.light))[data-backdrop="ink"] { --bg:#000; --surface-1:#08090d; }
-body:is(.stage-on, :not(.light))[data-backdrop="slate"] { --bg:#08131a; --surface-1:#0d1920; }
+body:is(.stage-on, :not(.light))[data-backdrop="violet"] { --bg:#0c0a13; --surface-1:#12101c; }
+body:is(.stage-on, :not(.light))[data-backdrop="ink"] { --bg:#000; --surface-1:#0a0c0b; }
+body:is(.stage-on, :not(.light))[data-backdrop="slate"] { --bg:#080e13; --surface-1:#0d161c; }
 body[data-density=compact] .chat { gap:3px; }
 body[data-density=compact] .message { line-height:1.4; margin-block:0 8px; }
 body[data-density=airy] .chat { gap:14px; }

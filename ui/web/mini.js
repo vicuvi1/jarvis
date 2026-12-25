@@ -9,6 +9,7 @@ const mini = {
   onEvent(event) {
     if (event.type === "arrive") {
       document.body.dataset.motion = event.still ? "still" : "auto";
+      document.documentElement.dataset.accent = event.accent || "mint";
       document.body.classList.toggle("light", event.theme === "light" ||
         (event.theme === "windows" && matchMedia("(prefers-color-scheme: light)").matches));
       document.body.classList.remove("arriving");

@@ -131,7 +131,7 @@ class MiniJarvis:
             self.window = webview.create_window(
                 "Mini Jarvis", self.page, js_api=self.api, width=WIDTH, height=HEIGHT,
                 min_size=(WIDTH, HEIGHT), frameless=True, easy_drag=False, on_top=True, focus=False,
-                hidden=True, resizable=False, background_color="#14161b")
+                hidden=True, resizable=False, background_color="#0e1812")
             self.window.events.loaded += self.style
         if not on:
             self.asking = self.dismissed = False
@@ -211,8 +211,9 @@ class MiniJarvis:
                 {"label": timer["label"], "due": timer["due"]} for timer in self.timers()][:2]})
             look = (self.settings.get("signal_appearance") or {}).get("current", {})
             still = self.settings.get("graphics") == "minimal" or look.get("motion") == "still"
-            light = (self.settings.get("layout") or {}).get("theme") or "dark"
-            self.events.put({"type": "arrive", "still": still, "theme": light})
+            layout = self.settings.get("layout") or {}
+            self.events.put({"type": "arrive", "still": still, "theme": layout.get("theme") or "dark",
+                             "accent": layout.get("accent") or "mint"})
 
     def dragged_place(self, area, size) -> tuple[int, int] | None:
         """Where the user left it, if that is still wholly on the screen they work on."""
