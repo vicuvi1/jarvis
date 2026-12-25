@@ -330,7 +330,8 @@ def make_app(companion) -> web.Application:
         sdp = offer.get("sdp")
         if offer.get("type") != "offer" or not isinstance(sdp, str) or not 0 < len(sdp) <= MAX_OFFER:
             return problem(400, "That isn't an offer for a call")
-        status, payload = await companion.live_call(request["device"], {"type": "offer", "sdp": sdp})
+        status, payload = await companion.live_call(request["device"], {"type": "offer", "sdp": sdp},
+                                                    offer.get("by_name") is True)
         return web.json_response(payload, status=status)
 
     async def call_ws(request: web.Request):

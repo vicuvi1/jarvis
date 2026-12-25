@@ -8,11 +8,14 @@ The router answers plugin intents itself (no Haiku); see brain/pipeline.py. A re
 with the dictation key stops at the DictationSwitch and is typed instead (voice/dictation.py).
 """
 import asyncio
+import ctypes
 import os
+import sys
 import threading
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable
+from difflib import SequenceMatcher
 from functools import partial
 
 import aiohttp
@@ -43,7 +46,15 @@ from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.transports.local.audio import LocalAudioTransportParams
 from pipecat.workers.runner import WorkerRunner
 
-from brain.confirm import PendingAction, interruption_stop, is_backchannel, is_no, is_stop, is_yes
+from brain.confirm import (
+    PendingAction,
+    interruption_stop,
+    is_backchannel,
+    is_no,
+    is_stop,
+    is_yes,
+    words_only,
+)
 from brain.mcp_servers import McpManager
 from brain.pipeline import add_mcp_tools, build_brain
 from brain.romanian import is_romanian
@@ -72,7 +83,7 @@ from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategor
 from voice.live_words import show_words
 from voice.my_voice import MyVoice
 from voice.name import without_name
-from voice.parakeet import ParakeetSTTService, transcribe, transcribe_any
+from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe, transcribe_any
 from voice.profiles import device_pair, is_speaker_output, microphones_connected, same_microphone
 from voice.push_to_talk import PushToTalkGate
 from voice.silence import SilentReply
@@ -107,6 +118,10 @@ QUICK_RESTARTS_BEFORE_SLOWING_DOWN = 3
 PRIVATE_ON_PC = "Jarvis is in private mode on the PC, so it can't answer the phone now."
 NOTHING_TO_SAY = "(Nothing to answer.)"
 CUT_ON_PHONE = "(You went on before I answered.)"
+HEARD_AT_THE_PC = "(The PC heard you too and answers there.)"
+HEARD_TWICE_SECS = 8
+SAME_WORDS = 0.8
+ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x1
 REMOTE_CHANNELS = ("telegram", "phone")
 CHANNEL_OF = {"typed": "typed", "button": "window", "jarvis": "jarvis", "key": "voice", "voice": "voice"}
 NO_MICROPHONE = "No microphone found. Plug one in: Jarvis tries again every 30 seconds."
@@ -186,6 +201,7 @@ class VoiceEngine:
         self.manager.bus.subscribe("live_call", self._on_live_call)
         self.manager.bus.subscribe("live_call_end", self._on_live_call_end)
         self.live_calls: dict[int, object] = {}  # paired phone → its voice/live_call.py LiveCall
+        self.heard_by_name = {"pc": ("", 0.0), "phone": ("", 0.0)}
         self.remote_queue: deque[dict] = deque()
         self.remote_turn: dict | None = None
         self.request: dict = {}
@@ -847,8 +863,34 @@ class VoiceEngine:
         if self.private or self.switching_privacy:
             await self._publish_reply(PRIVATE_ON_PC, request)
             return
+        if self._listens_by_name(request["call"]) and self._heard_twice(request["text"], "phone"):
+            await self._publish_reply(HEARD_AT_THE_PC, request)
+            return
         self.remote_queue.append(request)
         self._next_remote()
+
+    def _listens_by_name(self, device) -> bool:
+        return bool(getattr(self.live_calls.get(device), "by_name", None))
+
+    def _heard_twice(self, text: str, where: str) -> bool:
+        """The PC's microphone and a phone next to it both hear "Jarvis, set a timer": it runs once.
+        where: "pc" or "phone". True: the other one just heard these words too."""
+        now = time.monotonic()
+        self.heard_by_name[where] = (text, now)
+        words, when = self.heard_by_name["phone" if where == "pc" else "pc"]
+        return (now - when < HEARD_TWICE_SECS
+                and SequenceMatcher(None, words_only(text), words_only(words)).ratio() >= SAME_WORDS)
+
+    def _done_by_phone(self, text: str) -> bool:
+        """The PC's microphone heard this sentence. True: a listening phone heard it too and it already
+        runs from there. While the phone's one still waits in line, the PC takes it over."""
+        if not any(map(self._listens_by_name, self.live_calls)) or not self._heard_twice(text, "pc"):
+            return False
+        copies = [one for one in self.remote_queue if self._listens_by_name(one["call"])]
+        for copy in copies:
+            self.remote_queue.remove(copy)
+            asyncio.ensure_future(self._publish_reply(HEARD_AT_THE_PC, copy))
+        return not copies
 
     def _next_remote(self):
         """Ask the next phone question if Jarvis is free."""
@@ -1387,7 +1429,8 @@ class VoiceEngine:
             self._show_work()
 
     def _on_transcript(self, frame: TranscriptionFrame) -> bool:
-        """False: the words were only "mm-hmm" while Jarvis spoke; they go no further."""
+        """False: the words were only "mm-hmm" while Jarvis spoke, or a phone next to the PC heard them
+        too and does it; they go no further."""
         self._cancel_transcript_timeout()
         frame.text = without_name(frame.text.strip())
         if frame.metadata.get("origin") == "mic":
@@ -1405,6 +1448,12 @@ class VoiceEngine:
                 frame.text = "Stop."
             if self.interrupted_speech and self.turn_opened_by == "voice":
                 frame.metadata["over_speech"] = True
+            if self._done_by_phone(frame.text):
+                self.interrupted_speech = False
+                self.turn = {}
+                self.turns.set(text=raw, answered_by="phone")
+                self.on_event({"type": "status", "value": "idle"})
+                return False
         self.interrupted_speech = False
         self.restarts_in_a_row = 0
         if frame.metadata.get("origin") == "mic":
@@ -1497,14 +1546,18 @@ class VoiceEngine:
 
     async def _on_live_call(self, event: dict):
         """The user calls Jarvis from a paired phone (plugins/companion). event: device, offer (WebRTC),
-        address, ask(words, request_id). It gets "answer"; without one the phone calls the older way."""
+        address, ask(words, request_id), by_name (the phone only waits for "Jarvis"). It gets "answer";
+        without one the phone calls the older way."""
         if self.private or self.switching_privacy or not self.brain or not self.started_with:
             return
         settings, http, call = self.started_with[0], aiohttp.ClientSession(), None
         try:
             from voice.live_call import LiveCall
 
-            call = LiveCall(event["ask"], partial(self._cut_call, event["device"]))
+            by_name = (self.hear or transcribe) if event.get("by_name") else None
+            if by_name and not self.hear:
+                await asyncio.to_thread(load_parakeet)
+            call = LiveCall(event["ask"], partial(self._cut_call, event["device"]), by_name)
             stt, turn_model = await asyncio.gather(
                 asyncio.to_thread(make_stt, settings["stt"], http, self.language, self.both, self._stt_words()),
                 asyncio.to_thread(load_turn_model))
@@ -1524,9 +1577,12 @@ class VoiceEngine:
         spawn(self._run_live_call(event["device"], call, http), "live call")
 
     async def _run_live_call(self, device: int, call, http: aiohttp.ClientSession):
+        over = threading.Event()
+        threading.Thread(target=keep_pc_awake, args=(over,), daemon=True).start()
         try:
             await call.run()
         finally:
+            over.set()
             await http.close()
             if self.live_calls.get(device) is call:
                 del self.live_calls[device]
@@ -1789,6 +1845,13 @@ class VoiceEngine:
             if self.conversation:
                 self.gate.always_open = True
                 self.gate.open_follow_up()
+
+
+def keep_pc_awake(until: threading.Event):
+    """A phone that talks to a sleeping PC gets no answer. Windows ties this wish to its thread, so it ends here."""
+    if sys.platform == "win32":
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+        until.wait()
 
 
 def voice_name(tts) -> str | None:

@@ -76,6 +76,8 @@
     <section id="tab-home" class="tab" data-title="Home">
       <div class="hello"><h1 id="hello">Hello</h1><p id="weather"></p></div>
       <button type="button" id="call" class="talk"><span class="ring"><svg aria-hidden="true"><use href="#i-mic"/></svg></span><span id="talk-label">Talk to Jarvis</span></button>
+      <section class="card listen"><div><b>Listen for “Jarvis”</b><small>Put the phone near you and say “Jarvis, …”. Best on the charger: its screen stays on, dark, and your PC stays awake.</small></div>
+        <button type="button" id="listen-switch" class="switch" role="switch" aria-checked="false" aria-label="Listen for Jarvis"></button></section>
       <section id="install" class="card" hidden>
         <b>Put Jarvis on your home screen</b>
         <small id="install-how">Then it opens like any other app, and stays connected to your PC.</small>
@@ -150,6 +152,12 @@
       <input id="pin-answer" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="PIN" aria-label="PIN">
       <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" id="pin-ok" class="main">OK</button></menu>
     </form>
+  </dialog>
+
+  <dialog id="standby" aria-label="Listening for Jarvis">
+    <div class="standby-words"><span class="light" aria-hidden="true"></span>
+      <p id="standby-state" role="status"></p><p id="standby-you"></p><p id="standby-jarvis"></p></div>
+    <menu><button type="button" id="standby-close">Show the app</button><button type="button" id="standby-stop">Stop listening</button></menu>
   </dialog>
 
   <dialog id="screen-dialog" aria-label="Your PC's screen">

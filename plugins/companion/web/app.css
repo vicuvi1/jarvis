@@ -78,6 +78,8 @@ nav b { position: absolute; top: 5px; left: calc(50% + 7px); min-width: 18px; pa
 .talk.on[data-state="thinking"] .ring { background: var(--thinking); }
 .talk.on[data-state="speaking"] .ring { background: var(--speaking); }
 @keyframes hear { 50% { transform: scale(1.09); } }
+.listen { grid-template-columns: 1fr auto; align-items: center; }
+.listen div { display: grid; gap: 3px; }
 .chips { display: flex; gap: 8px; margin: 0 -18px; padding: 2px 18px; overflow-x: auto; scrollbar-width: none; }
 .chips button { flex: none; border-color: var(--line); border-radius: var(--r-full); font-size: var(--fs-ui); }
 .when { display: grid; grid-template-columns: 76px 1fr; align-items: center; }
@@ -156,6 +158,19 @@ dialog h2 { font-size: var(--fs-title); color: var(--text); }
 .option { display: flex; align-items: center; gap: 14px; margin-top: 16px; }
 .option div { flex: 1; display: grid; }
 .hint { margin-top: 14px; color: var(--muted); font-size: var(--fs-ui); }
+/* Next to the user, often in the dark: little light, and what was said can be read from a distance */
+#standby { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 28px 22px calc(22px + env(safe-area-inset-bottom)); border: 0; border-radius: 0; background: var(--bg); }
+#standby[open] { display: flex; flex-direction: column; }
+.standby-words { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: center; justify-items: center; gap: 18px; text-align: center; overflow-wrap: anywhere; }
+.standby-words .light { width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
+#standby[data-state="listening"] .light, #standby[data-state="hearing"] .light { background: var(--listening); }
+#standby[data-state="thinking"] .light { background: var(--thinking); }
+#standby[data-state="speaking"] .light { background: var(--speaking); }
+#standby-state { color: var(--soft); }
+#standby-you { color: var(--muted); }
+#standby-jarvis { font-size: var(--fs-title); }
+#standby menu { justify-content: center; }
+#standby button { color: var(--muted); }
 #screen-dialog { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: calc(10px + env(safe-area-inset-top)) 0 env(safe-area-inset-bottom); border: 0; border-radius: 0; background: var(--bg); }
 #screen-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
 .screen-bar { display: flex; justify-content: space-between; padding: 0 14px; }

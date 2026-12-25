@@ -108,6 +108,7 @@ function expect(requestId, pending) {
 
 function showReply(pending, text) {
   const forCall = pending.dataset.call === "1";
+  if (call.byName) $("standby-jarvis").textContent = splitReply(text).spoken;
   pending.className = "msg jarvis";
   renderReply(pending, text);
   if (forCall) callSpeak(text);
@@ -170,7 +171,7 @@ function dropRecording() {
 
 $("record").onclick = async () => {
   if (recorder) return recorder.stop();
-  if (call.on) return stopCall();
+  if (call.on) return endCall();
   $("record").disabled = true; // a second tap while the phone asks for the microphone
   let stream;
   try {
@@ -222,11 +223,13 @@ const LONGEST_MS = 30000;
 const SHORTEST_MS = 250; // a click or a cough
 const NOTHING_SAID_MS = 8000; // then the recording starts again, so it never gets long
 
-const LIVE_WORDS = { listening: "Listening…", hearing: "I hear you…", thinking: "Jarvis is thinking…", speaking: "Jarvis is speaking…" };
+const LIVE_WORDS = { waiting: "Say “Jarvis” and what you want", listening: "Listening…", hearing: "I hear you…", thinking: "Jarvis is thinking…", speaking: "Jarvis is speaking…" };
 const CALL_BACK_MS = [300, 1000, 2000, 4000, 8000]; // the line dropped: how long before each new try
 
 function callState(state, words) {
   call.state = state;
+  $("standby").dataset.state = state;
+  $("standby-state").textContent = words;
   $("call-state").textContent = $("talk-label").textContent = words;
   $("call").dataset.state = state;
 }
@@ -316,32 +319,70 @@ function playCallAudioBlob(blob) {
   });
 }
 
-async function startCall() {
+/* byName: the phone lies nearby and waits for "Jarvis, ...". That needs the live line, never turns. */
+async function startCall(byName = false) {
   if (call.on) return;
   call.on = true;
+  call.byName = byName;
   const mine = (call.id = {});
-  // Both only work right after a tap on an iPhone, so before the question about the microphone
-  speechSynthesis.speak(new SpeechSynthesisUtterance(""));
-  call.context = new AudioContext();
+  if (!byName) {
+    // Both only work right after a tap on an iPhone, so before the question about the microphone
+    speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    call.context = new AudioContext();
+  }
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   } catch {
     if (call.id !== mine) return;
-    stopCall();
+    endCall();
     return toast("Allow the microphone for Jarvis in your phone's settings.", true);
   }
   if (call.id !== mine) return stream.getTracks().forEach((track) => track.stop()); // ended while the phone asked
   call.stream = stream;
   stream.getAudioTracks()[0].onended = () => call.id === mine && micGone();
-  await call.context.resume();
+  await call.context?.resume();
   if (call.id !== mine) return;
   $("call").classList.add("on");
   $("call-bar").hidden = false;
-  callState("calling", "Calling Jarvis…");
+  callState("calling", byName ? "Connecting to your PC…" : "Calling Jarvis…");
+  if (byName) showStandby();
   stayOn();
-  if (!(await goLive(mine))) takeTurns();
+  if (await goLive(mine)) return;
+  if (byName) callBack(mine);
+  else takeTurns();
 }
+
+/* Listening for the name goes on until it is switched off: also after the page was closed or another app
+   had the microphone, it starts again as soon as the page is open. */
+const LISTEN = "jarvis-listen";
+
+function listenForName(on) {
+  if (!on) return endCall();
+  localStorage.setItem(LISTEN, "on");
+  if (call.on) stopCall();
+  startCall(true);
+}
+
+function listenAgain() {
+  if (token && !call.on && localStorage.getItem(LISTEN)) startCall(true);
+}
+
+/* The user ended it, so it doesn't start again by itself. */
+function endCall() {
+  localStorage.removeItem(LISTEN);
+  stopCall();
+}
+
+function showStandby() {
+  $("listen-switch").setAttribute("aria-checked", "true");
+  $("standby-you").textContent = $("standby-jarvis").textContent = "";
+  if (!$("standby").open) $("standby").showModal();
+}
+
+$("listen-switch").onclick = () => listenForName(!(call.on && call.byName));
+$("standby-stop").onclick = endCall;
+$("standby-close").onclick = () => $("standby").close();
 
 /* True when the live line is there, or the call ended meanwhile. */
 async function goLive(mine) {
@@ -351,31 +392,37 @@ async function goLive(mine) {
       state: (name) => call.id === mine && callState(name, LIVE_WORDS[name] || ""),
       heard: (words, requestId) => call.id === mine && liveHeard(words, requestId),
       lost: () => call.id === mine && callBack(mine),
-    });
+    }, call.byName);
   } catch (error) {
     if (call.id !== mine) return true;
-    if (error.status !== 403) return false;
+    if (call.byName) callState("calling", error.status ? error.message : "I can't reach your PC. I keep trying…");
+    if (call.byName || error.status !== 403) return false;
     stopCall();
     toast(error.message, true);
     return true;
   }
   if (call.id !== mine) line.close();
-  else call.live = line;
+  else {
+    call.live = line;
+    if (call.byName) setTimeout(() => call.live === line && line.audio.paused && toast("Tap the screen once, so you can hear Jarvis."), 1000);
+  }
   return true;
 }
 
 /* The line dropped (another network, Jarvis was closed): the call goes on by itself once it can. */
 async function callBack(mine) {
   call.live = null;
-  callState("calling", "Calling Jarvis back…");
-  for (const wait of CALL_BACK_MS) {
-    await pause(wait);
+  if (!call.byName) callState("calling", "Calling Jarvis back…");
+  for (let tries = 0; call.byName || tries < CALL_BACK_MS.length; tries += 1) {
+    await pause(CALL_BACK_MS[Math.min(tries, CALL_BACK_MS.length - 1)]);
     if (call.id !== mine || (await goLive(mine))) return;
   }
   takeTurns();
 }
 
 function liveHeard(words, requestId) {
+  $("standby-you").textContent = words;
+  $("standby-jarvis").textContent = "";
   addMessage("you", words);
   expect(requestId, addMessage("jarvis waiting", "Thinking…"));
 }
@@ -400,6 +447,7 @@ async function stayOn() {
 
 function micGone() {
   stopCall();
+  if (localStorage.getItem(LISTEN)) return toast("Another app took the microphone. I listen again once you open this page.", true);
   toast("The phone took the microphone away. Tap Talk to Jarvis to go on.", true);
 }
 
@@ -408,7 +456,7 @@ async function wakeCall() {
   if (!call.stream) return;
   if (call.stream.getAudioTracks()[0].readyState === "ended") return micGone();
   stayOn();
-  await call.context.resume().catch(() => {});
+  await call.context?.resume().catch(() => {});
   if (call.live) call.live.audio.play().catch(() => {});
   else if (call.state === "listening") callListen();
 }
@@ -429,6 +477,8 @@ function stopCall() {
   call.stream = call.context = call.lock = null;
   stopPhoneAudio();
   speechSynthesis.cancel();
+  $("listen-switch").setAttribute("aria-checked", "false");
+  if ($("standby").open) $("standby").close();
   $("call").classList.remove("on");
   $("talk-label").textContent = "Talk to Jarvis";
   $("call-bar").hidden = true;
@@ -570,8 +620,10 @@ async function callSpeak(text) {
   }
 }
 
-$("call").onclick = () => (call.on ? stopCall() : startCall());
-$("hang-up").onclick = stopCall;
+$("call").onclick = () => (call.on ? endCall() : startCall());
+$("hang-up").onclick = endCall;
+// A browser may keep Jarvis silent until the page has been touched
+document.addEventListener("pointerdown", () => call.live?.audio.paused && call.live.audio.play().catch(() => {}));
 $("call-state").onclick = () => {
   if (!call.on || call.state !== "speaking") return;
   if (call.live) return call.live.quiet();
@@ -878,6 +930,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     if (token && !stream) start();
     if (call.on) wakeCall();
+    else listenAgain();
   } else if (!call.on) {
     stream?.abort();
     stream = null;
@@ -938,10 +991,13 @@ takeCode();
 const params = new URLSearchParams(location.search);
 const wanted = params.get("tab");
 const wantCall = params.get("call") === "1";
+if (params.get("listen") === "1") localStorage.setItem(LISTEN, "on");
 takeShared();
 if (token) {
   start();
   if (wanted) openTab(wanted);
+  if (params.get("listen") === "1") history.replaceState(null, "", "/");
+  listenAgain();
   if (wantCall) {
     history.replaceState(null, "", "/");
     toast("Tap Talk to Jarvis to start your live voice call.");

@@ -8,6 +8,10 @@ the same. Jarvis's voice is what the desk's voice makes for that answer (voice/e
 
 When the user starts to talk, Jarvis's voice pauses at once. Real words end that answer; a cough
 or "mm-hmm" lets it go on where it was.
+
+A phone that lies nearby can also listen for the name (by_name): then only a sentence that starts with
+"Jarvis" is asked, and follow-ups for a few seconds after an answer. What else is said near the phone is
+dropped here on the PC, like at its own microphone.
 """
 import asyncio
 import fractions
@@ -31,7 +35,7 @@ from pipecat.workers.runner import WorkerRunner
 from brain.confirm import is_backchannel, is_stop
 from core.approvals import new_id
 from voice.name import without_name
-from voice.wake_word import NORMAL_VAD, SAMPLE_RATE, WakeWordGate
+from voice.wake_word import FOLLOW_UP_SECS, NORMAL_VAD, SAMPLE_RATE, WakeWordGate
 
 VOICE_RATE = 48000  # what Opus, the call's sound format, works with
 PIECE = VOICE_RATE // 50  # 20 ms
@@ -123,13 +127,18 @@ class CallWords(FrameProcessor):
 
 
 class LiveCall:
-    """One call. States the phone shows: listening, hearing (the user talks), thinking, speaking."""
+    """One call. States the phone shows: waiting (for the name), listening, hearing (the user talks),
+    thinking, speaking."""
 
-    def __init__(self, ask: Callable[[str, str], Awaitable], cut: Callable[[], Awaitable[None]]):
+    def __init__(self, ask: Callable[[str, str], Awaitable], cut: Callable[[], Awaitable[None]],
+                 by_name: Callable | None = None):
         """ask(words, request_id): asks Jarvis.
-        cut(): the user has something else to say, so the answer being made ends."""
+        cut(): the user has something else to say, so the answer being made ends.
+        by_name(samples): speech recognition for the first words; then a sentence needs the name."""
         self.ask = ask
         self.cut = cut
+        self.by_name = by_name
+        self.follow_up_over: asyncio.TimerHandle | None = None
         self.connection = SmallWebRTCConnection(connection_timeout_secs=CONNECT_SECS)
         self.voice = PhoneVoice(self.voice_changed)
         self.gate: WakeWordGate | None = None
@@ -153,8 +162,8 @@ class LiveCall:
         for ending in ("disconnected", "closed", "failed"):
             self.connection.add_event_handler(ending, self.line_ended)
         self.connection.add_event_handler("app-message", self.phone_says)
-        self.gate = WakeWordGate("auto", None, turn_model, self.user_talks, self.user_stopped, hear=hear)
-        self.gate.always_open = True
+        self.gate = WakeWordGate("auto", self.by_name, turn_model, self.user_talks, self.user_stopped, hear=hear)
+        self.gate.always_open = not self.by_name
         self.gate.on_speakers = True
         if hasattr(stt, "on_nothing_heard"):
             stt.on_nothing_heard = self.nothing_heard
@@ -176,8 +185,9 @@ class LiveCall:
             await asyncio.wait({running, over}, return_when=asyncio.FIRST_COMPLETED)
         finally:
             over.cancel()
-            if self.no_words:
-                self.no_words.cancel()
+            for timer in (self.no_words, self.follow_up_over):
+                if timer:
+                    timer.cancel()
             self.voice.stop()
             await self.runner.cancel()
             await asyncio.gather(running, return_exceptions=True)
@@ -261,15 +271,29 @@ class LiveCall:
         speaker doesn't. In an open conversation the gate only needs the right VAD settings."""
         if self.voice.sound:
             self.gate.open_while_speaking()
+        elif self.by_name:
+            self.follow_up()
         else:
             self.gate.listen(0, NORMAL_VAD)
         self.show()
+
+    def follow_up(self):
+        """Jarvis just spoke: for a moment the next question needs no name."""
+        self.gate.open_follow_up()
+        if self.follow_up_over:
+            self.follow_up_over.cancel()
+        self.follow_up_over = asyncio.get_running_loop().call_later(FOLLOW_UP_SECS + 0.1, self.show)
+
+    @property
+    def needs_name(self) -> bool:
+        return not self.gate.always_open and time.monotonic() > self.gate.follow_up_until
 
     def show(self, state: str = ""):
         """Tell the phone what happens now, once per change."""
         if not state and self.gate.held:
             state = "hearing"
-        state = state or ("speaking" if self.voice.sound else "thinking" if self.asked else "listening")
+        state = state or ("speaking" if self.voice.sound else "thinking" if self.asked
+                          else "waiting" if self.needs_name else "listening")
         if state != self.state:
             self.state = state
             self.tell({"type": "state", "state": state})

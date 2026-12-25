@@ -15,6 +15,7 @@
   ],
   "shortcuts": [
     {"name": "Talk to Jarvis", "url": "/?tab=chat", "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]},
+    {"name": "Listen for Jarvis", "url": "/?listen=1", "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]},
     {"name": "Control", "url": "/?tab=control", "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]}
   ]
 }

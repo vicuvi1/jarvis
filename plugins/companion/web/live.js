@@ -6,8 +6,9 @@ const GATHER_MS = 2000;
 const LINE_MS = 12000; // the PC may have to load its speech recognition first
 const SHAKY_MS = 4000; // a line that stopped may come back by itself
 
-/* Resolves once both sides are joined. on: state(name), heard(words, requestId), lost(). */
-async function openLine(stream, on) {
+/* Resolves once both sides are joined. on: state(name), heard(words, requestId), lost().
+   byName: only sentences that start with "Jarvis" are for Jarvis. */
+async function openLine(stream, on, byName = false) {
   const pc = new RTCPeerConnection();
   const audio = new Audio();
   const messages = pc.createDataChannel("jarvis");
@@ -44,7 +45,7 @@ async function openLine(stream, on) {
     await pc.setLocalDescription(await pc.createOffer());
     await gathered(pc);
     const { sdp, type } = pc.localDescription;
-    const answer = await (await post("/api/call/offer", { sdp, type })).json();
+    const answer = await (await post("/api/call/offer", { sdp, type, by_name: byName })).json();
     await pc.setRemoteDescription(answer);
     await joined(pc);
   } catch (error) {
