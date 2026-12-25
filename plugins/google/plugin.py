@@ -605,8 +605,13 @@ class GooglePlugin(BasePlugin):
         def add(api):
             zone = api.events().list(calendarId="primary", maxResults=1).execute().get("timeZone") or "UTC"
             made = []
-            for event in args["events"]:
-                body = {"summary": event["title"], "location": event.get("location", ""), **repeated(event, zone)}
+            try:
+                bodies = [{"summary": event["title"], "location": event.get("location", ""), **repeated(event, zone)}
+                          for event in args["events"]]
+            except (ValueError, KeyError, TypeError) as error:
+                return ToolResult(f"Nothing was added: one event can't be read ({error}). Fix it and add them all again.",
+                                  is_error=True)
+            for event, body in zip(args["events"], bodies):
                 try:
                     made.append(write(api.events().insert(calendarId="primary", body=body))["id"])
                 except Exception:

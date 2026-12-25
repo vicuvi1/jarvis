@@ -227,6 +227,8 @@ class PeoplePlugin(BasePlugin):
             if not email:
                 return None
         relation = groups.get("relation", "").lower() or None
+        if not email and not self.find(groups["name"]):
+            return None  # "Coffee is my best friend": without an address, or a person saved before, Claude decides
         of_relation = re.fullmatch(rf"my {RELATION}", groups["name"], re.IGNORECASE)
         if of_relation:  # "My sister's email is...": the person who is the sister
             known = [p for p in self.people() if p[5] == "user"

@@ -18,7 +18,7 @@ MAX_LINE = 200
 NOT_SET_UP = ("Finance Helper isn't connected yet. Copy the private link from its settings, under payments from your "
               "phone, into the money plugin's settings.")
 NOT_REACHED = "I couldn't reach Finance Helper, so I don't know if it was saved. Look there before you say it again."
-AMOUNT = rf"(?P<amount>\d+(?:[.,]\d+)?|{NUMBER_WORDS})"
+AMOUNT = rf"(?P<amount>\d{{1,3}}(?:,\d{{3}})+|\d+(?:[.,]\d+)?|{NUMBER_WORDS})"
 NOT_MONEY = r"(?!(?:hours?|minutes?|days?|times?|kg|kilos?|km|steps|pages|cups?|glass(?:es)?)\b)"
 CURRENCY = r"(?P<currency> ?(?:lei|leu|mdl|ron|euros?|eur|€|dollars?|usd|\$|pounds?|gbp))"
 CODES = {"lei": "lei", "leu": "lei", "mdl": "mdl", "ron": "ron", "euro": "eur", "euros": "eur", "eur": "eur", "€": "eur",
@@ -36,6 +36,8 @@ def good_link(link: str) -> bool:
 
 
 def number(said: str) -> str | None:
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+", said):  # "1,500" is fifteen hundred
+        return said.replace(",", "")
     said = said.replace(",", ".")
     if re.fullmatch(r"\d+(?:\.\d+)?", said):
         return said

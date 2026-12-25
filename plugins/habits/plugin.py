@@ -129,10 +129,11 @@ class HabitsPlugin(BasePlugin):
         return " ".join(f"{habit['name'].capitalize()}: {self.progress(habit)}." for habit in habits[:5])
 
     async def did_intent(self, match: IntentMatch) -> str | None:
-        """Only when the words are those of exactly one habit, at most one more; else Claude answers."""
+        """Only when the words are those of exactly one habit, at most one more, or at least half of
+        its words ("I went to bed" is not "read before bed"); else Claude answers."""
         said = words(match.groups["what"])
         fits = [habit for habit in self.everything() if said and words(habit["name"])
-                and (said <= words(habit["name"])
+                and (said <= words(habit["name"]) and len(said) * 2 >= len(words(habit["name"]))
                      or words(habit["name"]) <= said and len(said) <= len(words(habit["name"])) + 1)]
         if len(fits) != 1:
             return None

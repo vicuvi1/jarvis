@@ -17,6 +17,7 @@ from core.settings import env_var
 
 MODEL = "claude-haiku-5-5"
 CHECK_EVERY_SECS = 60
+TRY_AGAIN_SECS = 10 * 60
 MAX_SENTENCES = 200
 MAX_SENTENCE_LENGTH = 300
 MAX_LINES = 5
@@ -72,6 +73,7 @@ class JournalPlugin(BasePlugin):
         )
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS evenings (day TEXT)")
         self.client = llm.claude_client(timeout=20)
+        self.try_again_at = 0.0
         self.task = asyncio.create_task(self.watch_evenings())
 
     async def teardown(self):
@@ -81,20 +83,26 @@ class JournalPlugin(BasePlugin):
     async def watch_evenings(self):
         while True:
             await asyncio.sleep(CHECK_EVERY_SECS)
-            if self.ctx.pause_reason():
-                continue
-            now = datetime.now()
-            today = now.date().isoformat()
-            done = self.ctx.store.execute("SELECT 1 FROM evenings WHERE day = ?", (today,))
-            if (not self.ctx.settings.get("evening_journal")
-                    or now.hour < self.ctx.settings.get("evening_hour") or done.fetchone()):
-                continue
-            self.ctx.store.execute("INSERT INTO evenings VALUES (?)", (today,))
-            try:
-                await self.write(now.date())
-            except Exception:
-                self.ctx.service_error()
-                self.ctx.log.exception("The evening journal failed")
+            await self.evening(datetime.now())
+
+    async def evening(self, now: datetime):
+        """Writes today's journal once. When Claude couldn't be asked, the day stays open and it
+        tries again 10 minutes later."""
+        if self.ctx.pause_reason() or time.time() < self.try_again_at:
+            return
+        today = now.date().isoformat()
+        done = self.ctx.store.execute("SELECT 1 FROM evenings WHERE day = ?", (today,))
+        if (not self.ctx.settings.get("evening_journal")
+                or now.hour < self.ctx.settings.get("evening_hour") or done.fetchone()):
+            return
+        try:
+            if await self.write(now.date()) is None:
+                self.try_again_at = time.time() + TRY_AGAIN_SECS
+                return
+        except Exception:
+            self.ctx.service_error()
+            self.ctx.log.exception("The evening journal failed")
+        self.ctx.store.execute("INSERT INTO evenings VALUES (?)", (today,))
 
     def saved(self, day: date) -> str | None:
         row = self.ctx.store.execute(
