@@ -45,7 +45,7 @@ from pipecat.workers.runner import WorkerRunner
 
 from brain.confirm import PendingAction, interruption_stop, is_backchannel, is_no, is_stop, is_yes
 from brain.mcp_servers import McpManager
-from brain.pipeline import add_mcp_tools, build_brain
+from brain.pipeline import add_mcp_tools, build_brain, ends_with_question
 from brain.romanian import is_romanian
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
 from core import log, offline, providers
@@ -67,7 +67,7 @@ from voice.delivery import speak_names
 from voice.dictation import DictationSwitch, clean_up, edit_command, spoken_commands
 from voice.ducking import MusicDucker
 from voice.echo import EchoCancellingTransport, QuietAudio
-from voice.edge import EdgeVoice, LocalReplayFrame, edge_for, edge_voice_for
+from voice.edge import EdgeVoice, LocalReplayFrame, Online, edge_for, edge_voice_for
 from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
 from voice.live_words import show_words
 from voice.my_voice import MyVoice
@@ -555,10 +555,12 @@ class VoiceEngine:
             stt.on_nothing_heard = self._on_nothing_heard
         if language == "en" and hasattr(tts, "add_text_transformer"):
             tts.add_text_transformer(pronounce_english)
-        if both and edge and hasattr(tts, "second_for"):
+        if both and hasattr(tts, "second_for"):
             other = edge_voice_for({**settings, "language": "en" if language == "ro" else "ro"})
-            tts.second = EdgeVoice(other, settings["edge_rate"], settings["edge_pitch"])
-            tts.second_for = is_romanian if language == "en" else lambda text: not is_romanian(text)
+            if other:
+                tts.second = EdgeVoice(other, settings["edge_rate"], settings["edge_pitch"])
+                tts.second_for = is_romanian if language == "en" else lambda text: not is_romanian(text)
+                tts.online = getattr(tts, "online", None) or Online()
         if hasattr(tts, "style"):
             def style():
                 prefs = self.manager.app_settings
@@ -1317,6 +1319,10 @@ class VoiceEngine:
         self.on_event(error)
         if not from_claude:
             return
+        self.writing = False
+        self._answer_is_over()
+        if self.remote_turn and not self.reply_text.strip():
+            self.reply_text = spoken
         self.on_event({"type": "status", "value": "idle"})
         now = time.monotonic()
         if offline or now - self.error_spoken_at > SPOKEN_ERROR_EVERY_SECS:
@@ -1423,8 +1429,12 @@ class VoiceEngine:
         frame.text = without_name(frame.text.strip())
         if frame.metadata.get("origin") == "mic":
             raw = frame.metadata["raw"]
+            asked_question = bool(
+                self.brain and getattr(self.brain, "context", None)
+                and ends_with_question(self.brain.context.messages)
+            )
             if (self.interrupted_speech and self.turn_opened_by == "voice" and is_backchannel(raw)
-                    and not self.approvals.open):
+                    and not self.approvals.open and not asked_question):
                 self.interrupted_speech = False
                 self.turn = {}
                 self.turns.set(text=raw, answered_by="backchannel")
@@ -1492,8 +1502,12 @@ class VoiceEngine:
         """A plugin wants Jarvis to speak on its own (a timer is done, a reminder is due).
         While the engine is (re)starting, it is spoken as soon as the engine is ready, and
         while a phone question is answered without sound, right after that."""
-        self._on_say(text)
+        self._on_say(text, append_reply=False)
         self.played_by = "announcement"
+        if self.brain and not self.private:
+            await self.brain.router.push_frame(
+                LLMMessagesAppendFrame(messages=[{"role": "assistant", "content": text}], run_llm=False)
+            )
         if self.brain and not self._phone_is_quiet():
             await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
         else:
@@ -1573,11 +1587,11 @@ class VoiceEngine:
             self.work.finish("cancelled", "You didn't answer, so I left it.")
             self._show_work()
 
-    def _on_say(self, text: str):
+    def _on_say(self, text: str, *, append_reply: bool = True):
         event = {"type": "assistant", "text": text}
         if text == self.asked:
             event["private"] = True
-        else:
+        elif append_reply:
             self.reply_text += f" {text}"
         self.on_event(event)
         self.on_event({"type": "assistant_end"})

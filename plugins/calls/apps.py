@@ -413,12 +413,23 @@ class ViberLine(AppLine):
                 continue
             time.sleep(LOOK_EVERY_SECS)
             # Some newer Viber builds start a free call directly without a dropdown menu
-            if self.hang_up_button() and self._window_shows_number(number):
-                return
+            if self.hang_up_button():
+                if self._window_shows_number(number):
+                    return
+                self.hang_up()
+                raise CallProblem(
+                    "Viber started calling before I could verify the chat, so I hung up. "
+                    "Please check Viber.",
+                    started=True,
+                )
             lines = self.buttons("", MENU_ITEM)
             if not lines:
-                lines = [c for c in self.buttons("", BUTTON)
-                         if c.name and not c.made_as.startswith((CALL_BUTTON, "ViberOut", IN_CALL_BUTTON))]
+                bx, by, _bw, bh = button.place
+                lines = [
+                    c for c in self.buttons("", BUTTON)
+                    if c.name and not c.made_as.startswith((CALL_BUTTON, "ViberOut", IN_CALL_BUTTON))
+                    and abs(c.place[0] - bx) <= 260 and abs(c.place[1] - (by + bh)) <= 220
+                ]
             last_seen = [c.name for c in lines if c.name]
             paid = next((c for c in lines if PAID_CALL in c.name.lower() and digits(c.name)), None)
             free = next(

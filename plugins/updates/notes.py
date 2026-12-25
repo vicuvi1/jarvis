@@ -5,6 +5,24 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.8.2", "date": "2026-12-25", "items": [
+        "Smarter confirmations and fewer awkward moments: phrases like 'No problem, what's the weather?' "
+        "or 'Nu stiu ce sa fac azi' no longer cancel pending approvals, parallel confirmation prompts no "
+        "longer talk over each other, slow confirmed actions speak 'Still working on it' directly "
+        "without re-calling Claude, and background research speaks a natural confirmation while keeping "
+        "context-dependent follow-ups ('Research that') in your conversation.",
+        "Full Romanian daily parity: added 'Hei/Salut Jarvis' wake greetings, polite Romanian commands "
+        "('Poti sa pui un cronometru de 5 minute?', 'Ai putea sa deschizi Notepad?'), Romanian "
+        "acknowledgements ('Mersi', 'Am inteles'), named approvals ('da la email', 'nu la apel'), "
+        "Romanian decline replies, Romanian call-limit weekdays ('luni'..'duminica'), Romanian travel "
+        "and parcel email alerts, and bilingual voice switching even when your primary TTS is local.",
+        "Higher voice and remote reliability: Claude API errors now cleanly reset busy state and "
+        "reply to Telegram/phone instead of freezing, background announcements stay out of remote "
+        "replies while being remembered by Claude on your next turn, short answers to Claude's "
+        "questions are no longer swallowed as backchannel, custom word corrections keep brand/acronym "
+        "casing (like 'VS Code' and 'iPhone'), and Viber hangs up immediately if a direct call starts "
+        "on an unverified chat.",
+    ]},
     {"version": "0.8.1", "date": "2026-12-25", "items": [
         "Fixed Viber and WhatsApp call chat verification: local phone formats (like 069 650 225 "
         "matching +37369650225) and localized/updated Viber free-call menus (English and Romanian) "

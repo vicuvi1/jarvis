@@ -79,9 +79,28 @@ def number(said: str) -> int:
     return int(said) if said.isdigit() else NUMBERS[said]
 
 
+RO_COURTESY = re.compile(
+    r"^(?:(?:te rog|te rog frumos),? )?(?:(?:poți|poti|ai putea|vrei) (?:să|sa)(?: ?mi)? |(?:te rog )?(?:să|sa) )+",
+    re.IGNORECASE,
+)
+# After "poți să / te rog să", Romanian uses the 2nd-person subjunctive ("pui", "setezi",
+# "deschizi") instead of the imperative ("pune", "setează", "deschide").
+RO_SUBJUNCTIVE = {
+    "pui": "pune", "setezi": "setează", "pornești": "pornește", "pornesti": "pornește",
+    "oprești": "oprește", "opresti": "oprește", "deschizi": "deschide", "dai": "dă",
+    "faci": "fă", "închizi": "închide", "inchizi": "închide", "continui": "continuă",
+    "reiei": "reia",
+}
+
+
 def translate(text: str) -> tuple[str, str] | None:
     """(English command, Romanian reply template) for a Romanian instant command, or None."""
-    said = words_only(text)
+    cleaned = words_only(text)
+    said = RO_COURTESY.sub("", cleaned).strip()
+    if said != cleaned and said:
+        first, *rest = said.split(" ", 1)
+        if first in RO_SUBJUNCTIVE:
+            said = " ".join([RO_SUBJUNCTIVE[first], *rest])
     for command in COMMANDS:
         found = command.compiled.fullmatch(said)
         if not found:
