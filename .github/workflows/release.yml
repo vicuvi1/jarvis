@@ -17,6 +17,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the history and the tags: what changed in each version is read from them
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -46,5 +48,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $setup = Get-ChildItem dist\JarvisSetup-*.exe | Select-Object -First 1
-          gh release view $env:GITHUB_REF_NAME 2>$null; if ($LASTEXITCODE -ne 0) { gh release create $env:GITHUB_REF_NAME --title $env:GITHUB_REF_NAME --notes-file release-notes.md }
-          gh release upload $env:GITHUB_REF_NAME $setup.FullName --clobber
+          gh release view $env:GITHUB_REF_NAME 2>$null
+          if ($LASTEXITCODE -eq 0) { gh release upload $env:GITHUB_REF_NAME $setup.FullName --clobber }
+          else { gh release create $env:GITHUB_REF_NAME $setup.FullName --title $env:GITHUB_REF_NAME --notes-file release-notes.md }

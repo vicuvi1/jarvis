@@ -440,7 +440,7 @@ async def test_a_refusal_from_github_is_not_the_newest_version(jarvis, monkeypat
         raise aiohttp.ClientError("GitHub answered 403")
 
     updates = plugin_of(jarvis, "updates")
-    monkeypatch.setattr(module_of(updates), "latest_release", refused)
+    monkeypatch.setattr(module_of(updates), "all_releases", refused)
     assert await updates.check_intent(None) == module_of(updates).NOT_REACHED
 
 

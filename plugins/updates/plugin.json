@@ -1,7 +1,7 @@
 {
   "name": "updates",
-  "version": "2.0.0",
-  "description": "Updates: once a day Jarvis asks GitHub whether a newer Jarvis is out and tells you once. It installs one only when you say \"update Jarvis\" or click Update now in Settings > General: it downloads the installer from the Jarvis repository, checks it, installs it and starts Jarvis again. It sends nothing about you. Turn this plugin off to stop the check.",
+  "version": "3.0.0",
+  "description": "Updates: every four hours Jarvis asks GitHub whether a newer Jarvis is out, shows it in the menu and says it at most once a day. It installs one only when you say \"update Jarvis\" or click Update now: it downloads the installer from the Jarvis repository, checks it, saves a copy of your data, installs it and starts Jarvis again. If the new version doesn't start, the old one comes back. It sends nothing about you. Turn this plugin off to stop the check.",
   "class": "UpdatesPlugin",
   "enabled": true,
   "permissions": ["network", "secrets", "system"],

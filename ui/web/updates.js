@@ -1,101 +1,219 @@
-/* Updates: the card in Settings > General and the "What's new" panel. Python's side is
-   plugins/updates (state() gives everything shown here). The text a new release says about
+/* Updates: the button in the menu, the row in Settings > General, and the panel with what happens
+   during an update and exactly what changed in every version. Python's side is plugins/updates
+   (state() gives everything shown here; "all" adds the versions). What a newer version says about
    itself comes from GitHub: it is only ever put in as plain text. */
 
-const UPDATE_HOW = { updated: "Updated", reinstalled: "Installed again", "installed by hand": "Installed with the setup file", first: "First recorded" };
+const UPDATE_HOW = { updated: "Updated", reinstalled: "Installed again", "installed by hand": "Installed with the setup file", first: "First recorded", "went back": "Went back", failed: "Didn't finish", "put back": "Didn't start, old one put back" };
+const UPDATE_STEPS = [["downloading", "Download"], ["checking", "Check the file"], ["saving", "Save a copy of your data"], ["waiting", "Wait for a quiet moment"], ["installing", "Install and start again"]];
 let updateTimer = 0;
+let updateNow = null;
+let versionList = [];
+
+function updateTime(seconds) {
+  return new Date(seconds * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
 
 function updateLine(update) {
-  if (update.stage === "downloading") return `Downloading Jarvis ${update.latest}… ${update.percent} %`;
-  if (update.stage === "installing") return `Installing Jarvis ${update.latest}. Jarvis closes and starts again.`;
+  if (update.stage === "downloading") {
+    if (!update.done_mb) return `Getting Jarvis ${update.target}…`;
+    const left = update.left_secs > 90 ? `about ${Math.round(update.left_secs / 60)} min left` : `about ${Math.max(1, update.left_secs)} s left`;
+    return `${update.done_mb} of ${update.size_mb} MB${update.speed_mb ? ` · ${update.speed_mb} MB/s · ${left}` : ""}`;
+  }
+  if (update.stage === "checking") return "Checking that the file is the one GitHub lists…";
+  if (update.stage === "saving") return "Saving a copy of your data first…";
+  if (update.stage === "waiting") return update.in_the_way ? `Ready. Waiting for ${update.in_the_way} to end.` : "Ready. Waiting for a quiet moment.";
+  if (update.stage === "installing") return `Installing Jarvis ${update.target}. Jarvis closes and starts again in about a minute.`;
   if (update.stage === "failed") return update.message;
   if (update.reply) return update.reply;
   if (update.newer && !update.has_installer) return `Jarvis ${update.latest} is out, but its installer isn't on GitHub yet.`;
   if (update.newer) return `Jarvis ${update.latest} is out (${update.size_mb} MB).`;
-  if (update.latest) return "You have the newest version.";
-  if (!update.checked) return "Not checked yet.";
-  return `Last checked ${new Date(update.checked * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}.`;
+  if (update.latest) return `You have the newest version. Last checked ${updateTime(update.checked)}.`;
+  return update.checked ? `Last checked ${updateTime(update.checked)}.` : "Not checked yet.";
+}
+
+/* The button in the menu: only there when there is something to do or to follow. */
+function showUpdateButton(update) {
+  const can = update && !update.why_not;
+  const text = !can ? "" : update.busy ? (update.stage === "downloading" ? `Updating… ${update.percent} %` : "Updating…")
+    : update.stage === "failed" ? "Update didn't finish" : update.newer && update.has_installer ? `Update to ${update.latest}` : "";
+  $("rail-update").hidden = !text;
+  $("rail-update-text").textContent = text;
+  $("rail-update").classList.toggle("bad", update?.stage === "failed" && !update.busy);
+}
+
+function showUpdateSteps(update) {
+  const at = UPDATE_STEPS.findIndex(([stage]) => stage === update.stage);
+  $("update-steps").hidden = !update.busy;
+  $("update-steps").replaceChildren(...UPDATE_STEPS.map(([, name], number) => {
+    const step = make("li", number < at ? "done" : number === at ? "now" : "", name);
+    if (number === at) step.setAttribute("aria-current", "step");
+    return step;
+  }));
 }
 
 function showUpdates(update) {
   clearTimeout(updateTimer);
+  updateNow = update;
+  showUpdateButton(update);
   if (!update) {
-    $("update-status").textContent = "The updates plugin is off, or Jarvis is still starting.";
-    for (const id of ["update-check", "update-install", "update-force"]) $(id).disabled = true;
+    $("update-status").textContent = $("update-line").textContent = "The updates plugin is off, or Jarvis is still starting.";
+    for (const node of document.querySelectorAll("[data-update]")) node.disabled = true;
     return;
   }
-  const busy = ["downloading", "installing"].includes(update.stage);
+  const { busy, stage } = update, failed = stage === "failed";
   $("update-version").textContent = `Jarvis ${update.version || "(version unknown)"} · build ${update.build}`;
-  $("update-status").textContent = updateLine(update);
-  $("update-status").classList.toggle("bad", update.stage === "failed");
-  $("update-check").disabled = busy;
-  $("update-install").hidden = !(update.newer && update.has_installer);
-  $("update-install").disabled = busy || Boolean(update.why_not);
-  $("update-force").disabled = busy || Boolean(update.why_not);
-  $("update-install").title = $("update-force").title = update.why_not;
-  $("update-progress").hidden = update.stage !== "downloading";
+  $("update-from").textContent = update.version || "?";
+  const to = busy ? update.target : update.newer ? update.latest : "";
+  $("update-arrow").toggleAttribute("hidden", !to); // a drawing has no .hidden
+  $("update-to").hidden = !to;
+  $("update-to").textContent = to;
+  for (const line of [$("update-status"), $("update-line")]) {
+    line.textContent = updateLine(update);
+    line.classList.toggle("bad", failed);
+  }
+  for (const node of document.querySelectorAll("[data-update]")) {
+    const action = node.dataset.update;
+    const installs = ["install", "reinstall", "back"].includes(action);
+    node.disabled = installs && Boolean(update.why_not) || busy && (installs || action === "check");
+    if (installs) node.title = update.why_not;
+    if (action === "install") node.hidden = busy || !(update.newer && update.has_installer);
+    if (action === "install") node.textContent = failed ? "Try again" : "Update now";
+    if (action === "stop") node.hidden = !busy || stage === "installing";
+    if (action === "now") node.hidden = stage !== "waiting";
+    if (action === "check") node.hidden = busy;
+  }
+  $("update-back-row").hidden = !update.back;
+  $("update-back").textContent = `Go back to ${update.back}`;
+  $("update-progress").hidden = stage !== "downloading";
   $("update-progress").value = update.percent;
-  $("update-new").hidden = !(update.newer && update.latest_notes);
-  $("update-new-notes").textContent = update.latest_notes;
+  $("update-log").hidden = !update.log;
+  $("update-log-text").textContent = update.log;
+  showUpdateSteps(update);
   if (busy) updateTimer = setTimeout(refreshUpdates, 1000);
 }
 
-async function refreshUpdates() {
+async function refreshUpdates(action = "") {
   if (!window.pywebview?.api?.updates) return null;
-  const update = await window.pywebview.api.updates();
+  const update = await window.pywebview.api.updates(action);
   showUpdates(update);
   return update;
 }
 
-function whatsNewCard(note, fresh) {
-  const card = make("section", `card whats-new-version${fresh ? " fresh" : ""}`);
-  const title = make("h3", "", `Version ${note.version}`);
-  title.append(make("span", "", note.date));
-  const list = make("ul");
-  for (const item of note.items) list.append(make("li", "", item));
-  card.append(title, list);
+/* "Phone App 2.0: search all…" → the first words stand out; "Fixed: …" gets its own mark. */
+function changeItem(text) {
+  const item = make("li");
+  const [, lead, rest] = text.match(/^([^:.]{3,90}): (.+)$/s) || [];
+  if (lead === "Fixed" || lead === "Also fixed") item.append(make("em", "", "Fixed"), rest[0].toUpperCase() + rest.slice(1));
+  else if (lead) item.append(make("strong", "", lead), rest[0].toUpperCase() + rest.slice(1));
+  else item.textContent = text;
+  return item;
+}
+
+function commitLine(change) {
+  const item = make("li");
+  item.append(make("span", "", change.title));
+  const facts = [change.where, `${change.files} ${change.files === 1 ? "file" : "files"}`, `+${change.plus} −${change.minus}`, change.when, change.id];
+  item.append(make("small", "", facts.filter(Boolean).join(" · ")));
+  if (change.more) item.append(make("p", "", change.more));
+  return item;
+}
+
+function versionMark(entry, unseen) {
+  if (entry.state === "newer") return "New for you";
+  if (unseen) return "Just installed";
+  if (entry.state === "current") return "You have this";
+  return entry.installed ? `Installed ${new Date(entry.installed * 1000).toLocaleDateString([], { day: "numeric", month: "short" })}` : "";
+}
+
+function versionCard(entry, unseen, open, searching) {
+  const card = make("details", `card version ${unseen ? "newer" : entry.state}`);
+  card.open = open;
+  const head = make("summary");
+  head.append(make("b", "", entry.version), make("time", "", entry.date));
+  const mark = versionMark(entry, unseen);
+  if (mark) head.append(make("span", "mark", mark));
+  const list = make("ul", "whats-new-items");
+  list.append(...entry.items.map(changeItem));
+  card.append(head, list);
+  if (entry.changes.length) {
+    const exact = make("details", "every-change");
+    exact.open = searching && !entry.items.length;
+    const commits = make("ol");
+    commits.append(...entry.changes.map(commitLine));
+    exact.append(make("summary", "", `${searching ? "Changes found" : "Every change"} (${entry.changes.length})`), commits);
+    card.append(exact);
+  }
   return card;
 }
 
-function openWhatsNew(update, onlyUnseen = false) {
-  const unseen = new Set(update.unseen.map((note) => note.version));
-  const notes = onlyUnseen ? update.unseen : update.notes;
-  $("whats-new-title").textContent = onlyUnseen ? `Jarvis was updated to ${update.version}` : "What's new";
-  $("whats-new-notes").replaceChildren(...notes.map((note) => whatsNewCard(note, unseen.has(note.version))));
+/* The versions with these words in them, and in those only the lines that have them. */
+function findChanges(versions, words) {
+  if (!words) return versions;
+  const has = (...texts) => texts.join(" ").toLowerCase().includes(words);
+  return versions.map((entry) => has(entry.version) ? entry : {
+    ...entry, items: entry.items.filter((item) => has(item)),
+    changes: entry.changes.filter((change) => has(change.title, change.where, change.more, change.id)),
+  }).filter((entry) => entry.items.length || entry.changes.length);
+}
+
+function drawUpdateVersions() {
+  const words = $("update-find").value.trim().toLowerCase();
+  const found = findChanges(versionList, words), unseen = new Set(updateNow.unseen);
+  const newer = versionList.filter((entry) => entry.state === "newer");
+  $("update-count").textContent = words ? (found.length ? `Found in ${found.length} ${found.length === 1 ? "version" : "versions"}.` : "Nothing found.")
+    : newer.length ? `${newer.length} ${newer.length === 1 ? "version is" : "versions are"} newer than yours.`
+    : `All ${versionList.length} versions, newest first.`;
+  $("whats-new-notes").replaceChildren(...found.map((entry) => {
+    const fresh = unseen.has(entry.version);
+    return versionCard(entry, fresh, Boolean(words) || fresh || entry.state !== "older", Boolean(words));
+  }));
+}
+
+async function openUpdates() {
+  const update = await refreshUpdates("all");
+  if (!update) return;
+  versionList = update.versions;
+  $("whats-new-title").textContent = update.unseen.length ? `Jarvis was updated to ${update.version}` : "Updates";
+  $("update-find").value = "";
+  drawUpdateVersions();
   $("update-history").replaceChildren(...update.history.map((entry) => {
-    const row = make("li");
-    const how = UPDATE_HOW[entry.how] || entry.how;
-    row.append(make("span", "", `${entry.version} · ${how}${entry.from ? ` (from ${entry.from})` : ""}`),
-               make("time", "", new Date(entry.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })));
+    const row = make("li", ["failed", "put back"].includes(entry.how) ? "bad" : "");
+    row.append(make("span", "", `${entry.version} · ${UPDATE_HOW[entry.how] || entry.how}${entry.from ? ` (from ${entry.from})` : ""}`),
+               make("time", "", updateTime(entry.at)));
     return row;
   }));
-  $("update-history-card").hidden = onlyUnseen || !update.history.length;
+  $("update-history-card").hidden = !update.history.length;
   openPanel("whats-new");
+  if (update.unseen.length) window.pywebview.api.update_notes_seen();
 }
 
-/* After an update, once: what changed. Called when Jarvis has finished starting. */
+/* When Jarvis has finished starting: the button in the menu and, once after an update, what changed. */
 async function showUnseenUpdate() {
-  if (!window.pywebview?.api?.updates) return;
-  const update = await window.pywebview.api.updates();
-  if (!update?.unseen.length) return;
-  openWhatsNew(update, true);
-  window.pywebview.api.update_notes_seen();
+  const update = await refreshUpdates();
+  if (update?.unseen.length) openUpdates();
 }
 
-$("update-check").addEventListener("click", async () => {
-  $("update-status").textContent = "Asking GitHub…";
-  showUpdates(await window.pywebview.api.check_updates());
-});
+/* Python says something about updates changed (event "update"). */
+function onUpdateEvent(event) {
+  if (event.open) openUpdates();
+  else refreshUpdates();
+}
 
-for (const [id, force] of [["update-install", false], ["update-force", true]]) {
-  $(id).addEventListener("click", async () => {
-    $("update-status").textContent = "Asking GitHub…";
-    showUpdates(await window.pywebview.api.install_update(force));
+for (const button of document.querySelectorAll("[data-update]")) {
+  button.addEventListener("click", async () => {
+    const action = button.dataset.update;
+    if (["check", "install", "reinstall", "back"].includes(action)) $("update-status").textContent = $("update-line").textContent = "Asking GitHub…";
+    button.disabled = true;
+    const update = await refreshUpdates(action);
+    if (update && $("whats-new").hidden && update.busy) openUpdates();
+    else if (update && action === "check" && !$("whats-new").hidden) {
+      versionList = (await window.pywebview.api.updates("all")).versions;
+      drawUpdateVersions();
+    }
   });
 }
 
-$("update-notes-open").addEventListener("click", async () => {
-  const update = await refreshUpdates();
-  if (update) openWhatsNew(update);
-});
+$("rail-update").addEventListener("click", openUpdates);
+$("update-notes-open").addEventListener("click", openUpdates);
+$("update-find").addEventListener("input", drawUpdateVersions);
 $("whats-new-close").addEventListener("click", closePanels);

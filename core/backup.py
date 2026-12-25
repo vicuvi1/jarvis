@@ -215,9 +215,11 @@ def restore(zip_path: Path, data_dir: Path) -> Path:
 DEFAULT_BACKUP_DIR = Path.home() / "Documents" / "Jarvis" / "Backups"
 
 
-def export_backup(data_dir: Path | None = None, dest_dir: Path = DEFAULT_BACKUP_DIR) -> Path:
+def export_backup(data_dir: Path | None = None, dest_dir: Path = DEFAULT_BACKUP_DIR,
+                  without: tuple[str, ...] = ()) -> Path:
     """The settings page's one-click backup: a zip of jarvis.db and plugins/*.db (no recordings
-    or speech cache), written the same safe way as the daily one."""
+    or speech cache), written the same safe way as the daily one. `without`: plugin databases to
+    leave out."""
     data_dir = data_dir or DATA_DIR
     dest_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y-%m-%d-%H%M%S")
@@ -229,10 +231,25 @@ def export_backup(data_dir: Path | None = None, dest_dir: Path = DEFAULT_BACKUP_
             copy_database(main_db, work / "jarvis.db")
         (work / "plugins").mkdir()
         for store in sorted((data_dir / "plugins").glob("*.db")):
-            copy_database(store, work / "plugins" / store.name)
+            if store.name not in without:
+                copy_database(store, work / "plugins" / store.name)
         partial = archive.with_suffix(".zip.part")
         with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as zipped:
             for file in sorted(work.rglob("*.db")):
                 zipped.write(file, file.relative_to(work).as_posix())
         partial.replace(archive)
+    return archive
+
+
+BEFORE_UPDATES = "before updates"
+KEEP_BEFORE_UPDATES = 3
+SEARCH_INDEXES = ("files.db", "knowledge.db")  # hundreds of MB, and Jarvis builds them again
+
+
+def backup_before_update(data_dir: Path) -> Path:
+    """What Jarvis knows, saved right before a new version is installed (the newest 3 are kept)."""
+    folder = data_dir / BEFORE_UPDATES
+    archive = export_backup(data_dir, folder, SEARCH_INDEXES)
+    for old in sorted(folder.glob("jarvis-backup-*.zip"))[:-KEEP_BEFORE_UPDATES]:
+        old.unlink(missing_ok=True)
     return archive

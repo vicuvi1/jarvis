@@ -241,6 +241,29 @@ def answers(empty=False):
     }
 
 
+def updates_state(**changes):
+    """What plugins/updates state() gives, as version 0.7.6 with newer ones out."""
+    from plugins.updates.changes import from_git
+    from plugins.updates.notes import NOTES, version_numbers
+
+    own, changed = (0, 7, 6), from_git()
+    versions = [note | {"changes": changed.get(note["version"], []), "installed": NOW - 90000 if note["version"] == "0.6.2" else 0,
+                        "state": "newer" if (one := version_numbers(note["version"])) > own else "current" if one == own else "older"}
+                for note in NOTES]
+    return {"version": "0.7.6", "build": "f07c8e6", "why_not": "", "checked": NOW - 600, "latest": NOTES[0]["version"], "newer": True,
+            "has_installer": True, "size_mb": 214, "stage": "idle", "busy": False, "message": "", "reply": "", "done_mb": 0, "percent": 0,
+            "speed_mb": 0, "left_secs": 0, "target": "", "in_the_way": "", "log": "", "back": "0.6.2", "unseen": [], "versions": versions,
+            "history": [{"version": "0.7.7", "from": "0.7.6", "at": NOW - 4000, "how": "put back"},
+                        {"version": "0.7.6", "from": "0.6.2", "at": NOW - 9000, "how": "updated"},
+                        {"version": "0.6.2", "from": "0.5.1", "at": NOW - 90000, "how": "updated"}]} | changes
+
+
+def updates_screen(**changes):
+    def act(page):
+        page.evaluate("async update => { window.sampleAnswers.updates = update; await openUpdates(); }", updates_state(**changes))
+    return act
+
+
 def prefs_answers():
     from core import modes
     from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS
@@ -402,6 +425,22 @@ def screens(send):
         "simple-things": (False, False, run(simple + "openThings()")),
         "simple-light": (False, False, lambda page: (page.evaluate(light + simple), answer(page))),
         "simple-to-stage": (True, False, lambda page: (page.evaluate(simple + "setStage(true)"), answer(page))),
+    }
+    busy = {"busy": True, "target": "0.8.0"}
+    found |= {
+        "updates-new": (False, False, updates_screen()),
+        "updates-loading": (False, False, updates_screen(**busy, stage="downloading", done_mb=86, percent=40, speed_mb=11.4, left_secs=11)),
+        "updates-waiting": (False, False, updates_screen(**busy, stage="waiting", in_the_way="a phone call")),
+        "updates-failed": (False, False, updates_screen(stage="failed", log="Setup version: 6.4\nCopying file\nError 5: Access is denied.",
+            message="The update to Jarvis 0.8.0 didn't finish: a file couldn't be replaced (code 4). You still have 0.7.6.")),
+        "updates-changes": (False, False, lambda page: (updates_screen()(page), page.locator(".every-change > summary").nth(1).click(),
+                                                        page.locator(".every-change").nth(1).scroll_into_view_if_needed())),
+        "updates-find": (False, False, lambda page: (updates_screen()(page), page.fill("#update-find", "telegram"),
+                                                     page.evaluate("document.querySelector('#update-find').scrollIntoView()"))),
+        "updates-button": (False, False, lambda page: (updates_screen()(page), page.evaluate("closePanels()"))),
+        "updates-end": (False, False, lambda page: (updates_screen()(page), page.locator("#update-force").scroll_into_view_if_needed())),
+        "light-updates": (False, False, lambda page: (page.evaluate(light), updates_screen()(page))),
+        "simple-updates": (False, False, lambda page: (page.evaluate(simple), updates_screen()(page), page.evaluate("closePanels()"))),
     }
     found["broken"] = (False, False, run("showBroken('Windows didn\\'t give Jarvis the microphone or the speakers. Another app may be holding them, or one was unplugged.')"))
     found["broken-stage"] = (True, False, found["broken"][2])

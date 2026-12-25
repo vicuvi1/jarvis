@@ -39,14 +39,20 @@ Start menu shortcut and an uninstaller (Windows Settings → Apps → Jarvis).
 
 ## How an installed Jarvis updates itself (0.3.0 and newer)
 
-- It asks GitHub for the newest release once a day and says once that a newer one is out.
-- "Update now" in Settings → General (or "update Jarvis", after a yes) downloads
-  `JarvisSetup-<version>.exe` from that release, checks its size and SHA-256 against what
-  GitHub lists for the file, starts it and closes Jarvis. The installer shows its progress
-  window, asks nothing, and Jarvis starts again. "Install again" does the same when the
-  release isn't newer.
-- After the restart Jarvis writes the update into its list and shows what changed. If the
-  installer failed, it says so and the old version keeps running.
+- It asks GitHub for the releases every four hours, shows a newer one in the menu and says it at
+  most once a day.
+- "Update now" (or "update Jarvis", after a yes) downloads `JarvisSetup-<version>.exe` from that
+  release and checks its size and SHA-256 against what GitHub lists for the file. It saves a copy of
+  the databases in `data\before updates` (the newest 3 stay; without the two search indexes), waits
+  for a quiet moment, starts a small helper and closes Jarvis.
+- The helper puts the old app aside (`previous` in the app's folder), runs the installer, which shows
+  its progress window and asks nothing, and starts Jarvis. If the installer fails, or the new Jarvis
+  doesn't show its window within 3 minutes, the old one is put back and started (0.8.0 and newer).
+- After the restart Jarvis writes the update into its list and shows what changed, or says what went
+  wrong. The installer's own log is `data\plugins\update\install.log`.
+- "Every change" comes from git: the build packs `changes.json` (`plugins/updates/changes.py`), and the
+  release workflow writes the same list on the release page, where older versions read it. Both need
+  git's history and the tags, so don't build from a shallow clone.
 - Versions before 0.3.0 only tell: install 0.3.0 with the setup file once.
 
 ## Good to know

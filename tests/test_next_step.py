@@ -1,5 +1,6 @@
 """The suggested next step on turns that went wrong (core/next_step.py) and accepting it."""
 import json
+import time
 
 import pytest
 
@@ -73,7 +74,8 @@ def test_a_slow_sentence_that_could_be_instant(app):
     ("Next song", {"ago": LATER}, None),
 ])
 def test_each_kind_of_mistake_has_one_step(app, text, values, kind):
-    add(app.db, text, **{"reply": "Done.", **values})
+    ts = time.time() - values["ago"]  # not from the start of the run: that can be longer ago than "just now"
+    add(app.db, text, **{"reply": "Done.", "ts": ts, **values})
     assert (step(app) or {}).get("kind") == kind
 
 

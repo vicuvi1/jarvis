@@ -52,6 +52,7 @@ from core.usual import usually_now
 from core.work import ACTIVE
 from plugins.memory.plugin import MAX_FACT_LENGTH
 from plugins.selection.plugin import front_window
+from plugins.updates.install import say_running
 from plugins.watchers.plugin import emails, meetings_today
 from ui import STARTED_AT, autostart, broken, since, single_instance
 from ui.appearance import save_appearance
@@ -176,6 +177,7 @@ class Api:
 
     def ready(self) -> dict:
         logger.info(f"Startup: window ready {time.perf_counter() - STARTED_AT:.1f} s after launch")
+        say_running()
         self._app.window_ready = round(time.perf_counter() - STARTED_AT, 1)
         state = self._app.initial_state()
         threading.Thread(target=self._app.start_engine, daemon=True).start()
@@ -367,14 +369,8 @@ class Api:
         except OSError as error:
             return {"path": "", "error": str(error)}
 
-    def updates(self) -> dict | None:
-        return self._app.updates()
-
-    def check_updates(self) -> dict | None:
-        return self._app.updates("check")
-
-    def install_update(self, force: bool = False) -> dict | None:
-        return self._app.updates("reinstall" if force else "install")
+    def updates(self, action: str = "") -> dict | None:
+        return self._app.updates(action)
 
     def phone(self, action: str = "", device_id: int | None = None) -> dict | None:
         return self._app.phone(action, device_id)
@@ -672,6 +668,7 @@ class JarvisApp:
         self.manager.bus.subscribe("shared_picture", self.on_shared_picture)
         self.manager.bus.subscribe("phone_control", PhoneControl(self).answer)
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
+        self.manager.bus.subscribe("update_state", self.show_update)
         self.manager.bus.subscribe("work", self.show_work)
         self.manager.bus.subscribe("approvals", self.show_approvals)
         self.manager.bus.subscribe("board", self.show_board)
@@ -1400,20 +1397,26 @@ class JarvisApp:
         return info.plugin if info else None
 
     def updates(self, action: str = "") -> dict | None:
-        """The Updates card in Settings: its state, after "check", "install" or "reinstall"
-        (a click there is the yes that voice asks for). None while the plugin isn't running."""
+        """The window's updates: their state after one of these actions (a click there is the yes
+        that voice asks for). "all" adds every version with its changes. None while the plugin
+        isn't running."""
         plugin = self.plugin("updates")
         if not plugin or not self.engine or not hasattr(plugin, "stage"):
             return None
+        actions = {"check": plugin.check_now, "install": plugin.update, "back": plugin.go_back,
+                   "reinstall": lambda: plugin.update(force=True), "now": plugin.install_now,
+                   "stop": plugin.cancel}
         reply = ""
-        try:
-            if action == "check":
-                reply = self.engine.run(plugin.check_now())
-            elif action:
-                reply = self.engine.run(plugin.update(force=action == "reinstall"))
-        except TimeoutError:
-            reply = "GitHub took too long to answer."
-        return plugin.state() | {"reply": reply}
+        if action in actions:
+            try:
+                reply = self.engine.run(actions[action]())
+            except TimeoutError:
+                reply = "GitHub took too long to answer."
+        return plugin.state(everything=action == "all") | {"reply": reply}
+
+    async def show_update(self, more: dict):
+        """Something about updates changed: the window asks for the state itself."""
+        self.send({"type": "update", **more})
 
     def phone(self, action: str = "", device_id: int | None = None) -> dict | None:
         """The panel "Your phone" (plugins/companion panel()): its state, after "check", "pair",

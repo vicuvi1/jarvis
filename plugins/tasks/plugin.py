@@ -326,6 +326,7 @@ class TasksPlugin(BasePlugin):
         self.unsubscribe = self.ctx.bus.subscribe("engine", self.on_engine)
         self.stop_steering = self.ctx.bus.subscribe("steer", self.steer)
         self.stop_early = self.ctx.bus.subscribe("early_words", self.on_early_words)
+        self.stop_may_close = self.ctx.bus.subscribe("may_close", self.may_close)
         self.watcher = asyncio.create_task(self.watch_queue())
         self.pump()
 
@@ -339,6 +340,7 @@ class TasksPlugin(BasePlugin):
         self.unsubscribe()
         self.stop_steering()
         self.stop_early()
+        self.stop_may_close()
         self.stop_presenting()
         self.news.close()
         await self.client.close()
@@ -750,6 +752,12 @@ class TasksPlugin(BasePlugin):
     def live_job(self):
         """The job using the screen in live mode right now, if any."""
         return next((job for job in self.active.values() if job.live and job.computer.active), None)
+
+    async def may_close(self, question: dict):
+        """Bus topic "may_close": an update waits for the job on the user's screen, which is never
+        resumed. Background jobs go on after the restart."""
+        if any(job.live for job in self.active.values()):
+            question["busy"].append("a task on your screen")
 
     async def steer(self, said: dict):
         """Bus topic "steer": what the user said, before anything else answers it. While live
