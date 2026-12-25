@@ -200,10 +200,11 @@ class StudyPlugin(BasePlugin):
         self.quiz = None
         return f"Quiz over. {quiz.score()}"
 
-    async def decks_intent(self, match: IntentMatch) -> str:
+    async def decks_intent(self, match: IntentMatch) -> str | None:
+        """Without any cards "what should I study today?" is about the user's courses: Claude's."""
         decks = self.cards.decks(time.time())
         if not decks:
-            return NO_CARDS
+            return None if match.text.lower().startswith("what should") else NO_CARDS
         due = sum(count for _, _, count in decks)
         names = ", ".join(f"{name} with {many(count, 'card')}" for name, count, _ in decks[:6])
         more = f" and {len(decks) - 6} more" if len(decks) > 6 else ""

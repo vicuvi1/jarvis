@@ -103,9 +103,10 @@ def test_a_finished_download_is_found_and_unfinished_ones_are_not(tmp_path):
     before = {"old.png"}
     (tmp_path / "video.mp4.crdownload").write_bytes(b"x")
     (tmp_path / "video.mp4").write_bytes(b"done")
-    assert chrome.new_file(tmp_path, before, secs=5).name == "video.mp4"
+    (tmp_path / "Invoice.pdf").write_bytes(b"the user's own download")
+    assert chrome.new_file(tmp_path, before, "video", secs=5).name == "video.mp4"
     with pytest.raises(GaveUp):
-        chrome.new_file(tmp_path, before | {"video.mp4"}, secs=1.5)
+        chrome.new_file(tmp_path, before | {"video.mp4"}, "video", secs=1.5)
 
 
 async def test_the_picture_is_also_shown_in_the_window(gemini, jarvis):  # noqa: F811
@@ -222,7 +223,7 @@ def test_a_video_that_never_shows_up_is_found_by_reloading_the_page(monkeypatch,
     monkeypatch.setattr(chrome.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(chrome.time, "sleep", lambda secs: clock.__setitem__(0, clock[0] + secs))
     monkeypatch.setattr(chrome, "download_folder", lambda profile: tmp_path)
-    monkeypatch.setattr(chrome, "new_file", lambda folder, before: tmp_path / "Fox.mp4")
+    monkeypatch.setattr(chrome, "new_file", lambda folder, before, kind: tmp_path / "Fox.mp4")
     assert chrome.ask(page, "video", "A fox", "Profile 28", 1) == tmp_path / "Fox.mp4"
     assert page.reloads == 1
     assert chrome.FIRST_RELOAD_SECS + 20 < clock[0] < chrome.FIRST_RELOAD_SECS + 24

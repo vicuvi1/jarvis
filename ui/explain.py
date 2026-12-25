@@ -1,16 +1,9 @@
 """The explain key (Ctrl+3): one press asks Jarvis to explain the selected text, or the
 screen when nothing is selected. This module picks the question."""
-from plugins.selection.plugin import copy_selection, front_window
-from plugins.system.plugin import open_windows
+from plugins.selection.plugin import copy_selection, front_window, in_terminal
 
 EXPLAIN_SCREEN = "Explain what is on my screen."
 EXPLAIN_SELECTION = "Explain the selected text."
-TERMINALS = ("windowsterminal", "cmd", "powershell", "pwsh", "conhost", "wezterm-gui",
-             "alacritty", "mintty")
-
-
-def in_terminal(window: int) -> bool:
-    return next((name for handle, _, name in open_windows() if handle == window), "") in TERMINALS
 
 
 def selected_text() -> str:

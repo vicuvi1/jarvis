@@ -41,6 +41,7 @@ def test_old_facts_move_to_memories_once():
 async def test_each_memory_says_where_it_came_from(memory):
     memory.remember("my sister is Ana")
     memory.ctx.store.execute("INSERT INTO suggestions VALUES (1, ?, 'I like tea')", (time.time(),))
+    await memory.review_intent(type("M", (), {"text": "review memories"})())
     await memory.save_one_intent(type("M", (), {"groups": {"which": "first"}})())
     sources = {row["text"]: (row["source"], row["why"]) for row in memory.memories()}
     assert sources["my sister is Ana"] == ("said", "You asked me to remember it")
