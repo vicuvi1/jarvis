@@ -100,10 +100,33 @@ def translate(text: str) -> tuple[str, str] | None:
     return None
 
 
+CONFIRM_VOLUME = re.compile(
+    r"^(?P<unmute>Turn the sound back on and set|Set) the volume to (?P<n>\d+) percent\?",
+    re.IGNORECASE,
+)
+
+
+def confirm_for(english_prompt: str) -> str:
+    """Romanian wording for a confirmation prompt triggered by a Romanian command."""
+    if match := CONFIRM_VOLUME.match(english_prompt):
+        prefix = "Pornesc sunetul și pun" if match["unmute"].lower().startswith("turn") else "Pun"
+        return f"{prefix} volumul la {match['n']}%? Spune da sau nu."
+    lower = english_prompt.lower()
+    if lower.startswith("mute the speakers"):
+        return "Opresc sunetul? Spune da sau nu."
+    if lower.startswith("unmute the speakers"):
+        return "Pornesc sunetul? Spune da sau nu."
+    return english_prompt
+
+
 def reply_for(template: str, english_reply: str) -> str:
     """The Romanian reply, unless the plugin couldn't do it or nothing needed doing ("The
     sound is already off."): then its own words, which say why."""
-    if not template or COULD_NOT.search(english_reply) or " already " in english_reply:
+    if not template:
+        if english_reply.strip().lower() == "no timers running.":
+            return "Nu ai niciun cronometru activ."
+        return english_reply
+    if COULD_NOT.search(english_reply) or " already " in english_reply:
         return english_reply
     return template
 
@@ -128,11 +151,11 @@ def language_wanted(text: str) -> str | None:
 
 # Which of the two languages a text is in (setting both_languages): the voice changes with it.
 ROMANIAN_LETTERS = re.compile(r"[ăâîșşțţ]", re.IGNORECASE)
-ROMANIAN_WORDS = {"și", "si", "este", "sunt", "nu", "da", "am", "ai", "ce", "cum", "cand", "unde", "pentru", "din", "la", "cu",
+ROMANIAN_WORDS = {"și", "si", "este", "sunt", "nu", "da", "ai", "ce", "cum", "cand", "unde", "pentru", "din", "la", "cu",
                   "pe", "un", "o", "mai", "sau", "dar", "ca", "de", "te", "îți", "iti", "mi", "ma", "azi", "maine", "acum",
-                  "bine", "gata", "vreau", "poți", "poti", "grade", "ora", "minute", "care", "fost", "fi", "se", "sa", "în", "in"}
+                  "bine", "gata", "vreau", "poți", "poti", "grade", "ora", "minute", "care", "fost", "fi", "se", "sa", "în"}
 ENGLISH_WORDS = {"the", "is", "are", "and", "you", "your", "to", "of", "it", "that", "this", "for", "on", "with", "was", "what",
-                 "have", "has", "at", "be", "will", "can", "not", "i", "a", "do", "my", "me", "in", "or", "but", "from"}
+                 "have", "has", "at", "be", "will", "can", "not", "i", "a", "do", "my", "me", "in", "or", "but", "from", "am"}
 
 
 def is_romanian(text: str) -> bool:

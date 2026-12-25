@@ -402,9 +402,17 @@ class CompanionPlugin(BasePlugin):
         return request_id
 
     async def hear(self, audio: bytes) -> str:
-        language = self.ctx.settings.app_settings.get("language", "en")
+        app = self.ctx.settings.app_settings
+        language = app.get("language", "en")
+        extra = {}
+        if app.get("both_languages"):
+            extra["both"] = True
+        if custom := app.get("custom_words"):
+            extra["custom_words"] = custom
+        if corrections := app.get("corrections"):
+            extra["corrections"] = corrections
         try:
-            return await asyncio.to_thread(words, audio, language)
+            return await asyncio.to_thread(words, audio, language, **extra)
         except Exception as error:  # noqa: BLE001
             self.ctx.log.warning(f"Companion voice note failed: {type(error).__name__}")
             return ""

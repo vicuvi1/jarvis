@@ -15,14 +15,22 @@ MAXIMUM = re.compile(r"^(?:use )?(?:maximum intelligence|deep reasoning)\b[:, ]*
 THINK_HARDER = re.compile(
     r"^(?:please |can you |could you )?think (?:harder|more carefully|deeper|longer|it through)"
     r"(?: (?:about|on) (?P<question>.+?))?(?: please)?[.!?]*$", re.IGNORECASE)
-RESEARCH = re.compile(r"^(?:please )?(?:research|investigate|fact.check|cross.check) (.{6,})", re.IGNORECASE)
+RESEARCH = re.compile(
+    r"^(?:(?:hey jarvis,?|jarvis,?|please|can you|could you|would you)\s+)*"
+    r"(?:research|investigate|fact.check|cross.check|"
+    r"cerceteaz[aă]|investigheaz[aă]|verific[aă] (?:î|i)n detaliu) (.{6,})",
+    re.IGNORECASE,
+)
 CODE = re.compile(r"^(?:please )?(?:build|implement|fix|create|refactor|debug) .*\b"
                   r"(?:app|application|program|function|code|bug|script|website|api)\b", re.IGNORECASE)
 DEEP = re.compile(r"\b(?:think (?:hard|harder|carefully|deeply|it through)|reason (?:it|this|that) "
                   r"through|be thorough|thoroughly|step.by.step proof|root cause|trade.offs?|"
                   r"feasibility|risk analysis|business (?:opportunity|plan|idea|case)|"
                   r"pros and cons|compare|contrast|differences? between|"
-                  r"which (?:one )?is better|(?:write|draft) (?:me )?an essay)\b", re.IGNORECASE)
+                  r"which (?:one )?is better|(?:write|draft) (?:me )?an essay|"
+                  r"g[aâ]nde[sșş]te.te (?:mai )?(?:bine|atent|profund)|"
+                  r"analizeaz[aă] (?:î|i)n profunzime|avantaje [sșş]i dezavantaje|"
+                  r"pro [sșş]i contra|care (?:e|este) mai bun[aă]?)\b", re.IGNORECASE)
 CHEAPEST = re.compile(r"^(?:please )?(?:use|switch to|go back to) (?:the )?(?:cheapest|cheaper|"
                       r"everyday|normal) model(?: (?:for now|from now on|please))?[.!]*$", re.IGNORECASE)
 SPEND = re.compile(r",? ?(?:and )?(?:spend|use) (?:up to|at most|no more than|max(?:imum)?) "

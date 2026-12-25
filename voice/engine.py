@@ -465,8 +465,13 @@ class VoiceEngine:
         began, self.stages = time.perf_counter(), {}
         both = self.both = bool(settings.get("both_languages")) and settings.get("language") in ("en", "ro")
         wake_word = settings.get("listen_mode") == "wake_word"
-        parakeet = wake_word or both or (settings.get("stt") == "parakeet" and settings.get("language") == "en")
-        ears = asyncio.create_task(asyncio.to_thread(load_ears, parakeet and not both))
+        multi_parakeet = (
+            both
+            or settings.get("stt") == "parakeet-multi"
+            or (settings.get("stt") == "parakeet" and settings.get("language") == "ro")
+        )
+        parakeet = wake_word or multi_parakeet or (settings.get("stt") == "parakeet" and settings.get("language") == "en")
+        ears = asyncio.create_task(asyncio.to_thread(load_ears, parakeet and not multi_parakeet))
         if not self.plugins_loaded:
             await self.manager.load_all()
             self.plugins_loaded = True
@@ -496,7 +501,7 @@ class VoiceEngine:
         self.ducker.restore()
         turn_model = await ears
         self.stages["ears"] = round(time.perf_counter() - began, 1)
-        hear = transcribe_any if both else transcribe
+        hear = transcribe_any if multi_parakeet else transcribe
         self.gate = WakeWordGate(settings["gain"], hear if wake_word else None, turn_model,
                                  self._on_wake, self._after_turn, on_level=self._on_level,
                                  echo_lost_db=transport.echo.lost_db,
@@ -514,7 +519,8 @@ class VoiceEngine:
         logger.info(f"Voice: {label}")
         self.chunking = settings.get("speech_chunking", "current")
         stt, tts = await asyncio.gather(
-            asyncio.to_thread(make_stt, settings["stt"], self.session, language, both),
+            asyncio.to_thread(make_stt, settings["stt"], self.session, language, both,
+                              parse_words(settings.get("custom_words"))),
             asyncio.to_thread(make_tts, language, settings["tts"], voice_for(settings), edge, edge_mode, self.chunking),
         )
         if isinstance(stt, ParakeetSTTService):

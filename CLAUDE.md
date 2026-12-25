@@ -37,7 +37,12 @@ Haiku, easy to add many plugins over time.
   Haiku 5.5 binds thinking blocks to the exact history, and interrupted replies / memory changes
   edit it, which otherwise makes the next request fail with a 400 and stops the voice engine.
   Each transcript sent to Claude ends with a `[Now: <local date, time>]` note, so date/time
-  answers need no clock-tool round trip.
+  answers need no clock-tool round trip, plus `[Low-confidence words: ...]` when Parakeet flags
+  unsure tokens. Stable plugin data (`memory`, `personality`, etc.) stays in `system_instruction`
+  while volatile per-turn plugin data (`tasks`, `study`, `files`, `projects`, `second_opinion`)
+  attaches to the user turn so Anthropic's cached system + tools prefix stays valid. Unconfigured
+  external-integration plugins (`SKIP_WHEN_NOT_READY` in `brain/tool_bridge.py`) are excluded from
+  the voice tools schema until set up.
 - Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
   OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
   confirm gate). https only, except localhost; keys in the keyring. Second opinions, dictation
@@ -50,26 +55,35 @@ Haiku, easy to add many plugins over time.
   `llm.claude_client()` open and pass it in (tests put stand-ins there).
 - Model choice (`brain/intelligence.py` `choose`, setting `intelligence`: `"adaptive"` = Automatic,
   the default): plain rules on what the user said or typed at the PC, never on other text. Order:
-  "think harder" / "maximum intelligence" (Opus high), the daily limit, research (background job),
-  careful reasoning (Sonnet medium), else Haiku. Automatic upgrades need the daily limit on.
+  "think harder" / "maximum intelligence" (Opus high), the daily limit, research (background job,
+  including polite English prefixes and Romanian research requests), careful reasoning (Sonnet
+  medium, English & Romanian), else Haiku. Automatic upgrades need the daily limit on.
   "Use the cheapest model" holds for the conversation; "spend up to $N on this" becomes the job's
   `budget`. Each answer's cost line comes from `RouterProcessor.cost_line` via `assistant_end`.
 - STT (all via Pipecat, chosen in settings):
-  - **Default: Parakeet** (NVIDIA Parakeet TDT 0.6B v2 via onnx-asr, CPU int8, English only;
-    `voice/parakeet.py`). The user's decision after the accuracy test on their webcam/Buds
-    recordings: Parakeet 18–26 % word errors at 0.16–0.38 s per clip, Whisper small 7–26 % at
-    1.6–3.1 s, Moonshine base 39–60 % at ~0.1 s. Non-English falls back to Whisper small.
-  - Options: Whisper small.en (faster-whisper, CPU int8), Moonshine base (CPU, ONNX, English model; ~90 ms per clip, 464 ms end of speech →
-    transcript in the spike), Whisper base, and Deepgram (cloud, needs a key).
+  - **Default: Parakeet** (NVIDIA Parakeet TDT 0.6B v2 for English, or v3 `"parakeet-multi"` for
+    Romanian and bilingual English+Romanian via onnx-asr, CPU int8; `voice/parakeet.py`). The user's
+    decision after the accuracy test on their webcam/Buds recordings: Parakeet 18–26 % word errors at
+    0.16–0.38 s per clip, Whisper small 7–26 % at 1.6–3.1 s, Moonshine base 39–60 % at ~0.1 s. Other
+    non-English languages fall back to Whisper small.
+  - Options: Parakeet v3 (`parakeet-multi`, English & Romanian), Whisper small.en (faster-whisper,
+    CPU int8, `no_speech_prob=0.6` + `custom_words` as `hotwords`/`initial_prompt`), Moonshine base
+    (CPU, ONNX, English model; ~90 ms per clip, 464 ms end of speech → transcript in the spike),
+    Whisper base, and Deepgram (`nova-3`, `smart_format=True`, `custom_words` as `keyterm`,
+    `language="multi"` + `language_hint=["en", "ro"]` in bilingual mode; cloud, needs a key).
+  - Voice notes (`voice/voice_note.py`, used by Telegram & Companion): auto-gain normalized, Parakeet
+    v2 (EN) or v3 (RO/bilingual), Whisper with VAD + hallucination guard for other languages, plus
+    `custom_words` and `corrections`.
   - Language setting (`voice/speech.py` LANGUAGES): sets the STT language, the reply language
     in the system prompt and the Piper voice.
   - **Moonshine is treated as English-only.** We use only its English model. Non-English mode
-    must use Whisper or Deepgram: when the language setting isn't English, the settings must
-    not offer Moonshine. Moonshine's few non-English models are not used; some of them
-    are under a non-commercial license.
+    must use Whisper, Parakeet v3 (Romanian), or Deepgram: when the language setting isn't English,
+    the settings must not offer Moonshine. Moonshine's few non-English models are not used; some of
+    them are under a non-commercial license.
 - Custom words (`voice/custom_words.py`, right after the STT): the user's list of names and
-  terms (setting `custom_words`) replaces near-misses in every transcript (difflib similarity
-  ≥ 0.8, words of 5+ letters; shorter ones only on an exact letter match).
+  terms (setting `custom_words`) replaces near-misses in every transcript with Unicode diacritic
+  folding (difflib similarity ≥ 0.8 for 5+ letters, guarded phonetic matching for 6+ letters,
+  shorter words only on exact folded letter match).
 - Corrections (`voice/corrections.py`, setting `corrections`): taught by the user in the talk log,
   applied right after the custom words, read for every transcript (no restart). Learned with the
   neighbouring words, or for the whole sentence only, so common words are never replaced alone.

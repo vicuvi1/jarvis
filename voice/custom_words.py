@@ -7,6 +7,7 @@ of several heard words only counts when every word in it helps: "hey Jarvis" sta
 "Jarvis" alone matches better.
 """
 import re
+import unicodedata
 from collections.abc import Callable
 from difflib import SequenceMatcher
 
@@ -16,14 +17,40 @@ from pipecat.processors.frame_processor import FrameProcessor
 from voice.corrections import apply_corrections
 
 SIMILAR = 0.8
+PHONETIC_SIMILAR = 0.92
+PHONETIC_MIN_ORTHO = 0.5
+PHONETIC_MIN_LETTERS = 6
 MIN_LETTERS = 5
 EXTRA_WORDS = 2
 END_PUNCTUATION = re.compile(r"[.,!?;:]+$")
+PHONETIC_RULES = (
+    (re.compile(r"ch|ck|qu"), "k"),
+    (re.compile(r"sh"), "s"),
+    (re.compile(r"ph"), "f"),
+    (re.compile(r"x"), "ks"),
+    (re.compile(r"c"), "k"),
+    (re.compile(r"z"), "s"),
+    (re.compile(r"y"), "i"),
+    (re.compile(r"w"), "v"),
+    (re.compile(r"j"), "g"),
+    (re.compile(r"[aeiou]+"), "a"),
+    (re.compile(r"(.)\1+"), r"\1"),
+)
 
 
 def letters(text: str) -> str:
-    """Lowercase letters and digits only: "VS Code" -> "vscode"."""
-    return re.sub(r"[\W_]", "", text.lower())
+    """Lowercase ASCII letters and digits with diacritics folded: "Chișinău" -> "chisinau"."""
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    folded = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]", "", folded)
+
+
+def phonetic(folded: str) -> str:
+    """Coarse consonant-and-vowel-group skeleton for catching phonetic STT errors."""
+    out = folded
+    for pattern, replacement in PHONETIC_RULES:
+        out = pattern.sub(replacement, out)
+    return out
 
 
 def parse_words(setting: str) -> list[str]:
@@ -32,13 +59,20 @@ def parse_words(setting: str) -> list[str]:
 
 
 def likeness(heard: str, target: str) -> float:
-    """1.0 for the same letters; else how similar they are, 0 when the word is too short to
-    guess at ("Ana" must not replace "and")."""
+    """1.0 for the same letters (ignoring diacritics); else orthographic similarity, or a strict
+    phonetic match for longer names/places ("Kishino" -> "Chișinău")."""
     if heard == target:
         return 1.0
     if len(target) < MIN_LETTERS:
         return 0.0
-    return SequenceMatcher(None, heard, target).ratio()
+    ortho = SequenceMatcher(None, heard, target).ratio()
+    if ortho >= SIMILAR:
+        return ortho
+    if len(target) >= PHONETIC_MIN_LETTERS and ortho >= PHONETIC_MIN_ORTHO:
+        sound = SequenceMatcher(None, phonetic(heard), phonetic(target)).ratio()
+        if sound >= PHONETIC_SIMILAR:
+            return max(ortho, SIMILAR)
+    return ortho
 
 
 def fix_words(text: str, custom: list[str]) -> str:

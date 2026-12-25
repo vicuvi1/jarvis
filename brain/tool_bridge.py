@@ -39,7 +39,10 @@ IMAGE_NOTE = (
 
 NOT_FOR_VOICE = ("hidden_browser__", "clock__now")
 SHOWS_THE_SCREEN = {"screen__look", "windows_mcp__Snapshot"}
-SKIP_WHEN_NOT_READY = {"coding", "phone", "todo", "google", "telegram"}
+SKIP_WHEN_NOT_READY = {
+    "coding", "phone", "todo", "google", "telegram",
+    "lights", "money", "notion", "gemini", "companion", "calls",
+}
 
 
 def tool_sources(manager: PluginManager, mcp=None) -> list:

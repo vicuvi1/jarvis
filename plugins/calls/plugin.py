@@ -75,6 +75,9 @@ class CallsPlugin(BasePlugin):
     def key(self) -> str:
         return str(self.ctx.settings.get("telnyx_api_key") or "").strip()
 
+    def not_ready(self) -> str | None:
+        return None if (self.ctx.settings.get("provider") or "off") != "off" else NO_PROVIDER
+
     # What Claude can call
 
     def tools(self) -> list[Tool]:

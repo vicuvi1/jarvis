@@ -118,6 +118,9 @@ VOICE_SYSTEM_PROMPT = (
     "- Their words come from speech recognition on a weak microphone, so words are often "
     "wrong but sound similar (\"chime\" for \"time\", \"Kishino\" for \"Chișinău\"). "
     "When a sentence makes no sense, say it in your head and find what sounds like it. "
+    "If a message ends with [Low-confidence words: ...], speech recognition was unsure of those "
+    "words: prefer the most likely phonetically similar word in context, or ask briefly if it "
+    "could change an action. "
     "The start of a sentence can be missing. Never comment on odd wording.\n"
     "- Act on a good guess instead of asking, and let your answer show what you understood "
     "(\"Opening Edge.\"). Ask only when the guesses lead to really different things or a wrong "
@@ -850,16 +853,21 @@ async def warm_phrases(tts, idle: Callable[[], bool], phrases=WARM_PHRASES,
 HUGGING_FACE_MODELS = Path.home() / ".cache" / "huggingface" / "hub"
 SPEECH_CACHE_DIR = Path.home() / ".cache" / "pipecat"
 PARAKEET_FOLDER = "models--istupakov--parakeet-tdt-0.6b-v2-onnx"
+PARAKEET_MULTI_FOLDER = "models--istupakov--parakeet-tdt-0.6b-v3-onnx"
 KOKORO_MODEL_FILES = {"kokoro": KOKORO_MODEL_FILE, "natural": "kokoro-v1.0.onnx"}
 
 
 def stt_model_folder(stt: str, language: str,
                      hf_root: Path = HUGGING_FACE_MODELS) -> Path | None:
     """Where the chosen speech recognition keeps its downloaded model."""
-    if language != "en":
+    if language == "ro" and stt == "parakeet":
+        stt = "parakeet-multi"
+    elif language != "en":
         stt = "whisper-small" if stt in ("parakeet", "moonshine-base") else stt.removesuffix(".en")
     if stt == "parakeet":
         return hf_root / PARAKEET_FOLDER
+    if stt == "parakeet-multi":
+        return hf_root / PARAKEET_MULTI_FOLDER
     if stt.startswith("whisper-"):
         return hf_root / f"models--Systran--faster-{stt}"
     return None

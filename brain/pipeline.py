@@ -101,17 +101,26 @@ def with_time_note(text: str, now: datetime | None = None) -> str:
 
 
 PLUGIN_DATA_CLOSE = re.compile(r"</\s*plugin_data\s*>", re.IGNORECASE)
+# Per-turn changing plugin data goes on the user message instead of system_instruction so
+# Anthropic's cached system + tools prefix stays valid across background jobs and file drops.
+VOLATILE_CONTEXT_PLUGINS = frozenset({"tasks", "study", "files", "projects", "second_opinion"})
+
+
+def plugin_data_blocks(contexts: dict[str, str]) -> str:
+    """Each plugin's saved data wrapped in <plugin_data> tags, with closing tags escaped."""
+    parts = []
+    for name, text in contexts.items():
+        text = PLUGIN_DATA_CLOSE.sub("</ plugin_data>", text)
+        parts.append(f'<plugin_data plugin="{name}">\n{text}\n</plugin_data>')
+    return "\n\n".join(parts)
 
 
 def system_prompt(base: str, contexts: dict[str, str]) -> str:
     """The voice system prompt, then each plugin's saved data (like remembered facts) wrapped
     in <plugin_data> tags. The data goes last so the cached prefix (tools + base prompt) only
     changes when the data does."""
-    parts = [base]
-    for name, text in contexts.items():
-        text = PLUGIN_DATA_CLOSE.sub("</ plugin_data>", text)
-        parts.append(f'<plugin_data plugin="{name}">\n{text}\n</plugin_data>')
-    return "\n\n".join(parts)
+    blocks = plugin_data_blocks(contexts)
+    return f"{base}\n\n{blocks}" if blocks else base
 
 
 OPEN_MICROPHONE_NOTE = "[Open microphone]"
@@ -176,6 +185,7 @@ class RouterProcessor(FrameProcessor):
         self.on_say = on_say
         self.base_prompt = base_prompt
         self.sent_prompt = base_prompt
+        self.turn_context = ""
         self.last_turn = time.monotonic()
         self.recalled = ""
         self.written = ""
@@ -222,8 +232,13 @@ class RouterProcessor(FrameProcessor):
                                  can_approve=can_approve):
                 return
             frame.text = with_time_note(self.request or frame.text.strip())
+            if unsure := frame.metadata.get("unsure"):
+                frame.text += f"\n[Low-confidence words: {', '.join(unsure[:6])}]"
             if self.open_microphone():
                 frame.text += f"\n{OPEN_MICROPHONE_NOTE}"
+            if self.turn_context:
+                frame.text += f"\n\n{self.turn_context}"
+                self.turn_context = ""
         await self.push_frame(frame, direction)
 
     async def handle(self, text: str, *, local: bool = False, typed: bool = False,
@@ -387,7 +402,7 @@ class RouterProcessor(FrameProcessor):
         if reply is None:
             return False
         self.on_handled("instant", reply.plugin)
-        await self.say(text, reply.text if reply.needs_confirmation
+        await self.say(text, romanian.confirm_for(reply.text) if reply.needs_confirmation
                        else romanian.reply_for(command[1], reply.text))
         return True
 
@@ -548,6 +563,9 @@ class RouterProcessor(FrameProcessor):
             await self.select_model(EVERYDAY)
             message = with_time_note(f"{text}\n[The user confirmed. The action ran. Result: {result}]")
             await self.refresh_system_prompt()
+            if self.turn_context:
+                message += f"\n\n{self.turn_context}"
+                self.turn_context = ""
             await self.push_frame(
                 LLMMessagesAppendFrame(messages=[{"role": "user", "content": message}], run_llm=True)
             )
@@ -574,7 +592,11 @@ class RouterProcessor(FrameProcessor):
     async def refresh_system_prompt(self):
         if not self.base_prompt:
             return
-        prompt = system_prompt(self.base_prompt, await self.router.manager.prompt_context())
+        contexts = await self.router.manager.prompt_context()
+        stable = {name: text for name, text in contexts.items() if name not in VOLATILE_CONTEXT_PLUGINS}
+        volatile = {name: text for name, text in contexts.items() if name in VOLATILE_CONTEXT_PLUGINS}
+        self.turn_context = plugin_data_blocks(volatile)
+        prompt = system_prompt(self.base_prompt, stable)
         if prompt != self.sent_prompt:
             self.sent_prompt = prompt
             delta = LLMSettings(system_instruction=prompt)
