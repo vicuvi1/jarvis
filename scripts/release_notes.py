@@ -22,4 +22,6 @@ if version != project:
 note = notes_of(version)
 if not note:
     sys.exit(f"plugins/updates/notes.py has no entry for {version}. Add one.")
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 print("\n".join(f"- {item}" for item in note["items"]))

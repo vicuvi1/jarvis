@@ -7,10 +7,10 @@ release workflow puts the newest entry on the GitHub release page."""
 NOTES = [
     {"version": "0.7.1", "date": "2026-12-25", "items": [
         "Much faster Romanian speech recognition: local Romanian and bilingual English + Romanian now use "
-        "Parakeet v3 (~200 ms instead of 2–3 seconds on Whisper), and Deepgram upgrades to Nova-3 with "
+        "Parakeet v3 (~200 ms instead of 2-3 seconds on Whisper), and Deepgram upgrades to Nova-3 with "
         "custom-word biasing and bilingual multi-language mode.",
         "Better names and voice notes: custom words now match diacritics and sound-alike spellings "
-        "(like Chisinau or Kishino to Chișinău), uncertain words are flagged for Claude, and phone or "
+        "(like Kishino or Chisinau to Romanian names), uncertain words are flagged for Claude, and phone or "
         "Telegram voice notes get auto-gain, Parakeet v3, custom words, and learned corrections.",
         "Smarter Romanian and routing: English \"am\"/\"in\" no longer flips replies to Romanian, "
         "Romanian volume and mute confirmations stay in Romanian, and polite or Romanian research "
