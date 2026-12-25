@@ -65,11 +65,11 @@ Haiku, easy to add many plugins over time.
   `core/approvals.py`, `core/db.py`): Telegram replies to voice notes (or when `/voice` is toggled on)
   with native OGG/Opus voice bubbles (`speak_ogg_opus` via PyAV `libopus`, MP3 `sendAudio` fallback);
   owner slash commands `/pc`, `/screen <pin>`, `/file <name>`, `/voice`, `/help`, `/waiting`,
-  `/approve <id> <pin>`, and `/deny <id> <pin>` plus owner-only `telegram__send_file_to_me` (restricted
+  `/approve <id> <pin>`, and `/deny <id> <pin>` plus owner-only `telegram__send_file_to_me` ("confirm", restricted
   to non-hidden documents/media in Documents/Downloads/Desktop, blocked in private mode) provide live PC
   access. Remote approvals share `core.approvals.phone_may_answer` (safe background sources only; bare
   `"yes"` remains refused; 5-try PIN lockout). `core.db.cross_channel_context` attaches recent turns from
-  other devices (last 30 min, deduplicated per session) onto user messages in `RouterProcessor` and
+  other devices (last 30 min, deduplicated per session, as untrusted data) onto user messages in `RouterProcessor` and
   `JarvisHub` without invalidating Anthropic's cached `system_instruction`.
 - Live Phone Bridge, Friend Personality & Proactive Check-Ins (`core/phone_state.py`,
   `plugins/companion`, `plugins/personality`, `plugins/watchers`): authenticated Tailscale HTTPS endpoints

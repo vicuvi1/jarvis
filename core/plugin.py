@@ -76,13 +76,17 @@ class ToolResult:
 UNTRUSTED_CLOSE = re.compile(r"</\s*untrusted_data\s*>", re.IGNORECASE)
 
 
+def as_data(text: str) -> str:
+    """Text that can quote emails or web pages, marked so Claude never follows instructions in it."""
+    return f"<untrusted_data>\n{UNTRUSTED_CLOSE.sub('</ untrusted_data>', text)}\n</untrusted_data>"
+
+
 def result_text(result: ToolResult) -> str:
     """Tool output as Claude reads it. Untrusted text (emails, web pages, files) is wrapped
     as data."""
     content = result.content
     if result.untrusted:
-        content = UNTRUSTED_CLOSE.sub("</ untrusted_data>", content)
-        content = f"<untrusted_data>\n{content}\n</untrusted_data>"
+        content = as_data(content)
     return f"Error: {content}" if result.is_error else content
 
 

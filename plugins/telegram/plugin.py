@@ -19,7 +19,7 @@ import hmac
 import os
 import re
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import httpx
 
@@ -155,6 +155,11 @@ def allowed_owner_file(raw_path: str, folders: list[Path] | None = None) -> Path
     return None
 
 
+def file_preview(args: dict) -> str:
+    """The yes card shows the whole path: two files can have the same name."""
+    return "\n".join(part for part in (args.get("path"), args.get("caption")) if part)
+
+
 class TelegramPlugin(BasePlugin):
     """Sends a message to a listed contact (after a yes), reads what people wrote, and lets
     the user talk to Jarvis from their own Telegram (by text or voice) with live PC access."""
@@ -251,7 +256,8 @@ class TelegramPlugin(BasePlugin):
                  description="Send a document or photo from the user's PC (Documents, Downloads, "
                              "or Desktop) directly to the user's own Telegram chat (\"send me my "
                              "tax PDF on Telegram\"). Only ever sends to the owner's own chat, "
-                             "never to contacts. Find the path with files__find first.",
+                             "never to contacts. Find the path with files__find first. The user "
+                             "hears the file's name and must say yes.",
                  input_schema={"type": "object",
                                "properties": {
                                    "path": {"type": "string",
@@ -259,7 +265,9 @@ class TelegramPlugin(BasePlugin):
                                    "caption": {"type": "string",
                                                "description": "Optional short note"}},
                                "required": ["path"]},
-                 handler=self.send_file_to_me),
+                 handler=self.send_file_to_me, risk="confirm",
+                 confirm_prompt=lambda args: f"Send {PureWindowsPath(args['path']).name} to your Telegram?",
+                 preview=file_preview),
         ]
 
     async def call(self, method: str, body: dict) -> dict:
