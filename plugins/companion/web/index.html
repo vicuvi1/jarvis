@@ -44,6 +44,15 @@
     <img src="/icon-192.png" alt="" class="mark">
     <h1>Connect to Jarvis</h1>
     <p id="pair-how">At the PC open More, Your phone, and scan the code there. Or say “pair my phone”.</p>
+    <div id="install-first" hidden>
+      <ol>
+        <li>Tap the Share button, then <b>Add to Home Screen</b>.</li>
+        <li>Open Jarvis from your Home Screen.</li>
+        <li>Enter the code there: <b id="install-code" class="code"></b></li>
+      </ol>
+      <p class="hint">An iPhone keeps the Home Screen app apart from Safari, so connect it there. Only there can Jarvis send you notifications.</p>
+      <button type="button" id="pair-here">Use it in Safari instead</button>
+    </div>
     <form id="pair-form">
       <label id="code-field">Code from the PC <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
       <label>Choose a PIN, 4 to 6 digits <input id="pin" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{4,6}" maxlength="6" required>
@@ -70,7 +79,7 @@
       <div id="home-needs" class="stack"></div>
       <div id="chips" class="chips"></div>
       <section id="home-player" class="card" hidden></section>
-      <section class="card" id="today-card"><h2>Today</h2><ul id="today" class="rows"></ul></section>
+      <section class="card" id="today-card"><h2>Today</h2><ul id="today" class="rows"><li class="empty">Looking…</li></ul></section>
     </section>
 
     <section id="tab-chat" class="tab" hidden>
@@ -85,7 +94,10 @@
     </section>
 
     <section id="tab-control" class="tab" hidden>
-      <section class="card" id="player"></section>
+      <section class="card" id="player">
+        <div id="player-now" class="player-now"></div>
+        <form id="song-form" class="line"><input id="song" placeholder="Play a song or artist" aria-label="Song or artist" autocomplete="off" enterkeyhint="go" maxlength="200"><button id="song-go">Play</button></form>
+      </section>
       <section class="card"><h2>This PC</h2>
         <div class="tiles">
           <button type="button" data-do="lock"><svg><use href="#i-lock"/></svg>Lock</button>
@@ -119,7 +131,7 @@
     </nav>
   </main>
 
-  <p id="toast" role="status" hidden></p>
+  <p id="toast" role="status" popover="manual" hidden></p>
 
   <dialog id="pin-dialog" aria-labelledby="pin-question">
     <form method="dialog">
@@ -133,6 +145,12 @@
   <dialog id="screen-dialog" aria-label="Your PC's screen">
     <div class="screen-bar"><button type="button" id="screen-again">Look again</button><button type="button" id="screen-close">Close</button></div>
     <div class="screen-place"><img id="screen-picture" alt="What is on your PC's screen now"></div>
+  </dialog>
+
+  <dialog id="file-dialog" aria-labelledby="file-name">
+    <p id="file-name"></p>
+    <div id="file-preview"></div>
+    <menu><button type="button" id="file-close">Close</button><button type="button" id="file-save" class="main">Save or share</button></menu>
   </dialog>
 
   <dialog id="options" aria-labelledby="options-title">

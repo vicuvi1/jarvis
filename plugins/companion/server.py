@@ -15,6 +15,8 @@ from urllib.parse import unquote
 
 from aiohttp import web
 
+from plugins.companion.devices import PIN
+
 WEB = Path(__file__).with_name("web")
 WINDOW = Path(__file__).parents[2] / "ui" / "web"
 SHARED = {"/answer.js": ("answer.js", "text/javascript"), "/tokens.css": ("tokens.css", "text/css"),
@@ -42,6 +44,16 @@ MAX_PICTURE = 15_000_000
 MAX_FILE = 100_000_000
 LOOK_SECS = 2  # how soon a closed page is noticed, so an answer comes as a notification
 BEAT_SECS = 20
+
+
+async def read_all(request: web.Request, most: int) -> bytes | None:
+    """The whole body, however many pieces it comes in, or None when it is longer than `most`."""
+    data = bytearray()
+    async for chunk in request.content.iter_chunked(65536):
+        data += chunk
+        if len(data) > most:
+            return None
+    return bytes(data)
 
 
 class RateLimit:
@@ -106,10 +118,12 @@ def make_app(companion) -> web.Application:
         if not pair_limit.allows(request.remote or "?"):
             return problem(429, "Too many tries")
         data = await body(request)
+        if not PIN.match(str(data.get("pin", ""))):
+            return problem(400, "Choose a PIN of 4 to 6 digits")  # the code stays good
         token = companion.devices.pair(str(data.get("code", "")), str(data.get("pin", "")),
                                        str(data.get("name", "Phone")))
         if not token:
-            return problem(403, "Wrong or expired code, or the PIN isn't 4 to 6 digits")
+            return problem(403, "That code is wrong or too old. Show a new one at the PC")
         return web.json_response({"token": token})
 
     async def state(request: web.Request):
@@ -122,8 +136,8 @@ def make_app(companion) -> web.Application:
         return web.json_response({"request_id": await companion.ask(request["device"], text)})
 
     async def voice(request: web.Request):
-        audio = await request.content.read(MAX_AUDIO + 1)
-        if not audio or len(audio) > MAX_AUDIO:
+        audio = await read_all(request, MAX_AUDIO)
+        if not audio:
             return problem(400, "The recording is empty or too long")
         text = await companion.hear(audio)
         if not text:
@@ -131,12 +145,10 @@ def make_app(companion) -> web.Application:
         return web.json_response({"text": text, "request_id": await companion.ask(request["device"], text)})
 
     async def picture(request: web.Request):
-        data = bytearray()
-        async for chunk in request.content.iter_chunked(65536):
-            data += chunk
-            if len(data) > MAX_PICTURE:
-                return problem(400, "That picture is too big")
-        wrong = await companion.take_picture(bytes(data)) if data else "There is no picture in it"
+        data = await read_all(request, MAX_PICTURE)
+        if data is None:
+            return problem(400, "That picture is too big")
+        wrong = await companion.take_picture(request["device"], data) if data else "There is no picture in it"
         return problem(422, wrong) if wrong else web.json_response({"ok": True})
 
     async def events(request: web.Request):

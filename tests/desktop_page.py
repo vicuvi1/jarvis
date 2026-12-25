@@ -58,19 +58,19 @@ API_STUB = """(() => {
 })();"""
 
 
-def chromium(playwright):
+def chromium(playwright, *args: str):
     """The bundled Chromium; on a machine whose browser build doesn't match the installed
     Playwright, the newest one in PLAYWRIGHT_BROWSERS_PATH, or on Windows Microsoft Edge."""
     try:
-        return playwright.chromium.launch()
+        return playwright.chromium.launch(args=args)
     except Exception:
         folder = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "")
         found = sorted(glob.glob(os.path.join(folder, "chromium-*", "chrome-linux*", "chrome")))
         if not found and sys.platform == "win32":
-            return playwright.chromium.launch(channel="msedge")
+            return playwright.chromium.launch(channel="msedge", args=args)
         if not found:
             raise
-        return playwright.chromium.launch(executable_path=found[-1])
+        return playwright.chromium.launch(executable_path=found[-1], args=args)
 
 
 def initial_state(**changes) -> dict:

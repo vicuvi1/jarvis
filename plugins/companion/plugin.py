@@ -7,7 +7,8 @@ and answer approvals that the rules allow. The server binds only to this PC's Ta
 otherwise. A phone pairs once ("pair my phone": a QR code or a code shown on the PC, valid 5
 minutes) and keeps a device token in the browser's storage; only its hash is kept here. That is
 acceptable inside the private Tailscale network: whoever holds the unlocked phone can chat and do
-what is in TAPS, but NEEDS_PIN and approvals also need the PIN.
+what is in TAPS, but NEEDS_PIN and approvals also need the PIN. The chat is no way around it
+(core/phone_pin.py).
 
 Control (2026-12-25, the user asked for "really good control"): a tap on the phone is the yes, like a
 click in the window. ui/phone_control.py does it, reached over bus topic "phone_control". One right
@@ -61,8 +62,9 @@ FILES_SHOWN = 40
 SENT_KINDS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".pdf", ".txt", ".md", ".csv", ".docx", ".xlsx",
               ".pptx", ".odt", ".epub", ".mp3", ".m4a", ".wav", ".ogg", ".mp4", ".mov", ".webm"}
 LOOK_EVERY_SECS = 60
+ANSWER_SECS = 5
 RENEW_EVERY_SECS = 24 * 3600
-TRY_CERTIFICATE_EVERY_SECS = 3600
+TRY_CERTIFICATE_EVERY_SECS = 600
 AWAY_AFTER_SECS = 120
 SERVER_SETTINGS = ("cert_file", "key_file", "host_name", "port")
 # Where the setup stands, and what the user does about it (the panel "Your phone" shows the same steps)
@@ -78,6 +80,7 @@ STEPS = {
 }
 PAIR_TEXT = ("On your phone (with Tailscale on) open {url} and enter the code {code}. It works "
              "once, for 5 minutes. There is a QR code under More, Your phone.")
+HAVE_PHOTO = "I have your photo. What would you like to know about it?"
 WRONG_PIN = "Wrong PIN."
 PIN_FIRST = "Enter your PIN first."
 PRIVATE = "Private chat is on at the PC, so the phone can't control it now."
@@ -108,8 +111,9 @@ class CompanionPlugin(BasePlugin):
         self.listeners: dict[asyncio.Queue, int] = {}
         self.unlocked: dict[int, float] = {}
         self.seen_approvals: set[str] = set()
+        self.told_jobs: dict[str, tuple] = {}
         self.hosts: set[str] = set()
-        self.url = self.name = ""
+        self.url = self.name = self.address = ""
         self.step = "install"
         self.context: ssl.SSLContext | None = None
         self.renewed = 0.0
@@ -121,6 +125,7 @@ class CompanionPlugin(BasePlugin):
             self.ctx.bus.subscribe("reply", self.on_reply),
             self.ctx.bus.subscribe("approvals", self.on_approvals),
             self.ctx.bus.subscribe("work", self.on_work),
+            self.ctx.bus.subscribe("phone_pin", self.on_phone_pin),
         ]
         self.watching = asyncio.create_task(keep_running("phone app", self.look_after, LOOK_EVERY_SECS))
         spawn(self.start(), "phone app start")
@@ -151,14 +156,28 @@ class CompanionPlugin(BasePlugin):
     # Serving
 
     async def look_after(self):
-        """Every minute: start once Tailscale is there (it may start later than Jarvis), and once a
-        day take over a renewed certificate."""
+        """Every minute: start once Tailscale is there (it may start later than Jarvis), start again when
+        nothing answers any more, and once a day take over a renewed certificate."""
+        if self.runner and not await self.answers():
+            self.ctx.log.warning("The companion stopped answering; starting it again")
+            await self.stop()
         if not self.runner:
             await self.start()
         elif time.time() - self.renewed > RENEW_EVERY_SECS:
             self.renewed = time.time()
             if files := await self.certificate(self.name):
                 self.context.load_cert_chain(*files)
+
+    async def answers(self) -> bool:
+        """Whether the server still takes connections. On Windows one phone that hangs up at the wrong
+        moment ends asyncio's listening, without a word; so does Tailscale taking the address away."""
+        try:
+            _, writer = await asyncio.wait_for(
+                asyncio.open_connection(self.address, int(self.ctx.settings.get("port"))), ANSWER_SECS)
+        except (OSError, TimeoutError):
+            return False
+        writer.close()
+        return True
 
     async def certificate(self, name: str) -> tuple[Path, Path] | None:
         """The user's own files from the settings, or the ones Tailscale makes for Jarvis."""
@@ -210,7 +229,8 @@ class CompanionPlugin(BasePlugin):
         except OSError:
             await runner.cleanup()
             raise
-        self.runner, self.step, self.renewed = runner, "ready", time.time()
+        self.runner, self.step, self.renewed, self.address = runner, "ready", time.time(), address
+        self.certificate_tried = 0.0
         self.ctx.log.info(f"Companion serving on {address}:{port}")
 
     async def stop(self):
@@ -309,18 +329,20 @@ class CompanionPlugin(BasePlugin):
             return ToolResult("Nothing to send.", is_error=True)
         paired = self.phones()
         for device in paired:
-            self.log_chat(device["id"], "jarvis", text)
-        self.broadcast({"type": "note", "text": text})
+            self.send(device["id"], {"type": "note", "text": text, "ts": self.log_chat(device["id"], "jarvis", text)})
         await self.notify(text, "chat", always=True)
         await self.ctx.bus.publish("phone", text)
         where = "the companion app" if paired else "your Telegram chat, if it is set up"
         return ToolResult(f"Sent to {where}.")
 
-    def log_chat(self, device_id: int, role: str, text: str):
-        self.ctx.store.execute("INSERT INTO chat VALUES (?, ?, ?, ?)", (device_id, time.time(), role, text))
+    def log_chat(self, device_id: int, role: str, text: str) -> float:
+        """Keeps the line. Its time tells the page whether it has drawn this line already."""
+        now = time.time()
+        self.ctx.store.execute("INSERT INTO chat VALUES (?, ?, ?, ?)", (device_id, now, role, text))
         self.ctx.store.execute("DELETE FROM chat WHERE device=? AND ts < (SELECT ts FROM chat WHERE "
                                "device=? ORDER BY ts DESC LIMIT 1 OFFSET ?)",
                                (device_id, device_id, CHAT_KEPT - 1))
+        return now
 
     def approvals(self) -> list[dict]:
         if self.ctx.is_private():
@@ -339,7 +361,9 @@ class CompanionPlugin(BasePlugin):
         rows = self.ctx.store.execute("SELECT ts, role, text FROM chat WHERE device=? ORDER BY ts",
                                       (device["id"],)).fetchall()
         return {"device": device["name"], "private": self.ctx.is_private(),
-                "can_approve": device["can_approve"], "approvals": self.approvals(),
+                "can_approve": device["can_approve"] and bool(self.ctx.settings.get("phone_approvals")),
+                "approvals": self.approvals(), "language": self.ctx.settings.app_settings.get("language", "en"),
+                "push": bool(self.ctx.store.execute("SELECT 1 FROM pushes WHERE device=?", (device["id"],)).fetchone()),
                 "push_key": push.to_text(push.public_bytes(self.push_key())),
                 "jobs": await self.jobs(), "files": self.files(),
                 "chat": [dict(zip(("ts", "role", "text"), row, strict=True)) for row in rows]}
@@ -385,10 +409,12 @@ class CompanionPlugin(BasePlugin):
             self.ctx.log.warning(f"Companion voice note failed: {type(error).__name__}")
             return ""
 
-    async def take_picture(self, data: bytes) -> str:
+    async def take_picture(self, device: dict, data: bytes) -> str:
         """A picture shared from the phone goes into the conversation at the PC. Returns what is wrong, or ""."""
         picture = {"data": data, "problem": "Jarvis can't take pictures right now"}
         await self.ctx.bus.publish("shared_picture", picture)
+        if not picture["problem"]:
+            self.log_chat(device["id"], "jarvis", HAVE_PHOTO)
         return picture["problem"]
 
     async def on_reply(self, event):
@@ -397,9 +423,9 @@ class CompanionPlugin(BasePlugin):
         device_id = self.owners.pop(event.get("request_id") or "", None)
         if device_id is None:
             return
-        self.log_chat(device_id, "jarvis", event.get("text", ""))
+        written = self.log_chat(device_id, "jarvis", event.get("text", ""))
         self.send(device_id, {"type": "reply", "request_id": event["request_id"],
-                              "text": event.get("text", "")})
+                              "text": event.get("text", ""), "ts": written})
         if device_id not in self.listeners.values() and event.get("text"):
             # The page was closed while Jarvis worked on it. The sender doesn't wait for the push service.
             spawn(self.notify(spoken_part(event["text"]), "chat", device_id, always=True), "phone answer")
@@ -439,11 +465,13 @@ class CompanionPlugin(BasePlugin):
         if self.ctx.settings.get("only_when_away") and seconds_since_input() < AWAY_AFTER_SECS:
             return
         if message := for_phone(self.ctx.settings.app_settings, text):
+            if getattr(text, "category", "") != "approval" and not self.ctx.is_private():
+                self.broadcast({"type": "alert", "text": message})  # an open page shows approvals already
             await self.notify(message, "tasks" if getattr(text, "category", "") in ("approval", "job_done") else "home")
 
     async def notify(self, text: str, tab: str = "home", device_id: int | None = None, always: bool = False) -> int:
         """Show it on the phones that want notifications (or one). How many got it. Without
-        `always`, a phone that has the page open is left out: it sees everything already."""
+        `always`, a phone that has the page open is left out: the page shows it."""
         if self.ctx.is_private():
             return 0
         rows = [row for row in self.ctx.store.execute("SELECT endpoint, device, p256dh, auth FROM pushes").fetchall()
@@ -463,9 +491,13 @@ class CompanionPlugin(BasePlugin):
         return results.count("sent")
 
     async def on_work(self, snapshot: dict):
-        if snapshot.get("kind") == "background" and not self.ctx.is_private():
-            self.broadcast({"type": "job", "id": snapshot.get("id"), "status": snapshot.get("status"),
-                            "goal": snapshot.get("goal", "")})
+        """Each step of a job arrives here; the phone only hears when what it shows changes."""
+        if snapshot.get("kind") != "background" or self.ctx.is_private():
+            return
+        job_id, shown = snapshot.get("id"), (snapshot.get("status"), snapshot.get("goal", ""))
+        if self.told_jobs.get(job_id) != shown:
+            self.told_jobs[job_id] = shown
+            self.broadcast({"type": "job", "id": job_id, "status": shown[0], "goal": shown[1]})
 
     def listen(self, device: dict) -> asyncio.Queue:
         queue = asyncio.Queue(maxsize=100)
@@ -495,6 +527,11 @@ class CompanionPlugin(BasePlugin):
             return False
         self.unlocked[device["id"]] = time.monotonic() + UNLOCKED_SECS
         return True
+
+    async def on_phone_pin(self, question: dict):
+        """Whether the phone that asked this question has its PIN open (core/phone_pin.py)."""
+        device_id = self.owners.get(question["request_id"])
+        question["open"] = self.unlocked.get(device_id, 0) > time.monotonic()
 
     def right_pin(self, device: dict, pin: str) -> bool:
         """Counts a wrong one; the fifth disconnects the phone."""

@@ -38,10 +38,10 @@ def with_a_house_and_music(app, monkeypatch):  # noqa: F811
 class Phone:
     """One phone's browser. Used from a thread, because the server runs on the test's own loop."""
 
-    def __init__(self, playwright, url: str, size: tuple[int, int]):
-        self.browser = chromium(playwright)
+    def __init__(self, playwright, url: str, size: tuple[int, int], args=(), **context):
+        self.browser = chromium(playwright, *args)
         self.page = self.browser.new_context(viewport={"width": size[0], "height": size[1]}, has_touch=True, is_mobile=True,
-                                             reduced_motion="reduce").new_page()
+                                             reduced_motion="reduce", **context).new_page()
         self.errors: list[str] = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.page.on("console", lambda line: "Security Policy" in line.text and self.errors.append(line.text))
@@ -72,15 +72,16 @@ class Phone:
           }""")
 
 
-async def use(companion, size, do):  # noqa: F811
+async def use(companion, size, do, pair=True, args=(), **context):  # noqa: F811
     """Runs do(phone) in a browser next to the server."""
     code = companion.devices.new_code()
     url = f"http://{companion.client.host}:{companion.client.port}"
 
     def run():
         with sync_playwright() as playwright:
-            phone = Phone(playwright, url, size)
-            phone.pair(code)
+            phone = Phone(playwright, url, size, args, **context)
+            if pair:
+                phone.pair(code)
             do(phone)
             phone.browser.close()
             assert phone.errors == []
@@ -179,6 +180,288 @@ async def test_a_question_and_its_answer(companion, app):  # noqa: F811
         assert re.search("Two meetings", phone.page.inner_text("#chat")) and phone.sticks_out() == []
 
     await use(companion, USUAL, talk)
+
+
+IPHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+          "Version/18.5 Mobile/15E148 Safari/604.1")
+
+
+async def test_an_iphone_is_told_to_install_it_first(companion, app):  # noqa: F811
+    """The Home Screen app has its own storage there: connected in Safari, it would start unconnected."""
+    def go(phone):
+        code = companion.devices.new_code()
+        phone.page.goto(f"{phone.url}/#code={code}")
+        assert phone.page.inner_text("#install-code") == f"{code[:3]} {code[3:]}"
+        assert not phone.page.is_visible("#pair-form")
+        phone.page.click("#pair-here")
+        phone.page.fill("#pin", "2468")
+        phone.page.click("#pair-form button")
+        expect(phone.page.locator("#connection")).to_have_text("Connected")
+
+    await use(companion, USUAL, go, pair=False, user_agent=IPHONE)
+
+
+async def test_scanning_again_after_the_pc_forgot_the_phone_needs_only_the_pin(companion, app):  # noqa: F811
+    def go(phone):
+        companion.devices.revoke()
+        phone.page.goto("about:blank")
+        phone.pair(companion.devices.new_code())
+
+    await use(companion, USUAL, go)
+
+
+async def test_a_switch_shows_what_it_does_even_when_an_old_look_is_on_its_way(companion, app, monkeypatch):  # noqa: F811
+    with_a_house_and_music(app, monkeypatch)
+    lights, hall, slow = app.plugin("lights"), {"state": "off"}, {"secs": 0}
+
+    async def overview():
+        now = [THINGS[1] | hall]
+        await asyncio.sleep(slow["secs"])
+        return now, ""
+
+    async def set_light(light_id, on, brightness=None):
+        hall["state"] = "on" if on else "off"
+        return ToolResult("Done.")
+
+    monkeypatch.setattr(lights, "overview", overview)
+    monkeypatch.setattr(lights, "set_light", set_light)
+
+    def go(phone):
+        phone.open("control")
+        switch = phone.page.locator("#house [aria-label='Hall']")
+        expect(switch).to_have_attribute("aria-checked", "false")
+        slow["secs"] = 0.6
+        phone.page.evaluate("look()")
+        phone.page.wait_for_timeout(200)
+        switch.click()
+        phone.page.wait_for_timeout(2000)
+        expect(switch).to_have_attribute("aria-checked", "true", timeout=100)
+
+    await use(companion, USUAL, go)
+
+
+async def test_the_player_stays_right_after_the_volume_was_touched(companion, app, monkeypatch):  # noqa: F811
+    with_a_house_and_music(app, monkeypatch)
+    song = {"title": "Clair de Lune", "artist": "Claude Debussy", "paused": False}
+
+    async def playing():
+        return dict(song)
+
+    monkeypatch.setattr(app.plugin("media"), "playing", playing)
+
+    def go(phone):
+        phone.open("control")
+        phone.page.locator("[aria-label='Volume of the PC']").focus()
+        phone.page.fill("#song", "half a na")
+        phone.page.locator("[aria-label='Volume of the PC']").focus()
+        song["title"] = "Arabesque"
+        phone.page.evaluate("look()")
+        expect(phone.page.locator("#player b")).to_have_text("Arabesque")
+        assert phone.page.input_value("#song") == "half a na"
+
+    await use(companion, USUAL, go)
+
+
+async def test_private_chat_at_the_pc_shows_and_goes_by_itself(companion, app):  # noqa: F811
+    def go(phone):
+        companion.manager.private = True
+        phone.page.evaluate("look()")
+        expect(phone.page.locator("#private")).to_be_visible()
+        companion.manager.private = False
+        phone.page.evaluate("refreshTab()")
+        expect(phone.page.locator("#private")).to_be_hidden()
+
+    await use(companion, USUAL, go)
+
+
+async def test_a_file_opens_in_the_app(companion, app, tmp_path):  # noqa: F811
+    from PIL import Image
+
+    (tmp_path / "Jarvis").mkdir()
+    Image.new("RGB", (40, 30), "#335577").save(tmp_path / "Jarvis" / "Plan.png")
+    (tmp_path / "Jarvis" / "Plan.docx").write_bytes(b"words")
+
+    def go(phone):
+        phone.open("files")
+        phone.page.click("text=Plan.png")
+        expect(phone.page.locator("#file-preview img")).to_have_js_property("naturalWidth", 40)
+        phone.page.click("#file-close")
+        phone.page.click("text=Plan.docx")
+        phone.page.evaluate("navigator.canShare = () => false")
+        with phone.page.expect_download() as saved:
+            phone.page.click("#file-save")
+        assert saved.value.suggested_filename == "Plan.docx"
+
+    await use(companion, USUAL, go)
+
+
+async def test_an_answer_that_was_already_drawn_is_not_shown_twice(companion, app):  # noqa: F811
+    def go(phone):
+        when = companion.log_chat(companion.phones()[0]["id"], "jarvis", "Two meetings.")
+        phone.page.evaluate("refresh().then(drawChat)")
+        expect(phone.page.locator("#chat .msg")).to_have_count(1)
+        phone.page.evaluate("ts => onEvent({type: 'reply', request_id: 'x', text: 'Two meetings.', ts})", when)
+        phone.page.wait_for_timeout(3300)
+        expect(phone.page.locator("#chat .msg")).to_have_count(1)
+
+    await use(companion, USUAL, go)
+
+
+async def test_a_pc_that_stopped_answering_is_noticed_and_found_again(companion, app):  # noqa: F811
+    """The line stays open without a word, as when the PC falls asleep; and the page still opens then."""
+    def go(phone):
+        page = phone.page
+        page.evaluate("navigator.serviceWorker.ready.then(() => 1)")
+        page.reload()
+        expect(page.locator("#connection")).to_have_text("Connected")
+        page.context.route("**/*", lambda route: None)  # never answered, never refused
+        page.evaluate("stream.abort(); stream = null; start()")
+        expect(page.locator("#lost")).to_be_visible(timeout=9000)
+        page.context.unroute("**/*")
+        expect(page.locator("#connection")).to_have_text("Connected", timeout=20000)
+        expect(page.locator("#lost")).to_be_hidden()
+
+    await use(companion, USUAL, go)
+
+
+async def test_a_message_shows_above_an_open_window(companion, app):  # noqa: F811
+    """As bright with a window open as without: not behind the dark layer under that window."""
+    import io
+
+    from PIL import Image
+
+    def go(phone):
+        def brightest():
+            phone.page.wait_for_timeout(300)
+            picture = phone.page.locator("#toast").screenshot()
+            return max(high for _, high in Image.open(io.BytesIO(picture)).convert("RGB").getextrema())
+
+        phone.page.evaluate("toast('Allow notifications', true)")
+        alone = brightest()
+        phone.page.click("#options-button")
+        expect(phone.page.locator("#options")).to_be_visible()
+        phone.page.evaluate("toast('Allow notifications', true)")
+        assert brightest() >= alone - 5
+        phone.page.wait_for_timeout(4800)
+        expect(phone.page.locator("#toast")).to_be_hidden()
+
+    await use(companion, USUAL, go)
+
+
+async def test_talking_hands_free_keeps_the_first_word(companion, app, tmp_path, monkeypatch):  # noqa: F811
+    """A made-up microphone: 2 s of quiet, 1.5 s of a tone, quiet. What reaches the PC has the whole tone,
+    with some quiet before it, and the answer is written in the chat."""
+    import wave
+
+    import numpy as np
+
+    from voice.voice_note import decode
+
+    rate, quiet = 48000, np.zeros(48000 * 2, np.int16)
+    tone = (np.sin(np.arange(int(rate * 1.5)) * 2 * np.pi * 300 / rate) * 12000).astype(np.int16)
+    with wave.open(str(tmp_path / "mic.wav"), "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(rate)
+        file.writeframes(np.concatenate([quiet, tone, quiet, quiet, quiet]).tobytes())
+    heard = []
+
+    async def hear(audio):
+        heard.append(decode(audio))
+        return "What time is it?"
+
+    async def on_ask(question):
+        await companion.manager.bus.publish("reply", {"text": "Ten past six.", "request_id": question["request_id"]})
+
+    monkeypatch.setattr(companion, "hear", hear)
+    companion.manager.bus.subscribe("ask", on_ask)
+
+    def go(phone):
+        phone.page.click("#call")
+        expect(phone.page.locator("#call-bar")).to_be_visible()
+        expect(phone.page.locator("#chat .msg.jarvis")).to_have_text("Ten past six.", timeout=15000)
+        phone.page.click("#hang-up")
+        expect(phone.page.locator("#talk-label")).to_have_text("Talk to Jarvis")
+
+    await use(companion, USUAL, go, args=("--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+                                          f"--use-file-for-fake-audio-capture={tmp_path / 'mic.wav'}%noloop"))
+    loud = np.flatnonzero(np.abs(heard[0]) > 1500)
+    assert loud[0] > 16000 * 0.2, "the recording began before the first word"
+    assert (loud[-1] - loud[0]) / 16000 > 1.3
+
+
+SLOW_MICROPHONE = """() => {
+  window.tracks = [];
+  const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async (wanted) => {
+    await new Promise((done) => setTimeout(done, 600));
+    const stream = await real(wanted);
+    window.tracks.push(...stream.getTracks());
+    return stream;
+  };
+}"""
+FAKE_MICROPHONE = ("--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream")
+
+
+async def test_the_microphone_is_let_go_however_a_call_ends(companion, app):  # noqa: F811
+    def go(phone):
+        page = phone.page
+        live = "tracks.filter((track) => track.readyState === 'live').length"
+        page.evaluate(SLOW_MICROPHONE)
+        page.click("#call")
+        page.click("#call")  # ended while the phone still opens the microphone
+        page.wait_for_timeout(1200)
+        assert page.evaluate("tracks.length") == 1 and page.evaluate(live) == 0 and not page.is_visible("#call-bar")
+        page.click("#call")
+        expect(page.locator("#call-bar")).to_be_visible()
+        page.evaluate("wakeCall()")
+        expect(page.locator("#call-state")).to_have_text("Listening…")
+        page.evaluate("tracks.at(-1).stop(); wakeCall()")  # a real phone call took it
+        expect(page.locator("#toast")).to_contain_text("took the microphone")
+        page.click("#call")
+        expect(page.locator("#call-bar")).to_be_visible()
+        companion.devices.revoke()
+        page.evaluate("refresh().catch(() => {})")
+        expect(page.locator("#pair")).to_be_visible()
+        assert page.evaluate(live) == 0 and not page.evaluate("call.on")
+
+    await use(companion, USUAL, go, args=FAKE_MICROPHONE)
+
+
+async def test_a_photo_says_that_it_arrived_even_when_the_page_connects_again(companion, app, tmp_path):  # noqa: F811
+    from PIL import Image
+
+    Image.new("RGB", (40, 30), "#335577").save(tmp_path / "photo.png")
+    taken = []
+
+    async def take(picture):
+        await asyncio.sleep(1)
+        picture["problem"] = ""
+        taken.append(picture["data"][:2])
+
+    companion.manager.bus.subscribe("shared_picture", take)
+
+    def go(phone):
+        phone.open("chat")
+        phone.page.set_input_files("#photo-file", tmp_path / "photo.png")
+        phone.page.evaluate("stream.abort(); stream = null; start()")
+        expect(phone.page.locator("#chat")).to_contain_text("I have your photo", timeout=8000)
+        phone.page.evaluate("refresh().then(drawChat)")
+        phone.page.wait_for_timeout(500)
+        expect(phone.page.locator("#chat .msg")).to_have_count(1)
+
+    await use(companion, USUAL, go)
+    assert taken == [b"\xff\xd8"]
+
+
+async def test_a_timer_stays_on_the_page_until_a_tap(companion, app):  # noqa: F811
+    def go(phone):
+        phone.page.evaluate("onEvent({type: 'alert', text: 'The pasta timer is done.'})")
+        phone.page.wait_for_timeout(5000)
+        phone.page.click("#toast")
+        expect(phone.page.locator("#toast")).to_be_hidden()
+
+    await use(companion, USUAL, go)
 
 
 async def test_private_chat_and_an_unpaired_phone(companion, app):  # noqa: F811

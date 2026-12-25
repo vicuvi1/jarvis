@@ -542,7 +542,8 @@ Only the answer to your own question goes back, never something asked at the PC 
 **Jarvis on your phone** (iPhone and Android). Open More → Your phone at the PC and follow the
 steps: install Tailscale on the PC and the phone (free, the same account on both), turn on
 MagicDNS and HTTPS Certificates in your Tailscale account, then scan the QR code (5 minutes, one
-use) and choose a PIN. Add the page to your Home Screen and it opens like an app. In it:
+use) and choose a PIN. On Android, add the page to your Home Screen after that. On an iPhone, add it first and
+enter the code in the app on your Home Screen (the page says so): it is separate from Safari there. In it:
 - **Home:** talk hands-free, today's calendar and timers, what waits for your yes
 - **Chat:** type, send a voice note or a photo
 - **Control:** music, volume, mute, lock, sleep, see the PC's screen, send text or a link to the PC,
@@ -562,7 +563,8 @@ or a public address), only over HTTPS, checks the Host name, limits requests per
 address, and serves only files directly in Documents\Jarvis (never a path the phone names).
 The phone keeps its device token in the browser's storage, so anyone with your unlocked phone
 can chat with Jarvis and use the music, volume, lock, modes and lights, and put text or a link on the
-PC. Sleep, switches, protocols and the screen need the PIN (one right PIN is enough for 5 minutes),
+PC. Sleep, switches, protocols and the screen need the PIN (one right PIN is enough for 5 minutes), also
+when you ask for them in the chat,
 approvals need it every time, and 5 wrong PINs lock the phone out until you pair it again. Jarvis
 stores only a hash of the token and of the PIN. Files from the phone get a new name in
 Documents\Jarvis, never replace one, and are never programs. Notifications pass through Google,

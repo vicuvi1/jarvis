@@ -172,6 +172,13 @@ def test_the_build_recipe_never_excludes_a_package_it_collects():
     assert collected & excluded == set()
 
 
+def test_the_build_recipe_reads_the_imports_of_every_plugin_file():
+    """The phone's notifications import their encryption in plugins/companion/push.py. Looking only at
+    plugin.py would leave it out of Jarvis.exe, and the phone app would not load there."""
+    spec = (Path(__file__).resolve().parent.parent / "jarvis.spec").read_text(encoding="utf-8")
+    assert 'Path("plugins").glob("*/*.py")' in spec
+
+
 def git(folder: Path, *args: str) -> str:
     import subprocess
 

@@ -25,6 +25,7 @@ from brain.confirm import is_stop
 from core import llm
 from core.idle import seconds_since_input
 from core.loops import keep_running
+from core.phone_pin import START_PROTOCOL, pin_missing
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.resources import hold
 from plugins.protocols import drafts, hands, n8n, runner, templates, triggers
@@ -765,6 +766,8 @@ class ProtocolsPlugin(BasePlugin):
         return "\n".join(f"{number}. {words}" for number, words in enumerate(protocol["words"], 1))
 
     async def start_intent(self, match: IntentMatch) -> str:
+        if await pin_missing(self.ctx.bus, self.ctx.current_request()):
+            return START_PROTOCOL
         said = triggers.phrase_of(match.groups["name"])
         return await self.run_and_tell(self.phrases.get(said, said), "voice")
 

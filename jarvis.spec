@@ -2,7 +2,7 @@
 # Packages that load files or code at run time are collected whole (collect_all). Never also
 # exclude one of them: excludes win over hidden imports (matplotlib makes the documents charts).
 # Plugins are plain files loaded at run time, so all Jarvis modules they may import are included,
-# and every module a plugin.py imports is added by name (PyInstaller can't see those imports).
+# and every module a plugin's files import is added by name (PyInstaller can't see those imports).
 # Package metadata is copied too: Pipecat and others read their own version at startup.
 import ast
 from pathlib import Path
@@ -45,7 +45,7 @@ for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "pipe
     hiddenimports += package_imports
 for jarvis_package in ["core", "brain", "voice", "ui"]:
     hiddenimports += collect_submodules(jarvis_package)
-for plugin_file in Path("plugins").glob("*/plugin.py"):
+for plugin_file in Path("plugins").glob("*/*.py"):
     for node in ast.walk(ast.parse(plugin_file.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
             hiddenimports += [alias.name for alias in node.names]

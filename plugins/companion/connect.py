@@ -8,7 +8,10 @@ import ipaddress
 import json
 import shutil
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
+
+from cryptography import x509
 
 TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 USUAL_PLACE = Path(r"C:\Program Files\Tailscale\tailscale.exe")
@@ -54,13 +57,25 @@ def tailscale_name() -> str:
 
 
 def fetch_certificate(name: str, folder: Path) -> tuple[Path, Path] | None:
-    """(certificate, key) for this PC's name, or None when Tailscale gave none (HTTPS
-    certificates are still off in the user's Tailscale account)."""
+    """(certificate, key) for this PC's name. When Tailscale gives none now (it is still starting, or the
+    PC is offline), the one from last time while it is good; else None (HTTPS certificates are off)."""
     folder.mkdir(parents=True, exist_ok=True)
     certificate, key = folder / "phone.crt", folder / "phone.key"
     done = tailscale("cert", "--cert-file", str(certificate), "--key-file", str(key), name,
                      timeout=CERTIFICATE_SECS)
-    return (certificate, key) if done is not None and certificate.is_file() and key.is_file() else None
+    if done is None and not still_good(certificate, name):
+        return None
+    return (certificate, key) if certificate.is_file() and key.is_file() else None
+
+
+def still_good(certificate: Path, name: str) -> bool:
+    try:
+        saved = x509.load_pem_x509_certificate(certificate.read_bytes())
+        names = saved.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except (OSError, ValueError, x509.ExtensionNotFound):
+        return False
+    return (saved.not_valid_after_utc > datetime.now(UTC)
+            and name in names.get_values_for_type(x509.DNSName))
 
 
 def bindable(address: str) -> bool:

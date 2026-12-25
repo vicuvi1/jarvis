@@ -1,6 +1,6 @@
 /* Keeps only the page's shell for "Add to home screen", never any data (no offline copies), and
    shows the notifications Jarvis sends while the page is closed. */
-const CACHE = "jarvis-shell-2";
+const CACHE = "jarvis-shell-3";
 const SHELL = ["/", "/app.css", "/tokens.css", "/phone.js", "/control.js", "/app.js", "/answer.js", "/icon.svg", "/icon-192.png",
   "/manifest.json", "/fonts/Urbanist-Latin.woff2", "/fonts/Urbanist-LatinExt.woff2"];
 
@@ -16,8 +16,16 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.pathname.startsWith("/api/")) return;
-  event.respondWith(fetch(event.request).catch(() => caches.match(event.request, { ignoreSearch: true })));
+  event.respondWith(fromPc(event.request));
 });
+
+/* The PC's own copy, or after a few seconds the kept one: a PC that is asleep never says no, and the page
+   can then tell the user what is wrong. */
+async function fromPc(request) {
+  const late = new Promise((resolve) => setTimeout(resolve, 3000));
+  const answer = await Promise.race([fetch(request).catch(() => null), late]);
+  return (answer?.ok && answer) || (await caches.match(request, { ignoreSearch: true })) || answer || Response.error();
+}
 
 self.addEventListener("push", (event) => {
   let note = {};

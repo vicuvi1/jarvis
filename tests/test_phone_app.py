@@ -3,6 +3,8 @@ steps and the QR code. The page itself is in tests/test_phone_page.py."""
 import asyncio
 import hashlib
 import json
+import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -10,12 +12,16 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
+from brain.tool_bridge import make_handler
 from core.alerts import Alert
+from core.phone_pin import pin_missing
 from core.plugin import ToolResult
 from plugins.companion import connect, push, qr
 from plugins.companion.plugin import NEEDS_PIN, TAPS
+from tests.test_brain import FakeParams
 from tests.test_companion import companion, paired, waiting  # noqa: F401
-from tests.test_first_plugins import FakeSpeakers, jarvis  # noqa: F401
+from tests.test_first_plugins import FakeSpeakers, jarvis, say  # noqa: F401
+from tests.test_morning import morning  # noqa: F401
 from ui.phone_control import ACTIONS, PhoneControl
 
 # The example in RFC 8291, appendix A
@@ -187,6 +193,125 @@ async def test_a_file_from_the_phone_lands_in_the_folder_and_never_replaces_one(
     assert not [file for file in tmp_path.rglob("*notes*.txt") if file.parent != folder]
 
 
+# What the review before the release found
+
+
+async def test_a_long_voice_note_arrives_whole(companion, monkeypatch):  # noqa: F811
+    """It comes in many pieces; the first one alone used to be taken for all of it."""
+    heard = []
+
+    async def hear(audio):
+        heard.append(audio)
+        return "words"
+
+    monkeypatch.setattr(companion, "hear", hear)
+    headers, note = await paired(companion), bytes(range(256)) * 4000
+
+    async def pieces():
+        for start in range(0, len(note), 50_000):
+            yield note[start:start + 50_000]
+            await asyncio.sleep(0.001)
+
+    assert (await companion.client.post("/api/voice", data=pieces(), headers=headers)).status == 200
+    assert heard == [note]
+    assert (await companion.client.post("/api/voice", data=b"x" * 5_000_001, headers=headers)).status == 400
+
+
+async def test_a_job_with_many_steps_tells_the_phone_only_what_changed(companion):  # noqa: F811
+    queue = companion.listen({"id": 1})
+    for step in range(50):
+        await companion.on_work({"kind": "background", "id": "task-1", "goal": "Plan", "status": "working" if step < 49 else "done"})
+    assert [queue.get_nowait()["status"] for _ in range(queue.qsize())] == ["working", "done"]
+
+
+async def test_the_phone_knows_that_approvals_are_off_and_notifications_on(companion):  # noqa: F811
+    headers = await with_push(companion)
+    companion.ctx.settings.set("phone_approvals", False)
+    state = await (await companion.client.get("/api/state", headers=headers)).json()
+    assert state["can_approve"] is False and state["push"] is True and state["language"] == "en"
+
+
+async def ask_from_phone(companion, sentence, headers):  # noqa: F811
+    """The question as the engine gives it to the router: with the phone's request."""
+    response = await companion.client.post("/api/ask", json={"text": sentence}, headers=headers)
+    companion.manager.current_request = {"request_id": (await response.json())["request_id"], "channel": "phone"}
+
+
+async def test_the_chat_is_no_way_around_the_pin(companion, app, jarvis, morning, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(PhoneControl, "take_screen", staticmethod(lambda: b"jpeg"))
+    _, module, *_, slept, _, _ = morning
+    module.SLEEP_AFTER_SECS = 0
+    protocols = companion.manager.plugins["protocols"].plugin
+    protocols.save("exam week", [{"do": "say", "text": "Good luck."}])
+    looked, said = [], []
+
+    async def look(args):
+        looked.append(args)
+        return ToolResult("A picture follows.")
+
+    tool = SimpleNamespace(risk="safe", handler=look, target=None, check=None)
+    monkeypatch.setattr(companion.manager, "run_tool", lambda name, args: look(args))
+    see = make_handler("screen__look", tool, companion.manager, jarvis.gate, said.append,
+                       locked=lambda: pin_missing(companion.manager.bus, companion.manager.current_request))
+
+    async def see_screen():
+        params = FakeParams({})
+        await see(params)
+        return params.results[0][0]
+
+    async def everything():
+        return [await say(jarvis, "Good night"), await say(jarvis, "exam week"), await see_screen()]
+
+    headers = await paired(companion, "2468")
+    await ask_from_phone(companion, "Good night", headers)
+    night, study, screen = await everything()
+    assert "The PC stays on" in night and "need your PIN" in study and "needs the PIN" in screen
+    await asyncio.sleep(0.05)
+    assert not slept and not looked
+
+    await companion.client.post("/api/control/screen", json={"pin": "2468"}, headers=headers)
+    night, study, screen = await everything()
+    await asyncio.sleep(0.05)
+    assert study == "Exam week: done." and slept == [True] and len(looked) == 1
+
+    companion.unlocked.clear()
+    companion.manager.current_request = {"request_id": "at-the-pc", "channel": "voice"}
+    await see_screen()
+    assert len(looked) == 2, "nothing changes at the PC"
+
+
+async def test_a_timer_shows_on_a_phone_that_has_the_app_open(companion, monkeypatch):  # noqa: F811
+    module = sys.modules[type(companion).__module__]
+    monkeypatch.setattr(module, "seconds_since_input", lambda: 10_000)
+    queue = companion.listen({"id": 1})
+    await companion.on_announce(Alert("The pasta timer is done.", "timer"))
+    assert queue.get_nowait() == {"type": "alert", "text": "The pasta timer is done."}
+    await companion.on_announce(Alert("Waiting for your yes", "approval"))
+    companion.manager.private = True
+    await companion.on_announce(Alert("Private", "timer"))
+    monkeypatch.setattr(module, "seconds_since_input", lambda: 1)
+    companion.manager.private = False
+    await companion.on_announce(Alert("The user is at the PC", "timer"))
+    assert queue.empty()
+
+
+async def test_a_bad_pin_leaves_the_code_good(companion):  # noqa: F811
+    code = companion.devices.new_code()
+    bad = await companion.client.post("/api/pair", json={"code": code, "pin": "12"})
+    assert bad.status == 400 and "4 to 6" in (await bad.json())["error"]
+    assert (await companion.client.post("/api/pair", json={"code": code, "pin": "1234"})).status == 200
+
+
+def test_the_certificate_from_last_time_is_used_while_tailscale_gives_none(monkeypatch, tmp_path):
+    monkeypatch.setattr(connect, "tailscale", lambda *args, **options: None)
+    assert connect.fetch_certificate("localhost", tmp_path) is None
+    certificate, key = own_certificate(tmp_path)
+    certificate.replace(tmp_path / "phone.crt")
+    key.replace(tmp_path / "phone.key")
+    assert connect.fetch_certificate("localhost", tmp_path) == (tmp_path / "phone.crt", tmp_path / "phone.key")
+    assert connect.fetch_certificate("another-pc", tmp_path) is None
+
+
 # Notifications
 
 
@@ -339,12 +464,20 @@ async def test_it_really_serves_over_https_once_tailscale_is_there(companion, mo
     monkeypatch.setattr(connect, "tailscale_address", lambda: "127.0.0.1")
     monkeypatch.setattr(connect, "tailscale_name", lambda: "localhost")
     monkeypatch.setattr(connect, "fetch_certificate", lambda name, folder: files)
-    await companion.look_after()
+    companion.certificate_tried = time.time()  # a try a moment ago failed; then the user pressed Check again
+    await companion.start(asked=True)
     assert (companion.step, companion.url) == ("ready", f"https://localhost:{port}")
     async with httpx.AsyncClient(verify=ssl.create_default_context(cafile=files[0])) as phone:
         page = await phone.get(companion.url)
         assert page.status_code == 200 and "Jarvis" in page.text
         assert (await phone.get(companion.url, headers={"Host": "evil.example"})).status_code == 421
+    # Windows ends the listening when a phone hangs up at the wrong moment; nothing tells Jarvis
+    for site in list(companion.runner.sites):
+        site._server.close()
+    assert not await companion.answers()
+    await companion.look_after()
+    async with httpx.AsyncClient(verify=ssl.create_default_context(cafile=files[0])) as phone:
+        assert (await phone.get(companion.url)).status_code == 200
     await companion.stop()
     assert companion.runner is None
 

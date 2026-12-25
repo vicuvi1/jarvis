@@ -527,12 +527,17 @@ Each plugin = folder `plugins/<name>/` with:
 - The phone app's control (2026-12-25): `POST /api/control/<action>` → bus topic `"phone_control"` → `ui/phone_control.py`
   (`ACTIONS`), so the phone reaches nothing else. A tap is the yes, like a click in the window. `TAPS` act at once; `NEEDS_PIN`
   (sleep, switches, protocols, seeing the screen) opens for 5 minutes with one right PIN, which never answers an approval. A new
-  action goes in exactly one of the two sets (a test checks). Nothing works in private chat; the tool log keeps no arguments
+  action goes in exactly one of the two sets (a test checks). The chat is no way around it: `core/phone_pin.py` `pin_missing`
+  guards "good night", protocols by name and the screen tools (`SHOWS_THE_SCREEN`) for channel "phone". Nothing works in private chat; the tool log keeps no arguments
 - Phone setup and notifications: `connect.py` finds Tailscale and gets the certificate itself (kept in the data folder, renewed
-  daily; a refused one is asked again after an hour or "Check again"), `step` in `plugin.py` says what is missing, and the panel
+  daily; a refused one is asked again after 10 minutes or "Check again"; the saved one is used while Tailscale gives none), `step` in `plugin.py` says what is missing, and the panel
   "Your phone" (`ui/web/your_phone.js`, API method `phone(action, id)`) shows it with a QR code (`qr.py`). `push.py` is Web Push
   (RFC 8291/8292), only to the browsers' own push services; `only_when_away` keeps them for when nobody is at the PC. Tests: the
   autouse fixture `no_tailscale`, `tests/test_phone_app.py`, `tests/test_phone_page.py` (the page in a browser at phone size)
+- Phone pitfalls: on Windows asyncio stops listening for good after one bad accept, so `look_after` knocks on its own port each
+  minute (`answers`). A sleeping PC never refuses, so every request has a time limit and a silent event stream is hung up after
+  50 s. An iPhone's Home Screen app has its own storage (pair there), opens no new pages (files show in a dialog), and allows
+  sound, sharing and the notification question only right after a tap. Bump `CACHE` in `sw.js` with every change of the page
 - Phone calls (`plugins/calls`, `brain/calls.py`, `voice/call_pipeline.py`; roadmap phase 7): `calls__plan`
   (safe) checks the number (`check_number`: E.164, never emergency/short or premium-rate numbers) and fills
   safe limits (commit nothing unless the user said so for that call, forbidden facts); `calls__place`

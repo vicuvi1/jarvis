@@ -125,7 +125,7 @@ async def test_protocols_go_to_the_second_pc_without_triggers(jarvis, tmp_path, 
 
 async def test_a_photo_from_the_phone(jarvis):  # noqa: F811
     companion = jarvis.manager.plugins["companion"].plugin
-    assert "can't take pictures" in await companion.take_picture(b"x")
+    assert "can't take pictures" in await companion.take_picture({"id": 1}, b"x")
     got = []
 
     async def on_picture(picture):
@@ -133,4 +133,6 @@ async def test_a_photo_from_the_phone(jarvis):  # noqa: F811
         picture["problem"] = ""
 
     jarvis.manager.bus.subscribe("shared_picture", on_picture)
-    assert await companion.take_picture(b"jpeg") == "" and got == [b"jpeg"]
+    assert await companion.take_picture({"id": 1}, b"jpeg") == "" and got == [b"jpeg"]
+    lines = companion.ctx.store.execute("SELECT device, text FROM chat").fetchall()
+    assert len(lines) == 1 and lines[0][0] == 1 and "I have your photo" in lines[0][1]

@@ -5,6 +5,7 @@ const CHIPS = ["What's on today?", "Any new email?", "Set a timer for 10 minutes
 const LOOK_EVERY_MS = 10000;
 let now = null; // the last answer of "look"
 let holding = false; // a finger is on a slider: don't draw it away
+let drawn = ""; // what the page shows, so nothing is drawn twice; "" after a tap: draw again
 
 const said = (answer) => answer && toast(answer.said);
 
@@ -22,6 +23,7 @@ function slider(name, value, action) {
   node.onchange = async () => {
     holding = false;
     await action(Number(node.value));
+    drawn = "";
     look();
   };
   return node;
@@ -30,8 +32,19 @@ function slider(name, value, action) {
 async function act(action, args, question) {
   const answer = await control(action, args, question);
   said(answer);
-  if (answer) look();
+  drawn = "";
+  look();
   return answer;
+}
+
+/* A switch that moves at once. When it didn't happen, the next look puts it back. */
+function changing(name, on, action) {
+  const node = toggle(name, on, async () => {
+    node.setAttribute("aria-checked", String(!on));
+    node.disabled = true;
+    await action(!on);
+  });
+  return node;
 }
 
 /* The player */
@@ -67,24 +80,19 @@ function playerCard(card, full) {
     line.append(mute, slide, level);
     card.append(line);
   }
-  const form = make("form", "line");
-  const song = make("input");
-  Object.assign(song, { placeholder: "Play a song or artist", autocomplete: "off", enterKeyHint: "go", maxLength: 200 });
-  song.setAttribute("aria-label", "Song or artist");
-  const go = make("button", "", "Play");
-  form.append(song, go);
-  form.onsubmit = async (event) => {
-    event.preventDefault();
-    if (!song.value.trim()) return;
-    go.disabled = true;
-    go.textContent = "Looking…";
-    song.blur();
-    await act("play", { song: song.value.trim() });
-    go.disabled = false;
-    go.textContent = "Play";
-  };
-  card.append(form);
 }
+
+$("song-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const song = $("song").value.trim();
+  if (!song) return;
+  $("song-go").disabled = true;
+  $("song-go").textContent = "Looking…";
+  $("song").blur();
+  if (await act("play", { song })) $("song").value = "";
+  $("song-go").disabled = false;
+  $("song-go").textContent = "Play";
+};
 
 /* The house */
 
@@ -101,7 +109,7 @@ function thingRow(thing) {
   }
   const change = (to) => act(isLight ? "light" : "switch", { id: thing.id, on: to },
     `Turn ${to ? "on" : "off"} ${thing.name}: enter your PIN`);
-  row.append(isScene ? button("Start", () => change(true)) : toggle(thing.name, on, () => change(!on)));
+  row.append(isScene ? button("Start", () => change(true)) : changing(thing.name, on, change));
   if (isLight && on && thing.brightness) {
     row.append(slider(`Brightness of ${thing.name}`, thing.brightness,
       (value) => control("light", { id: thing.id, on: value > 0, brightness: Math.max(1, value) })));
@@ -117,11 +125,11 @@ function showHouse(house) {
 /* Drawing it all */
 
 function showControl() {
-  if (!now || holding) return;
+  if (!now || holding || drawn === JSON.stringify(now)) return;
+  drawn = JSON.stringify(now);
   $("home-player").hidden = !now.playing;
   if (now.playing) playerCard($("home-player"), false);
-  // A song that is being typed stays
-  if (!$("player").contains(document.activeElement) || document.activeElement.tagName !== "INPUT") playerCard($("player"), true);
+  playerCard($("player-now"), true);
   $("sleep").hidden = !now.can_sleep;
   $("modes").replaceChildren(...now.modes.map((name) => {
     const one = button(name[0].toUpperCase() + name.slice(1), () => act("mode", { name }));
@@ -137,14 +145,24 @@ function showControl() {
   }, "No protocols yet. Make one at the PC, or ask me for one.");
 }
 
+/* Asks the PC how things are. One question at a time; one that comes meanwhile (a tap just changed
+   something) is asked after it, because the answer on its way can be from before the tap. */
 let looking = false;
+let lookAgain = false;
 async function look() {
-  if (looking || !token || state?.private) return;
+  if (!token || state?.private) return;
+  lookAgain = true;
+  if (looking) return;
   looking = true;
-  try {
-    now = (await (await post("/api/control/look", {})).json()).data;
-    showControl();
-  } catch { /* the banner says that the PC can't be reached */ }
+  while (lookAgain) {
+    lookAgain = false;
+    try {
+      now = (await (await post("/api/control/look", {})).json()).data;
+    } catch (error) {
+      if (error instanceof Refused) refresh().catch(() => {}); // private chat began at the PC
+    }
+    if (!lookAgain) showControl();
+  }
   looking = false;
 }
 
@@ -224,6 +242,11 @@ $("chips").replaceChildren(...CHIPS.map((text) => button(text, () => {
   ask(text);
 })));
 
+let ticks = 0;
 setInterval(() => {
-  if (!document.hidden && ["home", "control"].includes(tab) && !$("app").hidden) look();
+  if (document.hidden || $("app").hidden) return;
+  ticks += 1;
+  if (state?.private) refreshTab(); // it may be over
+  else if (tab === "home" && ticks % 6 === 0) showHome();
+  else if (["home", "control"].includes(tab)) look();
 }, LOOK_EVERY_MS);

@@ -10,7 +10,10 @@ const PHONE_STEPS = [
 ];
 let phoneTimer = 0;
 
-const askPhone = (...args) => window.pywebview?.api?.phone ? window.pywebview.api.phone(...args) : Promise.resolve(null);
+const CODE_MS = 5 * 60000;
+let phoneCodeUntil = 0;
+
+const askPhone = (...args) => window.pywebview?.api?.phone ? window.pywebview.api.phone(...args).catch(() => null) : Promise.resolve(null);
 
 function phoneButton(text, className, action) {
   const button = make("button", className, text);
@@ -43,6 +46,7 @@ function showPhoneCode(panel) {
   const words = make("p", "", "Scan this with your phone's camera. Or open");
   words.append(make("br"), panel.url, make("br"), "and enter", make("b", "", `${panel.code.slice(0, 3)} ${panel.code.slice(3)}`),
     "It works once, for 5 minutes.");
+  phoneCodeUntil = Date.now() + CODE_MS;
   $("phone-code").replaceChildren(svg, words);
   $("phone-code").hidden = false;
 }
@@ -73,6 +77,10 @@ function showPhone(panel) {
   $("phone-list-card").hidden = !panel.phones.length;
   if (panel.qr) showPhoneCode(panel);
   else if (panel.phones.length > before) $("phone-code").hidden = true; // it has been used
+  else if (!$("phone-code").hidden && Date.now() > phoneCodeUntil) {
+    $("phone-code").hidden = true;
+    $("phone-status").textContent = "That code is over. Show a new one when your phone is ready.";
+  }
   if (!$("your-phone").hidden && !$("phone-code").hidden) phoneTimer = setTimeout(async () => showPhone(await askPhone()), 3000);
 }
 
