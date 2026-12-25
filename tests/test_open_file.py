@@ -2,6 +2,7 @@
 import threading
 import time
 
+import matplotlib.font_manager  # noqa: F401  on Linux it runs fc-list, which the jarvis fixture replaces
 import pytest
 
 from core import open_file as opening
