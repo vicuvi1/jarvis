@@ -9,7 +9,9 @@ this plugin keeps the card in the window, the table `calls`, the transcript (`ca
 kept 30 days, never audio) and the summary, whose times our code checks against the options
 recorded during the call.
 
-Real calls need Telnyx (setting `provider`); until then calls__place says how to set it up.
+A call goes by phone, or free through WhatsApp or Viber on this PC (`via` in the plan). Real phone
+calls need Telnyx (setting `provider`); calls in an app need the app and VB-CABLE, and apps.py
+presses the buttons. Both keep the same rules: the plan, the yes, the guard, the limits.
 """
 import asyncio
 import json
@@ -24,20 +26,36 @@ from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.receipts import receipt
 from core.resources import busy, hold
 from core.work import Work
-from plugins.calls import telnyx
+from plugins.calls import apps, telnyx
+from voice.app_audio import put_back_leftover
 
 NO_PROVIDER = ("Real phone calls need a phone provider. Jarvis uses Telnyx: about one dollar a "
                "month for a number plus about a cent a minute. Make an account, buy a number, "
                "and enter the API key, connection id and number in the calls settings. The "
-               "audio comes in through Tailscale Funnel.")
+               "audio comes in through Tailscale Funnel. Calls on WhatsApp and Viber are free and "
+               "work without all this.")
+WHICH_WAY = ("Phone calls aren't set up, but WhatsApp and Viber work (free). Ask the user which of the "
+             "two, then call this again with via.")
+NO_NUMBER = ("I don't know {name}'s number yet. Ask the user for it, with the country code. I'll remember "
+             "it for the next call.")
+MIC_NOT_USED = ("{app} didn't take my voice, so they couldn't hear me and I hung up. In {app}'s settings, "
+                "under audio, choose the default microphone (or \"CABLE Output\") and ask me again.")
+STILL_ON = "I couldn't end the call in {app}. Please hang up there yourself."
+NOT_TO_MOBILE = "A {app} call can't be passed to your phone. Say \"hang up\" to end it."
 NO_FUNNEL = ("Calls need this PC's public Tailscale Funnel name in the calls settings, and "
              "`tailscale funnel --bg --https=8443 http://127.0.0.1:{port}` run once.")
+TOO_LATE = "The call didn't start in time."
 BUSY = "I'm already on a call. Say \"hang up\" or wait until it ends."
 DAY_CAP = "That's the {count} calls allowed today. Ask me again tomorrow, or raise the limit in the calls settings."
 MONTH_CAP = "This month's calls have cost about ${spent:.2f}, the limit is ${cap:.0f}. No call made."
 NOT_CALLING = "I'm not on a call."
 STEPS_SHOWN = 14
 DIAL_WAIT_SECS = 30
+APP_DIAL_WAIT_SECS = 120  # starting the app, opening the chat, making sure it is the right one
+WATCH_EVERY_SECS = 1.0
+MISSED_LOOKS = 3
+VOICE_WAIT_SECS = 6
+NO_VOICE = "the app didn't use my voice"
 KEEP_DAYS_DEFAULT = 30
 
 
@@ -64,6 +82,9 @@ class CallsPlugin(BasePlugin):
         self.work: Work | None = None
         self.waiting: asyncio.Future | None = None
         self.handed_over = False
+        self.talking = False
+        self.line: apps.AppLine | None = None
+        spawn(asyncio.to_thread(put_back_leftover), "microphone of a call that broke off")
 
     def forget_old(self):
         days = int(self.ctx.settings.get("keep_transcripts_days") or KEEP_DAYS_DEFAULT)
@@ -79,10 +100,14 @@ class CallsPlugin(BasePlugin):
 
     def tools(self) -> list[Tool]:
         plan_schema = {"type": "object", "properties": {
-            "to": {"type": "object", "properties": {"name": {"type": "string"},
-                                                    "number": {"type": "string", "description": "With country code"}},
-                   "required": ["number"]},
-            "objective": {"type": "string"},
+            "to": {"type": "object", "properties": {
+                "name": {"type": "string"},
+                "number": {"type": "string", "description": (
+                    "With country code. Leave it out if you don't know it: numbers called before are "
+                    "found by name. Never guess one.")}}},
+            "via": {"type": "string", "enum": ["phone", "whatsapp", "viber"], "description": (
+                "What the user said: \"on WhatsApp\", \"on Viber\" (both free), else phone")},
+            "objective": {"type": "string", "description": "In the language of the call: it is read out"},
             "may_commit": {"type": "boolean", "description": "true only if the user said to book/agree on this call"},
             "limits": {"type": "object", "properties": {
                 "from": {"type": "string", "description": "YYYY-MM-DD"}, "to": {"type": "string"},
@@ -96,9 +121,10 @@ class CallsPlugin(BasePlugin):
             "required": ["to", "objective"]}
         return [
             Tool(name="plan", description=(
-                "Step 1 of a phone call for the user: draft the call (who, number, objective, "
-                "limits, what may be said). Returns a plan id and the plan; then call calls__place "
-                "with it, which asks the user. Never for emergency numbers."),
+                "Step 1 of a call for the user, by phone, on WhatsApp or on Viber: Jarvis speaks to the "
+                "person itself. Draft the call (who, number, objective, limits, what may be said). "
+                "Returns a plan id and the plan; then call calls__place with it, which asks the user. "
+                "Never for emergency numbers."),
                 input_schema=plan_schema, handler=self.plan_tool),
             Tool(name="place", description="Step 2: dial a planned call (asks the user first).",
                  input_schema={"type": "object", "properties": {"plan_id": {"type": "string"}},
@@ -129,7 +155,28 @@ class CallsPlugin(BasePlugin):
 
     # Planning
 
+    def phone_works(self) -> bool:
+        return self.ctx.settings.get("provider") == "telnyx" and bool(self.key())
+
+    def known_number(self, name: str) -> str:
+        """The number of the last call that really went to somebody with this name, or ""."""
+        rows = self.ctx.store.execute("SELECT plan FROM calls WHERE started IS NOT NULL ORDER BY started DESC")
+        for (plan,) in rows:
+            to = json.loads(plan).get("to") or {}
+            if name and str(to.get("name", "")).casefold() == name.casefold():
+                return to.get("number", "")
+        return ""
+
     async def plan_tool(self, args: dict) -> ToolResult:
+        if str(args.get("via") or "phone") == "phone" and not self.phone_works():
+            return ToolResult(WHICH_WAY, is_error=True, reason="not_set_up")
+        to = dict(args.get("to") or {})
+        if not to.get("number"):
+            name = str(to.get("name") or "").strip()
+            to["number"] = self.known_number(name)
+            if not to["number"]:
+                return ToolResult(NO_NUMBER.format(name=name or "that person"), is_error=True)
+            args = args | {"to": to, "source": "your last call to them"}
         try:
             plan = make_plan(args, user=self.user(),
                              max_minutes=int(self.ctx.settings.get("max_minutes")),
@@ -165,13 +212,15 @@ class CallsPlugin(BasePlugin):
                                      (since,)).fetchone()
         return int(row[0]), float(row[1])
 
-    def over_limit(self) -> str | None:
+    def over_limit(self, free: bool) -> str | None:
         now = time.localtime()
         day_start = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, 0, 0, 0, 0, 0, -1))
         month_start = time.mktime((now.tm_year, now.tm_mon, 1, 0, 0, 0, 0, 0, -1))
         per_day = int(self.ctx.settings.get("calls_per_day"))
         if self.calls_since(day_start)[0] >= per_day:
             return DAY_CAP.format(count=per_day)
+        if free:
+            return None
         cap = float(self.ctx.settings.get("monthly_dollars"))
         spent = self.calls_since(month_start)[1]
         if spent >= cap:
@@ -190,27 +239,37 @@ class CallsPlugin(BasePlugin):
             return ToolResult(f"That call was already made ({status}).", is_error=True)
         if self.session or busy("phone_line"):
             return ToolResult(BUSY, is_error=True)
-        problem = self.over_limit()
+        app = plan.get("via", "phone")
+        in_app = app in apps.LINES
+        problem = self.over_limit(free=in_app)
         if problem:
             return ToolResult(problem, is_error=True)
-        if self.ctx.settings.get("provider") != "telnyx" or not self.key():
-            return ToolResult(NO_PROVIDER, is_error=True)
-        host = str(self.ctx.settings.get("funnel_host") or "").strip()
-        port = int(self.ctx.settings.get("port"))
-        if not host:
-            return ToolResult(NO_FUNNEL.format(port=port), is_error=True)
+        call = {"stt": self.ctx.settings.get("stt"), "tts": "piper", "language": plan["language"]}
+        if in_app:
+            call |= {"app": app, "answered": asyncio.Event(), "gone": asyncio.Event()}
+        else:
+            if not self.phone_works():
+                return ToolResult(NO_PROVIDER, is_error=True)
+            host = str(self.ctx.settings.get("funnel_host") or "").strip()
+            port = int(self.ctx.settings.get("port"))
+            if not host:
+                return ToolResult(NO_FUNNEL.format(port=port), is_error=True)
+            call |= {"host": "127.0.0.1", "port": port, "public_url": f"wss://{host}:8443/", "check_id": True}
         dialled: asyncio.Future = asyncio.get_running_loop().create_future()
-        call = {"host": "127.0.0.1", "port": port, "stt": self.ctx.settings.get("stt"),
-                "tts": "piper", "language": plan["language"],
-                "public_url": f"wss://{host}:8443/", "check_id": True}
         spawn(self.run(plan_id, plan, call, dialled), "phone call")
         try:
-            provider_id = await asyncio.wait_for(asyncio.shield(dialled), DIAL_WAIT_SECS)
+            provider_id = await asyncio.wait_for(asyncio.shield(dialled),
+                                                 APP_DIAL_WAIT_SECS if in_app else DIAL_WAIT_SECS)
         except TimeoutError:
-            return ToolResult("The call didn't start in time.", is_error=True)
-        except telnyx.ProviderError as problem:
-            return ToolResult(str(problem), is_error=True)
-        return ToolResult(f"Calling {plan['to']['name']} now. I'll tell you what they said.",
+            if in_app:
+                dialled.cancel()  # run_in_app looks at this right before it presses the button
+            return ToolResult(TOO_LATE, is_error=True)
+        except (telnyx.ProviderError, apps.CallProblem) as problem:
+            unsure = getattr(problem, "started", False)
+            return ToolResult(str(problem), is_error=True, transient=unsure,
+                              reason="unknown_outcome" if unsure else "")
+        where = f" on {apps.APPS[app]}" if in_app else ""
+        return ToolResult(f"Calling {plan['to']['name']}{where} now. I'll tell you what they said.",
                           receipt=receipt("call_placed", provider_id, f"Call to {plan['to']['name']}", True))
 
     async def dial(self, plan: dict, call: dict) -> str:
@@ -224,34 +283,136 @@ class CallsPlugin(BasePlugin):
         async with hold("phone_line", f"call to {plan['to']['name']}"):
             self.call_id = plan_id
             self.handed_over = False
+            self.talking = False
+            in_app = bool(call.get("app"))
             self.session = CallSession(plan=plan, user=self.user(), ask_user=self.ask_user,
-                                       press=self.press, client=self.client,
+                                       press=None if in_app else self.press, client=self.client,
                                        log_usage=self.ctx.log_usage)
             self.work = Work("background", f"Call {plan['to']['name']}: {plan['objective']}")
             self.step("Dialling", plan["to"]["number"])
-            ready = asyncio.Event()
-            finished: asyncio.Future = asyncio.get_running_loop().create_future()
-            event = {"call": call, "session": self.session, "events": self.on_event,
-                     "ready": ready, "done": finished, "accepted": False}
-            await self.ctx.bus.publish("call_start", event)
-            if not event["accepted"]:
-                dialled.set_exception(telnyx.ProviderError("The voice engine isn't running, so I can't call."))
-                return await self.close("failed", "voice engine off")
-            await ready.wait()
-            try:
-                self.provider_id = await self.dial(plan, call)
-            except telnyx.ProviderError as problem:
-                dialled.set_exception(problem)
-                self.session.ended = "dial failed"
-                await finished
-                return await self.close("failed", str(problem))
-            call["call_control_id"] = self.provider_id
-            self.ctx.store.execute("UPDATE calls SET status='dialling', started=?, provider_call_id=? WHERE id=?",
-                                   (time.time(), self.provider_id, plan_id))
-            dialled.set_result(self.provider_id)
+            if in_app:
+                await self.run_in_app(plan_id, plan, call, dialled)
+            else:
+                await self.run_by_phone(plan_id, plan, call, dialled)
+
+    async def open_line(self, call: dict) -> asyncio.Future:
+        """Ask the engine for the call's own voice pipeline. The future gives the session at the end."""
+        ready = asyncio.Event()
+        finished: asyncio.Future = asyncio.get_running_loop().create_future()
+        event = {"call": call, "session": self.session, "events": self.on_event,
+                 "ready": ready, "done": finished, "accepted": False}
+        await self.ctx.bus.publish("call_start", event)
+        if not event["accepted"]:
+            raise apps.CallProblem("The voice engine isn't running, so I can't call.")
+        await ready.wait()
+        if finished.done():
+            raise apps.CallProblem(event.get("problem") or "I couldn't start my voice for the call, so I didn't call.")
+        return finished
+
+    def note_dialled(self, plan_id: str, call_id: str):
+        """Kept so that a retry never dials twice (check_placed)."""
+        self.ctx.store.execute("UPDATE calls SET status='dialling', started=?, provider_call_id=? WHERE id=?",
+                               (time.time(), call_id, plan_id))
+
+    async def run_by_phone(self, plan_id: str, plan: dict, call: dict, dialled: asyncio.Future):
+        try:
+            finished = await self.open_line(call)
+        except apps.CallProblem as problem:
+            dialled.set_exception(problem)
+            return await self.close("failed", str(problem))
+        try:
+            self.provider_id = await self.dial(plan, call)
+        except telnyx.ProviderError as problem:
+            dialled.set_exception(problem)
+            self.session.ended = "dial failed"
+            await finished
+            return await self.close("failed", str(problem))
+        call["call_control_id"] = self.provider_id
+        self.note_dialled(plan_id, self.provider_id)
+        dialled.set_result(self.provider_id)
+        await self.publish_work()
+        await self.ended(await finished)
+
+    async def run_in_app(self, plan_id: str, plan: dict, call: dict, dialled: asyncio.Future):
+        """A call through WhatsApp or Viber: the app rings and carries the sound, we press its
+        buttons and watch its window."""
+        line = self.line = apps.LINES[call["app"]]()
+        finished = None
+        noted = False
+        try:
+            await line.do(line.prepare)
+            call["process_id"] = line.process_id
+            finished = await self.open_line(call)
+            async with hold("hands", f"call to {plan['to']['name']}"):
+                if dialled.cancelled():
+                    raise apps.CallProblem(TOO_LATE)
+                if finished.done():
+                    raise apps.CallProblem("You hung up before it rang.")
+                self.note_dialled(plan_id, f"{call['app']}:{plan_id}")
+                noted = True
+                await line.do(line.call, plan["to"]["number"])
+            if not dialled.done():
+                dialled.set_result(f"{call['app']}:{plan_id}")
             await self.publish_work()
+            watcher = spawn(self.watch_app(line, call), "call in an app")
             session = await finished
-            await self.ended(session)
+            watcher.cancel()
+        except Exception as error:
+            if not isinstance(error, apps.CallProblem):
+                self.ctx.log.exception("The call in an app broke off")
+                error = apps.CallProblem(f"Something went wrong in {line.app}. Please look there.", started=noted)
+            if noted and not error.started:  # nothing was pressed, so the plan may be tried again
+                self.ctx.store.execute("UPDATE calls SET started=NULL, provider_call_id=NULL WHERE id=?",
+                                       (plan_id,))
+            if not dialled.done():
+                dialled.set_exception(error)
+            self.session.ended = self.session.ended or "dial failed"
+            call["gone"].set()
+            if finished:
+                await finished
+            await self.leave(line)
+            return await self.close("uncertain" if error.started else "failed", str(error))
+        await self.leave(line)
+        await self.ended(session)
+
+    async def leave(self, line: apps.AppLine):
+        """The call is over in the app too, and the app has its own microphone back."""
+        try:
+            over = await line.do(line.hang_up)
+        except Exception:
+            self.ctx.log.exception("Couldn't hang up")
+            over = False
+        await line.do(line.close)
+        self.line = None
+        if not over:
+            await self.ctx.bus.publish("announce", Alert(STILL_ON.format(app=line.app), "error"))
+
+    async def watch_app(self, line: apps.AppLine, call: dict):
+        """Tell the pipeline when they pick up and when the call is gone, and make sure that the app
+        really takes Jarvis's voice: without it the other side would hear nothing."""
+        misses = 0
+        silent_since = None
+        heard = False
+        while misses < MISSED_LOOKS:
+            await asyncio.sleep(WATCH_EVERY_SECS)
+            try:
+                state = await line.do(line.state)
+                if state != "ended" and not heard:
+                    await line.do(line.give_voice)
+            except Exception:
+                self.ctx.log.exception(f"Couldn't look at the call in {line.app}")
+                state = "ended"
+            misses = misses + 1 if state == "ended" else 0
+            if state == "talking":
+                call["answered"].set()
+            if misses or heard or not self.talking:
+                continue
+            silent_since = silent_since or time.monotonic()
+            heard = await line.do(line.hears_jarvis)
+            if not heard and time.monotonic() - silent_since > VOICE_WAIT_SECS:
+                self.session.ended = NO_VOICE
+                break
+        call["gone"].set()
 
     async def press(self, keys: str):
         if self.provider_id and self.key():
@@ -297,6 +458,7 @@ class CallsPlugin(BasePlugin):
                                    + ("" if o["fits"] else " (doesn't fit)"), "done": o["fits"]}
                                   for o in self.session.options]
         elif kind == "status" and data.get("status") == "talking":
+            self.talking = True
             self.ctx.store.execute("UPDATE calls SET status='talking' WHERE id=?", (self.call_id,))
             self.step("Answered", "")
         elif kind == "handover":
@@ -329,6 +491,8 @@ class CallsPlugin(BasePlugin):
         mobile = str(self.ctx.settings.get("your_mobile") or "").strip()
         if not self.session:
             return ToolResult(NOT_CALLING)
+        if self.line:
+            return ToolResult(NOT_TO_MOBILE.format(app=self.line.app), is_error=True)
         if not mobile:
             return ToolResult("Enter your mobile number in the calls settings first.", is_error=True)
         self.session.handover = True
@@ -352,10 +516,14 @@ class CallsPlugin(BasePlugin):
                 pass
         answered = any(turn["who"] == "them" for turn in session.turns)
         status = "done" if self.handed_over else status_of(session, answered)
-        summary = ("I passed the call to your phone." if self.handed_over else
-                   await summarize(session, client=self.client, log_usage=self.ctx.log_usage))
-        if session.ended == "no answer":
+        if self.handed_over:
+            summary = "I passed the call to your phone."
+        elif session.ended == NO_VOICE:
+            summary = MIC_NOT_USED.format(app=apps.APPS[session.plan["via"]])
+        elif session.ended == "no answer":
             summary = "Nobody answered."
+        else:
+            summary = await summarize(session, client=self.client, log_usage=self.ctx.log_usage)
         summary += await self.clashes(session)
         await self.close(status, session.ended, summary, session)
 

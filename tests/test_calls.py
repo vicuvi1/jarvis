@@ -306,8 +306,9 @@ async def test_a_plan_is_checked_and_shown_on_the_yes_card(calls, jarvis):  # no
 
 
 async def test_no_provider_means_no_call(calls):
+    plan_id = await planned(calls)
     calls.saved["provider"] = "off"
-    result = await calls.place_tool({"plan_id": await planned(calls)})
+    result = await calls.place_tool({"plan_id": plan_id})
     assert result.is_error and "Telnyx" in result.content and not calls.dialled
 
 

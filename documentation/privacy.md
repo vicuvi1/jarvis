@@ -21,6 +21,7 @@ Tests never reach the internet (`tests/conftest.py` `no_internet`).
 | Open-Meteo | Your city | Weather | `plugins/weather` |
 | Telegram | Your messages to the bot and Jarvis's replies, voice notes. **Not end-to-end encrypted** | If the bot is set up | `plugins/telegram` |
 | ntfy.sh | Announcements you ticked (full text); others as one line without details. **Public: anyone who knows the topic can read it** | If a topic is set | `plugins/phone`, `core/alerts.py` `for_phone` |
+| WhatsApp, Viber | The number you call; Jarvis's voice on the call | Only a call you asked for on that app, after your yes, through the app you are signed in to | `plugins/calls/apps.py` |
 | Telnyx | The number you call; the call audio | Only real calls, after your yes, provider set | `plugins/calls/telnyx.py` |
 | The companion | Nothing outside: Tailscale between your own PC and phone | Paired phone | `plugins/companion` |
 | GitHub | Only the version check, and the installer download when you ask for an update. Your GitHub token, if you saved one for a private repository, goes to api.github.com only | Once a day; an update when you say so | `plugins/updates` |

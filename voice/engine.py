@@ -1404,17 +1404,22 @@ class VoiceEngine:
         spawn(self._run_call(event), "phone call pipeline")
 
     async def _run_call(self, event: dict):
+        from voice.app_audio import AudioError
         from voice.call_pipeline import run_call
 
         session = event["session"]
+        self.ducker.leave_alone = event["call"].get("process_id")
         try:
             session = await run_call(event["call"], session, event["events"], ready=event["ready"])
-        except Exception:  # noqa: BLE001 - a broken call must not stop Jarvis
+        except Exception as error:  # noqa: BLE001 - a broken call must not stop Jarvis
             logger.exception("The phone call failed")
             session.ended = session.ended or "line dropped"
-            event["ready"].set()
+            event["problem"] = str(error) if isinstance(error, AudioError) else ""
+        finally:
+            self.ducker.leave_alone = None
         if not event["done"].done():
             event["done"].set_result(session)
+        event["ready"].set()
 
     async def _ask_yes(self, question: dict):
         """A plugin that is already at work needs a yes for its next step (a protocol that is

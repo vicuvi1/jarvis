@@ -163,6 +163,7 @@ class FakeApp:
 
     def __init__(self, name, volume, playing=True):
         self.Identifier, self.State, self.volume = name, int(playing), volume
+        self.ProcessId = 1
         self.SimpleAudioVolume = self
 
     def GetMasterVolume(self):

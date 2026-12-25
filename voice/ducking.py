@@ -44,6 +44,7 @@ class MusicDucker:
         self.sessions = sessions
         self.file = file
         self.enabled = False
+        self.leave_alone: int | None = None  # the app a call runs in: Jarvis listens to its sound
         self.talking = False
         self.timer: threading.Timer | None = None
         self.thread = ThreadPoolExecutor(1, "ducking", initializer=allow_com)
@@ -80,7 +81,7 @@ class MusicDucker:
         sessions = self.sessions()
         for session in sessions:
             volume = session.SimpleAudioVolume.GetMasterVolume()
-            if session.State == 1 and volume > 0:
+            if session.State == 1 and volume > 0 and session.ProcessId != self.leave_alone:
                 before[session.Identifier] = volume
         if not before:
             return

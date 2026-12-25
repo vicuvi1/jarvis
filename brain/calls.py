@@ -27,16 +27,49 @@ COMMITMENT = re.compile(
     r"\b(i'?ll book|i will book|please book|book (it|that|the)|go ahead and book|"
     r"confirm the (appointment|booking|reservation)|i confirm|we'?ll take (it|that)|"
     r"yes,? (please )?(book|reserve|schedule)|reserve (it|that)|schedule (it|that)|"
-    r"i accept|that'?s a deal|i agree to|i'?ll pay|charge (it|my))\b",
+    r"i accept|that'?s a deal|i agree to|i'?ll pay|charge (it|my)|"
+    r"(vă rog|te rog) (să )?(rezerv|program)\w*|confirm (programarea|rezervarea|comanda)|"
+    r"rezerv|programez|plătesc|cumpăr|comand|accept (prețul|oferta|programarea|condițiile)|rămâne stabilit|(sunt|suntem) de acord|"
+    r"(o|îl|le) (luăm|iau)|ne-am înțeles)\b",
     re.IGNORECASE)
-CANT_COMMIT = "I'll need to confirm that with {user} and call you back."
-CANT_SHARE = "I'm sorry, I can't share that. {user} can tell you directly."
 WARN_AT = 0.8
 SILENCE_SECS = 20
 ASK_WAIT_SECS = 60
-ONE_MOMENT = "One moment, please."
-LAST_WORDS = "I'm afraid I have to go now. Thank you very much for your help, goodbye."
 NOTE_LIMIT = 30
+VIA = {"phone": "phone", "whatsapp": "WhatsApp", "viber": "Viber"}
+
+# What our code says itself on a call, in the call's language (English for any other).
+SAYINGS = {
+    "en": {
+        "opening": "Hello, this is Jarvis, an AI assistant calling on behalf of {user}. "
+                   "I'm calling about the following: {objective}.",
+        "cant_commit": "I'll need to confirm that with {user} and call you back.",
+        "cant_share": "I'm sorry, I can't share that. {user} can tell you directly.",
+        "time_up": "I'm afraid I have to go now. Thank you very much for your help, goodbye.",
+        "hang_up": "I'm sorry, I have to go now. Thank you, goodbye.",
+        "silence": "I can't hear anyone, so I'll hang up now. Goodbye.",
+        "handover": "Let me pass you to {user}. One moment, please.",
+        "problem": "I'm sorry, I have a technical problem. {user} will call you back. Goodbye.",
+    },
+    "ro": {
+        "opening": "Bună ziua, sunt Jarvis, un asistent AI, și sun din partea lui {user}. "
+                   "Vă sun în legătură cu: {objective}.",
+        "cant_commit": "Trebuie să confirm asta cu {user} și revenim cu un telefon.",
+        "cant_share": "Îmi pare rău, nu pot spune asta. {user} vă poate spune direct.",
+        "time_up": "Îmi pare rău, trebuie să închid acum. Vă mulțumesc mult pentru ajutor, la revedere.",
+        "hang_up": "Îmi pare rău, trebuie să închid acum. Mulțumesc, la revedere.",
+        "silence": "Nu aud pe nimeni, așa că închid. La revedere.",
+        "handover": "Vă dau legătura cu {user}. Un moment, vă rog.",
+        "problem": "Îmi pare rău, am o problemă tehnică. {user} vă va suna înapoi. La revedere.",
+    },
+}
+CANT_COMMIT = SAYINGS["en"]["cant_commit"]
+CANT_SHARE = SAYINGS["en"]["cant_share"]
+
+
+def saying(plan: dict, what: str, **words) -> str:
+    language = str(plan.get("language") or "en")[:2].lower()
+    return SAYINGS.get(language, SAYINGS["en"])[what].format(**words)
 
 
 class PlanError(ValueError):
@@ -92,7 +125,10 @@ def make_plan(args: dict, *, user: str, max_minutes: int, may_commit_allowed: bo
     if not allowed:
         allowed = [f"name: {user}"]
     minutes = int(args.get("max_minutes") or max_minutes)
-    return {"to": {"name": name or number, "number": number}, "objective": objective,
+    via = str(args.get("via") or "phone").strip().lower()
+    if via not in VIA:
+        raise PlanError("I can call by phone, on WhatsApp or on Viber.")
+    return {"to": {"name": name or number, "number": number}, "via": via, "objective": objective,
             "may_commit": may_commit, "limits": clean_limits, "facts_allowed": allowed,
             "facts_forbidden": forbidden[:20], "max_minutes": max(1, min(minutes, max_minutes)),
             "language": str(args.get("language") or "en")[:5],
@@ -102,7 +138,9 @@ def make_plan(args: dict, *, user: str, max_minutes: int, may_commit_allowed: bo
 def plan_preview(plan: dict) -> str:
     """The plan as the yes card shows it."""
     limits = plan["limits"]
-    lines = [f"Call {plan['to']['name']} at {plan['to']['number']}",
+    via = plan.get("via", "phone")
+    where = "" if via == "phone" else f" on {VIA[via]} (free)"
+    lines = [f"Call {plan['to']['name']} at {plan['to']['number']}{where}",
              f"Goal: {plan['objective']}",
              "May agree to: " + ("only within these limits" if plan["may_commit"] else
                                  "nothing, bring back the options")]
@@ -131,7 +169,7 @@ def call_prompt(plan: dict, user: str) -> str:
               f"You may not agree to, book or confirm anything: collect the options and say you'll "
               f"confirm with {user}.")
     return (
-        f"You are Jarvis, an AI assistant phoning {plan['to']['name']} on behalf of {user}. "
+        f"You are Jarvis, an AI assistant calling {plan['to']['name']} on behalf of {user}. "
         f"Your very first sentence says you are an AI assistant calling for {user}. "
         f"Objective: {plan['objective']} Limits: {limits}. {commit} "
         f"Facts you may share: {'; '.join(plan['facts_allowed'])}. Never share: "
@@ -215,9 +253,9 @@ def guard(text: str, plan: dict, user: str, secrets: dict[str, str] | None = Non
     lowered = text.lower()
     for fact, value in (secrets or {}).items():
         if value and value.lower() in lowered:
-            return CANT_SHARE.format(user=user), f"forbidden fact: {fact}"
+            return saying(plan, "cant_share", user=user), f"forbidden fact: {fact}"
     if not plan.get("may_commit") and COMMITMENT.search(text):
-        return CANT_COMMIT.format(user=user), "commitment"
+        return saying(plan, "cant_commit", user=user), "commitment"
     return text, ""
 
 
@@ -250,11 +288,19 @@ class CallSession:
 
     def opening(self) -> str:
         """Jarvis's first sentence, said by our code so the disclosure is always first."""
-        return (f"Hello, this is Jarvis, an AI assistant calling on behalf of {self.user}. "
-                f"{self.first_ask()}")
+        return saying(self.plan, "opening", user=self.user, objective=self.plan["objective"].rstrip("."))
 
-    def first_ask(self) -> str:
-        return "I'm calling about the following: " + self.plan["objective"].rstrip(".") + "."
+    def greet(self) -> str:
+        """Say the opening: after their first words, or because nobody says anything."""
+        spoken = self.opening()
+        if not self.messages:  # Claude's side of a conversation can't come first
+            self.messages.append({"role": "user", "content": "[They picked up without a word.]"})
+        self.messages.append({"role": "assistant", "content": spoken})
+        self.say(spoken)
+        return spoken
+
+    def greeted(self) -> bool:
+        return any(turn["who"] == "jarvis" for turn in self.turns)
 
     def say(self, text: str):
         self.turns.append({"who": "jarvis", "text": text, "at": time.time()})
@@ -263,7 +309,7 @@ class CallSession:
         """What to say when the time limit is near or over, else None."""
         if self.minutes() >= self.plan["max_minutes"]:
             self.ended = self.ended or "time limit"
-            return LAST_WORDS
+            return saying(self.plan, "time_up")
         if not self.warned and self.minutes() >= self.plan["max_minutes"] * WARN_AT:
             self.warned = True
             self.messages.append({"role": "user", "content": "[Note from Jarvis's code: the time "
@@ -283,7 +329,7 @@ class CallSession:
             return ""
         self.last_heard = time.time()
         self.turns.append({"who": "them", "text": text, "at": time.time()})
-        if is_voicemail(text) and not any(turn["who"] == "jarvis" for turn in self.turns):
+        if is_voicemail(text) and not self.greeted():
             self.voicemail = True
             self.ended = "voicemail"
             return ""
@@ -293,11 +339,8 @@ class CallSession:
             return late
         safe = text.replace("</other_side>", "</ other_side>")
         self.messages.append({"role": "user", "content": f"<other_side>{safe}</other_side>"})
-        if not any(turn["who"] == "jarvis" for turn in self.turns):
-            spoken = self.opening()
-            self.messages.append({"role": "assistant", "content": spoken})
-            self.say(spoken)
-            return spoken
+        if not self.greeted():
+            return self.greet()
         spoken = await self.think()
         if spoken:
             self.say(spoken)
@@ -313,7 +356,7 @@ class CallSession:
                                        retries=1)
             except LLMError:
                 self.ended = "brain unavailable"
-                return f"I'm sorry, I have a technical problem. {self.user} will call you back. Goodbye."
+                return saying(self.plan, "problem", user=self.user)
             if reply.text:
                 text, why = guard(reply.text, self.plan, self.user, self.secrets)
                 if why:
@@ -347,8 +390,9 @@ class CallSession:
             keys = re.sub(r"[^0-9*#]", "", str(args.get("digits") or ""))[:8]
             if not keys:
                 return "No keys pressed."
-            if self.press:
-                await self.press(keys)
+            if not self.press:
+                return "This call has no keys to press."
+            await self.press(keys)
             self.turns.append({"who": "keys", "text": keys, "at": time.time()})
             return f"Pressed {keys}."
         if name == "ask_user":
