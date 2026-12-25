@@ -550,6 +550,29 @@ function drawFile(file) {
 }
 
 $("send-file").onclick = () => $("file-picker").click();
+if ($("knowledge-form")) {
+  $("knowledge-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const q = $("knowledge-q").value.trim();
+    if (!q) return;
+    $("knowledge-go").disabled = true;
+    $("knowledge-go").textContent = "Searching…";
+    try {
+      const data = await api(`/api/knowledge?q=${encodeURIComponent(q)}`);
+      rows($("knowledge-results"), data.items || [], (hit) => {
+        const li = make("li", "job");
+        const box = make("div");
+        box.append(make("span", "", hit.title), make("small", "", hit.snippet));
+        li.append(box);
+        return li;
+      }, "Nothing found in your personal knowledge.");
+    } catch (error) {
+      toast(error.message, true);
+    }
+    $("knowledge-go").disabled = false;
+    $("knowledge-go").textContent = "Search";
+  };
+}
 $("file-picker").onchange = async () => {
   const file = $("file-picker").files[0];
   $("file-picker").value = "";

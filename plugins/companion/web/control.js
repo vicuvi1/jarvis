@@ -145,6 +145,51 @@ function showControl() {
   }, "No protocols yet. Make one at the PC, or ask me for one.");
 }
 
+async function pinPost(path, payload, question) {
+  let wrong = "";
+  let pin = "";
+  for (;;) {
+    try {
+      return await (await post(path, { ...payload, ...(pin ? { pin } : {}) })).json();
+    } catch (error) {
+      if (!error.needPin && error.message !== "Wrong PIN.") {
+        toast(error.message, true);
+        return null;
+      }
+      wrong = error.message === "Wrong PIN." ? error.message : "";
+      pin = await askPin(question, wrong);
+      if (pin === null) return null;
+    }
+  }
+}
+
+function deviceRow(node) {
+  const row = make("li", "thing");
+  const info = make("div");
+  info.append(make("span", "", node.name), make("small", "", `${node.kind} · ${node.online ? "online" : "offline"}`));
+  row.append(info);
+  if (node.online && (node.capabilities || []).includes("lock")) {
+    row.append(button("Lock", async () => {
+      const res = await pinPost(`/api/nodes/${encodeURIComponent(node.node_id)}/run`, { action: "lock" }, `Lock ${node.name}: enter your PIN`);
+      said(res);
+    }));
+  } else if (!node.online && node.mac) {
+    row.append(button("Wake", async () => {
+      const res = await pinPost(`/api/nodes/${encodeURIComponent(node.node_id)}/wake`, {}, `Wake ${node.name}: enter your PIN`);
+      said(res);
+    }));
+  }
+  return row;
+}
+
+async function loadDevices() {
+  if (!token || state?.private || !$("devices")) return;
+  try {
+    const { nodes } = await api("/api/nodes");
+    rows($("devices"), nodes || [], deviceRow, "No other devices connected yet.");
+  } catch { /* offline or private */ }
+}
+
 /* Asks the PC how things are. One question at a time; one that comes meanwhile (a tap just changed
    something) is asked after it, because the answer on its way can be from before the tap. */
 let looking = false;
@@ -161,7 +206,10 @@ async function look() {
     } catch (error) {
       if (error instanceof Refused) refresh().catch(() => {}); // private chat began at the PC
     }
-    if (!lookAgain) showControl();
+    if (!lookAgain) {
+      showControl();
+      loadDevices();
+    }
   }
   looking = false;
 }

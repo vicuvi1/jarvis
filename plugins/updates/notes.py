@@ -5,6 +5,17 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.7.4", "date": "2026-12-25", "items": [
+        "Phone App 2.0: search all of your personal knowledge (memories, notes, Obsidian vault, files, "
+        "Notion, and Google Drive) right from the Files tab on your phone, and see, lock, or Wake-on-LAN "
+        "your other connected PCs and laptops under Control (PIN-protected).",
+        "Smarter speech recognition for your contacts and projects: Deepgram Nova-3, Whisper, and custom-word "
+        "matching now automatically include your saved People and Project names.",
+        "Live knowledge sync: new memories, notes, and replies refresh your unified knowledge index "
+        "automatically within seconds instead of waiting 15 minutes.",
+        "Deterministic command routing: plugin intents now support explicit priority ordering so specific "
+        "voice commands never get shadowed by alphabetical plugin order.",
+    ]},
     {"version": "0.7.3", "date": "2026-12-25", "items": [
         "Real Jarvis voice on your phone: hands-free phone calls now speak with Jarvis's actual neural "
         "voice (English and Romanian auto-switching via OpenAI or Edge neural TTS), falling back cleanly "

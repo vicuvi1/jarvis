@@ -434,6 +434,64 @@ class CompanionPlugin(BasePlugin):
     def nodes_list(self) -> list[dict]:
         return [node.to_dict() for node in self.node_hub.list_nodes()]
 
+    async def search_knowledge(self, query: str) -> tuple[int, dict]:
+        """Search all personal knowledge from the phone; paused in private mode."""
+        if self.ctx.is_private():
+            return 403, {"error": PRIVATE}
+        cleaned = (query or "").strip()
+        if not cleaned:
+            return 400, {"error": "Write something to search for."}
+        if not (self.ctx.run_tool and self.ctx.safe_tools and "knowledge__search" in self.ctx.safe_tools()):
+            return 503, {"error": "Knowledge search isn't ready right now."}
+        result = await self.ctx.run_tool("knowledge__search", {"query": cleaned, "limit": 8})
+        if result.is_error:
+            return 500, {"error": result.content}
+        if result.empty:
+            return 200, {"items": [], "text": result.content}
+        items = []
+        for block in result.content.split("\n\n"):
+            lines = [line.strip() for line in block.splitlines() if line.strip()]
+            if not lines:
+                continue
+            items.append({"title": lines[0], "snippet": " ".join(lines[1:])[:280]})
+        return 200, {"items": items, "text": result.content}
+
+    async def wake_node(self, device: dict, node_id: str, pin: str = "") -> tuple[int, dict]:
+        """PIN-gated Wake-on-LAN for a saved device node from the phone."""
+        if self.ctx.is_private():
+            return 403, {"error": PRIVATE}
+        if not self.open_with_pin(device, pin):
+            return 403, {"error": WRONG_PIN if pin else PIN_FIRST, "need_pin": not pin}
+        node = self.node_hub.find(node_id)
+        if not node or not node.mac:
+            return 404, {"error": "No MAC address is saved for that device."}
+        from core.nodes import send_wake_on_lan
+        try:
+            sent_mac = await asyncio.to_thread(send_wake_on_lan, node.mac)
+        except (ValueError, OSError) as error:
+            return 500, {"error": f"Couldn't wake {node.name}: {error}"}
+        return 200, {"ok": True, "said": f"Sent a Wake-on-LAN packet to {node.name} ({sent_mac})."}
+
+    async def run_node(self, device: dict, node_id: str, action: str, args: dict,
+                       pin: str = "") -> tuple[int, dict]:
+        """PIN-gated whitelisted action (info, lock, find_file) on an online device node."""
+        if self.ctx.is_private():
+            return 403, {"error": PRIVATE}
+        if action not in {"info", "lock", "find_file"}:
+            return 400, {"error": "That device action isn't allowed from the phone."}
+        if not self.open_with_pin(device, pin):
+            return 403, {"error": WRONG_PIN if pin else PIN_FIRST, "need_pin": not pin}
+        node = self.node_hub.find(node_id, online_only=True)
+        if not node:
+            return 404, {"error": "That device is offline."}
+        try:
+            reply = await self.node_hub.invoke(node.node_id, action, args)
+        except TimeoutError:
+            return 504, {"error": f"{node.name} didn't answer in time."}
+        except ConnectionError as error:
+            return 502, {"error": str(error)}
+        return 200, {"ok": bool(reply.get("ok", True)), "said": str(reply.get("result") or "Done.")}
+
     async def on_nodes_request(self, req: dict):
         """Bus bridge so plugins/devices can list, look up, or invoke nodes on this hub."""
         if not isinstance(req, dict):

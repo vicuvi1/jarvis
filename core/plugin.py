@@ -49,6 +49,7 @@ class Intent:
     preview: Callable[[IntentMatch], str] | None = None
     # Tried only when no other plugin's intent fits ("work mode" is first the user's own protocol)
     last: bool = False
+    priority: int = 0
     prepare: Callable[[IntentMatch], str | None] | None = None
     compiled: list[re.Pattern] = field(default_factory=list, init=False, repr=False)
 

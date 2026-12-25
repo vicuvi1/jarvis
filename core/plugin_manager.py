@@ -168,7 +168,7 @@ class PluginManager:
         cleaned = text.strip().rstrip(".!?,").strip()
         intents = [(info, intent) for info in self.plugins.values() if info.status == "loaded"
                    for intent in info.intents]
-        for info, intent in sorted(intents, key=lambda each: each[1].last):
+        for info, intent in sorted(intents, key=lambda each: (each[1].last, -each[1].priority, each[0].name)):
             for pattern in intent.compiled:
                 found = pattern.fullmatch(cleaned)
                 if found:

@@ -109,6 +109,7 @@
       <section class="card"><h2>Mode</h2><div id="modes" class="pill" role="group" aria-label="Mode"></div></section>
       <section class="card"><h2>Home</h2><ul id="house" class="rows"></ul></section>
       <section class="card"><h2>Protocols</h2><ul id="protocols" class="rows"></ul></section>
+      <section class="card" id="devices-card"><h2>Other devices</h2><ul id="devices" class="rows"><li class="empty">No other devices connected yet.</li></ul></section>
     </section>
 
     <section id="tab-tasks" class="tab" hidden>
@@ -117,6 +118,10 @@
     </section>
 
     <section id="tab-files" class="tab" hidden>
+      <section class="card"><h2>Search all your knowledge</h2>
+        <form id="knowledge-form" class="line"><input id="knowledge-q" placeholder="Memories, notes, vault, Notion, Drive" aria-label="Search personal knowledge" autocomplete="off" enterkeyhint="search" maxlength="200"><button id="knowledge-go">Search</button></form>
+        <ul id="knowledge-results" class="rows"></ul>
+      </section>
       <button type="button" id="send-file" class="wide">Send a file to the PC</button>
       <input id="file-picker" type="file" hidden>
       <section class="card"><h2>In Documents\Jarvis</h2><ul id="files" class="rows"></ul></section>
