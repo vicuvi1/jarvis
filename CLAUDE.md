@@ -50,6 +50,13 @@ Haiku, easy to add many plugins over time.
   connected `notion__search` / `notion__read` (`plugins/notion`) and `google__drive_search` /
   `google__drive_read` (`plugins/google`, `drive.readonly` scope). Any untrusted/external hit is
   returned with `untrusted=True`; paused in private mode.
+- Always-On Hub, Phone Voice & Multi-Device Mesh (`core/hub.py`, `core/nodes.py`, `core/node_agent.py`,
+  `voice/phone_tts.py`, `plugins/devices`): `python -m core.hub` runs Jarvis headless (no GUI, mic, or
+  Win32) with concurrent per-device sessions (`SessionPool`); phone hands-free calls play Jarvis's real
+  configured neural voice via `POST /api/speak` (OpenAI `gpt-4o-mini-tts` or Edge neural EN/RO, falling
+  back to browser `speechSynthesis`); secondary laptops/PCs connect outbound over Tailscale WSS
+  (`/api/node/ws`) with their paired Bearer token and are controlled via `devices__list`, `devices__run`
+  (confirm), and `devices__wake` (Wake-on-LAN, confirm).
 - Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
   OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
   confirm gate). https only, except localhost; keys in the keyring. Second opinions, dictation

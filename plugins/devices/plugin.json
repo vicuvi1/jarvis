@@ -1,0 +1,16 @@
+{
+  "name": "devices",
+  "version": "1.0.0",
+  "description": "See and control all of your connected devices (desktop PC, laptops, home servers) over your private Tailscale mesh, and wake sleeping PCs with Wake-on-LAN. Remote device actions and wake packets always ask for your yes first.",
+  "class": "DevicesPlugin",
+  "enabled": true,
+  "permissions": ["network"],
+  "settings": {
+    "wol_broadcast": {
+      "type": "string",
+      "title": "Wake-on-LAN broadcast address",
+      "description": "Local network broadcast address for Wake-on-LAN magic packets (default 255.255.255.255).",
+      "default": "255.255.255.255"
+    }
+  }
+}

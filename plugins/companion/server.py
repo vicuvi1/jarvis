@@ -235,6 +235,55 @@ def make_app(companion) -> web.Application:
     async def cancel(request: web.Request):
         return web.json_response({"said": await companion.cancel(request.match_info["job_id"])})
 
+    async def speak(request: web.Request):
+        text = str((await body(request)).get("text", "")).strip()
+        if not text:
+            return problem(400, "Nothing to say")
+        audio = await companion.speak(text[:1500])
+        if not audio:
+            return web.Response(status=204)
+        return web.Response(body=audio, content_type="audio/mpeg")
+
+    async def nodes(request: web.Request):
+        return web.json_response({"nodes": companion.nodes_list()})
+
+    async def node_ws(request: web.Request):
+        device = request["device"]
+        ws = web.WebSocketResponse(heartbeat=BEAT_SECS)
+        await ws.prepare(request)
+        node_id = f"dev-{device['id']}"
+        registered = False
+        try:
+            async for msg in ws:
+                if msg.type != web.WSMsgType.TEXT:
+                    continue
+                try:
+                    data = json.loads(msg.data)
+                except ValueError:
+                    continue
+                if not isinstance(data, dict):
+                    continue
+                if data.get("type") == "hello":
+                    companion.node_hub.register(
+                        node_id,
+                        str(data.get("name") or device["name"]),
+                        str(data.get("kind") or "pc"),
+                        data.get("capabilities") if isinstance(data.get("capabilities"), list) else [],
+                        ws.send_json,
+                        platform=str(data.get("platform") or ""),
+                        mac=str(data.get("mac") or ""),
+                    )
+                    registered = True
+                    await ws.send_json({"type": "welcome", "node_id": node_id})
+                elif registered:
+                    reply = companion.node_hub.handle_message(node_id, data)
+                    if reply:
+                        await ws.send_json(reply)
+        finally:
+            if registered:
+                companion.node_hub.unregister(node_id)
+        return ws
+
     app = web.Application(middlewares=[guard], client_max_size=MAX_AUDIO + 1024)
     for path in [*STATIC, *SHARED]:
         app.router.add_get(path, static)
@@ -242,8 +291,11 @@ def make_app(companion) -> web.Application:
     app.router.add_get("/api/state", state)
     app.router.add_post("/api/ask", ask)
     app.router.add_post("/api/voice", voice)
+    app.router.add_post("/api/speak", speak)
     app.router.add_post("/api/picture", picture)
     app.router.add_get("/api/events", events)
+    app.router.add_get("/api/nodes", nodes)
+    app.router.add_get("/api/node/ws", node_ws)
     app.router.add_get("/api/files", file_list)
     app.router.add_post("/api/files", take_file)
     app.router.add_get("/api/files/{file_id}", file)

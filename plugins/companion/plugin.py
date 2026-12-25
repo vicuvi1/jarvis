@@ -33,6 +33,7 @@ from core.alerts import Alert, for_phone
 from core.approvals import new_id
 from core.idle import seconds_since_input
 from core.loops import keep_running, spawn
+from core.nodes import NodeHub
 from core.paths import DATA_DIR
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.replies import spoken_part
@@ -42,6 +43,7 @@ from plugins.companion.devices import Devices
 from plugins.companion.qr import svg_path
 from plugins.companion.server import make_app
 from plugins.documents.plugin import documents_folder
+from voice.phone_tts import speak_mp3
 from voice.voice_note import words
 
 # What a tap on a paired phone does at once, and what needs the PIN first. Nothing else gets through.
@@ -103,6 +105,7 @@ class CompanionPlugin(BasePlugin):
 
     async def setup(self):
         self.devices = Devices(self.ctx.store)
+        self.node_hub = NodeHub(self.ctx.store)
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS chat (device INTEGER, ts REAL, "
                                "role TEXT, text TEXT)")
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS pushes (endpoint TEXT PRIMARY KEY, "
@@ -126,6 +129,7 @@ class CompanionPlugin(BasePlugin):
             self.ctx.bus.subscribe("approvals", self.on_approvals),
             self.ctx.bus.subscribe("work", self.on_work),
             self.ctx.bus.subscribe("phone_pin", self.on_phone_pin),
+            self.ctx.bus.subscribe("nodes_request", self.on_nodes_request),
         ]
         self.watching = asyncio.create_task(keep_running("phone app", self.look_after, LOOK_EVERY_SECS))
         spawn(self.start(), "phone app start")
@@ -416,6 +420,49 @@ class CompanionPlugin(BasePlugin):
         except Exception as error:  # noqa: BLE001
             self.ctx.log.warning(f"Companion voice note failed: {type(error).__name__}")
             return ""
+
+    async def speak(self, text: str) -> bytes:
+        """Synthesize Jarvis's real configured neural voice as MP3 bytes for the phone."""
+        if self.ctx.is_private():
+            return b""
+        try:
+            return await speak_mp3(text, self.ctx.settings.app_settings.all())
+        except Exception as error:  # noqa: BLE001
+            self.ctx.log.warning(f"Companion TTS failed: {type(error).__name__}")
+            return b""
+
+    def nodes_list(self) -> list[dict]:
+        return [node.to_dict() for node in self.node_hub.list_nodes()]
+
+    async def on_nodes_request(self, req: dict):
+        """Bus bridge so plugins/devices can list, look up, or invoke nodes on this hub."""
+        if not isinstance(req, dict):
+            return
+        op = req.get("op")
+        if op == "list":
+            req["nodes"] = self.nodes_list()
+        elif op == "find":
+            node = self.node_hub.find(str(req.get("device") or ""))
+            req["node"] = node.to_dict() if node else None
+        elif op == "invoke":
+            node = self.node_hub.find(str(req.get("device") or ""), online_only=True)
+            if not node:
+                offline = self.node_hub.find(str(req.get("device") or ""))
+                req["error"] = (
+                    f"{offline.name} is offline right now." if offline
+                    else f"No connected device named '{req.get('device')}'."
+                )
+                return
+            try:
+                req["reply"] = await self.node_hub.invoke(
+                    node.node_id,
+                    str(req.get("action") or ""),
+                    req.get("args") if isinstance(req.get("args"), dict) else {},
+                )
+            except TimeoutError:
+                req["error"] = f"{node.name} didn't answer in time."
+            except ConnectionError as error:
+                req["error"] = str(error)
 
     async def take_picture(self, device: dict, data: bytes) -> str:
         """A picture shared from the phone goes into the conversation at the PC. Returns what is wrong, or ""."""

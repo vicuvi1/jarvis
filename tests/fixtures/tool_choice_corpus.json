@@ -127,6 +127,8 @@
 {"id": "KNO1", "area": "knowledge", "text": "Search everything I have about the apartment contract across my notes and files", "expect": [{"tool": ["knowledge__search", "files__search_text"]}]},
 {"id": "KNO2", "area": "knowledge", "text": "Find my Notion page about the Moldova trip", "expect": [{"tool": ["notion__search", "knowledge__search"]}]},
 {"id": "KNO3", "area": "knowledge", "text": "Search my Google Drive for the budget spreadsheet", "expect": [{"tool": ["google__drive_search", "knowledge__search"]}]},
+{"id": "DEV1", "area": "devices", "text": "Which of my devices are online right now?", "expect": [{"tool": "devices__list"}]},
+{"id": "DEV2", "area": "devices", "text": "Wake up my desktop PC with Wake-on-LAN", "expect": [{"tool": "devices__wake"}]},
 
 {"id": "NON1", "area": "no tool", "text": "Why is the sky blue?", "expect": []},
 {"id": "NON2", "area": "no tool", "text": "I had a long day, I'm so tired", "expect": []},
