@@ -168,6 +168,11 @@ class TelegramPlugin(BasePlugin):
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS messages (update_id INTEGER PRIMARY KEY, "
             "chat_id INTEGER, sender TEXT, text TEXT, ts REAL, unread INTEGER DEFAULT 1)")
+        if self.owner() is not None:
+            # The owner's own words were kept here once, "/approve <id> <pin>" among them.
+            self.ctx.store.execute("PRAGMA secure_delete = ON")
+            self.ctx.store.execute("UPDATE messages SET text = '' WHERE chat_id = ? AND unread = 0 "
+                                   "AND text != ''", (self.owner(),))
         # request id -> {"question", "future", "at", "late", "voice"}: questions this chat asked.
         self.questions: dict[str, dict] = {}
         self.approvals: list[dict] = []
@@ -409,7 +414,7 @@ class TelegramPlugin(BasePlugin):
             name = " ".join(filter(None, [sender.get("first_name"), sender.get("last_name")]))
             self.ctx.store.execute(
                 "INSERT OR IGNORE INTO messages VALUES (?, ?, ?, ?, ?, ?)",
-                (update["update_id"], chat.get("id"), name[:60], text,
+                (update["update_id"], chat.get("id"), name[:60], "" if from_owner else text,
                  message.get("date", time.time()), int(bool(text) and not from_owner)))
         self.ctx.store.execute(
             "DELETE FROM messages WHERE update_id <= "
@@ -732,7 +737,7 @@ class TelegramPlugin(BasePlugin):
                 return "Usage: /file <file name> (searches Documents, Downloads, and Desktop)."
             if not self.ctx.run_tool:
                 return "File search isn't available right now."
-            found = await self.ctx.run_tool("files__find", {"query": query})
+            found = await self.ctx.run_tool("files__find", {"query": query, "background": True})
             if found.is_error or not found.content or found.content.startswith("No file"):
                 return f"No file matched {query!r} in Documents, Downloads, or Desktop."
             paths = []

@@ -63,11 +63,11 @@ async def test_companion_websocket_voice_call_and_barge_in(jarvis, monkeypatch):
                 await ws.send_json({"type": "ping"})
                 assert await ws.receive_json() == {"type": "pong"}
 
-                # Binary audio utterance -> transcript -> reply_text -> speaking -> MP3 bytes -> audio_end
+                # Binary audio utterance -> transcript -> asked -> reply_text -> speaking -> MP3 bytes -> audio_end
                 await ws.send_bytes(b"fake-webm-audio")
                 seen_types = []
                 got_audio = b""
-                for _ in range(7):
+                for _ in range(8):
                     msg = await ws.receive(timeout=5)
                     if msg.type.name == "BINARY":
                         got_audio = msg.data
@@ -77,6 +77,7 @@ async def test_companion_websocket_voice_call_and_barge_in(jarvis, monkeypatch):
                         seen_types.append((data.get("type"), data.get("state") or data.get("text")))
                         if data.get("type") == "status" and data.get("state") == "listening":
                             break
+                assert seen_types[-1] == ("status", "listening")
                 assert ("transcript", "What's on my calendar?") in seen_types
                 assert ("reply_text", "You have a dentist appointment at 10.") in seen_types
                 assert got_audio == b"ID3-mp3-stream-bytes"
@@ -85,6 +86,7 @@ async def test_companion_websocket_voice_call_and_barge_in(jarvis, monkeypatch):
                 await ws.send_json({"type": "text", "text": "slow question please"})
                 thinking = await ws.receive_json(timeout=5)
                 assert thinking == {"type": "status", "state": "thinking"}
+                assert (await ws.receive_json(timeout=5))["type"] == "asked"
                 await ws.send_json({"type": "interrupt"})
                 interrupted = await ws.receive_json(timeout=5)
                 assert interrupted == {"type": "status", "state": "listening"}
