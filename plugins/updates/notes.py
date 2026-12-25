@@ -10,8 +10,9 @@ NOTES = [
         "Choose your accent colour: mint, gold, sky or violet, in Settings > General or in Appearance. Mini Jarvis "
         "and the hologram follow it.",
         "Search is in the menu now, also with Ctrl+K: find a page, a conversation or a file, or give a command.",
-        "What you spent today is always in view in the menu.",
+        "What you spent today is in the menu, when the window is tall enough for it.",
         "Titles, buttons and numbers move a little. Prefer it still? Set Motion to Still in Appearance.",
+        "Fixed: in a small window, the \"Yes, do it\" button could be hidden when Jarvis asked for your yes.",
     ]},
     {"version": "0.6.1", "date": "2026-12-25", "items": [
         "Fixed: the hologram stayed on top of My things, Protocols, What I can do and reports.",

@@ -169,10 +169,13 @@ document.addEventListener("keydown", (event) => {
   document.body.classList.remove("ambient");
 }, true);
 
-// The question must stay in sight when the conversation gets smaller.
-new ResizeObserver(() => {
-  if (!$("confirm").hidden) $("confirm").scrollIntoView({ block: "nearest", behavior: "instant" });
-}).observe($("chat"));
+// The buttons of a question must stay in sight when the conversation gets smaller, and once its card has
+// grown to its full size: while it comes up it is smaller, so its buttons would end up too low.
+function keepQuestionInSight() {
+  if (!$("confirm").hidden) $("confirm").scrollIntoView({ block: "end", behavior: "instant" });
+}
+new ResizeObserver(keepQuestionInSight).observe($("chat"));
+$("confirm").addEventListener("animationend", keepQuestionInSight);
 
 document.addEventListener("privacy-changed", () => {
   replyTo("");
