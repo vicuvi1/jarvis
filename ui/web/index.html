@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="look.css">
   <link rel="stylesheet" href="prefs.css">
   <link rel="stylesheet" href="simple.css">
+  <link rel="stylesheet" href="updates.css">
   <link rel="stylesheet" href="glass.css">
 </head>
 <body class="at-home" data-state="loading">
@@ -40,6 +41,7 @@
     <div id="rail-protocols" class="channels"></div>
     <button id="rail-spent" type="button" class="well" title="What it went to" hidden><span>Spent today</span><b id="rail-spent-now">$0</b><small id="rail-spent-limit"></small></button>
     <button id="more-button" type="button" class="nav more-row" popovertarget="more-menu" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="2.6" d="M4 10h.01M10 10h.01M16 10h.01"/></svg><span>More</span><b id="more-news"></b></button>
+    <button id="rail-update" type="button" class="nav rail-update" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M10 3.500v9M6 9l4 4 4-4M4 16.500h12"/></svg><span id="rail-update-text"></span></button>
   </nav>
 
   <!-- Everything that isn't needed all day: earlier chats, search, places, and what this chat uses -->
@@ -372,22 +374,13 @@
           <div class="setting">
             <span class="setting-text"><span id="update-version" class="setting-title">Jarvis</span><span id="update-status" role="status" class="note">Looking…</span></span>
             <span class="setting-actions">
-              <button type="button" id="update-check" class="secondary small">Check now</button>
-              <button type="button" id="update-install" class="primary small" hidden>Update now</button>
+              <button type="button" id="update-check" data-update="check" class="secondary small">Check now</button>
+              <button type="button" id="update-install" data-update="install" class="primary small" hidden>Update now</button>
             </span>
           </div>
-          <progress id="update-progress" max="100" value="0" aria-label="Download" hidden></progress>
-          <div id="update-new" class="update-new" hidden>
-            <span class="setting-title">What the new version says about itself</span>
-            <div id="update-new-notes" class="update-text"></div>
-          </div>
           <div class="setting">
-            <span class="setting-text"><span class="setting-title">What's new</span><span class="note">What changed in each version, and the updates installed on this PC.</span></span>
+            <span class="setting-text"><span class="setting-title">What changed</span><span class="note">Every version with exactly what changed in it, the updates installed on this PC, and going back to the version before.</span></span>
             <span class="setting-actions"><button type="button" id="update-notes-open" class="secondary small">Show</button></span>
-          </div>
-          <div class="setting">
-            <span class="setting-text"><span class="setting-title">Install again</span><span class="note">Downloads the newest release and installs it over this one, even when it isn't newer. For when the app's own files are broken. Your settings and data stay.</span></span>
-            <span class="setting-actions"><button type="button" id="update-force" class="secondary small">Install again</button></span>
           </div>
         </section>
         <section class="card" data-tab="connections" hidden>
@@ -735,16 +728,45 @@
 
   <aside id="whats-new" class="panel" aria-labelledby="whats-new-title" hidden>
     <div class="panel-header">
-      <h2 id="whats-new-title">What's new</h2>
+      <h2 id="whats-new-title">Updates</h2>
       <button id="whats-new-close" class="icon-button" aria-label="Close">
         <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
       </button>
     </div>
     <div class="panel-body">
+      <section class="card" aria-label="This update">
+        <div class="update-versions"><span id="update-from"></span><svg id="update-arrow" viewBox="0 0 20 20" role="img" aria-label="to" hidden><path d="M4 10h12M11 5l5 5-5 5"/></svg><span id="update-to" hidden></span></div>
+        <p id="update-line" class="note" role="status"></p>
+        <progress id="update-progress" max="100" value="0" aria-label="Download" hidden></progress>
+        <ol id="update-steps" class="update-steps" hidden></ol>
+        <div class="update-actions">
+          <button type="button" data-update="install" class="primary small" hidden>Update now</button>
+          <button type="button" data-update="now" class="primary small" hidden>Install now</button>
+          <button type="button" data-update="stop" class="secondary small" hidden>Stop</button>
+          <button type="button" data-update="check" class="secondary small">Check now</button>
+        </div>
+        <details id="update-log" hidden><summary>What the installer wrote</summary><pre id="update-log-text"></pre></details>
+      </section>
+      <section class="update-search">
+        <h3>What changed</h3>
+        <input id="update-find" type="text" placeholder="Find a change, like “phone” or “timer”" aria-label="Find a change" autocomplete="off">
+        <p id="update-count" class="note" role="status"></p>
+      </section>
       <div id="whats-new-notes"></div>
       <section id="update-history-card" class="card" hidden>
         <h3>Installed on this PC</h3>
         <ul id="update-history" class="update-history"></ul>
+      </section>
+      <section class="card">
+        <h3>If something is wrong with this version</h3>
+        <div id="update-back-row" class="setting" hidden>
+          <span class="setting-text"><span class="setting-title">Go back</span><span class="note">Puts the version you had before this one back. Your settings and data stay.</span></span>
+          <span class="setting-actions"><button type="button" id="update-back" data-update="back" class="secondary small">Go back</button></span>
+        </div>
+        <div class="setting">
+          <span class="setting-text"><span class="setting-title">Install again</span><span class="note">Installs the newest release over this one, even when it isn't newer. For when the app's own files are broken.</span></span>
+          <span class="setting-actions"><button type="button" id="update-force" data-update="reinstall" class="secondary small">Install again</button></span>
+        </div>
       </section>
     </div>
   </aside>

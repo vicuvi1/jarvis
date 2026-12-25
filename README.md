@@ -577,14 +577,18 @@ pressing Enter each ask for a yes. It opens https pages only and never types pas
 numbers. The tool names were taken from the server's documentation and never run here.
 
 **Installer and updates.** `packaging\build_installer.ps1` builds a setup program (needs Inno
-Setup; steps in `packaging/README.md`). Once a day Jarvis asks GitHub whether a newer release
-is out and tells you once. "Check for updates" asks at once. Nothing is downloaded by itself:
-"Update Jarvis" (asks for a yes) or Settings → General → Updates → "Update now" downloads the
-installer, checks its size and SHA-256 against what GitHub lists, installs it and starts Jarvis
-again. "Reinstall Jarvis" / "Install again" does that with the newest release even when it isn't
-newer. After an update the window shows what changed, once; all notes
-(`plugins/updates/notes.py`, one entry per version) and the updates installed on this PC are
-under "What's new". The installed app can update itself; a copy run from the source code can't.
+Setup; steps in `packaging/README.md`). Every four hours Jarvis asks GitHub whether a newer release
+is out, shows "Update to ..." in the menu and says it at most once a day. "Check for updates" asks at
+once. Nothing is downloaded by itself: "Update Jarvis" (asks for a yes) or "Update now" downloads the
+installer (a broken download goes on where it stopped), checks its size and SHA-256 against what
+GitHub lists, saves a copy of your data, waits until no call, protocol or sentence would be cut off,
+installs it and starts Jarvis again. If the installer fails or the new version doesn't show its window,
+the old version is put back by itself. "Go back to the previous version" does that later too, and
+"Reinstall Jarvis" / "Install again" installs the newest release even when it isn't newer.
+The Updates panel (the button in the menu, or Settings → General → Updates → "Show") lists every
+version with what's new (`plugins/updates/notes.py`) and, under "Every change", each commit with the
+parts of Jarvis it touched, also for the newer versions you don't have yet; it opens once after an
+update. The installed app can update itself; a copy run from the source code can't.
 While the repository is private, save a GitHub token that can only read it in Settings →
 Plugins → updates.
 

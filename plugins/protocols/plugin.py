@@ -146,7 +146,8 @@ class ProtocolsPlugin(BasePlugin):
         self.unsubscribe = [self.ctx.bus.subscribe("heard", self.on_heard),
                             self.ctx.bus.subscribe("import_routine", self.import_routine),
                             self.ctx.bus.subscribe("event", self.on_event),
-                            self.ctx.bus.subscribe("work", self.on_work)]
+                            self.ctx.bus.subscribe("work", self.on_work),
+                            self.ctx.bus.subscribe("may_close", self.may_close)]
         self.clock = asyncio.create_task(keep_running(
             "protocol schedules", lambda: self.run_due(datetime.now()), SCHEDULE_CHECK_SECS))
         self.watcher = asyncio.create_task(keep_running(
@@ -818,6 +819,11 @@ class ProtocolsPlugin(BasePlugin):
 
     def is_running(self) -> bool:
         return bool(self.running and not self.running.done())
+
+    async def may_close(self, question: dict):
+        """Bus topic "may_close": an update waits, because a protocol doesn't go on after a restart."""
+        if self.is_running():
+            question["busy"].append("a protocol that is running")
 
     async def run(self, protocol: dict, trigger: str = "voice", test: bool = False,
                   values: dict | None = None, ask_first: bool = False) -> str:

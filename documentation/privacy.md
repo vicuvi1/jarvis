@@ -25,7 +25,7 @@ Tests never reach the internet (`tests/conftest.py` `no_internet`).
 | Telnyx | The number you call; the call audio | Only real calls, after your yes, provider set | `plugins/calls/telnyx.py` |
 | The phone app | Nothing outside: Tailscale between your own PC and phone. The PC's Tailscale name is in the public list of web certificates (Let's Encrypt) | Paired phone | `plugins/companion` |
 | Phone notifications (Google, Apple, Mozilla or Microsoft, by the phone's browser) | The text, encrypted so only that phone can read it; the service sees when and how long. Nothing in private chat | Only after you turn them on in the phone app | `plugins/companion/push.py` |
-| GitHub | Only the version check, and the installer download when you ask for an update. Your GitHub token, if you saved one for a private repository, goes to api.github.com only | Once a day; an update when you say so | `plugins/updates` |
+| GitHub | Only the version check, and the installer download when you ask for an update. Your GitHub token, if you saved one for a private repository, goes to api.github.com only | Every four hours; an update when you say so | `plugins/updates` |
 
 Never sent anywhere: passwords and keys (Windows keyring, `core/secrets.py`), the action
 journal, the talk log, backups.

@@ -1,38 +1,58 @@
 """Updates: tells the user when a newer Jarvis is on GitHub, and installs it when they say so.
 
-A minute after Jarvis starts, and then at most once a day, the plugin asks GitHub for the
-newest release of the Jarvis repository and compares its version with the one running
-(the version in pyproject.toml, read from the installed package). A newer version is
-announced once. The request carries no data about the user: only the address, a fixed
-User-Agent and, for a private repository, the GitHub token the user saved.
+A minute after Jarvis starts, and then every four hours, the plugin asks GitHub for the
+releases of the Jarvis repository and compares them with the version running (the one in
+pyproject.toml, read from the installed package). The menu shows a newer version at once; it is
+said out loud at most once a day. The request carries no data about the user: only the address,
+a fixed User-Agent and, for a private repository, the GitHub token the user saved.
 
-Nothing is downloaded or installed by itself. "Update Jarvis" (asks for a yes) or the
-window's "Update now" downloads the installer, checks it (release.py), starts it and closes
-Jarvis (install.py). "Reinstall Jarvis" / "Install again" does the same with the newest
-release even when it isn't newer. Every installed update is written into table `history`,
-and after one the window shows what changed (notes.py), once.
-"""
+Nothing is downloaded or installed by itself. "Update Jarvis" (asks for a yes) or the window's
+"Update now" goes through the stages in `stage`: it downloads the installer and checks it
+(release.py), saves a copy of the user's data, waits until nothing would be interrupted, starts
+the installer and closes Jarvis (install.py). "Reinstall Jarvis" / "Install again" does the same
+with the newest release even when it isn't newer, "Go back" with the version before this one.
+
+Table `history` has every update, also the ones that failed. What changed in each version comes
+from three places: our own notes (notes.py), the commits packed into the app (changes.py), and
+for versions newer than this one the text of their GitHub release."""
 import asyncio
 import json
 import time
+from dataclasses import asdict
 from importlib import metadata
 from pathlib import Path
 
 import aiohttp
 
+from core.backup import backup_before_update
 from core.build import build_id
 from core.plugin import BasePlugin, Intent, IntentMatch
-from plugins.updates.install import installer_result, start_installer, why_not
-from plugins.updates.notes import NOTES, as_text, notes_between, notes_of, version_numbers
-from plugins.updates.release import Release, UpdateError, download, latest_release
+from plugins.updates.changes import all_changes, read_markdown
+from plugins.updates.install import (
+    WHY_IT_FAILED,
+    clean_up,
+    installer_result,
+    log_tail,
+    space_problem,
+    start_installer,
+    why_not,
+)
+from plugins.updates.notes import NOTES, as_text, notes_of, version_numbers
+from plugins.updates.release import Limited, Release, UpdateError, all_releases, download
 
 WAIT_AFTER_START_SECS = 60
-LOOK_EVERY_SECS = 3600
-CHECK_EVERY_SECS = 24 * 3600
+LOOK_EVERY_SECS = 900
+CHECK_EVERY_SECS = 4 * 3600
+CHECK_AFTER_START_SECS = 3600
+TELL_EVERY_SECS = 24 * 3600
+QUIET_SECS = 2
+SPEED_OVER_SECS = 5
+MB = 1024 ** 2
+OLDEST_TO_GO_BACK_TO = (0, 6, 0)  # up to 0.5.1 Jarvis could not update itself, so nobody gets stuck there
 NOT_REACHED = "I couldn't reach GitHub to check."
 NO_RELEASE = ("I found no Jarvis release on GitHub. If the repository is private, save a GitHub "
               "token in Settings, Plugins, updates.")
-HOW_TO_UPDATE = 'Say "update Jarvis", or open Settings, General.'
+HOW_TO_UPDATE = 'Say "update Jarvis", or click Update in the menu.'
 SPOKEN_ITEMS = 3
 
 
@@ -45,7 +65,7 @@ def own_version() -> tuple[int, ...]:
 
 
 class UpdatesPlugin(BasePlugin):
-    """Checks for a newer Jarvis once a day, installs it on request and keeps the record."""
+    """Finds newer versions, installs one on request, goes back, and keeps the record."""
 
     async def setup(self):
         store = self.ctx.store
@@ -53,15 +73,25 @@ class UpdatesPlugin(BasePlugin):
         store.execute("CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, version TEXT, "
                       "came_from TEXT, at REAL, how TEXT)")
         self.folder = Path(store.execute("PRAGMA database_list").fetchone()[2]).parent / "update"
-        self.latest: Release | None = None
+        self.releases = [Release(**one | {"version": tuple(one["version"])})
+                         for one in json.loads(self.saved("releases") or "[]")]
         self.stage = "idle"
-        self.percent = 0
         self.message = ""
+        self.target: Release | None = None  # the version being installed
+        self.done = 0
+        self.arrived: list[tuple[float, int]] = []  # (when, bytes here) of the last seconds
+        self.hurry = False
+        self.in_the_way = ""
+        self.voice = "idle"
+        self.voice_since = 0.0
+        self.limited_until = 0.0
         self.working: asyncio.Task | None = None
         self.tell_later = self.settle()
-        self.checking = asyncio.create_task(self.check_daily())
+        self.unsubscribe = self.ctx.bus.subscribe("engine", self.on_engine)
+        self.checking = asyncio.create_task(self.keep_checking())
 
     async def teardown(self):
+        self.unsubscribe()
         self.checking.cancel()
         if self.working:
             self.working.cancel()
@@ -85,10 +115,16 @@ class UpdatesPlugin(BasePlugin):
                    confirm_prompt="Install the newest Jarvis release over this one, even if it "
                                   "isn't newer? I will close and start again.",
                    examples=["Reinstall Jarvis", "Force the update"]),
+            Intent(patterns=[r"go back to the (?:previous|last|old|earlier) version(?: of jarvis)?",
+                             r"(?:undo|roll back|take back) the (?:last )?(?:jarvis )?update"],
+                   handler=self.go_back_intent, risk="confirm",
+                   confirm_prompt="Put the version of Jarvis you had before this one back? I will close "
+                                  "and start again. Your data stays.",
+                   examples=["Go back to the previous version"]),
             Intent(patterns=[r"what(?:'s| is) new in (?:jarvis|this version|the (?:new )?update)",
                              r"what (?:changed|did you change) in (?:jarvis|this version|"
                              r"the (?:last |new )?update)",
-                             r"(?:read|show)(?: me)? the (?:update|release) notes"],
+                             r"(?:read|show)(?: me)? (?:the (?:update|release) notes|what changed in jarvis)"],
                    handler=self.whats_new_intent,
                    examples=["What's new in this version?"]),
         ]
@@ -104,6 +140,8 @@ class UpdatesPlugin(BasePlugin):
         self.ctx.store.execute("INSERT INTO history (version, came_from, at, how) VALUES (?, ?, ?, ?)",
                                (version, came_from, time.time(), how))
 
+    # After a start: how did the update go?
+
     def settle(self) -> str:
         """At start: writes down an update that happened since the last run. Returns what to
         tell the user when an update we started did not finish, else ""."""
@@ -114,85 +152,126 @@ class UpdatesPlugin(BasePlugin):
         pending = json.loads(self.saved("pending") or "null")
         self.save("pending", "")
         self.save("running", own)
-        problem = ""
         if pending:
             result = installer_result(self.folder)
-            if result == "0" and own == pending["version"]:
-                reinstalled = pending["from"] == own
-                self.record(own, pending["from"], "reinstalled" if reinstalled else "updated")
-                if not reinstalled:
-                    self.save("unseen_from", pending["from"])
-            else:
-                why = "the installer never ran"
-                if result == "0":
-                    why = "the installer finished, but this is not that version"
-                elif result:
-                    why = f"the installer stopped with code {result}"
-                problem = (f"The update to Jarvis {pending['version']} didn't finish: {why}. "
-                           f"You still have {own}.")
-                self.stage, self.message = "failed", problem
-        elif not before:
+            if own == pending["version"] and (result == "0" or own != pending["from"]):
+                self.settle_success(own, pending["from"])
+                return ""
+            return self.settle_failure(own, pending["version"], result)
+        if not before:
             self.record(own, "", "first")
         elif before != own:
             self.record(own, before, "installed by hand")
             if version_numbers(before) < own_version():
                 self.save("unseen_from", before)
-        if pending and not problem:
-            for installer in self.folder.glob("JarvisSetup-*"):
-                installer.unlink(missing_ok=True)
-        return problem
+        return ""
 
-    async def check_daily(self):
+    def settle_success(self, own: str, came_from: str):
+        if came_from == own:
+            self.record(own, came_from, "reinstalled")
+        elif version_numbers(came_from) > own_version():
+            self.record(own, came_from, "went back")
+            self.save("announced", came_from)  # they just left it: don't offer it out loud again
+        else:
+            self.record(own, came_from, "updated")
+            self.save("unseen_from", came_from)
+        for installer in self.folder.glob("JarvisSetup-*"):
+            installer.unlink(missing_ok=True)
+
+    def settle_failure(self, own: str, version: str, result: str) -> str:
+        self.record(version, own, "put back" if result == "not_started" else "failed")
+        why = WHY_IT_FAILED.get(result, "the installer stopped")
+        if result.isdigit():
+            why = ("the installer finished, but this is not that version" if result == "0"
+                   else f"{why} (code {result})")
+        self.stage = "failed"
+        self.message = f"The update to Jarvis {version} didn't finish: {why}. You still have {own}."
+        return self.message
+
+    # Is there a newer version?
+
+    @property
+    def latest(self) -> Release | None:
+        """The newest release that can be installed; without any, the newest one."""
+        ready = [release for release in self.releases if release.installer_url]
+        return next(iter(ready or self.releases), None)
+
+    def newer(self) -> bool:
+        return bool(self.latest and own_version() and self.latest.version > own_version())
+
+    async def keep_checking(self):
         await asyncio.sleep(WAIT_AFTER_START_SECS)
+        await asyncio.to_thread(clean_up)
         if self.tell_later:
             await self.ctx.bus.publish("announce", self.tell_later)
+        wait = CHECK_AFTER_START_SECS
         while True:
-            if time.time() - float(self.saved("checked") or 0) >= CHECK_EVERY_SECS:
+            now = time.time()
+            if now - float(self.saved("checked") or 0) >= wait and now >= self.limited_until and not self.busy():
                 await self.check()
+                wait = CHECK_EVERY_SECS
             await asyncio.sleep(LOOK_EVERY_SECS)
 
-    async def look(self) -> Release | None:
-        """One request to GitHub for the newest release, remembered for the window."""
+    async def look(self) -> str:
+        """One request to GitHub for the releases, remembered for the window, also after a
+        restart. Returns "" or why it didn't work."""
+        try:
+            self.releases = await all_releases(self.ctx.settings.get("github_token") or "")
+        except Limited as limited:
+            self.limited_until = limited.until
+            return str(limited)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as error:
+            self.ctx.log.info(f"Update check: GitHub not reached: {error!r}")
+            return NOT_REACHED
         self.save("checked", str(time.time()))
-        self.latest = await latest_release(self.ctx.settings.get("github_token") or "")
-        return self.latest
+        self.save("releases", json.dumps([asdict(release) for release in self.releases]))
+        await self.tell_window()
+        return ""
+
+    async def tell_window(self, **more):
+        """The window draws the update button in the menu again (bus topic "update_state")."""
+        await self.ctx.bus.publish("update_state", more)
 
     async def check(self):
-        """One request to GitHub. Announces a newer version unless it was announced before."""
-        own = own_version()
-        if not own:
+        """One request to GitHub. Says a newer version once, and at most one a day."""
+        if not own_version() or await self.look() or not self.newer():
             return
-        try:
-            release = await self.look()
-        except (aiohttp.ClientError, TimeoutError) as error:
-            self.ctx.log.info(f"Update check: GitHub not reached: {error!r}")
+        version = as_text(self.latest.version)
+        if version == self.saved("announced") or time.time() - float(self.saved("told") or 0) < TELL_EVERY_SECS:
             return
-        if release and release.version > own and as_text(release.version) != self.saved("announced"):
-            self.save("announced", as_text(release.version))
-            await self.ctx.bus.publish(
-                "announce", f"Jarvis {as_text(release.version)} is out. You have {as_text(own)}. "
-                            f"{HOW_TO_UPDATE}")
+        self.save("announced", version)
+        self.save("told", str(time.time()))
+        await self.ctx.bus.publish(
+            "announce", f"Jarvis {version} is out. You have {as_text(own_version())}. {HOW_TO_UPDATE}")
 
     async def check_intent(self, match: IntentMatch) -> str:
-        own = own_version()
-        try:
-            release = await self.look()
-        except (aiohttp.ClientError, TimeoutError):
-            return NOT_REACHED
-        if release and release.version > own:
-            return (f"Yes, Jarvis {as_text(release.version)} is out. You have {as_text(own)}. "
-                    f"{HOW_TO_UPDATE}")
-        return f"No, you have the newest version, {as_text(own)}."
+        if problem := await self.look():
+            return problem
+        own = as_text(own_version())
+        if self.newer():
+            return f"Yes, Jarvis {as_text(self.latest.version)} is out. You have {own}. {HOW_TO_UPDATE}"
+        return f"No, you have the newest version, {own}."
 
     async def check_now(self) -> str:
         """The window's "Check now": "" when GitHub answered, else why not. Clears an old failure."""
         if self.stage == "failed":
             self.stage, self.message = "idle", ""
-        try:
-            await self.look()
-        except (aiohttp.ClientError, TimeoutError):
-            return NOT_REACHED
-        return ""
+        return await self.look()
+
+    async def whats_new_intent(self, match: IntentMatch) -> str:
+        """The notes of the running version, and everything on the screen. What a newer version
+        says about itself comes from the internet, so it is only shown."""
+        own = as_text(own_version())
+        await self.tell_window(open=True)
+        note = notes_of(own)
+        if not note:
+            return f"I have no notes for version {own}."
+        items = [item.replace(" > ", ", ").replace('"', "") for item in note["items"]]
+        rest = " The rest is on the screen." if len(items) > SPOKEN_ITEMS else ""
+        newer = f" Jarvis {as_text(self.latest.version)} is out too; what it brings is on the screen." if self.newer() else ""
+        return f"New in Jarvis {own}: " + " ".join(items[:SPOKEN_ITEMS]) + rest + newer
+
+    # Installing
 
     async def update_intent(self, match: IntentMatch) -> str:
         return await self.update(force=False)
@@ -200,14 +279,8 @@ class UpdatesPlugin(BasePlugin):
     async def reinstall_intent(self, match: IntentMatch) -> str:
         return await self.update(force=True)
 
-    async def whats_new_intent(self, match: IntentMatch) -> str:
-        own = as_text(own_version())
-        note = notes_of(own)
-        if not note:
-            return f"I have no notes for version {own}."
-        items = [item.replace(" > ", ", ").replace('"', "") for item in note["items"]]
-        rest = " The rest is in Settings, General." if len(items) > SPOKEN_ITEMS else ""
-        return f"New in Jarvis {own}: " + " ".join(items[:SPOKEN_ITEMS]) + rest
+    async def go_back_intent(self, match: IntentMatch) -> str:
+        return await self.go_back()
 
     def busy(self) -> bool:
         return self.working is not None and not self.working.done()
@@ -215,72 +288,185 @@ class UpdatesPlugin(BasePlugin):
     async def update(self, force: bool = False) -> str:
         """Starts downloading and installing the newest release. With force it is installed
         even when it isn't newer than the running Jarvis. Returns what to tell the user."""
-        reason = why_not()
-        if reason:
+        if reason := why_not():
             return reason
         if self.busy():
             return "I'm already updating."
-        own = own_version()
-        try:
-            release = await self.look()
-        except (aiohttp.ClientError, TimeoutError):
-            return NOT_REACHED
-        if release is None:
+        problem = await self.look()
+        if problem and not (self.newer() and self.latest.installer_url):  # what we know from before is enough
+            return problem
+        if self.latest is None:
             return NO_RELEASE
-        if release.version <= own and not force:
-            return (f"You have the newest version, {as_text(own)}. "
+        if not self.newer() and not force:
+            return (f"You have the newest version, {as_text(own_version())}. "
                     'To install it again anyway, say "reinstall Jarvis".')
-        self.stage, self.percent, self.message = "downloading", 0, ""
-        self.working = asyncio.create_task(self.download_and_install(release, as_text(own)))
+        return await self.begin(self.latest)
+
+    def previous(self) -> Release | None:
+        """The version this one replaced, when GitHub still has its installer."""
+        row = self.ctx.store.execute(
+            "SELECT came_from FROM history WHERE version = ? AND how IN ('updated', 'installed by hand') "
+            "ORDER BY id DESC LIMIT 1", (as_text(own_version()),)).fetchone()
+        before = version_numbers(row[0]) if row else ()
+        if not OLDEST_TO_GO_BACK_TO <= before < own_version():
+            return None
+        return next((one for one in self.releases if one.version == before and one.installer_url), None)
+
+    async def go_back(self) -> str:
+        """Installs the version this one replaced. Returns what to tell the user."""
+        if reason := why_not():
+            return reason
+        if self.busy():
+            return "I'm already updating."
+        if not self.releases:
+            await self.look()
+        release = self.previous()
+        return await self.begin(release) if release else "I have no earlier version to go back to."
+
+    async def begin(self, release: Release) -> str:
+        self.target, self.stage, self.message = release, "downloading", ""
+        self.done, self.arrived, self.hurry, self.in_the_way = 0, [], False, ""
+        self.working = asyncio.create_task(self.download_and_install(release, as_text(own_version())))
+        await self.tell_window()
         return (f"Downloading Jarvis {as_text(release.version)}. "
                 "I will close and start again when it's ready.")
 
-    def downloaded(self, percent: int):
-        self.percent = percent
+    def downloaded(self, done: int):
+        now = time.monotonic()
+        self.stage, self.done = "downloading", done
+        self.arrived = [one for one in self.arrived if now - one[0] < SPEED_OVER_SECS] + [(now, done)]
+
+    def check_begins(self):
+        self.stage = "checking"
 
     async def download_and_install(self, release: Release, own: str):
         version = as_text(release.version)
         try:
+            if problem := space_problem(release.size, self.folder):
+                raise UpdateError(problem)
             token = self.ctx.settings.get("github_token") or ""
-            installer = await download(release, self.folder, token, self.downloaded)
+            installer = await download(release, self.folder, token, self.downloaded, self.check_begins)
+            self.stage = "saving"
+            await self.save_data()
+            self.stage = "waiting"
+            await self.wait_until_free()
             self.stage = "installing"
             self.save("pending", json.dumps({"version": version, "from": own}))
-            await asyncio.to_thread(start_installer, installer)
+            await asyncio.to_thread(start_installer, installer, release.version >= own_version())
         except (UpdateError, OSError) as error:
             self.save("pending", "")
             self.stage = "failed"
             self.message = str(error) if isinstance(error, UpdateError) else (
                 "I couldn't start the installer, so I didn't close. Try again in a moment.")
             self.ctx.log.info(f"Update to {version} failed: {error!r}")
+            await self.tell_window()
             await self.ctx.bus.publish("announce", self.message)
             return
         await self.ctx.bus.publish("announce", f"Installing Jarvis {version}. I'll be right back.")
         await self.ctx.bus.publish("quit")
 
-    def unseen_notes(self) -> list[dict]:
-        """What changed in the update the user hasn't been shown yet."""
-        came_from = self.saved("unseen_from")
-        return notes_between(came_from, as_text(own_version())) if came_from else []
+    async def save_data(self):
+        """A copy of what Jarvis knows, before a new version touches it. The daily backup is
+        there too, so an update goes on when this one fails."""
+        try:
+            await asyncio.to_thread(backup_before_update, self.folder.parent.parent)
+        except Exception as error:  # noqa: BLE001  (sqlite3, zipfile and disk errors)
+            self.ctx.log.warning(f"No copy of the data before the update: {error!r}")
+
+    async def on_engine(self, event: dict):
+        if event.get("type") == "status":
+            self.voice, self.voice_since = event["value"], time.monotonic()
+
+    async def wait_until_free(self):
+        """Doesn't close Jarvis in the middle of a call, a protocol or a sentence. "Install now"
+        in the window skips the wait."""
+        while not self.hurry:
+            self.in_the_way = await self.what_is_in_the_way()
+            if not self.in_the_way:
+                return
+            await asyncio.sleep(1)
+
+    async def what_is_in_the_way(self) -> str:
+        """Other plugins name what closing would interrupt on bus topic "may_close"."""
+        question = {"busy": []}
+        await self.ctx.bus.publish("may_close", question)
+        if question["busy"]:
+            return question["busy"][0]
+        talking = self.voice in ("listening", "thinking", "speaking")
+        just_talked = self.voice_since and time.monotonic() - self.voice_since < QUIET_SECS
+        return "our conversation" if talking or just_talked else ""
+
+    async def install_now(self) -> str:
+        self.hurry = True
+        return ""
+
+    async def cancel(self) -> str:
+        """The window's "Stop". Once the installer starts it can't be stopped any more."""
+        if not self.busy() or self.stage == "installing":
+            return "There is nothing to stop any more."
+        self.working.cancel()
+        self.stage = "idle"
+        await self.tell_window()
+        return "Stopped. What was downloaded is kept for the next time."
+
+    # What the window shows
+
+    def unseen(self) -> list[str]:
+        """The versions that came with the last update, until the user has seen what they brought."""
+        came_from = version_numbers(self.saved("unseen_from"))
+        if not came_from:
+            return []
+        return [one["version"] for one in self.versions()
+                if came_from < version_numbers(one["version"]) <= own_version()]
 
     def notes_seen(self):
         self.save("unseen_from", "")
 
-    def state(self) -> dict:
-        """Everything the window's Updates card shows."""
-        own = own_version()
-        latest = self.latest
-        history = self.ctx.store.execute(
-            "SELECT version, came_from, at, how FROM history ORDER BY id DESC LIMIT 30").fetchall()
-        return {
+    def versions(self) -> list[dict]:
+        """Every version we know of, newest first: what's new, every change, and whether it is
+        newer than this Jarvis, this one, or older."""
+        known = {version_numbers(note["version"]): dict(note, changes=[]) for note in NOTES}
+        for release in self.releases:
+            items, changes = read_markdown(release.notes)
+            entry = known.setdefault(release.version, {
+                "version": as_text(release.version), "date": release.published, "items": items})
+            entry["changes"] = changes
+        installed = dict(self.ctx.store.execute(
+            "SELECT version, MAX(at) FROM history WHERE how NOT IN ('failed', 'put back') GROUP BY version"))
+        own, packed = own_version(), all_changes()
+        for numbers, entry in known.items():
+            entry["changes"] = packed.get(entry["version"]) or entry["changes"]
+            entry["state"] = "newer" if numbers > own else "current" if numbers == own else "older"
+            entry["installed"] = installed.get(entry["version"], 0)
+        return [known[numbers] for numbers in sorted(known, reverse=True)]
+
+    def progress(self) -> dict:
+        size = self.target.size if self.target else 0
+        (first, before), (last, now) = (self.arrived[0], self.arrived[-1]) if self.arrived else ((0, 0), (0, 0))
+        speed = (now - before) / (last - first) if last > first else 0
+        return {"done_mb": round(self.done / MB), "size_mb": round(size / MB),
+                "percent": self.done * 100 // size if size else 0,
+                "speed_mb": round(speed / MB, 1), "left_secs": round((size - self.done) / speed) if speed else 0}
+
+    def state(self, everything: bool = False) -> dict:
+        """What the window shows about updates. everything: also all versions with their changes."""
+        own, latest, back = own_version(), self.latest, self.previous()
+        state = {
             "version": as_text(own), "build": build_id(), "why_not": why_not(),
             "checked": float(self.saved("checked") or 0),
-            "latest": as_text(latest.version) if latest else "",
-            "newer": bool(latest and latest.version > own),
+            "latest": as_text(latest.version) if latest else "", "newer": self.newer(),
             "has_installer": bool(latest and latest.installer_url),
-            "size_mb": round(latest.size / 1024 ** 2) if latest else 0,
-            "latest_notes": latest.notes if latest else "",
-            "stage": self.stage, "percent": self.percent, "message": self.message,
-            "notes": NOTES, "unseen": self.unseen_notes(),
-            "history": [{"version": version, "from": came_from, "at": at, "how": how}
-                        for version, came_from, at, how in history],
+            "size_mb": round(latest.size / MB) if latest else 0,
+            "stage": self.stage, "busy": self.busy(), "message": self.message, **self.progress(),
+            "target": as_text(self.target.version) if self.target else "",
+            "in_the_way": self.in_the_way if self.stage == "waiting" else "",
+            "log": log_tail(self.folder) if self.stage == "failed" else "",
+            "back": as_text(back.version) if back else "", "unseen": self.unseen(),
         }
+        if everything:
+            rows = self.ctx.store.execute(
+                "SELECT version, came_from, at, how FROM history ORDER BY id DESC LIMIT 30").fetchall()
+            state["versions"] = self.versions()
+            state["history"] = [{"version": version, "from": came_from, "at": at, "how": how}
+                                for version, came_from, at, how in rows]
+        return state

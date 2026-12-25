@@ -5,6 +5,23 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.8.0", "date": "2026-12-25", "items": [
+        "See exactly what changed: Settings > General > Updates > Show lists every version with what's new and, "
+        "under \"Every change\", each single change and the parts of Jarvis it touched. Type a word to find a change.",
+        "All that you skipped: when several versions are newer than yours, you see what each of them brings before "
+        "you update.",
+        "An update button in the menu: Jarvis looks for a new version every four hours in place of once a day, and "
+        "shows it there. It says it out loud at most once a day.",
+        "Downloads that go on: when the connection breaks, the download continues where it stopped. You see the "
+        "speed and the time left, and you can stop it.",
+        "A version that doesn't start is undone: Jarvis keeps the old version until the new one shows its window, "
+        "and puts it back by itself if it doesn't, or if the installer fails.",
+        "Go back: one click, or \"go back to the previous version\", puts the version you had before back.",
+        "Safer moment and data: a copy of your data is saved before each update, and Jarvis doesn't close in the "
+        "middle of a call, a protocol, a task on your screen or a sentence.",
+        "Fixed: a new version Jarvis had found was forgotten when it restarted.",
+        "Fixed: when GitHub's hourly limit was used up, Jarvis said it couldn't reach GitHub. Now it says when to try again.",
+    ]},
     {"version": "0.7.8", "date": "2026-12-25", "items": [
         "Safer Telegram files: when Jarvis wants to send a file from your PC to your Telegram, it asks "
         "for your yes first and shows the whole path. The /file command you type yourself works as before.",
@@ -231,12 +248,6 @@ def version_numbers(version: str) -> tuple[int, ...]:
 
 def as_text(numbers: tuple[int, ...]) -> str:
     return ".".join(str(number) for number in numbers)
-
-
-def notes_between(older: str, newer: str) -> list[dict]:
-    """The entries for versions after `older`, up to and including `newer` (newest first)."""
-    low, high = version_numbers(older), version_numbers(newer)
-    return [note for note in NOTES if low < version_numbers(note["version"]) <= high]
 
 
 def notes_of(version: str) -> dict | None:

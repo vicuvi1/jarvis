@@ -1,0 +1,58 @@
+/* Updates (updates.js): the button in the menu, the row in Settings > General and the panel */
+.rail-update { background: var(--accent-soft); color: var(--accent); }
+.rail-update[hidden] { display: none; }
+.simple .rail-update { margin-bottom: 8px; }
+.rail-update.bad { background: var(--danger-soft); color: var(--danger); }
+#whats-new { width: min(620px, 100% - 2 * var(--gap)); }
+
+.update-versions { display: flex; align-items: center; gap: 12px; font: 600 var(--fs-heading)/1.2 var(--display); font-variant-numeric: tabular-nums; }
+.update-versions svg { width: 20px; height: 20px; fill: none; stroke: var(--faint); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.update-versions svg[hidden] { display: none; }
+#update-to { color: var(--accent); }
+#update-line { font-variant-numeric: tabular-nums; }
+#update-progress { width: 100%; height: 6px; border: 0; border-radius: var(--r-full); overflow: hidden; background: var(--fill-strong); appearance: none; }
+#update-progress[hidden] { display: none; }
+#update-progress::-webkit-progress-bar { background: var(--fill-strong); }
+#update-progress::-webkit-progress-value { background: var(--accent); transition: width 0.6s linear; }
+.update-steps { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; color: var(--faint); font-size: var(--fs-ui); }
+.update-steps[hidden] { display: none; }
+.update-steps li { display: flex; align-items: center; gap: 10px; }
+.update-steps li::before { content: ""; box-sizing: border-box; flex: none; width: 12px; height: 12px; border: 2px solid var(--line-strong); border-radius: var(--r-full); }
+.update-steps .done { color: var(--muted); }
+.update-steps .done::before { border-color: var(--accent); background: var(--accent); }
+.update-steps .now { color: var(--text); font-weight: 600; }
+.update-steps .now::before { border-color: var(--accent); }
+.update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.update-actions:not(:has(> :not([hidden]))) { display: none; }
+#whats-new [data-update][hidden], [data-update][hidden] { display: none; }
+[data-update]:disabled { opacity: 0.5; cursor: default; }
+#update-log summary, .every-change > summary { color: var(--muted); font-size: var(--fs-small); font-weight: 500; cursor: pointer; }
+#update-log pre { max-height: 200px; margin: 10px 0 0; overflow: auto; color: var(--muted); font: var(--fs-caption)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+.update-search { display: grid; gap: 8px; margin-top: 8px; }
+.update-search h3 { margin: 0; font-size: var(--fs-title); font-weight: 600; }
+.update-search input { width: 100%; min-height: 42px; padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--well); color: var(--text); font: 400 var(--fs-ui) var(--font); }
+#whats-new-notes { display: grid; gap: 10px; }
+.version { display: block; padding: 0 18px; }
+.version[open] { padding-bottom: 16px; }
+.version.newer { border-color: var(--accent-line); }
+.version > summary { display: flex; align-items: baseline; gap: 10px; padding: 13px 0; list-style: none; cursor: pointer; }
+.version > summary::-webkit-details-marker { display: none; }
+.version > summary b { font-size: var(--fs-title); font-weight: 600; font-variant-numeric: tabular-nums; }
+.version > summary time { color: var(--faint); font-size: var(--fs-small); }
+.version .mark { margin-left: auto; color: var(--faint); font-size: var(--fs-small); }
+.version.newer .mark { color: var(--accent); font-weight: 600; }
+.whats-new-items { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-ui); line-height: 1.55; user-select: text; overflow-wrap: anywhere; }
+.whats-new-items strong { display: block; color: var(--text); font-weight: 600; }
+.whats-new-items em { margin-right: 8px; padding: 1px 7px; border-radius: var(--r-sm); background: var(--fill-strong); color: var(--soft); font-size: var(--fs-caption); font-style: normal; font-weight: 600; }
+.every-change { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.whats-new-items:empty + .every-change { margin-top: 0; }
+.every-change ol { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; font-size: var(--fs-small); line-height: 1.5; user-select: text; overflow-wrap: anywhere; }
+.every-change li { display: grid; gap: 2px; color: var(--soft); }
+.every-change small { color: var(--faint); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.every-change p { margin: 4px 0 0; color: var(--muted); white-space: pre-line; }
+
+.update-history { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-small); }
+.update-history li { display: flex; justify-content: space-between; gap: 16px; }
+.update-history .bad span { color: var(--danger); }
+.update-history time { color: var(--faint); white-space: nowrap; }

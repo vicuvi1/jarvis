@@ -71,6 +71,7 @@ const jarvis = {
       if (event.value === "idle") $("broken").hidden = true;
     }
     else if (event.type === "privacy") showPrivacy(event.enabled);
+    else if (event.type === "update") onUpdateEvent(event);
     else if (event.type === "hearing") { if (!event.dictate && lastStatus === "listening") showHearing(event.text); }
     else if (event.type === "overheard") $("announcer").textContent = "That didn't sound like you, so I left it.";
     else if (event.type === "dictated") { if (!$("settings").hidden) prefs("dictated").then(renderDictated); }

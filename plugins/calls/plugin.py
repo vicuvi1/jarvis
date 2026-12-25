@@ -86,7 +86,16 @@ class CallsPlugin(BasePlugin):
         self.handed_over = False
         self.talking = False
         self.line: apps.AppLine | None = None
+        self.stop_may_close = self.ctx.bus.subscribe("may_close", self.may_close)
         spawn(asyncio.to_thread(put_back_leftover), "microphone of a call that broke off")
+
+    async def teardown(self):
+        self.stop_may_close()
+
+    async def may_close(self, question: dict):
+        """Bus topic "may_close": an update waits until a call is over."""
+        if self.session or busy("phone_line"):
+            question["busy"].append("a phone call")
 
     def forget_old(self):
         days = int(self.ctx.settings.get("keep_transcripts_days") or KEEP_DAYS_DEFAULT)

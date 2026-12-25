@@ -741,16 +741,22 @@ Each plugin = folder `plugins/<name>/` with:
   the same": hypo/hyperglycemia), "I don't know", "skip", "I was right". Everything else goes on as usual; Claude
   sees the card in `prompt_context` and judges other wordings with `study__mark` (card number checked). A handler
   that takes "steer" words sets `"plugin"` for the talk log, and never overwrites a `"reply"` that is there
-- `plugins/updates` (self-update, version 0.3.0): `release.py` reads GitHub's newest release (version as numbers only; the
+- `plugins/updates` (self-update, version 0.3.0, rebuilt in 0.8.0): `release.py` reads GitHub's releases (versions as numbers only; the
   installer must be `JarvisSetup-<version>.exe` of our repository with GitHub's size and SHA-256, checked after the
-  download; the release text is shown in the window as plain text, never spoken or given to Claude), `install.py` starts
-  a hidden PowerShell helper (never with DETACHED_PROCESS: PowerShell then exits at once) and closes Jarvis only once it
-  wrote `started.txt`; the helper waits for Jarvis to close (ends it after 60 s), runs the installer `/SILENT`, writes its
-  exit code to `result.txt` and starts Jarvis again; only the built app can (`why_not`). "Update Jarvis" and "reinstall Jarvis"
-  (force: the newest release even when not newer) are "confirm"; nothing downloads by itself. At the next start `settle`
-  records the update in table `history` or says it didn't finish. `notes.py` `NOTES` has one entry per version (a test
-  checks pyproject's version has one; `scripts/release_notes.py` gives it to the release workflow). The window:
-  `ui/web/updates.js` (Settings > General > Updates, panel "What's new", shown once after an update)
+  download; the release text is shown in the window as plain text, never spoken or given to Claude). A download resumes with
+  `Range`; without a token it uses the public address, because the API allows 60 requests an hour per network (`Limited`).
+  Stages: downloading, checking, saving (`backup_before_update`), waiting, installing. "waiting" asks bus topic `"may_close"`
+  (`{"busy": []}`; calls, protocols and tasks add what a restart would cut off) and waits for a quiet moment.
+  `install.py` starts a hidden PowerShell helper (never with DETACHED_PROCESS: PowerShell then exits at once) and closes Jarvis
+  only once it wrote `started.txt`. The helper renames `_internal` to `previous`, runs the installer `/SILENT`, writes `result.txt`
+  and waits for the new Jarvis' `running.txt` (`say_running` in `Api.ready`); without it the old files come back ("not_started").
+  Keep that call when changing the start. Only the built app can update (`why_not`). "Update Jarvis", "reinstall Jarvis" and "go
+  back to the previous version" are "confirm"; nothing downloads by itself. At the next start `settle` records the update in table
+  `history`, also a failed one. `notes.py` `NOTES` has one entry per version (a test checks pyproject's version has one).
+  `changes.py`: every commit between two version tags, packed as `changes.json` by `jarvis.spec` and written on the release page
+  by `scripts/release_notes.py` (`as_markdown` / `read_markdown`: change both together). The window: `ui/web/updates.js`,
+  `updates.css` (button in the menu `#rail-update`, event `"update"`, panel "Updates", opened once after an update).
+  Tests with the real helper: `test_the_old_version_comes_back_unless_the_new_one_runs`
 - `plugins/pc_health`: "why is my PC slow?" from psutil and plain rules (`problems`); only looks, never closes anything
 - `plugins/clock/dates.py`: other cities' time (zoneinfo + `tzdata`), named days and countdowns; places with several
   time zones, Easter and unknown days go to Claude
