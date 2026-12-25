@@ -5,6 +5,18 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.7.0", "date": "2026-12-25", "items": [
+        "Jarvis on your phone, iPhone and Android: open More > Your phone, follow the steps and scan the QR code. "
+        "It needs Tailscale, a free private network, on the PC and the phone.",
+        "Control from the phone: music, volume, lock, sleep, the PC's screen, modes, your protocols, and lights, "
+        "plugs and TVs through Home Assistant. Send text, links and files to the PC.",
+        "Talk hands-free, send a voice note or a photo, and see your calendar, timers and tasks.",
+        "Notifications on the phone while the app is closed: timers, finished tasks and questions.",
+        "Sleep, plugs and TVs, protocols and seeing the screen ask for your PIN. Music, volume, lock, modes and lights don't.",
+        "Fixed on the phone: long voice notes were cut off, the connection could stop until Jarvis was restarted, "
+        "hands-free talk missed the first word, and files didn't open in the iPhone app.",
+        "On an iPhone, add Jarvis to the Home Screen before you enter the code: the page shows you how.",
+    ]},
     {"version": "0.6.3", "date": "2026-12-25", "items": [
         "Cleaner microphone: WebRTC noise suppression and a high-pass filter now clean room hum "
         "and hiss before speech recognition, and stopping Jarvis flushes leftover speaker echo.",
