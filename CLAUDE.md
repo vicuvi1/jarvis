@@ -519,7 +519,16 @@ Each plugin = folder `plugins/<name>/` with:
   API: state, ask, SSE events, voice, files (only files directly in Documents\Jarvis, by id), approvals,
   job cancel. Phone approvals (the user's decision, 2026-12-14): only job/protocol/schedule ones, never
   payments, deleting, calls or the hidden browser's `press_final` (`phone_may_answer`), with the PIN; the engine takes them on bus topic
-  `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js` as is
+  `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js`, `tokens.css` and the fonts as they are
+- The phone app's control (2026-12-25): `POST /api/control/<action>` → bus topic `"phone_control"` → `ui/phone_control.py`
+  (`ACTIONS`), so the phone reaches nothing else. A tap is the yes, like a click in the window. `TAPS` act at once; `NEEDS_PIN`
+  (sleep, switches, protocols, seeing the screen) opens for 5 minutes with one right PIN, which never answers an approval. A new
+  action goes in exactly one of the two sets (a test checks). Nothing works in private chat; the tool log keeps no arguments
+- Phone setup and notifications: `connect.py` finds Tailscale and gets the certificate itself (kept in the data folder, renewed
+  daily; a refused one is asked again after an hour or "Check again"), `step` in `plugin.py` says what is missing, and the panel
+  "Your phone" (`ui/web/your_phone.js`, API method `phone(action, id)`) shows it with a QR code (`qr.py`). `push.py` is Web Push
+  (RFC 8291/8292), only to the browsers' own push services; `only_when_away` keeps them for when nobody is at the PC. Tests: the
+  autouse fixture `no_tailscale`, `tests/test_phone_app.py`, `tests/test_phone_page.py` (the page in a browser at phone size)
 - Phone calls (`plugins/calls`, `brain/calls.py`, `voice/call_pipeline.py`; roadmap phase 7): `calls__plan`
   (safe) checks the number (`check_number`: E.164, never emergency/short or premium-rate numbers) and fills
   safe limits (commit nothing unless the user said so for that call, forbidden facts); `calls__place`

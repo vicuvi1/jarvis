@@ -62,4 +62,5 @@ errors and text that is cut off. `--only home,board` takes just those.
 - The hologram stays the main view. The layout is the user's pick from 39 drafts (numbers 37 to 39), and the simple chat stays beside it.
 - Lime, blue and purple were three looks from three phases. They became one accent, and the user picks its colour since the glass look.
 - The menu is in groups with icons: what you open, what Jarvis keeps about you, then private chat and settings.
-- The phone page (`plugins/companion/web`) and the offline inbox page (`brief.html`) keep their own look for now.
+- The phone app (`plugins/companion/web`) has the window's glass look since 2026-12-25: `tokens.css` and the font are the same files, only `app.css` is its own. Every button is at least 44 px.
+- The offline inbox page (`brief.html`) keeps its own look for now.

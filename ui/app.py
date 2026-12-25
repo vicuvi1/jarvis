@@ -64,6 +64,7 @@ from ui.explain import explain_request, selected_text
 from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS, HoldButton, HoldHotkey, number_key_vk
 from ui.made_files import preview_url, video_url
 from ui.mini import MiniJarvis, other_app_full_screen
+from ui.phone_control import PhoneControl
 from ui.protocols import ProtocolPage
 from ui.results import review_result
 from ui.settings_tools import SettingsTools
@@ -142,6 +143,7 @@ NO_RESTART = {"quiet_full_screen", "box_key", "sync_folder", "live_words", "talk
               "mini_mode", "mini_corner", "mini_seconds", "mini_window", "guide_done", "daily_limit", "pause_paid_jobs",
               "corrections", "keep_history", "providers", "brain", "jobs_brain", "instant_commands", "never_upgrade",
               "offline_model"}
+PHONE_WAIT_SECS = 120  # the first certificate from Tailscale can take over a minute
 LIVE = {"follow_up", "barge_in", "quiet_music", "voice_volume"}
 
 
@@ -373,6 +375,9 @@ class Api:
 
     def install_update(self, force: bool = False) -> dict | None:
         return self._app.updates("reinstall" if force else "install")
+
+    def phone(self, action: str = "", device_id: int | None = None) -> dict | None:
+        return self._app.phone(action, device_id)
 
     def update_notes_seen(self):
         if plugin := self._app.plugin("updates"):
@@ -665,6 +670,7 @@ class JarvisApp:
         self.manager.bus.subscribe("announce", self.notify)
         self.manager.bus.subscribe("found_files", self.show_found)
         self.manager.bus.subscribe("shared_picture", self.on_shared_picture)
+        self.manager.bus.subscribe("phone_control", PhoneControl(self).answer)
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
         self.manager.bus.subscribe("work", self.show_work)
         self.manager.bus.subscribe("approvals", self.show_approvals)
@@ -1405,6 +1411,17 @@ class JarvisApp:
         except TimeoutError:
             reply = "GitHub took too long to answer."
         return plugin.state() | {"reply": reply}
+
+    def phone(self, action: str = "", device_id: int | None = None) -> dict | None:
+        """The panel "Your phone" (plugins/companion panel()): its state, after "check", "pair",
+        "unpair" or "test". None while the companion plugin isn't running."""
+        plugin = self.plugin("companion")
+        if not plugin or not self.engine or action not in ("", "check", "pair", "unpair", "test"):
+            return None
+        try:
+            return self.engine.run(plugin.panel(action, device_id), timeout=PHONE_WAIT_SECS)
+        except TimeoutError:
+            return self.engine.run(plugin.panel()) | {"said": "Tailscale took too long to answer. Try again."}
 
     def timers(self) -> list[dict]:
         """Running timers and reminders, for the dashboard."""

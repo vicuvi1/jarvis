@@ -539,12 +539,21 @@ answered in the chat and not out loud at the PC; /tasks and /waiting list jobs a
 Only the answer to your own question goes back, never something asked at the PC meanwhile. A
 "yes" is never taken from Telegram. Telegram is not end-to-end encrypted.
 
-**Companion app on the phone** (replaces the old Wi-Fi "phone remote"). Install Tailscale on the
-PC and the phone, run `tailscale cert <your PC's name>.ts.net` once and enter the two files in
-⚙ → Plugins → companion. Then say "pair my phone": open the address Jarvis shows on the phone,
-enter the 6-digit code (5 minutes, one use) and choose a PIN. From then on: chat or send voice
-notes, see and cancel background jobs, open the files Jarvis made, and answer approvals of
-background jobs, protocols and schedules with the PIN. Payments, deleting and calls always wait
+**Jarvis on your phone** (iPhone and Android). Open More → Your phone at the PC and follow the
+steps: install Tailscale on the PC and the phone (free, the same account on both), turn on
+MagicDNS and HTTPS Certificates in your Tailscale account, then scan the QR code (5 minutes, one
+use) and choose a PIN. Add the page to your Home Screen and it opens like an app. In it:
+- **Home:** talk hands-free, today's calendar and timers, what waits for your yes
+- **Chat:** type, send a voice note or a photo
+- **Control:** music, volume, mute, lock, sleep, see the PC's screen, send text or a link to the PC,
+  modes, your protocols, and lights, plugs and TVs through Home Assistant
+- **Tasks and Files:** see and cancel background jobs, open what Jarvis made, send a file to the PC
+
+Turn on notifications in its options (top right): timers, finished tasks and questions then reach
+the phone while the app is closed and you are away from the PC. On an iPhone this works only from the
+Home Screen. The PC must be on: the phone can put it to sleep but can't wake it.
+
+You answer approvals of background jobs, protocols and schedules with the PIN. Payments, deleting and calls always wait
 for the PC. "Unpair my phones" disconnects every phone. In the chat, questions from the phone
 show a 📱 and belong to the same conversation as the PC's.
 
@@ -552,8 +561,13 @@ show a 📱 and belong to the same conversation as the PC's.
 or a public address), only over HTTPS, checks the Host name, limits requests per device and
 address, and serves only files directly in Documents\Jarvis (never a path the phone names).
 The phone keeps its device token in the browser's storage, so anyone with your unlocked phone
-can chat with Jarvis; approvals also need the PIN, and 5 wrong PINs lock the phone out until
-you pair it again. Jarvis stores only a hash of the token and of the PIN.
+can chat with Jarvis and use the music, volume, lock, modes and lights, and put text or a link on the
+PC. Sleep, switches, protocols and the screen need the PIN (one right PIN is enough for 5 minutes),
+approvals need it every time, and 5 wrong PINs lock the phone out until you pair it again. Jarvis
+stores only a hash of the token and of the PIN. Files from the phone get a new name in
+Documents\Jarvis, never replace one, and are never programs. Notifications pass through Google,
+Apple, Mozilla or Microsoft, encrypted so only your phone can read them. The certificate puts the
+PC's Tailscale name in a public list, as every web certificate does.
 
 **Browser control** (⚙ → Tool servers → Browser control, needs Node.js). Jarvis gets its own
 Edge window, not signed in anywhere. Reading a page is immediate; opening, clicking, typing and
@@ -602,7 +616,7 @@ in the other until "stop interpreting".
 **Games and presentations.** While something is full screen, Jarvis keeps its alerts and tells you them afterwards in one go. Timers,
 alarms and reminders still come.
 
-**From the phone.** 📷 on Jarvis's phone page sends a photo into the conversation. On Android, with the page on the home screen,
+**From the phone.** The camera button in the phone app's chat sends a photo into the conversation. On Android, with the page on the home screen,
 "Share" in another app fills in the question; nothing is asked until you press send.
 
 **Backups and a second PC.** Settings → General: a folder Google Drive or OneDrive keeps online gets a copy of each daily backup
@@ -693,7 +707,7 @@ your name, your mobile). The call audio reaches this PC through **Tailscale Funn
 `tailscale funnel --bg --https=8443 http://127.0.0.1:8767` and enter the Funnel name. Limits by
 default: 10 minutes a call, 5 calls a day, $10 a month.
 
-**You call Jarvis, for free.** In the companion app on your phone, tap 📞: talk hands-free, Jarvis
+**You call Jarvis, for free.** In Jarvis on your phone, tap Talk to Jarvis: talk hands-free, Jarvis
 answers in your phone's voice. It goes over Tailscale like the rest of the app, so it costs
 nothing and only your paired phone can do it. (Telegram bots can't take voice calls; send a voice
 note there instead.)

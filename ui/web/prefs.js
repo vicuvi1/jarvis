@@ -182,6 +182,7 @@ function renderConnections(connections) {
 }
 
 function setUpConnection(one) {
+  if (one.key === "companion" && one.state === "missing") return openYourPhone();
   if (["claude", "google", "todo", "weather"].includes(one.key) && one.state === "missing") return openConnect(one.key);
   goToSetting({ plugin: one.key, title: one.name });
 }

@@ -9,6 +9,7 @@ const EVERYTHING_PLACES = [
   ["things-button", "My things", "Notes, to-dos, projects, timers, protocols"],
   ["protocols-button", "Protocols", "Your own lists of steps, run with one sentence"],
   ["about-button", "About you", "What Jarvis remembers about you"],
+  ["your-phone-button", "Your phone", "Connect your phone, see which ones are connected"],
   ["activity-button", "Activity", "Background jobs and what they did"],
   ["talk-log-button", "Talk log", "Every turn, what was heard, what went wrong"],
   ["spending-button", "Spent today", "What the AI cost, and your daily limit"],

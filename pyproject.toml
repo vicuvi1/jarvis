@@ -32,6 +32,7 @@ dependencies = [
     "av>=12",
     "psutil>=6",
     "tzdata>=2025.1",
+    "cryptography>=44",
 ]
 
 [project.optional-dependencies]
