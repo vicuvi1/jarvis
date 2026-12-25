@@ -28,11 +28,12 @@ from voice.live_call import LiveCall
 
 
 class Nearby(Phone):
-    """The phone in its listening mode. first_words: what each check for the name hears."""
+    """The phone in its listening mode. first_words: what the check for the name hears now."""
 
-    async def call(self, *first_words) -> bool:
-        self.first_words = list(first_words)
-        self.engine.hear = lambda samples: self.first_words.pop(0) if self.first_words else ""
+    first_words = ""
+
+    async def call(self) -> bool:
+        self.engine.hear = lambda samples: self.first_words
 
         async def ask(words, request_id):
             self.asked.append(words)
@@ -55,10 +56,12 @@ async def test_only_a_sentence_with_the_name_is_asked_and_a_follow_up_needs_none
     Hears.lines = ["Jarvis, what time is it?", "What day is it?"]
     phone = Nearby(desk.engine)
     try:
-        await phone.call("what a long day", "Jarvis, what time")
+        await phone.call()
+        phone.first_words = "what a long day"
         await phone.say(0.5)  # somebody else talks
         await asyncio.sleep(0.6)
         assert phone.asked == [] and phone.states() == ["waiting"] and Hears.lines[0].startswith("Jarvis")
+        phone.first_words = "Jarvis, what time"
         await phone.say(0.7)
         await until(phone.hears_jarvis)
         await until(lambda: phone.states()[-1] == "listening", 12)
