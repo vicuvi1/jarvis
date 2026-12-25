@@ -179,6 +179,22 @@ def test_the_build_recipe_reads_the_imports_of_every_plugin_file():
     assert 'Path("plugins").glob("*/*.py")' in spec
 
 
+def test_the_build_recipe_keeps_the_file_of_every_google_service_in_use():
+    """Google Drive worked from the project folder but not in Jarvis.exe: its service file was left out."""
+    import ast
+    import re
+
+    from googleapiclient import discovery_cache
+
+    root = Path(__file__).resolve().parent.parent
+    kept = next(ast.literal_eval(node.value) for node in ast.parse((root / "jarvis.spec").read_text(encoding="utf-8")).body
+                if isinstance(node, ast.Assign) and node.targets[0].id == "GOOGLE_SERVICES")
+    code = "".join(path.read_text(encoding="utf-8") for path in (root / "plugins").glob("*/*.py"))
+    used = {f"{name}.{number}.json" for name, number in re.findall(r'"([a-z]+)", "(v\d+)"', code)}
+    assert kept == used
+    assert all(discovery_cache.get_static_doc(*name.split(".")[:2]) for name in kept)
+
+
 def git(folder: Path, *args: str) -> str:
     import subprocess
 

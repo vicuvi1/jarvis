@@ -504,7 +504,7 @@ Each plugin = folder `plugins/<name>/` with:
   `_start`. `VoiceEngine.stages` holds the seconds, shown in Settings > Speed
 - A voice part that stopped sends event `"broken"` `{"error"}`; `ui/broken.py` turns it into plain words and the report behind "Copy
   for Claude" (no keys, emails or user name). No microphone is an ordinary error
-- Installer size: `jarvis.spec` keeps two of Google's service files and leaves scipy out (`voice/colour.py` has its own filters)
+- Installer size: `jarvis.spec` keeps only the Google service files Jarvis uses (`GOOGLE_SERVICES`; a missing one fails only in the installed app) and leaves scipy out (`voice/colour.py` has its own filters)
 - Screens are checked at 1920x1080, 1440x900 and 1024x768 with `scripts/ui_tour.py`, which also prints cut-off text
 - Without internet `core/offline.py` asks a model of Ollama on this PC (setting `offline_model`): no tools, no history
 - `core/questions.py` picks the few questions about mistakes only the user can answer, with plain rules
