@@ -18,7 +18,7 @@ const holo = (() => {
   const springs = {};
   let jobs = [], heads = {}, waves = [], flights = [], aim = null, beam = 0;
   let turning = 0, heard = 0, last = 0, time = 0, cost = 5, odd = false, frame = 0, drawnStill = "";
-  let glowCopy = null;
+  let glowCopy = null, cleared = false;
 
   const still = () => reduced.matches || body.dataset.motion === "still" || body.dataset.graphics === "minimal";
   const amount = (name, normal) => Number(body.dataset[name] || normal) / 100;
@@ -417,6 +417,21 @@ const holo = (() => {
 
   const pose = () => [body.dataset.state, body.dataset.tint, body.dataset.brightness, body.className, innerWidth, innerHeight, JSON.stringify(jobs)].join();
 
+  function holoPlace() {
+    if (body.classList.contains("board-open")) return $("board-orb");
+    return body.matches(".stage-on:not(.chat-open)") ? $("stage-orb") : $("hero");
+  }
+
+  /* My things, Protocols and What I can do have no hologram: its last picture must not stay there. */
+  function clearAll() {
+    if (cleared) return;
+    cleared = true;
+    fit(canvas);
+    sparks.hidden = true;
+    flights = [];
+    beam = 0;
+  }
+
   function draw(now) {
     requestAnimationFrame(draw);
     if (document.hidden) return;
@@ -430,9 +445,9 @@ const holo = (() => {
       drawnStill = "";
       if (cost > 9 && (odd = !odd)) return;
     }
-    const place = document.querySelector("body.board-open #board-orb, body.stage-on:not(.chat-open) #stage-orb") || $("hero");
-    const box = place.getBoundingClientRect();
-    if (!box.width || !box.height || !canvas.clientWidth) return; // not shown: the simple window
+    const place = holoPlace(), box = place.getBoundingClientRect();
+    if (!box.width || !box.height || !canvas.clientWidth) return void clearAll(); // a page without it, or the simple window
+    cleared = false;
     const dt = Math.min(0.06, (now - last) / 1000 || 0.016), t = still() ? 2.4 : (time += resting ? 0 : dt), quick = still() ? 1 : 1 - Math.exp(-dt * 5);
     last = now;
     const shown = body.dataset.state;

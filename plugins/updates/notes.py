@@ -17,6 +17,10 @@ NOTES = [
         "Rather have it stop when you move the mouse? Turn off \"Keep your mouse in live mode\" in the settings "
         "of Background tasks.",
         "Fixed: \"Update now\" closed Jarvis without installing anything.",
+        "Fixed: the hologram stayed on top of My things, Protocols, What I can do and reports.",
+        "Fixed: \"Didn't catch that\" stayed on the screen for good. If Windows gives Jarvis a virtual cable "
+        "in place of your microphone, it now says so.",
+        "Fixed: music commands hung when Windows' media controls were stuck.",
     ]},
     {"version": "0.5.1", "date": "2026-12-24", "items": [
         "Talk log: Ctrl+Z can no longer bring back the words of a turn you deleted more than a minute ago.",

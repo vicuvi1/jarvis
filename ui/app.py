@@ -1677,8 +1677,9 @@ class JarvisApp:
             self._player_retry_at = 0.0
             return now
         except TimeoutError:
+            if not getattr(self, "_player_retry_at", 0.0):
+                logger.warning("Windows' media controls don't answer; trying again every 30 s")
             self._player_retry_at = time.monotonic() + 30.0
-            logger.warning("Timed out reading what is playing; pausing player checks for 30 s")
             return None
         except Exception:  # noqa: BLE001
             self._player_retry_at = time.monotonic() + 30.0

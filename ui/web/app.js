@@ -574,6 +574,16 @@ function showHome(on) {
   if (on) refreshDashboard();
 }
 
+/* My things, Protocols and What I can do stand in the place of the conversation. */
+function showPage(...names) {
+  closePanels();
+  usedAt = Date.now();
+  document.body.classList.remove("at-home", "at-protocols", "at-everything");
+  document.body.classList.add("at-things", ...names);
+  showMakes(false);
+  renderRuns();
+}
+
 const atHome = () => document.body.classList.contains("at-home");
 const atThings = () => document.body.classList.contains("at-things");
 
@@ -604,7 +614,12 @@ function greeting() {
   return hello + (userName ? `, ${userName}` : "");
 }
 
-function showBanner(message) {
+/* An error stays until the next turn. One that is only news goes away by itself (forSecs). */
+let bannerTimer = 0;
+
+function showBanner(message, forSecs = 0) {
+  clearTimeout(bannerTimer);
+  if (forSecs) bannerTimer = setTimeout(forgetNotHeard, forSecs * 1000);
   $("banner").textContent = message;
   $("banner").hidden = false;
   refreshAttention();
@@ -629,7 +644,13 @@ $("broken-copy").addEventListener("click", async () => {
   $("broken-note").textContent = copied ? "Copied. Paste it to Claude." : "Windows didn't let Jarvis use the clipboard. Try again.";
 });
 
+function forgetNotHeard() {
+  hideBanner();
+  if (outcome?.kind === "not_heard") setOutcome(null);
+}
+
 function hideBanner() {
+  clearTimeout(bannerTimer);
   $("banner").hidden = true;
   refreshAttention();
 }
@@ -989,8 +1010,11 @@ function canAskAgain(work = works.now) {
 const askAgainAction = () => ({ label: "Ask again", title: "Sends your request again as a new request. Anything that needs your yes asks again.",
   run: () => window.pywebview.api.send_text(turnText) });
 
+const NOT_HEARD_SECS = 8;
+
 function showError(event) {
-  showBanner(plainText(event.message));
+  // A microphone that can't hear you stays on the screen: that one needs you.
+  showBanner(plainText(event.message), event.outcome === "not_heard" && !event.reason ? NOT_HEARD_SECS : 0);
   const text = plainText(event.message);
   if (event.outcome === "incomplete") {
     setOutcome({ kind: "incomplete", label: "Speech incomplete", text, action: canAskAgain() ? askAgainAction() : null });
@@ -1627,11 +1651,7 @@ function deleteButton(label, action, text = "×") {
 }
 
 async function openThings() {
-  closePanels();
-  usedAt = Date.now();
-  document.body.classList.remove("at-home", "at-protocols", "at-everything");
-  document.body.classList.add("at-things");
-  renderRuns();
+  showPage();
   $("things-message").textContent = "";
   renderThings(await window.pywebview.api.things());
   loadTodos();

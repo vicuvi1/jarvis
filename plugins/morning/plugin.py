@@ -266,6 +266,12 @@ def powershell(script: str):
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+def remove_task_script(name: str) -> str:
+    """Removing a task that isn't there is fine; a removal that fails still says so."""
+    return (f"if (Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue) "
+            f"{{ Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false }}")
+
+
 def wake_action() -> str:
     """What the wake task runs: Jarvis.exe in the built app (a second start only brings the
     running one to the front), else an empty command that only wakes the PC."""
@@ -340,8 +346,7 @@ class MorningPlugin(BasePlugin):
         """The timers plugin's next alarm: Windows wakes the PC a minute before it, so a
         "wake me in 2 hours" also rings when the PC was put to sleep."""
         if due is None or due - time.time() < TIMER_WAKE_EARLY_SECS:
-            await self.run_windows(f"Unregister-ScheduledTask -TaskName '{TIMER_TASK_NAME}' "
-                                   "-Confirm:$false -ErrorAction SilentlyContinue")
+            await self.run_windows(remove_task_script(TIMER_TASK_NAME))
             return
         at = datetime.fromtimestamp(due - TIMER_WAKE_EARLY_SECS).replace(microsecond=0)
         await self.run_windows(windows_wake_script(at, "", TIMER_TASK_NAME, once=True))
@@ -405,8 +410,7 @@ class MorningPlugin(BasePlugin):
     async def schedule_windows_wake(self):
         """With smart wake the PC wakes 20 minutes before the alarm time."""
         if not self.setting("wake_up"):
-            await self.run_windows(f"Unregister-ScheduledTask -TaskName '{TASK_NAME}' "
-                                   "-Confirm:$false -ErrorAction SilentlyContinue")
+            await self.run_windows(remove_task_script(TASK_NAME))
             return
         await self.run_windows(windows_wake_script(
             self.pc_wakes_at(wake_moment(date.today(), self.setting("wake_time"))),

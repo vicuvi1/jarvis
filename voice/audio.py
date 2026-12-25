@@ -55,6 +55,14 @@ def microphone_to_use(chosen: int | None, favourite: str, devices: list[dict]) -
     return chosen if any(device["index"] == chosen for device in devices) else None
 
 
+NOT_A_MICROPHONE = ("cable output", "vb-audio", "voicemeeter", "steam streaming", "stereo mix", "virtual")
+
+
+def is_real_microphone(name: str) -> bool:
+    """False for the devices of audio programs, which carry other apps' sound and never a voice."""
+    return not any(word in name.lower() for word in NOT_A_MICROPHONE)
+
+
 def input_devices() -> list[dict]:
     """Microphones from Windows' default audio API (MME), as {"index", "name"}."""
     audio = pyaudio.PyAudio()

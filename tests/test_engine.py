@@ -118,6 +118,16 @@ def test_no_transcript_after_a_turn_says_didnt_catch_that(engine):
                                  "outcome": "not_heard"}
 
 
+def test_a_virtual_cable_is_named_instead_of_try_again(engine):
+    engine.pair = "CABLE Output (VB-Audio Virtual Cable) / Speakers"
+    engine._say_not_heard()
+    event = engine.events[-1]
+    assert event["reason"] == "wrong_microphone" and "CABLE Output" in event["message"]
+    engine.pair = "Microphone (HD Webcam) / Speakers"
+    engine._say_not_heard()
+    assert engine.events[-1]["message"] == "Didn't catch that. Try again."
+
+
 def test_announcements_from_plugins_are_shown(engine):
     engine.run(engine.manager.bus.publish("announce", "Your timer is done."))
     assert engine.events == [{"type": "assistant", "text": "Your timer is done."},

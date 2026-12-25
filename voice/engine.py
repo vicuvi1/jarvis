@@ -60,7 +60,7 @@ from core.replies import listed_sources, spoken_part, without_next_steps
 from core.turns import TurnLog
 from core.usage import log_usage
 from core.work import Work
-from voice.audio import input_devices, microphone_to_use
+from voice.audio import input_devices, is_real_microphone, microphone_to_use
 from voice.corrections import apply_corrections
 from voice.custom_words import CustomWords, fix_words, parse_words
 from voice.delivery import speak_names
@@ -117,6 +117,8 @@ FALSE_CUTS_ALLOWED = 2
 # again could run a tool twice, so the user is told instead (phase 10).
 NOISE_CUT_ANSWER = "A noise cut off my answer. Please ask again."
 NOT_HEARD = "Didn't catch that. Try again."
+WRONG_MICROPHONE = ("I can't hear you: I'm listening to “{mic}”, which isn't a real microphone. "
+                    "Connect yours, or choose it in Settings > Voice.")
 MAY_HAVE_RUN = "Interrupted while a step was running: it may have finished. Check before asking again."
 SAME_CLICK_SECS = 10
 CONVERSATION_ENDS_AFTER_SECS = 180
@@ -630,12 +632,15 @@ class VoiceEngine:
         """The device to listen with: the favourite one while it is connected."""
         return microphone_to_use(settings["input_device"], settings.get("favourite_mic") or "", input_devices())
 
+    def _microphone_name(self) -> str:
+        return (getattr(self, "pair", None) or "").split(" / ")[0]
+
     def _favourite_came(self) -> bool:
         """The favourite microphone was just connected, and Jarvis is listening with another one."""
         favourite = self.manager.app_settings.get("favourite_mic")
         if not favourite or not self.pair or self.conversation or not self.started_with:
             return False
-        now = self.pair.split(" / ")[0]
+        now = self._microphone_name()
         return not same_microphone(now, favourite) and any(
             same_microphone(name, favourite) for name in microphones_connected())
 
@@ -1032,6 +1037,14 @@ class VoiceEngine:
             return
         self._nothing_heard()
 
+    def _say_not_heard(self):
+        """Trying again doesn't help when Windows gives us a virtual cable for a microphone."""
+        mic = self._microphone_name()
+        event = {"type": "error", "message": NOT_HEARD, "outcome": "not_heard"}
+        if mic and not is_real_microphone(mic):
+            event |= {"message": WRONG_MICROPHONE.format(mic=mic), "reason": "wrong_microphone"}
+        self.on_event(event)
+
     def _nothing_heard(self):
         """The sound had no words in it."""
         self._cancel_transcript_timeout()
@@ -1039,7 +1052,7 @@ class VoiceEngine:
             return
         self.turn = {}
         if self.turn_opened_by == "key":
-            self.on_event({"type": "error", "message": NOT_HEARD, "outcome": "not_heard"})
+            self._say_not_heard()
         self._go_on()
 
     def _go_on(self, said: str = ""):
@@ -1088,7 +1101,7 @@ class VoiceEngine:
         self.waiting_for_words.clear()
         if self.turn is turn and "stt" not in turn:
             self.on_event({"type": "status", "value": "idle"})
-            self.on_event({"type": "error", "message": NOT_HEARD, "outcome": "not_heard"})
+            self._say_not_heard()
 
     def _new_turn(self, **values) -> dict:
         """The timings of one turn (core/latency.py MARKERS), counted from its start. Callbacks
@@ -1212,8 +1225,7 @@ class VoiceEngine:
         Dictation is typed, not answered, so it isn't logged."""
         if not self.dictation.on:
             self.turns.begin(self.turn_opened_by, frame.audio, frame.sample_rate)
-            mic = (getattr(self, "pair", None) or "").split(" / ")[0]
-            self.turns.set(mic=mic or None, stt=self.manager.app_settings.get("stt"))
+            self.turns.set(mic=self._microphone_name() or None, stt=self.manager.app_settings.get("stt"))
 
     def _on_heard(self, frame: TranscriptionFrame):
         """The words exactly as speech recognition heard them, before anything fixes them."""

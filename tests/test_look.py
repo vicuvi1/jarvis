@@ -68,9 +68,10 @@ async def test_a_waiting_yes_is_notified_only_while_the_window_is_hidden(app, mo
 async def test_without_toasts_the_tray_says_it(app, monkeypatch):
     told = []
     monkeypatch.setattr(app.tray, "notify", told.append)
+    monkeypatch.setattr(app.toasts, "ready", lambda: False)
     app.visible = False
     await app.show_approvals([{"id": "a1", "summary": "Send it?", "preview": "", "job_id": "task-1"}])
-    assert told == ["Send it?"], "this isn't Windows, so there are no toasts"
+    assert told == ["Send it?"]
 
 
 # The tray

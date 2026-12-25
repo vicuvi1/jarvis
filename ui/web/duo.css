@@ -93,6 +93,9 @@ body.rail-hidden .rail { display: none; }
 #unmute { flex: none; margin-bottom: 8px; }
 .at-things :is(.hero, .now, .hint, #unmute), body[data-state="speaking"] .hero-row .hint, :not(.at-home) > .main > .start, .at-home .chat, .at-things .chat { display: none; }
 .glance { position: absolute; z-index: 3; left: 16px; top: 14px; width: auto; max-width: 40%; flex-direction: column; margin: 0; }
+/* A page has its title up there: the timers and an error stand above it, never on it */
+body:not(.simple).at-things .glance:not(:empty) { position: static; align-self: flex-start; flex: none; flex-direction: row; max-width: calc(100% - 140px); margin: 12px 0 0 16px; }
+.at-things .main > :is(.banner, .broken) { flex: none; margin-top: 14px; }
 .desk-button { position: absolute; z-index: 3; right: 14px; top: 11px; display: flex; align-items: center; gap: 8px; }
 .desk-button b { color: var(--warning); }
 .desk-button b:empty, body.desk-open .desk-button { display: none; }

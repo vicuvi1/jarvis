@@ -673,6 +673,11 @@ Each plugin = folder `plugins/<name>/` with:
   conversation. A question waiting for a yes stays visible in voice mode (`#confirm` in `duo.css`): keep that
   `holo.js` draws the hologram on one canvas (`#holo-light`) at the `.orb-place` that is shown, no WebGL; time stands still
   while the page rests. Channels are projects. What isn't needed all day is in `#more-menu`
+- A page in the place of the conversation (My things, Protocols, What I can do) opens through `showPage` (`app.js`), which closes
+  the Make row; `holo.js` clears its canvas when its place isn't shown. "Didn't catch that" goes away after 8 s, other errors stay
+  until the next turn. Tests: `tests/test_pages.py`
+- Windows media calls go through `within` (`plugins/media`), never `asyncio.wait_for`: a cancelled winrt call waits until
+  Windows confirms, which a stuck media service never does
 - The simple chat window (`simple.js`, `simple.css`, `body.simple`, layout value `simple`, Ctrl+Shift+S; the user wants both):
   the same page without hologram and tasks. `SIMPLE_PLACES` moves the existing buttons and puts them back, so there is never a
   second copy of a button. The big screen always has the full look. Tests: `tests/test_simple_window.py`

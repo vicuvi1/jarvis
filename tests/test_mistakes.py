@@ -1,4 +1,5 @@
 """The mistakes database, the lessons, and the actions that now check their own work."""
+import asyncio
 import json
 import sys
 import time
@@ -165,6 +166,38 @@ async def test_a_song_that_does_not_start_is_not_called_playing(jarvis, monkeypa
     result = await jarvis.manager.run_tool("media__play_song", {"query": "get lucky"})
     assert result.is_error and "isn't playing yet" in result.content
     assert "try_play_async" in stopped.calls
+
+
+async def test_a_song_opens_when_windows_media_controls_are_stuck(jarvis, monkeypatch):  # noqa: F811
+    opened, _ = use_youtube(jarvis, monkeypatch, [None])
+
+    async def stuck():
+        raise TimeoutError
+
+    monkeypatch.setattr(jarvis.manager.plugins["media"].plugin, "session", stuck)
+    result = await jarvis.manager.run_tool("media__play_song", {"query": "get lucky"})
+    assert opened == ["https://www.youtube.com/watch?v=abcdefghijk"]
+    assert result.is_error and "isn't telling me if it plays" in result.content
+
+
+async def test_a_windows_call_that_never_ends_is_given_up(jarvis):  # noqa: F811
+    """Like winrt: the first cancel only asks Windows, and goes on waiting for its answer."""
+    given_up = []
+
+    async def stuck():
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                given_up.append(True)
+                raise
+
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(sys.modules["jarvis_plugin_media"].within(stuck(), 0.01), timeout=2)
+    await asyncio.sleep(0)
+    assert given_up == [True]
 
 
 async def test_only_real_youtube_videos_are_opened(jarvis, monkeypatch):  # noqa: F811

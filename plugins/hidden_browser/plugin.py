@@ -29,6 +29,7 @@ MAX_THINGS = 120
 LABEL_CHARS = 80
 IDLE_SECS = 300
 LOAD_MS = 20000
+OPEN_TRIES = 4
 PUBLIC_HOST_TTL_SECS = 60
 MAX_QUERY_CHARS = 200
 RISKY = re.compile(
@@ -294,17 +295,23 @@ class BrowserPlugin(BasePlugin):
             self.used()
             await self.start()
             try:
-                try:
-                    await self.page.goto(url, wait_until="domcontentloaded", timeout=LOAD_MS)
-                except PlaywrightError as error:
-                    if "interrupted by another navigation" not in str(error):
-                        raise
-                    # The error page of the last address was still loading.
-                    await self.page.goto(url, wait_until="domcontentloaded", timeout=LOAD_MS)
+                await self.go(url)
             except PlaywrightError as error:
                 return ToolResult(f"The page didn't open: {str(error).splitlines()[0]}",
                                   is_error=True)
             return await self.snapshot()
+
+    async def go(self, url: str):
+        """Tries again when the error page of the last address was still loading, or when the
+        try before this one was."""
+        for tries_left in reversed(range(OPEN_TRIES)):
+            try:
+                await self.page.goto(url, wait_until="domcontentloaded", timeout=LOAD_MS)
+                return
+            except PlaywrightError as error:
+                if "interrupted by another navigation" not in str(error) or not tries_left:
+                    raise
+                await asyncio.sleep(0.3)
 
     async def read(self, args: dict) -> ToolResult:
         if not self.page:

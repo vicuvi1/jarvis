@@ -5,11 +5,13 @@ from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, Thread
 from pathlib import Path
 
 import pytest
+from playwright.async_api import Error as PlaywrightError
 
 from core.db import connect
 from core.paths import PLUGINS_DIR
 from core.plugin_manager import PluginManager
 from core.settings import Settings
+from plugins.hidden_browser.plugin import BrowserPlugin
 
 EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 pytestmark = pytest.mark.skipif(not EDGE.exists(), reason="needs Microsoft Edge")
@@ -208,3 +210,18 @@ async def test_redirects_and_websockets_never_reach_private_addresses(browser, m
     finally:
         private.shutdown()
         public.shutdown()
+
+
+async def test_a_page_that_was_interrupted_twice_still_opens(monkeypatch):
+    plugin = object.__new__(BrowserPlugin)
+    asked = []
+
+    class Page:
+        async def goto(self, url, **how):
+            asked.append(url)
+            if len(asked) < 3:
+                raise PlaywrightError(f'Navigation to "{url}" is interrupted by another navigation to "{url}"')
+
+    plugin.page = Page()
+    await plugin.go("https://example.com/")
+    assert len(asked) == 3

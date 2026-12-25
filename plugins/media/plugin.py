@@ -33,9 +33,27 @@ VIDEO = re.compile(r"^https://(?:www\.)?youtube\.com/watch\?(?:.*&)?v=([\w-]{11}
 STARTS_WITHIN_SECS = 15
 CHECK_EVERY_SECS = 0.5
 NOT_FOUND = "I couldn't find that on YouTube."
+CANT_TELL = "I opened it on YouTube, but Windows isn't telling me if it plays."
 NEEDS_A_CLICK = "I opened it on YouTube, but it isn't playing yet. It may need a click on play."
 ANY_MUSIC = r"(?:(?:some|any|the|my) )?(?:music|songs?|tunes)|something"
 MEDIA = r"(?:the |my |this )?(?:music|song|track|video|podcast|audio|spotify|youtube)"
+
+
+WINDOWS_SECS = 3
+
+
+async def within(operation, secs: float = WINDOWS_SECS):
+    """The answer of a Windows media call, or TimeoutError. asyncio.wait_for isn't enough: a
+    cancelled call goes on waiting until Windows confirms it, and a stuck media service never
+    does. A second cancel gives up on that too."""
+    call = asyncio.ensure_future(operation)
+    done, _ = await asyncio.wait({call}, timeout=secs)
+    if done:
+        return call.result()
+    call.cancel()
+    await asyncio.sleep(0)
+    call.cancel()
+    raise TimeoutError("Windows' media controls didn't answer")
 
 
 def same_title(shown: str, wanted: str) -> bool:
@@ -87,12 +105,18 @@ class MediaPlugin(BasePlugin):
         if not song:
             return False, self.ctx.pause_reason() or NOT_FOUND
         video, title = song
-        before = await self.session()
-        if before and before.get_playback_info().playback_status == Status.PLAYING:
-            await before.try_pause_async()
+        try:
+            before = await self.session()
+            if before and before.get_playback_info().playback_status == Status.PLAYING:
+                await within(before.try_pause_async())
+        except TimeoutError:
+            self.ctx.log.warning("Windows' media controls don't answer; opening the song anyway")
         webbrowser.open(f"https://www.youtube.com/watch?v={video}")
-        if await self.starts_playing(title):
-            return True, f"Playing {query}."
+        try:
+            if await self.starts_playing(title):
+                return True, f"Playing {query}."
+        except TimeoutError:
+            return False, CANT_TELL
         return False, NEEDS_A_CLICK
 
     async def starts_playing(self, title: str) -> bool:
@@ -100,12 +124,12 @@ class MediaPlugin(BasePlugin):
         for _ in range(int(STARTS_WITHIN_SECS / CHECK_EVERY_SECS)):
             await asyncio.sleep(CHECK_EVERY_SECS)
             session = await self.session()
-            info = await session.try_get_media_properties_async() if session else None
+            info = await within(session.try_get_media_properties_async()) if session else None
             if not info or not same_title(info.title, title):
                 continue
             if session.get_playback_info().playback_status == Status.PLAYING:
                 return True
-            await session.try_play_async()
+            await within(session.try_play_async())
         return False
 
     async def some_music(self, match: IntentMatch) -> str:
@@ -125,7 +149,7 @@ class MediaPlugin(BasePlugin):
         return await self.control("next") if await self.session() else None
 
     async def session(self):
-        manager = await asyncio.wait_for(SessionManager.request_async(), timeout=3)
+        manager = await within(SessionManager.request_async())
         return manager.get_current_session()
 
     async def control(self, action: str) -> str:
@@ -136,14 +160,14 @@ class MediaPlugin(BasePlugin):
                 return "Playing."
             return NOTHING_PLAYING
         method, reply = ACTIONS[action]
-        if await getattr(session, method)() is False:
+        if await within(getattr(session, method)()) is False:
             return "The player didn't react to that."
         return reply
 
     async def playing(self) -> dict | None:
         """What the window's player shows: {title, artist, paused}, or None."""
         session = await self.session()
-        info = await asyncio.wait_for(session.try_get_media_properties_async(), timeout=3) if session else None
+        info = await within(session.try_get_media_properties_async()) if session else None
         if not info or not info.title:
             return None
         return {"title": info.title, "artist": info.artist or "",

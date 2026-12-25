@@ -19,11 +19,7 @@ const EVERYTHING_PLACES = [
 let everythingData = [];
 
 async function openEverything() {
-  closePanels();
-  usedAt = Date.now();
-  document.body.classList.remove("at-home", "at-protocols");
-  document.body.classList.add("at-things", "at-everything");
-  renderRuns();
+  showPage("at-everything");
   renderEverythingPlaces();
   everythingData = await window.pywebview.api.everything();
   renderEverything();
