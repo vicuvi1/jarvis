@@ -5,6 +5,14 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.6.2", "date": "2026-12-25", "items": [
+        "A new look: the whole window is one sheet of glass in soft light, with a new font.",
+        "Choose your accent colour: mint, gold, sky or violet, in Settings > General or in Appearance. Mini Jarvis "
+        "and the hologram follow it.",
+        "Search is in the menu now, also with Ctrl+K: find a page, a conversation or a file, or give a command.",
+        "What you spent today is always in view in the menu.",
+        "Titles, buttons and numbers move a little. Prefer it still? Set Motion to Still in Appearance.",
+    ]},
     {"version": "0.6.1", "date": "2026-12-25", "items": [
         "Fixed: the hologram stayed on top of My things, Protocols, What I can do and reports.",
         "Fixed: \"Didn't catch that\" stayed on the screen for good. If Windows gives Jarvis a virtual cable "
