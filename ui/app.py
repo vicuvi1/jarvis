@@ -18,7 +18,7 @@ from webview.dom import DOMEventHandler
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from brain.pipeline import IDLE_RESET_SECS
-from core import alerts, backup, llm, mistakes, modes, providers, retention
+from core import alerts, backup, llm, mistakes, modes, problems, providers, retention
 from core.clipboard import set_clipboard_text
 from core.continuity import pin, pinned
 from core.conversations import Conversations, write_titles
@@ -182,6 +182,10 @@ class Api:
         state = self._app.initial_state()
         threading.Thread(target=self._app.start_engine, daemon=True).start()
         return state
+
+    def page_error(self, text: str, place: str):
+        """An error in the window's own code, which nobody would see otherwise (ui/web/errors.js)."""
+        logger.error("The window, {}: {}", str(place)[:200], str(text)[:1000])
 
     def press(self):
         self._app.press()
@@ -730,6 +734,7 @@ class JarvisApp:
         self.last_answer = ""
 
     def run(self):
+        problem_log = problems.ProblemLog(self.db, self.settings)
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
             width=1180, height=800, min_size=(760, 560), fullscreen=False,
@@ -738,7 +743,8 @@ class JarvisApp:
         self.window.events.closing += self.on_closing
         self.window.events.loaded += self.accept_drops
         threading.Thread(target=load_voice_code, daemon=True).start()
-        self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.answer_button, self.open_mini_chat, self.timers)
+        self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.answer_button,
+                               self.answer_approval, self.open_mini_chat, self.timers)
         self.mini.configure(self.settings)
         self.mini.set_enabled(self.settings.get("mini_window"))
         self.tray.start()
@@ -755,6 +761,7 @@ class JarvisApp:
             if self.stop_hotkey:
                 self.stop_hotkey.stop()
             self.tray.stop()
+            problem_log.close()
 
     def on_closing(self):
         """Closing the window hides it to the tray; only Quit ends Jarvis."""
@@ -1744,6 +1751,7 @@ class JarvisApp:
                 for fact_id, ts, text in reversed(plugin.facts())]
 
     def save_settings(self, values: dict) -> dict:
+        """Only the settings that are given: the page sends each change as it happens."""
         before = self.settings.all()
         if values.get("intelligence") in ("standard", "adaptive"):
             self.settings.set("intelligence", values["intelligence"])
@@ -1763,10 +1771,9 @@ class JarvisApp:
                 self.settings.set(key, values[key].strip())
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",
                     "kokoro_voice", "piper_voice", "custom_words", "dictation_key", "dictation_cleanup",
-                    "follow_up", "barge_in", "quiet_music", "explain_key"):
-            self.settings.set(key, values[key])
-        if "stop_key" in values:
-            self.settings.set("stop_key", values["stop_key"])
+                    "follow_up", "barge_in", "quiet_music", "explain_key", "stop_key"):
+            if key in values:
+                self.settings.set(key, values[key])
         after = self.settings.all()
         self.settings_changed({key for key, value in after.items() if before.get(key) != value})
         return after
@@ -2026,6 +2033,7 @@ class JarvisApp:
 
 def main():
     setup_logging()
+    problems.catch_everything(LOG_DIR)
     if not single_instance.claim():
         single_instance.show_running_window()
         return

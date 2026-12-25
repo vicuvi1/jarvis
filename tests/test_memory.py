@@ -45,6 +45,12 @@ async def test_remember_to_is_not_a_memory(jarvis):
     assert jarvis.memory.facts() == []
 
 
+async def test_a_question_with_remember_is_not_saved(jarvis):
+    assert await say(jarvis, "Remember our trip to Rome?") is None
+    assert jarvis.memory.facts() == []
+    assert await say(jarvis, "Remember our trip to Rome was in May.") == "Okay, I'll remember that."
+
+
 async def test_nothing_remembered(jarvis):
     assert await say(jarvis, "what do you know about me") == (
         "I don't remember anything about you yet.")
@@ -183,6 +189,8 @@ async def test_what_to_call_the_user(jarvis):
     assert memory.call_name() == ""
     memory.remember("call me when dinner is ready")
     memory.remember("my name is Victor")
+    assert memory.call_name() == "Victor"
+    memory.remember("my sister's name is Ana")
     assert memory.call_name() == "Victor"
     memory.remember("you can call me boss or Victor")
     assert memory.call_name() == "boss"

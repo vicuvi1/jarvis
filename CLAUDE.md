@@ -449,7 +449,8 @@ Each plugin = folder `plugins/<name>/` with:
 - Memory folder (`plugins/memory/folder.py`, memory setting `folder`): the facts are also kept as
   "About me.md" in a folder the user picks (their Obsidian vault inside Google Drive). Their edits
   come back once a minute and after each change (in a thread, never while Claude waits); facts that
-  look like a password never go there
+  look like a password never go there. A file without facts removes nothing; when most lines vanish at once the rows wait 30
+  days in `old_facts` (`became = 0`) for "Put back"
 - Memories (`plugins/memory`, table `memories`, from `facts` on 2026-12-14): each row keeps `source`
   (said, suggested, folder, tidied), `why`, `project` (shown only in that project), `last_used`.
   Up to `prompt_limit` all are sent (same text each time, for the prompt cache); past it the
@@ -467,6 +468,10 @@ Each plugin = folder `plugins/<name>/` with:
   YYYY-MM-DD) and `memory__add_decision` (kept for the open project) save only the user's own
   words; `memory__commitment_done` removes one. "What am I forgetting?" lists the open ones
   without Claude
+- Problems inside Jarvis (`core/problems.py`, table `problems`): every WARNING/ERROR of our log, of libraries (`catch_everything`),
+  uncaught errors, the window (`ui/web/errors.js`), failed tools (`log_tool_call`) and jobs/protocols that failed: one row per problem
+  with a count, in the mistakes report and on the talk log's Mistakes tab. Reviewed ones that happen again are open and `came_back`.
+  Read it first when improving Jarvis. Log lines never quote what the user said
 - Mistakes: `core/mistakes.py` copies each problem from the talk log into table `mistakes` once (the
   turn must be 2 minutes old), until somebody reviews them, next to what could be better (kinds in `IMPROVEMENTS`:
   ideas from the user or Claude, and commands that could be instant). Before improving Jarvis, read
@@ -501,6 +506,9 @@ Each plugin = folder `plugins/<name>/` with:
   voice (`edit_command`), its history (`ui/dictated.py`, in memory only) and bubble (`ui/bubble.py`); another talk button
   (`HoldButton`) and "read this to me" (Ctrl+5, bus topic `"read_aloud"`); names learned from email and calendar with a yes
   (`plugins/mistakes/names.py`, bus topic `"learn_words"`)
+- The settings page has no Save button (2026-12-25): a changed field saves itself (`saveSoon`, `saveSettings` in `ui/web/settings.js`),
+  `settingsStatus` says when the voice starts again or nothing was saved, and plugins are listed in `PLUGIN_GROUPS`. A new
+  setting needs a row with a title and a note in `index.html`; a new plugin a place in `PLUGIN_GROUPS`. Tests: `tests/test_settings_page.py`
 - Modes (`core/modes.py`, `plugins/modes`, bus topic `"mode"` `{"name", "done"}` → `on_mode` in `ui/app.py`): Work, Study, Night
   write app settings and keep the earlier ones in `mode_before` for "normal". `Intent(last=True)` is tried after every other
   plugin's intents, so the user's own protocol "work" wins. Night voice: bus topic `"night_voice"`; `EchoCancellingOutput.volume`
@@ -573,7 +581,7 @@ Each plugin = folder `plugins/<name>/` with:
   as `{"text", "request_id", "channel"}` (`_reply_done` in `voice/engine.py`). Every turn has a request id
   (frame metadata, the confirm gate, `ctx.current_request()`). Phone questions are `"ask"` dicts
   `{"text", "request_id", "channel": "telegram"|"phone"}`: the engine queues them (`remote_queue`), asks
-  one when Jarvis is idle, doesn't speak the answer (`output.silent`, setting `speak_phone_questions`), and a
+  one when Jarvis is idle, doesn't speak the answer (`quiet_contexts`, `QuietAudio` in `voice/echo.py`, setting `speak_phone_questions`), never opens the microphone for it (`answering_phone`), and a
   turn at the PC goes first (the phone question is asked again after it). Private mode answers the phone at
   once. Telegram and the companion send only replies with their own request ids; `"show_media"` carries
   the request id too (Gemini captures it), so media goes only to the device that asked
@@ -660,7 +668,8 @@ Each plugin = folder `plugins/<name>/` with:
   then the job fails with that reason.
 - Shared resources (`core/resources.py`): `hold(name, owner)` around one call only, never across a wait
   for a yes: "hands" (computer use, Windows-MCP Click/Type, protocol clicks/keys/typing),
-  "browser:<job>", "calendar". Two jobs run side by side; one waiting for a resource shows `waiting`
+  "browser:<job>", "calendar". Each job has its own tab in the hidden browser (`Tab`). `let_go(name, owner)` gives a
+  resource back while a yes is awaited. Two jobs run side by side; one waiting for a resource shows `waiting`
   and who has it. Locks are per event loop.
 - Engine restart: every restart (settings, errors, privacy) sends `status: loading`; the window then
   forgets what Claude knows and, once the engine is up, hands it the open conversation (`recall_after_restart`
@@ -796,7 +805,7 @@ Each plugin = folder `plugins/<name>/` with:
   (without ".pdf"), and a page in a browser closes with Ctrl+W in that window, never the whole browser
 - Mini Jarvis (`ui/mini.py`, `mini.html`, setting `mini_window`): a second pywebview window, made with
   `focus=False` and shown with Windows' ShowWindow(SW_SHOWNOACTIVATE); pywebview's `show()` would take
-  the keyboard. Never set `on_top` from a thread (it can freeze the app) and never make it
+  the keyboard. Its Yes/No answers the approval it shows, by id. Never set `on_top` from a thread (it can freeze the app) and never make it
   transparent (pywebview 6.2.1 has bugs there)
 - pywebview's own scripts set global names in our page (`element`, `value`, `key`…). Never use one of them for a
   top-level function or variable: it gets overwritten and the page breaks (a test checks this)

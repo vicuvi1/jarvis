@@ -1,7 +1,6 @@
 """Regression tests for Phase D: Real Phone Neural TTS, Multi-Device WebSocket Mesh,
 Wake-on-LAN, and Headless Always-On JarvisHub with concurrent sessions."""
 import asyncio
-import json
 import sqlite3
 from types import SimpleNamespace
 
@@ -175,12 +174,11 @@ async def test_headless_jarvis_hub_concurrent_sessions_and_confirm_gate(tmp_path
                 model="claude-haiku-5-5",
             )
         if isinstance(last, list):
-            payload = json.loads(last[0]["content"])
-            assert payload["status"] == "waiting_for_approval"
+            assert "at the PC" in last[0]["content"]
             return SimpleNamespace(
-                content=[SimpleNamespace(type="text", text="I asked for your confirmation first.")],
+                content=[SimpleNamespace(type="text", text="That one needs you at the PC.")],
                 tool_calls=[],
-                text="I asked for your confirmation first.",
+                text="That one needs you at the PC.",
                 model="claude-haiku-5-5",
             )
         return SimpleNamespace(
@@ -208,8 +206,8 @@ async def test_headless_jarvis_hub_concurrent_sessions_and_confirm_gate(tmp_path
         assert hub.sessions.active_keys() == ["phone:p1", "telegram:t1"]
 
         confirm_reply = await hub.ask("Please wake my pc", channel="phone", session_id="p1")
-        assert "confirmation" in confirm_reply.lower()
-        assert hub.manager.approvals.open_list(), "confirm tool must be parked in approvals, never auto-executed"
+        assert "at the PC" in confirm_reply
+        assert not hub.manager.approvals.open_list(), "nobody could answer it here, so nothing waits"
 
         replies = []
         hub.manager.bus.subscribe("reply", lambda ev: replies.append(ev))

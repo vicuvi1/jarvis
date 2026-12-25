@@ -27,7 +27,8 @@
 .talk-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 10px; }
 .talk-filters .filter { padding: 4px 9px; }
 .talk-filters .filters:empty { display: none; }
-#talk-flags { flex: 1; }
+.talk-filters .filters { display: contents; }
+#talk-strip { margin-left: auto; }
 .talk-view-chip { display: inline-flex; align-items: center; }
 .talk-view-chip .memory-forget { margin-left: -4px; }
 .talk-strip { display: flex; align-items: end; gap: 2px; height: 34px; }

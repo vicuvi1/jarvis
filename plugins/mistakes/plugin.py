@@ -9,12 +9,15 @@ the same database, for whoever improves Jarvis: Claude never reads them back.
 When Jarvis gets the same sentence wrong a second time, it asks once what it should have done.
 """
 import asyncio
+import re
 import time
 from pathlib import Path
 
+from core.failures import code_of
 from core.idle import seconds_since_input
 from core.mistakes import IDEA, IMPROVEMENTS
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.turns import COULD_NOT
 from plugins.mistakes.names import new_names, people_in_calendar, people_written_to, words_in_files
 
 MAX_LESSONS = 40
@@ -26,6 +29,11 @@ ASK_EVERY_SECS = 24 * 3600
 ASKED_OPEN_SECS = 10 * 60
 NAMES_EVERY_SECS = 7 * 86400
 NAMES_HEARD_SECS = 180 * 86400
+# "What went wrong?" this soon after an answer that says something failed is about that answer.
+JUST_FAILED_SECS = 120
+FAILED = re.compile(r"\b(?:sorry|didn't work|failed|went wrong|an error)\b", re.IGNORECASE)
+# "I wish you could see this": only Claude knows what "this" is.
+POINTS_AT = re.compile(r"\b(?:this|that|it|these|those|here)\b", re.IGNORECASE)
 
 
 class MistakesPlugin(BasePlugin):
@@ -37,10 +45,17 @@ class MistakesPlugin(BasePlugin):
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS asked (said TEXT PRIMARY KEY, ts REAL)")
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS names (word TEXT PRIMARY KEY, ts REAL)")
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS names_looked (ts REAL)")
+        self.failed_at = 0.0
+        self.ctx.bus.subscribe("reply", self.on_reply)
         self.task = asyncio.create_task(self.watch())
 
     async def teardown(self):
         self.task.cancel()
+
+    async def on_reply(self, reply: dict):
+        text = reply["text"].replace("’", "'")
+        failed = COULD_NOT.search(text) or FAILED.search(text) or code_of(text)
+        self.failed_at = time.time() if failed else 0.0
 
     async def watch(self):
         while True:
@@ -122,8 +137,10 @@ class MistakesPlugin(BasePlugin):
     def intents(self) -> list[Intent]:
         return [
             Intent(patterns=[r"what (?:mistakes|errors) (?:did|have) you (?:make|made)(?: lately)?",
-                             r"what (?:went|did you get|did you do) wrong(?: lately)?"],
+                             r"what (?:went|did you get|did you do) wrong lately"],
                    handler=self.mistakes_intent, examples=["What mistakes did you make?"]),
+            Intent(patterns=[r"what (?:went|did you get|did you do) wrong"],
+                   handler=self.went_wrong_intent, examples=["What went wrong?"]),
             Intent(patterns=[r"what (?:did you learn|have you learned)(?: so far| lately)?"],
                    handler=self.lessons_intent, examples=["What did you learn?"]),
             Intent(patterns=[r"(?:note )?(?:an? )?(?:idea|improvement)(?: for you)?[:,] ?(?P<idea>.+)",
@@ -183,8 +200,17 @@ class MistakesPlugin(BasePlugin):
         times = "one thing" if total == 1 else f"{total} things"
         return f"I noticed {times}. Most often: {most}. The talk log shows each one."
 
-    async def idea_intent(self, match: IntentMatch) -> str:
-        self.ctx.add_idea(match.text, match.groups["idea"][:MAX_LENGTH])
+    async def went_wrong_intent(self, match: IntentMatch) -> str | None:
+        """Right after an answer that failed, Claude explains that one; else the count."""
+        if time.time() - self.failed_at <= JUST_FAILED_SECS:
+            return None
+        return await self.mistakes_intent(match)
+
+    async def idea_intent(self, match: IntentMatch) -> str | None:
+        idea = match.groups["idea"]
+        if idea.lower().startswith(("i wish", "you should")) and POINTS_AT.search(idea):
+            return None
+        self.ctx.add_idea(match.text, idea[:MAX_LENGTH])
         return "Good idea, I wrote it down."
 
     async def note_improvement(self, args: dict) -> ToolResult:

@@ -25,7 +25,7 @@ class Tap:
 def ready(voice):
     voice.transcript_tap = Tap()
     voice.gate = SimpleNamespace(held=False, open_while_thinking=lambda: None)
-    voice.output = SimpleNamespace(silent=False)
+    voice.output = SimpleNamespace()
     voice.replies = []
 
     async def on_reply(event):
@@ -64,17 +64,17 @@ def test_a_phone_question_is_asked_silently_with_its_id(engine):  # noqa: F811
     assert frame.text == "What's the weather?"
     assert frame.metadata["request_id"] == "phone0000001" and frame.metadata["channel"] == "telegram"
     assert {"type": "user", "text": "What's the weather?", "channel": "telegram"} in voice.events
-    assert voice.output.silent
+    assert voice._phone_is_quiet()
     answer(voice, "Sunny.")
     assert voice.replies == [{"text": "Sunny.", "request_id": "phone0000001", "channel": "telegram"}]
-    assert not voice.output.silent and voice.remote_turn is None
+    assert not voice._phone_is_quiet() and voice.remote_turn is None
 
 
 def test_the_phone_is_spoken_aloud_only_when_asked_for(engine):  # noqa: F811
     voice = ready(engine)
     voice.manager.app_settings["speak_phone_questions"] = True
     ask(voice, "Hi", "phone0000001")
-    assert not voice.output.silent
+    assert not voice._phone_is_quiet()
 
 
 def test_a_phone_question_waits_while_jarvis_is_busy(engine):  # noqa: F811
@@ -93,7 +93,7 @@ def test_a_desktop_question_during_a_phone_turn_goes_first(engine):  # noqa: F81
     voice.run(voice._send_text("Desktop question"))
     desktop = voice.transcript_tap.frames[-1]
     assert desktop.text == "Desktop question" and desktop.metadata["channel"] == "typed"
-    assert not voice.output.silent and voice.remote_turn is None
+    assert not voice._phone_is_quiet() and voice.remote_turn is None
     answer(voice, "Desktop answer")
     assert voice.replies[0]["request_id"] == desktop.metadata["request_id"]
     assert voice.replies[0]["request_id"] != "phone0000001"

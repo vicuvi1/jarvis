@@ -131,7 +131,7 @@ def test_the_accent_is_kept_and_shown_again(browser):
     assert ["save_layout", {"accent": "gold"}] in page.evaluate("window.calls")
     page, _ = open_page(browser, state=initial_state(settings={"layout": {"accent": "sky"}}))
     assert page.evaluate("document.documentElement.dataset.accent") == "sky"
-    assert page.input_value("#accent") == "sky"
+    assert page.locator("#accent [data-pick=sky]").get_attribute("aria-pressed") == "true"
 
 
 def test_ctrl_k_opens_the_search(browser):

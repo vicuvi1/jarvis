@@ -103,12 +103,14 @@ class Cards:
         return (due + early if deck else due)[:count]
 
     def mark(self, card: Card, right: bool, now: float):
-        """Right: one box up. A card asked before it was due keeps its place when right."""
+        """Right: one box up. A card asked before it was due keeps its place when right, also
+        after it was first marked wrong ("I was right")."""
         if right and card.due > now + EARLY_SECS:
-            return
-        box = min(card.box + 1, len(WAIT_DAYS)) if right else 0
-        wait = WAIT_DAYS[box - 1] if right else WAIT_DAYS[0]
-        self.store.execute("UPDATE cards SET box = ?, due = ? WHERE id = ?", (box, now + wait * DAY, card.id))
+            box, due = card.box, card.due
+        else:
+            box = min(card.box + 1, len(WAIT_DAYS)) if right else 0
+            due = now + (WAIT_DAYS[box - 1] if right else WAIT_DAYS[0]) * DAY
+        self.store.execute("UPDATE cards SET box = ?, due = ? WHERE id = ?", (box, due, card.id))
 
     def change(self, card_id: int, question: str, answer: str):
         self.store.execute("UPDATE cards SET question = ?, answer = ? WHERE id = ?",

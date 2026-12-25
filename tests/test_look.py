@@ -107,7 +107,7 @@ def test_the_last_answer_leaves_the_tray_in_private_chat(app):
 
 def test_mini_jarvis_opens_where_it_was_left_if_that_is_on_the_screen():
     settings = {"mini_place": [100, 50], "mini_corner": "bottom-right", "mini_seconds": 6, "mini_mode": "all"}
-    mini = MiniJarvis("", None, None, None)
+    mini = MiniJarvis("", None, None, None, None)
     keeper = SimpleNamespace(get=settings.get, set=settings.__setitem__)
     mini.configure(keeper)
     area = SimpleNamespace(left=0, top=0, right=1000, bottom=800)
@@ -168,7 +168,7 @@ BACKGROUND = "getComputedStyle(document.body).backgroundColor"
 def test_the_light_theme_stops_at_the_big_screen(browser):
     page, errors = open_page(browser, width=1440, height=900, answers=answers())
     dark = page.evaluate(BACKGROUND)
-    page.evaluate("openSettings()")
+    page.evaluate("openSettings('look')")
     page.select_option("#theme", "light")
     assert page.evaluate(BACKGROUND) == "rgb(227, 235, 230)"
     assert calls(page, "save_layout") == [[{"theme": "light"}]]

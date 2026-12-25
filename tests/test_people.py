@@ -86,6 +86,8 @@ async def test_people_the_user_names_are_saved_without_claude(jarvis):
         "Got it: Ana is your sister, email ana@example.com.")
     assert await say(jarvis, "Mihai's email is mihai@firm.ro") == "Got it: Mihai, mihai@firm.ro."
     assert await say(jarvis, "mihai is my boss") == "Got it: Mihai is your boss."
+    assert await say(jarvis, "Coffee is my best friend") is None
+    assert await say(jarvis, "Dan is my brother") is None
     assert await say(jarvis, "Who is my sister") is None
     assert await say(jarvis, "Today is my day off") is None
     assert await say(jarvis, "Ana's email is not something I know") is None

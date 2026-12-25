@@ -329,7 +329,7 @@ def type_piece(text: str):
     """A line break is Shift+Enter: plain Enter would send the message in a chat app."""
     wait_for_free_keys()
     keys = keyboard.Controller()
-    for number, line in enumerate(text.split("\n")):
+    for number, line in enumerate(text.replace("\r\n", "\n").replace("\r", "\n").split("\n")):
         if number:
             with keys.pressed(keyboard.Key.shift):
                 keys.tap(keyboard.Key.enter)

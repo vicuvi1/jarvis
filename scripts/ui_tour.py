@@ -446,8 +446,10 @@ def screens(send):
     found["broken-stage"] = (True, False, found["broken"][2])
     found["first-start"] = (False, True, run("openGuide()"))
     found["settings-find"] = (False, False, run("openSettings('voice').then(() => { document.getElementById('settings-find').value = 'micro'; findSettings(); })"))
-    for tab in ("general", "connections", "modes", "alerts", "voice", "keys", "ai", "plugins", "speed"):
+    for tab in ("general", "look", "keys", "voice", "alerts", "modes", "ai", "connections", "plugins", "data", "speed"):
         found[f"settings-{tab}"] = (False, False, run(f"openSettings('{tab}')"))
+    found["settings-plugin-open"] = (False, False, run("openPlugins.add('morning'); openSettings('plugins').then(() => document.getElementById('plugin-morning').scrollIntoView())"))
+    found["settings-fine-tuning"] = (False, False, run("openSettings('voice').then(() => { for (const part of document.querySelectorAll('.settings-more')) part.open = true; document.querySelector('.settings-more').scrollIntoView(); })"))
     return found
 
 

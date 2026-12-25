@@ -4,6 +4,7 @@ const STATES = { idle: "Ready", listening: "Listening", thinking: "Thinking", sp
 const WORDS = { listening: "I'm listening…", thinking: "Thinking…" };
 let answer = "";
 let asking = false;
+let asked = null; // which question the buttons answer
 
 const mini = {
   onEvent(event) {
@@ -41,8 +42,8 @@ const mini = {
       if (!asking) say(splitReply(answer).spoken.trim() || "It's in the window.");
     }
     else if (event.type === "assistant_end") answer += " ";
-    else if (event.type === "overheard" && !asking) say("Not for me, I think.");
-    else if (event.type === "confirm") ask(event.prompt, event.preview);
+    else if (["overheard", "stranger"].includes(event.type) && !asking) say("Not for me, I think.");
+    else if (event.type === "confirm") ask(event.prompt, event.preview, event.id);
     else if (event.type === "work" && event.work.kind === "now") showStep(event.work);
   },
 };
@@ -95,8 +96,9 @@ function showStep(work) {
 }
 
 /* When there is more to see (a whole email), the yes is given in the big window. */
-function ask(prompt, preview) {
+function ask(prompt, preview, id) {
   asking = Boolean(prompt);
+  asked = id;
   document.body.classList.toggle("asking", asking);
   $("buttons").hidden = !asking;
   $("yes").hidden = Boolean(preview);
@@ -117,8 +119,8 @@ function ask(prompt, preview) {
   }
 }
 
-$("yes").addEventListener("click", () => window.pywebview.api.answer(true));
-$("no").addEventListener("click", () => window.pywebview.api.answer(false));
+$("yes").addEventListener("click", () => window.pywebview.api.answer(asked, true));
+$("no").addEventListener("click", () => window.pywebview.api.answer(asked, false));
 $("stop").addEventListener("click", () => window.pywebview.api.stop());
 for (const id of ["open", "look", "expand"]) $(id).addEventListener("click", () => window.pywebview.api.open());
 $("dismiss").addEventListener("click", () => window.pywebview.api.dismiss());

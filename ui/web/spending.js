@@ -14,7 +14,7 @@ function money(dollars) {
   if (dollars == null) return "no price";
   if (dollars === 0) return "$0";
   if (dollars < 0.0001) return "<$0.0001";
-  return `$${dollars.toFixed(dollars < 0.01 ? 4 : dollars < 1 ? 3 : 2)}`;
+  return `$${dollars.toFixed(dollars < 0.01 ? 4 : dollars < 0.1 ? 3 : 2)}`;
 }
 
 const tokens = (count) => Intl.NumberFormat([], { notation: "compact", maximumFractionDigits: 1 }).format(count);

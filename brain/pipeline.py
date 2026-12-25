@@ -316,7 +316,7 @@ class RouterProcessor(FrameProcessor):
             if not text:
                 self.on_handled("quiet", "")
                 return True
-        if needs_no_answer(text, self.jarvis_asked()):
+        if needs_no_answer(text, self.jarvis_asked(), typed):
             self.on_handled("quiet", "")
             await self.add_to_context(text)
             return True

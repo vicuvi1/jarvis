@@ -11,10 +11,11 @@ function showTheme() {
 }
 
 /* The accent: mint, gold, sky or violet (accents.css), chosen in Settings or in Appearance */
+const accentPicks = () => [...$("accent").children, ...$("accent-picks").children];
+
 function showAccent() {
   const accent = document.documentElement.dataset.accent = layout.accent || "mint";
-  $("accent").value = accent;
-  for (const pick of $("accent-picks").children) pick.setAttribute("aria-pressed", pick.dataset.pick === accent);
+  for (const pick of accentPicks()) pick.setAttribute("aria-pressed", pick.dataset.pick === accent);
   stayAwake(); // the hologram draws itself again
 }
 
@@ -114,8 +115,7 @@ $("theme").addEventListener("change", (event) => {
   saveLayout({ theme: event.target.value });
   showTheme();
 });
-$("accent").addEventListener("change", (event) => pickAccent(event.target.value));
-for (const pick of $("accent-picks").children) pick.addEventListener("click", () => pickAccent(pick.dataset.pick));
+for (const pick of accentPicks()) pick.addEventListener("click", () => pickAccent(pick.dataset.pick));
 $("keys-button").addEventListener("click", showKeys);
 $("keys-close").addEventListener("click", () => $("keys-sheet").close());
 $("keys-sheet").addEventListener("click", (event) => { if (event.target === $("keys-sheet")) $("keys-sheet").close(); });
