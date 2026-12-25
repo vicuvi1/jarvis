@@ -1,7 +1,7 @@
 {
   "name": "notion",
-  "version": "1.0.0",
-  "description": "Sends a note to your Notion: \"save this note to Notion\". Makes a page under the page you chose. Asks for a yes first. Needs a Notion integration token.",
+  "version": "1.1.0",
+  "description": "Searches, reads and saves notes in your Notion (\"find my Notion page about the trip\", \"save this note to Notion\"). Saving asks for a yes first. Needs a Notion integration token.",
   "class": "NotionPlugin",
   "enabled": true,
   "permissions": [

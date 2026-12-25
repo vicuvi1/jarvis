@@ -124,6 +124,10 @@
 {"id": "ROM2", "area": "Romanian", "text": "Ce scrie în ultimul email de la Andrei?", "expect": [{"tool": ["google__gmail_search", "people__lookup"]}]},
 {"id": "ROM3", "area": "Romanian", "text": "Caută pe calculator documentul despre contractul de chirie", "expect": [{"tool": ["files__find", "files__search_text"]}]},
 
+{"id": "KNO1", "area": "knowledge", "text": "Search everything I have about the apartment contract across my notes and files", "expect": [{"tool": ["knowledge__search", "files__search_text"]}]},
+{"id": "KNO2", "area": "knowledge", "text": "Find my Notion page about the Moldova trip", "expect": [{"tool": ["notion__search", "knowledge__search"]}]},
+{"id": "KNO3", "area": "knowledge", "text": "Search my Google Drive for the budget spreadsheet", "expect": [{"tool": ["google__drive_search", "knowledge__search"]}]},
+
 {"id": "NON1", "area": "no tool", "text": "Why is the sky blue?", "expect": []},
 {"id": "NON2", "area": "no tool", "text": "I had a long day, I'm so tired", "expect": []},
 {"id": "NON3", "area": "no tool", "text": "How do I set a timer on my phone?", "expect": []},

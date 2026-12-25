@@ -43,6 +43,13 @@ Haiku, easy to add many plugins over time.
   attaches to the user turn so Anthropic's cached system + tools prefix stays valid. Unconfigured
   external-integration plugins (`SKIP_WHEN_NOT_READY` in `brain/tool_bridge.py`) are excluded from
   the voice tools schema until set up.
+- Unified Personal Knowledge (`core/knowledge.py`, `plugins/knowledge`): one SQLite FTS5 +
+  diacritic-folded + multilingual char-trigram hybrid index (plus optional OpenAI float16 semantic
+  embeddings fused via RRF) across memories, notes, projects, people, meetings, journal, goals,
+  conversations, indexed local files, and full Markdown/Obsidian vaults, with live cloud fan-out to
+  connected `notion__search` / `notion__read` (`plugins/notion`) and `google__drive_search` /
+  `google__drive_read` (`plugins/google`, `drive.readonly` scope). Any untrusted/external hit is
+  returned with `untrusted=True`; paused in private mode.
 - Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
   OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
   confirm gate). https only, except localhost; keys in the keyring. Second opinions, dictation

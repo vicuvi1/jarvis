@@ -1,7 +1,7 @@
 {
   "name": "google",
-  "version": "1.0.0",
-  "description": "Google Calendar and Gmail: today's events, adding events, reading and sending email. Sending and adding always ask for a spoken yes. Needs a Google OAuth client (see README).",
+  "version": "1.1.0",
+  "description": "Google Calendar, Gmail and Google Drive: today's events, adding events, reading and sending email, and searching or reading Docs, Sheets, Slides and PDFs in Drive. Sending and adding always ask for a spoken yes. Needs a Google OAuth client (see README).",
   "class": "GooglePlugin",
   "enabled": true,
   "permissions": ["network", "secrets"],
