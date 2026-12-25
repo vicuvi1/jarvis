@@ -21,9 +21,9 @@ def picture(text: str, scale: float = 1.0) -> Image.Image:
     height = 44 + 42 * len(lines)
     image = Image.new("RGBA", (WIDTH, height))
     draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((1, 1, WIDTH - 2, height - 2), 26, "#161a23", "#4a5470", 2)
+    draw.rounded_rectangle((1, 1, WIDTH - 2, height - 2), 26, "#0e1812", "#45544b", 2)
     for number, line in enumerate(lines):
-        draw.text((36, 42 + 42 * number), line, "#f1f3f9", letters, anchor="lm")
+        draw.text((36, 42 + 42 * number), line, "#f3f8f4", letters, anchor="lm")
     return image.resize((round(WIDTH / 2 * scale), round(height / 2 * scale)), Image.Resampling.LANCZOS)
 
 

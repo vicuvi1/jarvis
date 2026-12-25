@@ -1,7 +1,8 @@
 /* The tasks on the right (desk.js) and their files (files.js) */
 
-.right { position: relative; z-index: 2; flex: none; display: flex; flex-direction: column; width: clamp(300px, 27vw, 430px); min-height: 0; overflow: hidden; border-left: 1px solid var(--hairline); background: var(--surface-1); transition: width 0.5s cubic-bezier(0.2, 0.85, 0.2, 1); }
+.right { position: relative; z-index: 2; flex: none; display: flex; flex-direction: column; width: clamp(300px, 27vw, 430px); min-height: 0; overflow: hidden; border-left: 1px solid var(--hairline); border-radius: 0 var(--r-window) var(--r-window) 0; background: linear-gradient(200deg, rgb(4 11 7 / 0.1), rgb(4 11 7 / 0.34)); transition: width 0.5s cubic-bezier(0.2, 0.85, 0.2, 1); }
 body.task-open .right { width: clamp(440px, 46vw, 860px); }
+body.light:not(.stage-on) .right { background: rgb(255 255 255 / 0.4); }
 .right[hidden], .right [hidden] { display: none !important; }
 .desk-edge { position: absolute; z-index: 3; left: 0; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
 .desk-edge:is(:hover, :focus-visible) { outline: none; background: linear-gradient(90deg, var(--accent) 2px, transparent 2px); }
@@ -9,9 +10,9 @@ body.task-open .right { width: clamp(440px, 46vw, 860px); }
 .right .top { flex: none; display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 12px 0 20px; }
 .right .top h2 { flex: 1; margin: 0; font: 600 var(--fs-title)/1.4 var(--display); }
 .desk-tools { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 12px 0 16px; }
-.desk-states { flex: 1; display: flex; gap: 2px; min-width: 0; }
-.desk-states .tab { padding: 0 11px; }
-.add { flex: none; display: flex; align-items: center; gap: 4px; margin: 10px 16px 6px; padding: 3px 5px 3px 12px; border: 1px solid var(--edge); border-radius: 15px; background: var(--surface-2); color: var(--faint); }
+.desk-states { min-width: 0; }
+#desk-search { margin-left: auto; }
+.add { flex: none; display: flex; align-items: center; gap: 4px; margin: 10px 16px 6px; padding: 3px 5px 3px 12px; border: 1px solid; border-color: var(--glass-edge); border-radius: 16px; background: var(--well); color: var(--faint); }
 .add:focus-within { border-color: var(--accent-line); }
 .right :is(.add, .comp) input { flex: 1; min-width: 0; height: 42px; min-height: 0; margin: 0; padding: 0 8px; border: 0; background: none; box-shadow: none; color: var(--text); font: 400 var(--fs-body) var(--font); outline: 0; }
 .right .comp input { height: 46px; font-size: var(--fs-message); }
@@ -22,7 +23,7 @@ body.task-open .right { width: clamp(440px, 46vw, 860px); }
 .group svg { color: var(--faint); transition: transform 0.3s; }
 .group[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .task { position: relative; display: flex; align-items: flex-start; gap: 6px; margin: 0 8px; padding: 0 10px 0 0; border-radius: var(--r-lg); transition: background 0.2s; }
-.task:hover { background: var(--bubble); }
+.task:hover { background: var(--fill); }
 .task.fresh { animation: rowin 0.6s cubic-bezier(0.2, 0.85, 0.2, 1); }
 .task[draggable="true"] { cursor: grab; }
 .task.dragged { opacity: 0.4; }
@@ -55,7 +56,7 @@ body.task-open .right { width: clamp(440px, 46vw, 860px); }
 .head-name h2 { margin: 0; font: 600 var(--fs-heading)/1.25 var(--display); letter-spacing: -0.015em; overflow-wrap: anywhere; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .desk-state { margin: 0; color: var(--look); font-weight: 500; }
 .desk-actions { display: flex; align-items: center; gap: 8px; }
-.last { display: block; width: 100%; padding: 9px 13px; border: 0; border-radius: 12px; background: var(--surface-2); color: var(--soft); text-align: left; cursor: pointer; }
+.last { display: block; width: 100%; padding: 9px 13px; border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--soft); text-align: left; cursor: pointer; }
 .last .step-words { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .last .step-words small, .last .step-words a { display: none; }
 .last .think { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -80,12 +81,12 @@ body.task-open .right { width: clamp(440px, 46vw, 860px); }
 .think { margin: 0 0 0 8px; padding-left: 16px; border-left: 2px solid var(--thought); color: var(--soft); overflow-wrap: anywhere; white-space: pre-line; animation: rise 0.6s; }
 .right a { color: var(--accent-hover); text-decoration-color: var(--accent-line); text-underline-offset: 3px; }
 .desk-message { overflow-wrap: anywhere; }
-.desk-message.user { align-self: flex-end; max-width: 88%; padding: 11px 18px; border-radius: 22px 22px 6px 22px; background: var(--bubble-mine); font-size: var(--fs-message); white-space: pre-wrap; }
-.desk-message.jarvis { align-self: flex-start; max-width: 100%; padding: 13px 18px; border-radius: 6px 22px 22px 22px; background: var(--bubble); }
+.desk-message.user { align-self: flex-end; max-width: 88%; padding: 11px 18px; border-radius: 20px 20px 6px 20px; background: var(--bubble-mine); font-size: var(--fs-message); white-space: pre-wrap; }
+.desk-message.jarvis { align-self: flex-start; max-width: 100%; padding: 13px 18px; border: 1px solid; border-color: var(--glass-edge); border-radius: 6px 20px 20px 20px; background: var(--panel); }
 .desk-message :is(p, ul, ol) { margin: 0 0 8px; }
 .desk-message .written { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--raised); color: var(--soft); }
 .desk-message :is(table, pre) { display: block; max-width: 100%; overflow-x: auto; }
-.desk-approval { padding: 13px 18px; border-radius: 6px 22px 22px 22px; background: var(--bubble); }
+.desk-approval { padding: 13px 18px; border: 1px solid; border-color: var(--glass-edge); border-radius: 6px 20px 20px 20px; background: var(--panel); }
 .desk-approval p { margin: 0 0 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .desk-approval .job-actions { display: flex; gap: 8px; }
 .right .comp { margin-top: 8px; }
@@ -105,7 +106,7 @@ body.task-open .right { width: clamp(440px, 46vw, 860px); }
 .file-page { max-width: 660px; margin: 0 auto; display: flex; flex-direction: column; gap: 4px; }
 .file-line { display: block; width: 100%; padding: 7px 14px; border: 0; border-radius: var(--r-md); background: none; color: inherit; font: 400 var(--fs-message)/1.6 var(--font); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 .file-line.fixed { color: var(--soft); cursor: default; }
-.file-line:not(.fixed):hover { background: var(--bubble); }
+.file-line:not(.fixed):hover { background: var(--fill); }
 .file-line.h1 { font: 600 28px/1.25 var(--display); letter-spacing: -0.02em; }
 .file-line.h2 { margin-top: 18px; font: 600 var(--fs-title)/1.4 var(--display); }
 .file-line.li { padding-left: 34px; text-indent: -16px; }
@@ -122,5 +123,5 @@ body.task-open .right { width: clamp(440px, 46vw, 860px); }
 .file-table th { color: var(--faint); font-weight: 500; }
 
 /* In a small window the tasks lie over the conversation */
-@media (max-width: 939px) { .right { position: fixed; z-index: 9; inset: 0 0 0 auto; box-shadow: var(--shadow-float); } }
+@media (max-width: 939px) { body .right.right { position: fixed; z-index: 9; inset: var(--gap) var(--gap) var(--gap) auto; background: var(--surface-1); box-shadow: var(--shadow-float); } }
 body.board-open .right { visibility: hidden; }

@@ -60,9 +60,9 @@ async function openSpending() {
   const data = await window.pywebview.api.spending(periodStart(period));
   if (asked !== period) return;
   const total = data.total || { dollars: 0, calls: 0, tokens_in: 0, tokens_out: 0, unpriced: 0 };
-  $("spend-total").textContent = total.calls ? groupCost(total) : "$0";
-  $("spend-calls").textContent = total.calls;
-  $("spend-tokens").textContent = tokens(total.tokens_in + total.tokens_out);
+  countTo($("spend-total"), total.calls ? groupCost(total) : "$0");
+  countTo($("spend-calls"), String(total.calls));
+  countTo($("spend-tokens"), tokens(total.tokens_in + total.tokens_out));
   $("spend-note").textContent = "An estimate from the token counts. The exact bill is in your provider's console."
     + (total.unpriced ? ` Not in the total: ${total.unpriced} ${total.unpriced === 1 ? "call" : "calls"} to a provider with no prices filled in.` : "");
   renderBars($("spend-sources"), data.by_source);

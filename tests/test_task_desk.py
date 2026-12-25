@@ -203,8 +203,9 @@ def test_the_list_says_yes_finds_and_changes_jobs(browser):
     page, errors = open_page(browser, width=1440, height=900, answers=answers() | {"task": ""})
     page.wait_for_selector("#desk-list [data-task]")
     box = page.locator("#desk").bounding_box()
-    assert (box["x"] + box["width"], box["y"], box["height"]) == (1440, 0, 900), "it stands beside the conversation"
-    assert page.locator(".main").bounding_box()["y"] == 0
+    # 14 px around the sheet of glass (--gap)
+    assert (box["x"] + box["width"], box["y"], box["height"]) == (1426, 14, 872), "it stands beside the conversation"
+    assert page.locator(".main").bounding_box()["y"] == 14
     assert page.locator('#desk-list [data-job="task-12"]').get_attribute("title").startswith("6 min · $0.12")
     send(page, {"type": "approvals", "approvals": [APPROVAL | {"job_id": "task-13", "source": "job"}]})
     page.locator('#desk-list [data-job="task-13"]').get_by_text("See it").click()

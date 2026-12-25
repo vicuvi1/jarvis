@@ -1,0 +1,63 @@
+/* The glass look: the dim room, the one sheet of glass that everything lies on, the pill that
+   slides to what is chosen, and how a page arrives. This PC has no graphics card, so nothing here
+   is really blurred: the light behind the glass is painted with soft edges and never moves. */
+
+.room { --light: 222 238 224; position: fixed; inset: 0; z-index: -1; overflow: hidden; background:
+  linear-gradient(90deg, transparent 13%, rgb(var(--light) / 0.34) 14% 19.5%, transparent 20.5%),
+  linear-gradient(90deg, transparent 28%, rgb(var(--light) / 0.44) 30% 35.5%, transparent 38%) 0 0 / 100% 62% no-repeat,
+  linear-gradient(172deg, transparent 2%, color-mix(in oklab, var(--accent) 30%, transparent) 2.4%, transparent 5%),
+  var(--bg); }
+.room::before { content: ""; position: absolute; inset: var(--gap); border: 1px solid; border-color: var(--glass-edge); border-radius: var(--r-window); box-shadow: var(--shadow-float); background:
+  linear-gradient(90deg, transparent 8%, rgb(var(--light) / 0.1) 14%, rgb(var(--light) / 0.12) 19%, transparent 26%),
+  radial-gradient(12% 78% at 33% 0%, rgb(var(--light) / 0.16) 30%, transparent),
+  radial-gradient(30% 34% at 62% 18%, rgb(150 118 58 / 0.17), transparent),
+  radial-gradient(22% 34% at 86% 38%, rgb(var(--light) / 0.09), transparent),
+  radial-gradient(44% 26% at 44% 100%, rgb(var(--light) / 0.13), transparent),
+  color-mix(in oklab, var(--accent) 5%, var(--surface-1)); }
+body.light:not(.stage-on) .room { --light: 255 255 255; }
+body.light:not(.stage-on) .room::before { background:
+  linear-gradient(90deg, transparent 8%, rgb(var(--light) / 0.5) 14%, rgb(var(--light) / 0.6) 19%, transparent 26%),
+  radial-gradient(30% 34% at 62% 18%, rgb(255 226 170 / 0.3), transparent),
+  radial-gradient(44% 26% at 44% 100%, rgb(var(--light) / 0.7), transparent),
+  color-mix(in oklab, var(--accent) 5%, var(--surface-2)); }
+/* Black (Appearance): no light at all. Voice mode: the room, without the sheet. */
+body[data-backdrop="ink"] .room, body[data-backdrop="ink"]:is(.stage-on, :not(.light)) .room::before { background: var(--bg); }
+body.stage-on:not(.chat-open) .room { opacity: 0.55; }
+body.stage-on:not(.chat-open) .room::before { inset: 0; border: 0; border-radius: 0; box-shadow: none; }
+body.stage-on:not(.chat-open) { --gap: 0px; }
+@media (max-width: 900px) { body { --gap: 0px; --r-window: 0px; } }
+@media (prefers-reduced-transparency: reduce) { .room::before { background: var(--surface-1) !important; } }
+
+/* What is chosen: glass.js lays one pill under it. The edge in front runs ahead, the other follows,
+   so the pill stretches on its way. Without the script each chosen button has its own colour. */
+[data-slide] { position: relative; isolation: isolate; }
+.pill { position: absolute; z-index: -1; border-radius: var(--r-lg); background: var(--accent-fill); pointer-events: none; }
+.pill[data-way="on"] { transition: right 0.36s var(--ease), bottom 0.36s var(--ease), left 0.55s var(--in-out), top 0.55s var(--in-out); }
+.pill[data-way="back"] { transition: left 0.36s var(--ease), top 0.36s var(--ease), right 0.55s var(--in-out), bottom 0.55s var(--in-out); }
+[data-slide] .on-pill { border-color: transparent !important; background: none !important; color: var(--ink) !important; font-weight: 600; filter: none !important; transition: color 0.3s !important; }
+[data-slide] .on-pill :is(b, small, svg) { color: inherit; }
+.on-pill .channel-dot { background: var(--ink); }
+.nav.on-pill b { background: color-mix(in oklab, var(--ink) 14%, transparent); }
+[data-slide="line"] > .pill { border-radius: 2px; background: linear-gradient(var(--accent), var(--accent)) bottom / 100% 2px no-repeat; }
+[data-slide="line"] .on-pill { color: var(--text) !important; }
+
+/* A row of choices of which one counts */
+[data-slide="row"] { display: flex; width: fit-content; max-width: 100%; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--fill); }
+[data-slide="row"] > .pill { border-radius: 10px; }
+[data-slide="row"] > button { min-height: 30px; padding: 0 11px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: 500 var(--fs-small)/1.2 var(--font); }
+[data-slide="row"] > button:hover { background: var(--fill-strong); color: var(--text); }
+[data-slide="row"]:empty { display: none; }
+
+/* Arriving: a title comes up letter by letter, what is under it follows part by part */
+.letters .word { display: inline-block; vertical-align: top; margin-block: -0.14em; padding-block: 0.14em; overflow: hidden; white-space: nowrap; }
+.letters i { display: inline-block; font-style: normal; animation: letter 0.48s var(--ease) calc(var(--n) * 22ms) backwards; }
+@keyframes letter { from { transform: translateY(125%); } }
+@keyframes arrive { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
+:is(.things > :not(h2), .start > *, .things-cards > *, .panel-body > *, .settings-group > *) { animation: arrive 0.5s var(--ease) backwards; }
+:is(.things, .start, .things-cards, .panel-body, .settings-group) > :nth-child(2) { animation-delay: 0.06s; }
+:is(.things, .start, .things-cards, .panel-body, .settings-group) > :nth-child(3) { animation-delay: 0.12s; }
+:is(.things, .start, .things-cards, .panel-body, .settings-group) > :nth-child(4) { animation-delay: 0.18s; }
+:is(.things, .start, .things-cards, .panel-body, .settings-group) > :nth-child(n + 5) { animation-delay: 0.24s; }
+/* Bars grow out of their line */
+@keyframes grow { from { transform: scaleX(0); } }
+@keyframes grow-up { from { transform: scaleY(0); } }

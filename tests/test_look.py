@@ -170,7 +170,7 @@ def test_the_light_theme_stops_at_the_big_screen(browser):
     dark = page.evaluate(BACKGROUND)
     page.evaluate("openSettings()")
     page.select_option("#theme", "light")
-    assert page.evaluate(BACKGROUND) == "rgb(244, 245, 249)"
+    assert page.evaluate(BACKGROUND) == "rgb(227, 235, 230)"
     assert calls(page, "save_layout") == [[{"theme": "light"}]]
     page.evaluate("closePanels(); setStage(true)")
     assert page.evaluate(BACKGROUND) == dark

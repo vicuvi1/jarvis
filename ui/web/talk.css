@@ -1,8 +1,8 @@
 /* The talk log: a whole page over the window, with a table of turns (talk.js) */
 
-.talk-page { width: 100%; border-left: 0; }
+.talk-page { left: var(--gap); width: auto; }
 .talk-page[hidden], .talk-page [hidden] { display: none !important; }
-.talk-page .panel-header { max-width: none; gap: 18px; }
+.talk-page .panel-header { max-width: none; gap: 18px; padding-block: 9px 5px; }
 .talk-page .panel-header h2 { flex: none; }
 .talk-week { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-small); text-overflow: ellipsis; white-space: nowrap; }
 .talk-week b { color: var(--text); font-weight: 600; }
@@ -24,7 +24,8 @@
 .talk-bar .secondary { min-height: 36px; }
 .talk-bar [aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
 
-.talk-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; }
+.talk-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 10px; }
+.talk-filters .filter { padding: 4px 9px; }
 .talk-filters .filters:empty { display: none; }
 #talk-flags { flex: 1; }
 .talk-view-chip { display: inline-flex; align-items: center; }

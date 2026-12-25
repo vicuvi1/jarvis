@@ -9,6 +9,19 @@ function showTheme() {
   document.body.classList.toggle("light", theme === "light" || (theme === "windows" && windowsIsLight.matches));
   $("theme").value = theme;
 }
+
+/* The accent: mint, gold, sky or violet (accents.css), chosen in Settings or in Appearance */
+function showAccent() {
+  const accent = document.documentElement.dataset.accent = layout.accent || "mint";
+  $("accent").value = accent;
+  for (const pick of $("accent-picks").children) pick.setAttribute("aria-pressed", pick.dataset.pick === accent);
+  stayAwake(); // the hologram draws itself again
+}
+
+function pickAccent(accent) {
+  saveLayout({ accent });
+  showAccent();
+}
 windowsIsLight.addEventListener("change", showTheme);
 
 /* The menu on the left goes away for more room, and comes back */
@@ -18,6 +31,7 @@ function hideRail(on) {
 
 document.addEventListener("layout-ready", () => {
   showTheme();
+  showAccent();
   hideRail(Boolean(layout.rail_hidden));
 });
 
@@ -30,7 +44,7 @@ const KEYS = [
       .filter(([setting]) => state?.settings?.[setting] && state.settings[setting] !== "off").map(([setting, note]) => [`Ctrl+${state.settings[setting]}`, note])]],
   ["Open", () => PLACES_KEYS.map(([key, , note]) => [key, note])],
   ["In the window", () => [
-    ["Ctrl+Space", "Commands: find anything"], ["Ctrl+B", "Hide or show the menu"], ["Ctrl+Shift+S", "Full window or simple chat"], ["F11", "Full screen with voice mode"], ["Esc", "Close, or go back"], ["?", "This list"]]],
+    ["Ctrl+K", "Search: find anything, or give a command (also Ctrl+Space)"], ["Ctrl+B", "Hide or show the menu"], ["Ctrl+Shift+S", "Full window or simple chat"], ["F11", "Full screen with voice mode"], ["Esc", "Close, or go back"], ["?", "This list"]]],
   ["In the box", () => [
     ["Enter", "Send"], ["Shift+Enter", "New line"], ["↑", "Your last question"], ["/", "Commands like /timer and /note"], ["Ctrl+V", "Paste a picture"]]],
   ["In the talk log", () => [
@@ -100,6 +114,8 @@ $("theme").addEventListener("change", (event) => {
   saveLayout({ theme: event.target.value });
   showTheme();
 });
+$("accent").addEventListener("change", (event) => pickAccent(event.target.value));
+for (const pick of $("accent-picks").children) pick.addEventListener("click", () => pickAccent(pick.dataset.pick));
 $("keys-button").addEventListener("click", showKeys);
 $("keys-close").addEventListener("click", () => $("keys-sheet").close());
 $("keys-sheet").addEventListener("click", (event) => { if (event.target === $("keys-sheet")) $("keys-sheet").close(); });

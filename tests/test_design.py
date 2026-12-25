@@ -9,7 +9,8 @@ from core.paths import PROJECT_DIR
 
 WEB = PROJECT_DIR / "ui" / "web"
 SHEETS = ["style.css", "duo.css", "desk.css", "results.css", "appearance.css", "commands.css", "mini.css", "talk.css", "chat.css",
-          "look.css", "prefs.css"]
+          "look.css", "prefs.css", "simple.css", "accents.css", "glass.css"]
+ACCENTS = ["gold", "sky", "violet"]  # mint is the default, in tokens.css
 
 
 def read(name: str) -> str:
@@ -20,6 +21,16 @@ def tokens(theme: str = "dark") -> dict[str, str]:
     dark, light = read("tokens.css").split("body.light")
     names = dict(re.findall(r"--([\w-]+):\s*([^;]+);", dark))
     return names if theme == "dark" else names | dict(re.findall(r"--([\w-]+):\s*([^;]+);", light))
+
+
+def accent_tokens(accent: str, theme: str) -> dict[str, str]:
+    names, sheet = tokens(theme), read("accents.css")
+    for start in [f':root[data-accent="{accent}"] {{'] + [f':root[data-accent="{accent}"] body.light'] * (theme == "light"):
+        rule = sheet[sheet.index(start):].split("}")[0]
+        found = dict(re.findall(r"--([\w-]+):\s*([^;]+);", rule))
+        # The light theme stands on the body, so it wins over what the accent says for the dark one
+        names |= found if theme == "dark" or "body.light" in start else {}
+    return names
 
 
 def brightness(colour: str) -> float:
@@ -57,6 +68,17 @@ def test_text_is_readable_on_every_surface(text, surface, theme):
 def test_text_is_readable_on_filled_buttons(filled, theme):
     names = tokens(theme)
     assert contrast(names["ink"], names[filled]) >= 4.5
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("accent", ACCENTS)
+def test_text_is_readable_with_every_accent(accent, theme):
+    names = accent_tokens(accent, theme)
+    for text in ["text", "muted", "faint", "accent", "success", "warning", "danger"]:
+        for surface in ["bg", "surface-1", "surface-2", "surface-3"]:
+            assert contrast(names[text], names[surface]) >= 4.5, f"{text} on {surface}"
+    for filled in ["accent", "accent-hover", "success", "warning", "danger"]:
+        assert contrast(names["ink"], names[filled]) >= 4.5, f"ink on {filled}"
 
 
 def test_two_scripts_of_the_window_never_use_the_same_name():

@@ -108,12 +108,15 @@ const holo = (() => {
     return { at, arc, band, sweep, line, glow, spot, dot, pin, ticks };
   }
 
-  /* Violet at rest, green while it hears you, blue while it speaks; the Appearance studio shifts it */
+  /* The accent at rest, green while it hears you, violet while it thinks, blue while it speaks.
+     The Appearance studio can shift it, or keep one colour. */
+  const ACCENT_HUES = { mint: 152, gold: 40, sky: 205, violet: 256 };
   const TINTS = { violet: 268, ice: 205, mint: 160, rose: 330 };
   function hueNow() {
     const tint = body.dataset.tint;
     if (TINTS[tint]) return TINTS[tint];
-    return 256 - S.lis * 92 - S.spk * 44 + S.thi * 10 + (Number(tint) || 0);
+    const rest = ACCENT_HUES[document.documentElement.dataset.accent] || ACCENT_HUES.mint;
+    return rest + S.lis * (164 - rest) + S.spk * (212 - rest) + S.thi * (266 - rest) + (Number(tint) || 0);
   }
 
   /* The voice: seven lines and some dust through the middle of the rings */
@@ -475,6 +478,7 @@ const holo = (() => {
   requestAnimationFrame(draw);
 
   return {
+    still,
     /* How loud it is now, 0..1: the microphone while you talk, the speakers while Jarvis does */
     level(value) { heard = value; },
     /* Up to four tasks for the ring: {id, pct, waits} */
