@@ -57,6 +57,17 @@ def add_correction(corrections: list[dict], new: dict) -> list[dict]:
     return [*kept, new]
 
 
+def _match_case(found_text: str, meant: str) -> str:
+    """Keep explicit casing/acronyms (like 'VS Code' or 'iPhone'); otherwise match sentence start case."""
+    if not meant:
+        return meant
+    if any(ch.isupper() for ch in meant):
+        return meant
+    if found_text and found_text[0].isupper():
+        return meant[0].upper() + meant[1:]
+    return meant
+
+
 def apply_corrections(text: str, corrections: list[dict]) -> str:
     for correction in corrections:
         meant = correction["meant"]
@@ -68,6 +79,6 @@ def apply_corrections(text: str, corrections: list[dict]) -> str:
         words = r"\W+".join(re.escape(word) for word in correction["heard"].split())
         text = re.sub(
             rf"(?<!\w){words}(?!\w)",
-            lambda found, meant=meant: found[0][0] + meant[1:],
+            lambda found, meant=meant: _match_case(found[0], meant),
             text, flags=re.IGNORECASE)
     return text

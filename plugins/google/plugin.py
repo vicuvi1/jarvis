@@ -316,6 +316,7 @@ class GooglePlugin(BasePlugin):
         self.signing_in = False
         self.sign_in_failed = False
         self.needs_sign_in = False
+        self.connected_at = 0.0
 
     def not_ready(self) -> str | None:
         if not (self.ctx.settings.get("client_id") and self.ctx.settings.get("client_secret")):
@@ -385,6 +386,7 @@ class GooglePlugin(BasePlugin):
                 port=0, open_browser=True, timeout_seconds=300)
             self.ctx.secrets.set("token", creds.to_json())
             self.needs_sign_in = self.sign_in_failed = False
+            self.connected_at = time.time()
         except BaseException:
             self.sign_in_failed = True
             raise

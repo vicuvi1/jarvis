@@ -163,6 +163,31 @@ def test_viber_without_a_free_call_presses_nothing(desk):
     assert desk.pressed == [f"viber://chat?number=%2B{ONLY_DIGITS}"]
 
 
+def test_same_number_matches_local_trunk_and_rejects_wrong():
+    assert apps.same_number("069 650 225 (Viber Out)", "+37369650225")
+    assert apps.same_number("0721 123 456", "+40721123456")
+    assert apps.same_number("+373 69 650 225", "37369650225")
+    assert not apps.same_number("069 650 229", "+37369650225")
+    assert not apps.same_number("650225", "+37369650225")
+
+
+def test_viber_matches_local_moldova_format_and_romanian_menu(desk):
+    def ring():
+        for n in range(4):
+            desk.add(PAGE, apps.BUTTON, place=(n * 50, 0, 40, 40), made_as="VideoButton_QMLTYPE_7",
+                     enabled=n != 2)
+
+    def menu():
+        desk.add(PAGE, apps.MENU_ITEM, "Apel gratuit", then=ring)
+        desk.add(PAGE, apps.MENU_ITEM, "069 650 225 (Viber Out)")
+
+    desk.add(PAGE, apps.BUTTON, made_as="ViberCallButton_QMLTYPE_8", then=menu)
+    line = line_on(apps.ViberLine, desk)
+    line.call("+37369650225")
+    assert desk.pressed[-1] == "Apel gratuit"
+    assert line.state() == "ringing"
+
+
 # The plan
 
 

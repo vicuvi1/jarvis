@@ -81,7 +81,7 @@ function renderDesk() {
   const plans = state?.private || deskFound ? [] : deskPlans;
   const groups = deskShown === "Suggested" ? [["Suggested", ideas.map(ideaRow)]]
     : deskShown === "Scheduled" ? [["Scheduled", plans.map(planRow)]]
-      : [["Important", [...important.map(deskRow), ...ideas.slice(0, 2).map(ideaRow)]], ["Finished", finished.map(deskRow)]];
+      : [["Important", important.map(deskRow)], ["Finished", finished.map(deskRow)]];
   const parts = groups.filter(([, rows]) => rows.length).map(([name, rows]) => deskGroup(name, rows));
   if (!parts.length) {
     parts.push(make("p", "note desk-empty", state?.private ? "Tasks are hidden in private chat."

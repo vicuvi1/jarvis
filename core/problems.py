@@ -118,6 +118,7 @@ def catch_everything(folder: Path):
 
     sys.excepthook = uncaught
     threading.excepthook = lambda args: uncaught(args.exc_type, args.exc_value, args.exc_traceback)
+    folder.mkdir(parents=True, exist_ok=True)
     crash_file = open(folder / "crash.log", "a", encoding="utf-8")  # noqa: SIM115 - open as long as Jarvis runs
     faulthandler.enable(crash_file)
 
