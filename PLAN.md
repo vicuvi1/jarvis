@@ -828,3 +828,10 @@ companion page, so one app works on iPhone and Android without a store.
 2. Control: change the volume, lock the PC, see the screen (asks for the PIN), send a link
 3. Turn on notifications, press "Send a test notification" at the PC, then set a timer, close the app and
    leave the PC alone for two minutes
+
+## Roadmap phase 9 — Growth ([design and checks](documentation/09-growth.md))
+
+Step 1 adds the desktop room, minute watcher, ranked local ideas, separate spending
+limits and weekly comparison. Ctrl+G opens it. Private chat pauses it. Tests in
+`tests/test_growth.py` cover a simulated 101-turn log, budget checks and the desktop UI.
+Learning, paid calls, code changes and deployment are separate future steps.

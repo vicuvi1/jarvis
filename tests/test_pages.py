@@ -1,4 +1,4 @@
-"""The pages that stand in the place of the conversation (My things, Protocols, What I can do):
+"""The pages that stand in the place of the conversation (My things, Protocols, What I can do, Growth):
 nothing of the conversation stays on them, and an error that is only news goes away."""
 import time
 
@@ -7,9 +7,9 @@ import pytest
 playwright_api = pytest.importorskip("playwright.sync_api")
 from tests.desktop_page import chromium, open_page, send
 
-ANSWERS = {"things": {"message": "", "has_todos": False, "notes": [], "pins": [], "timers": [], "projects": [], "routines": []},
+ANSWERS = {"growth": {"enabled": False}, "things": {"message": "", "has_todos": False, "notes": [], "pins": [], "timers": [], "projects": [], "routines": []},
            "everything": [], "todo_list": {"tasks": [], "error": ""}}
-OPEN = {"things": "openThings()", "protocols": "openProtocols()", "everything": "openEverything()"}
+OPEN = {"growth": "$('growth-button').click()", "things": "openThings()", "protocols": "openProtocols()", "everything": "openEverything()"}
 NOT_HEARD = {"type": "error", "message": "Didn't catch that. Try again.", "outcome": "not_heard"}
 # How many pixels of the hologram's canvas are lit, in the whole window or in one part of it
 LIT = """([x, y, w, h]) => {
@@ -85,11 +85,14 @@ def test_not_heard_goes_away_by_itself_and_a_real_error_stays(browser):
 
 
 @pytest.mark.parametrize(("width", "height"), [(1920, 1080), (1440, 900), (1024, 768)])
-@pytest.mark.parametrize(("name", "title"), [("things", "#things h2"), ("protocols", "#protocols h2"), ("everything", "#everything h2")])
+@pytest.mark.parametrize(("name", "title"), [("growth", "#growth h2"), ("things", "#things h2"), ("protocols", "#protocols h2"), ("everything", "#everything h2")])
 def test_a_timer_and_an_error_stand_above_the_title(browser, name, title, width, height):
     page, errors = open_page(browser, width=width, height=height, answers=ANSWERS, reduced=True)
     page.evaluate(OPEN[name])
-    page.evaluate("document.getElementById('timers').append(make('div', 'glance-chip timer', 'Pasta 8:49'))")
+    page.evaluate("""() => {
+      timers = [{id: 1, label: "Pasta", kind: "timer", due: Date.now() / 1000 + 529}];
+      renderTimers();
+    }""")
     send(page, {"type": "error", "message": "I'm offline.", "reason": "offline"})
     timer, error, heading = (page.locator(one).first.bounding_box() for one in (".glance-chip", "#banner", title))
     assert timer["y"] > 0 and timer["y"] + timer["height"] <= error["y"]

@@ -53,6 +53,7 @@ const KEYS = [
 ];
 const PLACES_KEYS = [
   ["Ctrl+L", null, "Talk log"],
+  ["Ctrl+G", () => $("growth-button").click(), "Growth"],
   ["Ctrl+J", () => toggleDesk($("desk").hidden, true), "Tasks"],
   ["Ctrl+M", () => $("things-button").click(), "My things"],
   ["Ctrl+P", () => $("protocols-button").click(), "Protocols"],
@@ -94,7 +95,7 @@ document.addEventListener("keydown", (event) => {
     saveLayout({ rail_hidden: document.body.classList.contains("rail-hidden") || null });
   } else {
     if (!["Ctrl+,", "Ctrl+U"].includes(key)) closePanels();
-    if (stageOn && ["Ctrl+M", "Ctrl+P", "Ctrl+E", "Ctrl+H"].includes(key)) openDrawer("chat");
+    if (stageOn && ["Ctrl+M", "Ctrl+P", "Ctrl+E", "Ctrl+H", "Ctrl+G"].includes(key)) openDrawer("chat");
     place[1]();
   }
 });

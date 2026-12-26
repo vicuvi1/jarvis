@@ -106,6 +106,9 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
   round button talks while you hold it, sends what you typed, and stops Jarvis while it is busy.
 - **Drop a file** on the window, or click +: a PDF, Word or text file, or a picture. Then ask about
   it. Jarvis can read it until you take it away or start a new conversation.
+- **More → Growth** (Ctrl+G, or “Open Growth”) groups recurring problems and compares
+  the last seven days with the previous week. Add your own idea, hide a suggestion or
+  turn off the local watcher. It pauses in private chat. [How Growth works](documentation/09-growth.md).
 - **My things** has your notes, to-dos, timers, routines, projects and pinned answers on one page, to
   add, change and delete.
 - **Pin** under an answer keeps it on the start page.
