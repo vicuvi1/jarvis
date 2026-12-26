@@ -827,8 +827,14 @@ async def test_a_whole_call_between_the_real_page_and_the_real_server(companion,
         stop()
 
 
-async def test_links_shared_text_the_return_key_and_disconnecting(companion, app):  # noqa: F811
+async def test_links_shared_text_the_return_key_and_disconnecting(companion, app, monkeypatch):  # noqa: F811
     asked = []
+
+    async def speak(text):
+        await asyncio.sleep(3)  # long enough to see that it reads
+        return b""
+
+    monkeypatch.setattr(companion, "speak", speak)
 
     async def on_ask(question):
         asked.append(question["text"])
