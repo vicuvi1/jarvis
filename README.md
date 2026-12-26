@@ -739,6 +739,23 @@ answers in your phone's voice. It goes over Tailscale like the rest of the app, 
 nothing and only your paired phone can do it. (Telegram bots can't take voice calls; send a voice
 note there instead.)
 
+**You call Jarvis from any phone line.** Without internet on the phone, dial your Telnyx number from your
+own mobile, type your PIN on the keypad and talk; Jarvis answers in its own voice, and you can talk over it.
+It asks what the phone's chat can ask: nothing is approved by a spoken yes, and the screen, protocols and
+sleep stay behind the phone app's PIN. It costs the same cent a minute and counts for the monthly limit, not
+for the calls a day. Set-up, after the Telnyx steps above:
+
+1. Run once `tailscale funnel --bg --https=443 http://127.0.0.1:8768`.
+2. In Telnyx, set the webhook of your Call Control connection to `https://<your Funnel name>/telnyx/inbound`
+   (API v2) and assign your number to that connection.
+3. In ⚙ → Plugins → calls enter Telnyx's public key (Mission Control → Keys & Credentials → Public Key),
+   a PIN of 4 to 8 digits, your mobile with the country code, and switch on "Answer inbound calls from my
+   mobile number". The settings say in one sentence what is still missing.
+
+That address is on the public internet, so Jarvis answers only what Telnyx signed, only your mobile number,
+and only after the PIN: three wrong PINs end the call, five in a day refuse calls until tomorrow. A caller's
+number can be forged, which is why the PIN is asked every time. Not in private chat.
+
 ### Alarms and reminders on your phone
 
 "Wake me up at 6:30 every weekday", "Set an alarm for 7 am". An alarm rings with Windows'
