@@ -24,6 +24,7 @@ import difflib
 import json
 import re
 import time
+import unicodedata
 from datetime import date, datetime
 
 from core import llm
@@ -177,7 +178,9 @@ def migrate_facts(db):
 
 
 def words_of(text: str) -> set[str]:
-    return {word for word in re.findall(r"\w+", text.lower())
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    folded = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").lower()
+    return {word for word in re.findall(r"\w+", folded)
             if len(word) >= 3 and word not in COMMON_WORDS}
 
 
@@ -574,21 +577,27 @@ class MemoryPlugin(BasePlugin):
         return next((row for row in self.memories() if row["id"] == memory_id), None)
 
     def call_name(self) -> str:
-        """What to call the user: the newest "call me ..." fact, or else their name."""
+        """What to call the user: the newest 'call me ...' fact, their name, or personality.call_me."""
         facts = [text for _, _, text in reversed(self.facts())]
         for pattern in (CALL_ME, NAME_IS):
             found = next((match for match in map(pattern.search, facts) if match), None)
             if found:
                 return found[1]
+        app_settings = getattr(self.ctx.settings, "app_settings", None)
+        if app_settings is not None:
+            return " ".join(str(app_settings.get("plugin.personality.call_me", "") or "").split())[:30]
         return ""
 
     def set_call_name(self, name: str):
-        """Typed on the About you page. It is an ordinary fact, so Claude knows it too."""
+        """Typed on the About you page. Kept in sync with personality.call_me so every plugin agrees."""
         for fact_id, _, text in self.facts():
             if re.fullmatch(r"call me .+", text, re.IGNORECASE):
                 self.forget(fact_id)
         if name:
             self.remember(f"call me {name}")
+        app_settings = getattr(self.ctx.settings, "app_settings", None)
+        if app_settings is not None and hasattr(app_settings, "set"):
+            app_settings.set("plugin.personality.call_me", name.strip())
 
     def forget(self, fact_id: int, sync: bool = True) -> bool:
         gone = self.ctx.store.execute("DELETE FROM memories WHERE id = ?", (fact_id,)).rowcount > 0

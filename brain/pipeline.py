@@ -111,7 +111,10 @@ def with_time_note(text: str, now: datetime | None = None) -> str:
 PLUGIN_DATA_CLOSE = re.compile(r"</\s*plugin_data\s*>", re.IGNORECASE)
 # Per-turn changing plugin data goes on the user message instead of system_instruction so
 # Anthropic's cached system + tools prefix stays valid across background jobs and file drops.
-VOLATILE_CONTEXT_PLUGINS = frozenset({"tasks", "study", "files", "projects", "second_opinion"})
+VOLATILE_CONTEXT_PLUGINS = frozenset({
+    "tasks", "study", "files", "projects", "second_opinion",
+    "coding", "morning", "modes", "mistakes", "routines",
+})
 
 
 def plugin_data_blocks(contexts: dict[str, str]) -> str:
@@ -256,6 +259,13 @@ class RouterProcessor(FrameProcessor):
                 if note:
                     frame.text += f"\n\n{note}"
                     self._last_cross_id = newest_id
+            if not self.private and manager is not None:
+                kp_info = getattr(manager, "plugins", {}).get("knowledge")
+                kp = getattr(kp_info, "plugin", None) if kp_info and getattr(kp_info, "status", "") == "loaded" else None
+                if kp and hasattr(kp, "recall"):
+                    recalled_bg = await asyncio.to_thread(kp.recall, self.request or frame.text.strip())
+                    if recalled_bg:
+                        frame.text += f"\n\n{recalled_bg}"
             if self.turn_context:
                 frame.text += f"\n\n{self.turn_context}"
                 self.turn_context = ""
@@ -592,7 +602,7 @@ class RouterProcessor(FrameProcessor):
             )
             return
         if action.from_tool:
-            await self.select_model(EVERYDAY)
+            await self.select_model(self.selection or EVERYDAY)
             raw_note = f"{text}\n[The user confirmed. The action ran. Result: {result}]"
             message = with_time_note(raw_note)
             await self.refresh_system_prompt()

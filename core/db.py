@@ -416,7 +416,12 @@ def add_instant_ideas(db: sqlite3.Connection):
     add_table(db)
 
 
+def add_conversation_project(db: sqlite3.Connection):
+    """Associate conversations with a Channel/project so project chats stay grouped."""
+    add_column(db, "conversations", "project_id", "TEXT DEFAULT ''")
+
+
 CORE_STEPS = [add_missing_usage_columns, add_missing_turn_columns, add_conversations, add_history_index,
               add_timing_details, add_tool_call_reasons, add_text_kept, add_speech_chunking,
               add_talk_log_details, add_conversation_pins, use_current_models,
-              add_instant_ideas, add_reviewed, add_hint_off]
+              add_instant_ideas, add_reviewed, add_hint_off, add_conversation_project]

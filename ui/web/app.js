@@ -457,9 +457,18 @@ async function refreshConversations() {
 function renderRuns() {
   if ($("find").value.trim()) return;
   const rows = [];
+  const activeProject = carried.project || "";
+  const ordered = activeProject
+    ? [
+        ...conversations.filter((item) => item.project_id === activeProject),
+        ...conversations.filter((item) => item.project_id !== activeProject),
+      ]
+    : conversations;
   let day = null;
-  for (const item of conversations) {
-    const group = item.pinned ? "Pinned" : dayLabel(new Date(item.ts * 1000));
+  for (const item of ordered) {
+    const group = item.project_id && item.project_id === activeProject
+      ? `Channel: ${activeProject}`
+      : item.pinned ? "Pinned" : item.project_id ? `Channel: ${item.project_id}` : dayLabel(new Date(item.ts * 1000));
     if (group !== day) {
       day = group;
       rows.push(make("p", "runs-label", day));
@@ -592,10 +601,9 @@ function showPage(...names) {
 const atHome = () => document.body.classList.contains("at-home");
 const atThings = () => document.body.classList.contains("at-things");
 
-/* Nobody used the conversation for a while and nothing is going on: back to the start page. */
+/* Conversations stay open until the user chooses to start a new one or go Home. */
 function leaveOldConversation() {
-  const quiet = lastStatus === "idle" && !talkingFreely && !isOpen(works.now) && $("confirm").hidden;
-  if (!atHome() && quiet && !document.hidden && Date.now() - usedAt > HOME_AFTER_MINUTES * 60000) goHome();
+  return;
 }
 
 function setLevel(dbfs) {
