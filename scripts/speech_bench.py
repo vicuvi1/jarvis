@@ -25,13 +25,16 @@ from voice import speech_bench as bench
 
 def make_voice(name: str, language: str, allow_online: bool):
     """A real voice service as the app builds it."""
+    from core.settings import DEFAULTS
     from voice.edge import EdgeVoice
     from voice.speech import make_tts
 
     if name == "edge":
         if not allow_online:
             raise SystemExit("--real edge sends the synthetic text to Microsoft: add --allow-online")
-        voice = EdgeVoice("ro-RO-EmilNeural" if language == "ro" else "en-GB-RyanNeural", "+6%")
+        # The voices and speed a new profile speaks with (core/settings.py DEFAULTS).
+        voice = EdgeVoice(DEFAULTS["edge_voice_ro" if language == "ro" else "edge_voice"],
+                          DEFAULTS["edge_rate"], DEFAULTS["edge_pitch"])
         return make_tts(language, "natural", "bm_george_fable", voice, "auto")
     return make_tts(language, name, "bm_george_fable" if name != "piper" else None)
 

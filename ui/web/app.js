@@ -2306,6 +2306,7 @@ $("cloud-sample").addEventListener("click", () => {
 });
 
 $("preview-voice").addEventListener("click", () => soundCheck(false));
+$("preview-backup").addEventListener("click", () => soundCheck(false, false, true));
 $("calibrate").addEventListener("click", () => soundCheck(true));
 $("stop-check").addEventListener("click", () => window.pywebview.api.stop_sound_check());
 document.addEventListener("keydown", (event) => {

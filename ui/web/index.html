@@ -532,7 +532,8 @@
             <select id="piper-voice"></select>
           </label>
           <div class="setting-actions">
-            <button type="button" id="preview-voice" class="secondary small">Preview voice</button>
+            <button type="button" id="preview-voice" class="secondary small">Preview selected voice</button>
+            <button type="button" id="preview-backup" class="secondary small">Preview backup voice</button>
             <button type="button" id="cloud-sample" class="secondary small" hidden>Compare Deepgram (paid)</button>
           </div>
         </section>
@@ -581,7 +582,7 @@
             <input id="pronunciations" type="text" maxlength="1000" placeholder="Ana=Ah nah, Chisinau=Kee shee now">
           </label>
           <label class="setting">
-            <span class="setting-text"><span class="setting-title">Reply pieces</span><span class="note">How the online voice gets a reply. "Current" is the tested default; pick it again to undo the test.</span></span>
+            <span class="setting-text"><span class="setting-title">Reply pieces</span><span class="note">How the online voice gets a reply. The first clause at once is the default and starts sooner; "Whole reply" is how it was before 0.8.3.</span></span>
             <select id="speech-chunking"></select>
           </label>
         </details>

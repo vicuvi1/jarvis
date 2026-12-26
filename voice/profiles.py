@@ -10,7 +10,9 @@ from core.settings import env_var
 from core.usage import log_usage
 from voice.audio import input_devices
 from voice.delivery import dictionary, speak_names
-from voice.speech import make_tts
+from voice.edge import FAILURES, EdgeVoice
+from voice.speech import PIPER_VOICES, make_tts, voice_for
+from voice.speech_plan import EDGE_VOICES, EDGE_VOICES_RO, PLACE_NAMES, plan_speech
 
 HEADPHONE_WORDS = (
     "headphone", "headset", "bose", "buds", "earbud", "airpod", "earphone",
@@ -132,7 +134,54 @@ async def render(language, mode, voice, style="friendly", names=""):
     return b"".join(f.audio for f in frames), frames[0].sample_rate
 
 
-async def check_sound(engine, language, mode, voice, calibrate, names="", cloud=False):
+PAID = ("openai", "cartesia")
+ROMANIAN_SAMPLE = "Jarvis. 1, 2, 3, 4, 5. 10, 20, 30."
+
+
+def preview_voice(draft: dict, backup: bool = False):
+    """The voice a reply would get with these settings (saved or not), built the way the engine
+    builds it: the same plan and the same factory. backup: the voice on this PC that takes over.
+    A voice that is billed per use is not previewed: Jarvis doesn't know its price."""
+    both = bool(draft.get("both_languages")) and draft["language"] in ("en", "ro")
+    plan = plan_speech({**draft, "tts_engine": "kokoro"} if backup else draft, both)
+    if plan.mode in PAID:
+        raise ValueError(f"A preview with {PLACE_NAMES[plan.mode]} would be billed to your account "
+                         "and Jarvis doesn't know the price. Preview the backup voice, or ask "
+                         "a question to hear this one.")
+    edge = EdgeVoice(plan.voice, draft["edge_rate"], draft["edge_pitch"]) if plan.voice else None
+    return make_tts(draft["language"], draft["tts"], voice_for(draft), edge, plan.mode,
+                    draft.get("speech_chunking", "first_clause"))
+
+
+async def preview(draft: dict, style: str = "friendly", names: str = "", backup: bool = False):
+    """One made-up sentence spoken by preview_voice: (sound, sample rate, who spoke it in plain
+    words). The user's own names are only added when the voice on this PC speaks."""
+    tts = preview_voice(draft, backup)
+    text = SAMPLE if draft["language"] == "en" else ROMANIAN_SAMPLE
+    tts.style = lambda: style
+    who = tts.speaker("preview", text) if hasattr(tts, "speaker") else "local"
+    if who == "local" and names:
+        sample_names = list(dictionary(names))[:3]
+        if sample_names:
+            text += " " + ", ".join(sample_names) + "."
+        text = await speak_names(names)(text, "sentence")
+    frames = [f async for f in tts.run_tts(text, "preview")]
+    if not frames or not all(isinstance(f, TTSAudioRawFrame) for f in frames):
+        raise ValueError("Voice preview unavailable. Check the installed voice model.")
+    local = "the voice on this PC"
+    if who == "local":
+        heard = f"You heard {local}."
+    elif getattr(tts, "fallback", ""):
+        why = FAILURES.get(tts.fallback, tts.fallback)
+        heard = f"The online voice didn't speak ({why}), so you heard {local}."
+    else:
+        name = (EDGE_VOICES | EDGE_VOICES_RO).get(who.removeprefix("edge:").split(" ")[0], "the online voice")
+        heard = f"You heard {name}, one of Microsoft's online voices."
+    return b"".join(f.audio for f in frames), frames[0].sample_rate, heard
+
+
+async def check_sound(engine, language, mode, voice, calibrate, names="", cloud=False,
+                      draft=None, backup=False):
     """Play through the active output, with the command gate closed throughout."""
     gate, output = engine.gate, engine.output
     if not gate or not output or engine.status != "idle" or engine.checking or gate.held:
@@ -145,10 +194,11 @@ async def check_sound(engine, language, mode, voice, calibrate, names="", cloud=
     gate.talking_secs = None
     pair = engine.pair
     levels = SoundCheck([], [], [], [], [])
+    was_muted = engine.muted
 
     def active():
         if (engine.cancel_check or engine.gate is not gate or engine.status != "idle"
-                or (calibrate and engine.muted)):
+                or (calibrate and engine.muted) or engine.muted != was_muted):
             raise ValueError("Sound check stopped.")
 
     def step(message, readings):
@@ -188,10 +238,16 @@ async def check_sound(engine, language, mode, voice, calibrate, names="", cloud=
             pcm, source_rate = await cloud_sample(engine)
             await play()
             return {"message": "Deepgram preview finished. Your local voice is unchanged."}
-        pcm, source_rate = await asyncio.to_thread(prepare)
         if not calibrate:
+            saved = engine.manager.app_settings
+            settings = {**(saved.all() if hasattr(saved, "all") else saved), **(draft or {}),
+                        "language": language, "tts": mode}
+            settings["piper_voice" if voice in PIPER_VOICES else "kokoro_voice"] = voice
+            pcm, source_rate, heard = await asyncio.to_thread(
+                lambda: asyncio.run(preview(settings, style, names, backup)))
             await play()
-            return {"message": "Preview finished. Save to use this voice."}
+            return {"message": f"{heard} Nothing was changed by this preview."}
+        pcm, source_rate = await asyncio.to_thread(prepare)
         step("1/5   Stay quiet for five seconds.", levels.quiet)
         await wait(5)
         step("2/5   Say two sentences in your normal voice.", levels.speech)

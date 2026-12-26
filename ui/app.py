@@ -152,6 +152,19 @@ PHONE_WAIT_SECS = 120  # the first certificate from Tailscale can take over a mi
 LIVE = {"follow_up", "barge_in", "quiet_music", "voice_volume"}
 
 
+def voice_draft(values) -> dict:
+    """The voice fields of the settings page as they are shown, for a preview. Only what the
+    page could have picked: anything else is left out, so the saved value is used."""
+    values = values if isinstance(values, dict) else {}
+    draft = {key: values[key] for key, allowed in (
+        ("tts_engine", TTS_ENGINES), ("edge_voice", EDGE_VOICES), ("edge_voice_ro", EDGE_VOICES_RO),
+        ("speech_chunking", SPEECH_CHUNKING)) if values.get(key) in allowed}
+    for key, form in (("edge_rate", EDGE_RATE), ("edge_pitch", EDGE_PITCH)):
+        if isinstance(values.get(key), str) and form.fullmatch(values[key].strip()):
+            draft[key] = values[key].strip()
+    return draft
+
+
 def google_card(calendar, inbox) -> dict:
     """The Today and Mail cards: today's events and unread emails, or, when Google couldn't be
     read, one short reason and one action ("connect" or "retry"). Never an empty day then."""
@@ -238,13 +251,18 @@ class Api:
             return True
         return False
 
-    def sound_check(self, language, mode, voice, calibrate=False, names="", cloud=False):
+    def sound_check(self, language, mode, voice, calibrate=False, names="", cloud=False,
+                    draft=None, backup=False):
+        """draft: what the voice fields show now, saved or not; only values this app offers."""
         engine = self._app.engine
         if not engine or language not in LANGUAGES or mode not in TTS_OPTIONS or voice not in KOKORO_VOICES | PIPER_VOICES:
             return {"error": "Select a voice and wait for Jarvis to start."}
         try:
             return engine.run(check_sound(engine, language, mode, voice, calibrate is True,
-                                          names, cloud is True), timeout=120)
+                                          names, cloud is True, voice_draft(draft), backup is True),
+                              timeout=120)
+        except ValueError as problem:
+            return {"error": str(problem)}
         except Exception:  # noqa: BLE001
             engine.cancel_check = True
             logger.exception("Sound check failed")

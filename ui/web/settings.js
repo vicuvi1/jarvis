@@ -67,21 +67,25 @@ async function showProfile() {
   $("reset-profile").dataset.pair = profile.pair;
 }
 
-async function soundCheck(calibrate, cloud = false) {
+/* A preview speaks with what the fields show and saves nothing; only calibrating saves first. */
+const PREVIEW_BUTTONS = ["cloud-sample", "preview-voice", "preview-backup", "calibrate"];
+async function soundCheck(calibrate, cloud = false, backup = false) {
   const message = $("sound-check");
-  await saveSettings();
-  $("cloud-sample").disabled = $("preview-voice").disabled = $("calibrate").disabled = true;
+  if (calibrate) await saveSettings();
+  for (const id of PREVIEW_BUTTONS) $(id).disabled = true;
   $("stop-check").hidden = false;
-  message.textContent = "Preparing the selected voice...";
+  message.textContent = backup ? "Preparing the backup voice..." : "Preparing the selected voice...";
+  const draft = Object.fromEntries(["tts_engine", "edge_voice", "edge_voice_ro", "edge_rate", "edge_pitch", "speech_chunking"]
+    .map((key) => [key, SAVED_BY_ITSELF[key][1]($(SAVED_BY_ITSELF[key][0]))]));
   try {
     const result = await window.pywebview.api.sound_check(
-      $("language").value, $("tts").value, chosenVoice(), calibrate, $("pronunciations").value, cloud);
+      $("language").value, $("tts").value, chosenVoice(), calibrate, $("pronunciations").value, cloud, draft, backup);
     message.textContent = result.message || result.error;
     if (calibrate) await showProfile();
   } catch {
     message.textContent = "Could not run the sound check.";
   } finally {
-    $("cloud-sample").disabled = $("preview-voice").disabled = $("calibrate").disabled = false;
+    for (const id of PREVIEW_BUTTONS) $(id).disabled = false;
     $("stop-check").hidden = true;
   }
 }

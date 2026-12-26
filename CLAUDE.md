@@ -192,6 +192,9 @@ Haiku, easy to add many plugins over time.
   engine. Romanian yes/no/stop words live in `brain/confirm.py`. Patterns must never catch English.
 - Latency: each turn saves endpoint/ack/stt/router/llm/audio/output/interrupt ms in `turns`;
   `scripts/latency_report.py` prints p50/p90 against the phase 5 targets.
+- Voice preview (`voice/profiles.py` `preview_voice`, `preview`): built from the fields as shown (`voice_draft` in `ui/app.py`) with the
+  same `plan_speech` and `make_tts` call as a reply, says who really spoke, saves nothing; the user's names only go to the voice on
+  this PC; a voice that is billed (OpenAI, Cartesia) is not previewed. Tests: `tests/test_voice_preview.py`
 - Spent today (`core/usage.py` `spent_today`): the one total for the daily limit, from local midnight, without Growth's calls
   (Growth has its own limits in `plugins/growth/purse.py`); `budget_reached` and `choose` both use it. A saved `brain` or
   `jobs_brain` that isn't in the provider list (`providers.missing`) never means Claude: the window says `providers.GONE`, the
