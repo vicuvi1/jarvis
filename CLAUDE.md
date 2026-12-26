@@ -192,6 +192,15 @@ Haiku, easy to add many plugins over time.
   engine. Romanian yes/no/stop words live in `brain/confirm.py`. Patterns must never catch English.
 - Latency: each turn saves endpoint/ack/stt/router/llm/audio/output/interrupt ms in `turns`;
   `scripts/latency_report.py` prints p50/p90 against the phase 5 targets.
+- Where the voice's words go (`voice/speech_plan.py` `plan_speech`, 2026-12-26; no Pipecat in it): the engine, the phone's voice
+  (`voice/phone_tts.py`) and the settings page (`prefs("voice_route")`) all ask it. "Local voice only" builds, probes and prepares no
+  online voice, also for the second language; a service without its key means the voice on this PC, never another company;
+  `TTS_ENGINE` can only narrow the choice. Build an `EdgeVoice` only from a plan. Tests: `tests/test_voice_destinations.py`
+- Mute is not Send: `_cancel_turn` in `voice/engine.py` and `cancel()` on the gates throw an open turn away (key, name, follow-up,
+  dictation, the kept sound); a question whose key was released goes on. Tests: `tests/test_mute_cancels.py`
+- Listening (`listen_choice`): an update never changes a saved `listen_mode` or `speech_chunking`. A new profile holds the key until
+  the guide's "How do you want to talk?"; a profile that listens for the name without having picked it is asked once
+  (`openListenReview` in `prefs.js`, `prefs("listen", mode)`). Tests: `tests/test_listen_choice.py`
 - Useful answer at the speakers (`answer_output_ms`, 2026-12-26): the turn's first device write (`output_ms`) can be an
   acknowledgement before a tool, so the answer's own sound gets a frame class of its own (`answer_audio` in `voice/echo.py`, like
   `QuietAudio`) and only its pieces set the marker; unknown stays empty. `core/latency.py` `why_slow` / `explain_slow` (Settings >

@@ -85,7 +85,7 @@ from voice.delivery import speak_names
 from voice.dictation import DictationSwitch, clean_up, edit_command, spoken_commands
 from voice.ducking import MusicDucker
 from voice.echo import EchoCancellingTransport, QuietAudio, answer_audio
-from voice.edge import EdgeVoice, LocalReplayFrame, Online, edge_for, edge_voice_for
+from voice.edge import EdgeVoice, LocalReplayFrame, Online, plan_speech
 from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
 from voice.live_words import show_words
 from voice.my_voice import MyVoice
@@ -258,6 +258,7 @@ class VoiceEngine:
         self.turn_seq = 0
         self.contexts: OrderedDict[str, dict] = OrderedDict()
         self.tts = None
+        self.speech_plan = None  # voice/edge.py SpeechPlan of the running engine
         # Phase 09/J: how replies are cut for the voice (setting speech_chunking), and the task
         # that makes a few generic replies ahead of time when first_clause is on.
         self.chunking = "first_clause"
@@ -313,6 +314,10 @@ class VoiceEngine:
         self.answering: Work | None = None  # the request Claude is writing the answer to
         self.waiting_for_words: deque[tuple[int, bool]] = deque(maxlen=8)
         self.words_dictated = False
+        # Which press the words being handled belong to, and up to which press Mute threw
+        # dictation away before its words came back.
+        self.words_input = 0
+        self.cancelled_dictation = -1
         self.stopped_contexts: set[str] = set()
         self.played_by = ""
 
@@ -391,10 +396,22 @@ class VoiceEngine:
         if not self.gate:
             return
         self.gate.muted = self.muted or self.checking
-        if self.muted and isinstance(self.gate, WakeWordGate) and self.gate.by_wake:
-            await self.gate.end_wake_turn()
-        elif self.muted:
-            await self._release()
+        if self.muted:
+            await self._cancel_turn()
+
+    async def _cancel_turn(self):
+        """Mute is not Send: a turn that is still open is thrown away, never transcribed or
+        acted on, and dictation whose words are not back yet is not typed. A question that was
+        already sent (the key was released) goes on; Stop is what ends an answer."""
+        self._cancel_live_words()
+        self.cancelled_dictation = self.inputs
+        dictated = self.gate.dictated
+        if not await self.gate.cancel():
+            return
+        if dictated:
+            await self._after_dictation(False)
+        else:
+            self._after_turn(False)
 
     def set_conversation(self, on: bool):
         """Talk freely, without the key or the name, or go back to normal."""
@@ -600,7 +617,9 @@ class VoiceEngine:
             bt_hfp = False
             pc_mic = None
         language = self.language = settings["language"]
-        edge, edge_mode = edge_for(settings)
+        plan = self.speech_plan = plan_speech(settings, both)
+        edge_mode = plan.mode
+        edge = EdgeVoice(plan.voice, settings["edge_rate"], settings["edge_pitch"]) if plan.voice else None
         transport = self.transport = EchoCancellingTransport(
             LocalAudioTransportParams(
                 audio_in_enabled=True,
@@ -650,12 +669,10 @@ class VoiceEngine:
             stt.on_nothing_heard = self._on_nothing_heard
         if language == "en" and hasattr(tts, "add_text_transformer"):
             tts.add_text_transformer(pronounce_english)
-        if both and hasattr(tts, "second_for"):
-            other = edge_voice_for({**settings, "language": "en" if language == "ro" else "ro"})
-            if other:
-                tts.second = EdgeVoice(other, settings["edge_rate"], settings["edge_pitch"])
-                tts.second_for = is_romanian if language == "en" else lambda text: not is_romanian(text)
-                tts.online = getattr(tts, "online", None) or Online()
+        if both and plan.second and hasattr(tts, "second_for"):
+            tts.second = EdgeVoice(plan.second, settings["edge_rate"], settings["edge_pitch"])
+            tts.second_for = is_romanian if language == "en" else lambda text: not is_romanian(text)
+            tts.online = getattr(tts, "online", None) or Online()
         if hasattr(tts, "style"):
             def style():
                 prefs = self.manager.app_settings
@@ -834,6 +851,8 @@ class VoiceEngine:
         tts = self.tts
         if not tts or self._phone_is_quiet():
             return
+        if self.speech_plan and "edge" not in self.speech_plan.places:
+            return
         online = getattr(tts, "online", None)
         if online and not online.reachable():
             return
@@ -935,7 +954,7 @@ class VoiceEngine:
                 if recording not in self.waiting_for_words or self.inputs != recording[0]:
                     return
             self.waiting_for_words.remove(recording)
-            self.words_dictated = True
+            self.words_input, self.words_dictated = recording[0], True
         self.on_event({"type": "status", "value": "idle"})
 
     def _dictation_over(self):
@@ -944,6 +963,9 @@ class VoiceEngine:
             self.on_event({"type": "status", "value": "idle"})
 
     def _on_dictated(self, text: str):
+        if self.words_input <= self.cancelled_dictation:
+            self._dictation_over()
+            return
         if command := edit_command(text):
             self.on_event({"type": "dictation", "text": "", "command": command})
             self._dictation_over()
@@ -1508,7 +1530,7 @@ class VoiceEngine:
         """The words exactly as speech recognition heard them, before anything fixes them."""
         if self.waiting_for_words:
             # Pipecat marks the words of the newest recording: one before it that got no answer is over.
-            self.words_dictated = self.waiting_for_words[-1 if frame.finalized else 0][1]
+            self.words_input, self.words_dictated = self.waiting_for_words[-1 if frame.finalized else 0]
             if frame.finalized:
                 self.waiting_for_words.clear()
             else:

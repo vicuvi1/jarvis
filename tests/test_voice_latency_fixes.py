@@ -34,7 +34,10 @@ def test_speed_upgrade_migrates_old_whole_reply_chunking_once(tmp_path):
     s = Settings(db)
     s.set("speech_chunking", "current")
     s.update_old_defaults()
-    assert s.get("speech_chunking") == "first_clause"
+    # A saved choice stays (voice settings 02): it can't be told from an old default. Profiles
+    # that saved nothing get the new default.
+    assert s.get("speech_chunking") == "current"
+    assert Settings(connect(tmp_path / "new.db")).get("speech_chunking") == "first_clause"
     # User explicitly switching back stays respected
     s.set("speech_chunking", "current")
     s.update_old_defaults()

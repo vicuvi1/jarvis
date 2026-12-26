@@ -114,7 +114,9 @@ def test_settings_upgrade_old_voice_and_wake_word_defaults_once(tmp_path):
     s.update_old_defaults()
     assert s.get("edge_voice") == "en-US-AndrewMultilingualNeural"
     assert s.get("edge_rate") == "+0%"
-    assert s.get("listen_mode") == "wake_word"
+    # A saved way of listening stays (voice settings 02): it can't be told from an old default,
+    # and "wake_word" would turn on listening without the key.
+    assert s.get("listen_mode") == "push_to_talk"
 
     # If the user later switches back to push_to_talk or picks another voice, migration never overrides again
     s.set("listen_mode", "push_to_talk")

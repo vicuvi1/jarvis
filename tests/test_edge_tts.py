@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from pipecat.frames.frames import ErrorFrame, TTSAudioRawFrame
 
-from voice import edge
+from voice import edge, speech_plan
 from voice.edge import EdgeFirst, EdgeVoice, edge_for, edge_voice_for, engine_choice
 from voice.reply_cache import ReplyCache
 
@@ -120,9 +120,9 @@ def test_settings_choose_the_voice_and_the_engine(monkeypatch):
     assert (voice.rate, voice.pitch, mode) == ("+10%", "-5Hz", "auto")
     assert edge_for(SETTINGS | {"tts_engine": "kokoro"})[0] is None
     monkeypatch.setenv("TTS_ENGINE", "kokoro")
-    assert engine_choice("auto") == "kokoro"
+    assert engine_choice("auto")[0] == "kokoro"
     monkeypatch.setenv("TTS_ENGINE", "nonsense")
-    assert engine_choice("edge") == "edge"
+    assert engine_choice("edge") == ("edge", "")
 
 
 def test_bad_rate_and_pitch_fall_back_to_normal():
@@ -132,16 +132,24 @@ def test_bad_rate_and_pitch_fall_back_to_normal():
 
 
 def test_openai_tts_is_offered_only_with_a_key(monkeypatch):
-    monkeypatch.setattr(edge, "env_var", lambda name: None)
+    monkeypatch.delenv("TTS_ENGINE", raising=False)
+
+    def keys(have):
+        for module in (edge, speech_plan):
+            monkeypatch.setattr(module, "env_var", lambda name: "key" if name == have else None)
+
+    keys(None)
     assert "openai" not in edge.available_tts_engines()
     assert "cartesia" not in edge.available_tts_engines()
-    assert edge_for(SETTINGS | {"tts_engine": "openai"})[1] == "auto"
-    assert edge_for(SETTINGS | {"tts_engine": "cartesia"})[1] == "auto"
-    monkeypatch.setattr(edge, "env_var", lambda name: "key" if name == "OPENAI_API_KEY" else None)
+    # Without its key a service is replaced by the voice on this PC, never by another company's
+    # online voice (voice settings 02; it used to become "auto", which is edge-tts).
+    assert edge_for(SETTINGS | {"tts_engine": "openai"}) == (None, "kokoro")
+    assert edge_for(SETTINGS | {"tts_engine": "cartesia"}) == (None, "kokoro")
+    keys("OPENAI_API_KEY")
     assert "openai" in edge.available_tts_engines()
     assert "cartesia" not in edge.available_tts_engines()
     assert edge_for(SETTINGS | {"tts_engine": "openai"}) == (None, "openai")
-    monkeypatch.setattr(edge, "env_var", lambda name: "key" if name == "CARTESIA_API_KEY" else None)
+    keys("CARTESIA_API_KEY")
     assert "cartesia" in edge.available_tts_engines()
     assert edge_for(SETTINGS | {"tts_engine": "cartesia"}) == (None, "cartesia")
 

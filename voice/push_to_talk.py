@@ -67,6 +67,18 @@ class PushToTalkGate(FrameProcessor):
         await self.push_turn_frame(ProposedUserStoppedSpeakingFrame())
         return speech is not None
 
+    async def cancel(self) -> bool:
+        """Mute: an open turn ends without being sent. What was recorded so far, and the sound
+        kept from just before a turn, is thrown away. True when a turn was open."""
+        was_held = self.held
+        self.held = False
+        self.chunks.clear()
+        self.pre_roll.clear()
+        self.lead = 0
+        if was_held:
+            await self.push_turn_frame(ProposedUserStoppedSpeakingFrame())
+        return was_held
+
     async def push_turn_frame(self, frame):
         frame.metadata["dictated"] = self.dictated
         await self.push_frame(frame)

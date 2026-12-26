@@ -24,18 +24,19 @@ from ui.made_files import made_folders
 from ui.sync import Sync
 from voice.edge import EDGE_VOICES, EDGE_VOICES_RO
 from voice.my_voice import PRINT_FILE, forget, learn
+from voice.speech_plan import plan_speech
 
 ACTIONS = {"values", "changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
            "set_voice", "modes", "save_mode", "switch_mode", "voice", "set_voice_extra", "learn_voice", "forget_voice",
            "dictated", "retype", "keep_haiku", "set_offline_model", "care", "backup_copy", "sync_folder", "sync_send",
-           "sync_take"}
+           "sync_take", "voice_route", "listen"}
 VOICE_EXTRAS = ("live_words", "favourite_mic", "talk_button", "read_key", "box_key", "only_my_voice", "both_languages")
 # Kept by Jarvis itself, about this PC, or not a choice made on the settings page
 NOT_CHOICES = {"audio_profiles", "input_device", "mini_place", "layout", "talk_look", "alerts_until", "corrections",
                "recordings_asked", "guide_done", "mode", "mode_before", "providers", "keep_recordings", "custom_words",
-               "instant_commands"}
+               "instant_commands", "listen_choice"}
 NOT_IN_FILE = {"audio_profiles", "input_device", "mini_place", "alerts_until", "recordings_asked", "guide_done",
-               "mode", "mode_before", "keep_recordings", "keep_history", "sync_folder"}
+               "mode", "mode_before", "keep_recordings", "keep_history", "sync_folder", "listen_choice"}
 # Folders are another PC's own
 FOLDER_SETTINGS = {("housekeeping", "backup_folder"), ("housekeeping", "backup_second_folder"), ("memory", "folder")}
 FILE_KIND = "jarvis-settings"
@@ -82,9 +83,12 @@ class SettingsTools:
     def changed(self) -> list[dict]:
         """Every setting that differs from its default: {plugin ("" for Jarvis's own), key, title,
         value, default}. A secret only says that it is set, and has no reset here."""
+        # Holding the key on a new profile is where Jarvis starts, not a change the user made.
+        chosen = self.app.settings.get("listen_choice")
         found = [{"plugin": "", "key": key, "title": key.replace("_", " ").capitalize(), "value": value, "default": default}
                  for key, default in DEFAULTS.items()
-                 if key not in NOT_CHOICES and (value := self.app.settings.get(key)) != default]
+                 if key not in NOT_CHOICES and (value := self.app.settings.get(key)) != default
+                 and not (key == "listen_mode" and chosen is None)]
         for name, schema, values in self.plugin_forms():
             found += [{"plugin": name, "key": key, "title": field["title"], "value": values[key], "default": field.get("default")}
                       for key, field in schema.items()
@@ -236,6 +240,26 @@ class SettingsTools:
 
     def guide_done(self):
         self.app.settings.set("guide_done", True)
+
+    def voice_route(self) -> list[str]:
+        """Where the words Jarvis says go with the settings as they are, and what differs from
+        the choice (a missing key, TTS_ENGINE on this PC)."""
+        values = self.app.settings.all()
+        both = bool(values.get("both_languages")) and values["language"] in ("en", "ro")
+        return plan_speech(values, both).lines()
+
+    def listen(self, mode: str | None = None) -> str:
+        """The user's own choice between holding the key and listening for the name. Without
+        a mode: they looked at it and keep what is set. Never touches Mute."""
+        settings = self.app.settings
+        now = settings.get("listen_mode")
+        if mode not in ("push_to_talk", "wake_word"):
+            mode = now
+        settings.set("listen_choice", mode)
+        if mode != now:
+            settings.set("listen_mode", mode)
+            self.app.settings_changed({"listen_mode"})
+        return mode
 
     def set_voice(self, voice: str) -> bool:
         key = "edge_voice" if voice in EDGE_VOICES else "edge_voice_ro" if voice in EDGE_VOICES_RO else None

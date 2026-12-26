@@ -33,6 +33,21 @@ function showKokoroVoice() {
   $("voice-row").hidden = piper && $("language").value !== "en";
 }
 
+/* Where the words Jarvis says go with the saved settings, and what differs from the choice */
+async function showVoiceRoute() {
+  let lines = [];
+  try {
+    lines = await window.pywebview.api.prefs("voice_route");
+  } catch {
+    return;  // the line that says nothing was saved is enough
+  }
+  $("voice-route").replaceChildren(...(lines || []).map((line) => {
+    const row = document.createElement("p");
+    row.textContent = line;
+    return row;
+  }));
+}
+
 function showEdgeVoice() {
   const language = $("language").value;
   $("edge-voice-row").hidden = $("edge-how").hidden = $("tts-engine").value === "kokoro" || !["en", "ro"].includes(language);
@@ -88,6 +103,7 @@ function fillSettings() {
   fillSelect($("piper-voice"), Object.entries(state.piper_voices), state.settings.piper_voice);
   showKokoroVoice();
   fillSelect($("tts-engine"), Object.entries(state.tts_engines), state.settings.tts_engine);
+  showVoiceRoute();
   fillSelect($("speech-chunking"), Object.entries(state.speech_chunkings), state.settings.speech_chunking);
   fillSelect($("edge-voice"), Object.entries(state.edge_voices), state.settings.edge_voice);
   fillSelect($("edge-voice-ro"), Object.entries(state.edge_voices_ro), state.settings.edge_voice_ro);
@@ -161,6 +177,7 @@ async function saveSettings() {
   fillBarPicks();
   setStatus(lastStatus);
   settingsSaved();
+  showVoiceRoute();
 }
 
 /* The line at the bottom of the settings. voiceRestarts: true while the voice engine starts again. */

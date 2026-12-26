@@ -323,6 +323,19 @@ class WakeWordGate(PushToTalkGate):
             had_speech = False
         self.on_end(had_speech)
 
+    async def cancel(self) -> bool:
+        """Mute: also forget a turn opened by the name or a follow-up, the time to speak without
+        the key and everything heard lately, so that unmuting starts with nothing."""
+        self.by_wake = False
+        self.turn_model.clear()
+        if self.turn_task and self.turn_task is not asyncio.current_task():
+            self.turn_task.cancel()
+        self.heard_speech = self.speaking = self.extended = False
+        self.follow_up_until = 0.0
+        self.talking_secs = None
+        self.recent = np.zeros(0, dtype=np.int16)
+        return await super().cancel()
+
     async def sounds_like_user(self) -> bool:
         if not self.is_me or not self.chunks:
             return True

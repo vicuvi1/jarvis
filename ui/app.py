@@ -147,7 +147,7 @@ NO_RESTART = {"quiet_full_screen", "box_key", "sync_folder", "live_words", "talk
               "alerts_voice", "alerts_desktop", "short_answers", "modes", "mode", "mode_before", "layout", "talk_look",
               "mini_mode", "mini_corner", "mini_seconds", "mini_window", "guide_done", "daily_limit", "pause_paid_jobs",
               "corrections", "keep_history", "providers", "brain", "jobs_brain", "instant_commands", "never_upgrade",
-              "offline_model"}
+              "offline_model", "listen_choice"}
 PHONE_WAIT_SECS = 120  # the first certificate from Tailscale can take over a minute
 LIVE = {"follow_up", "barge_in", "quiet_music", "voice_volume"}
 
@@ -669,6 +669,9 @@ class JarvisApp:
         retention.settle_recordings(self.db, self.settings, self.recordings)
         if not used_before:
             self.settings.set("guide_done", False)
+            if not self.settings.saved("listen_mode"):
+                # Nothing listens without the key before the user chose that in the guide.
+                self.settings.set("listen_mode", "push_to_talk")
         self.settings.update_old_defaults()
         self.conversations = Conversations(self.db)
         self.claude_knows = self.conversations.current
@@ -1253,6 +1256,8 @@ class JarvisApp:
             "edge_voices_ro": EDGE_VOICES_RO,
             "gain_options": GAIN_OPTIONS,
             "listen_modes": LISTEN_MODES,
+            "listen_review": (self.settings.get("listen_choice") is None
+                              and self.settings.get("listen_mode") == "wake_word"),
             "dictation_keys": DICTATION_KEYS,
             "talk_buttons": TALK_BUTTONS,
             "start_with_windows": autostart.is_enabled(),
@@ -1843,6 +1848,8 @@ class JarvisApp:
                     "follow_up", "barge_in", "quiet_music", "explain_key", "stop_key"):
             if key in values:
                 self.settings.set(key, values[key])
+        if values.get("listen_mode") in LISTEN_MODES:
+            self.settings.set("listen_choice", values["listen_mode"])
         after = self.settings.all()
         self.settings_changed({key for key, value in after.items() if before.get(key) != value})
         return after

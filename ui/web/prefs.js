@@ -312,6 +312,7 @@ const GUIDE = [
     heard.id = "guide-heard";
     return [make("p", "", "Pick your microphone and try it."), pick, meter, heard];
   }],
+  ["How do you want to talk?", () => listenChoice()],
   ["Pick a voice", () => {
     const voices = state.settings.language === "ro" ? state.edge_voices_ro : state.edge_voices;
     const now = state.settings[state.settings.language === "ro" ? "edge_voice_ro" : "edge_voice"];
@@ -338,7 +339,41 @@ const GUIDE = [
   }],
 ];
 
+/* The two ways of listening, as two buttons: nothing listens without the key before one is picked */
+function listenChoice(after = () => {}) {
+  const list = make("div", "filters");
+  const draw = (chosen) => list.replaceChildren(...[["push_to_talk", "Hold Ctrl+1 to talk"], ["wake_word", "Listen for “Jarvis”"]].map(([mode, name]) => filterButton(name, mode === chosen, async () => {
+    draw(mode);
+    state.settings.listen_mode = (await prefs("listen", mode)) || mode;
+    state.listen_review = false;
+    after();
+  })));
+  draw(state.listen_review ? "" : state.settings.listen_mode);
+  const now = state.settings.listen_mode === "wake_word" ? "Now: Jarvis listens for its name." : "Now: Jarvis hears you only while you hold Ctrl+1.";
+  return [make("p", "", "Hold the key and Jarvis hears only what you say meanwhile. Or let it listen all the time for a sentence that starts with “Jarvis”: the microphone is then always on, and what is said near it is checked on this PC for the name. Ctrl+1 and Mute work either way."),
+    list, make("p", "note", now)];
+}
+
+/* Asked once of a profile that never picked a way of listening itself */
+function openListenReview() {
+  $("first-start-title").textContent = "How Jarvis listens";
+  $("first-start-body").replaceChildren(...listenChoice(() => $("first-start").close()));
+  $("first-start-place").textContent = "";
+  $("first-start-back").hidden = true;
+  $("first-start-next").textContent = "Keep it";
+  $("first-start").dataset.review = "1";
+  if (!$("first-start").open) $("first-start").showModal();
+}
+
+function endListenReview() {
+  delete $("first-start").dataset.review;
+  if (state.listen_review) prefs("listen");
+  state.listen_review = false;
+  if ($("first-start").open) $("first-start").close();
+}
+
 function openGuide() {
+  delete $("first-start").dataset.review;
   guideStep = 0;
   drawGuide();
   if (!$("first-start").open) $("first-start").showModal();
@@ -355,6 +390,8 @@ function drawGuide() {
 
 function endGuide() {
   $("first-start").close();
+  if (state.listen_review) prefs("listen");
+  state.listen_review = false;
   prefs("guide_done");
 }
 
@@ -384,14 +421,19 @@ $("prefs-import").addEventListener("click", async () => {
 });
 $("guide-open").addEventListener("click", () => { closePanels(); openGuide(); });
 $("first-start-next").addEventListener("click", () => {
+  if ($("first-start").dataset.review) return endListenReview();
   if (guideStep === GUIDE.length - 1) return endGuide();
   guideStep += 1;
   drawGuide();
 });
 $("first-start-back").addEventListener("click", () => { guideStep -= 1; drawGuide(); });
-$("first-start-close").addEventListener("click", endGuide);
-$("first-start").addEventListener("cancel", (event) => { event.preventDefault(); endGuide(); });
-document.addEventListener("layout-ready", () => { if (state.settings.guide_done === false) openGuide(); });
+const closeFirstStart = () => ($("first-start").dataset.review ? endListenReview() : endGuide());
+$("first-start-close").addEventListener("click", closeFirstStart);
+$("first-start").addEventListener("cancel", (event) => { event.preventDefault(); closeFirstStart(); });
+document.addEventListener("layout-ready", () => {
+  if (state.settings.guide_done === false) openGuide();
+  else if (state.listen_review) openListenReview();
+});
 
 /* Kinds of question the user keeps with Haiku (a click on an answer's cost) */
 const HAIKU_KINDS = { deep: "careful reasoning", research: "research" };

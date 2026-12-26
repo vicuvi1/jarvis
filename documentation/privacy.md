@@ -11,7 +11,7 @@ Tests never reach the internet (`tests/conftest.py` `no_internet`).
 |---|---|---|---|
 | Anthropic (Claude) | What you say or type, the conversation, tool results, remembered facts, screenshots you ask about, and one after each step in live and guide mode, with password managers painted black (not their pop-up inside a browser), and in live mode also the window you work in yourself (in live mode also the first part of a sentence, while you are still talking) | Every question Claude answers; titles, journal, memory tidy, background jobs, dictation clean-up (if on), calls | `voice/speech.py` `make_llm`, `core/llm.py` `complete` |
 | Another AI service (if you picked one) | The same as Claude, for voice answers and jobs | Setting `brain` / `jobs_brain` | `core/providers.py`, `voice/speech.py` `OtherLLM` |
-| Microsoft (edge-tts) | The text Jarvis speaks | Setting `tts_engine` "auto" or "edge" (default auto); never with "kokoro" | `voice/edge.py` |
+| Microsoft (edge-tts) | The text Jarvis speaks | Setting `tts_engine` "auto" or "edge" (default auto); never with "kokoro" (also not for the second language or the phone's voice; `voice/speech_plan.py`) | `voice/edge.py` |
 | Deepgram | Your voice | Only if chosen as speech recognition | `voice/stt.py` |
 | Google (Calendar, Gmail, Drive folder) | Requests for your events and mail; emails you approve | When those tools run | `plugins/google` |
 | Gemini in your Chrome | The picture/video prompt | "Make a picture of…" | `plugins/gemini/chrome.py` |

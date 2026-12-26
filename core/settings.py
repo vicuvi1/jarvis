@@ -22,6 +22,9 @@ DEFAULTS = {
     "gain": "auto",
     "language": "en",
     "listen_mode": "wake_word",
+    # The way of listening the user picked themselves ("push_to_talk" or "wake_word"); None until
+    # they did. A new profile holds the key until then, an older one is asked once.
+    "listen_choice": None,
     "tts": "natural",
     "kokoro_voice": "bm_george_fable",
     "piper_voice": "en_US-ryan-medium",
@@ -98,13 +101,15 @@ CHANGED_DEFAULTS = {"intelligence": ("standard", "adaptive"), "daily_limit": (0,
 CHANGED_DEFAULTS_KEY = "defaults_2026_12_14"
 # The user's decision on 2026-12-23: twice the jobs at once, so twice the daily limit.
 RAISED_LIMIT_KEY = "daily_limit_2026_12_23"
-# Voice & wake-word upgrade (2026-12-26): move untouched old defaults to natural Multilingual voice
-# and hands-free "Jarvis" wake word (Ctrl+1 push-to-talk continues to work in wake_word mode).
+# Voice upgrade (2026-12-26): move untouched old defaults to the natural Multilingual voice.
+# Until 0.9.8 it also changed a saved listen_mode "push_to_talk" to "wake_word", and the speed
+# upgrade a saved speech_chunking "current" to "first_clause". A saved value can't be told from
+# an old default, and one of the two turns on listening without the key, so saved values of
+# both now stay (the new defaults still apply where nothing was saved).
 VOICE_UPGRADE_KEY = "voice_upgrade_2026_12_26"
 VOICE_UPGRADES = {
     "edge_voice": ("en-GB-RyanNeural", "en-US-AndrewMultilingualNeural"),
     "edge_rate": ("+6%", "+0%"),
-    "listen_mode": ("push_to_talk", "wake_word"),
 }
 SPEED_UPGRADE_KEY = "speed_upgrade_2026_12_26"
 
@@ -126,6 +131,10 @@ class Settings:
             "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, json.dumps(value))
         )
 
+    def saved(self, key: str) -> bool:
+        """Whether the profile has its own value for the key (not only the default)."""
+        return self.db.execute("SELECT 1 FROM settings WHERE key = ?", (key,)).fetchone() is not None
+
     def all(self) -> dict:
         return {key: self.get(key) for key in DEFAULTS}
 
@@ -141,10 +150,7 @@ class Settings:
                 if self.get(key) == old:
                     self.set(key, new)
             self.set(VOICE_UPGRADE_KEY, True)
-        if not self.get(SPEED_UPGRADE_KEY):
-            if self.get("speech_chunking") == "current":
-                self.set("speech_chunking", "first_clause")
-            self.set(SPEED_UPGRADE_KEY, True)
+        self.set(SPEED_UPGRADE_KEY, True)
         if self.get(CHANGED_DEFAULTS_KEY):
             return
         for key, (old, new) in CHANGED_DEFAULTS.items():
