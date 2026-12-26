@@ -582,6 +582,9 @@ class VoiceEngine:
         return words
 
     async def _start(self, settings: dict, api_key: str):
+        if providers.missing(settings):
+            # Never Claude in its place: the user chose where their words go.
+            raise ValueError(providers.GONE)
         # The models load in threads while the plugins start.
         began, self.stages = time.perf_counter(), {}
         both = self.both = bool(settings.get("both_languages")) and settings.get("language") in ("en", "ro")

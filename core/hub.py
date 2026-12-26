@@ -327,6 +327,8 @@ class JarvisHub:
         """Answer one message inside its own per-device session lock (concurrent across devices)."""
         if self.manager.private:
             return "Private chat is on, so remote requests are paused."
+        if providers.missing(self.settings, "brain"):
+            return providers.GONE
         req_id = request_id or new_id()
         session = self.sessions.get(channel, session_id)
         async with session.lock:

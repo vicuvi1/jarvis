@@ -44,6 +44,7 @@ from core.alerts import Alert
 from core.continuity import same_scope, worker_scope
 from core.loops import keep_running, spawn
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
+from core.providers import GONE_FOR_JOBS
 from core.resources import busy, hold, holder, let_go, resource_for
 from core.settings import env_var
 from core.usage import LIMIT_REACHED
@@ -1493,6 +1494,10 @@ class Worker:
         return self.owner.closing
 
     async def execute(self, goal, state, plan, log, saved):
+        if self.ctx.jobs_provider_missing():
+            await self.finish(self.task_id, "failed", GONE_FOR_JOBS)
+            await self.ctx.bus.publish("announce", Alert(GONE_FOR_JOBS, "error"))
+            return
         if state == "recovering":
             self.progress.status = "queued"
             await self.show()

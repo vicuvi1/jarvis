@@ -1113,7 +1113,16 @@ class JarvisApp:
 
     def someone_can_answer(self) -> bool:
         """Claude needs its key; a provider the user chose instead doesn't need Claude's."""
-        return bool(self.api_key or providers.chosen(self.settings.all()))
+        settings = self.settings.all()
+        if providers.missing(settings):
+            return False
+        return bool(self.api_key or providers.chosen(settings))
+
+    def cannot_answer(self) -> str | None:
+        """What to tell the user when nobody can answer, or None."""
+        if self.someone_can_answer():
+            return None
+        return providers.GONE if providers.missing(self.settings.all()) else MISSING_KEY_MESSAGE
 
     def start_engine(self):
         with self.starting:
@@ -1264,7 +1273,7 @@ class JarvisApp:
             "muted": self.muted,
             "history": [] if self.manager.private else self.conversations.messages(self.conversations.current),
             "conversation": self.conversations.current,
-            "error": None if self.someone_can_answer() else MISSING_KEY_MESSAGE,
+            "error": self.cannot_answer(),
             "approvals": self.manager.approvals.open_list(),
             "jobs": self.open_jobs(),
         }

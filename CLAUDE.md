@@ -192,6 +192,10 @@ Haiku, easy to add many plugins over time.
   engine. Romanian yes/no/stop words live in `brain/confirm.py`. Patterns must never catch English.
 - Latency: each turn saves endpoint/ack/stt/router/llm/audio/output/interrupt ms in `turns`;
   `scripts/latency_report.py` prints p50/p90 against the phase 5 targets.
+- Spent today (`core/usage.py` `spent_today`): the one total for the daily limit, from local midnight, without Growth's calls
+  (Growth has its own limits in `plugins/growth/purse.py`); `budget_reached` and `choose` both use it. A saved `brain` or
+  `jobs_brain` that isn't in the provider list (`providers.missing`) never means Claude: the window says `providers.GONE`, the
+  engine doesn't start, a job fails with the reason. Tests: `tests/test_spend_and_route.py`
 - Where the voice's words go (`voice/speech_plan.py` `plan_speech`, 2026-12-26; no Pipecat in it): the engine, the phone's voice
   (`voice/phone_tts.py`) and the settings page (`prefs("voice_route")`) all ask it. "Local voice only" builds, probes and prepares no
   online voice, also for the second language; a service without its key means the voice on this PC, never another company;
