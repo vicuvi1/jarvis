@@ -17,6 +17,7 @@ NOTES = [
         "\"Jarvis, ...\". For 10 seconds after an answer you can go on without the name.",
         "Easier to install on the phone: an Install button in the phone app, and a code on the PC that opens the "
         "Tailscale download on your phone.",
+        "Growth (Ctrl+G) groups problems that keep coming back and compares this week with the last one.",
         "Fixed: \"Okay, forget it\" counted as a yes when Jarvis asked whether to delete something. Now it is a no.",
         "Fixed: dictated text could go to Claude, or a question could be typed into the app in front, when you "
         "pressed the other key quickly.",
