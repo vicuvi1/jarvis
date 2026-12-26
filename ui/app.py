@@ -294,8 +294,8 @@ class Api:
     def find_requests(self, query: str) -> list[dict]:
         return find_requests(self._app.db, query)
 
-    def conversations(self) -> list[dict]:
-        return self._app.conversations.newest()
+    def conversations(self, project_id: str | None = None) -> list[dict]:
+        return self._app.conversations.newest(project_id=project_id)
 
     def open_conversation(self, conversation: int) -> list[dict]:
         return self._app.open_conversation(conversation)
@@ -833,6 +833,9 @@ class JarvisApp:
                 files.give(path)
             self.keep_in_project(files)
             self.show_files()
+        if project and self.conversations.current and not self.conversations.project_of(self.conversations.current):
+            self.conversations.set_project(self.conversations.current, project["name"])
+            self.send({"type": "conversations"})
         self.send({"type": "project", "name": project["name"] if project else None})
 
     def close_project(self):
@@ -1352,9 +1355,15 @@ class JarvisApp:
             self.engine.recall(self.conversations.recall_note(current))
         self.claude_knows = current
 
+    def current_project_name(self) -> str:
+        projects = self.plugin("projects")
+        if not projects or not projects.current:
+            return ""
+        return projects.name_of(projects.current) or ""
+
     def begin_conversation(self):
         """Before a message: the page starts empty when the last conversation is over."""
-        if self.conversations.begin_if_needed():
+        if self.conversations.begin_if_needed(project_id=self.current_project_name()):
             self.to_page.put({"type": "new_conversation", "id": self.conversations.current})
             self.title_conversations()
         self.claude_knows = self.conversations.current
@@ -1364,9 +1373,18 @@ class JarvisApp:
         unless it is the one Claude still has in its context."""
         if self.manager.private:
             return []
+        target_project = self.conversations.project_of(conversation)
         if conversation != self.conversations.current:
-            self.close_project()
+            current_project = self.current_project_name()
             self.take_back_files()
+            projects = self.plugin("projects")
+            if target_project and projects and projects.find(target_project) and hasattr(self.engine, "run"):
+                if current_project != target_project:
+                    self.engine.run(projects.open(target_project))
+                else:
+                    self.engine.run(projects.tell_window())
+            elif current_project:
+                self.close_project()
         forgotten = time.time() - self.conversations.last > IDLE_RESET_SECS
         messages = self.conversations.open(conversation)
         if messages and self.engine:

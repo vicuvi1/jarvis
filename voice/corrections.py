@@ -58,9 +58,13 @@ def add_correction(corrections: list[dict], new: dict) -> list[dict]:
 
 
 def _match_case(found_text: str, meant: str) -> str:
-    """Keep explicit casing/acronyms (like 'VS Code' or 'iPhone'); otherwise match sentence start case."""
+    """Keep explicit casing/acronyms (like 'VS Code' or 'iPhone'); otherwise match sentence start case.
+    The word before a mistake, which learn() puts first, stays as it was said."""
     if not meant:
         return meant
+    before = found_text.split()[0]
+    if meant.split()[0].lower() == before.lower():
+        return before + meant[len(before):]
     if any(ch.isupper() for ch in meant):
         return meant
     if found_text and found_text[0].isupper():

@@ -36,10 +36,14 @@ def test_the_room_has_no_layer_of_its_own(browser):
     session.on("LayerTree.layerTreeDidChange", lambda event: layers.append(event.get("layers", [])))
     session.send("DOM.enable")
     session.send("LayerTree.enable")
-    page.wait_for_timeout(500)
-    owners = [session.send("DOM.describeNode", {"backendNodeId": layer["backendNodeId"]})["node"]
-              for layer in layers[-1] if layer.get("backendNodeId")]
-    names = [" ".join(owner.get("attributes", [])) for owner in owners]
+    names = []
+    for _ in range(20):  # a busy PC needs longer
+        page.wait_for_timeout(500)
+        owners = [session.send("DOM.describeNode", {"backendNodeId": layer["backendNodeId"]})["node"]
+                  for layer in (layers[-1] if layers else []) if layer.get("backendNodeId")]
+        names = [" ".join(owner.get("attributes", [])) for owner in owners]
+        if any("holo-light" in name for name in names):
+            break
     assert any("holo-light" in name for name in names), "the hologram's layer shows that the list is right"
     assert not any("room" in name.split() for name in names)
     page.context.close()
@@ -61,6 +65,7 @@ CUT_OFF = """() => {
 
 def test_only_the_strip_around_the_hologram_is_shown_and_nothing_is_cut_off(browser):
     page, errors = open_page(browser, width=1440, height=900)
+    page.wait_for_function("document.getElementById('holo-light').style.clipPath !== ''")
     for state in ("idle", "listening", "thinking", "speaking"):
         send(page, {"type": "status", "value": state})
         page.evaluate("holo.level(1)")

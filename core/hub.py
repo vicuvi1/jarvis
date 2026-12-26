@@ -237,6 +237,13 @@ class JarvisHub:
             if note:
                 user_content += f"\n\n{note}"
                 session.last_cross_id = newest_id
+        if not self.manager.private:
+            kp_info = self.manager.plugins.get("knowledge")
+            kp = getattr(kp_info, "plugin", None) if kp_info and kp_info.status == "loaded" else None
+            if kp and hasattr(kp, "recall"):
+                recalled_bg = await asyncio.to_thread(kp.recall, text)
+                if recalled_bg:
+                    user_content += f"\n\n{recalled_bg}"
         if blocks := plugin_data_blocks(volatile):
             user_content += f"\n\n{blocks}"
         before = len(session.messages)
