@@ -9,7 +9,7 @@ from datetime import datetime
 
 from loguru import logger
 
-from core import instant, mistakes, next_step, talk_log, talk_undo
+from core import instant, mistakes, next_step, problems, talk_log, talk_undo
 from core.clipboard import set_clipboard_text
 from core.turns import read_samples, recording_path, speed_per_ai
 from ui.made_files import made_folders
@@ -17,7 +17,7 @@ from voice.corrections import learn
 from voice.custom_words import parse_words
 
 ACTIONS = {"page", "ids", "sums", "insights", "words", "star", "rate", "note", "add_note", "delete", "teach", "take_back", "copy", "export", "day", "reviewed",
-           "accept", "hide_step",
+           "accept", "hide_step", "problems",
            "find", "compare", "ask", "add_word", "save_look", "make_instant", "drop_instant"}
 INSIGHT_DAYS = 30
 SPEED_DAYS = 7
@@ -149,6 +149,10 @@ class TalkPage:
         self.steps.add(f"the deletion of {these(ids)}", ids,
                        talk_undo.whole_turns(self.db, self.app.recordings, ids), talk_undo.DELETED_SECS)
         return talk_log.delete_turns(self.db, self.app.recordings, ids)
+
+    def problems(self) -> list[dict]:
+        """What went wrong inside Jarvis itself and nobody looked at yet."""
+        return problems.open_problems(self.db)
 
     def reviewed(self, ids: list[int] | None, done: bool = True):
         """The user is done with these turns that went wrong (None: with all), or not after all."""

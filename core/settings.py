@@ -30,9 +30,9 @@ DEFAULTS = {
     "edge_voice_ro": "ro-RO-EmilNeural",
     "edge_rate": "+6%",
     "edge_pitch": "+0Hz",
-    # Phase 09: how replies are cut for the voice (voice/speech.py SPEECH_CHUNKING). Set it
-    # back to "current" to restore the earlier behaviour.
-    "speech_chunking": "current",
+    # Phase 09/J: how replies are cut for the voice (voice/speech.py SPEECH_CHUNKING). Set it
+    # back to "current" to restore whole-reply buffering.
+    "speech_chunking": "first_clause",
     "pronunciations": "",
     "intelligence": "adaptive",
     "custom_words": "",

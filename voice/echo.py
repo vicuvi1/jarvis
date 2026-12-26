@@ -143,8 +143,6 @@ class EchoCancellingOutput(LocalAudioOutputTransport):
         self.on_first_write = None
         self.on_gap = None
         self.last_write = None
-        # A question from the phone: its answer is written there, not spoken at the PC.
-        self.silent = False
         # How loud Jarvis speaks, 0 to 1 (setting voice_volume and the night voice). The PC's own
         # volume is never touched.
         self.volume = 1.0
@@ -160,7 +158,7 @@ class EchoCancellingOutput(LocalAudioOutputTransport):
                 pass
 
     async def write_audio_frame(self, frame) -> bool:
-        if getattr(self, "silent", False) and isinstance(frame, TTSAudioRawFrame):
+        if isinstance(frame, QuietAudio):
             return True
         if getattr(self, "volume", 1) < 1 and isinstance(frame, TTSAudioRawFrame):
             samples = np.frombuffer(frame.audio, dtype=np.int16).astype(np.float32) * self.volume
@@ -182,6 +180,12 @@ class EchoCancellingOutput(LocalAudioOutputTransport):
             self.on_first_write = None
             callback()
         return written
+
+
+class QuietAudio(TTSAudioRawFrame):
+    """Speech that isn't played: the answer to a question from the phone, which is written
+    there. Pipecat cuts audio into pieces of the frame's own class, so the class is the one
+    mark that reaches the speakers; the engine gives it to such a frame."""
 
 
 class EchoCancellingTransport(LocalAudioTransport):

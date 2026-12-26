@@ -30,6 +30,7 @@ TRIMMED = {  # table → (time column, setting with the number of days)
     "performance": ("ts", "keep_talk_log_days"),
     "service_errors": ("ts", "keep_talk_log_days"),
     "audio_events": ("ts", "keep_talk_log_days"),
+    "problems": ("last", "keep_talk_log_days"),
     "usage": ("ts", "keep_usage_days"),
     "tool_calls": ("ts", "keep_usage_days"),
 }

@@ -58,7 +58,7 @@ QUICK_KINDS = {*TOOL_STEPS, "tool", "say"}
 EVENT_CHECK_SECS = 10
 UNDO_WITHIN_SECS = 10 * 60
 AWAY_SECS = 10 * 60
-EVENT_RUNS_KEPT_SECS = 3 * 24 * 3600
+EVENT_RUNS_KEPT_SECS = 8 * 24 * 3600  # longer than a finished job waits to be marked done
 MAX_WAITING = 5
 WAITING_SECS = 30 * 60
 OUTWARD_KINDS = {"n8n", "start_job", "run_protocol"}
@@ -894,6 +894,8 @@ class ProtocolsPlugin(BasePlugin):
         if last and now - last[0] < triggers.RATE_LIMIT_SECS:
             self.ctx.log.info(f"Protocol {protocol['name']}: event skipped (it ran less than "
                               "10 minutes ago).")
+            if thing and trigger["source"] == "job":  # a job ends once; marking it done later is no new end
+                db.execute("INSERT OR REPLACE INTO protocol_event_runs VALUES (?, ?)", (thing, now))
             return False
         if self.is_running():
             if len(self.waiting) < MAX_WAITING and all(one[1] != key for one in self.waiting):

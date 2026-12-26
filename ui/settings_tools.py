@@ -25,7 +25,7 @@ from ui.sync import Sync
 from voice.edge import EDGE_VOICES, EDGE_VOICES_RO
 from voice.my_voice import PRINT_FILE, forget, learn
 
-ACTIONS = {"changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
+ACTIONS = {"values", "changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
            "set_voice", "modes", "save_mode", "switch_mode", "voice", "set_voice_extra", "learn_voice", "forget_voice",
            "dictated", "retype", "keep_haiku", "set_offline_model", "care", "backup_copy", "sync_folder", "sync_send",
            "sync_take"}
@@ -35,7 +35,7 @@ NOT_CHOICES = {"audio_profiles", "input_device", "mini_place", "layout", "talk_l
                "recordings_asked", "guide_done", "mode", "mode_before", "providers", "keep_recordings", "custom_words",
                "instant_commands"}
 NOT_IN_FILE = {"audio_profiles", "input_device", "mini_place", "alerts_until", "recordings_asked", "guide_done",
-               "mode", "mode_before", "keep_recordings", "sync_folder"}
+               "mode", "mode_before", "keep_recordings", "keep_history", "sync_folder"}
 # Folders are another PC's own
 FOLDER_SETTINGS = {("housekeeping", "backup_folder"), ("housekeeping", "backup_second_folder"), ("memory", "folder")}
 FILE_KIND = "jarvis-settings"
@@ -52,6 +52,9 @@ class SettingsTools:
         if action not in ACTIONS:
             raise ValueError(f"The settings page has no action {action!r}")
         return getattr(self, action)(*args)
+
+    def values(self) -> dict:
+        return self.app.settings.all()
 
     def keep_haiku(self, kind: str, on: bool) -> list[str]:
         """Questions of this kind ("deep", "research") never get a bigger model by themselves."""

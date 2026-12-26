@@ -36,7 +36,8 @@ PROMPT_BOX = re.compile(r"prompt|describe", re.IGNORECASE)
 DOWNLOAD = re.compile(r"^Download", re.IGNORECASE)
 GAVE_UP = re.compile(r"\b(limit|can't|cannot|unable|not able|isn't available|not available|"
                      r"try again later|couldn't)\b", re.IGNORECASE)
-NOT_DOWNLOADED = (".crdownload", ".tmp", ".part")
+# What Gemini saves; another kind of file that lands in Downloads meanwhile is the user's own.
+SAVED_AS = {"image": (".png", ".jpg", ".jpeg", ".webp"), "video": (".mp4", ".webm", ".mov")}
 WAIT_SECS = {"image": 240, "video": 900}
 OPEN_SECS = 30
 LOAD_SECS = 90
@@ -275,13 +276,13 @@ class Page:
         return " ".join(name for name in names[last + 1:] if name)
 
 
-def new_file(folder: Path, before: set[str], secs: float = SAVE_SECS) -> Path:
-    """The file that appears in the folder once Chrome has finished saving it."""
+def new_file(folder: Path, before: set[str], kind: str, secs: float = SAVE_SECS) -> Path:
+    """The picture or video that appears in the folder once Chrome has finished saving it."""
     deadline = time.monotonic() + secs
     while time.monotonic() < deadline:
         time.sleep(1)
         done = [path for path in folder.iterdir() if path.name not in before
-                and path.is_file() and not path.name.endswith(NOT_DOWNLOADED)]
+                and path.is_file() and path.suffix.lower() in SAVED_AS[kind]]
         if done:
             path = max(done, key=lambda item: item.stat().st_mtime)
             size = path.stat().st_size
@@ -335,7 +336,7 @@ def ask(page: Page, kind: str, prompt: str, profile: str, user_window: int) -> P
                 page.press(buttons[-1])
             except GaveUp:
                 continue
-            return new_file(folder, files)
+            return new_file(folder, files, kind)
         if time.monotonic() - started > QUIET_BEFORE_GIVING_UP:
             said = page.texts_after(prompt)
             if GAVE_UP.search(said):

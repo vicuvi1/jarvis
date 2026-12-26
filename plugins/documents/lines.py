@@ -48,7 +48,8 @@ def change(path: Path, old: str, new: str, near: int = 0):
     lines = text_lines(whole)
     _, mark, _, at = lines[find([(kind, text) for kind, _, text, _ in lines], old, near)]
     rows = whole.split("\n")
-    rows[at:at + 1] = [mark + line for line in new_lines]
+    end = "\r" if rows[at].endswith("\r") else ""
+    rows[at:at + 1] = [mark + line + end for line in new_lines]
     replace_file(path, lambda target: target.write_text("\n".join(rows), encoding="utf-8", newline=""))
 
 

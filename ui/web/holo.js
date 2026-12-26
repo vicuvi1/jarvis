@@ -443,18 +443,29 @@ const holo = (() => {
     if (canvas.style.clipPath !== shown) canvas.style.clipPath = shown;
   }
 
+  let holoRaf = 0;
+
+  function wakeHolo() {
+    if (document.hidden || holoRaf) return;
+    last = performance.now();
+    holoRaf = requestAnimationFrame(draw);
+  }
+
   function draw(now) {
-    requestAnimationFrame(draw);
+    holoRaf = 0;
     if (document.hidden) return;
-    // At rest, or with motion off, time stands still: a look twice a second is enough for a new size.
+    // At rest, or with motion off, render once per pose and sleep until something changes.
     const resting = body.classList.contains("resting") && !flights.length;
     if (resting || still()) {
       const key = pose();
-      if (key === drawnStill && frame++ % 30) return;
+      if (key === drawnStill) return;
       drawnStill = key;
     } else {
       drawnStill = "";
-      if (cost > 9 && (odd = !odd)) return;
+      if (cost > 9 && (odd = !odd)) {
+        holoRaf = requestAnimationFrame(draw);
+        return;
+      }
     }
     const place = holoPlace(), box = place.getBoundingClientRect();
     if (!box.width || !box.height || !canvas.clientWidth) return void clearAll(); // a page without it, or the simple window
@@ -479,25 +490,31 @@ const holo = (() => {
     else showOnly(x0 - own.x - R, Y - own.y - R * 2, x1 - own.x + R, Y - own.y + R * 2);
     drawSparks(X, Y, R, t, dt);
     cost = cost * 0.95 + (performance.now() - from) * 0.05;
+    if (!resting && !still()) holoRaf = requestAnimationFrame(draw);
   }
 
   addEventListener("pointermove", (event) => {
     S.mx = event.clientX / innerWidth * 2 - 1;
     S.my = event.clientY / innerHeight * 2 - 1;
   }, { passive: true });
-  requestAnimationFrame(draw);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) wakeHolo(); });
+  addEventListener("resize", wakeHolo, { passive: true });
+  document.addEventListener("drawer-change", wakeHolo);
+  new MutationObserver(wakeHolo).observe(body, { attributes: true, attributeFilter: ["class", "data-state"] });
+  wakeHolo();
 
   return {
     still,
     /* How loud it is now, 0..1: the microphone while you talk, the speakers while Jarvis does */
-    level(value) { heard = value; },
+    level(value) { heard = value; if (value > 0.01) wakeHolo(); },
     /* Up to four tasks for the ring: {id, pct, waits} */
-    show(list) { jobs = list; },
+    show(list) { jobs = list; drawnStill = ""; wakeHolo(); },
     /* Light from the hologram to a node, or from the node back (home) */
     fly(node, home = false) {
       if (!node || still() || document.hidden) return;
       flights = [...flights.slice(-3), { node, home, t: 0 }];
       stayAwake();
+      wakeHolo();
     },
   };
 })();

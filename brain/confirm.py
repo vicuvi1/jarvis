@@ -10,7 +10,7 @@ YES_WORD = (r"(yes|yeah|yep|yup|sure|ok|okay|of course|absolutely|definitely|do 
             r"confirm|confirmed|please do|correct|da|sigur|desigur|de acord|fă-o|fa-o|fă asta|fa asta)")
 YES = re.compile(
     rf"{YES_WORD}(,? (please|thanks|thank you|do it|go ahead|that's right|te rog|mersi|trimite|"
-    rf"trimite-l|trimite-o|șterge|sterge|salvează|salveaza|{YES_WORD}))*",
+    rf"trimite-l|trimite-o|șterge|sterge|salvează|salveaza|sună|suna|închide|inchide|pornește|porneste|{YES_WORD}))*",
     re.IGNORECASE,
 )
 # "Yeah, I said yes": the user repeating their answer.
@@ -27,11 +27,17 @@ SAME_ACTION = [
     {"delete", "remove", "forget", "clear"},
     {"open", "start", "run", "launch"},
 ]
-# "Okay, don't send it" is a no; "don't forget to add milk" is a new request.
+# "Okay, don't send it" is a no; "don't forget to add milk" and "No problem, ..." are new requests.
 NO = re.compile(
-    r"^(no|nope|nah|cancel|stop|not now|nu|las-o|lasă|lasa|anulează|anuleaza|renunță|renunta|"
-    r"((yes|yeah|ok|okay),? (but )?)?(never ?mind|(don['’]t|do not)(?! (let me )?forget\b)))(\b|$)",
-    re.IGNORECASE
+    r"^(no|nope|nah|cancel|stop|not now|decline|reject|refuse|"
+    r"nu|las-o|lasă|lasa|anulează|anuleaza|renunță|renunta|"
+    r"((yes|yeah|ok|okay|da),? (but )?)?(never ?mind|(don['’]t|do not)(?! (let me )?forget\b)))(\b|$)",
+    re.IGNORECASE,
+)
+NO_FALSE_START = re.compile(
+    r"^(?:no (?:problem|worries|way|idea|need to|wonder|doubt|matter|longer|one)\b|"
+    r"nu(?:-i)? (?:știu|stiu|am|pot|cred|e nevoie|are rost|contează|conteaza|nimic|vrei|poți|poti|ai)\b)",
+    re.IGNORECASE,
 )
 # Words around a stop command that don't change it: "Okay, just stop talking and listen."
 FILLER = re.compile(
@@ -46,15 +52,18 @@ STOP_PHRASE = (r"(stop(ped|s| it| that)?( talking| speaking)?|still|stove|"
 PROTOCOL_STOP = re.compile(r"(?:abort|halt|stop|cancel)(?: (?:the )?protocol)?")
 STOP = re.compile(rf"{STOP_PHRASE}( {STOP_PHRASE})*")
 NO_NO_NO = re.compile(r"no( no){2,}")
-# Said to show you heard the answer: a person says nothing back.
+# Said to show you heard the answer: a person says nothing back (English and Romanian).
 ACKNOWLEDGED = re.compile(
     r"(okay|ok|alright|all right|very|good|great|nice|cool|perfect|fine|thanks|thank you|so much|"
-    r"got it|i see|sounds good|jarvis| )+")
+    r"got it|i see|sounds good|jarvis|mersi|mulțumesc|multumesc|bine|super|am înțeles|am inteles|"
+    r"în regulă|in regula| )+")
 # The start of a sentence that never came: wait for the rest.
 UNFINISHED = re.compile(r"(okay|ok|and|but|so|well|um|uh|then|i mean|because|would you|can you|"
                         r"could you| )+")
 # "Now search for lofi beats and": these words never end a sentence.
 CUT_SHORT = re.compile(r".+ (and|or|but|the|a|an|my|your|because|if|put it|set it to)")
+# "Vitamin A", "plan A": a name, not an "a" before something that never came.
+NAMED_A = re.compile(r"\bA\W*$")
 # Said while Jarvis talks, only to show the user is listening (Romanian "da", "aha", "bine" too).
 LISTENING = r"(okay|ok|mm hmm|mhm|mm|hmm|uh huh|yeah|yep|right|sure|i see|got it|aha|ah|da|bine)"
 BACKCHANNEL = re.compile(rf"{LISTENING}( {LISTENING})*")
@@ -65,16 +74,20 @@ GO_ON = re.compile(r"((sorry|okay|ok|yes|yeah|please|jarvis|so) )*(go on|continu
 # "Cancel the job" while a yes waits: the user means the job, not "no" (goes on to Claude).
 CANCEL_JOB = re.compile(r"\b(cancel|stop|abort|kill)\b.*\b(job|task|research|briefing|background|"
                         r"report|work)\b", re.IGNORECASE)
-# "Yes to the email", "approve the dentist one", "yes, the email", "no to the file cleanup".
+# "Yes to the email", "approve the dentist one", "da la email", "no to the file cleanup".
 # "Okay, what does the email say?" and "okay, don't send the email" are not a yes (named_yes).
 NAMED_YES = re.compile(
-    r"^(?:(?:(?:yes|yeah|ok|okay),? )?(?:approve|go ahead with)|(?:yes|yeah|ok|okay),? (?:to|for)|"
+    r"^(?:(?:(?:yes|yeah|ok|okay|da),? )?(?:approve|go ahead with|aprobă|aproba)|"
+    r"(?:yes|yeah|ok|okay|da),? (?:to|for|la|pentru)|"
     r"(?:yes|yeah),?(?= the \w+(?:(?: \w+){0,3} one)?[.!]?$))"
     r" (?P<words>.+?)(?: one)?[.!]?$", re.IGNORECASE)
 NOT_QUITE_YES = re.compile(r"\b(?:no|not|never|don't|do not|doesn't|isn't|but|wait|mind|unless|except|"
-                           r"until|without|instead|cancel|stop|change)\b")
-NAMED_NO = re.compile(r"^(?:no|decline|reject|refuse|don't do)(?:,)? (?:to |for )?"
-                      r"(?P<words>.+?)(?: one)?[.!]?$", re.IGNORECASE)
+                           r"until|without|instead|cancel|stop|change|nu|anuleaz[ăa]|opre[sș]te)\b")
+NAMED_NO = re.compile(
+    r"^(?:no|decline|reject|refuse|don't do|nu|anulează|anuleaza|refuză|refuza)(?:,)? "
+    r"(?:to |for |la |pentru )?(?P<words>.+?)(?: one)?[.!]?$",
+    re.IGNORECASE,
+)
 WHATS_WAITING = re.compile(r"^(?:what(?:'s| is| are)|which (?:things|approvals) are) "
                            r"(?:waiting|pending|open)(?: for (?:me|my (?:yes|approval)))?\??$|"
                            r"^what needs my (?:yes|approval)\??$", re.IGNORECASE)
@@ -169,6 +182,9 @@ def waiting_list(actions: list[PendingAction]) -> str:
         f"One thing is waiting: {joined}.")
 
 
+DOUBT = re.compile(r"^I'm not sure I heard .+? right\. ")
+
+
 def is_yes(text: str, question: str = "") -> bool:
     """Only a plain yes ("yes", "okay, do it"): "okay, never mind, don't" is not a yes.
     question: what was asked; then "yes, save it" counts too when it asked about saving."""
@@ -180,7 +196,7 @@ def is_yes(text: str, question: str = "") -> bool:
         return False
     verb = match["verb"].lower()
     same = next((group for group in SAME_ACTION if verb in group), {verb})
-    asked_verb = next((word for word in re.findall(r"\w+", question.lower())
+    asked_verb = next((word for word in re.findall(r"\w+", DOUBT.sub("", question).lower())
                        if word not in QUESTION_START), "")
     return asked_verb in same
 
@@ -207,7 +223,10 @@ def wants_the_rest(text: str) -> bool:
 
 
 def is_no(text: str) -> bool:
-    return bool(NO.match(text.strip()))
+    cleaned = text.strip()
+    if not cleaned or cleaned.endswith("?") or NO_FALSE_START.match(cleaned):
+        return False
+    return bool(NO.match(cleaned))
 
 
 def is_stop(text: str) -> bool:
@@ -228,12 +247,15 @@ def interruption_stop(text: str) -> bool:
     }
 
 
-def needs_no_answer(text: str, jarvis_asked: bool) -> bool:
+def needs_no_answer(text: str, jarvis_asked: bool, typed: bool = False) -> bool:
     """ "Okay, very good, thank you" a lone "Okay, so" or "Open the": better to stay quiet and listen.
-    jarvis_asked: Jarvis's last words were a question, so "okay" is an answer to it."""
+    jarvis_asked: Jarvis's last words were a question, so "okay" is an answer to it.
+    typed: a sentence the user wrote and sent is never one that broke off."""
     words = words_only(text)
     if not words or text.strip().endswith("?"):
         return False
     if ACKNOWLEDGED.fullmatch(words):
         return not jarvis_asked
-    return bool(UNFINISHED.fullmatch(words) or CUT_SHORT.fullmatch(words))
+    if typed:
+        return False
+    return bool(UNFINISHED.fullmatch(words) or (CUT_SHORT.fullmatch(words) and not NAMED_A.search(text)))

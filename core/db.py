@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 
+from core import problems
 from core.conversations import add_conversations
 from core.latency import NEW_TURN_MARKERS, PERFORMANCE_DETAILS, TURN_DETAILS
 from core.migrations import add_column, migrate
@@ -47,6 +48,10 @@ CREATE TABLE IF NOT EXISTS mistakes (
     UNIQUE (turn_id, kind, detail)
 );
 CREATE TABLE IF NOT EXISTS mistakes_seen (turn_id INTEGER);
+CREATE TABLE IF NOT EXISTS problems (
+    id INTEGER PRIMARY KEY, key TEXT UNIQUE, kind TEXT, place TEXT, what TEXT, trace TEXT,
+    first REAL, last REAL, times INTEGER, build TEXT, reviewed REAL, came_back INTEGER DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS question_answers (key TEXT PRIMARY KEY, ts REAL);
 CREATE TABLE IF NOT EXISTS pins (id INTEGER PRIMARY KEY, ts REAL, title TEXT, text TEXT UNIQUE);
 """
@@ -358,6 +363,8 @@ def log_tool_call(db: sqlite3.Connection, plugin: str, tool: str, args: dict, st
         (time.time(), plugin, tool, json.dumps(logged_args(f'{plugin}__{tool}', args)), status,
          reason),
     )
+    if status == "error":
+        problems.save(db, problems.ACTION, f"{plugin}__{tool}", reason or "It failed without a reason.")
 
 
 def add_text_kept(db: sqlite3.Connection):

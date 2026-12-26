@@ -28,6 +28,7 @@ function renderVoice(data) {
   const save = (key) => async (value) => {
     renderVoice(await prefs("set_voice_extra", key, value));
     state.settings[key] = value;
+    settingsSaved();
   };
   const pick = (key, options) => {
     const select = make("select");
@@ -148,6 +149,7 @@ function goToSetting(one) {
     node = $(`plugin-${one.plugin}`);
     if (one.field) node = [...node.querySelectorAll(".plugin-fields label")].find((label) => label.dataset.key === one.field) || node;
   } else showSettingsTab(node.closest("[data-tab]").dataset.tab);
+  if (node.closest("details")) node.closest("details").open = true;
   node.scrollIntoView({ block: "center" });
   node.classList.remove("setting-hit");
   void node.offsetWidth;
@@ -221,35 +223,53 @@ function renderModes(data) {
   if (!data) return;
   $("mode-now").replaceChildren(...Object.entries(MODE_NAMES).map(([name, title]) =>
     filterButton(title, name === (data.now || "normal"), async () => renderModes(await prefs("switch_mode", name)))));
-  $("modes").replaceChildren(...Object.entries(data.modes).map(([name, mode]) => {
-    const card = make("fieldset", "mode");
-    card.append(make("legend", "", MODE_NAMES[name]));
-    const save = async (changes) => renderModes(await prefs("save_mode", name, { ...mode, ...changes }));
-    const line = (title, control) => {
-      const label = make("label", "", title);
-      label.append(control);
-      card.append(label);
-    };
-    const pick = (key, options) => {
-      const select = make("select");
-      fillSelect(select, Object.entries(options), mode[key]);
-      select.addEventListener("change", () => save({ [key]: select.value }));
-      return select;
-    };
-    const announcements = { all: "All", timers: "Timers only", off: "None" };
-    line("Do not disturb", switchInput(mode.quiet, (on) => save({ quiet: on })));
-    line("Short answers", switchInput(mode.short, (on) => save({ short: on })));
-    line("Spoken announcements", pick("alerts_voice", announcements));
-    line("Windows notifications", pick("alerts_desktop", announcements));
-    line("Jarvis's voice", pick("volume", { 100: "Normal", 80: "A little quieter", 60: "Quieter", 35: "Very quiet" }));
-    const protocol = make("input");
-    protocol.type = "text";
-    protocol.placeholder = "None";
-    protocol.value = mode.protocol;
-    protocol.addEventListener("change", () => save({ protocol: protocol.value }));
-    line("Start the protocol", protocol);
-    return card;
+  // One table: what each mode changes, next to each other
+  const table = make("table", "modes-table"), head = make("tr"), body = make("tbody");
+  const names = Object.keys(data.modes);
+  head.append(make("td"), ...names.map((name) => {
+    const cell = make("th", "", MODE_NAMES[name]);
+    cell.scope = "col";
+    return cell;
   }));
+  const save = (name) => async (changes) => {
+    renderModes(await prefs("save_mode", name, { ...data.modes[name], ...changes }));
+    settingsSaved();
+  };
+  const line = (title, control) => {
+    const row = make("tr"), label = make("th", "", title);
+    label.scope = "row";
+    row.append(label, ...names.map((name) => {
+      const cell = make("td"), node = control(data.modes[name], save(name));
+      (node.matches("select, input") ? node : node.querySelector("input")).setAttribute("aria-label", `${MODE_NAMES[name]}: ${title}`);
+      cell.append(node);
+      return cell;
+    }));
+    body.append(row);
+  };
+  const pick = (key, options) => (mode, change) => {
+    const select = make("select");
+    fillSelect(select, options, mode[key]);
+    select.addEventListener("change", () => change({ [key]: key === "volume" ? Number(select.value) : select.value }));
+    return select;
+  };
+  const announcements = [["all", "All"], ["timers", "Timers only"], ["off", "None"]];
+  line("Do not disturb", (mode, change) => switchInput(mode.quiet, (on) => change({ quiet: on })));
+  line("Short answers", (mode, change) => switchInput(mode.short, (on) => change({ short: on })));
+  line("Spoken announcements", pick("alerts_voice", announcements));
+  line("Windows notifications", pick("alerts_desktop", announcements));
+  line("Jarvis's voice", pick("volume", [[100, "Normal"], [80, "A little quieter"], [60, "Quieter"], [35, "Very quiet"]]));
+  line("Start the protocol", (mode, change) => {
+    const input = make("input");
+    input.type = "text";
+    input.placeholder = "None";
+    input.value = mode.protocol;
+    input.addEventListener("change", () => change({ protocol: input.value }));
+    return input;
+  });
+  const top = make("thead");
+  top.append(head);
+  table.append(top, body);
+  $("modes").replaceChildren(table);
 }
 
 /* The first start: four short steps, each of which can be skipped */
@@ -314,7 +334,7 @@ const GUIDE = [
       return button;
     }));
     return [make("p", "", "Hold Ctrl+1 and say one of these, or click it:"), list,
-      make("p", "note", "Press “?” any time to see all keys. This guide stays in Settings › General.")];
+      make("p", "note", "Press “?” any time to see all keys. This guide stays in Settings, General.")];
   }],
 ];
 
@@ -359,7 +379,8 @@ $("prefs-export").addEventListener("click", async () => {
 $("prefs-import").addEventListener("click", async () => {
   const result = await prefs("import_file");
   if (!result || !("count" in result || result.error)) return;
-  $("prefs-note").textContent = result.error || (result.count ? `${some(result.count, "setting", "settings")} taken over. Close and open Settings to see them.` : "Everything in it was already like that.");
+  $("prefs-note").textContent = result.error || (result.count ? `${some(result.count, "setting", "settings")} taken over.` : "Everything in it was already like that.");
+  if (result.count) openSettings("data").then(() => settingsSaved());
 });
 $("guide-open").addEventListener("click", () => { closePanels(); openGuide(); });
 $("first-start-next").addEventListener("click", () => {

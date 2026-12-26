@@ -17,6 +17,7 @@ from core import instant
 from core.questions import meant_instead
 
 JUST_NOW_SECS = 600
+STALE_SECS = 7 * 86400
 
 
 def add_steps(turns: list[dict], ideas: set[str], corrections: list[dict],
@@ -32,10 +33,12 @@ def add_steps(turns: list[dict], ideas: set[str], corrections: list[dict],
 
 def step_for(turn: dict, newer: dict | None, ideas: set[str], taught: set[str],
              learn: Callable[[str, str], dict], now: float) -> dict | None:
+    if now - turn["ts"] > STALE_SECS:
+        return None
     kinds = {problem["kind"] for problem in turn["problems"]}
     if "Nothing understood" in kinds and kinds <= {"Nothing understood", "Slow"}:
         return {"kind": "done", "text": "Just noise, done"}
-    meant = meant_instead(turn, newer) if newer else None
+    meant = meant_instead(turn, newer) if newer and turn.get("how") != "typed" else None
     if meant:
         try:
             learned = learn(turn["text"], meant)

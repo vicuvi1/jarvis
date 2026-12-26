@@ -1188,7 +1188,25 @@ function protocolFromTurns() {
 
 /* The other tabs */
 
+/* Errors of the program itself: they are in "Copy report" too, with the details a fix needs. */
+async function renderInnerProblems() {
+  const found = await talk("problems") || [];
+  $("inner-problems-summary").textContent = found.length
+    ? "Errors, failed actions and warnings since your last review. They are part of the report." : "Nothing new went wrong.";
+  $("inner-problems").replaceChildren(...found.map((problem) => {
+    const line = make("li", "note");
+    const times = problem.times === 1 ? "once" : `${problem.times} times`;
+    const last = new Date(problem.last * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    line.append(make("strong", "", { error: "Error", action: "Failed action", warning: "Warning" }[problem.kind]),
+      ` in ${problem.place}, ${times}, last ${last}${problem.came_back ? ", came back after your review" : ""}`,
+      make("div", "", problem.what));
+    line.style.overflowWrap = "anywhere";
+    return line;
+  }));
+}
+
 function renderProblemKinds() {
+  renderInnerProblems();
   const kinds = talkInfo.open_kinds, open = talkInfo.open;
   $("problem-summary").textContent = open ? `${some(open, "turn", "turns")} may have gone wrong, and you haven't reviewed ${open === 1 ? "it" : "them"} yet. Click a kind to see them.` : "Nothing open.";
   const most = Math.max(1, ...kinds.map(([, count]) => count));

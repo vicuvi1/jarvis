@@ -53,6 +53,7 @@ async function refreshDesk() {
   deskJobs = jobs;
   const waiting = deskJobs.filter((job) => job.status === "needs_you").length;
   $("tasks-waiting").textContent = $("desk-count").textContent = waiting || "";
+  $("tasks-waiting").title = waiting ? "Tasks that need you" : "";
   if (deskTask) await renderThread();
   else if (!$("desk").hidden && !document.querySelector(".task.dragged")) renderDesk();
   showTasksAround();
@@ -80,7 +81,7 @@ function renderDesk() {
   const plans = state?.private || deskFound ? [] : deskPlans;
   const groups = deskShown === "Suggested" ? [["Suggested", ideas.map(ideaRow)]]
     : deskShown === "Scheduled" ? [["Scheduled", plans.map(planRow)]]
-      : [["Important", [...important.map(deskRow), ...ideas.slice(0, 2).map(ideaRow)]], ["Finished", finished.map(deskRow)]];
+      : [["Important", important.map(deskRow)], ["Finished", finished.map(deskRow)]];
   const parts = groups.filter(([, rows]) => rows.length).map(([name, rows]) => deskGroup(name, rows));
   if (!parts.length) {
     parts.push(make("p", "note desk-empty", state?.private ? "Tasks are hidden in private chat."

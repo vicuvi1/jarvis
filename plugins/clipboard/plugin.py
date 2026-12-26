@@ -7,11 +7,9 @@ day, very long texts and texts a password manager marks as private are never kep
 Claude only sees them when the user asks about what they copied (as untrusted data).
 """
 import asyncio
-import ctypes
-import sys
 import time
 
-from core.clipboard import clipboard_changes, clipboard_text, set_clipboard_text
+from core.clipboard import clipboard_changes, clipboard_text, copied_privately, set_clipboard_text
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 MAX_CHARS = 8000
@@ -21,23 +19,8 @@ KEEP_SECS = 24 * 3600
 MAX_ITEM_CHARS = 2000
 SHOWN_ITEMS = 15
 SHOWN_CHARS = 300
-PRIVATE_FORMATS = ("ExcludeClipboardContentFromMonitorProcessing",
-                   "CanIncludeInClipboardHistory", "Clipboard Viewer Ignore")
 HISTORY_OFF = ("Clipboard history is off. The user can turn it on in the clipboard plugin's "
                "settings; only texts copied after that are kept.")
-
-
-def copied_privately() -> bool:
-    """Password managers mark what they copy with one of these formats so clipboard
-    history tools (Windows' own included) skip it."""
-    if sys.platform != "win32":
-        return False
-    user32 = ctypes.windll.user32
-    user32.RegisterClipboardFormatW.restype = ctypes.c_uint
-    for name in PRIVATE_FORMATS:
-        if user32.IsClipboardFormatAvailable(user32.RegisterClipboardFormatW(name)):
-            return True
-    return False
 
 
 def copied_text() -> str:

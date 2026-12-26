@@ -361,7 +361,6 @@ class SystemPlugin(BasePlugin):
     """Volume up/down/mute/set, "open <app>", screenshots and locking the PC (asks first)."""
 
     async def setup(self):
-        self.apps = await asyncio.to_thread(start_menu_apps)
         self.showing: set[asyncio.Task] = set()
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, target TEXT)")
@@ -369,6 +368,7 @@ class SystemPlugin(BasePlugin):
         self.snapshot: dict | None = None
         self.undo_number = 0
         self.stop_forgetting = self.ctx.bus.subscribe("undoable", self.forget_snapshot)
+        self.apps = await asyncio.to_thread(start_menu_apps)
 
     async def teardown(self):
         self.stop_alarm_volume()

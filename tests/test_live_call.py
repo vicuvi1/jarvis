@@ -343,7 +343,7 @@ async def test_a_typed_phone_question_stays_quiet_at_the_pc_until_its_voice_is_o
     ask = {"text": "What time is it?", "request_id": "phone0000001", "channel": "phone"}
     engine.run(engine.manager.bus.publish("ask", ask))
     await until(lambda: desk.replies)
-    await until(lambda: engine.status == "idle" and not engine.output.silent)
+    await until(lambda: engine.status == "idle" and not engine._phone_is_quiet())
     assert desk.card.played == 0
     engine.run(engine._send_text("What time is it?"))
     await until(lambda: desk.card.played > 0)

@@ -129,7 +129,8 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 - While you talk, the light through the hologram follows your voice, so you can see it hears you.
 - ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
   (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram
-  if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins.
+  if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins. What you change is saved by itself, and the
+  line at the bottom says so when the voice has to start again.
 - Voice: **edge-tts** (Microsoft's online voices, default `en-GB-RyanNeural`) speaks first, with
   the local voice below as an automatic fallback (see "Online voice (edge-tts)").
 - Local voice: **Kokoro** (default) or **Piper**. Kokoro sounds more natural but starts speaking about
@@ -327,7 +328,9 @@ anything you did there; a deleted turn can come back for one minute.
 be better: things you asked for that Jarvis can't do, your wishes ("I wish you could...",
 "Improvement: ..."), and commands that went to Claude but could be instant. "Copy report" in
 the talk log copies the open ones, the most frequent kind first, to paste to Claude; "Mark as
-reviewed" closes them, so the next report only has new ones. In a terminal:
+reviewed" closes them, so the next report only has new ones. The report also has every error inside
+Jarvis itself (libraries, background tasks, the window, failed actions) with how often it happened;
+one that comes back after a review says so. In a terminal:
 `.\.venv\Scripts\python scripts\mistakes.py`. When Jarvis does the wrong thing, say "That was
 wrong, next time do this instead": it asks, then keeps the lesson for good. "What did you learn?"
 and "What mistakes did you make?" tell you what it has. When it gets the same sentence wrong a

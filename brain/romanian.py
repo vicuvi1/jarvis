@@ -79,9 +79,28 @@ def number(said: str) -> int:
     return int(said) if said.isdigit() else NUMBERS[said]
 
 
+RO_COURTESY = re.compile(
+    r"^(?:(?:te rog|te rog frumos),? )?(?:(?:poți|poti|ai putea|vrei) (?:să|sa)(?: ?mi)? |(?:te rog )?(?:să|sa) )+",
+    re.IGNORECASE,
+)
+# After "poți să / te rog să", Romanian uses the 2nd-person subjunctive ("pui", "setezi",
+# "deschizi") instead of the imperative ("pune", "setează", "deschide").
+RO_SUBJUNCTIVE = {
+    "pui": "pune", "setezi": "setează", "pornești": "pornește", "pornesti": "pornește",
+    "oprești": "oprește", "opresti": "oprește", "deschizi": "deschide", "dai": "dă",
+    "faci": "fă", "închizi": "închide", "inchizi": "închide", "continui": "continuă",
+    "reiei": "reia",
+}
+
+
 def translate(text: str) -> tuple[str, str] | None:
     """(English command, Romanian reply template) for a Romanian instant command, or None."""
-    said = words_only(text)
+    cleaned = words_only(text)
+    said = RO_COURTESY.sub("", cleaned).strip()
+    if said != cleaned and said:
+        first, *rest = said.split(" ", 1)
+        if first in RO_SUBJUNCTIVE:
+            said = " ".join([RO_SUBJUNCTIVE[first], *rest])
     for command in COMMANDS:
         found = command.compiled.fullmatch(said)
         if not found:
@@ -153,7 +172,9 @@ def language_wanted(text: str) -> str | None:
 ROMANIAN_LETTERS = re.compile(r"[ăâîșşțţ]", re.IGNORECASE)
 ROMANIAN_WORDS = {"și", "si", "este", "sunt", "nu", "da", "ai", "ce", "cum", "cand", "unde", "pentru", "din", "la", "cu",
                   "pe", "un", "o", "mai", "sau", "dar", "ca", "de", "te", "îți", "iti", "mi", "ma", "azi", "maine", "acum",
-                  "bine", "gata", "vreau", "poți", "poti", "grade", "ora", "minute", "care", "fost", "fi", "se", "sa", "în"}
+                  "bine", "gata", "vreau", "poți", "poti", "ora", "fost", "se", "sa", "în"}
+# Also English ("take care", "Wi-Fi", "a 10 minute timer"): they count only next to a word that is surely Romanian.
+SHARED_WORDS = {"care", "fi", "grade", "minute"}
 ENGLISH_WORDS = {"the", "is", "are", "and", "you", "your", "to", "of", "it", "that", "this", "for", "on", "with", "was", "what",
                  "have", "has", "at", "be", "will", "can", "not", "i", "a", "do", "my", "me", "in", "or", "but", "from", "am"}
 
@@ -163,6 +184,8 @@ def is_romanian(text: str) -> bool:
     ("Take the train to Brașov") doesn't make it Romanian."""
     words = re.findall(r"[a-zăâîșşțţ]+", text.lower())
     romanian = sum(word in ROMANIAN_WORDS for word in words)
+    if romanian:
+        romanian += sum(word in SHARED_WORDS for word in words)
     english = sum(word in ENGLISH_WORDS for word in words)
     if romanian == english:
         return bool(ROMANIAN_LETTERS.search(text)) and not english

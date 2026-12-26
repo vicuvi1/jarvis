@@ -1,8 +1,11 @@
 """Stage: switches the window to the big screen (the hologram) and back, by voice."""
+import re
+
 from core.plugin import BasePlugin, Intent, IntentMatch
 
 PLEASE = r"(?: please)?"
 SCREEN = r"(?:the )?(?:big screen|full ?screen|hologram|hud)(?: mode| view)?"
+BARE = re.compile(r"(?:go )?back to normal(?: please)?", re.IGNORECASE)
 
 
 class StagePlugin(BasePlugin):
@@ -23,6 +26,13 @@ class StagePlugin(BasePlugin):
         await self.ctx.bus.publish("stage", True)
         return "Going big."
 
-    async def go_small(self, match: IntentMatch) -> str:
+    async def go_small(self, match: IntentMatch) -> str | None:
+        """Just "back to normal" while Work, Study or Night mode is on ends that mode (bus topic
+        "mode", as the modes plugin does), not the big screen."""
+        mode = self.ctx.settings.app_settings.get("mode")
+        if mode and mode != "normal" and BARE.fullmatch(match.text.strip().rstrip(".!?,")):
+            event = {"name": "normal", "done": False}
+            await self.ctx.bus.publish("mode", event)
+            return "Back to normal." if event["done"] else None
         await self.ctx.bus.publish("stage", False)
         return "Back to normal."

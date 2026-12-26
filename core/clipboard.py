@@ -5,7 +5,10 @@ import time
 
 CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
+GMEM_ZEROINIT = 0x0040
 OPEN_TRIES = 5
+PRIVATE_FORMATS = ("ExcludeClipboardContentFromMonitorProcessing",
+                   "CanIncludeInClipboardHistory", "Clipboard Viewer Ignore")
 
 
 def _open() -> bool:
@@ -41,8 +44,23 @@ def clipboard_text() -> str:
         user32.CloseClipboard()
 
 
-def set_clipboard_text(text: str) -> bool:
-    """Put text on the clipboard, replacing what was there. False if it didn't work."""
+def copied_privately() -> bool:
+    """Password managers mark what they copy with one of these formats so clipboard
+    history tools (Windows' own included) skip it."""
+    if sys.platform != "win32":
+        return False
+    user32 = ctypes.windll.user32
+    user32.RegisterClipboardFormatW.restype = ctypes.c_uint
+    for name in PRIVATE_FORMATS:
+        if user32.IsClipboardFormatAvailable(user32.RegisterClipboardFormatW(name)):
+            return True
+    return False
+
+
+def set_clipboard_text(text: str, private: bool = False) -> bool:
+    """Put text on the clipboard, replacing what was there. False if it didn't work.
+    private: with a password manager's marks (a zero in each), for putting back what was
+    copied privately."""
     if sys.platform != "win32":
         return False
     user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
@@ -62,7 +80,13 @@ def set_clipboard_text(text: str) -> bool:
         pointer = kernel32.GlobalLock(handle)
         ctypes.memmove(pointer, data, ctypes.sizeof(data))
         kernel32.GlobalUnlock(handle)
-        return bool(user32.SetClipboardData(CF_UNICODETEXT, handle))
+        done = bool(user32.SetClipboardData(CF_UNICODETEXT, handle))
+        if private:
+            user32.RegisterClipboardFormatW.restype = ctypes.c_uint
+            for name in PRIVATE_FORMATS:
+                mark = kernel32.GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 4)
+                user32.SetClipboardData(user32.RegisterClipboardFormatW(name), mark)
+        return done
     finally:
         user32.CloseClipboard()
 

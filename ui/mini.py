@@ -19,7 +19,7 @@ WIDTH, HEIGHT = 396, 176
 MARGIN = 16
 STAYS_SECS = 6
 SHOWN_FOR = {"listening", "thinking", "speaking"}
-FOR_THE_PAGE = {"status", "user", "assistant", "assistant_end", "confirm", "work", "overheard", "privacy"}
+FOR_THE_PAGE = {"status", "user", "assistant", "assistant_end", "confirm", "work", "overheard", "stranger", "privacy"}
 PLACE = "mini_place"  # setting: where the user dragged it, as [left, top]
 
 SW_HIDE, SW_SHOWNOACTIVATE = 0, 4
@@ -67,12 +67,13 @@ def other_app_full_screen(own_window) -> bool:
 class MiniApi:
     """What the buttons of the small window may do."""
 
-    def __init__(self, send_text, open_jarvis, dismiss):
+    def __init__(self, send_text, answer_approval, open_jarvis, dismiss):
         self._dismiss = dismiss
-        self._send_text, self._open_jarvis = send_text, open_jarvis
+        self._send_text, self._answer_approval, self._open_jarvis = send_text, answer_approval, open_jarvis
 
-    def answer(self, yes: bool):
-        self._send_text("yes" if yes else "no")
+    def answer(self, approval_id: str, yes: bool):
+        """approval_id: the question that was on the small window when the button was pressed."""
+        self._answer_approval(approval_id, yes)
 
     def dismiss(self):
         self._dismiss()
@@ -88,10 +89,10 @@ class MiniJarvis:
     """Decides when the small window is there, and tells its page what happens. on_event() only
     puts the event in a queue: the work is done on an own thread."""
 
-    def __init__(self, page: str, main_window, send_text, open_jarvis, timers=list):
+    def __init__(self, page: str, main_window, send_text, answer_approval, open_jarvis, timers=list):
         """timers(): the running ones, shown at the bottom."""
         self.page, self.main_window, self.timers = page, main_window, timers
-        self.api = MiniApi(send_text, open_jarvis, self.dismiss)
+        self.api = MiniApi(send_text, answer_approval, open_jarvis, self.dismiss)
         self.dismissed = False
         self.settings = None
         self.seconds = STAYS_SECS
