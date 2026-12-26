@@ -58,12 +58,12 @@ def add_correction(corrections: list[dict], new: dict) -> list[dict]:
 
 
 def _match_case(found_text: str, meant: str) -> str:
-    """Keep explicit casing/acronyms (like 'VS Code' or 'iPhone'); otherwise match sentence start case."""
-    if not meant:
-        return meant
-    if any(ch.isupper() for ch in meant):
-        return meant
-    if found_text and found_text[0].isupper():
+    """The first letter as it was said, unless the first word is a new one with its own capitals
+    ("VS Code", "iPhone")."""
+    first = meant.split()[0]
+    if found_text.split()[0].lower() == first.lower():
+        return found_text[0] + meant[1:]
+    if first == first.lower() and found_text[0].isupper():
         return meant[0].upper() + meant[1:]
     return meant
 
