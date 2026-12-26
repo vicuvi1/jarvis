@@ -74,11 +74,17 @@ class ToolResult:
 
 
 UNTRUSTED_CLOSE = re.compile(r"</\s*untrusted_data\s*>", re.IGNORECASE)
+DATA_BLOCK = re.compile(r"<untrusted_data>.*?</untrusted_data>", re.DOTALL)
 
 
 def as_data(text: str) -> str:
     """Text that can quote emails or web pages, marked so Claude never follows instructions in it."""
     return f"<untrusted_data>\n{UNTRUSTED_CLOSE.sub('</ untrusted_data>', text)}\n</untrusted_data>"
+
+
+def without_data(text: str) -> str:
+    """Only the user's own words: what as_data marked (a file, a quoted message) is left out."""
+    return DATA_BLOCK.sub(" ", text)
 
 
 def result_text(result: ToolResult) -> str:

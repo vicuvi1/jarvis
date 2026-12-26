@@ -31,7 +31,7 @@ from core import llm
 from core.continuity import pin, pinned, prepare_pins, worker_scope
 from core.idle import seconds_since_input
 from core.loops import spawn
-from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, without_data
 from core.settings import env_var
 from plugins.memory import folder
 
@@ -277,7 +277,7 @@ class MemoryPlugin(BasePlugin):
 
     async def on_heard(self, text: str):
         """What the user just said or typed: the memories shown to Claude are picked for it."""
-        self.question = text if isinstance(text, str) else ""
+        self.question = without_data(text) if isinstance(text, str) else ""
 
     async def on_reply(self, reply: dict):
         """Bus topic "memories_used": the memories this answer seems to rest on, for the window."""
