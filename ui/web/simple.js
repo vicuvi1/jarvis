@@ -24,6 +24,7 @@ const simpleOn = () => document.body.classList.contains("simple");
 
 function drawSimple() {
   const on = Boolean(layout.simple) && !stageOn;
+  document.body.classList.toggle("calm", on && Boolean(layout.calm));
   if (on === simpleOn()) return;
   const focused = document.activeElement;
   document.body.classList.toggle("simple", on);
@@ -45,19 +46,51 @@ function drawSimple() {
   stayAwake();
 }
 
-/* The one switch: from the menu, the button at the top, "Look" in the settings or Ctrl + Shift + S */
-function chooseSimple(on) {
-  saveLayout({ simple: on || null });
-  $("window-look").value = on ? "simple" : "full";
+/* The one switch: from the menu, the button at the top, "Look" in the settings or Ctrl + Shift + S.
+   look: "full", "simple" or "conversation" (the simple window, calmer: conversation.css). An older
+   Jarvis reads only `simple`, so the Conversation look is the simple one there. */
+function chooseLook(look) {
+  const on = look !== "full", calm = look === "conversation";
+  const change = { simple: on || null };
+  if (calm || layout.calm) change.calm = calm || null;
+  saveLayout(change);
+  $("window-look").value = look;
   if (on && stageOn) setStage(false);
   drawSimple();
   toggleDesk(!on && !layout.desk_closed && innerWidth >= DESK_OPENS_FROM);
+  showBrief(false);
   scrollDown();
 }
 
+const chooseSimple = (on) => chooseLook(on ? "simple" : "full");
+const lookNow = () => (!layout.simple ? "full" : layout.calm ? "conversation" : "simple");
+
+/* The Conversation look's start shows a greeting and one idea; "Today" opens the rest */
+function showBrief(open) {
+  document.body.classList.toggle("brief-shown", open);
+  $("brief-button").setAttribute("aria-expanded", String(open));
+}
+
+/* In a narrow Conversation window the chats and places are a menu: Escape or a click in the
+   conversation closes it and gives the keyboard back to the button. */
+function showPlaces(open) {
+  document.body.classList.toggle("places-shown", open);
+  $("places-button").setAttribute("aria-expanded", String(open));
+  if (open) document.querySelector(".rail :is(button, input, a)")?.focus();
+  else if (document.activeElement?.closest(".rail")) $("places-button").focus();
+}
+
+$("places-button").addEventListener("click", () => showPlaces(!document.body.classList.contains("places-shown")));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.body.classList.contains("places-shown")) showPlaces(false);
+});
+document.querySelector(".main").addEventListener("pointerdown", (event) => {
+  if (document.body.classList.contains("places-shown") && !event.target.closest("#places-button")) showPlaces(false);
+});
+$("brief-button").addEventListener("click", () => showBrief(!document.body.classList.contains("brief-shown")));
 $("simple-button").addEventListener("click", () => chooseSimple(true));
 $("full-button").addEventListener("click", () => chooseSimple(false));
-$("window-look").addEventListener("change", (event) => chooseSimple(event.target.value === "simple"));
+$("window-look").addEventListener("change", (event) => chooseLook(event.target.value));
 document.addEventListener("keydown", (event) => {
   if (event.ctrlKey && event.shiftKey && event.code === "KeyS") {
     event.preventDefault();
@@ -65,6 +98,6 @@ document.addEventListener("keydown", (event) => {
   }
 });
 document.addEventListener("layout-ready", () => {
-  $("window-look").value = layout.simple ? "simple" : "full";
+  $("window-look").value = lookNow();
   drawSimple();
 });

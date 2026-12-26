@@ -854,6 +854,10 @@ Each plugin = folder `plugins/<name>/` with:
 - The simple chat window (`simple.js`, `simple.css`, `body.simple`, layout value `simple`, Ctrl+Shift+S; the user wants both):
   the same page without hologram and tasks. `SIMPLE_PLACES` moves the existing buttons and puts them back, so there is never a
   second copy of a button. The big screen always has the full look. Tests: `tests/test_simple_window.py`
+- The Conversation look (`ui/web/conversation.css`, `body.calm`, layout value `calm` beside `simple`; `chooseLook` in `simple.js`): the
+  simple window made calmer, opt-in. One microphone button (`#ask-main`), the start's extras behind `#brief-button` ("Today"), no task
+  column, and under 900 px the list of places is a menu (`showPlaces`). It only moves and hides: never a second copy of a button.
+  Tests: `tests/test_conversation_look.py`
 - Working on a file together (`files.js`, API method `file(action, id, ...)`, `plugins/documents/lines.py`): Word (.docx), .md and
   .txt files a task made or was given, by id, never by path. Claude only suggests (`documents__suggest_change`, "safe": the
   file stays as it is, table `suggestions`); the user's Keep writes it. A line is only changed when it still has the words it
