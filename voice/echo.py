@@ -156,6 +156,8 @@ class EchoCancellingOutput(LocalAudioOutputTransport):
         self.on_level = None
         self.level_at = 0.0
         self.on_first_write = None
+        # (mark, callback): called once when sound of the answer with that mark is written.
+        self.on_answer_write = None
         self.on_gap = None
         self.last_write = None
         # How loud Jarvis speaks, 0 to 1 (setting voice_volume and the night voice). The PC's own
@@ -194,6 +196,10 @@ class EchoCancellingOutput(LocalAudioOutputTransport):
         if written and callback and self.on_first_write is callback:
             self.on_first_write = None
             callback()
+        waiting = getattr(self, "on_answer_write", None)
+        if written and waiting and getattr(frame, "mark", None) == waiting[0]:
+            self.on_answer_write = None
+            waiting[1]()
         return written
 
 
@@ -201,6 +207,19 @@ class QuietAudio(TTSAudioRawFrame):
     """Speech that isn't played: the answer to a question from the phone, which is written
     there. Pipecat cuts audio into pieces of the frame's own class, so the class is the one
     mark that reaches the speakers; the engine gives it to such a frame."""
+
+
+class AnswerAudio(TTSAudioRawFrame):
+    """Speech of a turn's useful answer. Like QuietAudio, the class is what survives Pipecat's
+    cutting into pieces, so `mark` says which answer: see answer_audio."""
+
+    mark = None
+
+
+def answer_audio(mark: int) -> type:
+    """A frame class for one answer's sound, so that only its own pieces tell the engine when
+    the answer reached the sound device: never an acknowledgement, a replay or an older answer."""
+    return type("AnswerAudio", (AnswerAudio,), {"mark": mark})
 
 
 class EchoCancellingTransport(LocalAudioTransport):

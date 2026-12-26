@@ -145,7 +145,7 @@ def test_a_phone_answer_is_heard_when_the_user_wants_that(engine):  # noqa: F811
     voice.manager.app_settings["speak_phone_questions"] = True
     ask(voice, "Hi", "phone0000001")
     claude_says(voice, "Hello.")
-    assert type(audio_of(voice, "answer")) is TTSAudioRawFrame
+    assert not isinstance(audio_of(voice, "answer"), QuietAudio)
 
 
 def test_a_timer_during_a_quiet_phone_answer_is_heard_after_it(engine):  # noqa: F811
@@ -188,7 +188,7 @@ def test_the_yes_question_of_a_phone_turn_is_heard_at_the_pc(engine):  # noqa: F
     voice.asked = "Send it? Say yes or no."
     on_loop(voice, (voice._on_reply, voice.asked))
     assert voice.replies[-1]["text"] == "Please check the confirmation on your PC."
-    assert type(audio_of(voice, "question")) is TTSAudioRawFrame
+    assert not isinstance(audio_of(voice, "question"), QuietAudio)
 
 
 class Opened(WakeWordGate):

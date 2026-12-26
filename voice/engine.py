@@ -84,7 +84,7 @@ from voice.custom_words import CustomWords, fix_words, parse_words
 from voice.delivery import speak_names
 from voice.dictation import DictationSwitch, clean_up, edit_command, spoken_commands
 from voice.ducking import MusicDucker
-from voice.echo import EchoCancellingTransport, QuietAudio
+from voice.echo import EchoCancellingTransport, QuietAudio, answer_audio
 from voice.edge import EdgeVoice, LocalReplayFrame, Online, edge_for, edge_voice_for
 from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
 from voice.live_words import show_words
@@ -228,6 +228,7 @@ class VoiceEngine:
         # microphone here, and its answer isn't heard here unless the user wants that.
         self.answering_phone = False
         self.quiet_contexts: set[str] = set()
+        self.answer_marks = 0  # one number per answer whose first write is waited for
         self.request: dict = {}
         self.work: Work | None = None
         self.turns = TurnLog(manager.db, lambda: manager.app_settings.get("keep_recordings"),
@@ -1165,6 +1166,7 @@ class VoiceEngine:
                 self.rest = self._unspoken()
         if self.output:
             self.output.on_first_write = None
+            self.output.on_answer_write = None
 
     def _on_wake(self):
         lead = (SPEAKER_BARGE_IN_VAD if getattr(self.gate, "on_speakers", False) else BARGE_IN_VAD).start_secs
@@ -1399,6 +1401,7 @@ class VoiceEngine:
         turn.setdefault("tool", self._ms_since_release())
         if "answer" in turn:
             turn.setdefault("filler", turn.pop("answer"))
+            self._forget_answer_write(turn)
         turn.pop("answer_text", None)
         turn.pop("answer_synthesis", None)
         turn["route"] = "model+tools"
@@ -1431,6 +1434,23 @@ class VoiceEngine:
         if self.turn.get("released") and "ack" not in self.turn:
             self.turn["ack"] = self._ms_since_release()
             self.turns.set(ack_ms=self.turn["ack"])
+
+    def _forget_answer_write(self, turn: dict):
+        """What was taken for the answer was an acknowledgement, or the turn was cut: its sound
+        no longer counts as the answer reaching the sound device."""
+        for name in ("answer_context", "answer_class", "answer_output"):
+            turn.pop(name, None)
+        if self.output:
+            self.output.on_answer_write = None
+        if self.turn is turn:
+            self.turns.set(answer_output_ms=None)
+
+    def _answer_written(self, turn: dict, answer_class: type):
+        """The first piece of the useful answer's own sound was written to the sound device."""
+        if self.turn is not turn or turn.get("answer_class") is not answer_class or "answer_output" in turn:
+            return
+        turn["answer_output"] = self._ms_since_release()
+        self.turns.set(answer_output_ms=turn["answer_output"])
 
     def _first_write(self, turn: dict):
         if self.turn is not turn or "output" in turn:
@@ -1993,9 +2013,17 @@ class VoiceEngine:
                 turn["answer"] = now
                 self._save_markers()
                 self.turns.set(**self._voice_details())
+                if context_id and self.output and type(frame) is TTSAudioRawFrame:
+                    self.answer_marks += 1
+                    turn["answer_context"] = context_id
+                    turn["answer_class"] = answer_audio(self.answer_marks)
+                    self.output.on_answer_write = (
+                        self.answer_marks, partial(self._answer_written, turn, turn["answer_class"]))
             elif "answer" not in turn and "tool" in turn and "filler" not in turn:
                 turn["filler"] = now
                 self._save_markers()
+            if context_id and context_id == turn.get("answer_context") and type(frame) is TTSAudioRawFrame:
+                frame.__class__ = turn["answer_class"]
         elif isinstance(frame, BotStartedSpeakingFrame):
             self.speaking = True
             self.on_event({"type": "status", "value": "speaking"})

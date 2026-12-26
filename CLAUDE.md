@@ -192,6 +192,10 @@ Haiku, easy to add many plugins over time.
   engine. Romanian yes/no/stop words live in `brain/confirm.py`. Patterns must never catch English.
 - Latency: each turn saves endpoint/ack/stt/router/llm/audio/output/interrupt ms in `turns`;
   `scripts/latency_report.py` prints p50/p90 against the phase 5 targets.
+- Useful answer at the speakers (`answer_output_ms`, 2026-12-26): the turn's first device write (`output_ms`) can be an
+  acknowledgement before a tool, so the answer's own sound gets a frame class of its own (`answer_audio` in `voice/echo.py`, like
+  `QuietAudio`) and only its pieces set the marker; unknown stays empty. `core/latency.py` `why_slow` / `explain_slow` (Settings >
+  Speed, "Why was this slow?") name the largest measured part per route, never unmeasured time. Tests: `tests/test_useful_answer_timing.py`
 - Tool choice: `scripts/tool_choice.py` (paid, no tool runs) checks which tool the voice model calls first for the sentences
   in `tests/fixtures/tool_choice_corpus.json`. A new plugin with tools gets a sentence or two there (`--uncovered` lists the
   tools without one); `tests/test_tool_choice.py` checks that no instant command catches them

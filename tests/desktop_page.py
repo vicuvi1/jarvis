@@ -35,6 +35,7 @@ API_STUB = """(() => {
     async activity() { return {tool_calls: [], latency: [], average: {turns: 0}}; },
     async audio_profile() { return {pair: "", saved: false}; },
     async performance() { return {rows: [], cuts: [], gaps: [], weeks: []}; },
+    async why_slow() { return window.whySlowLines || ["No timed answers yet."]; },
     async corrections() { return []; },
     async "talk.page"() {
       return {turns: [], more: false, found: 0, total: 0, menus: {by: [], how: [], plugin: [], problem: []},

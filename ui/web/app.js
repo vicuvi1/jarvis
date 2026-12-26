@@ -2108,6 +2108,7 @@ $("stage-talk").addEventListener("click", (event) => {
 });
 $("unmute").addEventListener("click", () => window.pywebview.api.toggle_mute());
 $("performance-refresh").addEventListener("click", refreshPerformance);
+$("why-slow").addEventListener("click", showWhySlow);
 $("settings-button").addEventListener("click", () => openSettings());
 for (const tab of document.querySelectorAll(".settings-tabs [data-tab]")) {
   tab.addEventListener("click", () => showSettingsTab(tab.dataset.tab));

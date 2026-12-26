@@ -31,11 +31,13 @@ from core.db import (
 from core.failures import ACCOUNT_REASONS, REASONS
 from core.latency import (
     average_latency,
+    explain_slow,
     performance,
     recent_latency,
     record_latency,
     record_performance,
     reliability,
+    why_slow,
 )
 from core.log import setup_logging
 from core.loops import spawn
@@ -404,6 +406,10 @@ class Api:
         engine = self._app.engine
         return {**performance(self._app.db), "weeks": reliability(self._app.db),
                 "start": {"window": self._app.window_ready, **(engine.stages if engine else {})}}
+
+    def why_slow(self) -> list[str]:
+        """The largest measured part of the recent answers, per route. No words, only times."""
+        return explain_slow(why_slow(self._app.db))
 
     def set_private(self, enabled: bool):
         if self._app.engine and type(enabled) is bool:

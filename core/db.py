@@ -186,6 +186,12 @@ def add_timing_details(db: sqlite3.Connection):
         add_column(db, "performance", column, kind)
 
 
+def add_answer_output(db: sqlite3.Connection):
+    """2026-12-26: when the useful answer's own first sound was written to the sound device
+    (core/latency.py "answer_output"). Empty on older rows and when it could not be told."""
+    add_column(db, "turns", "answer_output_ms", "INTEGER")
+
+
 def add_tool_call_reasons(db: sqlite3.Connection):
     """Phase 07 (2026-12-15): why a tool call failed, as a stable code (core/failures.py).
     Only adds a column: older rows keep their status and have no reason."""
@@ -427,4 +433,5 @@ def add_conversation_project(db: sqlite3.Connection):
 CORE_STEPS = [add_missing_usage_columns, add_missing_turn_columns, add_conversations, add_history_index,
               add_timing_details, add_tool_call_reasons, add_text_kept, add_speech_chunking,
               add_talk_log_details, add_conversation_pins, use_current_models,
-              add_instant_ideas, add_reviewed, add_hint_off, add_conversation_project]
+              add_instant_ideas, add_reviewed, add_hint_off, add_conversation_project,
+              add_answer_output]

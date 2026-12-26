@@ -258,6 +258,17 @@ async function refreshPerformance() {
 }
 
 
+/* The largest measured part of the recent answers, one line per kind of reply */
+async function showWhySlow() {
+  const lines = await window.pywebview.api.why_slow();
+  $("why-slow-answer").replaceChildren(...lines.map((line) => {
+    const row = document.createElement("p");
+    row.textContent = line;
+    return row;
+  }));
+}
+
+
 /* How long the last start took, from opening Jarvis and from the window being there */
 function startLine(start) {
   if (!start?.ready) return "";
