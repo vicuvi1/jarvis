@@ -106,6 +106,7 @@ VOICE_UPGRADES = {
     "edge_rate": ("+6%", "+0%"),
     "listen_mode": ("push_to_talk", "wake_word"),
 }
+SPEED_UPGRADE_KEY = "speed_upgrade_2026_12_26"
 
 
 class Settings:
@@ -140,6 +141,10 @@ class Settings:
                 if self.get(key) == old:
                     self.set(key, new)
             self.set(VOICE_UPGRADE_KEY, True)
+        if not self.get(SPEED_UPGRADE_KEY):
+            if self.get("speech_chunking") == "current":
+                self.set("speech_chunking", "first_clause")
+            self.set(SPEED_UPGRADE_KEY, True)
         if self.get(CHANGED_DEFAULTS_KEY):
             return
         for key, (old, new) in CHANGED_DEFAULTS.items():

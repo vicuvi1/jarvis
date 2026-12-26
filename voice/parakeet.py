@@ -113,7 +113,9 @@ class ParakeetSTTService(SegmentedSTTService):
         text, unsure = await asyncio.to_thread(with_doubts, np.frombuffer(audio, dtype=np.int16), self.model)
         await self.stop_processing_metrics()
         if text:
-            frame = TranscriptionFrame(text, self._user_id, time_now_iso8601(), Language.EN)
+            frame = TranscriptionFrame(
+                text, self._user_id, time_now_iso8601(), Language.EN, finalized=True
+            )
             frame.metadata["unsure"] = unsure
             yield frame
         elif self.on_nothing_heard:

@@ -506,11 +506,26 @@ class VoiceEngine:
             self.stages["ready"] = round(time.perf_counter() - began, 1)
             logger.info(f"Startup: voice engine ready in {self.stages['ready']:.1f} s ({self.stages})")
             self.on_event({"type": "status", "value": "idle"})
+            tts = self.tts
+            if tts and getattr(tts, "skip_warm_up", False):
+                spawn(self._warm_local_fallback(tts), "warming fallback voice")
             if self.chunking == "first_clause" and not self.private:
-                tts = self.tts
                 self.warming = spawn(warm_phrases(tts, lambda: self._idle_for_warming(tts)),
                                      "warming generic replies")
             await self._say_unspoken()
+
+    async def _warm_local_fallback(self, tts):
+        """Warm the local Kokoro/Piper fallback model once while idle so any online fallback
+        answers in ~0.3 s instead of a 1.8 s cold start."""
+        await asyncio.sleep(2.0)
+        if self.tts is not tts or self.status != "idle" or self.claude_busy:
+            return
+        try:
+            async for _ in tts.run_tts("Done.", "warm-up"):
+                if self.tts is not tts or self.status != "idle":
+                    break
+        except Exception as exc:  # noqa: BLE001 - best-effort background warm-up
+            logger.debug(f"Background fallback voice warm-up skipped: {type(exc).__name__}")
 
     async def _start_mcp(self):
         """The servers are separate programs and can take many seconds: nobody waits for them."""
@@ -585,14 +600,12 @@ class VoiceEngine:
             pc_mic = None
         language = self.language = settings["language"]
         edge, edge_mode = edge_for(settings)
-        online_tts = bool(edge) or edge_mode in ("openai", "cartesia")
-        out_chunks = 4 if online_tts else {"piper": 4, "kokoro": 10, "natural": 10}.get(settings["tts"], 4)
         transport = self.transport = EchoCancellingTransport(
             LocalAudioTransportParams(
                 audio_in_enabled=True,
                 audio_out_enabled=True,
                 # Pipecat buffers 10 ms blocks before each hardware write.
-                audio_out_10ms_chunks=out_chunks,
+                audio_out_10ms_chunks=4,
                 input_device_index=self.device_index,
             )
         )
@@ -805,11 +818,29 @@ class VoiceEngine:
             self._remote_waits()
         if self.session:
             await self.session.close()
+        for attr in ("edge", "second"):
+            voice = getattr(self.tts, attr, None)
+            if voice and hasattr(voice, "aclose"):
+                await voice.aclose()
         if self.brain:
             self.brain.router.confirm.detach()
         self.runner = self.run_task = self.session = self.gate = self.brain = None
         self.dictation = None
         self.transcript_tap = None
+
+    def _prepare_voice(self, text: str = ""):
+        """Pre-connect the online Edge TTS WebSocket in parallel while Claude thinks/streams."""
+        tts = self.tts
+        if not tts or self._phone_is_quiet():
+            return
+        online = getattr(tts, "online", None)
+        if online and not online.reachable():
+            return
+        second = getattr(tts, "second", None)
+        second_for = getattr(tts, "second_for", None)
+        voice = second if (second and text and callable(second_for) and second_for(text)) else getattr(tts, "edge", None)
+        if voice and hasattr(voice, "prepare"):
+            voice.prepare()
 
     def _close_audio(self):
         """PortAudio lists the devices once, when it starts. Ended here, the next start sees a
@@ -1068,6 +1099,7 @@ class VoiceEngine:
             user["channel"] = request["channel"]
         self.on_event(user)
         self.on_event({"type": "status", "value": "thinking"})
+        self._prepare_voice(text)
         self._listen_while_thinking()
         frame = TranscriptionFrame(text=text, user_id="", timestamp=str(time.time()),
                                    finalized=True)
@@ -1463,6 +1495,7 @@ class VoiceEngine:
                 self.waiting_for_words.popleft()
         frame.metadata["dictated"] = self.words_dictated
         if not self.words_dictated:
+            frame.finalized = True
             frame.metadata.update(origin="mic", raw=without_name(frame.text.strip()))
             if gate := getattr(getattr(self.brain, "router", None), "confirm", None):
                 gate.unsure = frame.metadata.get("unsure", [])
@@ -1593,6 +1626,8 @@ class VoiceEngine:
         if is_stop(frame.text):
             self._drop_stopped_speech()
             self._after_stop()
+        else:
+            self._prepare_voice(frame.text)
 
     def _after_stop(self):
         """The user said "stop", or "okay, thanks": Jarvis is silent already; listen for what they want instead."""
@@ -1856,6 +1891,7 @@ class VoiceEngine:
         """Shows Claude's reply as it streams, and keeps track of whether Claude is done:
         after a tool call the reply isn't over, the real answer is still to come."""
         if isinstance(frame, LLMFullResponseStartFrame):
+            self._prepare_voice()
             self.rest = ""
             self.played_by = "model"
             self.claude_busy = self.claude_silent = True

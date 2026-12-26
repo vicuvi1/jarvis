@@ -210,7 +210,9 @@ class PhraseAggregator(SimpleTextAggregator):
         if keeps_going(last):
             return 0
         bare = last.rstrip(CLOSERS)
-        if bare.endswith((".", "!", "?", "…", ",", ";", ":")) or bare in ("—", "–"):
+        if bare.endswith((".", "!", "?", "…")):
+            return len(self._text) if len(words) >= 2 else 0
+        if bare.endswith((",", ";", ":")) or bare in ("—", "–"):
             return len(self._text) if len(words) >= PHRASE_FIRST_MIN_WORDS else 0
         if len(words) > PHRASE_FIRST_MAX_WORDS and last.lower() in CUT_BEFORE:
             return self._text.rstrip().rfind(last)
