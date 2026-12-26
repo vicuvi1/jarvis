@@ -405,7 +405,33 @@ async function showSettings() {
   $("push-switch").setAttribute("aria-checked", String(Boolean(await pushNow())));
 }
 
+function bridgeTemplate() {
+  const url = `${location.origin}/api/phone/state`;
+  return [
+    "Jarvis Phone Bridge (iOS Shortcuts / Android MacroDroid)",
+    `POST ${url}`,
+    `Header: Authorization: Bearer ${token}`,
+    "Header: Content-Type: application/json",
+    'Body: {"battery": 85, "charging": true, "network": "wifi", "place": "Home"}',
+    "",
+    "iOS Shortcuts: Add 'Get Battery Level' -> 'Get Contents of URL' (POST JSON) -> run on Personal Automation (Charger / Arrive / Leave).",
+    "Android MacroDroid: Trigger (Battery Change / Wi-Fi Change) -> Action 'HTTP Request' (POST JSON) with the URL and Authorization header above.",
+  ].join("\n");
+}
+
+async function copyText(text, label) {
+  if (!text) return toast("Pair this phone first.", true);
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(label);
+  } catch {
+    toast("Couldn't copy to clipboard here.", true);
+  }
+}
+
 $("push-switch").onclick = switchPush;
+if ($("copy-token")) $("copy-token").onclick = () => copyText(token, "Copied automation token.");
+if ($("copy-bridge")) $("copy-bridge").onclick = () => copyText(bridgeTemplate(), "Copied iOS / Android setup.");
 $("disconnect").onclick = async () => {
   if (!(await askSure("Disconnect this phone from Jarvis?", "You need a new code from the PC to connect it again.", "Disconnect"))) return;
   try {

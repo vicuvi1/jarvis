@@ -5,6 +5,22 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.9.1", "date": "2026-12-26", "items": [
+        "Richer, safer Telegram bot: now accepts incoming photos (with captions), PDF and text "
+        "documents (wrapped safely as untrusted reference data), audio clips, and reply-to quoted "
+        "messages; refreshes the typing indicator every 4 seconds while Jarvis thinks; renders "
+        "Markdown replies cleanly via Telegram HTML with plain-text fallback; auto-deletes user "
+        "messages containing PINs from Telegram servers; raises owner message length to 4000 "
+        "characters; and enforces your Approval PIN on /file when configured.",
+        "Smoother live phone calls and immediate revocation: aligned phone call timeout (68s) "
+        "with the server, added hands-free voice barge-in and clean in-flight cancellation without "
+        "leaking cancelled replies to the event stream, reconnected the call socket after screen "
+        "wake, and immediately closed active phone and node WebSockets when a device is revoked.",
+        "One-tap Phone Bridge and easier secondary PC setup: Companion Settings now includes "
+        "one-click Copy token and Copy iOS Shortcuts / Android MacroDroid setup buttons, and "
+        "core.node_agent supports one-command pairing (--pair <code> --pin <pin>) with port 8766 "
+        "docs, clear reconnect logs, and clean exit on revocation.",
+    ]},
     {"version": "0.9.0", "date": "2026-12-26", "items": [
         "A new phone app: a calm chat with one box to type or talk, your conversations in a menu at the side, and a "
         "full screen for live calls. Light and dark.",

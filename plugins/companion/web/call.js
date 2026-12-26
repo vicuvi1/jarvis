@@ -9,17 +9,23 @@
 const call = { on: false, id: null, stream: null, context: null, meter: null, recorder: null, state: "ready",
                startedAt: 0, loudAt: 0, quietSince: 0, floor: 0.01, timer: null, lock: null, timeout: null,
                ws: null, turn: null, orphan: null, lastReply: "", player: null, playing: null, sound: null,
-               audioAbort: null, line: null, small: false };
+               audioAbort: null, line: null, small: false, spokeAt: 0, bargeSince: 0 };
 const QUIET_MS = 1000;
 const LONGEST_MS = 30000;
 const SHORTEST_MS = 250; // a click or a cough
 const NOTHING_SAID_MS = 8000; // then the recording starts again, so it never gets long
-const THINKING_MS = 45000; // then it listens again; a late answer still comes in the chat
+const THINKING_MS = 68000; // slightly above server CALL_ANSWER_SECS (60s); a late answer still comes in the chat
 const STEADY_MS = 5000; // a socket that held this long is opened again when it drops
+const BARGE_GRACE_MS = 500; // ignore initial speaker onset when Jarvis starts talking
+const BARGE_HOLD_MS = 260; // sustained voice energy needed to interrupt Jarvis
 const READY_WORDS = "Tap to start. Your phone asks for the microphone.";
 
 function callState(state, words) {
   call.state = state;
+  if (state === "speaking") {
+    call.spokeAt = Date.now();
+    call.bargeSince = 0;
+  }
   $("call-state").textContent = $("bar-state").textContent = words;
   $("call-shape").dataset.state = state;
   $("call-shape").setAttribute("aria-label", state === "ready" ? "Talk to Jarvis" : state === "speaking" ? "Stop Jarvis and speak" : words);
@@ -285,12 +291,23 @@ function micGone() {
   toast("The phone took the microphone away. Tap Talk to Jarvis to go on.", true);
 }
 
+function interruptCall() {
+  if (!call.on || (call.state !== "speaking" && call.state !== "thinking")) return;
+  stopPhoneAudio();
+  window.speechSynthesis?.cancel();
+  if (call.ws?.readyState === WebSocket.OPEN) call.ws.send(JSON.stringify({ type: "interrupt" }));
+  call.turn = null;
+  call.bargeSince = 0;
+  callListen();
+}
+
 /* Back after a locked screen or a real phone call: the sound was paused, or the microphone is gone. */
 async function wakeCall() {
   if (!call.stream) return;
   if (call.stream.getAudioTracks()[0].readyState === "ended") return micGone();
   stayOn();
   await call.context.resume().catch(() => {});
+  if (!call.ws || call.ws.readyState > WebSocket.OPEN) openCallSocket();
   if (call.state === "listening") callListen();
 }
 
@@ -325,7 +342,7 @@ function callListen() {
   endRecording(false);
   callState("listening", "Listening…");
   call.startedAt = Date.now();
-  call.loudAt = call.quietSince = 0;
+  call.loudAt = call.quietSince = call.bargeSince = 0;
   const chunks = [];
   const mine = (call.recorder = new MediaRecorder(call.stream));
   mine.ondataavailable = (event) => chunks.push(event.data);
@@ -348,9 +365,20 @@ function level() {
 }
 
 function callTick() {
-  if (!call.on || call.state !== "listening") return;
+  if (!call.on || !call.meter) return;
   const now = Date.now();
   const loud = level();
+  if (call.state === "speaking") {
+    if (now - call.spokeAt < BARGE_GRACE_MS) return;
+    if (loud > Math.max(0.055, call.floor * 4.5)) {
+      call.bargeSince = call.bargeSince || now;
+      if (now - call.bargeSince >= BARGE_HOLD_MS) interruptCall();
+    } else {
+      call.bargeSince = 0;
+    }
+    return;
+  }
+  if (call.state !== "listening") return;
   // The outer ring follows the voice (not with reduced motion)
   if (!still.matches) $("call-shape").style.setProperty("--level", Math.min(1, loud * 10).toFixed(2));
   if (!call.loudAt) call.floor = call.floor * 0.95 + loud * 0.05;
@@ -411,12 +439,7 @@ $("call").onclick = () => {
 };
 $("call-shape").onclick = () => {
   if (!call.on) return startCall();
-  if (call.state !== "speaking") return;
-  stopPhoneAudio();
-  window.speechSynthesis?.cancel();
-  if (call.ws?.readyState === WebSocket.OPEN) call.ws.send(JSON.stringify({ type: "interrupt" }));
-  call.turn = null;
-  callListen();
+  interruptCall();
 };
 $("hang-up").onclick = () => {
   stopCall();

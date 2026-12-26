@@ -1,13 +1,19 @@
 """Lightweight Device Node Agent: run on any laptop or secondary PC to join your Jarvis Hub
-over Tailscale HTTPS/WSS (`python -m core.node_agent --hub https://... --token ... --name "Laptop"`).
+over Tailscale HTTPS/WSS:
+
+  python -m core.node_agent --hub https://mypc.tail123.ts.net:8766 --pair 123456 --pin 4829 --name "Laptop"
+  python -m core.node_agent --hub https://mypc.tail123.ts.net:8766 --token ... --name "Laptop"
 
 Only executes explicitly whitelisted local capabilities (info, find_file, clipboard, lock) —
 never arbitrary shell commands.
 """
 import argparse
 import asyncio
+import getpass
+import logging
 import os
 import platform
+import re
 import socket
 import subprocess
 import sys
@@ -16,10 +22,14 @@ from pathlib import Path
 
 import aiohttp
 
+logger = logging.getLogger("jarvis.node_agent")
+
 DEFAULT_CAPABILITIES = ("info", "find_file", "lock")
 RECONNECT_DELAYS = (2, 5, 10, 30)
 HEARTBEAT_SECS = 25
 MAX_FILE_HITS = 10
+DEFAULT_TOKEN_FILE = Path.home() / ".jarvis_node_token"
+VALID_PIN = re.compile(r"^\d{4,6}$")
 
 
 def local_mac() -> str:
@@ -73,6 +83,34 @@ def execute_action(action: str, args: dict) -> dict:
     return {"ok": False, "result": f"Action '{action}' is not supported on this device."}
 
 
+async def pair_with_hub(hub_url: str, code: str, pin: str, name: str) -> str:
+    """Exchange a 6-digit pairing code from Jarvis for a long-lived device Bearer token."""
+    clean_code = re.sub(r"\D", "", code or "")
+    clean_pin = (pin or "").strip()
+    if len(clean_code) != 6:
+        raise ValueError("Pairing code must be 6 digits.")
+    if not VALID_PIN.match(clean_pin):
+        raise ValueError("PIN must be 4 to 6 digits.")
+    url = hub_url.rstrip("/") + "/api/pair"
+    async with (
+        aiohttp.ClientSession() as session,
+        session.post(url, json={"code": clean_code, "pin": clean_pin, "name": name}, timeout=aiohttp.ClientTimeout(total=15)) as resp,
+    ):
+        data = await resp.json(content_type=None)
+        if resp.status != 200 or not isinstance(data, dict) or not data.get("token"):
+            msg = data.get("error") if isinstance(data, dict) else f"HTTP {resp.status}"
+            raise RuntimeError(f"Pairing failed: {msg}")
+        return str(data["token"])
+
+
+def _save_token(path: Path, token: str):
+    path.write_text(token.strip() + "\n", encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 async def run_node_agent(
     hub_url: str,
     token: str,
@@ -93,6 +131,7 @@ async def run_node_agent(
                 session.ws_connect(ws_url, headers=headers, heartbeat=HEARTBEAT_SECS) as ws,
             ):
                 attempt = 0
+                logger.info("Connected node '%s' to %s", name, ws_url)
                 await ws.send_json({
                     "type": "hello",
                     "name": name,
@@ -111,27 +150,65 @@ async def run_node_agent(
                         args = data.get("args") if isinstance(data.get("args"), dict) else {}
                         outcome = await asyncio.to_thread(handler, action, args)
                         await ws.send_json({"type": "result", "id": req_id, **outcome})
+                if ws.close_code == 4001:
+                    logger.error("Hub revoked this device (code 4001). Re-pair with --pair <code>.")
+                    break
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 - retry on network / hub restart
+        except aiohttp.WSServerHandshakeError as error:
+            if error.status == 401:
+                logger.error("Hub rejected token (HTTP 401). Re-pair with --pair <code>.")
+                break
             if stop_event and stop_event.is_set():
                 break
             delay = RECONNECT_DELAYS[min(attempt, len(RECONNECT_DELAYS) - 1)]
+            logger.warning("Hub handshake failed (HTTP %s); retrying in %ss", error.status, delay)
+            attempt += 1
+            await asyncio.sleep(delay)
+        except Exception as error:  # noqa: BLE001 - retry on network / hub restart
+            if stop_event and stop_event.is_set():
+                break
+            delay = RECONNECT_DELAYS[min(attempt, len(RECONNECT_DELAYS) - 1)]
+            logger.warning("Node connection error (%s); retrying in %ss", type(error).__name__, delay)
             attempt += 1
             await asyncio.sleep(delay)
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Connect this device to your Jarvis Hub over Tailscale.")
-    parser.add_argument("--hub", required=True, help="Jarvis Companion/Hub URL, e.g. https://mypc.tail123.ts.net:8765")
+    parser.add_argument("--hub", required=True, help="Jarvis Companion/Hub URL, e.g. https://mypc.tail123.ts.net:8766")
     parser.add_argument("--token", default=os.environ.get("JARVIS_NODE_TOKEN", ""), help="Paired device Bearer token")
+    parser.add_argument("--token-file", default=str(DEFAULT_TOKEN_FILE), help="File to load/save paired Bearer token")
+    parser.add_argument("--pair", default="", help="6-digit pairing code shown on the Jarvis PC")
+    parser.add_argument("--pin", default="", help="4-6 digit PIN to set when pairing with --pair")
     parser.add_argument("--name", default=socket.gethostname(), help="Friendly name for this device")
     parser.add_argument("--kind", default="laptop", choices=("desktop", "laptop", "server", "pc"))
-    args = parser.parse_args()
-    if not args.token:
-        sys.exit("Pass --token or set JARVIS_NODE_TOKEN.")
+    return parser
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    args = build_parser().parse_args()
+    token_path = Path(args.token_file).expanduser()
+    token = (args.token or "").strip()
+
+    if args.pair:
+        pin = (args.pin or "").strip()
+        if not pin:
+            pin = getpass.getpass("Choose a 4-6 digit PIN for this device: ").strip()
+        try:
+            token = asyncio.run(pair_with_hub(args.hub, args.pair, pin, args.name))
+            _save_token(token_path, token)
+            logger.info("Paired '%s' with Hub and saved token to %s", args.name, token_path)
+        except Exception as error:  # noqa: BLE001
+            sys.exit(str(error))
+    elif not token and token_path.is_file():
+        token = token_path.read_text(encoding="utf-8").strip()
+
+    if not token:
+        sys.exit("Pass --pair <code>, pass --token, or set JARVIS_NODE_TOKEN.")
     try:
-        asyncio.run(run_node_agent(args.hub, args.token, args.name, args.kind))
+        asyncio.run(run_node_agent(args.hub, token, args.name, args.kind))
     except KeyboardInterrupt:
         pass
 

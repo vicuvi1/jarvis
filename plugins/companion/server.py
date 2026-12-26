@@ -278,6 +278,7 @@ def make_app(companion) -> web.Application:
         device = request["device"]
         ws = web.WebSocketResponse(heartbeat=BEAT_SECS)
         await ws.prepare(request)
+        companion.register_socket(device["id"], ws)
         node_id = f"dev-{device['id']}"
         registered = False
         send = ws.send_json
@@ -308,6 +309,7 @@ def make_app(companion) -> web.Application:
                     if reply:
                         await ws.send_json(reply)
         finally:
+            companion.unregister_socket(ws)
             if registered:
                 companion.node_hub.unregister(node_id, send)
         return ws
@@ -334,10 +336,15 @@ def make_app(companion) -> web.Application:
             return problem(403, "Private chat is on at the PC, so phone calls are paused.")
         ws = web.WebSocketResponse(heartbeat=BEAT_SECS, max_msg_size=MAX_AUDIO + 1024)
         await ws.prepare(request)
+        companion.register_socket(device["id"], ws)
         active_turn: asyncio.Task | None = None
+        active_request_id: str = ""
 
-        async def cancel_turn():
-            nonlocal active_turn
+        async def cancel_turn(*, drop_owner: bool = False):
+            nonlocal active_turn, active_request_id
+            if drop_owner and active_request_id:
+                companion.cancel_call_turn(active_request_id)
+                active_request_id = ""
             if active_turn and not active_turn.done():
                 active_turn.cancel()
                 try:
@@ -349,6 +356,7 @@ def make_app(companion) -> web.Application:
             active_turn = None
 
         async def run_turn(*, audio: bytes | None = None, text: str = ""):
+            nonlocal active_request_id
             try:
                 if audio is not None:
                     await ws.send_json({"type": "status", "state": "thinking"})
@@ -364,17 +372,22 @@ def make_app(companion) -> web.Application:
                 req_id = ""
 
                 async def asked(request_id: str):
-                    nonlocal req_id
+                    nonlocal req_id, active_request_id
                     req_id = request_id
+                    active_request_id = request_id
                     if not ws.closed:
                         await ws.send_json({"type": "asked", "request_id": request_id})
 
                 try:
                     _, reply = await companion.ask_and_wait(device, text, asked=asked)
                 except TimeoutError:
+                    if active_request_id == req_id:
+                        active_request_id = ""
                     await ws.send_json({"type": "late", "request_id": req_id})
                     await ws.send_json({"type": "status", "state": "listening"})
                     return
+                if active_request_id == req_id:
+                    active_request_id = ""
                 if ws.closed:
                     companion.reply_on_stream(device["id"], req_id, reply)
                     return
@@ -404,7 +417,7 @@ def make_app(companion) -> web.Application:
                     if not msg.data or len(msg.data) > MAX_AUDIO:
                         await ws.send_json({"type": "error", "error": "Recording empty or too long."})
                         continue
-                    await cancel_turn()
+                    await cancel_turn(drop_owner=True)
                     active_turn = asyncio.create_task(run_turn(audio=msg.data))
                 elif msg.type == web.WSMsgType.TEXT:
                     try:
@@ -417,14 +430,15 @@ def make_app(companion) -> web.Application:
                     if kind == "ping":
                         await ws.send_json({"type": "pong"})
                     elif kind == "interrupt":
-                        await cancel_turn()
+                        await cancel_turn(drop_owner=True)
                         await ws.send_json({"type": "status", "state": "listening"})
                     elif kind == "text":
                         said = str(data.get("text") or "").strip()[:MAX_TEXT]
                         if said:
-                            await cancel_turn()
+                            await cancel_turn(drop_owner=True)
                             active_turn = asyncio.create_task(run_turn(text=said))
         finally:
+            companion.unregister_socket(ws)
             await cancel_turn()
         return ws
 

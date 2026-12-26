@@ -104,6 +104,7 @@ class CompanionPlugin(BasePlugin):
         self.call_tickets: dict[str, tuple[int, float]] = {}
         self.call_waiters: dict[str, asyncio.Future] = {}
         self.listeners: dict[asyncio.Queue, int] = {}
+        self.active_sockets: dict[object, int] = {}
         self.unlocked: dict[int, float] = {}
         self.seen_approvals: set[str] = set()
         self.told_jobs: dict[str, tuple] = {}
@@ -233,9 +234,28 @@ class CompanionPlugin(BasePlugin):
 
     async def stop(self):
         self.end_streams("closing")
+        self.close_sockets()
         if self.runner:
             await self.runner.cleanup()
         self.runner = None
+
+    def register_socket(self, device_id: int, ws):
+        self.active_sockets[ws] = device_id
+
+    def unregister_socket(self, ws):
+        self.active_sockets.pop(ws, None)
+
+    def close_sockets(self, device_id: int | None = None):
+        """Immediately close active WebSocket connections for one revoked device (or all)."""
+        for ws, owner in list(self.active_sockets.items()):
+            if device_id in (None, owner):
+                self.active_sockets.pop(ws, None)
+                if not getattr(ws, "closed", False):
+                    try:
+                        asyncio.get_running_loop()
+                        spawn(ws.close(code=4001, message=b"Device revoked"), "close revoked ws")
+                    except RuntimeError:
+                        pass
 
     def end_streams(self, how: str, device_id: int | None = None):
         """Close the open pages' event streams (of one device, or all). how: "bye" makes the
@@ -282,6 +302,7 @@ class CompanionPlugin(BasePlugin):
         self.ctx.store.execute("DELETE FROM phone_notifications")
         self.unlocked.clear()
         self.end_streams("bye")
+        self.close_sockets()
         return f"Unpaired {count} phone{'s' if count != 1 else ''}." if count else "No phone was paired."
 
     async def paired(self, match: IntentMatch) -> str:
@@ -323,6 +344,7 @@ class CompanionPlugin(BasePlugin):
         self.phone_bridge.clear_device(device_id)
         self.unlocked.pop(device_id, None)
         self.end_streams("bye", device_id)
+        self.close_sockets(device_id)
 
     # Live phone telemetry bridge
 
@@ -634,6 +656,15 @@ class CompanionPlugin(BasePlugin):
             return request_id, reply
         finally:
             self.call_waiters.pop(request_id, None)
+
+    def cancel_call_turn(self, request_id: str):
+        """Drop an interrupted voice call turn so its cancelled reply doesn't leak to SSE/push."""
+        if not request_id:
+            return
+        self.owners.pop(request_id, None)
+        waiter = self.call_waiters.pop(request_id, None)
+        if waiter and not waiter.done():
+            waiter.cancel()
 
     async def on_call_link_request(self, request: dict):
         """Bus topic 'call_link_request': gives Telegram /call the live Companion call URL."""
