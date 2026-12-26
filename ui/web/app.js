@@ -451,7 +451,8 @@ function stopWork(work) {
 }
 
 function answerConfirm(answer) {
-  if ($("confirm").dataset.expired) return;
+  // A card that is gone was answered: a second click must never answer another approval.
+  if ($("confirm").hidden || $("confirm").dataset.expired) return;
   const review = $("confirm").dataset.review;
   showConfirm(null);
   if (review) return answerApproval(review, answer === "yes");

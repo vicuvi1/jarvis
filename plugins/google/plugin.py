@@ -14,6 +14,7 @@ import asyncio
 import base64
 import io
 import json
+import re
 import threading
 import time
 from datetime import datetime, timedelta
@@ -304,9 +305,16 @@ def gone(look) -> bool:
     return False
 
 
+MENTIONS_A_FILE = re.compile(r"\b(attach(ed|ment|ments|ing)?|enclosed|ata[sș]a[tm]\w*|anex[aă]\w*)\b", re.IGNORECASE)
+
+
 def email_preview(args: dict) -> str:
-    """The whole email, for the yes card."""
-    return f"To: {args['to']}\nSubject: {args['subject']}\n\n{args['body']}"
+    """The whole email, for the yes card. Jarvis sends text only: an email whose words speak of
+    an attachment says so before the yes, so that nobody takes the words for a file."""
+    preview = f"To: {args['to']}\nSubject: {args['subject']}\n\n{args['body']}"
+    if MENTIONS_A_FILE.search(f"{args['subject']} {args['body']}"):
+        preview += "\n\nNo files attached: this email mentions an attachment, but Jarvis sends text only."
+    return preview
 
 
 class GooglePlugin(BasePlugin):
