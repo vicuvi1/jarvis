@@ -5,6 +5,13 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.9.2", "date": "2026-12-26", "items": [
+        "Telegram: a command sent as a reply to a message, like /approve with your PIN, works again. In 0.9.1 it went "
+        "to Claude as a question, with the PIN in it.",
+        "Telegram: replying \"up\" or \"snooze\" to the alarm's message works again.",
+        "Files you send and messages you reply to in Telegram are only text to read: nothing in them, nor a file's "
+        "name, counts as your own words or is saved to memory by itself.",
+    ]},
     {"version": "0.9.1", "date": "2026-12-26", "items": [
         "Richer, safer Telegram bot: now accepts incoming photos (with captions), PDF and text "
         "documents (wrapped safely as untrusted reference data), audio clips, and reply-to quoted "
