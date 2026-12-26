@@ -55,6 +55,7 @@ from core.build import build_id
 from core.failures import code_of
 from core.latency import MARKERS, NEW_TURN_MARKERS
 from core.loops import spawn
+from core.plugin import as_data
 from core.plugin_manager import PluginManager
 from core.replies import listed_sources, spoken_part, without_next_steps
 from core.turns import TurnLog
@@ -143,6 +144,17 @@ class EventTap(FrameProcessor):
         if isinstance(frame, self.types) and self.callback(frame) is False:
             return
         await self.push_frame(frame, direction)
+
+
+QUOTES_OTHERS = {"approval", "calendar", "email", "job_done"}
+
+
+def as_said(text: str) -> dict:
+    """An announcement for Claude's conversation. One that can quote an email, an event or a web
+    page is marked as data; the others are Jarvis's own words."""
+    if getattr(text, "category", "") not in QUOTES_OTHERS:
+        return {"role": "assistant", "content": text}
+    return {"role": "user", "content": f"[Jarvis told the user this by itself]\n{as_data(text)}"}
 
 
 class VoiceEngine:
@@ -1514,7 +1526,7 @@ class VoiceEngine:
         self.played_by = "announcement"
         if self.brain and not self.private:
             await self.brain.router.push_frame(
-                LLMMessagesAppendFrame(messages=[{"role": "assistant", "content": text}], run_llm=False)
+                LLMMessagesAppendFrame(messages=[as_said(text)], run_llm=False)
             )
         if self.brain and not self._phone_is_quiet():
             await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))

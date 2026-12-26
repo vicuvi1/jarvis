@@ -194,8 +194,8 @@ Haiku, easy to add many plugins over time.
   once; after audio nothing is repeated by itself: the rest of that context stays local and the window
   offers "Say it again" (`replay_speech` → `LocalReplayFrame`, the phrase's text only, kept in memory,
   never a new request, tool or yes). A new turn or Stop clears it. A cut phrase is never cached.
-  Reply pieces (Phase 09, setting `speech_chunking`): `"current"` (default) gives edge-tts the whole
-  reply (`WholeReplyAggregator`); `"first_clause"` (opt-in, not proven on the PC) sends a complete first
+  Reply pieces (Phase 09, setting `speech_chunking`): `"current"` gives edge-tts the whole
+  reply (`WholeReplyAggregator`); `"first_clause"` (default since 0.8.3) sends a complete first
   clause at once, then 40+ word phrases (`PhraseAggregator`), and warms `WARM_PHRASES` while idle (never
   private). Setting it back to "current" is the rollback. Pieces never end after an initial, abbreviation
   or a date's comma (`keeps_going`). Turns record `speech_chunking`; `scripts/speech_bench.py` compares
@@ -401,7 +401,8 @@ Each plugin = folder `plugins/<name>/` with:
   `await self.ctx.bus.publish("announce", text)`, or asks Claude something as if the user
   had said it (morning greeting) with `await self.ctx.bus.publish("ask", text)`. Announcements carry
   a category: `Alert(text, "email")` (`core/alerts.py`: timer, reminder, alarm, job_done, approval,
-  email, calendar, error, other; a plain string is "other"). Never classify by the text
+  email, calendar, error, other; a plain string is "other"). Never classify by the text.
+  Claude hears of announcements too (`as_said` in `voice/engine.py`); one that can quote others goes in as data
 - Bus handlers run in order and `publish` waits for them (some topics fill in the dict they get).
   A handler that talks to the network subscribes with `background=True` (its own task)
 - `"plugins"` permission: `self.ctx.run_tool(full_name, args)` calls another plugin's
