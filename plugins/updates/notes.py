@@ -5,6 +5,27 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.9.0", "date": "2026-12-26", "items": [
+        "A new phone app: a calm chat with one box to type or talk, your conversations in a menu at the side, and a "
+        "full screen for live calls. Light and dark.",
+        "Calls from the phone app work properly: each answer comes once, a slow answer still arrives, and the call "
+        "connects again by itself when the network drops.",
+        "Call Jarvis from your own mobile: dial your Telnyx number, type your PIN on the keypad and talk. It needs a "
+        "Telnyx account and is off until you set it up under Settings > Plugins > calls.",
+        "Jarvis hears of its own announcements as text to know about, never as instructions, when they quote an email, "
+        "an event or a page. Corrections you taught keep the capitals of the words that didn't change.",
+        "The rest came with 0.8.1, but wasn't told then. A new settings page: clear groups, a sentence under every "
+        "setting, a search, and no Save button. What you change is saved right away.",
+        "Everything that goes wrong is written down: errors, failed tools and failed tasks are on the talk log's "
+        "Mistakes tab and in the report for Claude, each with how often it happened.",
+        "Your memory is safer: an emptied or damaged \"About me.md\" no longer deletes what Jarvis knows, and many "
+        "lines removed at once can be put back for 30 days.",
+        "Fixed: the microphone could stay open after you pressed the talk key while Jarvis was speaking.",
+        "Fixed: answers to questions from your phone could be heard at the PC, and could open its microphone.",
+        "Fixed: two tasks using websites at the same time took over each other's page.",
+        "Fixed: \"wake me in 2 hours\", double calendar events and to-dos, and many sentences that started the wrong command.",
+        "Fixed: Jarvis no longer presses Ctrl+C in a terminal, where it could stop your program.",
+    ]},
     {"version": "0.8.3", "date": "2026-12-25", "items": [
         "Faster voice replies and startup: enabled first-clause streaming speech (PhraseAggregator) "
         "by default so Jarvis starts speaking 1-3 seconds sooner, skipped eager local Kokoro warm-up "

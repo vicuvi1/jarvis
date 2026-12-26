@@ -83,10 +83,15 @@ Haiku, easy to add many plugins over time.
   `plugins/calls`): `POST /api/call/ticket` issues 60 s single-use tickets for `GET /api/call/ws`
   (bi-directional binary audio + neural MP3 streaming with instant `interrupt` barge-in; Companion PWA
   uses it with automatic HTTP fallback). Telegram `/call` queries `call_link_request` and sends a one-tap
-  inline button to `https://<pc>:<port>/?tab=chat&call=1`. `plugins/calls` adds `allow_inbound_from_owner`
-  and `make_inbound_app` (`/telnyx/inbound`, optional `inbound_webhook_secret`): strictly matches caller
-  against normalized `your_mobile` (`hmac.compare_digest`), rejects all other callers immediately, and
-  disables inbound calls in private mode.
+  inline button to `https://<pc>:<port>/?tab=chat&call=1`. The page's half is `web/call.js`. The socket says
+  `asked` with the request id before it waits; after 60 s it says `late` and the answer comes on the event stream, so
+  each answer is shown once, by its request id.
+- Calling Jarvis from any phone line (`plugins/calls/inbound.py`, setting `allow_inbound_from_owner`, off by default): the user dials
+  their Telnyx number. It is on the public internet (Tailscale Funnel, its own port) and a caller's number can be forged, so keep all of
+  these: Telnyx's Ed25519 signature and a fresh timestamp on each webhook, the caller equal to `your_mobile`, the PIN on the keypad before
+  anything is heard (3 wrong hang up, 5 a day refuse until tomorrow), and a one-time token for the sound. Telnyx repeats webhooks: a call id
+  that is known is ignored, never refused. Questions go on bus topic `"ask"` with channel "phone", so a spoken yes approves nothing. Off in
+  private chat; counts for the month's cost, not for "Calls per day". Tests: `tests/test_inbound_calls.py`
 - Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
   OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
   confirm gate). https only, except localhost; keys in the keyring. Second opinions, dictation
