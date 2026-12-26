@@ -40,6 +40,7 @@ if sys.platform != "win32":
 
     _fake_module("pycaw")
     _fake_module("pycaw.pycaw", AudioUtilities=AudioUtilities)
+    _fake_module("comtypes", CoInitialize=lambda: None)  # voice/ducking.py calls it in its own thread
     _fake_module("winrt")
     _fake_module("winrt.windows")
     _fake_module("winrt.windows.media")
