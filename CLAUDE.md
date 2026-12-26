@@ -195,6 +195,9 @@ Haiku, easy to add many plugins over time.
 - Voice preview (`voice/profiles.py` `preview_voice`, `preview`): built from the fields as shown (`voice_draft` in `ui/app.py`) with the
   same `plan_speech` and `make_tts` call as a reply, says who really spoke, saves nothing; the user's names only go to the voice on
   this PC; a voice that is billed (OpenAI, Cartesia) is not previewed. Tests: `tests/test_voice_preview.py`
+- Hub and phones (2026-12-26): a picture shared from a phone or Telegram carries `"session"` (the device id, "telegram") and the hub
+  (`_shared_pictures`) gives it only to that session's next question. `scripts/restore.py` unpairs every phone in restored data
+  (`core/backup.py` `unpair_restored_phones`): an older backup would pair an unpaired phone again. Tests: `tests/test_hub_devices.py`
 - Before a release (`scripts/check_phone_app.py`, used by `.github/workflows/release.yml`): exactly one `phone/Jarvis-<x.y.z>.apk`, not
   newer than the release, its SHA-256 printed. `tests/test_release_evidence.py` also checks the inner parts of edge-tts that
   `voice/edge.py` uses and that the installed package says the checkout's version. The `engine` test fixture ends what is

@@ -641,7 +641,7 @@ class TelegramPlugin(BasePlugin):
         if not data:
             await self.tell(owner, "I couldn't download that photo (it may be too large).")
             return False
-        picture = {"data": data, "problem": "Jarvis can't take pictures right now"}
+        picture = {"data": data, "problem": "Jarvis can't take pictures right now", "session": "telegram"}
         await self.ctx.bus.publish("shared_picture", picture)
         if picture["problem"]:
             await self.tell(owner, picture["problem"])

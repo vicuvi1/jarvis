@@ -140,7 +140,10 @@ class JarvisHub:
         self.router: Router | None = None
         self.confirm: ConfirmGate | None = None
         self.sessions = SessionPool()
-        self._shared_picture: tuple[float, str, str] | None = None
+        # A picture waits for the next question of the session that shared it ("session" in the
+        # event: the phone's device id, "telegram"): never for another device's. One shared
+        # without a session ("") goes with the next question, as before.
+        self._shared_pictures: dict[str, tuple[float, str, str]] = {}
         self._unsubs: list = []
 
     async def start(self):
@@ -211,7 +214,7 @@ class JarvisHub:
             picture["problem"] = "Send a JPEG, PNG, or WebP picture up to 15 MB."
             return
         encoded = base64.b64encode(bytes(data)).decode("ascii")
-        self._shared_picture = (time.monotonic(), encoded, media_type)
+        self._shared_pictures[str(picture.get("session") or "")] = (time.monotonic(), encoded, media_type)
         picture["problem"] = ""
 
     async def _on_phone_control(self, request: dict):
@@ -381,9 +384,11 @@ class JarvisHub:
         if blocks := plugin_data_blocks(volatile):
             user_content += f"\n\n{blocks}"
         before = len(session.messages)
-        picture = self._shared_picture
-        if picture and time.monotonic() - picture[0] <= PICTURE_TTL_SECS:
-            self._shared_picture = None
+        fresh = time.monotonic() - PICTURE_TTL_SECS
+        self._shared_pictures = {who: one for who, one in self._shared_pictures.items() if one[0] >= fresh}
+        owner = session.key.split(":", 1)[-1]  # the phone's device id, "telegram"
+        picture = self._shared_pictures.pop(owner, None) or self._shared_pictures.pop("", None)
+        if picture:
             _, b64, media_type = picture
             session.messages.append({
                 "role": "user",
@@ -403,7 +408,6 @@ class JarvisHub:
                 ],
             })
         else:
-            self._shared_picture = None
             session.messages.append({"role": "user", "content": user_content})
 
         tools = claude_tools_for(self.manager)
