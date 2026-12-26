@@ -24,6 +24,18 @@ from voice.engine import CLAUDE_UNREACHABLE, VoiceEngine
 from voice.push_to_talk import PushToTalkGate
 
 
+def settle(voice):
+    """End what the engine still had scheduled (a reply on its way to the bus, the microphone
+    watch) before its loop is closed: a coroutine that never ran would be "never awaited"."""
+    async def end_all():
+        waiting = [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
+        for task in waiting:
+            task.cancel()
+        await asyncio.gather(*waiting, return_exceptions=True)
+
+    voice.run(end_all())
+
+
 @pytest.fixture
 def engine():
     events = []
@@ -31,8 +43,7 @@ def engine():
     voice = VoiceEngine(events.append, manager, mcp=None)
     voice.events = events
     yield voice
-    if voice.watch_task:
-        voice.loop.call_soon_threadsafe(voice.watch_task.cancel)
+    settle(voice)
     voice.loop.call_soon_threadsafe(voice.loop.stop)
     while voice.loop.is_running():
         time.sleep(0.01)

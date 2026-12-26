@@ -66,7 +66,11 @@ not changed here. Whether real quiet endings are *recognised* better needs real 
 
 ## Tests
 
-16 new tests in `tests/test_microphone_choice.py`; no existing expectation changed.
+16 new tests in `tests/test_microphone_choice.py`. One existing expectation changed (found by the
+full run afterwards): `tests/test_desktop_app.py::test_gain_clips_instead_of_wrapping` expected a
++12 dB gain on a sample of 30,000 to be cut flat at exactly full scale; with the limiter it ends
+just under it, and with `GAIN_LIMITER = False` it is the old value. So a manual gain keeps its
+dB for everything that fits, but its loudest peaks are now limited instead of clipped.
 
 ## Roll back
 

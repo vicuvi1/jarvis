@@ -195,6 +195,10 @@ Haiku, easy to add many plugins over time.
 - Voice preview (`voice/profiles.py` `preview_voice`, `preview`): built from the fields as shown (`voice_draft` in `ui/app.py`) with the
   same `plan_speech` and `make_tts` call as a reply, says who really spoke, saves nothing; the user's names only go to the voice on
   this PC; a voice that is billed (OpenAI, Cartesia) is not previewed. Tests: `tests/test_voice_preview.py`
+- Before a release (`scripts/check_phone_app.py`, used by `.github/workflows/release.yml`): exactly one `phone/Jarvis-<x.y.z>.apk`, not
+  newer than the release, its SHA-256 printed. `tests/test_release_evidence.py` also checks the inner parts of edge-tts that
+  `voice/edge.py` uses and that the installed package says the checkout's version. The `engine` test fixture ends what is
+  scheduled (`settle`) before it closes the loop
 - A phone call's mode (`call.mode` in `plugins/companion/web/call.js`): "live" (the WebRTC line) or "turns"; when it has to take turns
   the page says so once. The live page test asserts "live" before it waits for words, so a fallback fails at once
 - The yes card names the decision (`YES_KINDS` in `ui/web/activity.js`: heading and button per tool, else "Before I do this" /

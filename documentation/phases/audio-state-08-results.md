@@ -45,7 +45,10 @@ that was already on its way when the voice stopped.
 
 ## Tests
 
-10 new tests in `tests/test_audio_state.py`; no existing expectation changed.
+10 new tests in `tests/test_audio_state.py`. One existing expectation changed (found by the full
+run afterwards): `tests/test_every_size.py::test_the_broken_page_comes_and_goes` sent `idle`
+straight after `broken` and expected the fault to go; it now expects the fault to stay until
+`loading` and then `idle`, which is what the engine sends for every restart.
 
 ## Roll back
 

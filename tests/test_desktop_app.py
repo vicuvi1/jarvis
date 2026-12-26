@@ -56,8 +56,13 @@ def test_auto_gain_ignores_a_key_click_and_is_capped():
     assert gain_db_for(np.full(16000, 3, dtype=np.int16), "auto") == 30.0
 
 
-def test_gain_clips_instead_of_wrapping():
+def test_gain_clips_instead_of_wrapping(monkeypatch):
     loud = np.array([30000, -30000], dtype=np.int16)
+    # Since the limiter (microphone 06) the part that would pass full scale is turned down to
+    # just under it instead of being cut flat there; it still never wraps to the other sign.
+    up, down = (int(sample) for sample in apply_gain(loud, 12))
+    assert 29000 < up <= 32767 and -32768 <= down < -29000
+    monkeypatch.setattr("voice.audio.GAIN_LIMITER", False)
     assert list(apply_gain(loud, 12)) == [32767, -32768]
 
 
