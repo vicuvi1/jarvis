@@ -244,7 +244,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .chips { display: flex; gap: 8px; margin: 0 -12px 10px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
 .chips button { flex: none; border-color: var(--line); border-radius: var(--r-full); font-weight: 500; color: var(--soft); }
-#start[hidden] ~ #dock .chips { display: none; }
+#start[hidden] ~ #dock .chips, #dock .needs:not(:empty) ~ .chips { display: none; }
 .composer { display: grid; gap: 2px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--surface-1); box-shadow: var(--shadow-soft); }
 .composer:focus-within { border-color: var(--line-strong); }
 #ask { display: block; min-height: 40px; max-height: 9.5rem; padding: 8px 10px 4px; border: 0; border-radius: var(--r-md); background: none; resize: none; line-height: 1.4; outline: none; }

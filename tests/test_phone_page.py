@@ -762,6 +762,55 @@ async def test_a_call_shows_each_answer_once_and_speaks_the_late_ones(companion,
     await use(companion, USUAL, go, args=FAKE_MICROPHONE)
 
 
+async def test_links_shared_text_the_return_key_and_disconnecting(companion, app):  # noqa: F811
+    asked = []
+
+    async def on_ask(question):
+        asked.append(question["text"])
+        await companion.manager.bus.publish("reply", {"text": "Done.", "request_id": question["request_id"]})
+
+    companion.manager.bus.subscribe("ask", on_ask)
+
+    def go(phone):
+        page = phone.page
+        page.goto(f"{phone.url}/?tab=control")  # a notification or the home screen's shortcut
+        expect(page.locator("#tab-control")).to_be_visible()
+        page.goto(f"{phone.url}/?text=Read+this&url=https%3A%2F%2Fexample.org%2Fa")  # "Share" in another app
+        expect(page.locator("#ask")).to_have_value("Read this https://example.org/a")
+        page.wait_for_timeout(500)
+        assert asked == [], "shared text is only filled in"
+        page.fill("#ask", "What time is it?")
+        page.press("#ask", "Enter")
+        expect(page.locator("#chat .msg.jarvis")).to_have_text("Done.")
+        read = page.locator("#chat .acts [aria-label='Read aloud']")
+        read.click()
+        expect(read).to_have_class(re.compile("did"))
+        read.click()
+        expect(read).not_to_have_class(re.compile("did"))
+        phone.open("settings")
+        expect(page.locator("#fact-name")).to_have_text("My phone")
+        page.click("#enter-switch")
+        phone.open("chat")
+        page.fill("#ask", "one")
+        page.press("#ask", "Enter")
+        page.keyboard.type("two")
+        expect(page.locator("#ask")).to_have_value("one\ntwo")
+        phone.open("settings")
+        page.click("#disconnect")
+        expect(page.locator("#sure")).to_be_visible()
+        page.click("#sure-no")
+        expect(page.locator("#sure")).to_be_hidden()
+        assert page.evaluate("localStorage.getItem('jarvis-token')")
+        page.click("#disconnect")
+        page.click("#sure-yes")
+        expect(page.locator("#pair")).to_be_visible()
+        assert page.evaluate("localStorage.getItem('jarvis-token')") is None
+
+    await use(companion, USUAL, go)
+    assert asked == ["What time is it?"]
+    assert companion.phones() == []
+
+
 async def test_light_and_dark_follow_the_phone_or_the_choice_in_settings(companion, app):  # noqa: F811
     def go(phone):
         page = phone.page

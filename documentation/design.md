@@ -63,5 +63,14 @@ errors and text that is cut off. `--only home,board` takes just those.
 - The hologram stays the main view. The layout is the user's pick from 39 drafts (numbers 37 to 39), and the simple chat stays beside it.
 - Lime, blue and purple were three looks from three phases. They became one accent, and the user picks its colour since the glass look.
 - The menu is in groups with icons: what you open, what Jarvis keeps about you, then private chat and settings.
-- The phone app (`plugins/companion/web`) has the window's glass look since 2026-12-25: `tokens.css` and the font are the same files, only `app.css` is its own. Every button is at least 44 px.
+- The phone app (`plugins/companion/web`) has its own look since 2026-12-26, the user's wish: calm like the chat apps they
+  like on a phone. Warm paper or warm charcoal (it follows the phone; Settings can fix one), one conversation, a greeting in a
+  serif on the empty screen, one rounded box at the bottom with plus, voice note and call. What you said is in a soft bubble,
+  what Jarvis says is plain serif text with small buttons under it (copy, read aloud, share). Everything else is in the menu
+  on the left (New chat, Tasks, Control, Files, Search, earlier chats, Settings); choices come as sheets from the bottom; a
+  call has its own screen with one ring that shows listening, thinking and speaking. Hairlines, not cards: only what waits
+  for a yes has a border. `app.css` has the phone's own values under the window's token names (it doesn't load
+  `tokens.css`, so the window can change without the phone), text in rem (Settings: three sizes), and Source Serif 4 (SIL
+  Open Font License, `web/fonts/OFL.txt`) next to Urbanist. Every button is at least 44 px; `tests/test_phone_page.py`
+  checks that, the contrast of the phone's colours in both themes, and that `sw.js` and the server know every file.
 - The offline inbox page (`brief.html`) keeps its own look for now.
