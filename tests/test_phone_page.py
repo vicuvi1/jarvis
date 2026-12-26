@@ -422,7 +422,7 @@ async def test_a_message_shows_above_an_open_window(companion, app):  # noqa: F8
 
 
 async def test_talking_hands_free_keeps_the_first_word(companion, app, tmp_path, monkeypatch):  # noqa: F811
-    """A made-up microphone: 2 s of quiet, 1.5 s of a tone, quiet. What reaches the PC has the whole tone,
+    """A made-up microphone: 4 s of quiet (a busy PC needs a while until "Listening"), 1.5 s of a tone, quiet. What reaches the PC has the whole tone,
     with some quiet before it, and the answer is written in the chat."""
     import wave
 
@@ -430,13 +430,13 @@ async def test_talking_hands_free_keeps_the_first_word(companion, app, tmp_path,
 
     from voice.voice_note import decode
 
-    rate, quiet = 48000, np.zeros(48000 * 2, np.int16)
+    rate, quiet = 48000, np.zeros(48000 * 4, np.int16)
     tone = (np.sin(np.arange(int(rate * 1.5)) * 2 * np.pi * 300 / rate) * 12000).astype(np.int16)
     with wave.open(str(tmp_path / "mic.wav"), "wb") as file:
         file.setnchannels(1)
         file.setsampwidth(2)
         file.setframerate(rate)
-        file.writeframes(np.concatenate([quiet, tone, quiet, quiet, quiet]).tobytes())
+        file.writeframes(np.concatenate([quiet, tone, quiet, quiet]).tobytes())
     heard = []
 
     async def hear(audio):
@@ -452,7 +452,7 @@ async def test_talking_hands_free_keeps_the_first_word(companion, app, tmp_path,
     def go(phone):
         phone.page.click("#call")
         expect(phone.page.locator("#call-screen")).to_be_visible()
-        expect(phone.page.locator("#chat .msg.jarvis")).to_have_text("Ten past six.", timeout=15000)
+        expect(phone.page.locator("#chat .msg.jarvis")).to_have_text("Ten past six.", timeout=20000)
         expect(phone.page.locator("#call-words")).to_have_text("Ten past six.")
         phone.page.wait_for_timeout(3500)  # the event stream had its time to bring the same answer again
         expect(phone.page.locator("#chat .msg.jarvis")).to_have_count(1)
@@ -466,6 +466,29 @@ async def test_talking_hands_free_keeps_the_first_word(companion, app, tmp_path,
     loud = np.flatnonzero(np.abs(heard[0]) > 1500)
     assert loud[0] > 16000 * 0.2, "the recording began before the first word"
     assert (loud[-1] - loud[0]) / 16000 > 1.3
+
+
+async def test_a_loud_beginning_is_not_a_cough(companion, app):  # noqa: F811
+    """One loud sound, then the sentence goes on more quietly: it is one recording, not started again."""
+    def go(phone):
+        page = phone.page
+        page.evaluate("""() => {
+          window.starts = 0;
+          const listen = window.callListen;
+          window.callListen = () => { window.starts += 1; listen(); };
+          window.level = () => 0;
+        }""")
+        page.click("#call")
+        wait_until(page, "call.state === 'listening'")
+        page.wait_for_timeout(300)
+        page.evaluate("window.level = () => 0.6")
+        wait_until(page, "call.loudAt > 0")
+        page.evaluate("window.level = () => 0.06")
+        page.wait_for_timeout(1500)
+        assert page.evaluate("window.starts") == 1 and page.evaluate("call.state") == "listening"
+        assert page.evaluate("call.quietSince") == 0, "still talking"
+
+    await use(companion, USUAL, go, args=FAKE_MICROPHONE)
 
 
 SLOW_MICROPHONE = """() => {

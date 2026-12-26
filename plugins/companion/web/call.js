@@ -511,8 +511,10 @@ function callTick() {
   }
   if (call.state !== "listening") return;
   showLevel(loud);
-  if (!call.loudAt) call.floor = call.floor * 0.95 + loud * 0.05;
-  if (loud > Math.max(0.02, call.floor * 3)) {
+  const talking = loud > Math.max(0.02, call.floor * 3);
+  // Only what isn't speech counts as the room: else a loud first sound makes the rest of the sentence "quiet"
+  if (!call.loudAt && !talking) call.floor = call.floor * 0.95 + loud * 0.05;
+  if (talking) {
     call.loudAt = call.loudAt || now;
     call.quietSince = 0;
   } else if (call.loudAt) call.quietSince = call.quietSince || now;

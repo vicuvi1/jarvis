@@ -10,6 +10,7 @@ NOTES = [
         "\"New update ready\". Tap Update, and it gets the new app from your PC. It is also in the app's Settings.",
         "Getting the app for the first time is easier too: scan the code under More, Your phone with your phone's "
         "camera and tap \"Get the Jarvis app\".",
+        "Calls from the phone's browser no longer lose your first words when you begin loudly and go on quietly.",
     ]},
     {"version": "0.9.7", "date": "2026-12-26", "items": [
         "Much faster read-aloud after seeing an answer: Edge TTS now pre-connects and configures "
