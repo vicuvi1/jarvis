@@ -20,6 +20,7 @@ also kept there as "About me.md", and the user's edits of that file come back (f
 once a minute and after each change, never while Claude waits for its prompt.
 """
 import asyncio
+import difflib
 import json
 import re
 import time
@@ -65,6 +66,14 @@ SUGGEST_MIN_SENTENCES = 5
 MAX_SENTENCES = 300
 MAX_SUGGESTIONS = 5
 SUGGESTIONS_KEPT_SECS = 3 * 86400
+# "Keep them", "save all" mean the suggestions only this long after Jarvis listed them.
+OFFER_SECS = 120
+# Lines of About me.md that went missing together: kept for "Put back" from this many on,
+# when they are more than half of the memories. An edited line is the old one changed this much.
+MANY_GONE = 3
+SAME_LINE = 0.6
+REMOVED_IN_FILE = "Removed in About me.md"
+REMOVED_KEPT_SECS = 30 * 86400
 COUNT_WORDS = ["no", "one", "two", "three", "four", "five"]
 WHICH = r"(?P<which>first|second|third|fourth|fifth|last|one|two|three|four|five|[1-5])"
 SKIP_ONE = rf"(?:skip|drop|discard|don't save|do not save) (?:the )?(?:number )?{WHICH}(?: one)?"
@@ -97,7 +106,7 @@ TIDY_SYSTEM = (
 )
 # "call me boss", "my name is Victor": how the window greets the user.
 CALL_ME = re.compile(r"\bcall me (?!when|if|at|on|back|later)([\w'-]+)", re.IGNORECASE)
-NAME_IS = re.compile(r"\bname is ([\w'-]+)", re.IGNORECASE)
+NAME_IS = re.compile(r"\bmy name is ([\w'-]+)", re.IGNORECASE)
 GROUP_LINE = re.compile(r"\s*\[?(\d+\]?(?:\s*,\s*\[?\d+\]?)+)\s*:\s*(.+)")
 
 
@@ -247,14 +256,18 @@ class MemoryPlugin(BasePlugin):
         migrate_facts(self.ctx.store)
         # What a forgotten fact was tidied from; its number may belong to a newer fact by now.
         self.ctx.store.execute(
-            "DELETE FROM old_facts WHERE became IN (SELECT id FROM memories WHERE created > tidied) "
-            "OR became NOT IN (SELECT id FROM memories UNION SELECT id FROM old_facts)")
+            "DELETE FROM old_facts WHERE became != 0 AND ("
+            "became IN (SELECT id FROM memories WHERE created > tidied) "
+            "OR became NOT IN (SELECT id FROM memories UNION SELECT id FROM old_facts))")
         if "due" not in [column[1] for column in self.ctx.store.execute("PRAGMA table_info(memories)")]:
             self.ctx.store.execute("ALTER TABLE memories ADD COLUMN due TEXT")
         prepare_pins(self.ctx.store, "memories")
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS folder_state (path TEXT, written REAL, mtime REAL)")
+        self.ctx.store.execute("DELETE FROM old_facts WHERE became = 0 AND tidied < ?",
+                               (time.time() - REMOVED_KEPT_SECS,))
         self.folder_problem = ""
+        self.offered = 0.0
         self.syncing = asyncio.Lock()
         self.question = ""
         self.project: str | None = None
@@ -324,6 +337,7 @@ class MemoryPlugin(BasePlugin):
             current, changed = await asyncio.to_thread(folder.read, path)
             if current is not None and changed != mtime:
                 self.take_edits(folder.facts_in(current, MAX_FACT_LENGTH), written)
+                written = time.time()
             shown = [text for _, _, text in self.facts() if not folder.looks_secret(text)]
             wanted = folder.as_markdown(shown, time.time())
             if current is None or (folder.facts_in(current, MAX_FACT_LENGTH)
@@ -336,26 +350,48 @@ class MemoryPlugin(BasePlugin):
             self.ctx.store.execute("INSERT INTO folder_state VALUES (?, ?, ?)",
                                    (str(path), written, mtime))
             self.folder_problem = ""
-        except (OSError, UnicodeError) as error:  # not there, or not written as UTF-8
+        except UnicodeError:
+            error = f"{folder.FILE_NAME} isn't saved as UTF-8 text, so it is left as it is."
+            if error != self.folder_problem:
+                self.ctx.log.warning(f"Memory folder: {error}")
+            self.folder_problem = error
+        except OSError as error:
             if str(error) != self.folder_problem:
                 self.ctx.log.warning(f"Memory folder: {error}")
             self.folder_problem = str(error)
 
     def take_edits(self, file_facts: list[str], written: float):
-        """Make the saved facts what the file says. Kept anyway: facts saved since the file was
-        last written, and facts that aren't read from the file (they look like a password, are
-        too long, or the file is full)."""
-        wanted = {fact.lower() for fact in file_facts}
-        known = set()
-        for fact_id, ts, text in self.facts():
-            known.add(text.rstrip(".").lower())
-            if (text.rstrip(".").lower() not in wanted and ts <= written
-                    and not folder.looks_secret(text) and len(text) <= MAX_FACT_LENGTH
-                    and len(file_facts) < folder.MAX_FACTS):
-                self.forget(fact_id, sync=False)
-        for fact in file_facts:
-            if fact.lower() in known:  # perhaps as a project's memory or a commitment
-                continue
+        """Make the saved facts what the file says. Kept anyway: facts saved since the file and
+        the memory last agreed, and facts that aren't read from the file (they look like a
+        password, are too long, or the file is full). A file without any fact removes nothing:
+        it is empty or damaged far more often than meant. A changed line changes its own memory,
+        so a commitment stays one; many lines gone together can be put back."""
+        rows = self.memories()
+        known = {row["text"].rstrip(".").lower(): row for row in rows}
+        in_file = {fact.lower(): fact for fact in file_facts}
+        for key, fact in in_file.items():
+            if key in known and known[key]["text"].rstrip(".") != fact:
+                self.ctx.store.execute("UPDATE memories SET text = ?, updated = ? WHERE id = ?",
+                                       (fact, time.time(), known[key]["id"]))
+        new = [fact for fact in file_facts if fact.lower() not in known]
+        gone = [row for row in rows
+                if file_facts and row["text"].rstrip(".").lower() not in in_file
+                and row["created"] <= written and not folder.looks_secret(row["text"])
+                and len(row["text"]) <= MAX_FACT_LENGTH and len(file_facts) < folder.MAX_FACTS]
+        for row in list(gone):
+            edited = difflib.get_close_matches(row["text"], new, 1, SAME_LINE)
+            if edited and not folder.looks_secret(edited[0]):
+                self.ctx.store.execute("UPDATE memories SET text = ?, updated = ? WHERE id = ?",
+                                       (edited[0], time.time(), row["id"]))
+                new.remove(edited[0])
+                gone.remove(row)
+        keep = len(gone) >= MANY_GONE and len(gone) > len(rows) / 2
+        for row in gone:
+            if keep:
+                self.ctx.store.execute("INSERT INTO old_facts VALUES (?, ?, ?, 0, ?, ?)", (
+                    row["id"], row["created"], row["text"], time.time(), json.dumps(row)))
+            self.forget(row["id"], sync=False)
+        for fact in new:
             self.remember(fact, source="folder", why="Written in About me.md", sync=False)
 
     def last_tidy(self) -> tuple[str | None, float]:
@@ -400,8 +436,14 @@ class MemoryPlugin(BasePlugin):
         self.sync_soon()
 
     def tidied(self) -> list[dict]:
-        """What tidying changed, newest first: the fact now, and the ones it replaced."""
+        """What tidying changed, newest first: the fact now, and the ones it replaced. First
+        of all (id 0) the lines that went missing from About me.md together."""
         changes = []
+        removed = self.ctx.store.execute(
+            "SELECT text, tidied FROM old_facts WHERE became = 0 ORDER BY id").fetchall()
+        if removed:
+            changes.append({"id": 0, "ts": max(ts for _, ts in removed), "text": REMOVED_IN_FILE,
+                            "was": [text for text, _ in removed]})
         for fact_id, ts, text in reversed(self.facts()):
             old = [row[0] for row in self.ctx.store.execute(
                 "SELECT text FROM old_facts WHERE became = ? ORDER BY id", (fact_id,))]
@@ -410,7 +452,10 @@ class MemoryPlugin(BasePlugin):
         return changes
 
     def put_back(self, fact_id: int):
-        """Undo one merge: the old facts return and the merged one goes."""
+        """Undo one merge: the old facts return and the merged one goes. With 0: the
+        lines removed in About me.md return. An old fact whose number a newer one has by now
+        gets a new number. About me.md doesn't have them yet, so its next reading removes
+        nothing (written = 0)."""
         old = self.ctx.store.execute(
             "SELECT id, ts, text, row FROM old_facts WHERE became = ?", (fact_id,)).fetchall()
         if not old:
@@ -420,9 +465,13 @@ class MemoryPlugin(BasePlugin):
         for old_id, ts, text, row in old:
             saved = json.loads(row) if row else {"id": old_id, "text": text, "created": ts, "updated": ts}
             names = [name for name in COLUMNS if name in saved]
+            if self.memory(saved["id"]):
+                names.remove("id")
             self.ctx.store.execute(
                 f"INSERT INTO memories ({', '.join(names)}) VALUES ({', '.join('?' * len(names))})",
                 [saved[name] for name in names])
+        self.ctx.store.execute("UPDATE folder_state SET written = 0")
+        self.sync_soon()
 
     def last_run(self) -> tuple[str | None, float]:
         """The day and time of the last suggestion run (None, 0 before the first)."""
@@ -460,6 +509,7 @@ class MemoryPlugin(BasePlugin):
         for number, fact in enumerate(found, start=1):
             self.ctx.store.execute("INSERT INTO suggestions VALUES (?, ?, ?)", (number, now, fact))
         if found:
+            self.offered = time.time()
             things = "thing" if len(found) == 1 else "things"
             await self.ctx.bus.publish(
                 "announce", f"I noticed {COUNT_WORDS[len(found)]} {things} worth remembering "
@@ -872,7 +922,7 @@ class MemoryPlugin(BasePlugin):
 
     async def remember_intent(self, match: IntentMatch) -> str | None:
         fact = match.groups["fact"]
-        if len(fact) > MAX_FACT_LENGTH:
+        if len(fact) > MAX_FACT_LENGTH or match.text.rstrip().endswith("?"):
             return None
         if folder.looks_secret(fact):
             return "I don't keep passwords, codes or card numbers."
@@ -899,6 +949,7 @@ class MemoryPlugin(BasePlugin):
         if not waiting:
             return None if match.text.lower().startswith("what") else (
                 "I have nothing new to suggest.")
+        self.offered = time.time()
         listed = " ".join(f"{number}: {as_you(text)}." for number, text in waiting)
         return (f"I noticed: {listed} Say save all, skip all, or save or skip one by its "
                 "number.")
@@ -918,13 +969,19 @@ class MemoryPlugin(BasePlugin):
         self.ctx.store.execute("DELETE FROM suggestions WHERE number = ?", (number,))
         return text
 
+    def just_offered(self) -> bool:
+        """Jarvis told or listed its suggestions a moment ago, so "keep them" means those."""
+        return time.time() - self.offered <= OFFER_SECS
+
     def left_note(self) -> str:
         left = len(self.suggestions())
+        if left:
+            self.offered = time.time()
         return f" {COUNT_WORDS[left].capitalize()} more waiting." if left else ""
 
     async def save_all_intent(self, match: IntentMatch) -> str | None:
         waiting = self.suggestions()
-        if not waiting:
+        if not waiting or not self.just_offered():
             return None
         for number, _ in waiting:
             self.remember(self.take_suggestion(number), "suggested", "You said yes to my suggestion")
@@ -932,14 +989,14 @@ class MemoryPlugin(BasePlugin):
         return f"Saved {count}."
 
     async def skip_all_intent(self, match: IntentMatch) -> str | None:
-        if not self.suggestions():
+        if not self.suggestions() or not self.just_offered():
             return None
         self.ctx.store.execute("DELETE FROM suggestions")
         return "Okay, I won't save them."
 
     async def save_one_intent(self, match: IntentMatch) -> str | None:
         number = self.waiting_number(match.groups["which"])
-        if number is None:
+        if number is None or not self.just_offered():
             return None
         fact = self.take_suggestion(number)
         self.remember(fact, "suggested", "You said yes to my suggestion")
@@ -947,7 +1004,7 @@ class MemoryPlugin(BasePlugin):
 
     async def skip_one_intent(self, match: IntentMatch) -> str | None:
         number = self.waiting_number(match.groups["which"])
-        if number is None:
+        if number is None or not self.just_offered():
             return None
         self.take_suggestion(number)
         return f"Skipped.{self.left_note()}"

@@ -10,7 +10,7 @@ from difflib import SequenceMatcher
 
 NAME = "jarvis"
 SIMILAR = 0.8
-GREETINGS = {"hey", "hi", "hello", "ok", "okay", "yo", "so"}
+GREETINGS = {"hey", "hi", "hello", "ok", "okay", "yo", "so", "hei", "salut", "băi", "bai", "măi", "mai"}
 NAME_AT_THE_END = re.compile(rf",\s*{NAME}\s*([.!?]*)$", re.IGNORECASE)
 
 

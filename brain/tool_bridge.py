@@ -174,7 +174,10 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=
             source_name, tool_name = full_name.split("__", 1)
             if confirm.voice_waiting:
                 log_tool_call(source.db, source_name, tool_name, args, "refused: another waits")
-                await params.result_callback(ANOTHER_ACTION_WAITING)
+                await params.result_callback(
+                    ANOTHER_ACTION_WAITING,
+                    properties=FunctionCallResultProperties(run_llm=False),
+                )
                 return
             if not tool.target and routine_navigation(full_name, args):
                 await params.result_callback(result_text(await source.run_tool(full_name, args)))
@@ -186,7 +189,10 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=
                 return
             if confirm.voice_waiting:
                 log_tool_call(source.db, source_name, tool_name, args, "refused: another waits")
-                await params.result_callback(ANOTHER_ACTION_WAITING)
+                await params.result_callback(
+                    ANOTHER_ACTION_WAITING,
+                    properties=FunctionCallResultProperties(run_llm=False),
+                )
                 return
             log_tool_call(source.db, source_name, tool_name, args, "asked for a yes")
             prompt = confirm_prompt(tool, args | {"verified_target": target})

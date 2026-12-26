@@ -295,7 +295,12 @@ async def run_call(call: dict, session: CallSession, events, *, stt=None, tts=No
     in_app = bool(call.get("app"))
     turns = CallTurns(session, events, in_app)
     if in_app:
-        hears, speaks, audio = await asyncio.to_thread(app_ends, call)
+        try:
+            hears, speaks, audio = await asyncio.to_thread(app_ends, call)
+        except BaseException:
+            if http:
+                await http.close()
+            raise
     else:
         audio = None
         hears, speaks = phone_ends(call, session, turns)

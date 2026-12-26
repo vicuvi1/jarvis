@@ -12,6 +12,7 @@ from tests.test_phone_app import app  # noqa: F401
 from ui.phone_control import PhoneControl
 
 SMALLEST, USUAL = (320, 568), (390, 844)
+GALAXY = (384, 824)  # the user's Galaxy S23 Ultra, with Jarvis on the Home Screen
 THINGS = [{"id": "light.desk", "name": "Desk lamp", "state": "on", "brightness": 60},
           {"id": "light.hall", "name": "Hall", "state": "off"},
           {"id": "switch.kettle", "name": "Kettle", "state": "off"},
@@ -94,7 +95,7 @@ async def test_every_page_fits_a_phone(companion, app, monkeypatch):  # noqa: F8
     waiting(companion.manager)
 
     def look(phone):
-        for size in (USUAL, SMALLEST):
+        for size in (USUAL, GALAXY, SMALLEST):
             phone.page.set_viewport_size({"width": size[0], "height": size[1]})
             for tab in ("home", "chat", "control", "tasks", "files"):
                 phone.open(tab)
@@ -180,6 +181,47 @@ async def test_a_question_and_its_answer(companion, app):  # noqa: F811
         assert re.search("Two meetings", phone.page.inner_text("#chat")) and phone.sticks_out() == []
 
     await use(companion, USUAL, talk)
+
+
+async def test_an_answer_grows_while_it_is_written(companion, app):  # noqa: F811
+    bus, loop, asked = companion.manager.bus, asyncio.get_running_loop(), []
+
+    async def on_ask(question):
+        asked.append(question["request_id"])
+        # Before the page even has the answer to its request
+        await bus.publish("reply_part", {**question, "text": "", "step": "Check today's calendar"})
+
+    bus.subscribe("ask", on_ask)
+
+    def tell(topic, **event):
+        asyncio.run_coroutine_threadsafe(bus.publish(topic, {"request_id": asked[-1], "channel": "phone", **event}), loop).result(5)
+
+    def talk(phone):
+        chat, last = phone.page.locator("#chat"), phone.page.locator("#chat .msg.jarvis").last
+        phone.page.click("#chips button")
+        expect(last).to_have_text("Check today's calendar…")
+        long = "Two meetings.\n---\n" + "\n".join(f"- Meeting {n}" for n in range(60))
+        tell("reply_part", text=long, step="")
+        expect(last.locator("li")).to_have_count(60)
+        assert last.get_attribute("aria-busy") == "true" and "calendar" not in last.inner_text()
+        place = "node => node.scrollHeight - node.scrollTop - node.clientHeight"
+        assert chat.evaluate(place) < 2, "it follows the answer down"
+        chat.evaluate("node => (node.scrollTop = 0)")
+        tell("reply_part", text="Two.\n---\n| Time | What |\n|---|---|\n| 10:00 | Call |\n| 14:00 | Sem", step="")
+        expect(last.locator("tr")).to_have_count(2)
+        assert "|" not in last.inner_text()
+        tell("reply_part", text=long, step="")
+        expect(last.locator("li")).to_have_count(60)
+        chat.evaluate("node => (node.scrollTop = 0)")
+        tell("reply_part", text=long + "\n- One more", step="")
+        expect(last.locator("li")).to_have_count(61)
+        assert chat.evaluate("node => node.scrollTop") == 0, "someone who reads the start stays there"
+        tell("reply", text="Two meetings.")
+        expect(last).to_have_text("Two meetings.")
+        assert last.get_attribute("aria-busy") is None and chat.locator(".msg").count() == 2
+        assert phone.sticks_out() == []
+
+    await use(companion, GALAXY, talk)
 
 
 IPHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "

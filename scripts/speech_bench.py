@@ -66,7 +66,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--json", action="store_true")
-    parser.add_argument("--sheet", type=Path, help="write the listening score sheet and key here")
+    parser.add_argument("--sheet", type=Path, help="write the listening score sheet here (the key goes to <folder>-key)")
     parser.add_argument("--db", type=Path, help="a jarvis.db to read (never written)")
     parser.add_argument("--real", choices=("natural", "kokoro", "piper", "edge"))
     parser.add_argument("--allow-online", action="store_true")
@@ -77,8 +77,10 @@ def main():
         pairs = bench.listening_pairs(corpus)
         args.sheet.mkdir(parents=True, exist_ok=True)
         (args.sheet / "listening-score-sheet.md").write_text(bench.score_sheet(pairs), encoding="utf-8")
-        (args.sheet / "listening-key.md").write_text(bench.answer_key(pairs), encoding="utf-8")
-        print(f"Wrote the score sheet and its key to {args.sheet}")
+        key = bench.key_path(args.sheet)
+        key.parent.mkdir(parents=True, exist_ok=True)
+        key.write_text(bench.answer_key(pairs), encoding="utf-8")
+        print(f"Wrote the score sheet to {args.sheet} and its key to {key.parent}")
         return
     if args.db:
         from core.baseline import open_read_only

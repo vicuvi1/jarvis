@@ -159,8 +159,9 @@ class WakeWordGate(PushToTalkGate):
 
     async def press(self):
         """The talk key while a turn is already open by itself: from now on the key decides when
-        it ends. What was said so far stays."""
-        self.follow_up_until = 0.0  # opened for a reply this turn just ended
+        it ends. What was said so far stays. The time to speak without the key is over: the
+        engine opens it again when this turn allows it."""
+        self.follow_up_until = 0.0
         if not self.by_wake:
             before = self._recent_tail(int(PRE_ROLL_SECS * SAMPLE_RATE))
             if len(before) and not self.held:

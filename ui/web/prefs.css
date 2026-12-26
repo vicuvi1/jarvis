@@ -27,11 +27,53 @@
 .connection.missing .connection-state { color: var(--warning); }
 .connection.bad .connection-state { color: var(--danger); }
 
-.modes { display: grid; gap: 12px; }
-.mode { display: grid; gap: 4px; margin: 0; padding: 10px 14px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); }
-.mode legend { padding: 0 6px; font-weight: 600; font-size: var(--fs-ui); }
-.mode label { flex-direction: row; align-items: center; justify-content: space-between; gap: 14px; min-height: 40px; color: var(--text); }
-.mode :is(select, input[type="text"]) { width: 190px; }
+/* The sections, with a small name above each group of them */
+.settings-tabs { overflow-y: auto; padding-top: 14px; }
+.settings-tabs-name { padding: 14px 12px 4px; color: var(--faint); font-size: var(--fs-caption); }
+.settings-tabs-name:first-child { padding-top: 0; }
+.settings-tabs button { flex: none; min-height: 36px; }
+@media (max-width: 760px) { .settings-tabs-name { display: none; } }
+.settings-head { display: grid; gap: 4px; padding: 0 2px 2px; }
+.settings-head[hidden] { display: none; }
+.settings-head h3 { margin: 0; font-size: var(--fs-heading); font-weight: 500; }
+.settings-head .note { font-size: var(--fs-ui); }
+.settings-footer { justify-content: flex-start; padding: 12px 28px; }
+.settings-footer .failed { color: var(--danger); }
+
+/* What is seldom needed is folded */
+.settings-body .settings-more { display: block; }
+.settings-more[hidden] { display: none; }
+.settings-more > summary { display: flex; align-items: baseline; gap: 12px; padding: 13px 0; cursor: pointer; font-size: var(--fs-ui); font-weight: 600; list-style: none; }
+.settings-more > summary::-webkit-details-marker { display: none; }
+.settings-more > summary::before { content: ""; flex: none; align-self: center; width: 7px; height: 7px; margin-right: 2px; border: solid var(--muted); border-width: 0 1.8px 1.8px 0; transform: rotate(-45deg); transition: transform 0.15s var(--ease); }
+.settings-more[open] > summary::before { transform: rotate(45deg); }
+.settings-more > summary small { color: var(--faint); font-size: var(--fs-small); font-weight: 400; }
+.settings-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--r-sm); }
+.settings-body .settings-more > .note { margin: 0 0 14px; }
+
+.swatches { display: flex; justify-content: flex-end; gap: 12px; }
+.swatches button { --pick: #7de2a9; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--pick); cursor: pointer; }
+.swatches [data-pick="gold"] { --pick: #ecc987; }
+.swatches [data-pick="sky"] { --pick: #8ecbf5; }
+.swatches [data-pick="violet"] { --pick: #c0b0fa; }
+.swatches [aria-pressed="true"] { outline: 2px solid var(--pick); outline-offset: 3px; }
+.swatches button:focus-visible { outline: 2px solid var(--text); outline-offset: 6px; }
+
+.sliders { display: grid; gap: 8px; }
+.sliders label { display: grid; grid-template-columns: 44px minmax(0, 1fr) 78px; align-items: center; gap: 10px; color: var(--muted); font-size: var(--fs-small); }
+.sliders input { width: 100%; }
+.sliders output { text-align: right; }
+
+.modes { margin: 12px 0 6px; overflow-x: auto; }
+#mode-now { padding-top: 14px; }
+.settings-body .card > #modes + .note { margin: 6px 0 12px; }
+.modes-table { width: 100%; border-collapse: collapse; font-size: var(--fs-ui); }
+.modes-table :is(th, td) { padding: 8px 6px; border: 0; color: var(--text); font-size: var(--fs-ui); vertical-align: middle; border-top: 1px solid var(--line); text-align: left; font-weight: 500; }
+.modes-table thead :is(th, td) { border-top: 0; font-weight: 600; }
+.modes-table tbody th { padding-left: 0; white-space: nowrap; }
+.modes-table td { width: 25%; min-width: 112px; }
+.modes-table .switch { display: block; margin: 0; }
+.modes-table :is(select, input[type="text"]) { width: 100%; min-width: 0; }
 
 /* Plugins as short lines */
 #plugins { gap: 6px; }
@@ -59,3 +101,11 @@
 .guide-meter i { display: block; width: calc(var(--level, 0) * 100%); height: 100%; border-radius: inherit; background: var(--listening); transition: width 0.08s linear; }
 .guide-heard { font-size: var(--fs-title); }
 .guide-try { display: grid; gap: 8px; justify-items: start; }
+
+.plugins-group { margin: 14px 2px 2px; color: var(--muted); font-size: var(--fs-small); font-weight: 600; }
+.plugins-group:first-child { margin-top: 0; }
+.settings-body .plugin-line .plugin-fields { gap: 0; padding: 0; }
+.plugin-line .plugin-fields .setting { margin: 0; }
+.setting-text .field-error:empty { display: none; }
+.settings-body .card > .connections { padding: 6px 0; }
+.folder-field #offline-model { width: 100%; }

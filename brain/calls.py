@@ -203,10 +203,19 @@ CALL_TOOLS = [
 ]
 
 
+RO_WEEKDAYS = {
+    "lun": "monday", "mar": "tuesday", "mie": "wednesday", "joi": "thursday",
+    "vin": "friday", "sâm": "saturday", "sam": "saturday", "dum": "sunday",
+}
+
+
 def weekday_of(day: str) -> str:
     day = (day or "").strip().lower()
     for name in WEEKDAYS:
         if day.startswith(name[:3]):
+            return name
+    for prefix, name in RO_WEEKDAYS.items():
+        if day.startswith(prefix):
             return name
     try:
         return WEEKDAYS[time.strptime(day[:10], "%Y-%m-%d").tm_wday]

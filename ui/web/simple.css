@@ -27,7 +27,7 @@ body.simple.desk-open .more-now { display: none; }
 .simple .more-chats { flex: 1 1 0; min-height: 90px; padding: 0; border: 0; }
 .simple .find-row { padding: 0; }
 .simple .find-row .icon { width: 40px; height: 40px; border: 1px solid var(--edge); }
-.simple .more-places { flex: none; max-height: 56%; padding: 8px 0 0; border-top: 1px solid var(--hairline); }
+.simple .more-places { flex: none; max-height: 48%; padding: 8px 0 16px; border-top: 1px solid var(--hairline); }
 .simple .places + .places { display: flex; }
 .simple .more-places .place, .simple #things-button { min-height: 34px; }
 .simple .places + .places .place { width: auto; }

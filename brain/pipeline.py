@@ -81,7 +81,14 @@ from voice.speech import (
 )
 
 DECLINED_REPLY = "Okay, I won't."
+DECLINED_REPLY_RO = "Bine, nu fac asta."
 DECLINED_NOTE = "[The user said no. The action did not run.]"
+RESEARCH_CONTEXT_REF = re.compile(
+    r"\b(that|this|it|those|these|above|earlier|what you (?:just )?said|"
+    r"asta|acesta|aceasta|despre asta|ce ai zis)\b",
+    re.IGNORECASE,
+)
+RESEARCH_STARTED = "On it — I'm researching that in the background and I'll let you know when it's ready."
 CONFIRM_AT_PC = "Please confirm at the PC using your voice or the Yes button."
 # A yes heard while Jarvis was speaking may be its own voice from the speakers (phase 10).
 YES_OVER_SPEECH = "I didn't take that as a yes because I was still talking. Say yes again, or press Yes."
@@ -354,12 +361,12 @@ class RouterProcessor(FrameProcessor):
             if choice.mode == "research":
                 manager = self.router.manager
                 worker = manager.tools().get("tasks__start")
-                if worker and worker[1].risk == "safe":
+                if worker and worker[1].risk == "safe" and not RESEARCH_CONTEXT_REF.search(text):
                     goal = text + "\nCheck independent sources and flag disagreements or missing evidence."
                     args = {"goal": goal} | ({"budget": budget} if budget else {})
                     result = await manager.run_tool("tasks__start", args)
                     self.on_handled("instant", "tasks")
-                    await self.say(text, result.content)
+                    await self.say(text, result.content if result.is_error else RESEARCH_STARTED)
                     return True
             if budget:
                 self.request += (f"\n[The user allows ${budget:g} for this. If you start a background "
@@ -562,7 +569,12 @@ class RouterProcessor(FrameProcessor):
         self.on_handled("confirmed" if said_yes else "declined", action.prompt)
         if not said_yes:
             note = f"{text}\n{DECLINED_NOTE}" if action.from_tool else text
-            await self.say(note, DECLINED_REPLY)
+            ro_decline = romanian.is_romanian(text) or bool(re.match(
+                r"^(?:nu|las-?o|las[aă]|anuleaz[aă]|renun[tț][aă]|refuz[aă])\b",
+                text.strip(),
+                re.IGNORECASE,
+            ))
+            await self.say(note, DECLINED_REPLY_RO if ro_decline else DECLINED_REPLY)
             return
         running = asyncio.ensure_future(self.run_approved(action))
         try:
@@ -572,9 +584,17 @@ class RouterProcessor(FrameProcessor):
             spawn(self.tell_outcome(text, running), "outcome of an approved action")
             raise
         self.on_handled("ran", result)
+        if action.from_tool and result == STILL_GOING:
+            await self.say(
+                f"{text}\n[The user confirmed. The action is still running in the background; "
+                "Jarvis will announce the outcome automatically when it finishes.]",
+                STILL_GOING,
+            )
+            return
         if action.from_tool:
             await self.select_model(EVERYDAY)
-            message = with_time_note(f"{text}\n[The user confirmed. The action ran. Result: {result}]")
+            raw_note = f"{text}\n[The user confirmed. The action ran. Result: {result}]"
+            message = with_time_note(raw_note)
             await self.refresh_system_prompt()
             if self.turn_context:
                 message += f"\n\n{self.turn_context}"

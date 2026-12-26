@@ -254,6 +254,16 @@ async def test_put_back_still_works_twice_in_a_row(memory):  # noqa: F811
     assert {text for _, _, text in memory.facts()} == {"I like tea", "I like green tea", "tea is my favourite"}
 
 
+async def test_a_start_keeps_the_lines_removed_in_the_file(memory):  # noqa: F811
+    now = time.time()
+    memory.remember("I like tea")
+    for became in (0, 99):  # removed in About me.md; tidied into a fact that is gone
+        memory.ctx.store.execute("INSERT INTO old_facts VALUES (50, ?, 'I like chess', ?, ?, NULL)", (now, became, now))
+    await memory.teardown()
+    await memory.setup()
+    assert [row[0] for row in memory.ctx.store.execute("SELECT became FROM old_facts")] == [0]
+
+
 async def test_a_memory_file_in_another_encoding_is_left_alone(memory, tmp_path):  # noqa: F811
     path = tmp_path / "vault" / "About me.md"
     path.parent.mkdir()

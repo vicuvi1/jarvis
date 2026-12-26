@@ -214,12 +214,15 @@ class TodoPlugin(BasePlugin):
     async def add_tool(self, args: dict) -> ToolResult:
         try:
             task = await self.add(args["task"])
-            stored = await self.call("GET", f"tasks/{task['id']}")
-            ok = bool(stored) and stored.get("content") == task["content"]
-            proof = receipt("todo_added", task["id"], task["content"], ok)
-            return ToolResult(f"Added: {task_line(task)}", untrusted=True, receipt=proof)
         except TodoistError as error:
             return ToolResult(str(error), is_error=True)
+        try:
+            stored = await self.call("GET", f"tasks/{task['id']}")
+        except TodoistError:
+            stored = None  # it is added; only the look back failed
+        ok = bool(stored) and stored.get("content") == task["content"]
+        proof = receipt("todo_added", task["id"], task["content"], ok)
+        return ToolResult(f"Added: {task_line(task)}", untrusted=True, receipt=proof)
 
     async def finish_tool(self, args: dict) -> ToolResult:
         return await self.change(self.finish(args["id"], args["name"]), "Done.")

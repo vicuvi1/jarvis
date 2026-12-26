@@ -286,7 +286,7 @@ class EdgeFirst:
 
     def why_local(self, context_id: str) -> str:
         """Why the local voice speaks a piece: "" when it is simply the chosen voice."""
-        if self.edge is None or context_id == "warm-up":
+        if (self.edge is None and self.second is None) or context_id == "warm-up":
             return ""
         return "earlier_failure" if context_id in self._local_contexts() else "offline"
 
@@ -297,16 +297,17 @@ class EdgeFirst:
 
     def speaker(self, context_id: str, text: str = "") -> str:
         """Who speaks this piece: "edge:<voice> <rate> <pitch>" or "local"."""
-        if self.edge is None or context_id == "warm-up":
-            return "local"
-        if self.edge_mode == "auto" and (context_id in self._local_contexts()
-                                         or not self.online.reachable()):
-            return "local"
         voice = self.voice_for_text(text)
+        if voice is None or context_id == "warm-up":
+            return "local"
+        if self.edge_mode != "edge" and (context_id in self._local_contexts()
+                                         or (self.online and not self.online.reachable())):
+            return "local"
         return f"edge:{voice.voice} {voice.rate} {voice.pitch}"
 
     async def run_tts(self, text: str, context_id: str):
-        if self.edge is None:
+        voice = self.voice_for_text(text)
+        if voice is None:
             async with aclosing(super().run_tts(text, context_id)) as frames:
                 async for frame in frames:
                     yield frame
@@ -320,7 +321,6 @@ class EdgeFirst:
         self.phrase_complete = False
         started = False
         try:
-            voice = self.voice_for_text(text)
             async with aclosing(voice.stream(text)) as pieces:
                 async for pcm in pieces:
                     if not started:
@@ -339,7 +339,8 @@ class EdgeFirst:
         except Exception:  # noqa: BLE001 - any failure means: use the local voice
             category = "error"
         self.fallback = category
-        self.online.check()
+        if self.online:
+            self.online.check()
         if self.edge_mode == "edge":
             logger.warning(f"edge-tts failed: {category}")
             self._report(context_id, text, category, replay=False)

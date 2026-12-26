@@ -61,6 +61,7 @@ SENT_KINDS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".pdf", ".txt",
               ".pptx", ".odt", ".epub", ".mp3", ".m4a", ".wav", ".ogg", ".mp4", ".mov", ".webm"}
 LOOK_EVERY_SECS = 60
 ANSWER_SECS = 5
+CALL_ANSWER_SECS = 60.0  # a call turn waits this long; a later answer comes on the event stream
 RENEW_EVERY_SECS = 24 * 3600
 TRY_CERTIFICATE_EVERY_SECS = 600
 AWAY_AFTER_SECS = 120
@@ -80,6 +81,7 @@ PAIR_TEXT = ("On your phone (with Tailscale on) open {url} and enter the code {c
              "once, for 5 minutes. There is a QR code under More, Your phone.")
 HAVE_PHOTO = "I have your photo. What would you like to know about it?"
 WRONG_PIN = "Wrong PIN."
+EVENTS_WAITING = 100  # for one open page
 PIN_FIRST = "Enter your PIN first."
 PRIVATE = "Private chat is on at the PC, so the phone can't control it now."
 NOT_FROM_PHONE = "This one can only be answered at the PC."
@@ -119,6 +121,7 @@ class CompanionPlugin(BasePlugin):
         self.unsubscribe = [
             self.ctx.bus.subscribe("announce", self.on_announce, background=True),
             self.ctx.bus.subscribe("reply", self.on_reply),
+            self.ctx.bus.subscribe("reply_part", self.on_reply_part),
             self.ctx.bus.subscribe("approvals", self.on_approvals),
             self.ctx.bus.subscribe("work", self.on_work),
             self.ctx.bus.subscribe("phone_pin", self.on_phone_pin),
@@ -644,13 +647,18 @@ class CompanionPlugin(BasePlugin):
         dev_id = entry[0]
         return next((d for d in self.phones() if d["id"] == dev_id), None)
 
-    async def ask_and_wait(self, device: dict, text: str, timeout: float = 60.0) -> tuple[str, str]:
-        """Ask Jarvis and await the reply directly for a live WebSocket voice call turn."""
+    async def ask_and_wait(self, device: dict, text: str, timeout: float = CALL_ANSWER_SECS,
+                           asked=None) -> tuple[str, str]:
+        """Ask Jarvis and await the reply directly for a live WebSocket voice call turn. asked gets
+        the request id before Jarvis hears the question. An answer that comes after the wait, or
+        after the turn was dropped, goes to the phone's event stream like any other."""
         request_id = new_id()
         future: asyncio.Future = asyncio.get_running_loop().create_future()
         self.call_waiters[request_id] = future
         self.owners[request_id] = device["id"]
         self.log_chat(device["id"], "you", text)
+        if asked:
+            await asked(request_id)
         await self.ctx.bus.publish("ask", {"text": text, "request_id": request_id, "channel": "phone"})
         try:
             reply = await asyncio.wait_for(future, timeout)
@@ -682,12 +690,26 @@ class CompanionPlugin(BasePlugin):
         written = self.log_chat(device_id, "jarvis", text)
         waiter = self.call_waiters.pop(request_id, None)
         if waiter and not waiter.done():
-            waiter.set_result(text)
+            waiter.set_result(text)  # the call's socket carries it; on the stream too it showed twice
+            return
+        self.reply_on_stream(device_id, request_id, text, written)
+
+    def reply_on_stream(self, device_id: int, request_id: str, text: str, ts: float | None = None):
+        """An answer for the page's event stream, or a notification when the page is closed."""
         self.send(device_id, {"type": "reply", "request_id": request_id,
-                              "text": text, "ts": written})
-        if not waiter and device_id not in self.listeners.values() and text:
+                              "text": text, "ts": ts or time.time()})
+        if device_id not in self.listeners.values() and text:
             # The page was closed while Jarvis worked on it. The sender doesn't wait for the push service.
             spawn(self.notify(spoken_part(text), "chat", device_id, always=True), "phone answer")
+
+    async def on_reply_part(self, part: dict):
+        """The answer as it is being written. Each part has the whole text so far, so a slow phone
+        misses nothing when some are left out: they never take the place of the answer itself."""
+        device_id = self.owners.get(part["request_id"])
+        event = {"type": "part", "request_id": part["request_id"], "text": part["text"], "step": part["step"]}
+        for queue, owner in list(self.listeners.items()):
+            if owner == device_id and queue.qsize() < EVENTS_WAITING // 2:
+                queue.put_nowait(event)
 
     async def on_approvals(self, approvals: list[dict]):
         self.broadcast({"type": "approvals", "approvals": self.approvals()})
@@ -759,7 +781,7 @@ class CompanionPlugin(BasePlugin):
             self.broadcast({"type": "job", "id": job_id, "status": shown[0], "goal": shown[1]})
 
     def listen(self, device: dict) -> asyncio.Queue:
-        queue = asyncio.Queue(maxsize=100)
+        queue = asyncio.Queue(maxsize=EVENTS_WAITING)
         self.listeners[queue] = device["id"]
         return queue
 

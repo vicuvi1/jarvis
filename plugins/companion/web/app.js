@@ -3,6 +3,7 @@
 
 const waiting = new Map();
 const early = new Map();
+let newestPart = null; // of an answer being written; it can come before the answer to the request too
 let sending = 0; // things on their way: the chat isn't drawn again meanwhile
 let drawLater = false; // it should have been: a phone that shows its camera leaves the page for a moment
 
@@ -100,8 +101,9 @@ function expect(requestId, pending) {
     early.delete(requestId);
   } else {
     waiting.set(requestId, pending);
+    if (newestPart?.request_id === requestId) showPart(pending, newestPart);
     setTimeout(() => {
-      if (waiting.get(requestId) === pending) pending.textContent = "Still waiting. Jarvis may be busy at the PC. The answer comes here.";
+      if (waiting.get(requestId) === pending && !pending.dataset.live) pending.textContent = "Still waiting. Jarvis may be busy at the PC. The answer comes here.";
     }, SLOW_MS);
   }
 }
@@ -109,10 +111,31 @@ function expect(requestId, pending) {
 function showReply(pending, text) {
   const forCall = pending.dataset.call === "1";
   if (call.byName) $("standby-jarvis").textContent = splitReply(text).spoken;
+  const follow = atTheEnd();
   pending.className = "msg jarvis";
+  pending.removeAttribute("aria-busy");
   renderReply(pending, text);
+  if (follow) scrollToEnd();
   if (forCall) callSpeak(text);
 }
+
+const HALF_A_ROW = /\n\|[^\n]*$/; // of a table: shown once it is whole
+
+/* The answer while it is being written: the words so far, and under them what Jarvis is doing. The
+   screen reader waits for the whole answer. */
+function showPart(pending, { text, step }) {
+  const follow = atTheEnd();
+  pending.dataset.live = "1";
+  pending.setAttribute("aria-busy", "true");
+  pending.classList.toggle("waiting", !text);
+  renderReply(pending, text.replace(HALF_A_ROW, ""));
+  if (step) pending.append(make("p", "step", `${step}…`));
+  if (follow) scrollToEnd();
+}
+
+/* Only follows the answer down when the user hasn't scrolled up to read. */
+const atTheEnd = () => $("chat").scrollHeight - $("chat").scrollTop - $("chat").clientHeight < 60;
+const scrollToEnd = () => ($("chat").scrollTop = $("chat").scrollHeight);
 
 $("ask-form").onsubmit = (event) => {
   event.preventDefault();
@@ -841,6 +864,10 @@ function onEvent(event) {
     setTimeout(() => {
       if (early.delete(event.request_id)) addMessage("jarvis", event.text);
     }, 3000);
+  } else if (event.type === "part") {
+    newestPart = event;
+    const pending = waiting.get(event.request_id);
+    if (pending) showPart(pending, event);
   } else if (event.type === "note") addMessage("jarvis", event.text);
   else if (event.type === "alert") {
     toast(event.text, false, ALERT_MS);

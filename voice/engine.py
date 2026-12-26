@@ -56,7 +56,7 @@ from brain.confirm import (
     words_only,
 )
 from brain.mcp_servers import McpManager
-from brain.pipeline import add_mcp_tools, build_brain
+from brain.pipeline import add_mcp_tools, build_brain, ends_with_question
 from brain.romanian import is_romanian
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
 from core import log, offline, providers
@@ -77,8 +77,8 @@ from voice.custom_words import CustomWords, fix_words, parse_words
 from voice.delivery import speak_names
 from voice.dictation import DictationSwitch, clean_up, edit_command, spoken_commands
 from voice.ducking import MusicDucker
-from voice.echo import EchoCancellingTransport
-from voice.edge import EdgeVoice, LocalReplayFrame, edge_for, edge_voice_for
+from voice.echo import EchoCancellingTransport, QuietAudio
+from voice.edge import EdgeVoice, LocalReplayFrame, Online, edge_for, edge_voice_for
 from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
 from voice.live_words import show_words
 from voice.my_voice import MyVoice
@@ -123,6 +123,7 @@ HEARD_TWICE_SECS = 8
 SAME_WORDS = 0.8
 ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x1
 REMOTE_CHANNELS = ("telegram", "phone")
+REPLY_PART_SECS = 0.15  # how often the phone gets the answer so far
 CHANNEL_OF = {"typed": "typed", "button": "window", "jarvis": "jarvis", "key": "voice", "voice": "voice"}
 NO_MICROPHONE = "No microphone found. Plug one in: Jarvis tries again every 30 seconds."
 KEEPS_STOPPING = "The voice engine keeps stopping. Trying again every 30 seconds; see logs\\jarvis.log."
@@ -205,6 +206,10 @@ class VoiceEngine:
         self.remote_queue: deque[dict] = deque()
         self.asking: asyncio.Future | None = None  # the phone question that is just being asked
         self.remote_turn: dict | None = None
+        # From a phone question until Jarvis is done with it: nothing in it opens the
+        # microphone here, and its answer isn't heard here unless the user wants that.
+        self.answering_phone = False
+        self.quiet_contexts: set[str] = set()
         self.request: dict = {}
         self.work: Work | None = None
         self.turns = TurnLog(manager.db, lambda: manager.app_settings.get("keep_recordings"),
@@ -234,14 +239,15 @@ class VoiceEngine:
         self.turn_seq = 0
         self.contexts: OrderedDict[str, dict] = OrderedDict()
         self.tts = None
-        # Phase 09: how replies are cut for the voice (setting speech_chunking), and the task
-        # that makes a few generic replies ahead of time when the candidate is on.
-        self.chunking = "current"
+        # Phase 09/J: how replies are cut for the voice (setting speech_chunking), and the task
+        # that makes a few generic replies ahead of time when first_clause is on.
+        self.chunking = "first_clause"
         self.warming: asyncio.Task | None = None
         self.live_words_task: asyncio.Task | None = None
         self.language = "en"
         self.hear: Callable | None = None  # Parakeet, when it is the chosen speech recognition
         self.output = None
+        self.transport = None
         self.night_volume: int | None = None
         self.cpu_started = 0.0
         self.started_with: tuple[dict, str] | None = None
@@ -258,6 +264,7 @@ class VoiceEngine:
         self.claude_busy = False
         self.tools_running = False
         self.reply_text = ""
+        self.part_due: asyncio.TimerHandle | None = None
         self.sources: list[dict] = []
         self.words_spoken = 0
         self.claude_silent = False
@@ -294,9 +301,12 @@ class VoiceEngine:
         if event["type"] == "status":
             self.status = event["value"]
             self.ducker.follow("listening" if self.conversation else event["value"])
-            if event["value"] == "idle" and (self.remote_turn or self.remote_queue or self.live_calls
-                                              or getattr(self.output, "silent", False)):
-                self.loop.call_soon_threadsafe(self._remote_idle)
+            if event["value"] == "idle":
+                if self.gate and not self.speaking and getattr(self.gate, "follow_up_until", 0) == float("inf"):
+                    self.gate.close_follow_up()
+                if (self.remote_turn or self.remote_queue or self.answering_phone or self.unspoken
+                        or self.live_calls):
+                    self.loop.call_soon_threadsafe(self._remote_idle)
         if self.private and event["type"] in ("user", "assistant", "assistant_end", "work",
                                               "latency", "performance"):
             event = {**event, "private": True}
@@ -482,9 +492,7 @@ class VoiceEngine:
                 tts = self.tts
                 self.warming = spawn(warm_phrases(tts, lambda: self._idle_for_warming(tts)),
                                      "warming generic replies")
-            unspoken, self.unspoken = self.unspoken, []
-            for text in unspoken:
-                await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
+            await self._say_unspoken()
 
     async def _start_mcp(self):
         """The servers are separate programs and can take many seconds: nobody waits for them."""
@@ -493,8 +501,13 @@ class VoiceEngine:
             add_mcp_tools(self.brain, self.manager, self.mcp, self._on_reply)
 
     def _stt_words(self) -> list[str]:
-        """Custom words plus known People and Project names, for STT keyterm biasing and CustomWords."""
-        words = list(parse_words(self.manager.app_settings.get("custom_words")))
+        """Custom words plus known People and Project names, cached for 30 s for STT & CustomWords."""
+        raw = self.manager.app_settings.get("custom_words") or ""
+        now = time.monotonic()
+        cached = getattr(self, "_stt_words_cache", None)
+        if cached and cached[1] == raw and now - cached[0] < 30.0:
+            return cached[2]
+        words = list(parse_words(raw))
         seen = {w.lower() for w in words}
         for plugin_name, query in (("people", "SELECT name FROM people"), ("projects", "SELECT name FROM projects")):
             info = self.manager.plugins.get(plugin_name)
@@ -508,10 +521,13 @@ class VoiceEngine:
                         seen.add(cleaned.lower())
                         words.append(cleaned)
                         if len(words) >= 50:
-                            return words
+                            break
             except Exception as error:  # noqa: BLE001
                 logger.debug(f"Skipping STT keyterms from {plugin_name}: {type(error).__name__}")
                 continue
+            if len(words) >= 50:
+                break
+        self._stt_words_cache = (now, raw, words)
         return words
 
     async def _start(self, settings: dict, api_key: str):
@@ -540,7 +556,7 @@ class VoiceEngine:
         edge, edge_mode = edge_for(settings)
         online_tts = bool(edge) or edge_mode in ("openai", "cartesia")
         out_chunks = 4 if online_tts else {"piper": 4, "kokoro": 10, "natural": 10}.get(settings["tts"], 4)
-        transport = EchoCancellingTransport(
+        transport = self.transport = EchoCancellingTransport(
             LocalAudioTransportParams(
                 audio_in_enabled=True,
                 audio_out_enabled=True,
@@ -563,7 +579,7 @@ class VoiceEngine:
                                  hear=self.hear)
         if settings.get("only_my_voice"):
             self.gate.is_me = (await asyncio.to_thread(MyVoice)).is_me
-            self.gate.on_stranger = lambda: self.on_event({"type": "overheard"})
+            self.gate.on_stranger = lambda: self.on_event({"type": "stranger"})
         self.gate.apply_profile(self.manager.app_settings.get("audio_profiles").get(self.pair, {}))
         self.gate.on_speakers = is_speaker_output(self.pair)
         self.on_event({"type": "audio_profile", "speakers": self.gate.on_speakers, "pair": self.pair})
@@ -572,7 +588,7 @@ class VoiceEngine:
         cloud = {"openai": "OpenAI gpt-4o-mini-tts", "cartesia": "Cartesia Sonic"}.get(edge_mode)
         label = f"{edge.voice} via edge-tts ({edge_mode})" if edge else (cloud or "local only")
         logger.info(f"Voice: {label}")
-        self.chunking = settings.get("speech_chunking", "current")
+        self.chunking = settings.get("speech_chunking", "first_clause")
         stt, tts = await asyncio.gather(
             asyncio.to_thread(make_stt, settings["stt"], self.session, language, both,
                               self._stt_words()),
@@ -582,10 +598,12 @@ class VoiceEngine:
             stt.on_nothing_heard = self._on_nothing_heard
         if language == "en" and hasattr(tts, "add_text_transformer"):
             tts.add_text_transformer(pronounce_english)
-        if both and edge and hasattr(tts, "second_for"):
+        if both and hasattr(tts, "second_for"):
             other = edge_voice_for({**settings, "language": "en" if language == "ro" else "ro"})
-            tts.second = EdgeVoice(other, settings["edge_rate"], settings["edge_pitch"])
-            tts.second_for = is_romanian if language == "en" else lambda text: not is_romanian(text)
+            if other:
+                tts.second = EdgeVoice(other, settings["edge_rate"], settings["edge_pitch"])
+                tts.second_for = is_romanian if language == "en" else lambda text: not is_romanian(text)
+                tts.online = getattr(tts, "online", None) or Online()
         if hasattr(tts, "style"):
             def style():
                 prefs = self.manager.app_settings
@@ -743,6 +761,10 @@ class VoiceEngine:
             run_task, self.run_task = self.run_task, None
             await self.runner.cancel()
             await run_task
+        self._close_audio()
+        if self.remote_turn and not self.remote_turn.get("asked_again"):
+            self.remote_turn["asked_again"] = True
+            self._remote_waits()
         if self.session:
             await self.session.close()
         if self.brain:
@@ -750,6 +772,21 @@ class VoiceEngine:
         self.runner = self.run_task = self.session = self.gate = self.brain = None
         self.dictation = None
         self.transcript_tap = None
+
+    def _close_audio(self):
+        """PortAudio lists the devices once, when it starts. Ended here, the next start sees a
+        microphone that was plugged in since. Never while a stream is still open."""
+        transport, self.transport = self.transport, None
+        audio = getattr(transport, "_pyaudio", None)
+        if not audio:
+            return
+        if (getattr(getattr(transport, "_input", None), "_in_stream", None)
+                or getattr(getattr(transport, "_output", None), "_out_stream", None)):
+            return
+        try:
+            audio.terminate()
+        except Exception:  # noqa: BLE001 - a restart must go on
+            logger.warning("Couldn't close the audio devices")
 
     async def _press(self, dictate: bool = False):
         if self.gate and not self.checking and not self.switching_privacy:
@@ -815,7 +852,9 @@ class VoiceEngine:
             self._after_turn(had_speech)
 
     async def _after_dictation(self, had_speech: bool):
-        """Wait for the words to be typed; if the STT heard none, go back to idle quietly."""
+        """Wait for the words to be typed; if the STT heard none, go back to idle quietly.
+        The key cut off whatever Claude was doing, and dictation asks nothing new."""
+        self._answer_is_over()
         if had_speech:
             recording = (self.inputs, True)
             self.waiting_for_words.append(recording)
@@ -917,28 +956,38 @@ class VoiceEngine:
     def _remote_idle(self):
         """Jarvis is idle: a phone turn that ended without a reply (stop, nothing to say)
         is answered with that, then the next one may go."""
-        if self.remote_turn and not self.claude_busy and self.status == "idle":
+        if self.claude_busy or self.status != "idle":
+            return
+        if self.remote_turn:
             asyncio.ensure_future(self._publish_reply(self.reply_text.strip() or NOTHING_TO_SAY,
                                                       self.remote_turn))
             self.remote_turn = None
-        if not self.claude_busy and self.status == "idle":
-            self._speak_aloud_again()
-            if call := self.live_calls.get(self.turn.get("call")):
-                call.answered(self.turn["request_id"])
+        if call := self.live_calls.get(self.turn.get("call")):
+            call.answered(self.turn["request_id"])
+        self.answering_phone = False
+        if self.unspoken and self.brain:
+            # The next phone question waits until these are said: it would make them quiet too.
+            asyncio.ensure_future(self._say_unspoken())
+            return
         self._next_remote()
+
+    async def _say_unspoken(self):
+        """What Jarvis had to say on its own while it couldn't be heard."""
+        unspoken, self.unspoken = self.unspoken, []
+        for text in unspoken:
+            await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
 
     def _remote_waits(self):
         """The user talks or types at the PC during a phone turn: the PC goes first and the
         phone question is asked again after it."""
+        self.answering_phone = False
         if self.remote_turn:
             self.remote_queue.appendleft(self.remote_turn)
             self.remote_turn = None
-        self._speak_aloud_again()
 
-    def _speak_aloud_again(self):
-        """The answer for the phone is over, its voice too (the text is complete much earlier)."""
-        if self.output:
-            self.output.silent = False
+    def _phone_is_quiet(self) -> bool:
+        """The answer to the phone's question is written there, not spoken at the PC."""
+        return self.answering_phone and not self.manager.app_settings.get("speak_phone_questions")
 
     async def _publish_reply(self, text: str, request: dict):
         await self.manager.bus.publish("reply", {"text": text, "request_id": request.get("request_id", ""),
@@ -959,8 +1008,8 @@ class VoiceEngine:
             return
         if how == "phone":
             self.remote_turn = request
-            if self.output:
-                self.output.silent = not self.manager.app_settings.get("speak_phone_questions")
+            self.answering_phone = True
+            self.quiet_contexts.clear()
         else:
             self._remote_waits()
             request = {"request_id": new_id(), "channel": CHANNEL_OF.get(how, how)}
@@ -1005,6 +1054,7 @@ class VoiceEngine:
             if self.turn_opened_by == "voice" and self.cut_off and not self.muted and not self.write_again:
                 self._nothing_heard()
                 return
+            self._answer_is_over()
             self.on_event({"type": "status", "value": "idle"})
             return
         self.waiting_for_words.append((self.inputs, False))
@@ -1154,11 +1204,14 @@ class VoiceEngine:
         """Speech recognition found no words in a recording (a cough, a door, music). If the
         user opened another turn since that recording, this result is stale: the newer turn
         decides what happens (it may be a Stop), so nothing is resumed."""
-        turn_number, dictated = (self.waiting_for_words.popleft() if self.waiting_for_words
-                                 else (self.inputs, False))
-        if turn_number != self.inputs:
+        waiting = self.waiting_for_words
+        if waiting and waiting[-1][0] != self.inputs:
+            waiting.popleft()
             return
-        if dictated:
+        # The newest recording is in: one before it that a new turn cut off never answers.
+        self.words_dictated = bool(waiting) and waiting[-1][1]
+        waiting.clear()
+        if self.words_dictated:
             self._dictation_over()
             return
         self._nothing_heard()
@@ -1225,6 +1278,7 @@ class VoiceEngine:
         self.waiting_for_words.clear()
         self.words_dictated = False
         if self.turn is turn and "stt" not in turn:
+            self._answer_is_over()
             self.on_event({"type": "status", "value": "idle"})
             self._say_not_heard()
 
@@ -1253,6 +1307,8 @@ class VoiceEngine:
         of an older turn's context that arrives late is not this turn's. The first request made
         once the useful answer's text exists starts the answer's voice."""
         turn = self.turn
+        if context_id and self._phone_is_quiet():
+            self.quiet_contexts.add(context_id)
         if not turn.get("released"):
             return
         if context_id and context_id not in self.contexts:
@@ -1334,11 +1390,17 @@ class VoiceEngine:
             self.work.finish("failed", message)
             self._show_work()
         error = {"type": "error", "message": message}
+        if from_claude or self.claude_busy or self.speaking or self.writing:
+            error["turn"] = True
         if offline:
             error["reason"] = "offline"
         self.on_event(error)
         if not from_claude:
             return
+        self.writing = False
+        self._answer_is_over()
+        if self.remote_turn and not self.reply_text.strip():
+            self.reply_text = spoken
         self.on_event({"type": "status", "value": "idle"})
         now = time.monotonic()
         if offline or now - self.error_spoken_at > SPOKEN_ERROR_EVERY_SECS:
@@ -1355,7 +1417,12 @@ class VoiceEngine:
     def _on_heard(self, frame: TranscriptionFrame):
         """The words exactly as speech recognition heard them, before anything fixes them."""
         if self.waiting_for_words:
-            self.words_dictated = self.waiting_for_words.popleft()[1]
+            # Pipecat marks the words of the newest recording: one before it that got no answer is over.
+            self.words_dictated = self.waiting_for_words[-1 if frame.finalized else 0][1]
+            if frame.finalized:
+                self.waiting_for_words.clear()
+            else:
+                self.waiting_for_words.popleft()
         frame.metadata["dictated"] = self.words_dictated
         if not self.words_dictated:
             frame.metadata.update(origin="mic", raw=without_name(frame.text.strip()))
@@ -1412,6 +1479,7 @@ class VoiceEngine:
         """The window shows the steps under the request, from the first one on."""
         if self.work and self.work.steps:
             self.on_event({"type": "work", "work": self.work.snapshot()})
+            self._reply_grows()
 
     def _on_tool(self, frame):
         """The tools Claude uses, and how each one went, for the talk log."""
@@ -1447,8 +1515,12 @@ class VoiceEngine:
         frame.text = without_name(frame.text.strip())
         if frame.metadata.get("origin") == "mic":
             raw = frame.metadata["raw"]
+            asked_question = bool(
+                self.brain and getattr(self.brain, "context", None)
+                and ends_with_question(self.brain.context.messages)
+            )
             if (self.interrupted_speech and self.turn_opened_by == "voice" and is_backchannel(raw)
-                    and not self.approvals.open):
+                    and not self.approvals.open and not asked_question):
                 self.interrupted_speech = False
                 self.turn = {}
                 self.turns.set(text=raw, answered_by="backchannel")
@@ -1491,7 +1563,7 @@ class VoiceEngine:
         self._answer_is_over()
         if not self.gate.held:
             self.on_event({"type": "status", "value": "idle"})
-            if self.follow_up:
+            if self.follow_up and not self.answering_phone:
                 self.gate.open_follow_up()
 
     def _answer_is_over(self):
@@ -1520,11 +1592,15 @@ class VoiceEngine:
 
     async def _announce(self, text: str):
         """A plugin wants Jarvis to speak on its own (a timer is done, a reminder is due).
-        While the engine is (re)starting, it is spoken as soon as the engine is ready."""
-        self._on_say(text)
+        While the engine is (re)starting, it is spoken as soon as the engine is ready, and
+        while a phone question is answered without sound, right after that."""
+        self._on_say(text, append_reply=False)
         self.played_by = "announcement"
-        self._speak_aloud_again()
-        if self.brain:
+        if self.brain and not self.private:
+            await self.brain.router.push_frame(
+                LLMMessagesAppendFrame(messages=[{"role": "assistant", "content": text}], run_llm=False)
+            )
+        if self.brain and not self._phone_is_quiet():
             await self.brain.router.push_frame(TTSSpeakFrame(text, append_to_context=False))
         else:
             self.unspoken.append(text)
@@ -1661,7 +1737,8 @@ class VoiceEngine:
 
     def _on_confirm(self, prompt: str | None, preview: str = ""):
         self.asked = prompt or ""
-        self.on_event({"type": "confirm", "prompt": prompt, "preview": preview})
+        gate = self.brain.router.confirm if self.brain else None
+        self.on_event({"type": "confirm", "id": gate.shown if gate else None, "prompt": prompt, "preview": preview})
         self.loop.call_soon(self._check_unanswered)
 
     def _check_unanswered(self):
@@ -1671,11 +1748,11 @@ class VoiceEngine:
             self.work.finish("cancelled", "You didn't answer, so I left it.")
             self._show_work()
 
-    def _on_say(self, text: str):
+    def _on_say(self, text: str, *, append_reply: bool = True):
         event = {"type": "assistant", "text": text}
         if text == self.asked:
             event["private"] = True
-        else:
+        elif append_reply:
             self.reply_text += f" {text}"
         self.on_event(event)
         self.on_event({"type": "assistant_end"})
@@ -1695,6 +1772,7 @@ class VoiceEngine:
         self._on_say(text)
         self.played_by = "question" if text == self.asked else "instant"
         if text == self.asked:
+            self.answering_phone = False  # the question is for whoever sits at the PC
             self.loop.call_soon_threadsafe(self._tell_reply, "Please check the confirmation on your PC.")
         else:
             self._reply_done()
@@ -1705,6 +1783,29 @@ class VoiceEngine:
         to their own questions)."""
         if not self.private:
             self.loop.call_soon_threadsafe(self._tell_reply, without_next_steps(self.reply_text.strip()))
+
+    def _reply_grows(self):
+        """More words or another step of an answer for the phone."""
+        if self.remote_turn and not self.private:
+            self.loop.call_soon_threadsafe(self._part_soon)
+
+    def _part_soon(self):
+        if not self.part_due:
+            self.part_due = self.loop.call_later(REPLY_PART_SECS, self._tell_part)
+
+    def _tell_part(self):
+        """Bus topic "reply_part": the answer so far and the step Jarvis is on, as {"text", "step",
+        "request_id", "channel"}. Only while a phone question is being answered; "reply" ends it."""
+        self.part_due = None
+        if self.private or not self.remote_turn:
+            return
+        steps = self.work.steps if self.work and self.work.status == "working" else []
+        step = next((one["title"] for one in reversed(steps) if one["status"] == "running"), "")
+        text = without_next_steps(self.reply_text.strip())
+        if text or step:
+            asyncio.ensure_future(self.manager.bus.publish("reply_part", {
+                "text": text, "step": step, "request_id": self.remote_turn["request_id"],
+                "channel": self.remote_turn["channel"]}))
 
     def _tell_reply(self, text: str):
         if self.private:
@@ -1744,6 +1845,7 @@ class VoiceEngine:
                 self._answer_begins("model")
             self.turns.add_reply(frame.text)
             self.on_event({"type": "assistant", "text": frame.text})
+            self._reply_grows()
         else:
             self.turns.save()
             self.claude_busy = self.tools_running
@@ -1781,7 +1883,7 @@ class VoiceEngine:
 
     def _listen_while_thinking(self):
         """The user isn't done after all ("...and tomorrow"): their voice starts a new turn."""
-        if self.barge_in:
+        if self.barge_in and not self.answering_phone:
             self.gate.open_while_thinking()
 
     def _listen_for_follow_up(self):
@@ -1789,7 +1891,8 @@ class VoiceEngine:
         it spoke on its own) the mic opens for a few seconds without the key or wake word."""
         if self.follow_up and self.reply_given and not self.claude_busy:
             self.reply_given = False
-            self.gate.open_follow_up()
+            if not self.answering_phone:
+                self.gate.open_follow_up()
 
     def _on_audio(self, frame):
         """False: audio of speech the user stopped; it goes no further."""
@@ -1797,6 +1900,8 @@ class VoiceEngine:
             context_id = getattr(frame, "context_id", None) or ""
             if context_id in self.stopped_contexts:
                 return False
+            if context_id in self.quiet_contexts:
+                frame.__class__ = QuietAudio
             turn = self.contexts.get(context_id, self.turn)
             if call := self.live_calls.get(turn.get("call")):
                 call.play(frame)
@@ -1820,7 +1925,7 @@ class VoiceEngine:
         elif isinstance(frame, BotStartedSpeakingFrame):
             self.speaking = True
             self.on_event({"type": "status", "value": "speaking"})
-            if self.barge_in and self.false_cuts < FALSE_CUTS_ALLOWED:
+            if self.barge_in and self.false_cuts < FALSE_CUTS_ALLOWED and not self.answering_phone:
                 self.gate.open_while_speaking()
             elif isinstance(self.gate, WakeWordGate):
                 self.gate.always_open = False

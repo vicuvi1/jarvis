@@ -33,7 +33,7 @@ import hashlib
 import json
 import re
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -44,7 +44,7 @@ from core.alerts import Alert
 from core.continuity import same_scope, worker_scope
 from core.loops import keep_running, spawn
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
-from core.resources import busy, hold, holder, resource_for
+from core.resources import busy, hold, holder, let_go, resource_for
 from core.settings import env_var
 from core.usage import LIMIT_REACHED
 from core.work import ACTIVE as JOB_ACTIVE
@@ -77,9 +77,22 @@ THREAD_MESSAGES = 8
 NOT_FOR_WORKER = ("tasks__", "selection__", "windows__", "protocols__", "screen__", "system__",
                   "undo__", "memory__", "projects__")
 ASK_WAIT_SECS = 30 * 60
-# A safe tool can still write files. Only explicit reads may retry automatically.
-READS = {"clock__now", "notes__list_notes", "google__gmail_search", "google__gmail_read",
-         "timers__list", "web__search", "quick__calculate", "quick__convert"}
+# A safe tool can still write files, so the ones that only read are listed (a test checks the names).
+# One that fails for a moment is tried again, and it leaves nothing to check when a job ends.
+READS = {"briefing__today", "calls__recent", "clipboard__history", "clipboard__read", "clock__now",
+         "coding__status", "companion__phone_notifications", "companion__phone_status", "devices__list",
+         "documents__read_lines", "files__find", "files__look", "files__read", "files__search_text",
+         "goals__list", "google__calendar_events", "google__calendar_today", "google__drive_read",
+         "google__drive_search", "google__gmail_read", "google__gmail_search", "habits__list",
+         "hidden_browser__look", "hidden_browser__open", "hidden_browser__read", "housekeeping__health",
+         "knowledge__search", "lights__list", "media__now_playing", "meetings__last", "money__safe_to_spend",
+         "morning__sleep_log", "notes__list_notes", "notion__read", "notion__search", "pc_health__look",
+         "people__lookup", "prices__list", "quick__calculate", "quick__convert", "routines__list",
+         "study__decks", "timers__list", "timetable__events", "timetable__show",
+         "todo__list", "watchers__missed", "weather__forecast", "web__search"}
+# Not tried again by itself, but nothing outside changes either: the hidden browser refuses to click
+# or type anything that buys, sends or deletes, and the others only think or test.
+CHANGES_NOTHING = READS | {"hidden_browser__click", "hidden_browser__type", "second_opinion__ask", "selfcheck__run"}
 RETRY_DELAYS = (0.25, 0.75)
 RESUME_AFTER_SECS = 20
 LOG_CHARS = 200
@@ -624,8 +637,8 @@ class TasksPlugin(BasePlugin):
         saved = json.loads(db.execute("SELECT checkpoint FROM tasks WHERE id=?", (number,)).fetchone()[0] or "{}")
         kept = {key: saved[key] for key in ("spent", "secs") if saved.get(key)}
         if scope.get("budget"):  # each round may spend what the user allowed
-            allowed = scope.setdefault("allowed", scope["budget"])
-            scope["budget"] = allowed + kept.get("spent", 0.0)
+            scope["allowed"] = scope.get("allowed") or scope["budget"]
+            scope["budget"] = scope["allowed"] + kept.get("spent", 0.0)
         db.execute("UPDATE tasks SET status='queued', finished=NULL, reviewed=NULL, parent=NULL, "
                    "plan=NULL, log=NULL, checkpoint=?, scope=? WHERE id=?",
                    (json.dumps(kept), json.dumps(scope), number))
@@ -1486,7 +1499,7 @@ class Worker:
                                                     "Check the screen before asking again.")
             return
         await self.settle()
-        writes = [a for a in self.journal if a["name"] not in READS]
+        writes = [a for a in self.journal if a["name"] not in CHANGES_NOTHING]
         unproven = [a for a in writes if a["state"] != "ok"
                     or not (receipts.as_receipt(a.get("receipt")) or {}).get("verified")]
         if checkpoint is None or unproven:
@@ -1542,13 +1555,13 @@ class Worker:
     def unproven(self) -> str:
         """The outward actions that ran without a receipt our code read back."""
         names = {step_title(a["name"]).lower() for a in self.journal
-                 if a["name"] not in READS and a["state"] == "ok"
+                 if a["name"] not in CHANGES_NOTHING and a["state"] == "ok"
                  and not (receipts.as_receipt(a.get("receipt")) or {}).get("verified")}
         return ", ".join(sorted(names))
 
     def action_summary(self):
         return " · ".join(f"{a['name']}: {receipts.detail(a.get('receipt')) or a['state']}"
-                          for a in self.journal if a["name"] not in READS)
+                          for a in self.journal if a["name"] not in CHANGES_NOTHING)
 
     def save_progress(self):
         # One autocommitted SQLite statement binds effects, plan and report to the same step.
@@ -1606,6 +1619,8 @@ class Worker:
             (status, result, time.time(), board,
              time.time() if self.live or status == "cancelled" else None, task_id))
         self.owner.note(task_id, "jarvis", result)
+        if status in ("failed", "partial", "uncertain"):
+            self.ctx.log.warning(f"Background task {task_id} ended as {status}")
         if "hands" in self.progress.counts:
             self.progress.counts["hands"] = False
         self.progress.finish(status, result.replace(SPOKEN_END, "\n"))
@@ -1671,7 +1686,7 @@ class Worker:
         tools = []
         for name, tool in sorted(self.allowed().items()):
             schema = dict(tool.input_schema)
-            if name not in READS:
+            if name not in CHANGES_NOTHING:
                 schema["properties"] = {**schema.get("properties", {}), "deliverable": DELIVERABLE_ARG}
             tools.append({"name": name, "description": tool.description, "input_schema": schema})
         return tools
@@ -1754,8 +1769,7 @@ class Worker:
             budget = self.scope.get("budget")
             if budget and self.spent >= budget:
                 self.save_progress()
-                allowed = self.scope.get("allowed", budget)
-                return Outcome("partial", f"I stopped at the ${allowed:g} you allowed for this job, "
+                return Outcome("partial", f"I stopped at the ${self.scope.get('allowed') or budget:g} you allowed for this job, "
                                           f"after {step + 1} steps.{SPOKEN_END}\n{answer}")
             messages.append({"role": "assistant", "content": response.content})
             if answer:
@@ -1942,7 +1956,7 @@ class Worker:
                 results.append(await self.run_screen_action(block))
                 failed = results[-1]["is_error"]
             self.save_progress()
-            if any(a["state"] == "uncertain" and a["name"] not in READS for a in self.journal):
+            if any(a["state"] == "uncertain" and a["name"] not in CHANGES_NOTHING for a in self.journal):
                 raise UncertainAction(self.action_summary())
         return results
 
@@ -2003,7 +2017,8 @@ class Worker:
         """Computer needs the user's yes for one risky action on the screen."""
         if self.live:
             await self.indicator("approve")
-        return await self.ask(self.computer_step, f"{question}?")
+        async with let_go("hands", f"job {self.task_id}"):
+            return await self.ask(self.computer_step, f"{question}?")
 
     def hands_taken(self, reason: str):
         """The user took the mouse and keyboard back."""
@@ -2081,6 +2096,15 @@ class Worker:
         self.save_progress()
         return entry
 
+    @contextmanager
+    def as_this_job(self):
+        """Tools that keep something per job (lent files, a browser tab) see which one asks."""
+        token = worker_scope.set({**self.scope, "job": self.task_id})
+        try:
+            yield
+        finally:
+            worker_scope.reset(token)
+
     async def dispatch(self, action, args):
         name = action["name"]
         if (name == "documents__make_word" and self.scope.get("outline")
@@ -2097,15 +2121,12 @@ class Worker:
             await self.check_pause()
             action.update(state="uncertain", attempts=action["attempts"] + 1)
             self.save_progress()
-            token = worker_scope.set({**self.scope, "job": self.task_id})
-            try:
+            with self.as_this_job():
                 async with self.using(resource_for(name, f"task-{self.task_id}")):
                     result = await self.ctx.run_agent_tool(name, args)
-            finally:
-                worker_scope.reset(token)
             if not result.transient or name not in READS:
                 break
-        if result.transient and name not in READS:
+        if result.transient and name not in CHANGES_NOTHING:
             return ToolResult("Outcome unknown. Check the destination before retrying.",
                               is_error=True, transient=True)
         return result
@@ -2131,7 +2152,7 @@ class Worker:
             if call.name.startswith("google__"):
                 args["background"] = True
             key = hashlib.sha256(json.dumps([call.name, args], sort_keys=True).encode()).hexdigest()
-            duplicate = call.name not in READS and any(
+            duplicate = call.name not in CHANGES_NOTHING and any(
                 entry["fingerprint"] == key for entry in self.journal)
             action = self.record(call.id, call.name, key)
             if deliverable:
@@ -2143,7 +2164,7 @@ class Worker:
                 result = await self.run_after_yes(action, tool, args)
             else:
                 result = await self.dispatch(action, args)
-            if not (result.transient and call.name not in READS):
+            if not (result.transient and call.name not in CHANGES_NOTHING):
                 action["state"] = "error" if result.is_error else "ok"
             if result.receipt:
                 action["receipt"] = result.receipt
@@ -2168,17 +2189,21 @@ class Worker:
                 "is_error": result.is_error}
 
     async def run_after_yes(self, action, tool, args):
-        target = await tool.target(args) if tool.target else ""
+        with self.as_this_job():
+            target = await tool.target(args) if tool.target else ""
+            preview = preview_for(tool, args)
         if tool.target and not target:
             return ToolResult("The target could not be verified.", is_error=True)
         question = question_for(tool, args | {"verified_target": target})
         if target:
             action["target_hash"] = hashlib.sha256(target.encode()).hexdigest()
         prompt = f"For the background job, {question[:1].lower()}{question[1:]}"
-        if not await self.approval(action["id"], prompt, preview_for(tool, args), action):
+        if not await self.approval(action["id"], prompt, preview, action):
             return ToolResult("The user didn't say yes, so it didn't run. Don't try it again.",
                               is_error=True)
-        if tool.target and await tool.target(args) != target:
+        with self.as_this_job():
+            changed = tool.target and await tool.target(args) != target
+        if changed:
             return ToolResult("It changed in the meantime, so it didn't run.", is_error=True)
         return await self.run_outward(action, tool, args)
 
@@ -2228,7 +2253,7 @@ class Worker:
         if item["kind"] == "answer":
             return "written answer" if answer.strip() else None
         for action in self.journal:
-            if action["state"] != "ok" or action["name"] in READS:
+            if action["state"] != "ok" or action["name"] in CHANGES_NOTHING:
                 continue
             found = receipts.as_receipt(action.get("receipt")) or {}
             tagged = action.get("deliverable")
@@ -2250,7 +2275,7 @@ class Worker:
             text = f"{spoken}{SPOKEN_END}\n{report}\n{details}"
         else:
             text = f"{answer}{SPOKEN_END}\n{report}"
-        if any(a["state"] == "uncertain" for a in self.journal if a["name"] not in READS):
+        if any(a["state"] == "uncertain" for a in self.journal if a["name"] not in CHANGES_NOTHING):
             return Outcome("uncertain", text)
         if proven == len(self.deliverables):
             return Outcome("done", text)
@@ -2262,11 +2287,11 @@ class Worker:
     def done_so_far(self) -> str:
         """What a cancelled job already did and what it didn't, for the user."""
         did = [receipts.detail(a.get("receipt")) or step_title(a["name"]).lower()
-               for a in self.journal if a["name"] not in READS and a["state"] == "ok"]
+               for a in self.journal if a["name"] not in CHANGES_NOTHING and a["state"] == "ok"]
         open_items = [item["what"] for item in self.deliverables
                       if item["kind"] != "answer" and not self.proof(item, "")]
         unsure = [step_title(a["name"]).lower() for a in self.journal
-                  if a["name"] not in READS and a["state"] == "uncertain"]
+                  if a["name"] not in CHANGES_NOTHING and a["state"] == "uncertain"]
         parts = []
         if did:
             parts.append("I had already done: " + "; ".join(did) + ".")

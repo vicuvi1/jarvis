@@ -29,7 +29,7 @@ from plugins.windows.plugin import bring_to_front
 from voice.app_audio import NO_CABLE, AppMicrophone, AudioError, cable_microphone, listens_to_cable
 
 APPS = {"whatsapp": "WhatsApp", "viber": "Viber"}
-OPEN_SECS = 30
+OPEN_SECS = 18
 RING_SECS = 15
 PANEL_SECS = 6
 HANG_UP_SECS = 5
@@ -54,6 +54,7 @@ CALL_STATUS_IDS = ("CallStatusText", "AvLayoutCallStatusText")
 # Viber: its buttons have no names, but the kind of button is in their class
 CALL_BUTTON, IN_CALL_BUTTON = "ViberCallButton_", "VideoButton_"
 PAID_CALL = "viber out"
+FREE_VIBER_CALL = re.compile(r"(viber|free|voice|audio|apel|gratuit)", re.IGNORECASE)
 
 
 class CallProblem(Exception):
@@ -66,6 +67,22 @@ class CallProblem(Exception):
 
 def digits(text: str) -> str:
     return re.sub(r"\D", "", text or "")
+
+
+def same_number(seen: str, target: str) -> bool:
+    """True when `seen` and `target` represent the same phone number, allowing local trunk-0
+    formats (e.g. Moldova 069650225 vs +37369650225 or Romania 0721123456 vs +40721123456)."""
+    a, b = digits(seen), digits(target)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    short, long = (a, b) if len(a) <= len(b) else (b, a)
+    if short.startswith("0") and len(short) >= 8:
+        national = short[1:]
+        if len(long) - len(national) in range(1, 5) and long.endswith(national):
+            return True
+    return len(short) >= 8 and len(long) - len(short) in range(1, 5) and long.endswith(short)
 
 
 def process_called(program: str) -> int | None:
@@ -337,7 +354,7 @@ class WhatsAppLine(AppLine):
         return max(row, key=lambda control: control.place[2], default=None)
 
     def places_of(self, number: str) -> set[tuple]:
-        return {c.place for c in self.page(TEXT) if digits(c.name) == number}
+        return {c.place for c in self.page(TEXT) if same_number(c.name, number)}
 
     def hang_up_button(self) -> Control | None:
         """In the call's own window. Once found, only that window is looked at."""
@@ -378,25 +395,62 @@ class ViberLine(AppLine):
         """The free call button. "ViberOutCallButton", the paid one, starts differently."""
         return next(iter(self.buttons(CALL_BUTTON)), None)
 
+    def _window_shows_number(self, number: str) -> bool:
+        return any(same_number(c.name, number) for c in self.buttons("", TEXT))
+
     def press_call(self, number: str):
-        """The call button opens a menu: "Free Viber call" and "<number> (Viber Out)". The second line
-        tells whose chat this is; the first one is pressed."""
+        """The call button opens a menu: "Free Viber call" (or localized free/audio call) and
+        "<number> (Viber Out)". The second line (or the chat header text) proves whose chat this
+        is; only the free call line is ever pressed."""
+        from loguru import logger
+
         deadline = time.monotonic() + OPEN_SECS
+        last_seen: list[str] = []
         while time.monotonic() < deadline:
             time.sleep(LOOK_EVERY_SECS)
             button = self.call_button()
             if not button or not button.press():
                 continue
             time.sleep(LOOK_EVERY_SECS)
+            # Some newer Viber builds start a free call directly without a dropdown menu
+            if self.hang_up_button():
+                if self._window_shows_number(number):
+                    return
+                self.hang_up()
+                raise CallProblem(
+                    "Viber started calling before I could verify the chat, so I hung up. "
+                    "Please check Viber.",
+                    started=True,
+                )
             lines = self.buttons("", MENU_ITEM)
+            if not lines:
+                bx, by, _bw, bh = button.place
+                lines = [
+                    c for c in self.buttons("", BUTTON)
+                    if c.name and not c.made_as.startswith((CALL_BUTTON, "ViberOut", IN_CALL_BUTTON))
+                    and abs(c.place[0] - bx) <= 260 and abs(c.place[1] - (by + bh)) <= 220
+                ]
+            last_seen = [c.name for c in lines if c.name]
             paid = next((c for c in lines if PAID_CALL in c.name.lower() and digits(c.name)), None)
-            free = next((c for c in lines if paid and "viber" in c.name.lower()
-                         and PAID_CALL not in c.name.lower() and not digits(c.name)), None)
-            if free and digits(paid.name) == number:
+            free = next(
+                (c for c in lines
+                 if c.name and PAID_CALL not in c.name.lower()
+                 and "video" not in c.name.lower()
+                 and not digits(c.name)
+                 and FREE_VIBER_CALL.search(c.name)),
+                None,
+            )
+            matched = (paid is not None and same_number(paid.name, number)) or (
+                paid is None and self._window_shows_number(number)
+            )
+            if free and matched:
                 if free.press():
                     return
                 break
-            button.press()  # another chat is still open: close its menu and look again
+            if lines:
+                button.press()  # another chat is still open: close its menu and look again
+            time.sleep(LOOK_EVERY_SECS)
+        logger.debug(f"Viber call verification failed for number ending ...{number[-4:]}; menu seen={last_seen!r}")
         raise CallProblem("I couldn't make sure that Viber opened the right person's chat, so I didn't call. "
                           "Is that number on Viber?")
 

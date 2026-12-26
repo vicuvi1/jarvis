@@ -175,9 +175,9 @@
           <ul id="habits" class="memories"></ul>
         </div>
         <div id="projects-card" class="thing-card">
-          <h3>Projects</h3>
+          <h3>Channels</h3>
           <form id="project-form" class="inline-form" autocomplete="off">
-            <input id="new-project" type="text" maxlength="60" placeholder="Rome trip" aria-label="Name of a new project">
+            <input id="new-project" type="text" maxlength="60" placeholder="Rome trip" aria-label="Name of a new channel">
             <button type="submit" class="secondary small">Start</button>
           </form>
           <ul id="projects" class="memories"></ul>
@@ -272,7 +272,7 @@
           <button id="confirm-yes" type="button" class="yes">Yes, do it</button>
           <button id="confirm-no" type="button" class="small" title="Nothing is done">Not now</button>
           <button id="confirm-more" type="button" class="link" hidden></button>
-          <span class="note">or say “yes”</span>
+          <span class="note">or say “yes” or “no”</span>
         </div>
       </section>
     </main>
@@ -325,49 +325,34 @@
         <div id="settings-found" class="settings-found" role="listbox" aria-label="Settings found" hidden></div>
       </div>
       <nav class="settings-tabs" data-slide="list" aria-label="Settings sections">
+        <span class="settings-tabs-name" aria-hidden="true">This PC</span>
         <button type="button" data-tab="general"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg>General</button>
-        <button type="button" data-tab="connections"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></svg>Connections</button>
-        <button type="button" data-tab="modes"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M20 14.500A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.500z"/></svg>Modes</button>
-        <button type="button" data-tab="alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg>Alerts</button>
-        <button type="button" data-tab="voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg>Voice</button>
+        <button type="button" data-tab="look"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 3a9 9 0 1 0 0 18V3zM12 3a9 9 0 0 1 0 18"/></svg>Look</button>
         <button type="button" data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zm2 2v8h14V8zm1 1h2v2H6zm3 0h2v2H9zm3 0h2v2h-2zm3 0h2v2h-2zM7 13h10v2H7z"/></svg>Keys</button>
+        <span class="settings-tabs-name" aria-hidden="true">Talking</span>
+        <button type="button" data-tab="voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg>Voice</button>
+        <button type="button" data-tab="alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg>Alerts</button>
+        <button type="button" data-tab="modes"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M20 14.500A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.500z"/></svg>Modes</button>
+        <span class="settings-tabs-name" aria-hidden="true">What it can do</span>
         <button type="button" data-tab="ai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 14.1 9.9 21.5 12l-7.4 2.100L12 21.5l-2.1-7.400L2.5 12l7.4-2.100z"/></svg>AI</button>
+        <button type="button" data-tab="connections"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></svg>Connections</button>
         <button type="button" data-tab="plugins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/></svg>Plugins</button>
+        <span class="settings-tabs-name" aria-hidden="true">Care</span>
+        <button type="button" data-tab="data"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 7c0-4 14-4 14 0v10c0 4-14 4-14 0zM5 7c0 4 14 4 14 0M5 12c0 4 14 4 14 0"/></svg>Backup</button>
         <button type="button" data-tab="speed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16v2H4zM5 11h3v6H5zm5.5-5h3v11h-3zM16 8h3v9h-3z"/></svg>Speed</button>
       </nav>
       <div id="settings-body" class="panel-body settings-body">
+        <header class="settings-head" data-tab="general"><h3>General</h3><p class="note">How Jarvis starts, its updates, and what you set differently.</p></header>
         <section class="card" data-tab="general">
-          <h3>App</h3>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Look</span><span class="note">Full has the hologram and your tasks. Simple is only your chats and the conversation. Ctrl + Shift + S changes it.</span></span>
-            <select id="window-look"><option value="full">Full</option><option value="simple">Simple chat</option></select>
-          </label>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Theme</span><span class="note">The big screen stays dark: the hologram is made of light.</span></span>
-            <select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="windows">Like Windows</option></select>
-          </label>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Accent colour</span><span class="note">What is chosen, the main buttons, and the hologram while it rests.</span></span>
-            <select id="accent"><option value="mint">Mint</option><option value="gold">Gold</option><option value="sky">Sky</option><option value="violet">Violet</option></select>
-          </label>
+          <h3>Start</h3>
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Start with Windows</span><span class="note">Jarvis starts in the tray when you sign in.</span></span>
             <span class="switch"><input id="start-with-windows" type="checkbox"><span class="track"></span></span>
           </label>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Hologram quality</span><span class="note">Lower it if the PC feels slow.</span></span>
-            <select id="graphics">
-              <option value="full">Full</option><option value="balanced">Balanced</option><option value="minimal">Minimal</option>
-            </select>
-          </label>
           <div class="setting">
-            <span class="setting-text"><span class="setting-title">Back up my data</span><span id="backup-status" role="status" class="note">Saves a zip of your memories, notes, protocols and history (no recordings).</span></span>
-            <span class="setting-actions"><button type="button" id="backup-data" class="secondary small">Back up now</button></span>
+            <span class="setting-text"><span class="setting-title">First-start guide</span><span class="note">Key, microphone, voice and three things to try, in four short steps.</span></span>
+            <span class="setting-actions"><button id="guide-open" type="button" class="secondary small">Show it</button></span>
           </div>
-        </section>
-        <section class="card" data-tab="general">
-          <h3>Backups and a second PC</h3>
-          <div id="care-rows"></div>
         </section>
         <section class="card" data-tab="general">
           <h3>Updates</h3>
@@ -383,70 +368,37 @@
             <span class="setting-actions"><button type="button" id="update-notes-open" class="secondary small">Show</button></span>
           </div>
         </section>
-        <section class="card" data-tab="connections" hidden>
-          <h3>Connections</h3>
-          <div id="connections" class="connections"></div>
-          <p class="note">Test makes one small real request. For phone notifications it sends you one.</p>
-        </section>
-        <section class="card" data-tab="modes" hidden>
-          <h3>Modes</h3>
-          <p class="note">Say “study mode” or “normal mode”, or switch here. A mode changes only Jarvis, and “normal” puts everything back as it was.</p>
-          <div id="mode-now" class="filters" role="group" aria-label="Mode"></div>
-          <div id="modes" class="modes"></div>
-          <p class="note">Quieter and shorter answers at night, by themselves: Plugins, modes.</p>
-        </section>
         <section class="card" data-tab="general">
           <h3>What you changed</h3>
           <div id="changed" class="changed"></div>
         </section>
-        <section class="card" data-tab="general">
-          <h3>Settings as a file</h3>
-          <p class="note">To keep them, or to use them on another PC. Keys, tokens and passwords are never in it.</p>
-          <div class="filters">
-            <button id="prefs-export" type="button" class="secondary small">Save as a file</button>
-            <button id="prefs-import" type="button" class="secondary small">Load a file</button>
-            <button id="guide-open" type="button" class="secondary small">Show the first-start guide</button>
-          </div>
-          <p id="prefs-note" class="note" role="status"></p>
-        </section>
-        <section class="card alert-card" data-tab="alerts" hidden>
-          <h3>Notifications</h3>
-          <div class="quiet-controls">
-            <strong id="quiet-state" role="status">Pause announcements</strong>
-            <div><button type="button" data-pause="15">15 min</button><button type="button" data-pause="60">1 hour</button><button type="button" data-pause="240">4 hours</button><button type="button" data-pause="0" hidden>Resume</button></div>
-          </div>
-          <p class="note">Pausing silences all three channels, including timer and reminder alerts. Replies, approvals and the wake-up alarm sound stay active.</p>
-          <label class="setting"><span class="setting-text"><span class="setting-title">Windows notifications</span></span>
-            <select id="alerts_desktop" data-alert="alerts_desktop"><option value="all">All announcements</option><option value="timers">Timers & reminders only</option><option value="off">Off</option></select></label>
-          <label class="setting"><span class="setting-text"><span class="setting-title">Spoken announcements</span></span>
-            <select id="alerts_voice" data-alert="alerts_voice"><option value="all">All announcements</option><option value="timers">Timers & reminders only</option><option value="off">Off</option></select></label>
-          <div class="setting phone-alerts"><span class="setting-text"><span class="setting-title">Phone notifications</span><span class="note">Ticked kinds arrive with their full text (ntfy, set up in Plugins). The others arrive as one line without details, like “a new email arrived”. Nothing is sent in private mode.</span></span>
-            <div id="alerts_phone" class="alert-kinds">
-              <label><input type="checkbox" value="timer"> Timers</label>
-              <label><input type="checkbox" value="reminder"> Reminders</label>
-              <label><input type="checkbox" value="alarm"> Alarms</label>
-              <label><input type="checkbox" value="job_done"> Finished jobs</label>
-              <label><input type="checkbox" value="approval"> Waiting for a yes</label>
-              <label><input type="checkbox" value="email"> Emails</label>
-              <label><input type="checkbox" value="calendar"> Calendar</label>
-              <label><input type="checkbox" value="error"> Errors</label>
-              <label><input type="checkbox" value="other"> Everything else</label>
-            </div></div>
+        <header class="settings-head" data-tab="look"><h3>Look</h3><p class="note">The window, its colours, and the small Jarvis over other apps.</p></header>
+        <section class="card" data-tab="look">
+          <h3>Window</h3>
           <label class="setting">
-            <span class="setting-text"><span class="setting-title">Say phone questions out loud</span><span class="note">Questions from Telegram or the companion app are answered on the phone; on, Jarvis also speaks the answer at the PC.</span></span>
-            <span class="switch"><input id="speak-phone" type="checkbox"><span class="track"></span></span>
+            <span class="setting-text"><span class="setting-title">Look</span><span class="note">Full has the hologram and your tasks. Simple is only your chats and the conversation. Ctrl + Shift + S changes it.</span></span>
+            <select id="window-look"><option value="full">Full</option><option value="simple">Simple chat</option></select>
           </label>
-          <p id="alert-feedback" class="note" role="status">Changes save automatically.</p>
-        </section>
-        <section class="card alert-card" data-tab="alerts" hidden>
-          <h3>Games and presentations</h3>
           <label class="setting">
-            <span class="setting-text"><span class="setting-title">Wait while something is full screen</span><span class="note">Jarvis tells you afterwards, in one go. Timers, alarms and reminders still come.</span></span>
-            <span class="switch"><input id="quiet-full-screen" type="checkbox"><span class="track"></span></span>
+            <span class="setting-text"><span class="setting-title">Theme</span><span class="note">The big screen stays dark: the hologram is made of light.</span></span>
+            <select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="windows">Like Windows</option></select>
+          </label>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">Accent colour</span><span class="note">What is chosen, the main buttons, and the hologram while it rests.</span></span>
+            <span id="accent" class="swatches" role="group" aria-label="Accent colour">
+              <button type="button" data-pick="mint" title="Mint" aria-label="Mint"></button><button type="button" data-pick="gold" title="Gold" aria-label="Gold"></button><button type="button" data-pick="sky" title="Sky" aria-label="Sky"></button><button type="button" data-pick="violet" title="Violet" aria-label="Violet"></button>
+            </span>
+          </div>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Hologram quality</span><span class="note">Lower it if the PC feels slow.</span></span>
+            <select id="graphics">
+              <option value="full">Full</option><option value="balanced">Balanced</option><option value="minimal">Minimal</option>
+            </select>
           </label>
         </section>
-        <section class="card alert-card" data-tab="alerts" hidden>
+        <section class="card alert-card" data-tab="look">
           <h3>Mini Jarvis</h3>
+          <p class="note">A small window that shows up when you talk while another app is in front.</p>
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Show over other apps</span></span>
             <span class="switch"><input id="mini-window" type="checkbox"><span class="track"></span></span>
@@ -458,107 +410,8 @@
           <label class="setting"><span class="setting-text"><span class="setting-title">Hide after reply</span><span class="note">Approvals stay until resolved or dismissed.</span></span>
             <select id="mini_seconds" data-alert="mini_seconds"><option value="3">3 seconds</option><option value="6">6 seconds</option><option value="12">12 seconds</option><option value="30">30 seconds</option></select></label>
         </section>
-
-        <section class="card" data-tab="voice">
-          <h3>Listening</h3>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">How to talk to Jarvis</span></span>
-            <select id="listen-mode"></select>
-          </label>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Microphone</span></span>
-            <select id="input-device"></select>
-          </label>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Mic gain</span></span>
-            <select id="gain"></select>
-          </label>
-          <div class="setting">
-            <span class="setting-text"><span class="setting-title">Calibrate microphone</span><span id="sound-check" role="status" class="note">About 30 seconds. Follow the prompts and talk over the second sample. Only sound levels are saved for this microphone and output.</span><span class="note" id="profile-name"></span></span>
-            <span class="setting-actions">
-              <button type="button" id="calibrate" class="secondary small">Calibrate</button>
-              <button type="button" id="stop-check" class="secondary small" hidden>Stop</button>
-              <button type="button" id="reset-profile" class="secondary small" hidden>Reset</button>
-            </span>
-          </div>
-        </section>
-        <section class="card" data-tab="voice">
-          <h3>Conversation</h3>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Listen for a follow-up</span><span class="note">After an answer the microphone stays open for about ten seconds, so "and tomorrow?" needs no key. Turn it off if a TV or other voices set it off.</span></span>
-            <span class="switch"><input id="follow-up" type="checkbox"><span class="track"></span></span>
-          </label>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Stop when I talk</span><span class="note">Start talking while Jarvis speaks and it goes quiet and listens.</span></span>
-            <span class="switch"><input id="barge-in" type="checkbox"><span class="track"></span></span>
-          </label>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Quiet music while we talk</span><span class="note">Other apps get quieter while you talk, then go back to how they were.</span></span>
-            <span class="switch"><input id="quiet-music" type="checkbox"><span class="track"></span></span>
-          </label>
-        </section>
-        <section class="card" data-tab="voice">
-          <h3>Understanding you</h3>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Language</span></span>
-            <select id="language"></select>
-          </label>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Speech recognition</span></span>
-            <select id="stt"></select>
-          </label>
-          <label class="setting setting-wide">
-            <span class="setting-text"><span class="setting-title">Names and words to get right</span><span class="note">Separate with commas. When Jarvis hears something close, it uses your spelling.</span></span>
-            <input id="custom-words" type="text" placeholder="Ana, Spotify, VS Code, Bucharest">
-          </label>
-          <p class="note">Where your words go: Parakeet, Whisper and Moonshine turn speech into text on this PC; Deepgram sends your voice online. The text then goes to the AI service you chose (Claude unless you picked another), also in private chat. The online voice sends Jarvis's spoken words to Microsoft; the local voices run on this PC. Recordings and text history stay on this PC: choose what is kept in the talk log.</p>
-          <div class="setting setting-wide">
-            <span class="setting-text"><span class="setting-title">Corrections you taught</span><span class="note">Open a turn in the talk log and type what you really said to add one.</span></span>
-            <ul id="corrections" class="memories"></ul>
-          </div>
-        </section>
-        <section class="card" data-tab="voice">
-          <h3>Listening better</h3>
-          <div id="voice-extras"></div>
-        </section>
-        <section class="card" data-tab="voice">
-          <h3>Jarvis's voice</h3>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Online voice</span><span class="note">edge-tts: Microsoft's voices, sent over the internet. The local voice below speaks when it is offline or slow.</span></span>
-            <select id="tts-engine"></select>
-          </label>
-          <label class="setting" id="edge-voice-row">
-            <span class="setting-text"><span class="setting-title">Online voice</span><span class="note">Speed like +10% and pitch like -5Hz.</span></span>
-            <select id="edge-voice"></select>
-            <select id="edge-voice-ro"></select>
-            <input id="edge-rate" type="text" maxlength="5" size="5" placeholder="+0%">
-            <input id="edge-pitch" type="text" maxlength="6" size="6" placeholder="+0Hz">
-          </label>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Reply pieces</span><span class="note">How the online voice gets a reply. "Current" is the tested default; pick it again to undo the test.</span></span>
-            <select id="speech-chunking"></select>
-          </label>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Local voice</span></span>
-            <select id="tts"></select>
-          </label>
-          <label class="setting" id="voice-row">
-            <span class="setting-text"><span class="setting-title">Voice</span></span>
-            <select id="kokoro-voice"></select>
-            <select id="piper-voice"></select>
-          </label>
-          <label class="setting setting-wide">
-            <span class="setting-text"><span class="setting-title">Pronunciation</span><span class="note">Choose a speaking style in Plugins under Personality.</span></span>
-            <input id="pronunciations" type="text" maxlength="1000" placeholder="Ana=Ah nah, Chisinau=Kee shee now">
-          </label>
-          <div class="setting-actions">
-            <button type="button" id="preview-voice" class="secondary small">Preview voice</button>
-            <button type="button" id="cloud-sample" class="secondary small" hidden>Compare Deepgram (paid)</button>
-          </div>
-        </section>
-
+        <header class="settings-head" data-tab="keys"><h3>Keys</h3><p class="note">Keys that work in every app, also while Jarvis is hidden.</p></header>
         <section class="card" data-tab="keys">
-          <h3>Keys</h3>
           <div class="setting"><span class="note">Every key of the window on one sheet. You can also press “?”.</span><span class="setting-actions"><button id="keys-button" type="button" class="secondary small">Show all keys</button></span></div>
           <div class="setting">
             <span class="setting-text"><span class="setting-title">Talk</span><span class="note">Hold it and speak.</span></span>
@@ -587,7 +440,158 @@
           <p class="note">Say “new line”, “capital letter b”, “all caps nasa”. Say only “delete that” or “undo that” to take the last piece back. This list is forgotten when Jarvis closes.</p>
           <div id="dictated"></div>
         </section>
-
+        <header class="settings-head" data-tab="voice"><h3>Voice</h3><p class="note">How you talk to Jarvis, and how it sounds.</p></header>
+        <section class="card" data-tab="voice">
+          <h3>Listening</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">How to talk to Jarvis</span></span>
+            <select id="listen-mode"></select>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Microphone</span></span>
+            <select id="input-device"></select>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Language</span></span>
+            <select id="language"></select>
+          </label>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">Calibrate microphone</span><span id="sound-check" role="status" class="note">About 30 seconds. Follow the prompts and talk over the second sample. Only sound levels are saved for this microphone and output.</span><span class="note" id="profile-name"></span></span>
+            <span class="setting-actions">
+              <button type="button" id="calibrate" class="secondary small">Calibrate</button>
+              <button type="button" id="stop-check" class="secondary small" hidden>Stop</button>
+              <button type="button" id="reset-profile" class="secondary small" hidden>Reset</button>
+            </span>
+          </div>
+        </section>
+        <section class="card" data-tab="voice">
+          <h3>Jarvis's voice</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Which voice speaks</span><span class="note">The online voices sound best. The voice on this PC takes over when they are offline or slow.</span></span>
+            <select id="tts-engine"></select>
+          </label>
+          <label class="setting" id="edge-voice-row">
+            <span class="setting-text"><span class="setting-title">Online voice</span></span>
+            <select id="edge-voice"></select>
+            <select id="edge-voice-ro"></select>
+          </label>
+          <div class="setting" id="edge-how">
+            <span class="setting-text"><span class="setting-title">Speed and pitch</span><span class="note">Of the online voice.</span></span>
+            <span class="sliders">
+              <label>Speed <input id="edge-rate" type="range" min="-50" max="50" step="5"><output id="edge-rate-now"></output></label>
+              <label>Pitch <input id="edge-pitch" type="range" min="-30" max="30" step="5"><output id="edge-pitch-now"></output></label>
+            </span>
+          </div>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Voice on this PC</span></span>
+            <select id="tts"></select>
+          </label>
+          <label class="setting" id="voice-row">
+            <span class="setting-text"><span class="setting-title">Its voice</span></span>
+            <select id="kokoro-voice"></select>
+            <select id="piper-voice"></select>
+          </label>
+          <div class="setting-actions">
+            <button type="button" id="preview-voice" class="secondary small">Preview voice</button>
+            <button type="button" id="cloud-sample" class="secondary small" hidden>Compare Deepgram (paid)</button>
+          </div>
+        </section>
+        <section class="card" data-tab="voice">
+          <h3>Conversation</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Listen for a follow-up</span><span class="note">After an answer the microphone stays open for about ten seconds, so "and tomorrow?" needs no key. Turn it off if a TV or other voices set it off.</span></span>
+            <span class="switch"><input id="follow-up" type="checkbox"><span class="track"></span></span>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Stop when I talk</span><span class="note">Start talking while Jarvis speaks and it goes quiet and listens.</span></span>
+            <span class="switch"><input id="barge-in" type="checkbox"><span class="track"></span></span>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Quiet music while we talk</span><span class="note">Other apps get quieter while you talk, then go back to how they were.</span></span>
+            <span class="switch"><input id="quiet-music" type="checkbox"><span class="track"></span></span>
+          </label>
+        </section>
+        <section class="card" data-tab="voice">
+          <h3>Understanding you</h3>
+          <label class="setting setting-wide">
+            <span class="setting-text"><span class="setting-title">Names and words to get right</span><span class="note">Separate with commas. When Jarvis hears something close, it uses your spelling.</span></span>
+            <input id="custom-words" type="text" placeholder="Ana, Spotify, VS Code, Bucharest">
+          </label>
+          <div class="setting setting-wide">
+            <span class="setting-text"><span class="setting-title">Corrections you taught</span><span class="note">Open a turn in the talk log and type what you really said to add one.</span></span>
+            <ul id="corrections" class="memories"></ul>
+          </div>
+        </section>
+        <section class="card" data-tab="voice">
+          <h3>More ways to listen</h3>
+          <div id="voice-extras"></div>
+        </section>
+        <details class="card settings-more" data-tab="voice">
+          <summary>Fine tuning<small>Speech recognition, microphone gain, pronunciation, reply pieces</small></summary>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Speech recognition</span></span>
+            <select id="stt"></select>
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Mic gain</span></span>
+            <select id="gain"></select>
+          </label>
+          <label class="setting setting-wide">
+            <span class="setting-text"><span class="setting-title">Pronunciation</span><span class="note">Choose a speaking style in Plugins under Personality.</span></span>
+            <input id="pronunciations" type="text" maxlength="1000" placeholder="Ana=Ah nah, Chisinau=Kee shee now">
+          </label>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Reply pieces</span><span class="note">How the online voice gets a reply. "Current" is the tested default; pick it again to undo the test.</span></span>
+            <select id="speech-chunking"></select>
+          </label>
+        </details>
+        <details class="card settings-more" data-tab="voice">
+          <summary>Where your words go<small>What stays on this PC and what is sent</small></summary>
+          <p class="note">Parakeet, Whisper and Moonshine turn speech into text on this PC; Deepgram sends your voice online. The text then goes to the AI service you chose (Claude unless you picked another), also in private chat. The online voice sends Jarvis's spoken words to Microsoft; the local voices run on this PC. Recordings and text history stay on this PC: choose what is kept in the talk log.</p>
+        </details>
+        <header class="settings-head" data-tab="alerts"><h3>Alerts</h3><p class="note">What Jarvis tells you by itself, and where.</p></header>
+        <section class="card alert-card" data-tab="alerts">
+          <h3>Notifications</h3>
+          <div class="quiet-controls">
+            <strong id="quiet-state" role="status">Pause announcements</strong>
+            <div><button type="button" data-pause="15">15 min</button><button type="button" data-pause="60">1 hour</button><button type="button" data-pause="240">4 hours</button><button type="button" data-pause="0" hidden>Resume</button></div>
+          </div>
+          <p class="note">Pausing silences all three channels, including timer and reminder alerts. Replies, approvals and the wake-up alarm sound stay active.</p>
+          <label class="setting"><span class="setting-text"><span class="setting-title">Windows notifications</span></span>
+            <select id="alerts_desktop" data-alert="alerts_desktop"><option value="all">All announcements</option><option value="timers">Timers & reminders only</option><option value="off">Off</option></select></label>
+          <label class="setting"><span class="setting-text"><span class="setting-title">Spoken announcements</span></span>
+            <select id="alerts_voice" data-alert="alerts_voice"><option value="all">All announcements</option><option value="timers">Timers & reminders only</option><option value="off">Off</option></select></label>
+          <div class="setting phone-alerts"><span class="setting-text"><span class="setting-title">Phone notifications</span><span class="note">Ticked kinds arrive with their full text (ntfy, set up in Plugins). The others arrive as one line without details, like “a new email arrived”. Nothing is sent in private mode.</span></span>
+            <div id="alerts_phone" class="alert-kinds">
+              <label><input type="checkbox" value="timer"> Timers</label>
+              <label><input type="checkbox" value="reminder"> Reminders</label>
+              <label><input type="checkbox" value="alarm"> Alarms</label>
+              <label><input type="checkbox" value="job_done"> Finished jobs</label>
+              <label><input type="checkbox" value="approval"> Waiting for a yes</label>
+              <label><input type="checkbox" value="email"> Emails</label>
+              <label><input type="checkbox" value="calendar"> Calendar</label>
+              <label><input type="checkbox" value="error"> Errors</label>
+              <label><input type="checkbox" value="other"> Everything else</label>
+            </div></div>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Say phone questions out loud</span><span class="note">Questions from Telegram or the companion app are answered on the phone; on, Jarvis also speaks the answer at the PC.</span></span>
+            <span class="switch"><input id="speak-phone" type="checkbox"><span class="track"></span></span>
+          </label>
+        </section>
+        <section class="card alert-card" data-tab="alerts">
+          <h3>Games and presentations</h3>
+          <label class="setting">
+            <span class="setting-text"><span class="setting-title">Wait while something is full screen</span><span class="note">Jarvis tells you afterwards, in one go. Timers, alarms and reminders still come.</span></span>
+            <span class="switch"><input id="quiet-full-screen" type="checkbox"><span class="track"></span></span>
+          </label>
+        </section>
+        <header class="settings-head" data-tab="modes"><h3>Modes</h3><p class="note">Say “study mode” or “normal mode”, or switch here. A mode changes only Jarvis, and “normal” puts everything back as it was.</p></header>
+        <section class="card" data-tab="modes">
+          <div id="mode-now" class="filters" role="group" aria-label="Mode"></div>
+          <div id="modes" class="modes"></div>
+          <p class="note">For a quieter voice and shorter answers at set hours, without switching a mode: Plugins → modes.</p>
+        </section>
+        <header class="settings-head" data-tab="ai"><h3>AI</h3><p class="note">Who thinks for Jarvis, and how hard.</p></header>
         <section class="card" data-tab="ai">
           <h3>AI that answers</h3>
           <label class="setting">
@@ -607,8 +611,8 @@
           </label>
           <div class="setting">
             <span class="setting-text"><span class="setting-title">Without internet</span><span class="note" id="offline-note">The name of a small model in Ollama on this PC, like llama3.2:3b. It answers simple questions when Claude can't be reached. Empty: Jarvis only says that it is offline.</span></span>
-            <input id="offline-model" type="text" maxlength="80" aria-label="Model for when there is no internet">
-            <button id="offline-try" type="button" class="secondary small">Save and try</button>
+            <span class="setting-actions folder-field"><input id="offline-model" type="text" maxlength="80" placeholder="llama3.2:3b" aria-label="Model for when there is no internet">
+              <button id="offline-try" type="button" class="secondary small">Save and try</button></span>
           </div>
           <div id="never-upgrade" class="setting" hidden>
             <span class="setting-text"><span class="setting-title">Always Haiku for</span><span class="note" id="never-upgrade-kinds"></span></span>
@@ -643,15 +647,36 @@
             <span class="switch"><input id="trust_wikipedia" type="checkbox"><span class="track"></span></span>
           </label>
         </section>
-
+        <header class="settings-head" data-tab="connections"><h3>Connections</h3><p class="note">The services Jarvis can use. Test makes one small real request; for phone notifications it sends you one.</p></header>
+        <section class="card" data-tab="connections">
+          <div id="connections" class="connections"></div>
+        </section>
+        <header class="settings-head" data-tab="plugins"><h3>Plugins</h3><p class="note">Everything Jarvis can do. Open one to see what it does, sentences to try, and its settings.</p></header>
         <div class="settings-group" data-tab="plugins">
-          <h3 class="section-title">Plugins</h3>
           <div id="plugin-kinds" class="filters" data-slide="row" role="group" aria-label="Show"></div>
           <div id="plugins"></div>
           <h3 class="section-title">Tool servers (MCP)</h3>
           <div id="mcp-servers"></div>
         </div>
-
+        <header class="settings-head" data-tab="data"><h3>Backup</h3><p class="note">Copies of your data, a second PC, and your settings as a file.</p></header>
+        <section class="card" data-tab="data">
+          <h3>Backups and a second PC</h3>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">Back up my data</span><span id="backup-status" role="status" class="note">Saves a zip of your memories, notes, protocols and history (no recordings).</span></span>
+            <span class="setting-actions"><button type="button" id="backup-data" class="secondary small">Back up now</button></span>
+          </div>
+          <div id="care-rows"></div>
+        </section>
+        <section class="card" data-tab="data">
+          <h3>Settings as a file</h3>
+          <p class="note">To keep them, or to use them on another PC. Keys, tokens and passwords are never in it.</p>
+          <div class="filters">
+            <button id="prefs-export" type="button" class="secondary small">Save as a file</button>
+            <button id="prefs-import" type="button" class="secondary small">Load a file</button>
+          </div>
+          <p id="prefs-note" class="note" role="status"></p>
+        </section>
+        <header class="settings-head" data-tab="speed"><h3>Speed</h3><p class="note">How fast and how reliable Jarvis has been lately.</p></header>
         <section class="card" data-tab="speed">
           <h3>Voice performance</h3>
           <p class="note" id="performance-summary" aria-live="polite"></p>
@@ -670,8 +695,7 @@
       </div>
     </div>
     <footer class="settings-footer">
-      <p class="note">Saving restarts the voice engine (a few seconds).</p>
-      <button id="settings-save" class="primary">Save settings</button>
+      <p id="settings-saved" class="note" role="status">Every change is saved right away.</p>
     </footer>
   </aside>
 
@@ -1004,6 +1028,11 @@
         </div>
         <p id="mistakes-note" class="note" role="status"></p>
       </section>
+      <section class="card">
+        <h3>Problems inside Jarvis</h3>
+        <p id="inner-problems-summary" class="plugin-description"></p>
+        <ul id="inner-problems" class="memories"></ul>
+      </section>
     </div>
 
     <div class="talk-view panel-body" data-talk-view="words" hidden>
@@ -1334,6 +1363,7 @@
       </footer>
     </div>
   </dialog>
+  <script src="errors.js"></script>
   <script src="answer.js"></script>
   <script src="stage.js"></script>
   <script src="settings.js"></script>

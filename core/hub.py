@@ -10,7 +10,6 @@ Run directly:
 """
 import argparse
 import asyncio
-import json
 import signal
 import time
 from dataclasses import dataclass, field
@@ -18,7 +17,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from brain.confirm import ConfirmGate, PendingAction
+from brain.confirm import ConfirmGate
 from brain.intelligence import EVERYDAY, choose, spent_today
 from brain.pipeline import (
     VOLATILE_CONTEXT_PLUGINS,
@@ -27,7 +26,7 @@ from brain.pipeline import (
     with_time_note,
 )
 from brain.router import Router
-from brain.tool_bridge import SHOWS_THE_SCREEN, _include_in_voice, confirm_prompt, preview
+from brain.tool_bridge import SHOWS_THE_SCREEN, _include_in_voice
 from core import llm, providers
 from core.approvals import approved_request, new_id
 from core.db import add_history, connect, cross_channel_context
@@ -44,6 +43,8 @@ IDLE_RESET_SECS = 30 * 60
 MAX_SESSION_MESSAGES = 40
 MAX_TOOL_ROUNDS = 6
 MAX_TOKENS = 1024
+NEEDS_PC = ("That needs your yes at the PC, and I'm running without a window here, so I didn't do it. "
+            "Ask me again at the PC.")
 
 
 @dataclass
@@ -63,17 +64,13 @@ class Session:
         self.last_turn = now
 
     def trim(self):
-        """Forget the oldest turns, whole ones: Claude refuses a tool's result without its call."""
-        if len(self.messages) > MAX_SESSION_MESSAGES:
-            del self.messages[:-MAX_SESSION_MESSAGES]
-            while self.messages and not starts_a_turn(self.messages[0]):
-                del self.messages[0]
-
-
-def starts_a_turn(message: dict) -> bool:
-    content = message["content"]
-    return message["role"] == "user" and (
-        isinstance(content, str) or not any(block.get("type") == "tool_result" for block in content))
+        """Keeps the newest messages, from something the user said on: a tool's result without
+        its call at the start would make every later request fail."""
+        start = max(0, len(self.messages) - MAX_SESSION_MESSAGES)
+        while start and start < len(self.messages) and not (
+                self.messages[start]["role"] == "user" and isinstance(self.messages[start]["content"], str)):
+            start += 1
+        del self.messages[:start]
 
 
 class SessionPool:
@@ -202,9 +199,12 @@ class JarvisHub:
         session = self.sessions.get(channel, session_id)
         async with session.lock:
             session.reset_if_idle()
+            # Each question runs in its own task, so this is its own: plugins read it through
+            # ctx.current_request(). The manager's shared one would be the newest question's.
             approved_request.set({"request_id": req_id, "channel": channel})
-            self.manager.current_request = {"request_id": req_id, "channel": channel}
 
+            if self.router.route(text) == "asks":
+                return NEEDS_PC
             instant = await self.router.answer(text)
             if instant is not None:
                 session.messages.append({"role": "user", "content": text})
@@ -239,6 +239,7 @@ class JarvisHub:
                 session.last_cross_id = newest_id
         if blocks := plugin_data_blocks(volatile):
             user_content += f"\n\n{blocks}"
+        before = len(session.messages)
         session.messages.append({"role": "user", "content": user_content})
 
         tools = claude_tools_for(self.manager)
@@ -264,6 +265,7 @@ class JarvisHub:
                     log_usage=record_usage,
                 )
             except llm.LLMError as error:
+                del session.messages[before:]
                 return f"I couldn't reach the AI right now ({error.kind}). Try again in a moment."
 
             assistant_blocks = []
@@ -306,27 +308,9 @@ class JarvisHub:
         ):
             return f"Error: {SEE_SCREEN}"
         if tool.risk == "confirm":
-            prompt = confirm_prompt(tool, args)
-            card = preview(tool, args)
-            saved_args = dict(args)
-
-            async def run_confirmed(fn=full_name):
-                return result_text(await self.manager.run_tool(fn, saved_args))
-
-            self.confirm.ask(PendingAction(
-                prompt=prompt,
-                run=run_confirmed,
-                from_tool=True,
-                preview=card,
-                tool=full_name,
-                source=channel,
-                request_id=request_id,
-            ))
-            return json.dumps({
-                "status": "waiting_for_approval",
-                "prompt": prompt,
-                "note": "Asked the user to confirm in Jarvis or on their phone. Do not run it again.",
-            })
+            # Nobody could answer the question here: a yes from the phone or Telegram doesn't
+            # count for what was asked there, and this mode has no window and no microphone.
+            return f"Error: {NEEDS_PC}"
         result = await self.manager.run_tool(full_name, args)
         return result_text(result)
 

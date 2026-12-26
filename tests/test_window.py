@@ -102,7 +102,7 @@ async def test_the_volume_slider_leaves_undo_alone(jarvis):  # noqa: F811
 @pytest.fixture
 def mini(monkeypatch):
     """Mini Jarvis without windows: front is the handle of the window the user works in."""
-    little = MiniJarvis("mini.html", "main", print, print)
+    little = MiniJarvis("mini.html", "main", print, print, print)
     little.screen = SimpleNamespace(front=7, full=False, calls=[])
     user32 = SimpleNamespace(
         GetForegroundWindow=lambda: little.screen.front, GetMonitorInfoW=lambda *_: 1,

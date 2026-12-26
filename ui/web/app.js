@@ -73,7 +73,7 @@ const jarvis = {
     else if (event.type === "privacy") showPrivacy(event.enabled);
     else if (event.type === "update") onUpdateEvent(event);
     else if (event.type === "hearing") { if (!event.dictate && lastStatus === "listening") showHearing(event.text); }
-    else if (event.type === "overheard") $("announcer").textContent = "That didn't sound like you, so I left it.";
+    else if (event.type === "stranger") $("announcer").textContent = "That didn't sound like you, so I left it.";
     else if (event.type === "dictated") { if (!$("settings").hidden) prefs("dictated").then(renderDictated); }
     else if (event.type === "user") {
       endHearing();
@@ -96,6 +96,7 @@ const jarvis = {
       if (!$("settings").hidden) prefs("modes").then(renderModes);
     }
     else if (event.type === "assistant_end") {
+      flushStreamReply();
       talkLogChanged();
       if (event.cost && currentReply) showCost(currentReply, event.cost, event.why);
       stageWho = "";
@@ -154,6 +155,7 @@ function setStatus(value) {
   document.body.classList.toggle("understanding", understanding);
   if (understanding) requestAnimationFrame(() => window.pywebview?.api?.mark?.("ack"));
   lastStatus = value;
+  settingsStatus(value);
   if (value === "idle" || value === "speaking") endHearing();
   if (value === "thinking" || value === "error") held = latched = false; // the turn is over
   const shown = muted && value === "idle" ? "muted" : value;
@@ -1003,10 +1005,13 @@ function setOutcome(next) {
   showHeadline();
 }
 
+// Never after a step that may have changed something: a write that failed (a draft that timed
+// out) may still have gone through, so asking again could make it twice.
 function canAskAgain(work = works.now) {
   if (!turnText || cannotAsk()) return false;
   if (!work || work.goal !== turnText) return true;
-  return !work.steps.some((step) => step.asked || ["ok", "unknown", "asking", "running"].includes(step.status));
+  return !work.steps.some((step) => step.asked || (step.writes && step.status === "error")
+    || ["ok", "unknown", "asking", "running"].includes(step.status));
 }
 
 const askAgainAction = () => ({ label: "Ask again", title: "Sends your request again as a new request. Anything that needs your yes asks again.",
@@ -1021,10 +1026,11 @@ function showError(event) {
   if (event.outcome === "incomplete") {
     setOutcome({ kind: "incomplete", label: "Speech incomplete", text, action: canAskAgain() ? askAgainAction() : null });
   } else if (event.outcome === "not_heard") {
+    wordsPending = false; // the recording is over: what comes next is a new turn
     setOutcome({ kind: "not_heard", label: "Didn't catch that", text, action: null });
   } else if (event.reason === "offline") {
     setOutcome({ kind: "offline", label: "Offline", text, action: canAskAgain() ? askAgainAction() : null });
-  } else if (lastStatus !== "loading") {
+  } else if (event.turn && lastStatus !== "loading") {
     setOutcome({ kind: "error", label: "Something went wrong", text, action: null });
   }
 }
@@ -1096,13 +1102,24 @@ function markOverheard() {
   renderRuns();
 }
 
+let streamRenderRaf = 0;
+
+function flushStreamReply() {
+  if (streamRenderRaf) {
+    cancelAnimationFrame(streamRenderRaf);
+    streamRenderRaf = 0;
+  }
+  if (!currentReply) return;
+  renderReply(currentReply.querySelector(".bubble"), currentReply.raw);
+  followReply();
+}
+
 function addReplyText(text) {
   if (!currentReply && !$("confirm").hidden && text.trim() === $("confirm").dataset.prompt) return;
   if (!currentReply) currentReply = addMessage("jarvis", "");
   currentReply.raw += text;
-  renderReply(currentReply.querySelector(".bubble"), currentReply.raw);
   $("thinking").hidden = true;
-  followReply();
+  if (!streamRenderRaf) streamRenderRaf = requestAnimationFrame(flushStreamReply);
 }
 
 function addHistoryMessage(item) {
@@ -1449,8 +1466,12 @@ function offersFrom(data) {
   if (data.google?.error) {
     const connect = data.google.action === "connect";
     offer("mail", data.google.error, connect ? "Your calendar and email show here again after that"
-      : "Your calendar and email couldn't be read just now", connect ? "Connect" : "Try again",
-      connect ? () => openConnect("google") : ask("What's on my calendar today?"));
+      : "Your calendar and email couldn't be read just now", connect ? "Reconnect" : "Try again",
+      connect ? async () => {
+        const res = await window.pywebview.api.connect_google();
+        if (res?.error) openConnect("google");
+        else showBanner("Google sign-in opened in your browser. Your cards will refresh once you finish.");
+      } : ask("What's on my calendar today?"));
   }
   if (coming.length) {
     offer("today", `${coming[0].title} ${inWords(minutesUntil(coming[0].time))}`,
@@ -1672,7 +1693,7 @@ async function changeThing(kind, action, id = null, text = "") {
   refreshDashboard();
 }
 
-const THING_KINDS = { all: "All", notes: "Notes", todos: "To-dos", goals: "Goals", habits: "Habits", projects: "Projects", pins: "Pinned", files: "Files", clips: "Copied", timers: "Timers", routines: "Protocols" };
+const THING_KINDS = { all: "All", notes: "Notes", todos: "To-dos", goals: "Goals", habits: "Habits", projects: "Channels", pins: "Pinned", files: "Files", clips: "Copied", timers: "Timers", routines: "Protocols" };
 let thingKind = "all";
 let thingsShown = null;
 
@@ -2202,6 +2223,7 @@ $("jobs-brain").addEventListener("change", async (event) => {
 });
 $("bar-brain").addEventListener("change", async (event) => {
   if (event.target.value !== ADD_PROVIDER) return chooseBrain(event.target.value);
+  event.target.value = $("brain").value; // still the one that answers, until another is added
   await openSettings("ai");
   openProviderForm();
   $("provider-form").scrollIntoView({ block: "center" });
@@ -2212,9 +2234,17 @@ $("provider-form").addEventListener("submit", saveProvider);
 $("quiet-switch").addEventListener("change", async (event) => {
   renderAutomation(await window.pywebview.api.set_do_not_disturb(event.target.checked));
 });
-setInterval(refreshAutomation, 5000);
-setInterval(leaveOldConversation, 30000);
-setInterval(refreshPlayer, PLAYER_EVERY_SECS * 1000);
+setInterval(() => { if (!document.hidden) refreshAutomation(); }, 5000);
+setInterval(() => { if (!document.hidden) leaveOldConversation(); }, 30000);
+setInterval(() => { if (!document.hidden) refreshPlayer(); }, PLAYER_EVERY_SECS * 1000);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !window.pywebview?.api) return;
+  tickClock();
+  tickStageClock();
+  refreshDashboard();
+  refreshAutomation();
+  refreshPlayer();
+});
 let findTimer = null;
 $("find").addEventListener("input", () => {
   clearTimeout(findTimer);
@@ -2235,7 +2265,6 @@ $("confirm-more").addEventListener("click", openActivity);
 $("mute-button").addEventListener("click", () => window.pywebview.api.toggle_mute());
 $("settings-close").addEventListener("click", closePanels);
 $("scrim").addEventListener("click", closePanels);
-$("settings-save").addEventListener("click", saveSettings);
 $("start-with-windows").addEventListener("change", async (event) => {
   event.target.checked = await window.pywebview.api.set_start_with_windows(event.target.checked);
 });
@@ -2243,9 +2272,11 @@ $("language").addEventListener("change", () => {
   fillSttOptions($("language").value, $("stt").value);
   fillTtsOptions($("language").value, $("tts").value);
   showEdgeVoice();
+  saveSoon("stt", "tts"); // another language can need another one
 });
 $("tts").addEventListener("change", showKokoroVoice);
 $("tts-engine").addEventListener("change", showEdgeVoice);
+for (const id of ["edge-rate", "edge-pitch"]) $(id).addEventListener("input", showVoiceSliders);
 $("reset-profile").addEventListener("click", async () => {
   const cleared = await window.pywebview.api.reset_audio_profile($("reset-profile").dataset.pair);
   $("sound-check").textContent = cleared ? "Using default levels." : "Wait until Jarvis is ready and retry.";
@@ -2289,10 +2320,10 @@ $("sunrise-rate").addEventListener("click", (event) => {
   if (rating) window.pywebview.api.rate_sleep(Number(rating));
 });
 $("stage-chat").addEventListener("click", () => openDrawer("chat", true));
-setInterval(tickStageClock, 15000);
+setInterval(() => { if (!document.hidden) tickStageClock(); }, 15000);
 $("board-close").addEventListener("click", closeBoard);
 tickClock();
-setInterval(tickClock, 1000);
+setInterval(() => { if (!document.hidden) tickClock(); }, 1000);
 
 $("backup-data")?.addEventListener("click", async () => {
   const status = $("backup-status");
@@ -2335,7 +2366,7 @@ window.addEventListener("pywebviewready", async () => {
   refreshConversations().catch(console.warn);
   window.pywebview.api.providers().then(renderProviders).catch(console.warn);
   refreshDashboard();
-  setInterval(refreshDashboard, 30000);
+  setInterval(() => { if (!document.hidden) refreshDashboard(); }, 30000);
   setMuted(state.muted);
   if (state.error) {
     setStatus("error");

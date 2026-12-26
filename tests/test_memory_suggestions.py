@@ -131,3 +131,18 @@ async def test_no_call_for_a_quiet_day_or_without_a_key(jarvis, monkeypatch):
         add_history(jarvis.db, "user", text)
     await memory.suggest(time.time() + 2)
     assert sent == [] and jarvis.announced == []
+
+
+async def test_keep_them_means_the_suggestions_only_right_after_the_offer(jarvis):
+    memory = jarvis.memory
+    memory.suggest_one("my sister is Ana")
+    memory.suggest_one("I prefer 24-hour time")
+    for sentence in ("keep them", "save all", "skip them", "keep the first one", "skip the last"):
+        assert await say(jarvis, sentence) is None
+    assert len(memory.suggestions()) == 2 and memory.facts() == []
+    assert (await say(jarvis, "review memories")).startswith("I noticed: 1: your sister is Ana.")
+    assert await say(jarvis, "skip the last") == "Skipped. One more waiting."
+    memory.offered -= 121
+    assert await say(jarvis, "keep them") is None
+    await say(jarvis, "review memories")
+    assert await say(jarvis, "keep them") == "Saved one thing."

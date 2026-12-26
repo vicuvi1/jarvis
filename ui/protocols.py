@@ -151,12 +151,14 @@ class ProtocolPage:
         except Exception as error:  # noqa: BLE001
             logger.warning(f"Trying a protocol step failed: {type(error).__name__}")
             problem = "Something went wrong."
+        if problem:
+            self.app.show_window()  # it is told on the page
         return {"error": problem or ""}
 
     def pick(self) -> dict:
         """The user points at the spot to click. Jarvis's window makes room for it."""
-        self.make_room(POINT_AT_IT)
         try:
+            self.make_room(POINT_AT_IT)
             spot = pick_spot()
             return {"spot": spot, "error": "" if spot else "No spot chosen."}
         except CantDo as problem:
@@ -173,8 +175,8 @@ class ProtocolPage:
         own_keys = {f"ctrl+{digit}" for digit in (
             "1", self.app.settings.get("dictation_key"), self.app.settings.get("explain_key"),
             self.app.settings.get("stop_key"))}
-        self.make_room(RECORDING)
         try:
+            self.make_room(RECORDING)
             recorded = Recorder(own_keys).run()
             return {**recorded, "error": "" if recorded["steps"] else "Nothing was recorded."}
         except Exception as error:  # noqa: BLE001

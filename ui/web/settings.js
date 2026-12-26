@@ -35,7 +35,7 @@ function showKokoroVoice() {
 
 function showEdgeVoice() {
   const language = $("language").value;
-  $("edge-voice-row").hidden = $("tts-engine").value === "kokoro" || !["en", "ro"].includes(language);
+  $("edge-voice-row").hidden = $("edge-how").hidden = $("tts-engine").value === "kokoro" || !["en", "ro"].includes(language);
   $("edge-voice").hidden = language !== "en";
   $("edge-voice-ro").hidden = language !== "ro";
 }
@@ -54,11 +54,8 @@ async function showProfile() {
 
 async function soundCheck(calibrate, cloud = false) {
   const message = $("sound-check");
-  if (calibrate && $("input-device").value !== String(state.settings.input_device ?? "")) {
-    message.textContent = "Save the new microphone first, then reopen settings.";
-    return;
-  }
-  $("cloud-sample").disabled = $("settings-save").disabled = $("preview-voice").disabled = $("calibrate").disabled = true;
+  await saveSettings();
+  $("cloud-sample").disabled = $("preview-voice").disabled = $("calibrate").disabled = true;
   $("stop-check").hidden = false;
   message.textContent = "Preparing the selected voice...";
   try {
@@ -69,7 +66,7 @@ async function soundCheck(calibrate, cloud = false) {
   } catch {
     message.textContent = "Could not run the sound check.";
   } finally {
-    $("cloud-sample").disabled = $("settings-save").disabled = $("preview-voice").disabled = $("calibrate").disabled = false;
+    $("cloud-sample").disabled = $("preview-voice").disabled = $("calibrate").disabled = false;
     $("stop-check").hidden = true;
   }
 }
@@ -94,8 +91,9 @@ function fillSettings() {
   fillSelect($("speech-chunking"), Object.entries(state.speech_chunkings), state.settings.speech_chunking);
   fillSelect($("edge-voice"), Object.entries(state.edge_voices), state.settings.edge_voice);
   fillSelect($("edge-voice-ro"), Object.entries(state.edge_voices_ro), state.settings.edge_voice_ro);
-  $("edge-rate").value = state.settings.edge_rate;
-  $("edge-pitch").value = state.settings.edge_pitch;
+  $("edge-rate").value = parseInt(state.settings.edge_rate) || 0;
+  $("edge-pitch").value = parseInt(state.settings.edge_pitch) || 0;
+  showVoiceSliders();
   showEdgeVoice();
   fillSelect($("gain"), Object.entries(state.gain_options), state.settings.gain);
   $("custom-words").value = state.settings.custom_words;
@@ -112,42 +110,74 @@ function fillSettings() {
   fillBarPicks();
 }
 
+const signed = (number, unit) => `${number < 0 ? "-" : "+"}${Math.abs(number)}${unit}`;
+
+function showVoiceSliders() {
+  const words = (value, less, more) => (Number(value) ? `${Math.abs(value)}${value < 0 ? less : more}` : "Normal");
+  $("edge-rate-now").textContent = words($("edge-rate").value, "% slower", "% faster");
+  $("edge-pitch-now").textContent = words($("edge-pitch").value, " lower", " higher");
+}
+
+/* Each of these saves itself: setting -> [its control on the page, how to read it] */
+const picked = (node) => node.value, ticked = (node) => node.checked;
+const SAVED_BY_ITSELF = {
+  input_device: ["input-device", (node) => (node.value === "" ? null : Number(node.value))],
+  language: ["language", picked], stt: ["stt", picked], gain: ["gain", picked], listen_mode: ["listen-mode", picked],
+  trust_youtube: ["trust_youtube", ticked], trust_wikipedia: ["trust_wikipedia", ticked],
+  intelligence: ["intelligence", picked], graphics: ["graphics", picked],
+  tts_engine: ["tts-engine", picked], edge_voice: ["edge-voice", picked], edge_voice_ro: ["edge-voice-ro", picked],
+  edge_rate: ["edge-rate", (node) => signed(node.value, "%")], edge_pitch: ["edge-pitch", (node) => signed(node.value, "Hz")],
+  tts: ["tts", picked], kokoro_voice: ["kokoro-voice", picked], piper_voice: ["piper-voice", picked],
+  speech_chunking: ["speech-chunking", picked], pronunciations: ["pronunciations", picked], custom_words: ["custom-words", picked],
+  dictation_key: ["dictation-key", picked], dictation_cleanup: ["dictation-cleanup", ticked],
+  explain_key: ["explain-key", picked], stop_key: ["stop-key", picked],
+  follow_up: ["follow-up", ticked], barge_in: ["barge-in", ticked], quiet_music: ["quiet-music", ticked],
+};
+const SAVE_AFTER_MS = 700; // a few changes in a row restart the voice once
+let waitingToSave = {};
+let saveTimer = null;
+
+function saveSoon(...keys) {
+  for (const key of keys) {
+    const [id, value] = SAVED_BY_ITSELF[key];
+    waitingToSave[key] = value($(id));
+  }
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveSettings, SAVE_AFTER_MS);
+}
+
 async function saveSettings() {
-  const device = $("input-device").value;
-  state.settings = await window.pywebview.api.save_settings({
-    input_device: device === "" ? null : Number(device),
-    language: $("language").value,
-    stt: $("stt").value,
-    trust_youtube: $("trust_youtube").checked,
-    trust_wikipedia: $("trust_wikipedia").checked,
-    intelligence: $("intelligence").value,
-    pronunciations: $("pronunciations").value,
-    graphics: $("graphics").value,
-    tts: $("tts").value,
-    kokoro_voice: $("kokoro-voice").value,
-    piper_voice: $("piper-voice").value,
-    tts_engine: $("tts-engine").value,
-    speech_chunking: $("speech-chunking").value,
-    edge_voice: $("edge-voice").value,
-    edge_voice_ro: $("edge-voice-ro").value,
-    edge_rate: $("edge-rate").value,
-    edge_pitch: $("edge-pitch").value,
-    gain: $("gain").value,
-    custom_words: $("custom-words").value,
-    dictation_key: $("dictation-key").value,
-    dictation_cleanup: $("dictation-cleanup").checked,
-    explain_key: $("explain-key").value,
-    stop_key: $("stop-key").value,
-    follow_up: $("follow-up").checked,
-    barge_in: $("barge-in").checked,
-    quiet_music: $("quiet-music").checked,
-    listen_mode: $("listen-mode").value,
-  });
+  clearTimeout(saveTimer);
+  const values = waitingToSave;
+  waitingToSave = {};
+  if (!Object.keys(values).length) return;
+  try {
+    state.settings = await window.pywebview.api.save_settings(values);
+  } catch {
+    fillSettings();
+    return settingsSaved("Couldn't save that change. Try again.", true);
+  }
   document.body.dataset.graphics = state.settings.graphics;
   fillBarPicks();
   setStatus(lastStatus);
-  closePanels();
+  settingsSaved();
 }
+
+/* The line at the bottom of the settings. voiceRestarts: true while the voice engine starts again. */
+let voiceRestarts = false;
+function settingsSaved(text = "Saved.", failed = false) {
+  if (voiceRestarts && !failed) text = "Saved. Jarvis gets ready again, which takes a few seconds.";
+  $("settings-saved").textContent = text;
+  $("settings-saved").classList.toggle("failed", failed);
+}
+
+function settingsStatus(value) {
+  if ($("settings").hidden || voiceRestarts === (value === "loading")) return;
+  voiceRestarts = value === "loading";
+  settingsSaved(voiceRestarts ? undefined : "Saved. Jarvis is ready again.");
+}
+
+for (const [key, [id]] of Object.entries(SAVED_BY_ITSELF)) document.getElementById(id).addEventListener("change", () => saveSoon(key));
 
 /* A side panel takes the keyboard when it opens and gives it back to what opened it. It is
    not a modal dialog, so focus is not trapped in it. */
@@ -165,7 +195,8 @@ function closePanels() {
   if (!$("stop-check").hidden) window.pywebview.api.stop_sound_check();
   stopTurnSound();
   const active = document.activeElement;
-  if (talkOpen()) active?.blur(); // a note that is being typed is saved when it loses the keyboard
+  if (talkOpen() || active?.closest("#settings")) active.blur(); // what is being typed is saved when it loses the keyboard
+  saveSettings();
   const hadFocus = !active || active === document.body || Boolean(active.closest(".panel"));
   const wasOpen = !$("scrim").hidden;
   document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = true));
@@ -235,7 +266,7 @@ function startLine(start) {
 }
 
 function showSettingsTab(tab) {
-  document.querySelector(".settings-footer").hidden = ["alerts", "speed"].includes(tab);
+  document.querySelector(".settings-footer").hidden = tab === "speed";
   for (const button of document.querySelectorAll(".settings-tabs [data-tab]")) {
     if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -247,6 +278,13 @@ function showSettingsTab(tab) {
 async function openSettings(tab = "general") {
   openPanel("settings");
   showSettingsTab(tab);
+  $("settings-find").focus({ preventScroll: true });
+  voiceRestarts = false;
+  settingsSaved("Every change is saved right away.");
+  // A voice command or the phone may have changed something since the page was filled
+  const now = await prefs("values");
+  if (now) state.settings = now;
+  fillSettings();
   showProfile();
   refreshPerformance();
   refreshUpdates();
@@ -292,6 +330,27 @@ const PLUGIN_KINDS = {
   needs: ["Needs something", (plugin) => Boolean(plugin.needs || plugin.error)],
 };
 
+/* What a plugin is for. A new one belongs in one of these (a test checks). */
+const PLUGIN_GROUPS = {
+  "Your day": ["briefing", "focus", "goals", "google", "habits", "inbox", "journal", "morning", "study", "timers", "timetable", "todo"],
+  "What Jarvis knows": ["knowledge", "memory", "mistakes", "notes", "notion", "people", "projects"],
+  "Finding out": ["clock", "money", "prices", "quick", "second_opinion", "spend", "weather", "web"],
+  "Getting work done": ["capture", "clipboard", "coding", "documents", "files", "gemini", "hidden_browser", "meetings", "protocols", "routines", "screen", "selection", "tasks"],
+  "Phone and calls": ["calls", "companion", "phone", "telegram"],
+  "This PC and your home": ["devices", "lights", "media", "pc_health", "system", "windows"],
+  "Jarvis itself": ["conversation", "housekeeping", "interpreter", "modes", "personality", "selfcheck", "stage", "undo", "updates", "watchers"],
+};
+
+function pluginGroups(plugins) {
+  const rest = new Set(plugins);
+  const groups = Object.entries(PLUGIN_GROUPS).map(([title, names]) => {
+    const inside = plugins.filter((plugin) => names.includes(plugin.name));
+    inside.forEach((plugin) => rest.delete(plugin));
+    return [title, inside];
+  });
+  return [...groups, ["More", [...rest]]].filter(([, inside]) => inside.length);
+}
+
 function renderPlugins(plugins = pluginList) {
   pluginList = plugins;
   $("plugin-kinds").replaceChildren(...Object.entries(PLUGIN_KINDS).map(([key, [title, fits]]) =>
@@ -300,7 +359,8 @@ function renderPlugins(plugins = pluginList) {
       renderPlugins();
     })));
   const sorted = plugins.filter(PLUGIN_KINDS[pluginsShown][1]).sort((a, b) => a.name.localeCompare(b.name));
-  $("plugins").replaceChildren(...sorted.map(pluginCard));
+  $("plugins").replaceChildren(...pluginGroups(sorted).flatMap(([title, inside]) => [make("h4", "plugins-group", title), ...inside.map(pluginCard)]));
+  if (!sorted.length) $("plugins").append(make("p", "note", pluginsShown === "needs" ? "Nothing needs you. Every plugin that is on is ready." : "None."));
 }
 
 function switchInput(checked, onChange) {
@@ -360,38 +420,52 @@ function pluginCard(plugin) {
   return card;
 }
 
+/* "gemini-pro" -> "Gemini pro", "claude-haiku-5-5" -> "Claude Haiku 5.5" */
+function choiceName(value) {
+  const model = /^claude-(\w+)-(\d+)-(\d+)$/.exec(value);
+  if (model) return `Claude ${model[1][0].toUpperCase()}${model[1].slice(1)} ${model[2]}.${model[3]}`;
+  const text = String(value).replaceAll(/[-_]/g, " ");
+  return text[0].toUpperCase() + text.slice(1);
+}
+
 function settingField(pluginName, field) {
-  const label = make("label", field.type === "boolean" ? "checkbox" : "", field.title);
+  const label = make("label", "setting");
   label.dataset.key = field.key;
-  let input;
-  if (field.enum) {
-    input = make("select");
-    fillSelect(input, field.enum.map((value) => [value, value]), field.value);
-  } else {
-    input = make("input");
-    input.type = field.type === "boolean" ? "checkbox"
-      : field.secret ? "password"
-      : field.type === "string" ? "text" : "number";
-    if (field.type === "boolean") input.checked = field.value;
-    else if (field.secret) input.placeholder = field.value ? "Saved (type to replace)" : "Not set";
-    else input.value = field.value ?? "";
-    if (field.min !== undefined) input.min = field.min;
-    if (field.max !== undefined) input.max = field.max;
-    if (field.type === "number") input.step = "any";
-  }
-  if (field.type === "boolean") label.prepend(input);
-  else label.append(input);
-  if (field.description) label.title = field.description;
+  const text = make("span", "setting-text");
   const error = make("span", "field-error");
-  label.append(error);
+  text.append(make("span", "setting-title", field.title), make("span", "note", field.description || ""), error);
+  let input;
+  if (field.type === "boolean") {
+    const toggle = switchInput(field.value, () => {});
+    input = toggle.querySelector("input");
+    label.append(text, toggle);
+  } else {
+    if (field.enum) {
+      input = make("select");
+      fillSelect(input, field.enum.map((value) => [value, choiceName(value)]), field.value);
+    } else {
+      input = make("input");
+      input.type = field.secret ? "password" : field.type === "string" ? "text" : "number";
+      if (field.secret) input.placeholder = field.value ? "Saved (type to replace)" : "Not set";
+      else input.value = field.value ?? "";
+      if (field.min !== undefined) input.min = field.min;
+      if (field.max !== undefined) input.max = field.max;
+      if (field.type === "number") input.step = "any";
+    }
+    label.append(text, input);
+  }
+  input.setAttribute("aria-label", field.title);
   input.addEventListener("change", async () => {
     let value = input.value;
     if (field.type === "boolean") value = input.checked;
     else if (field.type === "number" || field.type === "integer") value = Number(value);
     const result = await window.pywebview.api.set_plugin_setting(pluginName, field.key, value);
     error.textContent = result.error || "";
-    if (!result.error) refreshDashboard();
-    if (field.secret && !result.error) {
+    if (result.error) return settingsSaved("That wasn't saved.", true);
+    settingsSaved();
+    refreshDashboard();
+    field.value = field.secret ? Boolean(value) : value;
+    if (field.secret) {
       input.value = "";
       input.placeholder = value ? "Saved (type to replace)" : "Not set";
     }
@@ -436,9 +510,9 @@ async function saveAlert(key, value) {
   controls.forEach(c => c.disabled = true);
   try {
     state.settings[key] = await window.pywebview.api.set_alert(key, value);
-    $("alert-feedback").textContent = "Saved";
+    settingsSaved();
   } catch {
-    $("alert-feedback").textContent = "Couldn’t save this change. Try again.";
+    settingsSaved("Couldn't save that change. Try again.", true);
   } finally {
     controls.forEach(c => c.disabled = false);
     fillAlerts();

@@ -136,7 +136,7 @@ h3 { margin: 0; font: 600 var(--fs-ui)/1.35 var(--display); color: var(--text); 
 /* My things */
 .things { display: none; flex: 1; min-height: 0; width: 100%; flex-direction: column; align-items: center; padding: 6px 0 18px; overflow-y: auto; }
 .at-things:not(.at-protocols, .at-everything) #things, .at-protocols #protocols, .at-everything #everything { display: flex; }
-.things { mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
+.things { mask-image: linear-gradient(#000 calc(100% - 48px), transparent); }
 .things > * { width: var(--column); flex: none; }
 .things h2 { margin: 0 0 14px; font: 500 clamp(28px, 4.4vh, var(--fs-display))/1.16 var(--display); letter-spacing: -0.012em; }
 .things-message { margin: 0 0 12px; color: var(--muted); }
@@ -288,7 +288,7 @@ body:is([data-motion="still"], [data-graphics="minimal"], [data-motion-budget="l
 .outcome-card.uncertain { border-color: var(--warning-line); background: var(--warning-soft); }
 .outcome-card b { font-size: var(--fs-ui); }
 /* The failed step above says why, so the card only adds what to do */
-.outcome-card.failed { display: flex; align-items: center; justify-content: space-between; }
+.outcome-card.failed { display: flex; align-items: center; gap: 16px; padding: 8px 8px 8px 16px; }
 .outcome-card p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .outcome-card.uncertain button { margin-top: 6px; }
 
@@ -889,7 +889,7 @@ body.stage-on:not(.chat-open) :is(.banner, .broken) { position: fixed; z-index: 
 .settings-body .card > h3 { margin: 16px 0 6px; }
 .settings-body .card > .note { margin-bottom: 4px; }
 .setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 270px); align-items: center; gap: 28px; padding: 14px 0; border-top: 1px solid var(--line); color: var(--text); font-size: var(--fs-ui); font-weight: 400; }
-.card > h3 + .setting, #care-rows > .setting:first-child, .card > h3 + .note + .setting { border-top: 0; }
+.card > h3 + .setting, .card > .setting:first-child, #voice-extras > .setting:first-child, .card > h3 + .note + .setting { border-top: 0; }
 .setting[hidden] { display: none; }
 .setting:has(> .switch), .setting:has(> kbd) { grid-template-columns: minmax(0, 1fr) auto; }
 .setting-wide { grid-template-columns: minmax(0, 1fr); gap: 10px; }
@@ -912,7 +912,6 @@ body.stage-on:not(.chat-open) :is(.banner, .broken) { position: fixed; z-index: 
 .settings-group[hidden] { display: none; }
 .settings-group > .section-title:first-child { margin-top: 0; }
 .settings-footer { display: flex; align-items: center; justify-content: flex-end; gap: 18px; padding: 14px 24px; border-top: 1px solid var(--line); }
-.settings-footer .primary { min-width: 150px; }
 @media (max-width: 760px) {
   .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .settings-tabs { flex-direction: row; overflow-x: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
@@ -920,7 +919,6 @@ body.stage-on:not(.chat-open) :is(.banner, .broken) { position: fixed; z-index: 
   
   .settings-body { padding: 16px 16px 28px; }
   .setting { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .settings-footer .note { display: none; }
 }
 
 /* The morning alarm: warm light rises from below the big screen (once, over 90 s), the
@@ -955,7 +953,6 @@ body.waking .stage::before { content: ""; position: absolute; inset: 0; pointer-
 .quiet-controls button:focus-visible { outline:2px solid var(--accent) }
 .alert-card select { width:100%; min-width:0 }
 .alert-card select:disabled { opacity:.5 }
-#alert-feedback { padding-bottom:8px }
 
 .settings-footer[hidden] { display:none }
 

@@ -205,8 +205,11 @@ class CallsPlugin(BasePlugin):
         self.ctx.store.execute("INSERT INTO calls (id, plan, request_id, created, status) VALUES (?, ?, ?, ?, 'planned')",
                                (plan_id, json.dumps(plan, ensure_ascii=False),
                                 (request or {}).get("request_id", ""), time.time()))
-        return ToolResult(f"Plan {plan_id} ready. Now call calls__place with plan_id {plan_id}; "
-                          f"the user sees:\n{plan_preview(plan)}")
+        return ToolResult(
+            f"Plan {plan_id} ready. Call calls__place with plan_id {plan_id} right now — "
+            "calls__place handles user confirmation automatically; do NOT ask the user to confirm "
+            f"in chat first.\nThe user sees:\n{plan_preview(plan)}"
+        )
 
     def plan(self, plan_id: str) -> dict | None:
         return plan_row(self.ctx.store.execute("SELECT plan FROM calls WHERE id=?", (plan_id,)).fetchone())
@@ -252,6 +255,9 @@ class CallsPlugin(BasePlugin):
         if not plan:
             return ToolResult("There's no such call plan. Make one with calls__plan.", is_error=True)
         status = self.ctx.store.execute("SELECT status FROM calls WHERE id=?", (plan_id,)).fetchone()[0]
+        if status == "dialling":
+            return ToolResult("That call is already connecting — wait a moment for it to finish.",
+                              is_error=True)
         if status != "planned":
             return ToolResult(f"That call was already made ({status}).", is_error=True)
         if self.session or busy("phone_line"):

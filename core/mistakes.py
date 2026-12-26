@@ -5,7 +5,8 @@ The talk log finds problems in the turns (find_problems, plain rules, no AI). co
 each one into the table `mistakes`, once, and adds commands that went to Claude but could have
 been instant. add_idea() saves what the user wished for, or asked for and Jarvis has no way to
 do. report() turns the open ones into a text, grouped by
-kind and the most frequent first, to hand to whoever improves Jarvis. review() closes them, so
+kind and the most frequent first, with the problems inside the program (core/problems.py), to hand
+to whoever improves Jarvis. review() closes them, so
 the next report only holds new mistakes.
 """
 import json
@@ -13,6 +14,7 @@ import sqlite3
 import time
 from difflib import SequenceMatcher
 
+from core import problems
 from core.turns import SHORT_ANSWER, recent_turns
 
 IDEA, COULD_BE_INSTANT = "Idea", "Could be instant"
@@ -59,7 +61,10 @@ def collect(db: sqlite3.Connection, now: float | None = None) -> None:
             continue
         actions = [{"name": action["name"], "args": action["args"], "status": action["status"]}
                    for action in turn["actions"]]
-        found = list(turn["problems"])
+        found = [
+            problem for problem in turn["problems"]
+            if not (turn["how"] == "typed" and problem["kind"] in (CORRECTED, REPEATED))
+        ]
         slow_command = could_be_instant(turn)
         if slow_command:
             found.append({"kind": COULD_BE_INSTANT, "text": slow_command})
@@ -105,7 +110,8 @@ def report(db: sqlite3.Connection, lessons: list[str] = ()) -> str:
     """The open entries as text, mistakes first, with the newest examples of each kind."""
     found = sorted(counts(db), key=lambda entry: entry[0] in IMPROVEMENTS)
     lines = ["# Jarvis: what went wrong and what could be better", ""]
-    if not found:
+    inside = problems.report(db)
+    if not found and not inside:
         lines.append("Nothing new.")
     for kind, count in found:
         group = "To improve" if kind in IMPROVEMENTS else "Went wrong"
@@ -123,6 +129,7 @@ def report(db: sqlite3.Connection, lessons: list[str] = ()) -> str:
             if reply:
                 lines.append(f"  - {answered_by or 'Jarvis'} answered: {reply[:MAX_REPLY_LENGTH]}")
         lines.append("")
+    lines += inside
     good = db.execute("SELECT text, reply FROM turns WHERE rating = 1 AND text IS NOT NULL "
                       "ORDER BY id DESC LIMIT ?", (EXAMPLES,)).fetchall()
     if good:
@@ -139,7 +146,8 @@ def review(db: sqlite3.Connection, turns: list[int] | None = None) -> int:
     now = time.time()
     if turns is None:
         db.execute("UPDATE turns SET reviewed = ? WHERE reviewed IS NULL AND ts < ?", (now, now - SETTLED_SECS))
-        return db.execute("UPDATE mistakes SET reviewed = ? WHERE reviewed IS NULL", (now,)).rowcount
+        return problems.review(db, now) + db.execute(
+            "UPDATE mistakes SET reviewed = ? WHERE reviewed IS NULL", (now,)).rowcount
     collect(db)
     db.executemany("UPDATE turns SET reviewed = ? WHERE id = ?", [(now, int(turn_id)) for turn_id in turns])
     return sum(db.execute("UPDATE mistakes SET reviewed = ? WHERE reviewed IS NULL AND turn_id = ?",

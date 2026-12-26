@@ -44,6 +44,8 @@ SNOOZE_WITHIN_SECS = 30 * 60
 
 
 def duration_seconds(amount: str, unit: str) -> int | None:
+    if amount.strip().lower() in ("half a", "half an"):
+        return UNIT_SECONDS[unit.lower()] // 2
     number = spoken_number(amount)
     return None if number is None else number * UNIT_SECONDS[unit.lower()]
 
@@ -249,7 +251,6 @@ class TimersPlugin(BasePlugin):
                     rf"(?:please )?(?:set|start|put|make) (?:a |an )?timer(?: on)? for {TIMER_LENGTH}",
                     rf"(?:set |start )?(?:a |an )?{NUMBER}[ -](?P<unit>second|minute|hour) timer",
                     rf"timer (?:for )?{TIMER_LENGTH}",
-                    rf"(?:please )?wake me(?: up)? in {DURATION}",
                     (rf"(?:please )?(?:set|start|put|make) (?:a |an )?timer for {TIMER_LENGTH} "
                      rf"(?:for|called|named) (?:the |my )?{TIMER_NAME}(?: please)?"),
                     rf"(?:please )?(?:set|start) (?:a |an |the |my )?{TIMER_NAME} timer for {TIMER_LENGTH}",
@@ -257,6 +258,11 @@ class TimersPlugin(BasePlugin):
                 handler=self.timer_intent,
                 examples=["Set a timer for 5 minutes", "10 minute timer", "Set a pasta timer for 9 minutes",
                           "Set a timer for 1 hour and 30 minutes"],
+            ),
+            Intent(
+                patterns=[rf"(?:please )?wake me(?: up)? in {TIMER_LENGTH}"],
+                handler=self.wake_in_intent,
+                examples=["Wake me up in 2 hours"],
             ),
             Intent(
                 patterns=[
@@ -446,12 +452,12 @@ class TimersPlugin(BasePlugin):
             return f"Alarm set for {due:%H:%M} {REPEATS[repeat]}, starting {when_text(due)}."
         return f"Alarm set for {when_text(due)}."
 
-    async def alarm_intent(self, match: IntentMatch) -> str:
+    async def alarm_intent(self, match: IntentMatch) -> str | None:
         repeat = repeat_key(match.groups.get("repeat"))
         due = clock_time(match.groups["time"], match.groups.get("day"), datetime.now(),
                          repeats=bool(repeat))
         if not due:
-            return "Sorry, I didn't get the time."
+            return None
         return self.start_alarm(due, repeat)
 
     async def snooze_intent(self, match: IntentMatch) -> str:
@@ -475,8 +481,8 @@ class TimersPlugin(BasePlugin):
         self.stop_ringing()
         return "Alarm off."
 
-    async def timer_intent(self, match: IntentMatch) -> str | None:
-        groups = match.groups
+    def length(self, groups: dict) -> int | None:
+        """The seconds of a spoken length; None when it isn't one we can read (Claude gets it)."""
         seconds = duration_seconds(groups["amount"], groups["unit"])
         if seconds and groups.get("half"):
             seconds += UNIT_SECONDS[groups["unit"].lower()] // 2
@@ -485,16 +491,29 @@ class TimersPlugin(BasePlugin):
                 return None
             more = duration_seconds(groups["amount2"], groups["unit2"])
             seconds = seconds + more if more else None
+        return seconds or None
+
+    async def timer_intent(self, match: IntentMatch) -> str | None:
+        seconds = self.length(match.groups)
         if not seconds:
-            return "Sorry, I didn't get how long."
-        said = self.start_timer(seconds, groups.get("label") or "")
+            return None
+        said = self.start_timer(seconds, match.groups.get("label") or "")
         await self.offer_undo()
         return said
 
-    async def reminder_in_intent(self, match: IntentMatch) -> str:
+    async def wake_in_intent(self, match: IntentMatch) -> str | None:
+        """An alarm, not a timer: it rings, and Windows wakes the PC for it."""
+        seconds = self.length(match.groups)
+        if not seconds:
+            return None
+        due = (datetime.now() + timedelta(seconds=seconds)).replace(microsecond=0)
+        self.add(due.timestamp(), "alarm", f"{due:%H:%M} alarm", f"It's {due:%H:%M}. This is your alarm.")
+        return f"Alarm set for {when_text(due)}, in {say_duration(seconds)}."
+
+    async def reminder_in_intent(self, match: IntentMatch) -> str | None:
         seconds = duration_seconds(match.groups["amount"], match.groups["unit"])
         if not seconds:
-            return "Sorry, I didn't get when."
+            return None
         what = match.groups["what"]
         self.add(time.time() + seconds, "reminder", what, f"Reminder: {what}.")
         return f"Okay, in {say_duration(seconds)} I'll remind you to {what}."
@@ -504,7 +523,7 @@ class TimersPlugin(BasePlugin):
             return None
         due = clock_time(match.groups["time"], match.groups.get("day"), datetime.now())
         if not due:
-            return "Sorry, I didn't get the time."
+            return None
         return self.start_reminder(due, match.groups["what"])
 
     def describe(self) -> list[str]:

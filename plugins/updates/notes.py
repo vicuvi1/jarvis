@@ -5,6 +5,64 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.8.4", "date": "2026-12-26", "items": [
+        "Real calls with Jarvis from the phone app: the microphone stays open, Jarvis answers in its own voice, and "
+        "you can talk over it. A cough or \"mm-hmm\" only pauses it.",
+        "A dropped call comes back by itself. When no live call is possible, you take turns like before.",
+        "Live answers in the phone chat: you see what Jarvis is doing, like \"Check today's calendar\", and the answer "
+        "grows while it is being written.",
+        "Listen for \"Jarvis\" on your phone: switch it on in the phone app, keep the app open near you and say "
+        "\"Jarvis, ...\". For 10 seconds after an answer you can go on without the name.",
+        "Easier to install on the phone: an Install button in the phone app, and a code on the PC that opens the "
+        "Tailscale download on your phone.",
+        "Fixed: \"Okay, forget it\" counted as a yes when Jarvis asked whether to delete something. Now it is a no.",
+        "Fixed: dictated text could go to Claude, or a question could be typed into the app in front, when you "
+        "pressed the other key quickly.",
+        "Fixed: \"Put back\" could remove a newer memory, \"alarm at 12\" could ring at the wrong 12, sentences "
+        "that end in \"an\" or \"put it\" got no answer, and other smaller bugs.",
+    ]},
+    {"version": "0.8.3", "date": "2026-12-25", "items": [
+        "Faster voice replies and startup: enabled first-clause streaming speech (PhraseAggregator) "
+        "by default so Jarvis starts speaking 1-3 seconds sooner, skipped eager local Kokoro warm-up "
+        "at startup when the online voice is active, cached People/Project STT keyterms, and ensured "
+        "the crash log folder is created cleanly on first launch.",
+        "Smoother, zero-waste desktop UI: Calendar and Gmail dashboard cards now load in parallel, "
+        "streaming replies batch Markdown updates via requestAnimationFrame, the hologram sleeps at "
+        "0% CPU when resting or minimized, background pollers pause while hidden in the tray, "
+        "audio level events are skipped when hidden and coalesced in bursts, and all global hotkeys "
+        "clean up on exit.",
+        "Cleaner daily UX and 1-click Google reconnect: typed keyboard typos no longer turn into "
+        "voice-recognition nag cards, stale week-old failures stop suggesting 'Write a note', the "
+        "Tasks drawer stops duplicating Start-page offers, and Google OAuth errors retry quickly "
+        "with a 1-click Reconnect button that clears automatically as soon as sign-in finishes.",
+    ]},
+    {"version": "0.8.2", "date": "2026-12-25", "items": [
+        "Smarter confirmations and fewer awkward moments: phrases like 'No problem, what's the weather?' "
+        "or 'Nu stiu ce sa fac azi' no longer cancel pending approvals, parallel confirmation prompts no "
+        "longer talk over each other, slow confirmed actions speak 'Still working on it' directly "
+        "without re-calling Claude, and background research speaks a natural confirmation while keeping "
+        "context-dependent follow-ups ('Research that') in your conversation.",
+        "Full Romanian daily parity: added 'Hei/Salut Jarvis' wake greetings, polite Romanian commands "
+        "('Poti sa pui un cronometru de 5 minute?', 'Ai putea sa deschizi Notepad?'), Romanian "
+        "acknowledgements ('Mersi', 'Am inteles'), named approvals ('da la email', 'nu la apel'), "
+        "Romanian decline replies, Romanian call-limit weekdays ('luni'..'duminica'), Romanian travel "
+        "and parcel email alerts, and bilingual voice switching even when your primary TTS is local.",
+        "Higher voice and remote reliability: Claude API errors now cleanly reset busy state and "
+        "reply to Telegram/phone instead of freezing, background announcements stay out of remote "
+        "replies while being remembered by Claude on your next turn, short answers to Claude's "
+        "questions are no longer swallowed as backchannel, custom word corrections keep brand/acronym "
+        "casing (like 'VS Code' and 'iPhone'), and Viber hangs up immediately if a direct call starts "
+        "on an unverified chat.",
+    ]},
+    {"version": "0.8.1", "date": "2026-12-25", "items": [
+        "Fixed Viber and WhatsApp call chat verification: local phone formats (like 069 650 225 "
+        "matching +37369650225) and localized/updated Viber free-call menus (English and Romanian) "
+        "are now recognized accurately while still refusing wrong numbers and Viber Out.",
+        "Fixed double-calling and contradictory call messages: Jarvis now calls calls__place "
+        "immediately after planning (no awkward manual 'shall I place it?' loop), finishes Viber "
+        "verification inside the action timeout, and never retries or claims a call is dialing "
+        "while it is still connecting.",
+    ]},
     {"version": "0.8.0", "date": "2026-12-25", "items": [
         "See exactly what changed: Settings > General > Updates > Show lists every version with what's new and, "
         "under \"Every change\", each single change and the parts of Jarvis it touched. Type a word to find a change.",

@@ -22,8 +22,7 @@ def front(monkeypatch):
 
     monkeypatch.setattr(ui.explain, "front_window", lambda: state.window)
     monkeypatch.setattr(ui.explain, "copy_selection", copy)
-    monkeypatch.setattr(ui.explain, "open_windows", lambda: [
-        (EDITOR, "notes.txt - Notepad", "notepad"), (TERMINAL, "pwsh", "windowsterminal")])
+    monkeypatch.setattr(ui.explain, "in_terminal", lambda window: window == TERMINAL)
     return state
 
 

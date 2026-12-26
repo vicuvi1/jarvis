@@ -209,6 +209,9 @@ class Navigation:
         pos = POSITION.fullmatch(command)
         if not pos or not (pos["verb"] or result) or command.isdigit():
             return None
+        by_mouse = {SCREEN, CLICK} <= self.mcp.tools().keys()
+        if not result and not by_mouse:  # nothing to choose from here: Claude knows what "it" is
+            return None
         if pos["step"]:
             if not result or result.index is None:
                 return "Which item should I start from?"
@@ -218,6 +221,6 @@ class Navigation:
             index = ORDINALS.index(number) if number in ORDINALS else int(number[0])-1
         if result and result.site in SEARCH:
             return await self.choose(result, index)
-        if {SCREEN, CLICK} <= self.mcp.tools().keys():
+        if by_mouse:
             return await self.desktop(index, bool(pos["step"]))
         return "I need a verified list. Enable computer control or search in my browser first."

@@ -66,6 +66,7 @@ function nameChannel() {
 function countMore() {
   const waiting = ["bar-setup", "bar-questions"].reduce((sum, id) => sum + (parseInt($(id).textContent, 10) || 0), 0);
   $("more-news").textContent = waiting || "";
+  $("more-news").title = waiting ? "Waiting for you: something to connect, or a question in the talk log" : "";
 }
 
 /* "Make": the first words of what you want, ready to finish */

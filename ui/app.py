@@ -18,7 +18,7 @@ from webview.dom import DOMEventHandler
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from brain.pipeline import IDLE_RESET_SECS
-from core import alerts, backup, llm, mistakes, modes, providers, retention
+from core import alerts, backup, llm, mistakes, modes, problems, providers, retention
 from core.clipboard import set_clipboard_text
 from core.continuity import pin, pinned
 from core.conversations import Conversations, write_titles
@@ -99,6 +99,7 @@ LISTEN_MODES = {"push_to_talk": "Push-to-talk (hold Ctrl+1)",
                 "wake_word": "Wake word: start with \"Jarvis\""}
 WEATHER_EVERY_SECS = 600
 GOOGLE_EVERY_SECS = 300
+GOOGLE_ERROR_SECS = 15
 UNREAD_EMAIL = "in:inbox is:unread newer_than:2d"
 SPEED_DAYS = 7
 QUESTIONS_EVERY_SECS = 300
@@ -182,6 +183,10 @@ class Api:
         state = self._app.initial_state()
         threading.Thread(target=self._app.start_engine, daemon=True).start()
         return state
+
+    def page_error(self, text: str, place: str):
+        """An error in the window's own code, which nobody would see otherwise (ui/web/errors.js)."""
+        logger.error("The window, {}: {}", str(place)[:200], str(text)[:1000])
 
     def press(self):
         self._app.press()
@@ -730,6 +735,7 @@ class JarvisApp:
         self.last_answer = ""
 
     def run(self):
+        problem_log = problems.ProblemLog(self.db, self.settings)
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
             width=1180, height=800, min_size=(760, 560), fullscreen=False,
@@ -738,7 +744,8 @@ class JarvisApp:
         self.window.events.closing += self.on_closing
         self.window.events.loaded += self.accept_drops
         threading.Thread(target=load_voice_code, daemon=True).start()
-        self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.answer_button, self.open_mini_chat, self.timers)
+        self.mini = MiniJarvis(str(WEB_DIR / "mini.html"), self.window, self.answer_button,
+                               self.answer_approval, self.open_mini_chat, self.timers)
         self.mini.configure(self.settings)
         self.mini.set_enabled(self.settings.get("mini_window"))
         self.tray.start()
@@ -747,14 +754,19 @@ class JarvisApp:
             if self.engine:
                 self.engine.stop()
         finally:
-            self.hotkey.stop()
-            if self.dictate_hotkey:
-                self.dictate_hotkey.stop()
-            if self.explain_hotkey:
-                self.explain_hotkey.stop()
-            if self.stop_hotkey:
-                self.stop_hotkey.stop()
+            for listener in (
+                self.hotkey,
+                self.dictate_hotkey,
+                self.explain_hotkey,
+                self.stop_hotkey,
+                self.read_hotkey,
+                self.box_hotkey,
+                self.talk_button,
+            ):
+                if listener:
+                    listener.stop()
             self.tray.stop()
+            problem_log.close()
 
     def on_closing(self):
         """Closing the window hides it to the tray; only Quit ends Jarvis."""
@@ -1258,7 +1270,8 @@ class JarvisApp:
         if event.get("type") == "level":
             self.live_overlay.set_level(event["value"])
         self.remember(event)
-        self.to_page.put(event)
+        if not (event.get("type") in ("level", "output_level") and not self.visible):
+            self.to_page.put(event)
         if self.mini and not event.get("private"):
             self.mini.on_event(event)
 
@@ -1278,12 +1291,25 @@ class JarvisApp:
     def send_to_page(self):
         """Own thread: evaluate_js waits for the window, which must not slow down the audio."""
         while True:
-            event = self.to_page.get()
-            try:
-                if self.window:
-                    self.window.evaluate_js(f"jarvis.onEvent({json.dumps(event)})")
-            except Exception:  # noqa: BLE001
-                logger.exception("Couldn't send an event to the window")
+            batch = [self.to_page.get()]
+            while len(batch) < 32:
+                try:
+                    batch.append(self.to_page.get_nowait())
+                except queue.Empty:
+                    break
+            events = []
+            for event in batch:
+                kind = event.get("type")
+                if kind in ("level", "output_level") and events and events[-1].get("type") == kind:
+                    events[-1] = event
+                else:
+                    events.append(event)
+            for event in events:
+                try:
+                    if self.window:
+                        self.window.evaluate_js(f"jarvis.onEvent({json.dumps(event)})")
+                except Exception:  # noqa: BLE001
+                    logger.exception("Couldn't send an event to the window")
 
     def remember(self, event: dict):
         """History, timings and sound events from the engine. With text history off the
@@ -1460,22 +1486,33 @@ class JarvisApp:
 
     def google(self) -> dict | None:
         """Today's meetings and the unread emails for the Today and Mail cards, fetched at
-        most every five minutes. None when Google isn't connected."""
+        most every five minutes (retried quickly on error or right after OAuth finishes)."""
         fetched_at, cached = self.google_cache
-        if not self.plugin("google") or not self.engine:
+        plugin = self.plugin("google")
+        if not plugin or not self.engine:
             return None
-        if time.time() - fetched_at < GOOGLE_EVERY_SECS:
+        signing_in = bool(getattr(plugin, "signing_in", False))
+        connected_at = float(getattr(plugin, "connected_at", 0.0) or 0.0)
+        ttl = GOOGLE_ERROR_SECS if (cached and "error" in cached) else GOOGLE_EVERY_SECS
+        if (cached is not None and not signing_in and connected_at <= fetched_at
+                and time.time() - fetched_at < ttl):
             return cached
         try:
-            calendar = self.engine.run(self.manager.run_safe_tool(
-                "google__calendar_today", {"background": True}), timeout=15)
-            inbox = self.engine.run(self.manager.run_safe_tool(
-                "google__gmail_search", {"query": UNREAD_EMAIL, "count": 3, "background": True}),
-                timeout=15)
+            async def fetch_both():
+                return await asyncio.gather(
+                    self.manager.run_safe_tool("google__calendar_today", {"background": True}),
+                    self.manager.run_safe_tool(
+                        "google__gmail_search",
+                        {"query": UNREAD_EMAIL, "count": 3, "background": True},
+                    ),
+                )
+
+            calendar, inbox = self.engine.run(fetch_both(), timeout=15)
         except Exception:  # noqa: BLE001
             return cached
         found = google_card(calendar, inbox)
-        self.google_cache = (time.time(), found)
+        if not getattr(plugin, "signing_in", False):
+            self.google_cache = (time.time(), found)
         return found
 
     def dashboard(self) -> dict:
@@ -1744,6 +1781,7 @@ class JarvisApp:
                 for fact_id, ts, text in reversed(plugin.facts())]
 
     def save_settings(self, values: dict) -> dict:
+        """Only the settings that are given: the page sends each change as it happens."""
         before = self.settings.all()
         if values.get("intelligence") in ("standard", "adaptive"):
             self.settings.set("intelligence", values["intelligence"])
@@ -1763,10 +1801,9 @@ class JarvisApp:
                 self.settings.set(key, values[key].strip())
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",
                     "kokoro_voice", "piper_voice", "custom_words", "dictation_key", "dictation_cleanup",
-                    "follow_up", "barge_in", "quiet_music", "explain_key"):
-            self.settings.set(key, values[key])
-        if "stop_key" in values:
-            self.settings.set("stop_key", values["stop_key"])
+                    "follow_up", "barge_in", "quiet_music", "explain_key", "stop_key"):
+            if key in values:
+                self.settings.set(key, values[key])
         after = self.settings.all()
         self.settings_changed({key for key, value in after.items() if before.get(key) != value})
         return after
@@ -2026,6 +2063,7 @@ class JarvisApp:
 
 def main():
     setup_logging()
+    problems.catch_everything(LOG_DIR)
     if not single_instance.claim():
         single_instance.show_running_window()
         return
