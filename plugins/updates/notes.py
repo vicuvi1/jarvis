@@ -25,6 +25,7 @@ NOTES = [
         "Fixed: two tasks using websites at the same time took over each other's page.",
         "Fixed: \"wake me in 2 hours\", double calendar events and to-dos, and many sentences that started the wrong command.",
         "Fixed: Jarvis no longer presses Ctrl+C in a terminal, where it could stop your program.",
+    ]},
     {"version": "0.8.4", "date": "2026-12-26", "items": [
         "Proactive pre-turn recall and faster knowledge search: Jarvis now automatically injects "
         "relevant snippets from your notes, projects, people, goals, and Obsidian vaults before "
