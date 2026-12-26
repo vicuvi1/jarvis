@@ -491,7 +491,10 @@ class CompanionPlugin(BasePlugin):
         request_id = new_id()
         self.owners[request_id] = device["id"]
         self.log_chat(device["id"], "you", text)
-        await self.ctx.bus.publish("ask", {"text": text, "request_id": request_id, "channel": "phone"})
+        await self.ctx.bus.publish(
+            "ask",
+            {"text": text, "request_id": request_id, "channel": "phone", "device_id": device["id"]},
+        )
         return request_id
 
     async def hear(self, audio: bytes) -> str:
@@ -650,7 +653,10 @@ class CompanionPlugin(BasePlugin):
         self.log_chat(device["id"], "you", text)
         if asked:
             await asked(request_id)
-        await self.ctx.bus.publish("ask", {"text": text, "request_id": request_id, "channel": "phone"})
+        await self.ctx.bus.publish(
+            "ask",
+            {"text": text, "request_id": request_id, "channel": "phone", "device_id": device["id"]},
+        )
         try:
             reply = await asyncio.wait_for(future, timeout)
             return request_id, reply

@@ -20,7 +20,9 @@ MOST_EMAILS = 4
 EMAIL_CHARS = 2000
 SAID_CHARS = 300
 DRAFT_CHARS = 2000
-EMAIL = re.compile(r"\[id ([^\]]+)\]\nFrom: (.*)\nSubject: (.*)\nDate: (.*)\nPreview: (.*)")
+EMAIL = re.compile(
+    r"\[id ([^\]]+)\](?: \[thread ([^\]]+)\])?\nFrom: (.*)\nSubject: (.*)\nDate: (.*)\nPreview: (.*)"
+)
 ADDRESS = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 NO_ANSWER_WANTED = re.compile(r"no-?reply|do-?not-?reply|newsletter|notification|mailer|alerts?@|news@",
                               re.IGNORECASE)
@@ -49,6 +51,7 @@ class Waiting:
     address: str
     subject: str
     preview: str
+    thread_id: str = ""
 
 
 def address_of(sender: str) -> str:
@@ -61,11 +64,11 @@ def address_of(sender: str) -> str:
 def candidates(search_text: str) -> list[Waiting]:
     """The emails of a Gmail search a person wrote, not a machine."""
     found = []
-    for email_id, sender, subject, _, preview in EMAIL.findall(search_text):
+    for email_id, thread_id, sender, subject, _, preview in EMAIL.findall(search_text):
         address = address_of(sender)
         if address and not NO_ANSWER_WANTED.search(sender):
             name = sender.split("<")[0].strip().strip('"') or address
-            found.append(Waiting(email_id, name, address, subject.strip(), preview.strip()))
+            found.append(Waiting(email_id, name, address, subject.strip(), preview.strip(), thread_id.strip()))
     return found
 
 
@@ -76,16 +79,26 @@ def due_promises(text: str, now: datetime) -> list[tuple[str, str]]:
             for number, what, due in PROMISE.findall(text) if due <= tomorrow]
 
 
-def read_decision(text: str) -> tuple[str, int | None]:
-    """(what to say, number of the email to draft a reply to) from Claude's JSON."""
-    found = re.search(r"\{.*\}", text, re.DOTALL)
+def read_decision_checked(text: str) -> tuple[bool, str, int | None]:
+    """(valid_json, what to say, number of the email to draft a reply to) from Claude's JSON."""
+    found = re.search(r"\{.*\}", text or "", re.DOTALL)
+    if not found:
+        return False, "", None
     try:
-        data = json.loads(found[0]) if found else {}
+        data = json.loads(found[0])
     except ValueError:
-        return "", None
+        return False, "", None
+    if not isinstance(data, dict) or "say" not in data:
+        return False, "", None
     said, number = data.get("say"), data.get("email")
     said = " ".join(said.split())[:SAID_CHARS] if isinstance(said, str) else ""
-    return said, number if type(number) is int else None
+    return True, said, number if type(number) is int else None
+
+
+def read_decision(text: str) -> tuple[str, int | None]:
+    """(what to say, number of the email to draft a reply to) from Claude's JSON."""
+    _, said, number = read_decision_checked(text)
+    return said, number
 
 
 class CheckIn:
@@ -116,9 +129,13 @@ class CheckIn:
         for email in candidates(found.content):
             if not self.new(f"email {email.id}"):
                 continue
+            reply_query = (
+                f"in:sent thread:{email.thread_id}"
+                if email.thread_id
+                else f"in:sent to:{email.address} newer_than:7d"
+            )
             answered = await self.run_tool("google__gmail_search", {
-                "query": f"in:sent to:{email.address} newer_than:7d", "count": 1,
-                "background": True})
+                "query": reply_query, "count": 1, "background": True})
             if not answered.is_error and answered.empty:
                 waiting.append(email)
         return waiting
@@ -138,8 +155,10 @@ class CheckIn:
         lines += ["Promises:", *([line for _, line in promises] or ["none"])]
         if not today.is_error:
             lines += ["Calendar today:", today.content]
-        said, number = read_decision(await self.ask(
+        valid, said, number = read_decision_checked(await self.ask(
             DECIDE, result_text(ToolResult("\n".join(lines), untrusted=True))))
+        if not valid:
+            return ""
         for key in [f"email {email.id}" for email in emails] + [key for key, _ in promises]:
             self.store.execute("INSERT OR REPLACE INTO checked VALUES (?, ?)", (key, now.timestamp()))
         if said and drafts and number and 1 <= number <= len(emails):

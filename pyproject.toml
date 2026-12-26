@@ -1,6 +1,6 @@
 [project]
 name = "jarvis"
-version = "0.9.2"
+version = "0.9.3"
 description = "Personal desktop voice assistant for Windows"
 requires-python = ">=3.11"
 dependencies = [
@@ -34,6 +34,10 @@ dependencies = [
     "tzdata>=2025.1",
     "cryptography>=44",
 ]
+
+[project.scripts]
+jarvis = "ui.app:main"
+jarvis-hub = "core.hub:main"
 
 [project.optional-dependencies]
 dev = [

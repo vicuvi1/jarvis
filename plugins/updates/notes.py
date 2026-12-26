@@ -5,6 +5,24 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.9.3", "date": "2026-12-26", "items": [
+        "Bulletproof background worker: long multi-step jobs now prune stale screenshots and "
+        "oversized old tool outputs to prevent token blowups, slow confirmed actions returning "
+        "'Still working on it' no longer falsely abort the job as uncertain, recovered tool "
+        "errors no longer leave finished jobs stuck as partial, 'change_suggested' is supported "
+        "as a deliverable kind, changing a job respects the currently open task focus, cancelling "
+        "a queued job withdraws its pending approvals, and empty report boards no longer crash.",
+        "True Pipecat-free always-on JarvisHub: extracted shared prompts and tool filters into "
+        "brain/prompts.py so headless hub mode starts without importing Pipecat, added the "
+        "'jarvis --hub' and 'jarvis-hub' CLI entry points, wired headless ask_yes, withdraw_yes, "
+        "shared_picture, and phone_control handlers, passed device_id on Companion requests for "
+        "per-device session isolation, and filtered cross-channel history directly in SQL.",
+        "Proactive loop and LLM resilience: daily briefings now run all sections in parallel and "
+        "guard morning checks against private mode and transient errors, the update checker loop "
+        "recovers cleanly from errors, Gmail check-in supports thread-aware reply checks and "
+        "never marks emails checked on invalid AI JSON, and core/llm guards empty provider "
+        "responses and timeouts cleanly.",
+    ]},
     {"version": "0.9.2", "date": "2026-12-26", "items": [
         "Telegram: a command sent as a reply to a message, like /approve with your PIN, works again. In 0.9.1 it went "
         "to Claude as a question, with the PIN in it.",
