@@ -5,6 +5,9 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.9.4", "date": "2026-12-26", "items": [
+        "Fixed: sorting your inbox works again. In 0.9.3 it failed as soon as there were emails to sort.",
+    ]},
     {"version": "0.9.3", "date": "2026-12-26", "items": [
         "Bulletproof background worker: long multi-step jobs now prune stale screenshots and "
         "oversized old tool outputs to prevent token blowups, slow confirmed actions returning "
