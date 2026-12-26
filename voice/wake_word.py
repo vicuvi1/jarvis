@@ -40,7 +40,7 @@ from pipecat.audio.vad.vad_analyzer import VADParams, VADState
 from pipecat.frames.frames import InputAudioRawFrame, ProposedUserStoppedSpeakingFrame
 
 from brain.confirm import CUT_SHORT, words_only
-from voice.audio import apply_gain, gain_db_for
+from voice.audio import apply_gain, gain_db_for, peak_dbfs
 from voice.name import after_name
 from voice.parakeet import load_parakeet
 from voice.push_to_talk import PushToTalkGate
@@ -57,15 +57,16 @@ HESITATION_MIN_SECS = 0.5
 HESITATION = re.compile(r".*\b(hmm+|um+|uh+|erm|let me think|let me see|let me check|i'm thinking|"
                         r"how do i say|what's the word|stai s[aă] m[aă] g[aâ]ndesc|stai putin|stai puțin)")
 RECENT_SECS = 4
-CHECK_NAME_AFTER_SECS = (0.8, 1.6)
+CHECK_NAME_AFTER_SECS = (0.8, 1.8)
 FIRST_GAIN_DB = 20.0
 FOLLOW_UP_SECS = 10
 FOLLOW_UP_LEAD_SECS = 0.6
+WAKE_LEAD_SECS = 0.9
 THINKING_SECS = 20
 MAX_LOST_DB = 14
-NORMAL_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS)
-BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.5, start_secs=0.16)
-SPEAKER_BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.7, start_secs=0.26)
+NORMAL_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.45, start_secs=0.12, min_volume=0.35)
+BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.5, start_secs=0.16, min_volume=0.4)
+SPEAKER_BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.7, start_secs=0.26, min_volume=0.55)
 
 
 def load_turn_model():
@@ -156,6 +157,18 @@ class WakeWordGate(PushToTalkGate):
 
     def close_follow_up(self):
         self.follow_up_until = 0.0
+        if self.vad.params is not None and self.vad.params != NORMAL_VAD:
+            self.vad.set_params(NORMAL_VAD)
+
+    def _vad_audio(self, raw_bytes: bytes) -> np.ndarray:
+        """Apply turn gain for Silero VAD without ever clipping hot/Bluetooth mics into
+        square-wave distortion, which would make VAD miss speech."""
+        raw = np.frombuffer(raw_bytes, dtype=np.int16)
+        gain_db = self.turn_gain_db
+        if self.gain == "auto" and len(raw):
+            max_safe = max(0.0, -3.0 - peak_dbfs(raw))
+            gain_db = min(gain_db, max_safe)
+        return apply_gain(raw, gain_db)
 
     async def press(self):
         """The talk key while a turn is already open by itself: from now on the key decides when
@@ -218,7 +231,9 @@ class WakeWordGate(PushToTalkGate):
     async def listen_for_name(self, frame: InputAudioRawFrame):
         """Someone starts talking: look at their first words, after each time in
         CHECK_NAME_AFTER_SECS or when they pause, whichever comes first."""
-        audio = apply_gain(np.frombuffer(frame.audio, dtype=np.int16), self.turn_gain_db)
+        if self.vad.params is not None and self.vad.params != NORMAL_VAD:
+            self.vad.set_params(NORMAL_VAD)
+        audio = self._vad_audio(frame.audio)
         state = await self.vad.analyze_audio(audio.tobytes())
         if state == VADState.SPEAKING and self.talking_secs is None:
             self.talking_secs = 0.0
@@ -235,21 +250,21 @@ class WakeWordGate(PushToTalkGate):
 
     async def check_name(self, paused: bool):
         """Open a turn if the words so far start with the name."""
-        said = self._recent_tail(int((self.talking_secs + FOLLOW_UP_LEAD_SECS) * SAMPLE_RATE))
+        said = self._recent_tail(int((self.talking_secs + WAKE_LEAD_SECS) * SAMPLE_RATE))
         gain_db = gain_db_for(said, self.gain)
         rest = after_name(await asyncio.to_thread(self.transcribe, apply_gain(said, gain_db)))
-        if self.muted or self.held or rest is None or (not rest and not paused):
+        if self.muted or self.held or rest is None:
             return
         self.talking_secs = None
         self.turn_gain_db = gain_db
-        if rest:
+        if rest or not paused:
             await self.start_turn_with(said)
         else:
             await self.start_wake_turn()
 
     async def user_started_talking(self, frame: InputAudioRawFrame) -> bool:
         """The mic is open without the key: True when VAD hears the user, not leftover echo."""
-        audio = apply_gain(np.frombuffer(frame.audio, dtype=np.int16), self.turn_gain_db)
+        audio = self._vad_audio(frame.audio)
         state = await self.vad.analyze_audio(audio.tobytes())
         if state != VADState.SPEAKING or self.echo_lost_db() > MAX_LOST_DB:
             return False
@@ -321,7 +336,7 @@ class WakeWordGate(PushToTalkGate):
 
     async def turn_finished(self, audio: bytes) -> bool:
         """VAD notices a short pause, then the turn model decides if the user is done."""
-        audio = apply_gain(np.frombuffer(audio, dtype=np.int16), self.turn_gain_db).tobytes()
+        audio = self._vad_audio(audio).tobytes()
         state = await self.vad.analyze_audio(audio)
         paused = self.speaking and state == VADState.QUIET
         if state == VADState.SPEAKING:

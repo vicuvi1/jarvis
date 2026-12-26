@@ -5,6 +5,22 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.9.5", "date": "2026-12-26", "items": [
+        "Bluetooth earbuds audio fix (Galaxy Buds, AirPods, headsets): when Mic is on System "
+        "default and a real PC or webcam mic is available, Jarvis automatically avoids opening "
+        "the Bluetooth Hands-Free mic so Windows keeps your earbuds in crystal-clear stereo "
+        "instead of low-quality call audio; when a Bluetooth mic is used, Jarvis disables double "
+        "WebRTC echo/noise processing and shows a one-line tip in the window.",
+        "Much more reliable 'Jarvis, do this' wake word: hands-free wake word is now enabled by "
+        "default (Ctrl+1 push-to-talk still works too), continuous 'Jarvis do this' commands open "
+        "the turn immediately instead of being dropped when you do not pause after 'Jarvis', hot "
+        "Bluetooth mics no longer clip into square waves before Silero VAD, VAD thresholds are "
+        "tuned for earbuds and reset cleanly after speaking, and natural fillers ('Um, hey Jarvis') "
+        "and phonetic near-misses are recognized.",
+        "More natural voice out of the box: upgraded the default English voice from the older "
+        "Ryan (+6%) to Microsoft's warmer Andrew Multilingual Neural voice (+0%), which sounds "
+        "much more human and handles English and Romanian names naturally.",
+    ]},
     {"version": "0.9.4", "date": "2026-12-26", "items": [
         "Fixed: sorting your inbox works again. In 0.9.3 it failed as soon as there were emails to sort.",
     ]},

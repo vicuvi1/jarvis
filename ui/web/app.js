@@ -147,6 +147,12 @@ const jarvis = {
     else if (event.type === "files") carry({ files: event.files });
     else if (event.type === "project") carry({ project: event.name });
     else if (event.type === "conversations") refreshConversations();
+    else if (event.type === "audio_profile" && event.bluetooth_hfp) {
+      const tip = event.pc_mic
+        ? `Bluetooth earbud mic lowers Windows audio quality. Switch Mic to “${event.pc_mic}” for clear stereo voice.`
+        : "Bluetooth earbud mic lowers Windows audio quality (Hands-Free call mode). Use a PC or webcam mic for clear stereo voice.";
+      showBanner(tip, 14);
+    }
   },
 };
 

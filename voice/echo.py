@@ -56,6 +56,15 @@ class EchoCanceller(BaseAudioFilter):
         self.measurements = None
         self.power_before = 1.0
         self.power_after = 1.0
+        self.headset_mode = False
+
+    def set_headset_mode(self, enabled: bool):
+        """When wearing headphones or Bluetooth earbuds there is no speaker-to-mic acoustic echo,
+        and modern earbuds already run onboard ANC/voice DSP. Bypassing WebRTC AEC+NS prevents
+        double-processing distortion that clips wake-word consonants and lowers VAD confidence."""
+        self.headset_mode = bool(enabled)
+        if self.headset_mode:
+            self.clear_played()
 
     async def start(self, sample_rate: int):
         self.mic_rate = sample_rate
@@ -76,6 +85,8 @@ class EchoCanceller(BaseAudioFilter):
         self.power_after = 1.0
 
     def played(self, audio: bytes, rate: int):
+        if self.headset_mode:
+            return
         if rate != self.speaker_rate:
             self.waiting.clear()
         self.speaker_rate = rate
@@ -93,6 +104,10 @@ class EchoCanceller(BaseAudioFilter):
         return step.ljust(size, b"\0"), has_audio
 
     async def filter(self, audio: bytes) -> bytes:
+        if self.headset_mode:
+            if self.measurements is not None and audio:
+                self.measurements.append(10 * float(np.log10(power(audio) / 32768**2)))
+            return audio
         size = self.mic_rate // STEPS_PER_SEC * 2
         self._mic_leftover += audio
         usable = len(self._mic_leftover) - (len(self._mic_leftover) % size)
@@ -125,7 +140,7 @@ class EchoCanceller(BaseAudioFilter):
     def lost_db(self) -> float:
         """How much quieter the mic audio of the last moment became while Jarvis was playing:
         about 40 dB when it only heard Jarvis, little when the user was talking, 0 when quiet."""
-        if self.echo_active_steps <= 0:
+        if self.headset_mode or self.echo_active_steps <= 0:
             return 0.0
         return 10 * float(np.log10(self.power_before / self.power_after))
 

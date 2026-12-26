@@ -13,7 +13,7 @@ from brain.romanian import is_romanian
 from core.replies import spoken_part
 from core.settings import env_var
 
-DEFAULT_EN_VOICE = "en-GB-RyanNeural"
+DEFAULT_EN_VOICE = "en-US-AndrewMultilingualNeural"
 DEFAULT_RO_VOICE = "ro-RO-EmilNeural"
 MAX_SPEAK_CHARS = 1500
 TTS_TIMEOUT_SECS = 8.0

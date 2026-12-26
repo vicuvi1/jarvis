@@ -21,14 +21,14 @@ DEFAULTS = {
     "stt": "parakeet",
     "gain": "auto",
     "language": "en",
-    "listen_mode": "push_to_talk",
+    "listen_mode": "wake_word",
     "tts": "natural",
     "kokoro_voice": "bm_george_fable",
     "piper_voice": "en_US-ryan-medium",
     "tts_engine": "auto",
-    "edge_voice": "en-GB-RyanNeural",
+    "edge_voice": "en-US-AndrewMultilingualNeural",
     "edge_voice_ro": "ro-RO-EmilNeural",
-    "edge_rate": "+6%",
+    "edge_rate": "+0%",
     "edge_pitch": "+0Hz",
     # Phase 09/J: how replies are cut for the voice (voice/speech.py SPEECH_CHUNKING). Set it
     # back to "current" to restore whole-reply buffering.
@@ -98,6 +98,14 @@ CHANGED_DEFAULTS = {"intelligence": ("standard", "adaptive"), "daily_limit": (0,
 CHANGED_DEFAULTS_KEY = "defaults_2026_12_14"
 # The user's decision on 2026-12-23: twice the jobs at once, so twice the daily limit.
 RAISED_LIMIT_KEY = "daily_limit_2026_12_23"
+# Voice & wake-word upgrade (2026-12-26): move untouched old defaults to natural Multilingual voice
+# and hands-free "Jarvis" wake word (Ctrl+1 push-to-talk continues to work in wake_word mode).
+VOICE_UPGRADE_KEY = "voice_upgrade_2026_12_26"
+VOICE_UPGRADES = {
+    "edge_voice": ("en-GB-RyanNeural", "en-US-AndrewMultilingualNeural"),
+    "edge_rate": ("+6%", "+0%"),
+    "listen_mode": ("push_to_talk", "wake_word"),
+}
 
 
 class Settings:
@@ -127,6 +135,11 @@ class Settings:
             if self.get("daily_limit") == 3:
                 self.set("daily_limit", DEFAULTS["daily_limit"])
             self.set(RAISED_LIMIT_KEY, True)
+        if not self.get(VOICE_UPGRADE_KEY):
+            for key, (old, new) in VOICE_UPGRADES.items():
+                if self.get(key) == old:
+                    self.set(key, new)
+            self.set(VOICE_UPGRADE_KEY, True)
         if self.get(CHANGED_DEFAULTS_KEY):
             return
         for key, (old, new) in CHANGED_DEFAULTS.items():
