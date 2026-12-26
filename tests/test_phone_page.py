@@ -84,6 +84,15 @@ class Phone:
           }""", FINGER)
 
 
+def wait_until(page, true: str):
+    """Playwright's own wait_for_function polls with eval, which the page's security rule refuses."""
+    for _ in range(200):
+        if page.evaluate(true):
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"never became true: {true}")
+
+
 async def use(companion, size, do, pair=True, args=(), **context):  # noqa: F811
     """Runs do(phone) in a browser next to the server."""
     code = companion.devices.new_code()
@@ -716,7 +725,7 @@ async def test_a_call_shows_each_answer_once_and_speaks_the_late_ones(companion,
         page.evaluate(FAKE_SOCKET)
         page.click("#call")
         expect(page.locator("#call-state")).to_have_text("Listening…")
-        page.wait_for_function("sockets.length === 1 && call.ws === sockets[0]")
+        wait_until(page, "sockets.length === 1 && call.ws === sockets[0]")
 
         page.evaluate("sendCallSentence(new Blob(['one']))")
         page.evaluate("""() => {
@@ -746,7 +755,7 @@ async def test_a_call_shows_each_answer_once_and_speaks_the_late_ones(companion,
         page.evaluate("sockets[0].openedAt = Date.now() - 60000; sendCallSentence(new Blob(['three']))")
         page.evaluate("sockets[0].say({ type: 'asked', request_id: 'r3' }); sockets[0].drop()")
         expect(waiting_line).to_have_text("Thinking…")
-        page.wait_for_function("sockets.length === 2 && call.ws === sockets[1]")  # the next sentence has a socket again
+        wait_until(page, "sockets.length === 2 && call.ws === sockets[1]")  # the next sentence has a socket again
         page.evaluate("onEvent({ type: 'reply', request_id: 'r3', text: 'Still here.' })")
         expect(answers).to_have_count(3)
         assert page.evaluate("spoken") == ["The report is ready.", "Still here."]
@@ -797,8 +806,7 @@ async def test_a_whole_call_between_the_real_page_and_the_real_server(companion,
         page = phone.page
         page.click("#call")
         expect(page.locator("#call-state")).to_have_text("Listening…")
-        while not page.evaluate("call.ws?.readyState === WebSocket.OPEN"):
-            page.wait_for_timeout(50)
+        wait_until(page, "call.ws?.readyState === WebSocket.OPEN")
         page.evaluate("""() => {
           const real = callState;
           callState = (state, words) => { document.body.dataset.states += ` ${state}`; real(state, words); };
