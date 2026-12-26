@@ -136,20 +136,23 @@ async def test_the_page_listens_until_it_is_switched_off(companion, app, tmp_pat
 
     def go(phone):
         page = phone.page
-        page.click("#listen-switch")
-        expect(page.locator("#standby-you")).to_have_text("What time is it?", timeout=20000)
-        expect(page.locator("#standby-jarvis")).to_have_text("Ten past six.")
-        assert page.evaluate("document.querySelector('#standby').getBoundingClientRect().height === innerHeight")
-        page.click("#standby-close")
-        assert page.get_attribute("#listen-switch", "aria-checked") == "true" and phone.sticks_out() == []
+        page.click("#listen")
+        expect(page.locator("#call-words")).to_contain_text("Put the phone near you")
+        expect(page.locator("#chat .msg.you")).to_have_text("What time is it?", timeout=20000)
+        expect(page.locator("#call-words")).to_have_text("Ten past six.")
+        assert page.evaluate("getComputedStyle($('call-screen')).backgroundColor") == "rgb(12, 11, 10)", "hardly any light"
+        page.keyboard.press("Escape")  # it goes on, and the chat says so
+        expect(page.locator("#call-screen")).to_be_hidden()
+        assert page.evaluate("call.on") and page.is_visible("#call-bar") and phone.sticks_out() == []
+        page.click("#call-back")
         calls[0].hang_up()
-        expect(page.locator("#standby-state")).to_have_text("Jarvis can't take a live call now.", timeout=20000)
-        expect(page.locator("#standby-state")).to_have_text(waits, timeout=20000)
+        expect(page.locator("#call-state")).to_have_text("Jarvis can't take a live call now.", timeout=20000)
+        expect(page.locator("#call-state")).to_have_text(waits, timeout=20000)
         page.reload()  # the page was closed and opened again
-        expect(page.locator("#standby-state")).to_have_text(waits, timeout=20000)
-        assert page.is_visible("#standby")
-        page.click("#standby-stop")
-        expect(page.locator("#standby")).to_be_hidden()
+        expect(page.locator("#call-state")).to_have_text(waits, timeout=20000)
+        assert page.is_visible("#call-screen") and page.inner_text("#hang-up") == "Stop listening"
+        page.click("#hang-up")
+        expect(page.locator("#call-screen")).to_be_hidden()
         assert not page.evaluate("call.on") and page.evaluate("localStorage.getItem('jarvis-listen')") is None
         page.reload()
         expect(page.locator("#connection")).to_have_text("Connected")
@@ -163,16 +166,22 @@ async def test_the_page_listens_until_it_is_switched_off(companion, app, tmp_pat
 async def test_the_listening_page_fits_the_smallest_phone_and_says_what_is_wrong(companion, app):  # noqa: F811
     def go(phone):
         page = phone.page
-        page.click("#listen-switch")  # nobody takes the call: no engine in this test
-        expect(page.locator("#standby-state")).to_contain_text("can't take a live call now")
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.evaluate("$('standby-jarvis').textContent = 'A long answer about the weather. '.repeat(30)")
-        assert page.locator("#standby-stop").bounding_box()["y"] + 40 < SMALLEST[1]
+        page.click("#menu-button")
+        page.click("#drawer-listen")  # nobody takes the call: no engine in this test
+        expect(page.locator("#call-state")).to_contain_text("can't take a live call now")
+        expect(page.locator("#drawer")).to_be_hidden()
+        page.evaluate("callWords('A long answer about the weather. '.repeat(30))")
+        assert phone.sticks_out() == []
+        assert page.locator("#hang-up").bounding_box()["y"] + 56 < SMALLEST[1]
         assert page.evaluate("call.on && !call.timer"), "it doesn't take turns: that would answer everybody"
         page.evaluate("micGone()")  # a real phone call
         assert not page.evaluate("call.on")
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-        expect(page.locator("#standby")).to_be_visible()
+        expect(page.locator("#call-state")).to_contain_text("can't take a live call now")
+        page.goto("about:blank")
+        page.goto(f"{phone.url}/?listen=1")  # the home screen's shortcut
+        expect(page.locator("#call-state")).to_contain_text("can't take a live call now")
+        assert "listen" not in page.url
 
     await use(companion, SMALLEST, go, args=FAKE_MICROPHONE)
 

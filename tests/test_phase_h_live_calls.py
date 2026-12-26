@@ -1,10 +1,9 @@
 """Phase H tests: bi-directional WebSocket voice call (/api/call/ticket + /api/call/ws),
-Telegram /call one-tap launcher, and owner-locked inbound Telnyx phone calling."""
+and the Telegram /call one-tap launcher. Calling Jarvis by phone: tests/test_inbound_calls.py."""
 import asyncio
 
 from aiohttp.test_utils import TestClient, TestServer
 
-from plugins.calls.plugin import make_inbound_app, normalize_phone
 from plugins.companion.server import make_app
 from tests.test_first_plugins import jarvis  # noqa: F401
 from tests.test_telegram import keys, owner, sent, telegram  # noqa: F401
@@ -131,100 +130,3 @@ async def test_telegram_call_command_inline_button_and_fallback(owner, jarvis, m
     await owner.answer("/call")
     assert "Private chat is on" in sent(owner)[-1]
     comp.runner = None
-
-
-# ---------------------------------------------------------------------------
-# H.3 — Owner-locked inbound Telnyx phone calling
-# ---------------------------------------------------------------------------
-
-def test_normalize_phone():
-    assert normalize_phone("+40 721-123-456") == "+40721123456"
-    assert normalize_phone("00373 (69) 123 456") == "+37369123456"
-    assert normalize_phone("37369123456") == "+37369123456"
-    assert normalize_phone("112") == ""
-    assert normalize_phone("not-a-phone") == ""
-
-
-async def test_inbound_calls_strictly_locked_to_owner_mobile(jarvis, monkeypatch):  # noqa: F811
-    calls = jarvis.manager.plugins["calls"].plugin
-    await jarvis.manager.update_setting("calls", "provider", "telnyx")
-    await jarvis.manager.update_setting("calls", "your_name", "Victor")
-    await jarvis.manager.update_setting("calls", "your_mobile", "+373 69 123 456")
-    await jarvis.manager.update_setting("calls", "funnel_host", "mypc.tail123.ts.net")
-    await jarvis.manager.update_setting("calls", "allow_inbound_from_owner", True)
-    monkeypatch.setattr(calls, "key", lambda: "KEY-test")
-    monkeypatch.setattr(
-        calls.ctx.settings,
-        "get",
-        lambda k, orig=calls.ctx.settings.get: (
-            "whsec_999" if k == "inbound_webhook_secret" else orig(k)
-        ),
-    )
-
-    events = []
-
-    async def fake_answer(key, call_id, stream_url=""):
-        events.append(("answer", call_id, stream_url))
-
-    async def fake_reject(key, call_id, cause="CALL_REJECTED"):
-        events.append(("reject", call_id, cause))
-
-    async def fake_speak(key, call_id, text, language="en-US"):
-        events.append(("speak", call_id, text, language))
-
-    monkeypatch.setattr("plugins.calls.telnyx.answer", fake_answer)
-    monkeypatch.setattr("plugins.calls.telnyx.reject", fake_reject)
-    monkeypatch.setattr("plugins.calls.telnyx.speak", fake_speak)
-
-    def webhook_payload(event_type, caller, ccid="v3:ccid-1"):
-        return {"data": {"event_type": event_type, "payload": {
-            "call_control_id": ccid, "from": caller, "to": "+40310000000",
-        }}}
-
-    async with TestClient(TestServer(make_inbound_app(calls))) as client:
-        # Wrong secret -> 403
-        r_bad = await client.post(
-            "/telnyx/inbound?token=wrong",
-            json=webhook_payload("call.initiated", "+37369123456"),
-        )
-        assert r_bad.status == 403
-
-        # Stranger caller -> rejected immediately
-        r_stranger = await client.post(
-            "/telnyx/inbound?token=whsec_999",
-            json=webhook_payload("call.initiated", "+37369999999", "v3:stranger"),
-        )
-        assert r_stranger.status == 200
-        assert (await r_stranger.json())["action"] == "rejected"
-        assert events[-1] == ("reject", "v3:stranger", "CALL_REJECTED")
-
-        # Private mode rejects even owner
-        jarvis.manager.private = True
-        r_priv = await client.post(
-            "/telnyx/inbound?token=whsec_999",
-            json=webhook_payload("call.initiated", "+37369123456", "v3:priv"),
-        )
-        assert (await r_priv.json())["action"] == "rejected"
-        jarvis.manager.private = False
-
-        # Exact owner mobile -> answered with Funnel stream_url + warm greeting
-        r_ok = await client.post(
-            "/telnyx/inbound?token=whsec_999",
-            json=webhook_payload("call.initiated", "00373-69-123-456", "v3:owner-1"),
-        )
-        assert r_ok.status == 200
-        body = await r_ok.json()
-        assert body["action"] == "answered" and body["call_id"]
-        assert any(e[0] == "answer" and e[1] == "v3:owner-1" and "wss://mypc.tail123.ts.net:8443/telnyx/" in e[2] for e in events)
-        assert any(e[0] == "speak" and "Victor" in e[2] for e in events)
-
-        # Hangup closes the DB record cleanly
-        r_end = await client.post(
-            "/telnyx/inbound?token=whsec_999",
-            json=webhook_payload("call.hangup", "+37369123456", "v3:owner-1"),
-        )
-        assert (await r_end.json())["action"] == "ended"
-        row = calls.ctx.store.execute(
-            "SELECT status FROM calls WHERE provider_call_id = ?", ("v3:owner-1",)
-        ).fetchone()
-        assert row == ("done",)

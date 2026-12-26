@@ -412,8 +412,9 @@ async def test_the_page_calls_talks_calls_back_and_hangs_up(companion, app, tmp_
             for (let i = 0; i < 100 && !(lines.length === 2 && call.live); i++) await new Promise((done) => setTimeout(done, 100));
             return Boolean(lines.length === 2 && call.live);
         }"""), "the phone called back by itself"
+        expect(page.locator("#call-words")).not_to_be_empty()
         page.click("#hang-up")
-        expect(page.locator("#talk-label")).to_have_text("Talk to Jarvis")
+        expect(page.locator("#call-screen")).to_be_hidden()
         assert page.evaluate("lines.every((one) => one.connectionState === 'closed') && !call.live")
         companion.manager.private = True
         page.click("#call")

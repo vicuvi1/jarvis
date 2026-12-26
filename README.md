@@ -737,19 +737,36 @@ so. To see what is on the screen, Claude gets pictures of it, so also of the cha
 
 **You call Jarvis, for free.** In Jarvis on your phone, tap Talk to Jarvis. It is a live call: the
 microphone stays open, Jarvis answers in its own voice, and you can talk over it. A cough or "mm-hmm"
-only pauses it; "stop" or a tap on the bar at the top ends the answer. If the connection drops, the
+only pauses it; "stop" or a tap on the ring ends the answer. If the connection drops, the
 phone calls back by itself. Keep the app open and the screen on during a call. When no live line is
 possible, the call takes turns: say a sentence, then wait for the answer. The sound is encrypted and goes
 straight between your phone and your PC, so the call itself costs nothing and only your paired phone can do it. (Telegram bots can't take voice calls; send a voice
 note there instead.)
 
-**Just say "Jarvis".** In Jarvis on your phone, switch on "Listen for Jarvis" and put the phone near you,
+**Just say "Jarvis".** In Jarvis on your phone, tap "Listen for “Jarvis”" on the start or in the menu and put the phone near you,
 best on the charger. Then say "Jarvis, play some jazz" or "Jarvis, what's on tomorrow?" without touching
 anything; for ten seconds after an answer you can go on without the name. The screen turns almost black
 but stays on, and your PC stays awake meanwhile. It goes on until you switch it off, also after a real phone
 call or after you closed the page (open it again). What is said without the name is dropped on your PC. What
 needs your yes still needs it at the PC or, for background tasks, with your PIN. On Android, hold the Jarvis
 icon for a "Listen for Jarvis" shortcut.
+
+**You call Jarvis from any phone line.** Without internet on the phone, dial your Telnyx number from your
+own mobile, type your PIN on the keypad and talk; Jarvis answers in its own voice, and you can talk over it.
+It asks what the phone's chat can ask: nothing is approved by a spoken yes, and the screen, protocols and
+sleep stay behind the phone app's PIN. It costs the same cent a minute and counts for the monthly limit, not
+for the calls a day. Set-up, after the Telnyx steps above:
+
+1. Run once `tailscale funnel --bg --https=443 http://127.0.0.1:8768`.
+2. In Telnyx, set the webhook of your Call Control connection to `https://<your Funnel name>/telnyx/inbound`
+   (API v2) and assign your number to that connection.
+3. In ⚙ → Plugins → calls enter Telnyx's public key (Mission Control → Keys & Credentials → Public Key),
+   a PIN of 4 to 8 digits, your mobile with the country code, and switch on "Answer inbound calls from my
+   mobile number". The settings say in one sentence what is still missing.
+
+That address is on the public internet, so Jarvis answers only what Telnyx signed, only your mobile number,
+and only after the PIN: three wrong PINs end the call, five in a day refuse calls until tomorrow. A caller's
+number can be forged, which is why the PIN is asked every time. Not in private chat.
 
 ### Alarms and reminders on your phone
 

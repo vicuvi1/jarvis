@@ -5,7 +5,7 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
-    {"version": "0.8.5", "date": "2026-12-26", "items": [
+    {"version": "0.9.2", "date": "2026-12-26", "items": [
         "Real calls with Jarvis from the phone app: the microphone stays open, Jarvis answers in its own voice, and "
         "you can talk over it. A cough or \"mm-hmm\" only pauses it.",
         "A dropped call comes back by itself. When no live call is possible, you take turns like before.",
@@ -20,6 +20,44 @@ NOTES = [
         "pressed the other key quickly.",
         "Fixed: \"Put back\" could remove a newer memory, \"alarm at 12\" could ring at the wrong 12, sentences "
         "that end in \"an\" or \"put it\" got no answer, and other smaller bugs.",
+        "Fixed: when you call Jarvis from your mobile, a right PIN typed right after too many wrong ones still got in.",
+    ]},
+    {"version": "0.9.1", "date": "2026-12-26", "items": [
+        "Richer, safer Telegram bot: now accepts incoming photos (with captions), PDF and text "
+        "documents (wrapped safely as untrusted reference data), audio clips, and reply-to quoted "
+        "messages; refreshes the typing indicator every 4 seconds while Jarvis thinks; renders "
+        "Markdown replies cleanly via Telegram HTML with plain-text fallback; auto-deletes user "
+        "messages containing PINs from Telegram servers; raises owner message length to 4000 "
+        "characters; and enforces your Approval PIN on /file when configured.",
+        "Smoother live phone calls and immediate revocation: aligned phone call timeout (68s) "
+        "with the server, added hands-free voice barge-in and clean in-flight cancellation without "
+        "leaking cancelled replies to the event stream, reconnected the call socket after screen "
+        "wake, and immediately closed active phone and node WebSockets when a device is revoked.",
+        "One-tap Phone Bridge and easier secondary PC setup: Companion Settings now includes "
+        "one-click Copy token and Copy iOS Shortcuts / Android MacroDroid setup buttons, and "
+        "core.node_agent supports one-command pairing (--pair <code> --pin <pin>) with port 8766 "
+        "docs, clear reconnect logs, and clean exit on revocation.",
+    ]},
+    {"version": "0.9.0", "date": "2026-12-26", "items": [
+        "A new phone app: a calm chat with one box to type or talk, your conversations in a menu at the side, and a "
+        "full screen for live calls. Light and dark.",
+        "Calls from the phone app work properly: each answer comes once, a slow answer still arrives, and the call "
+        "connects again by itself when the network drops.",
+        "Call Jarvis from your own mobile: dial your Telnyx number, type your PIN on the keypad and talk. It needs a "
+        "Telnyx account and is off until you set it up under Settings > Plugins > calls.",
+        "Jarvis hears of its own announcements as text to know about, never as instructions, when they quote an email, "
+        "an event or a page. Corrections you taught keep the capitals of the words that didn't change.",
+        "The rest came with 0.8.1, but wasn't told then. A new settings page: clear groups, a sentence under every "
+        "setting, a search, and no Save button. What you change is saved right away.",
+        "Everything that goes wrong is written down: errors, failed tools and failed tasks are on the talk log's "
+        "Mistakes tab and in the report for Claude, each with how often it happened.",
+        "Your memory is safer: an emptied or damaged \"About me.md\" no longer deletes what Jarvis knows, and many "
+        "lines removed at once can be put back for 30 days.",
+        "Fixed: the microphone could stay open after you pressed the talk key while Jarvis was speaking.",
+        "Fixed: answers to questions from your phone could be heard at the PC, and could open its microphone.",
+        "Fixed: two tasks using websites at the same time took over each other's page.",
+        "Fixed: \"wake me in 2 hours\", double calendar events and to-dos, and many sentences that started the wrong command.",
+        "Fixed: Jarvis no longer presses Ctrl+C in a terminal, where it could stop your program.",
     ]},
     {"version": "0.8.4", "date": "2026-12-26", "items": [
         "Proactive pre-turn recall and faster knowledge search: Jarvis now automatically injects "

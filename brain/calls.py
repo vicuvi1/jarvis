@@ -22,6 +22,8 @@ PREMIUM = ("+1900", "+1976", "+4090", "+40900", "+44871", "+44872", "+44873", "+
            "+49900", "+49137", "+39899", "+34803", "+34806", "+34807", "+881", "+882", "+883")
 E164 = re.compile(r"^\+[1-9]\d{6,14}$")
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+# The languages a call can be spoken in: the keys of LANGUAGES in voice/speech.py (a test checks).
+CALL_LANGUAGES = ("en", "de", "fr", "es", "it", "pt", "nl", "pl", "ro", "ru", "uk")
 DEFAULT_FORBIDDEN = ["date of birth", "address", "card", "password", "pin", "id number"]
 COMMITMENT = re.compile(
     r"\b(i'?ll book|i will book|please book|book (it|that|the)|go ahead and book|"
@@ -128,10 +130,13 @@ def make_plan(args: dict, *, user: str, max_minutes: int, may_commit_allowed: bo
     via = str(args.get("via") or "phone").strip().lower()
     if via not in VIA:
         raise PlanError("I can call by phone, on WhatsApp or on Viber.")
+    language = str(args.get("language") or "en").strip()[:2].lower()
+    if language not in CALL_LANGUAGES:
+        raise PlanError("I can't make calls in that language yet.")
     return {"to": {"name": name or number, "number": number}, "via": via, "objective": objective,
             "may_commit": may_commit, "limits": clean_limits, "facts_allowed": allowed,
             "facts_forbidden": forbidden[:20], "max_minutes": max(1, min(minutes, max_minutes)),
-            "language": str(args.get("language") or "en")[:5],
+            "language": language,
             "source": str(args.get("source") or "")[:200]}
 
 

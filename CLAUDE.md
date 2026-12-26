@@ -83,11 +83,16 @@ Haiku, easy to add many plugins over time.
   `plugins/calls`): `POST /api/call/ticket` issues 60 s single-use tickets for `GET /api/call/ws`
   (bi-directional binary audio + neural MP3 streaming with instant `interrupt` barge-in; Companion PWA
   uses it with automatic HTTP fallback). Telegram `/call` queries `call_link_request` and sends a one-tap
-  inline button to `https://<pc>:<port>/?tab=chat&call=1`. `plugins/calls` adds `allow_inbound_from_owner`
-  and `make_inbound_app` (`/telnyx/inbound`, optional `inbound_webhook_secret`): strictly matches caller
-  against normalized `your_mobile` (`hmac.compare_digest`), rejects all other callers immediately, and
-  disables inbound calls in private mode.
-- Live call from the phone app (`voice/live_call.py`, `plugins/companion/web/live.js`): WebRTC (`aiortc` through Pipecat's
+  inline button to `https://<pc>:<port>/?tab=chat&call=1`. The page's half is `web/call.js`. The socket says
+  `asked` with the request id before it waits; after 60 s it says `late` and the answer comes on the event stream, so
+  each answer is shown once, by its request id.
+- Calling Jarvis from any phone line (`plugins/calls/inbound.py`, setting `allow_inbound_from_owner`, off by default): the user dials
+  their Telnyx number. It is on the public internet (Tailscale Funnel, its own port) and a caller's number can be forged, so keep all of
+  these: Telnyx's Ed25519 signature and a fresh timestamp on each webhook, the caller equal to `your_mobile`, the PIN on the keypad before
+  anything is heard (3 wrong hang up, 5 a day refuse until tomorrow), and a one-time token for the sound. Telnyx repeats webhooks: a call id
+  that is known is ignored, never refused. Questions go on bus topic `"ask"` with channel "phone", so a spoken yes approves nothing. Off in
+  private chat; counts for the month's cost, not for "Calls per day". Tests: `tests/test_inbound_calls.py`
+- Live call from the phone app (`voice/live_call.py`, `plugins/companion/web/live.js`; `call.js` tries it first): WebRTC (`aiortc` through Pipecat's
   `smallwebrtc`, no STUN or TURN), both sides talk at once. `POST /api/call/offer` → bus topic `"live_call"` `{"device", "offer",
   "address", "ask"}` → `_on_live_call` in `voice/engine.py` puts in `"answer"`; without one (hub, no `aiortc`) the page takes turns
   as in Phase H. The phone's sound goes through its own `WakeWordGate` (`always_open`) and STT; the words are an ordinary `"ask"` with
@@ -96,13 +101,13 @@ Haiku, easy to add many plugins over time.
   (`quiet_contexts`, `answering_phone`), which the PC's speakers skip. When the user starts to talk the voice only
   pauses: words end the answer (`_cut_call`, never a turn at the PC), a cough or "mm-hmm" lets it go on. A new call of the same
   phone replaces the old one; private chat, unpairing and closing Jarvis hang up (`"live_call_end"`). Tests: `tests/test_live_call.py`
-- The phone nearby ("Listen for Jarvis" on the phone's Home): the same live line with `"by_name"`: the gate waits for the name like
+- The phone nearby ("Listen for Jarvis" on the phone's start and in its menu; `call.byName`, the call's screen as `.nearby`, almost black): the same live line with `"by_name"`: the gate waits for the name like
   the PC's own microphone (state "waiting"), follow-ups need none for 10 s. It never takes turns instead (that would answer everybody):
   the page keeps trying, and `localStorage` "jarvis-listen" starts it again after a closed page or a real phone call, until the user
   switches it off (`endCall`; `stopCall` alone keeps it). `keep_pc_awake` runs while a line is open. What the PC's microphone and the phone
   both hear runs once (`_heard_twice`, `_done_by_phone`). Confirm rules don't change: a spoken yes on the phone approves nothing.
   Tests: `tests/test_phone_listens.py`
-- Installing on the phone: `beforeinstallprompt` shows the card `#install` on Home; "Get Tailscale on the phone" in the panel is a QR code
+- Installing on the phone: `beforeinstallprompt` shows `#install` on the start; "Get Tailscale on the phone" in the panel is a QR code
   for Tailscale's download page (`panel("app")`)
 - Other providers (`core/providers.py`, setting `brain`, default `"claude"`): the user can let any
   OpenAI-compatible service answer instead (`OtherLLM` in `voice/speech.py`, same tools, router and
@@ -211,8 +216,8 @@ Haiku, easy to add many plugins over time.
   once; after audio nothing is repeated by itself: the rest of that context stays local and the window
   offers "Say it again" (`replay_speech` → `LocalReplayFrame`, the phrase's text only, kept in memory,
   never a new request, tool or yes). A new turn or Stop clears it. A cut phrase is never cached.
-  Reply pieces (Phase 09, setting `speech_chunking`): `"current"` (default) gives edge-tts the whole
-  reply (`WholeReplyAggregator`); `"first_clause"` (opt-in, not proven on the PC) sends a complete first
+  Reply pieces (Phase 09, setting `speech_chunking`): `"current"` gives edge-tts the whole
+  reply (`WholeReplyAggregator`); `"first_clause"` (default since 0.8.3) sends a complete first
   clause at once, then 40+ word phrases (`PhraseAggregator`), and warms `WARM_PHRASES` while idle (never
   private). Setting it back to "current" is the rollback. Pieces never end after an initial, abbreviation
   or a date's comma (`keeps_going`). Turns record `speech_chunking`; `scripts/speech_bench.py` compares
@@ -420,7 +425,8 @@ Each plugin = folder `plugins/<name>/` with:
   `await self.ctx.bus.publish("announce", text)`, or asks Claude something as if the user
   had said it (morning greeting) with `await self.ctx.bus.publish("ask", text)`. Announcements carry
   a category: `Alert(text, "email")` (`core/alerts.py`: timer, reminder, alarm, job_done, approval,
-  email, calendar, error, other; a plain string is "other"). Never classify by the text
+  email, calendar, error, other; a plain string is "other"). Never classify by the text.
+  Claude hears of announcements too (`as_said` in `voice/engine.py`); one that can quote others goes in as data
 - Bus handlers run in order and `publish` waits for them (some topics fill in the dict they get).
   A handler that talks to the network subscribes with `background=True` (its own task)
 - `"plugins"` permission: `self.ctx.run_tool(full_name, args)` calls another plugin's
@@ -616,7 +622,16 @@ Each plugin = folder `plugins/<name>/` with:
   API: state, ask, SSE events, voice, files (only files directly in Documents\Jarvis, by id), approvals,
   job cancel. Phone approvals (the user's decision, 2026-12-14): only job/protocol/schedule ones, never
   payments, deleting, calls or the hidden browser's `press_final` (`phone_may_answer`), with the PIN; the engine takes them on bus topic
-  `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js`, `tokens.css` and the fonts as they are
+  `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js` and
+  Urbanist as they are; its colours are its own (`app.css`, same token names as `tokens.css`, light and dark)
+- The phone page (2026-12-26, `documentation/design.md`): `index.html`, then `theme.js` (before the page is drawn), `answer.js`,
+  `phone.js` (helpers, layers, settings), `control.js`, `live.js`, `call.js`, `app.js`. One chat with the composer (`#plus`, `#record`, `#call` /
+  `#send`); the other places (`#tab-…`) open from the drawer through `openTab`. Every overlay is a `<dialog>` opened with `openLayer`
+  and closed with `closeLayer`, so Escape, the back gesture and a tap beside it close it (one history step while anything is open).
+  Earlier chats are the kept lines cut at 10 quiet minutes or at "New chat" (kept on the phone; the PC's conversation isn't ended).
+  A call's answer is shown once by request id (`shown`), a late one or one whose socket dropped comes on the event stream and is
+  spoken (`awaitOnStream`); `?call=1` opens the call's screen with its one button, also after pairing. A new file needs a line in
+  `STATIC` (`server.py`) and in `SHELL` (`sw.js`); a test checks
 - The phone app's control (2026-12-25): `POST /api/control/<action>` → bus topic `"phone_control"` → `ui/phone_control.py`
   (`ACTIONS`), so the phone reaches nothing else. A tap is the yes, like a click in the window. `TAPS` act at once; `NEEDS_PIN`
   (sleep, switches, protocols, seeing the screen) opens for 5 minutes with one right PIN, which never answers an approval. A new

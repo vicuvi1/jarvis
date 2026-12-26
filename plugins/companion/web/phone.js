@@ -1,5 +1,6 @@
-/* What every page of the phone app uses: asking the PC, small helpers, the PIN, the tabs and
-   notifications. The device token stays in this browser's storage; every API call sends it. */
+/* What every part of the phone app uses: asking the PC, small helpers, what lies over the page (the
+   menu, the sheets), the PIN, the places, notifications and Settings. The device token stays in this
+   browser's storage; every API call sends it. */
 
 const $ = (id) => document.getElementById(id);
 let token = localStorage.getItem("jarvis-token") || "";
@@ -28,6 +29,14 @@ function button(text, action, className = "") {
   return node;
 }
 
+/* A button that is only an icon; its name is for screen readers. */
+function iconButton(name, label, action, className = "") {
+  const node = button("", action, className);
+  node.setAttribute("aria-label", label);
+  node.append(icon(name));
+  return node;
+}
+
 function toggle(name, on, action) {
   const node = button("", action, "switch");
   node.setAttribute("role", "switch");
@@ -38,6 +47,28 @@ function toggle(name, on, action) {
 
 /* answer.js opens links through the desktop app; here they open in the phone's browser. */
 window.pywebview = { api: { open_link: (url) => window.open(url, "_blank", "noopener") } };
+
+/* done: what to say when it worked, for a button that doesn't show it itself. */
+async function copyText(text, done = "") {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(done);
+    return true;
+  } catch {
+    toast("This browser didn't let me copy it.", true);
+    return false;
+  }
+}
+
+/* answer.js puts one on every block of code. */
+function copyButton(text) {
+  const node = button("Copy", async () => {
+    if (!(await copyText(text()))) return;
+    node.textContent = "Copied";
+    setTimeout(() => (node.textContent = "Copy"), 2000);
+  });
+  return node;
+}
 
 class Refused extends Error {}
 
@@ -104,6 +135,82 @@ function endToast() {
 }
 $("toast").onclick = endToast;
 
+/* What lies over the page: the menu, the sheets and the call. Each is a <dialog>, so the page behind
+   rests and Escape closes it. A tap beside it closes it too, and so does the phone's back gesture:
+   while anything is open (also a place other than the chat) the history has one step more. */
+
+const LEAVE_MS = 180;
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let ownStepBack = false; // we took our step out of the history ourselves
+
+function openLayer(dialog) {
+  if (dialog.open) return;
+  dialog.classList.remove("leaving");
+  dialog.showModal();
+  followHistory();
+}
+
+function closeLayer(dialog, answer) {
+  if (!dialog.open || dialog.classList.contains("leaving")) return;
+  if (still.matches) return dialog.close(answer);
+  dialog.classList.add("leaving");
+  setTimeout(() => {
+    dialog.classList.remove("leaving");
+    if (dialog.open) dialog.close(answer);
+  }, LEAVE_MS);
+}
+
+const topLayer = () => [...document.querySelectorAll("dialog[open]")].pop();
+const somethingOpen = () => Boolean(topLayer()) || tab !== "chat";
+
+function followHistory() {
+  if (somethingOpen() && !history.state?.over) history.pushState({ over: true }, "");
+  else if (!somethingOpen() && history.state?.over && !ownStepBack) {
+    ownStepBack = true;
+    history.back();
+  }
+}
+
+addEventListener("popstate", () => {
+  if (history.state?.over) return;
+  if (ownStepBack) ownStepBack = false;
+  else if (topLayer()) closeLayer(topLayer());
+  else if (tab !== "chat") openTab("chat");
+  if (somethingOpen()) history.pushState({ over: true }, "");
+});
+
+function beside(dialog, event) {
+  const box = dialog.getBoundingClientRect();
+  return event.target === dialog && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom);
+}
+
+for (const dialog of document.querySelectorAll("dialog")) {
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeLayer(dialog);
+  });
+  dialog.addEventListener("click", (event) => beside(dialog, event) && closeLayer(dialog));
+  dialog.addEventListener("close", followHistory);
+}
+
+/* A finger that moves far enough one way: left closes the menu, down closes a sheet. */
+function onSwipe(node, way, action, from = () => true) {
+  let began = null;
+  node.addEventListener("touchstart", (event) => {
+    began = event.touches.length === 1 && from(event.touches[0]) ? event.touches[0] : null;
+  }, { passive: true });
+  node.addEventListener("touchend", (event) => {
+    if (!began) return;
+    const [across, down] = [event.changedTouches[0].clientX - began.clientX, event.changedTouches[0].clientY - began.clientY];
+    began = null;
+    const [far, off] = way === "down" ? [down, Math.abs(across)] : [way === "left" ? -across : across, Math.abs(down)];
+    if (far > 56 && far > off * 1.5) action();
+  }, { passive: true });
+}
+for (const sheet of document.querySelectorAll(".sheet")) {
+  onSwipe(sheet, "down", () => closeLayer(sheet), (finger) => finger.clientY - sheet.getBoundingClientRect().top < 48);
+}
+
 /* The PIN, or null when the user cancels. */
 function askPin(question, wrong = "") {
   return new Promise((resolve) => {
@@ -112,7 +219,7 @@ function askPin(question, wrong = "") {
     $("pin-answer").value = "";
     $("pin-dialog").returnValue = "";
     $("pin-dialog").onclose = () => resolve($("pin-dialog").returnValue === "ok" ? $("pin-answer").value : null);
-    $("pin-dialog").showModal();
+    openLayer($("pin-dialog"));
     $("pin-answer").focus();
   });
 }
@@ -122,6 +229,20 @@ $("pin-answer").onkeydown = (event) => {
   event.preventDefault();
   $("pin-dialog").close("ok");
 };
+
+/* A yes or no before something that can't be taken back. */
+function askSure(question, more, yes) {
+  return new Promise((resolve) => {
+    $("sure-question").textContent = question;
+    $("sure-more").textContent = more;
+    $("sure-yes").textContent = yes;
+    $("sure").returnValue = "";
+    $("sure").onclose = () => resolve($("sure").returnValue === "yes");
+    openLayer($("sure"));
+  });
+}
+$("sure-no").onclick = () => closeLayer($("sure"));
+$("sure-yes").onclick = () => $("sure").close("yes");
 
 /* One thing done at the PC. Some need the PIN first (the PC decides which); one right PIN is enough for
    five minutes. Returns the answer, or null when it didn't happen (then the user has been told). */
@@ -142,22 +263,53 @@ async function control(action, args = {}, question = "") {
   }
 }
 
-/* Tabs */
+/* Places. The chat is where the app opens; the others are reached from the menu. A notification or a
+   link can name one ("?tab=tasks"); "home" is the chat, as it was called before. */
 
-const TABS = ["home", "chat", "control", "tasks", "files"];
-let tab = "home";
+const PLACES = { chat: "", tasks: "Tasks", control: "Control", files: "Files", search: "Search", settings: "Settings" };
+let tab = "chat";
 
 function openTab(name) {
-  if (!TABS.includes(name)) return;
+  if (name === "home") name = "chat";
+  if (!(name in PLACES)) return;
   tab = name;
-  for (const one of document.querySelectorAll("nav button")) {
-    if (one.dataset.tab === name) one.setAttribute("aria-current", "page");
+  for (const page of document.querySelectorAll("#app > .place")) page.hidden = page.id !== `tab-${name}`;
+  showWhere();
+  followHistory();
+  if (name === "chat") $("chat").scrollTop = $("chat").scrollHeight;
+  if (name === "settings") showSettings();
+  if (token) refreshTab();
+}
+
+/* The bar and the menu say where you are. */
+function showWhere() {
+  const talking = tab === "chat";
+  $("place-title").textContent = talking ? chatTitle() : PLACES[tab];
+  $("place-close").hidden = talking;
+  $("new-chat").hidden = !talking;
+  $("new-chat").classList.toggle("away", !$("start").hidden);
+  for (const one of document.querySelectorAll("#drawer [data-tab]")) {
+    if (one.dataset.tab === tab) one.setAttribute("aria-current", "page");
     else one.removeAttribute("aria-current");
   }
-  for (const page of document.querySelectorAll("#app > .tab")) page.hidden = page.id !== `tab-${name}`;
-  if (name === "chat") $("chat").scrollTop = $("chat").scrollHeight;
-  else if (token) refreshTab();
 }
+
+function showMenu() {
+  drawRecents();
+  $("drawer-device").textContent = state?.device || "This phone";
+  openLayer($("drawer"));
+}
+$("menu-button").onclick = showMenu;
+$("drawer-close").onclick = () => closeLayer($("drawer"));
+$("place-close").onclick = () => openTab("chat");
+for (const one of document.querySelectorAll("#drawer [data-tab]")) {
+  one.onclick = () => {
+    closeLayer($("drawer"));
+    openTab(one.dataset.tab);
+  };
+}
+onSwipe($("drawer"), "left", () => closeLayer($("drawer")));
+onSwipe($("app"), "right", showMenu, (finger) => finger.clientX < 28);
 
 /* Notifications, through the browser maker's push service; only this phone can read them. */
 
@@ -166,7 +318,7 @@ const installed = () => matchMedia("(display-mode: standalone)").matches || navi
 const onIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 /* Android's browser tells when Jarvis can be installed; one tap then does it. A browser that never tells
-   (Firefox) gets the words in Options. */
+   (Firefox) gets the words in Settings. */
 let installer = null;
 
 function showInstall() {
@@ -229,14 +381,6 @@ async function healPush() {
   }
 }
 
-async function showOptions() {
-  $("push-switch").setAttribute("aria-checked", String(Boolean(await pushNow())));
-  $("push-switch").disabled = !canPush();
-  if (!canPush()) $("push-note").textContent = "On an iPhone, add Jarvis to the Home Screen first and open it from there.";
-  $("install-note").hidden = installed();
-  $("options").showModal();
-}
-
 async function switchPush() {
   const turnOn = $("push-switch").getAttribute("aria-checked") !== "true";
   $("push-switch").disabled = true;
@@ -255,11 +399,62 @@ async function switchPush() {
   $("push-switch").setAttribute("aria-checked", String(Boolean(await pushNow())));
 }
 
-$("options-button").onclick = showOptions;
-$("options-close").onclick = () => $("options").close();
+/* Settings. What is chosen here is kept on this phone only (theme.js reads the look before the page
+   is drawn); the PC decides everything about what this phone may do. */
+
+const kept = (name) => localStorage.getItem(name) !== "off"; // a switch that is on until it is turned off
+
+function choices(group, name) {
+  for (const one of group.querySelectorAll("button")) {
+    one.setAttribute("aria-pressed", String(one.dataset[name] === chosenLook[name]));
+    one.onclick = () => {
+      setLook(name, one.dataset[name]);
+      choices(group, name);
+    };
+  }
+}
+
+function keptSwitch(node, name) {
+  node.setAttribute("aria-checked", String(kept(name)));
+  node.onclick = () => {
+    localStorage.setItem(name, kept(name) ? "off" : "on");
+    node.setAttribute("aria-checked", String(kept(name)));
+  };
+}
+
+async function showSettings() {
+  choices($("theme-choice"), "theme");
+  choices($("size-choice"), "size");
+  keptSwitch($("enter-switch"), "jarvis-enter-sends");
+  keptSwitch($("share-switch"), "jarvis-share-state");
+  $("fact-name").textContent = state?.device || "…";
+  $("fact-pc").textContent = location.hostname;
+  $("fact-approve").textContent = !state ? "…" : state.can_approve ? "Allowed, with your PIN" : "Only at the PC";
+  $("push-switch").disabled = !canPush();
+  if (!canPush()) $("push-note").textContent = "On an iPhone, add Jarvis to the Home Screen first and open it from there.";
+  $("install-note").hidden = installed();
+  $("push-switch").setAttribute("aria-checked", String(Boolean(await pushNow())));
+}
+
+function bridgeTemplate() {
+  const url = `${location.origin}/api/phone/state`;
+  return [
+    "Jarvis Phone Bridge (iOS Shortcuts / Android MacroDroid)",
+    `POST ${url}`,
+    `Header: Authorization: Bearer ${token}`,
+    "Header: Content-Type: application/json",
+    'Body: {"battery": 85, "charging": true, "network": "wifi", "place": "Home"}',
+    "",
+    "iOS Shortcuts: Add 'Get Battery Level' -> 'Get Contents of URL' (POST JSON) -> run on Personal Automation (Charger / Arrive / Leave).",
+    "Android MacroDroid: Trigger (Battery Change / Wi-Fi Change) -> Action 'HTTP Request' (POST JSON) with the URL and Authorization header above.",
+  ].join("\n");
+}
+
 $("push-switch").onclick = switchPush;
+if ($("copy-token")) $("copy-token").onclick = () => copyText(token, "Copied automation token.");
+if ($("copy-bridge")) $("copy-bridge").onclick = () => copyText(bridgeTemplate(), "Copied iOS / Android setup.");
 $("disconnect").onclick = async () => {
-  if (!confirm("Disconnect this phone from Jarvis? You need a new code from the PC to connect it again.")) return;
+  if (!(await askSure("Disconnect this phone from Jarvis?", "You need a new code from the PC to connect it again.", "Disconnect"))) return;
   try {
     await request("/api/device", { method: "DELETE" });
     forget();
@@ -267,4 +462,3 @@ $("disconnect").onclick = async () => {
     toast(error.message, true);
   }
 };
-for (const one of document.querySelectorAll("nav button")) one.onclick = () => openTab(one.dataset.tab);

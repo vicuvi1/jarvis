@@ -1,6 +1,6 @@
 /* The live call's line to the PC: the phone's microphone and Jarvis's voice at the same time, like a real
    phone call (WebRTC, straight between the two; the PC's side is voice/live_call.py). The phone takes
-   Jarvis's own voice out of the microphone, so you can talk while Jarvis speaks. app.js uses it. */
+   Jarvis's own voice out of the microphone, so you can talk while Jarvis speaks. call.js uses it. */
 
 const GATHER_MS = 2000;
 const LINE_MS = 12000; // the PC may have to load its speech recognition first

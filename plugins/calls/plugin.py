@@ -7,16 +7,15 @@ never dials twice) dials. One call at a time (resource "phone_line"), at most N 
 monthly cost cap. The call itself runs in voice/call_pipeline.py (bus topic "call_start");
 this plugin keeps the card in the window, the table `calls`, the transcript (`call_turns`,
 kept 30 days, never audio) and the summary, whose times our code checks against the options
-recorded during the call.
+recorded during the call. The other direction, the user calling Jarvis from their own
+mobile, is inbound.py.
 
 A call goes by phone, or free through WhatsApp or Viber on this PC (`via` in the plan). Real phone
 calls need Telnyx (setting `provider`); calls in an app need the app and VB-CABLE, and apps.py
 presses the buttons. Both keep the same rules: the plan, the yes, the guard, the limits.
 """
 import asyncio
-import hmac
 import json
-import re
 import time
 
 from brain.calls import CallSession, PlanError, make_plan, plan_preview, status_of, summarize
@@ -29,6 +28,7 @@ from core.receipts import receipt
 from core.resources import busy, hold
 from core.work import Work
 from plugins.calls import apps, telnyx
+from plugins.calls.inbound import Inbound
 from voice.app_audio import put_back_leftover
 
 NO_PROVIDER = ("Real phone calls need a phone provider. Jarvis uses Telnyx: about one dollar a "
@@ -73,6 +73,8 @@ class CallsPlugin(BasePlugin):
         db.execute("CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, plan TEXT, request_id TEXT, "
                    "created REAL, started REAL, ended REAL, status TEXT, provider_call_id TEXT, "
                    "cost REAL, summary TEXT, options TEXT, how_ended TEXT)")
+        if "inbound" not in [column[1] for column in db.execute("PRAGMA table_info(calls)")]:
+            db.execute("ALTER TABLE calls ADD COLUMN inbound INTEGER DEFAULT 0")  # 1: the user called Jarvis
         db.execute("CREATE TABLE IF NOT EXISTS call_turns (call_id TEXT, at REAL, who TEXT, text TEXT)")
         db.execute("UPDATE calls SET status='uncertain', how_ended='Jarvis closed during the call' "
                    "WHERE status IN ('dialling','talking')")
@@ -87,18 +89,29 @@ class CallsPlugin(BasePlugin):
         self.talking = False
         self.line: apps.AppLine | None = None
         self.stop_may_close = self.ctx.bus.subscribe("may_close", self.may_close)
+        self.inbound = Inbound(self)
+        await self.inbound.apply()
         spawn(asyncio.to_thread(put_back_leftover), "microphone of a call that broke off")
 
     async def teardown(self):
         self.stop_may_close()
+        await self.inbound.teardown()
+
+    async def on_settings_changed(self, key: str, value):
+        await self.inbound.apply()
+
+    def problem(self) -> str | None:
+        """What is still missing before the user can call Jarvis, when that is switched on."""
+        return self.inbound.trouble or None
 
     async def may_close(self, question: dict):
         """Bus topic "may_close": an update waits until a call is over."""
-        if self.session or busy("phone_line"):
+        if self.session or self.inbound.call or busy("phone_line"):
             question["busy"].append("a phone call")
 
     def forget_old(self):
-        days = int(self.ctx.settings.get("keep_transcripts_days") or KEEP_DAYS_DEFAULT)
+        days = self.ctx.settings.get("keep_transcripts_days")
+        days = KEEP_DAYS_DEFAULT if days is None else int(days)
         self.ctx.store.execute("DELETE FROM call_turns WHERE at < ?", (time.time() - days * 86400,))
 
     def user(self) -> str:
@@ -228,16 +241,19 @@ class CallsPlugin(BasePlugin):
     # Limits
 
     def calls_since(self, since: float) -> tuple[int, float]:
-        row = self.ctx.store.execute("SELECT COUNT(*), COALESCE(SUM(cost), 0) FROM calls WHERE started >= ?",
-                                     (since,)).fetchone()
+        """How many calls Jarvis made since then, and what all calls cost (those to Jarvis too)."""
+        row = self.ctx.store.execute("SELECT COALESCE(SUM(inbound = 0), 0), COALESCE(SUM(cost), 0) FROM calls "
+                                     "WHERE started >= ?", (since,)).fetchone()
         return int(row[0]), float(row[1])
 
-    def over_limit(self, free: bool) -> str | None:
+    def over_limit(self, free: bool, inbound: bool = False) -> str | None:
+        """Why no call can start now. "Calls per day" is for the calls Jarvis makes; a call the user
+        makes to Jarvis (inbound) is held only by the month's cost."""
         now = time.localtime()
         day_start = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, 0, 0, 0, 0, 0, -1))
         month_start = time.mktime((now.tm_year, now.tm_mon, 1, 0, 0, 0, 0, 0, -1))
         per_day = int(self.ctx.settings.get("calls_per_day"))
-        if self.calls_since(day_start)[0] >= per_day:
+        if not inbound and self.calls_since(day_start)[0] >= per_day:
             return DAY_CAP.format(count=per_day)
         if free:
             return None
@@ -284,8 +300,7 @@ class CallsPlugin(BasePlugin):
             provider_id = await asyncio.wait_for(asyncio.shield(dialled),
                                                  APP_DIAL_WAIT_SECS if in_app else DIAL_WAIT_SECS)
         except TimeoutError:
-            if in_app:
-                dialled.cancel()  # run_in_app looks at this right before it presses the button
+            dialled.cancel()  # the call looks at this right before it dials or presses the button
             return ToolResult(TOO_LATE, is_error=True)
         except (telnyx.ProviderError, apps.CallProblem) as problem:
             unsure = getattr(problem, "started", False)
@@ -341,18 +356,23 @@ class CallsPlugin(BasePlugin):
         try:
             finished = await self.open_line(call)
         except apps.CallProblem as problem:
-            dialled.set_exception(problem)
+            if not dialled.done():
+                dialled.set_exception(problem)
             return await self.close("failed", str(problem))
         try:
+            if dialled.cancelled():
+                raise telnyx.ProviderError(TOO_LATE)
             self.provider_id = await self.dial(plan, call)
         except telnyx.ProviderError as problem:
-            dialled.set_exception(problem)
+            if not dialled.done():
+                dialled.set_exception(problem)
             self.session.ended = "dial failed"
             await finished
             return await self.close("failed", str(problem))
         call["call_control_id"] = self.provider_id
         self.note_dialled(plan_id, self.provider_id)
-        dialled.set_result(self.provider_id)
+        if not dialled.done():
+            dialled.set_result(self.provider_id)
         await self.publish_work()
         await self.ended(await finished)
 
@@ -588,118 +608,3 @@ class CallsPlugin(BasePlugin):
         lines = [f"{time.strftime('%d %b %H:%M', time.localtime(row[3]))} {json.loads(row[0])['to']['name']} "
                  f"[{row[1]}]: {row[2] or ''}" for row in rows]
         return ToolResult("\n".join(lines), untrusted=True)
-
-    # Inbound calls locked strictly to the user's own mobile number
-
-    def is_owner_caller(self, caller: str) -> bool:
-        """True ONLY when inbound calling is enabled, not private, and caller matches your_mobile."""
-        if not self.ctx.settings.get("allow_inbound_from_owner") or self.ctx.is_private():
-            return False
-        owner = normalize_phone(str(self.ctx.settings.get("your_mobile") or ""))
-        incoming = normalize_phone(caller)
-        if len(owner) < 8 or len(incoming) < 8:
-            return False
-        return hmac.compare_digest(incoming, owner)
-
-    async def handle_inbound_webhook(self, payload: dict, token: str = "") -> tuple[int, dict]:
-        """Handle a Telnyx Call Control webhook for inbound calls. Strictly rejects any caller
-        other than the user's configured mobile number."""
-        secret = str(self.ctx.settings.get("inbound_webhook_secret") or "").strip()
-        if secret and not hmac.compare_digest((token or "").strip().encode(), secret.encode()):
-            return 403, {"error": "Invalid webhook token."}
-        data = payload.get("data") if isinstance(payload, dict) else None
-        if not isinstance(data, dict):
-            return 400, {"error": "Missing webhook data."}
-        event_type = str(data.get("event_type") or "")
-        info = data.get("payload") if isinstance(data.get("payload"), dict) else {}
-        call_control_id = str(info.get("call_control_id") or "").strip()
-        if not call_control_id:
-            return 400, {"error": "Missing call_control_id."}
-
-        if event_type == "call.hangup":
-            self.ctx.store.execute(
-                "UPDATE calls SET status='done', ended=?, how_ended='Caller hung up' "
-                "WHERE provider_call_id=? AND status='talking'",
-                (time.time(), call_control_id),
-            )
-            if self.provider_id == call_control_id:
-                self.provider_id = ""
-                self.call_id = ""
-            return 200, {"action": "ended"}
-
-        if event_type != "call.initiated":
-            return 200, {"action": "ignored", "event": event_type}
-
-        if not self.phone_works():
-            return 503, {"error": "Telnyx isn't configured."}
-
-        caller = str(info.get("from") or "")
-        if not self.is_owner_caller(caller):
-            self.ctx.log.warning("Rejected inbound call from unauthorized or disabled caller.")
-            try:
-                await telnyx.reject(self.key(), call_control_id)
-            except telnyx.ProviderError as error:
-                self.ctx.log.warning(f"Inbound reject failed: {error}")
-            return 200, {"action": "rejected"}
-
-        if self.session or busy("phone_line"):
-            try:
-                await telnyx.reject(self.key(), call_control_id, cause="USER_BUSY")
-            except telnyx.ProviderError as error:
-                self.ctx.log.warning(f"Inbound busy reject failed: {error}")
-            return 200, {"action": "busy"}
-
-        funnel = str(self.ctx.settings.get("funnel_host") or "").strip()
-        call_id = new_id()
-        stream_url = f"wss://{funnel}:8443/telnyx/{call_id}" if funnel else ""
-        try:
-            await telnyx.answer(self.key(), call_control_id, stream_url=stream_url)
-        except telnyx.ProviderError as error:
-            return 502, {"error": str(error)}
-
-        self.call_id = call_id
-        self.provider_id = call_control_id
-        plan = {"to": {"name": self.user(), "number": normalize_phone(caller)},
-                "via": "phone", "objective": "Inbound call from owner"}
-        now = time.time()
-        self.ctx.store.execute(
-            "INSERT INTO calls (id, plan, request_id, created, started, status, provider_call_id) "
-            "VALUES (?, ?, '', ?, ?, 'talking', ?)",
-            (call_id, json.dumps(plan, ensure_ascii=False), now, now, call_control_id),
-        )
-        greeting = f"Hey {self.user()}, Jarvis here. What's up?" if self.user() != "my user" else "Hey, Jarvis here. What's up?"
-        lang = "ro-RO" if self.ctx.settings.app_settings.get("language") == "ro" else "en-US"
-        try:
-            await telnyx.speak(self.key(), call_control_id, greeting, language=lang)
-        except telnyx.ProviderError as error:
-            self.ctx.log.warning(f"Inbound greeting failed: {error}")
-        await self.ctx.bus.publish("announce", Alert("Answered an inbound call from your mobile.", "other"))
-        return 200, {"action": "answered", "call_id": call_id}
-
-
-def normalize_phone(number: str) -> str:
-    """Normalize a phone number to E.164-like digits with leading '+' for exact matching."""
-    cleaned = re.sub(r"[\s().-]+", "", (number or "").strip())
-    if cleaned.startswith("00"):
-        cleaned = "+" + cleaned[2:]
-    if cleaned and not cleaned.startswith("+") and cleaned.isdigit():
-        cleaned = "+" + cleaned
-    return cleaned if re.fullmatch(r"\+\d{8,15}", cleaned) else ""
-
-
-def make_inbound_app(plugin: CallsPlugin):
-    """Lightweight aiohttp app for receiving Telnyx inbound Call Control webhooks over Funnel."""
-    from aiohttp import web
-
-    async def inbound(request: web.Request):
-        try:
-            payload = await request.json()
-        except (ValueError, UnicodeDecodeError):
-            return web.json_response({"error": "Invalid JSON"}, status=400)
-        token = str(request.rel_url.query.get("token") or "")
-        status, body = await plugin.handle_inbound_webhook(payload, token=token)
-        return web.json_response(body, status=status)
-
-    app = web.Application()
-    app.router.add_post("/telnyx/inbound", inbound)
-    return app

@@ -1,6 +1,7 @@
 """The phone app's page in a real browser at phone size, against the real companion server and control layer."""
 import asyncio
 import re
+from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -13,6 +14,8 @@ from ui.phone_control import PhoneControl
 
 SMALLEST, USUAL = (320, 568), (390, 844)
 GALAXY = (384, 824)  # the user's Galaxy S23 Ultra, with Jarvis on the Home Screen
+WEB = Path(__file__).parent.parent / "plugins" / "companion" / "web"
+FINGER = 44  # the smallest button, in px
 THINGS = [{"id": "light.desk", "name": "Desk lamp", "state": "on", "brightness": 60},
           {"id": "light.hall", "name": "Hall", "state": "off"},
           {"id": "switch.kettle", "name": "Kettle", "state": "off"},
@@ -56,21 +59,30 @@ class Phone:
         expect(self.page.locator("#connection")).to_have_text("Connected")
 
     def open(self, tab: str):
-        self.page.click(f"nav [data-tab={tab}]")
+        """A place, the way a finger gets there: the chat is where the page starts, the others are in the menu."""
+        if tab in ("home", "chat"):
+            if self.page.is_visible("#place-close"):
+                self.page.click("#place-close")
+            return
+        self.page.click("#menu-button")
+        self.page.click(f"#drawer [data-tab={tab}]")
+        expect(self.page.locator(f"#tab-{tab}")).to_be_visible()
 
     def sticks_out(self) -> list[str]:
-        """What is wider than the screen (the example questions may: they scroll), or a button too small for a finger."""
-        return self.page.evaluate("""() => {
+        """What is wider than the screen (the example questions may: they scroll), or a button too small for a finger.
+        The page and whatever is open over it."""
+        return self.page.evaluate("""(finger) => {
             const wrong = document.documentElement.scrollWidth > innerWidth ? ['the page scrolls sideways'] : [];
-            for (const node of document.querySelectorAll('#app :is(button, input, li, article, h1, h2):not(#chips *)')) {
+            for (const node of document.querySelectorAll(':is(#app, #pair, dialog[open]) :is(button, input, textarea, li, article, h1, h2)')) {
               const box = node.getBoundingClientRect();
               if (!box.width) continue;
               const name = node.id || node.getAttribute('aria-label') || node.textContent.slice(0, 30);
-              if (box.left < -1 || box.right > innerWidth + 1) wrong.push(`${name} sticks out`);
-              if (node.matches('button') && (box.height < 40 || box.width < 40)) wrong.push(`${name} is ${box.width}x${box.height}`);
+              const scrolls = node.closest('#chips, .table, .diagram, pre');
+              if (!scrolls && (box.left < -1 || box.right > innerWidth + 1)) wrong.push(`${name} sticks out`);
+              if (node.matches('button') && (box.height < finger || box.width < finger)) wrong.push(`${name} is ${box.width}x${box.height}`);
             }
             return wrong;
-          }""")
+          }""", FINGER)
 
 
 async def use(companion, size, do, pair=True, args=(), **context):  # noqa: F811
@@ -97,12 +109,19 @@ async def test_every_page_fits_a_phone(companion, app, monkeypatch):  # noqa: F8
     def look(phone):
         for size in (USUAL, GALAXY, SMALLEST):
             phone.page.set_viewport_size({"width": size[0], "height": size[1]})
-            for tab in ("home", "chat", "control", "tasks", "files"):
+            for tab in ("chat", "control", "tasks", "files", "search", "settings"):
                 phone.open(tab)
                 phone.page.wait_for_timeout(250)
                 assert phone.sticks_out() == [], (size, tab)
-        phone.open("home")
+            phone.open("chat")
+            for opener, layer in (("#menu-button", "#drawer"), ("#plus", "#plus-sheet"), ("#call", "#call-screen")):
+                phone.page.click(opener)
+                expect(phone.page.locator(layer)).to_be_visible()
+                assert phone.sticks_out() == [], (size, layer)
+                phone.page.keyboard.press("Escape")
+                expect(phone.page.locator(layer)).to_be_hidden()
         assert "Databases seminar" in phone.page.inner_text("#today") and "4°" in phone.page.inner_text("#weather")
+        assert phone.page.locator("#home-needs article").count() == 1, "what waits for a yes is on the first screen"
 
     await use(companion, USUAL, look)
 
@@ -176,9 +195,13 @@ async def test_a_question_and_its_answer(companion, app):  # noqa: F811
     bus.subscribe("ask", on_ask)
 
     def talk(phone):
+        expect(phone.page.locator("#start")).to_be_visible()
         phone.page.click("#chips button")
         phone.page.wait_for_selector("#chat .msg.jarvis table")
         assert re.search("Two meetings", phone.page.inner_text("#chat")) and phone.sticks_out() == []
+        expect(phone.page.locator("#start")).to_be_hidden()
+        expect(phone.page.locator("#chat .msg.you")).to_have_count(1)
+        expect(phone.page.locator("#chat .acts")).to_have_count(1)
 
     await use(companion, USUAL, talk)
 
@@ -204,9 +227,8 @@ async def test_an_answer_grows_while_it_is_written(companion, app):  # noqa: F81
         tell("reply_part", text=long, step="")
         expect(last.locator("li")).to_have_count(60)
         assert last.get_attribute("aria-busy") == "true" and "calendar" not in last.inner_text()
-        place = "node => node.scrollHeight - node.scrollTop - node.clientHeight"
-        assert chat.evaluate(place) < 2, "it follows the answer down"
-        chat.evaluate("node => (node.scrollTop = 0)")
+        top = "node => node.getBoundingClientRect().top - node.parentElement.getBoundingClientRect().top"
+        assert -2 < last.evaluate(top) < 80, "it follows the answer until that fills the screen"
         tell("reply_part", text="Two.\n---\n| Time | What |\n|---|---|\n| 10:00 | Call |\n| 14:00 | Sem", step="")
         expect(last.locator("tr")).to_have_count(2)
         assert "|" not in last.inner_text()
@@ -380,8 +402,8 @@ async def test_a_message_shows_above_an_open_window(companion, app):  # noqa: F8
 
         phone.page.evaluate("toast('Allow notifications', true)")
         alone = brightest()
-        phone.page.click("#options-button")
-        expect(phone.page.locator("#options")).to_be_visible()
+        phone.page.click("#plus")
+        expect(phone.page.locator("#plus-sheet")).to_be_visible()
         phone.page.evaluate("toast('Allow notifications', true)")
         assert brightest() >= alone - 5
         phone.page.wait_for_timeout(4800)
@@ -420,10 +442,15 @@ async def test_talking_hands_free_keeps_the_first_word(companion, app, tmp_path,
 
     def go(phone):
         phone.page.click("#call")
-        expect(phone.page.locator("#call-bar")).to_be_visible()
+        expect(phone.page.locator("#call-screen")).to_be_visible()
         expect(phone.page.locator("#chat .msg.jarvis")).to_have_text("Ten past six.", timeout=15000)
+        expect(phone.page.locator("#call-words")).to_have_text("Ten past six.")
+        phone.page.wait_for_timeout(3500)  # the event stream had its time to bring the same answer again
+        expect(phone.page.locator("#chat .msg.jarvis")).to_have_count(1)
+        expect(phone.page.locator("#chat .msg.you")).to_have_text("What time is it?")
         phone.page.click("#hang-up")
-        expect(phone.page.locator("#talk-label")).to_have_text("Talk to Jarvis")
+        expect(phone.page.locator("#call-screen")).to_be_hidden()
+        assert not phone.page.evaluate("call.on") and not phone.page.is_visible("#call-bar")
 
     await use(companion, USUAL, go, args=("--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
                                           f"--use-file-for-fake-audio-capture={tmp_path / 'mic.wav'}%noloop"))
@@ -451,17 +478,30 @@ async def test_the_microphone_is_let_go_however_a_call_ends(companion, app):  # 
         live = "tracks.filter((track) => track.readyState === 'live').length"
         page.evaluate(SLOW_MICROPHONE)
         page.click("#call")
-        page.click("#call")  # ended while the phone still opens the microphone
+        page.click("#hang-up")  # ended while the phone still opens the microphone
         page.wait_for_timeout(1200)
-        assert page.evaluate("tracks.length") == 1 and page.evaluate(live) == 0 and not page.is_visible("#call-bar")
+        assert page.evaluate("tracks.length") == 1 and page.evaluate(live) == 0
+        assert not page.is_visible("#call-bar") and not page.is_visible("#call-screen")
         page.click("#call")
+        expect(page.locator("#call-state")).to_have_text("Listening…")
+        page.keyboard.press("Escape")  # leaving the call's screen ends the call
+        expect(page.locator("#call-screen")).to_be_hidden()
+        assert page.evaluate(live) == 0 and not page.evaluate("call.on")
+        page.click("#call")
+        expect(page.locator("#call-state")).to_have_text("Listening…")
+        page.click("#call-hide")  # "show the chat" keeps it, with a bar above the box
         expect(page.locator("#call-bar")).to_be_visible()
+        assert page.evaluate(live) == 1 and page.evaluate("call.on")
+        page.click("#call-back")
+        expect(page.locator("#call-screen")).to_be_visible()
+        expect(page.locator("#call-bar")).to_be_hidden()
         page.evaluate("wakeCall()")
         expect(page.locator("#call-state")).to_have_text("Listening…")
         page.evaluate("tracks.at(-1).stop(); wakeCall()")  # a real phone call took it
         expect(page.locator("#toast")).to_contain_text("took the microphone")
-        page.click("#call")
-        expect(page.locator("#call-bar")).to_be_visible()
+        expect(page.locator("#call-state")).to_have_text("Talk to Jarvis")
+        page.click("#call-shape")
+        expect(page.locator("#call-state")).to_have_text("Listening…")
         companion.devices.revoke()
         page.evaluate("refresh().catch(() => {})")
         expect(page.locator("#pair")).to_be_visible()
@@ -491,6 +531,7 @@ async def test_a_photo_says_that_it_arrived_even_when_the_page_connects_again(co
         phone.page.evaluate("refresh().then(drawChat)")
         phone.page.wait_for_timeout(500)
         expect(phone.page.locator("#chat .msg")).to_have_count(1)
+        expect(phone.page.locator("#chat img.sent-photo")).to_have_count(1)
 
     await use(companion, USUAL, go)
     assert taken == [b"\xff\xd8"]
@@ -519,6 +560,429 @@ async def test_private_chat_and_an_unpaired_phone(companion, app):  # noqa: F811
         assert phone.page.evaluate("localStorage.getItem('jarvis-token')") is None
 
     await use(companion, SMALLEST, go)
+
+
+async def test_the_menu_opens_and_closes_like_on_any_phone(companion, app):  # noqa: F811
+    """The button, Escape, the back gesture, a tap beside it; and it leads to every place."""
+    def go(phone):
+        page, drawer = phone.page, phone.page.locator("#drawer")
+        for close in (lambda: page.keyboard.press("Escape"), page.go_back, lambda: page.touchscreen.tap(380, 420),
+                      lambda: page.click("#drawer-close")):
+            page.click("#menu-button")
+            expect(drawer).to_be_visible()
+            close()
+            expect(drawer).to_be_hidden()
+            expect(page.locator("#app")).to_be_visible()
+            assert page.evaluate("document.activeElement.id") == "menu-button", "the keyboard is back where it was"
+        for tab, title in (("tasks", "Tasks"), ("control", "Control"), ("files", "Files"), ("search", "Search"), ("settings", "Settings")):
+            phone.open(tab)
+            expect(drawer).to_be_hidden()
+            expect(page.locator("#place-title")).to_have_text(title)
+        page.go_back()  # from a place, back is the chat, not the page before Jarvis
+        expect(page.locator("#tab-chat")).to_be_visible()
+        expect(page.locator("#connection")).to_have_text("Connected")
+
+    await use(companion, USUAL, go)
+
+
+async def test_earlier_chats_and_a_new_one(companion, app):  # noqa: F811
+    def go(phone):
+        page, me = phone.page, companion.phones()[0]["id"]
+        companion.log_chat(me, "you", "How long does the 331 bus take?")
+        companion.log_chat(me, "jarvis", "About forty minutes.")
+        companion.ctx.store.execute("UPDATE chat SET ts = ts - 3600")  # an hour ago: that conversation is over
+        companion.log_chat(me, "you", "What's on today?")
+        companion.log_chat(me, "jarvis", "Two meetings.")
+        page.evaluate("refresh().then(drawChat)")
+        expect(page.locator("#chat .msg")).to_have_count(2)
+        expect(page.locator("#place-title")).to_have_text("What's on today?")
+        page.click("#menu-button")
+        expect(page.locator("#recents button")).to_have_count(2)
+        page.click("#recents button >> text=331 bus")
+        expect(page.locator("#chat .msg.jarvis")).to_have_text("About forty minutes.")
+        page.click("#new-chat")
+        expect(page.locator("#start")).to_be_visible()
+        expect(page.locator("#chat .msg")).to_have_count(0)
+        page.reload()
+        expect(page.locator("#connection")).to_have_text("Connected")
+        expect(page.locator("#start")).to_be_visible()  # the new chat is still new after the page opens again
+        page.click("#menu-button")
+        expect(page.locator("#recents button")).to_have_count(2)
+
+    await use(companion, USUAL, go)
+
+
+async def test_the_plus_sheet(companion, app, tmp_path):  # noqa: F811
+    from PIL import Image
+
+    Image.new("RGB", (40, 30), "#335577").save(tmp_path / "photo.png")
+
+    async def take(picture):
+        picture["problem"] = ""
+
+    companion.manager.bus.subscribe("shared_picture", take)
+
+    def go(phone):
+        page, sheet = phone.page, phone.page.locator("#plus-sheet")
+        page.click("#plus")
+        expect(sheet).to_be_visible()
+        page.touchscreen.tap(195, 120)  # beside it
+        expect(sheet).to_be_hidden()
+        page.click("#plus")
+        page.go_back()
+        expect(sheet).to_be_hidden()
+        page.click("#plus")
+        with page.expect_file_chooser() as picker:
+            page.click("#photo")
+        expect(sheet).to_be_hidden()
+        picker.value.set_files(tmp_path / "photo.png")
+        expect(page.locator("#chat")).to_contain_text("I have your photo", timeout=8000)
+        page.click("#plus")
+        page.click("#plus-search")
+        expect(sheet).to_be_hidden()
+        expect(page.locator("#tab-search")).to_be_visible()
+        assert page.evaluate("document.activeElement.id") == "knowledge-q"
+
+    await use(companion, USUAL, go)
+
+
+async def test_what_you_write_grows_the_box_and_sends(companion, app):  # noqa: F811
+    asked = []
+
+    async def on_ask(question):
+        asked.append(question["text"])
+
+    companion.manager.bus.subscribe("ask", on_ask)
+
+    def go(phone):
+        page = phone.page
+        assert page.is_visible("#call") and not page.is_visible("#send")
+        low = page.locator("#ask").bounding_box()["height"]
+        page.fill("#ask", "Remind me to call the dentist tomorrow at nine, and tell Ana that I will be ten minutes late tonight, please")
+        assert page.is_visible("#send") and not page.is_visible("#call")
+        assert page.locator("#ask").bounding_box()["height"] > low
+        page.click("#send")
+        expect(page.locator("#chat .msg.you")).to_contain_text("Remind me to call the dentist")
+        expect(page.locator("#chat .msg.waiting")).to_have_text("Thinking…")
+        assert page.input_value("#ask") == "" and page.is_visible("#call")
+        assert phone.sticks_out() == []
+
+    await use(companion, USUAL, go)
+    assert asked and asked[0].startswith("Remind me to call the dentist")
+
+
+async def test_an_answer_with_code_is_drawn_and_the_page_stays_connected(companion, app):  # noqa: F811
+    """answer.js needs copyButton: without it the whole chat stopped at "Connecting…"."""
+    def go(phone):
+        page = phone.page
+        companion.log_chat(companion.phones()[0]["id"], "you", "Show me the loop")
+        companion.log_chat(companion.phones()[0]["id"], "jarvis", "Here it is.\n---\n```python\nfor n in range(3):\n    print(n)\n```\n\n- [x] done\n- [ ] open")
+        page.reload()
+        expect(page.locator("#connection")).to_have_text("Connected")
+        expect(page.locator("#chat .code-block pre")).to_contain_text("for n in range(3):")
+        assert phone.sticks_out() == []
+        assert page.locator("#chat script, #chat [onclick]").count() == 0
+
+    await use(companion, USUAL, go)
+
+
+async def test_text_from_outside_is_never_html(companion, app):  # noqa: F811
+    def go(phone):
+        page, me = phone.page, companion.phones()[0]["id"]
+        bad = '<img src=x onerror="window.hit = 1"><b>bold</b>'
+        companion.log_chat(me, "you", bad)
+        companion.log_chat(me, "jarvis", f"{bad}\n---\n| a | b |\n|---|---|\n| {bad} | 1 |")
+        page.evaluate("refresh().then(drawChat)")
+        expect(page.locator("#chat .msg.you")).to_have_text(bad)
+        page.click("#menu-button")
+        expect(page.locator("#recents button")).to_have_text(bad)
+        assert page.locator("#chat img, #chat b, #recents img, #bar img").count() == 0
+        assert page.evaluate("window.hit") is None
+
+    await use(companion, USUAL, go)
+    for script in WEB.glob("*.js"):
+        assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write", script.read_text(encoding="utf-8")), script.name
+
+
+async def test_a_link_that_asks_for_a_call_shows_one_button(companion, app):  # noqa: F811
+    """Telegram's /call opens "?tab=chat&call=1". Sound and microphone need a tap, so the call's screen opens with
+    its one button, also when this browser has to be connected first."""
+    def go(phone):
+        page = phone.page
+        page.goto(f"{phone.url}/?tab=chat&call=1")
+        expect(page.locator("#pair")).to_be_visible()
+        page.fill("#code", companion.devices.new_code())
+        page.fill("#pin", "2468")
+        page.click("#pair-form button")
+        for again in (False, True):
+            if again:
+                page.wait_for_timeout(300)  # the step back that closing the call's screen took
+                page.goto(f"{phone.url}/?tab=chat&call=1")
+            expect(page.locator("#call-screen")).to_be_visible()
+            expect(page.locator("#call-state")).to_have_text("Talk to Jarvis")
+            box = page.locator("#call-shape").bounding_box()
+            assert box["width"] >= 150 and box["height"] >= 150
+            assert not page.evaluate("call.on") and "call=1" not in page.url
+            page.click("#call-shape")
+            expect(page.locator("#call-state")).to_have_text("Listening…")
+            assert page.evaluate("call.context.state") == "running"
+            page.click("#hang-up")
+            expect(page.locator("#call-screen")).to_be_hidden()
+
+    await use(companion, USUAL, go, pair=False, args=FAKE_MICROPHONE)
+
+
+FAKE_SOCKET = """() => {
+  window.sockets = [];
+  window.WebSocket = class {
+    static OPEN = 1;
+    constructor() { this.readyState = 1; this.sent = []; sockets.push(this); setTimeout(() => this.onopen?.(), 0); }
+    send(data) { this.sent.push(data); }
+    close() { this.readyState = 3; }
+    say(message) { this.onmessage({ data: JSON.stringify(message) }); }
+    drop() { this.readyState = 3; this.onclose?.(); }
+  };
+  window.spoken = [];
+  const real = window.callSpeak;
+  window.callSpeak = (text) => { spoken.push(text); return real(text); };
+}"""
+
+
+async def test_a_call_shows_each_answer_once_and_speaks_the_late_ones(companion, app):  # noqa: F811
+    """The call's socket, played by the test: an answer that also comes on the event stream, one that comes
+    after the socket's wait, and one whose socket dropped while Jarvis thought."""
+    def go(phone):
+        page = phone.page
+        answers, waiting_line = page.locator("#chat .msg.jarvis:not(.waiting)"), page.locator("#chat .msg.waiting")
+        page.evaluate(FAKE_SOCKET)
+        page.click("#call")
+        expect(page.locator("#call-state")).to_have_text("Listening…")
+        page.wait_for_function("sockets.length === 1 && call.ws === sockets[0]")
+
+        page.evaluate("sendCallSentence(new Blob(['one']))")
+        page.evaluate("""() => {
+          sockets[0].say({ type: 'transcript', text: 'What time is it?' });
+          sockets[0].say({ type: 'asked', request_id: 'r1' });
+          sockets[0].say({ type: 'reply_text', request_id: 'r1', text: 'Ten past six.' });
+          sockets[0].say({ type: 'audio_end', has_audio: false });
+          onEvent({ type: 'reply', request_id: 'r1', text: 'Ten past six.' });
+        }""")
+        page.wait_for_timeout(3300)
+        expect(answers).to_have_count(1)
+        assert page.evaluate("spoken") == [], "the socket's own answer isn't read a second time"
+
+        page.evaluate("sendCallSentence(new Blob(['two']))")
+        page.evaluate("""() => {
+          sockets[0].say({ type: 'asked', request_id: 'r2' });
+          sockets[0].say({ type: 'late', request_id: 'r2' });
+          sockets[0].say({ type: 'status', state: 'listening' });
+        }""")
+        expect(waiting_line).to_have_text("Still working on it…")
+        expect(page.locator("#call-state")).to_have_text("Listening…")
+        page.evaluate("onEvent({ type: 'reply', request_id: 'r2', text: 'The report is ready.' })")
+        expect(answers).to_have_count(2)
+        expect(page.locator("#call-words")).to_have_text("The report is ready.")
+        assert page.evaluate("spoken") == ["The report is ready."]
+
+        page.evaluate("sockets[0].openedAt = Date.now() - 60000; sendCallSentence(new Blob(['three']))")
+        page.evaluate("sockets[0].say({ type: 'asked', request_id: 'r3' }); sockets[0].drop()")
+        expect(waiting_line).to_have_text("Thinking…")
+        page.wait_for_function("sockets.length === 2 && call.ws === sockets[1]")  # the next sentence has a socket again
+        page.evaluate("onEvent({ type: 'reply', request_id: 'r3', text: 'Still here.' })")
+        expect(answers).to_have_count(3)
+        assert page.evaluate("spoken") == ["The report is ready.", "Still here."]
+
+        page.evaluate("sendCallSentence(new Blob(['four']))")  # a PC that never says the request's id
+        page.evaluate("sockets[1].drop()")
+        page.evaluate("onEvent({ type: 'reply', request_id: 'r4', text: 'And this one.' })")
+        expect(answers).to_have_count(4)
+        expect(waiting_line).to_have_count(0)
+        assert page.evaluate("spoken").pop() == "And this one."
+        page.click("#hang-up")
+
+    await use(companion, USUAL, go, args=FAKE_MICROPHONE)
+
+
+def half_a_second_of_mp3() -> bytes:
+    import io
+
+    import av
+    import numpy as np
+    out = io.BytesIO()
+    with av.open(out, "w", format="mp3") as file:
+        stream = file.add_stream("mp3", rate=24000, layout="mono")
+        frame = av.AudioFrame.from_ndarray(np.zeros((1, 12000), np.int16), format="s16", layout="mono")
+        frame.sample_rate = 24000
+        for packet in [*stream.encode(frame), *stream.encode(None)]:
+            file.mux(packet)
+    return out.getvalue()
+
+
+async def test_a_whole_call_between_the_real_page_and_the_real_server(companion, app, monkeypatch):  # noqa: F811
+    """Nothing of the connection is pretended: only the words heard, the answer and its sound are."""
+    async def hear(audio):
+        assert audio
+        return "What time is it?"
+
+    async def speak(text):
+        return half_a_second_of_mp3()
+
+    async def answer(event):
+        await companion.ctx.bus.publish("reply", {"request_id": event["request_id"], "channel": "phone", "text": "Ten past six."})
+
+    monkeypatch.setattr(companion, "hear", hear)
+    monkeypatch.setattr(companion, "speak", speak)
+    stop = companion.ctx.bus.subscribe("ask", answer, background=True)
+
+    def go(phone):
+        page = phone.page
+        page.click("#call")
+        expect(page.locator("#call-state")).to_have_text("Listening…")
+        while not page.evaluate("call.ws?.readyState === WebSocket.OPEN"):
+            page.wait_for_timeout(50)
+        page.evaluate("""() => {
+          const real = callState;
+          callState = (state, words) => { document.body.dataset.states += ` ${state}`; real(state, words); };
+        }""")
+        for count in (1, 2):
+            page.evaluate("document.body.dataset.states = ''; callState('thinking', ''); endRecording(false); sendCallSentence(new Blob(['a sentence']))")
+            expect(page.locator("#chat .msg.jarvis:not(.waiting)")).to_have_count(count)
+            expect(page.locator("body")).to_have_attribute("data-states", " thinking speaking listening")
+        page.wait_for_timeout(500)
+        assert page.locator("#chat .msg.you").all_inner_texts() == ["What time is it?"] * 2
+        assert page.locator("#chat .msg.jarvis").all_inner_texts() == ["Ten past six."] * 2
+        page.click("#hang-up")
+        assert page.evaluate("!call.on && !call.ws")
+
+    try:
+        await use(companion, USUAL, go, args=(*FAKE_MICROPHONE, "--autoplay-policy=no-user-gesture-required"))
+    finally:
+        stop()
+
+
+async def test_links_shared_text_the_return_key_and_disconnecting(companion, app):  # noqa: F811
+    asked = []
+
+    async def on_ask(question):
+        asked.append(question["text"])
+        await companion.manager.bus.publish("reply", {"text": "Done.", "request_id": question["request_id"]})
+
+    companion.manager.bus.subscribe("ask", on_ask)
+
+    def go(phone):
+        page = phone.page
+        page.goto(f"{phone.url}/?tab=control")  # a notification or the home screen's shortcut
+        expect(page.locator("#tab-control")).to_be_visible()
+        page.goto(f"{phone.url}/?text=Read+this&url=https%3A%2F%2Fexample.org%2Fa")  # "Share" in another app
+        expect(page.locator("#ask")).to_have_value("Read this https://example.org/a")
+        page.wait_for_timeout(500)
+        assert asked == [], "shared text is only filled in"
+        page.fill("#ask", "What time is it?")
+        page.press("#ask", "Enter")
+        expect(page.locator("#chat .msg.jarvis")).to_have_text("Done.")
+        read = page.locator("#chat .acts [aria-label='Read aloud']")
+        read.click()
+        expect(read).to_have_class(re.compile("did"))
+        read.click()
+        expect(read).not_to_have_class(re.compile("did"))
+        phone.open("settings")
+        expect(page.locator("#fact-name")).to_have_text("My phone")
+        page.click("#enter-switch")
+        phone.open("chat")
+        page.fill("#ask", "one")
+        page.press("#ask", "Enter")
+        page.keyboard.type("two")
+        expect(page.locator("#ask")).to_have_value("one\ntwo")
+        phone.open("settings")
+        page.click("#disconnect")
+        expect(page.locator("#sure")).to_be_visible()
+        page.click("#sure-no")
+        expect(page.locator("#sure")).to_be_hidden()
+        assert page.evaluate("localStorage.getItem('jarvis-token')")
+        page.click("#disconnect")
+        page.click("#sure-yes")
+        expect(page.locator("#pair")).to_be_visible()
+        assert page.evaluate("localStorage.getItem('jarvis-token')") is None
+
+    await use(companion, USUAL, go)
+    assert asked == ["What time is it?"]
+    assert companion.phones() == []
+
+
+async def test_light_and_dark_follow_the_phone_or_the_choice_in_settings(companion, app):  # noqa: F811
+    def go(phone):
+        page = phone.page
+        theme = "document.documentElement.dataset.theme"
+        ground = "getComputedStyle(document.body).backgroundColor"
+        assert page.evaluate(theme) == "dark" and page.evaluate(ground) == "rgb(31, 30, 27)"
+        page.emulate_media(color_scheme="light")
+        expect(page.locator("html")).to_have_attribute("data-theme", "light")
+        assert page.evaluate(ground) == "rgb(247, 244, 236)"
+        assert page.get_attribute("meta[name=theme-color]", "content") == "#f7f4ec"
+        phone.open("settings")
+        page.click("#theme-choice [data-theme=dark]")
+        assert page.evaluate(theme) == "dark"
+        expect(page.locator("#theme-choice [data-theme=dark]")).to_have_attribute("aria-pressed", "true")
+        page.click("#size-choice [data-size=larger]")
+        assert phone.sticks_out() == []
+        page.reload()
+        expect(page.locator("#connection")).to_have_text("Connected")
+        assert page.evaluate(theme) == "dark" and page.evaluate("document.documentElement.dataset.size") == "larger"
+        for tab in ("chat", "control", "tasks", "settings"):
+            phone.open(tab)
+            assert phone.sticks_out() == [], f"{tab} with the biggest text"
+        page.click("#theme-choice [data-theme=auto]")
+        assert page.evaluate(theme) == "light"
+        assert phone.sticks_out() == []
+
+    await use(companion, USUAL, go, color_scheme="dark")
+
+
+def tokens(theme: str) -> dict[str, str]:
+    """The phone's colours of one theme, by name (app.css)."""
+    css = (WEB / "app.css").read_text(encoding="utf-8")
+    light = re.search(r":root \{(.*?)\n\}", css, re.DOTALL).group(1)
+    dark = re.search(r':root\[data-theme="dark"\] \{(.*?)\n\}', css, re.DOTALL).group(1)
+    found = dict(re.findall(r"(--[\w-]+): (#[0-9a-f]{6});", light))
+    return found | dict(re.findall(r"(--[\w-]+): (#[0-9a-f]{6});", dark)) if theme == "dark" else found
+
+
+def contrast(one: str, other: str) -> float:
+    def light(colour: str) -> float:
+        parts = [int(colour[at:at + 2], 16) / 255 for at in (1, 3, 5)]
+        red, green, blue = (part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts)
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+    high, low = sorted((light(one), light(other)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def test_the_phones_colours_can_be_read_in_light_and_dark():
+    words = ("--text", "--soft", "--muted", "--faint", "--accent", "--success", "--warning", "--danger",
+             "--listening", "--thinking", "--speaking")
+    for theme in ("light", "dark"):
+        colours = tokens(theme)
+        for ground in ("--bg", "--surface-1", "--surface-2", "--surface-3"):
+            for word in words:
+                assert contrast(colours[word], colours[ground]) >= 4.5, (theme, word, ground)
+        assert contrast(colours["--ink"], colours["--accent"]) >= 4.5, theme
+        assert contrast(colours["--bg"], colours["--text"]) >= 4.5, theme  # the round button: paper on ink
+        assert f'{theme}: "{colours["--bg"]}"' in (WEB / "theme.js").read_text(encoding="utf-8")
+
+
+def test_every_file_of_the_page_is_served_and_kept_for_offline():
+    from plugins.companion.server import SHARED, STATIC
+
+    worker = (WEB / "sw.js").read_text(encoding="utf-8")
+    kept = set(re.findall(r'"(/[^"]*)"', re.search(r"const SHELL = \[(.*?)\];", worker, re.DOTALL).group(1)))
+    page = (WEB / "index.html").read_text(encoding="utf-8") + (WEB / "app.css").read_text(encoding="utf-8")
+    used = set(re.findall(r'(?:src|href)="(/[^"#]+)"', page)) | set(re.findall(r'url\("(/[^"]+)"\)', page))
+    assert used and used <= kept, "sw.js keeps every file the page loads"
+    assert kept <= set(STATIC) | set(SHARED), "and the server hands each of them out"
+    for name, _ in STATIC.values():
+        assert (WEB / name).is_file(), name
+    assert "Open Font License" in (WEB / "fonts" / "OFL.txt").read_text(encoding="utf-8")
+    assert not re.search(r"https?://(?!www\.w3\.org)", page), "nothing is loaded from outside"
 
 
 async def test_one_tap_installs_it(companion, app):  # noqa: F811
