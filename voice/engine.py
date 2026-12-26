@@ -76,8 +76,8 @@ from voice.audio import (
     input_devices,
     is_bluetooth_handsfree,
     is_real_microphone,
-    microphone_to_use,
     non_bluetooth_microphone,
+    resolve_microphone,
 )
 from voice.corrections import apply_corrections
 from voice.custom_words import CustomWords, fix_words, parse_words
@@ -242,6 +242,7 @@ class VoiceEngine:
         self.status = "loading"
         self.checking = self.cancel_check = False
         self.device_index = None
+        self.mic_reason = "default"
         self.pair = ""
         self.muted = False
         self.brain = None
@@ -616,6 +617,7 @@ class VoiceEngine:
                 "so earbuds stay in high-quality A2DP stereo"
             )
             self.device_index = pc_mic["index"]
+            self.mic_reason = "avoided_handsfree"
             self.pair = await asyncio.to_thread(device_pair, self.device_index)
             bt_hfp = False
             pc_mic = None
@@ -656,6 +658,8 @@ class VoiceEngine:
             "pair": self.pair,
             "bluetooth_hfp": bt_hfp,
             "pc_mic": pc_mic["name"] if pc_mic else "",
+            # Why this microphone (voice/audio.py resolve_microphone, or "avoided_handsfree")
+            "reason": self.mic_reason,
         })
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
@@ -784,7 +788,9 @@ class VoiceEngine:
 
     def _microphone(self, settings: dict) -> int | None:
         """The device to listen with: the favourite one while it is connected."""
-        return microphone_to_use(settings["input_device"], settings.get("favourite_mic") or "", input_devices())
+        index, self.mic_reason = resolve_microphone(
+            settings["input_device"], settings.get("favourite_mic") or "", input_devices())
+        return index
 
     def _microphone_name(self) -> str:
         return (getattr(self, "pair", None) or "").split(" / ")[0]

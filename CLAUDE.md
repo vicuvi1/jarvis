@@ -195,6 +195,10 @@ Haiku, easy to add many plugins over time.
 - Voice preview (`voice/profiles.py` `preview_voice`, `preview`): built from the fields as shown (`voice_draft` in `ui/app.py`) with the
   same `plan_speech` and `make_tts` call as a reply, says who really spoke, saves nothing; the user's names only go to the voice on
   this PC; a voice that is billed (OpenAI, Cartesia) is not previewed. Tests: `tests/test_voice_preview.py`
+- Which microphone (`voice/audio.py` `resolve_microphone` → index and why): the favourite is the one device with exactly its name, else the
+  one that agrees up to the 31 letters the audio library keeps; several that fit are never guessed between. `apply_gain` limits
+  instead of clipping (only the part that would pass -1 dBFS, 100 ms release; `GAIN_LIMITER = False` is the way back) and
+  `capture_report` gives a recording's numbers, never its sound. Tests: `tests/test_microphone_choice.py`
 - Spent today (`core/usage.py` `spent_today`): the one total for the daily limit, from local midnight, without Growth's calls
   (Growth has its own limits in `plugins/growth/purse.py`); `budget_reached` and `choose` both use it. A saved `brain` or
   `jobs_brain` that isn't in the provider list (`providers.missing`) never means Claude: the window says `providers.GONE`, the
