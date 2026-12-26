@@ -1,5 +1,5 @@
-/* The Home and Control pages: what is going on, and buttons for the PC, the music, the lights,
-   modes and protocols. The PC says what there is (ui/phone_control.py); nothing is kept here. */
+/* The day on the start, and the Control place: buttons for the PC, the music, the lights, modes,
+   protocols and the other devices. The PC says what there is (ui/phone_control.py); nothing is kept here. */
 
 const CHIPS = ["What's on today?", "Any new email?", "Set a timer for 10 minutes", "What are you working on?"];
 const LOOK_EVERY_MS = 10000;
@@ -49,14 +49,9 @@ function changing(name, on, action) {
 
 /* The player */
 
-function playerButton(name, label, action) {
-  const node = button("", () => act("player", { do: action }), "round");
-  node.setAttribute("aria-label", label);
-  node.append(icon(name));
-  return node;
-}
+const playerButton = (name, label, action) => iconButton(name, label, () => act("player", { do: action }), "round");
 
-function playerCard(card, full) {
+function playerCard(card) {
   const playing = now?.playing;
   card.replaceChildren();
   const words = make("div", "song");
@@ -67,13 +62,10 @@ function playerCard(card, full) {
   main.classList.add("main");
   keys.append(playerButton("previous", "Previous song", "previous"), main, playerButton("next", "Next song", "next"));
   card.append(words, keys);
-  if (!full) return;
   if (now?.volume != null) {
     const line = make("div", "volume");
-    const mute = button("", () => act("mute", { on: !now.muted }), "round");
-    mute.setAttribute("aria-label", now.muted ? "Turn the sound on" : "Mute");
+    const mute = iconButton(now.muted ? "muted" : "sound", now.muted ? "Turn the sound on" : "Mute", () => act("mute", { on: !now.muted }), "round");
     mute.setAttribute("aria-pressed", String(now.muted));
-    mute.append(icon(now.muted ? "muted" : "sound"));
     const level = make("output", "", `${now.volume} %`);
     const slide = slider("Volume of the PC", now.volume, (value) => control("volume", { level: value }));
     slide.oninput = () => (level.textContent = `${slide.value} %`);
@@ -101,7 +93,7 @@ function thingRow(thing) {
   const isScene = thing.id.startsWith("scene.");
   const gone = ["unavailable", "unknown"].includes(thing.state) && !isScene;
   const on = !["off", "closed", "idle", "standby", "unavailable", "unknown"].includes(thing.state);
-  const row = make("li", "thing");
+  const row = make("li");
   row.append(icon(isLight ? "light" : "plug"), make("span", "", thing.name));
   if (gone) {
     row.append(make("small", "", "Not reachable"));
@@ -127,9 +119,7 @@ function showHouse(house) {
 function showControl() {
   if (!now || holding || drawn === JSON.stringify(now)) return;
   drawn = JSON.stringify(now);
-  $("home-player").hidden = !now.playing;
-  if (now.playing) playerCard($("home-player"), false);
-  playerCard($("player-now"), true);
+  playerCard($("player-now"));
   $("sleep").hidden = !now.can_sleep;
   $("modes").replaceChildren(...now.modes.map((name) => {
     const one = button(name[0].toUpperCase() + name.slice(1), () => act("mode", { name }));
@@ -138,7 +128,7 @@ function showControl() {
   }));
   showHouse(now.house);
   rows($("protocols"), now.protocols, (name) => {
-    const row = make("li", "thing");
+    const row = make("li");
     row.append(make("span", "", name[0].toUpperCase() + name.slice(1)),
       button("Start", () => act("protocol", { name }, `Start ${name}: enter your PIN`)));
     return row;
@@ -164,7 +154,7 @@ async function pinPost(path, payload, question) {
 }
 
 function deviceRow(node) {
-  const row = make("li", "thing");
+  const row = make("li");
   const info = make("div");
   info.append(make("span", "", node.name), make("small", "", `${node.kind} · ${node.online ? "online" : "offline"}`));
   row.append(info);
@@ -186,7 +176,7 @@ async function loadDevices() {
   if (!token || state?.private || !$("devices")) return;
   try {
     const { nodes } = await api("/api/nodes");
-    rows($("devices"), nodes || [], deviceRow, "No other devices connected yet.");
+    rows($("devices"), nodes || [], deviceRow, "No other devices connected yet. A second PC or laptop shows here once it runs Jarvis.");
   } catch { /* offline or private */ }
 }
 
@@ -225,10 +215,10 @@ function hello() {
   $("hello").textContent = hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
+/* The start of a chat: the greeting, the weather and what is left of today. */
 async function showHome() {
   hello();
   if (state?.private) return;
-  look();
   let day;
   try {
     day = (await (await post("/api/control/home", {})).json()).data;
@@ -237,11 +227,11 @@ async function showHome() {
   $("weather").textContent = weather && !weather.error ? `${weather.temp}° and ${weather.now} in ${weather.city}` : "";
   const lines = [...day.events.map((event) => [event.time, event.title]),
     ...day.timers.map((timer) => [untilText(timer.due), timer.label || timer.kind])];
-  rows($("today"), lines, ([when, what]) => {
-    const row = make("li", "when");
+  rows($("today"), lines.slice(0, 4), ([when, what]) => {
+    const row = make("li");
     row.append(make("time", "", when), make("span", "", what));
     return row;
-  }, day.calendar ? "Nothing planned for the rest of today." : "No timers. Connect Google at the PC to see your calendar here.");
+  }, day.calendar ? "Nothing planned for the rest of today." : "Connect Google at the PC to see your calendar here.");
 }
 
 /* The PC */
@@ -261,10 +251,10 @@ async function seeScreen() {
   if (!picture) return;
   URL.revokeObjectURL($("screen-picture").src);
   $("screen-picture").src = URL.createObjectURL(picture);
-  if (!$("screen-dialog").open) $("screen-dialog").showModal();
+  openLayer($("screen-dialog"));
 }
 $("see-screen").onclick = $("screen-again").onclick = seeScreen;
-$("screen-close").onclick = () => $("screen-dialog").close();
+$("screen-close").onclick = () => closeLayer($("screen-dialog"));
 $("screen-dialog").onclose = () => {
   URL.revokeObjectURL($("screen-picture").src);
   $("screen-picture").removeAttribute("src");
@@ -282,19 +272,17 @@ $("to-pc").onsubmit = async (event) => {
   if (answer) {
     $("to-pc-text").value = "";
     $("to-pc-send").textContent = "Copy there";
+    closeLayer($("plus-sheet"));
   }
 };
 
-$("chips").replaceChildren(...CHIPS.map((text) => button(text, () => {
-  openTab("chat");
-  ask(text);
-})));
+$("chips").replaceChildren(...CHIPS.map((text) => button(text, () => ask(text))));
 
 let ticks = 0;
 setInterval(() => {
   if (document.hidden || $("app").hidden) return;
   ticks += 1;
   if (state?.private) refreshTab(); // it may be over
-  else if (tab === "home" && ticks % 6 === 0) showHome();
-  else if (["home", "control"].includes(tab)) look();
+  else if (tab === "chat" && !$("start").hidden && ticks % 6 === 0) showHome();
+  else if (tab === "control") look();
 }, LOOK_EVERY_MS);

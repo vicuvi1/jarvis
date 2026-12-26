@@ -600,7 +600,16 @@ Each plugin = folder `plugins/<name>/` with:
   API: state, ask, SSE events, voice, files (only files directly in Documents\Jarvis, by id), approvals,
   job cancel. Phone approvals (the user's decision, 2026-12-14): only job/protocol/schedule ones, never
   payments, deleting, calls or the hidden browser's `press_final` (`phone_may_answer`), with the PIN; the engine takes them on bus topic
-  `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js`, `tokens.css` and the fonts as they are
+  `"answer_approval"` with `answered_via` "phone". The page (`web/`) uses `ui/web/answer.js` and
+  Urbanist as they are; its colours are its own (`app.css`, same token names as `tokens.css`, light and dark)
+- The phone page (2026-12-26, `documentation/design.md`): `index.html`, then `theme.js` (before the page is drawn), `answer.js`,
+  `phone.js` (helpers, layers, settings), `control.js`, `call.js`, `app.js`. One chat with the composer (`#plus`, `#record`, `#call` /
+  `#send`); the other places (`#tab-…`) open from the drawer through `openTab`. Every overlay is a `<dialog>` opened with `openLayer`
+  and closed with `closeLayer`, so Escape, the back gesture and a tap beside it close it (one history step while anything is open).
+  Earlier chats are the kept lines cut at 10 quiet minutes or at "New chat" (kept on the phone; the PC's conversation isn't ended).
+  A call's answer is shown once by request id (`shown`), a late one or one whose socket dropped comes on the event stream and is
+  spoken (`awaitOnStream`); `?call=1` opens the call's screen with its one button, also after pairing. A new file needs a line in
+  `STATIC` (`server.py`) and in `SHELL` (`sw.js`); a test checks
 - The phone app's control (2026-12-25): `POST /api/control/<action>` → bus topic `"phone_control"` → `ui/phone_control.py`
   (`ACTIONS`), so the phone reaches nothing else. A tap is the yes, like a click in the window. `TAPS` act at once; `NEEDS_PIN`
   (sleep, switches, protocols, seeing the screen) opens for 5 minutes with one right PIN, which never answers an approval. A new
