@@ -28,7 +28,7 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/icon-512.png": ("icon-512.png", "image/png"), "/badge.png": ("badge.png", "image/png"),
           "/app.css": ("app.css", "text/css"), "/manifest.json": ("manifest.json", "application/manifest+json"),
           "/sw.js": ("sw.js", "text/javascript"), "/icon.svg": ("icon.svg", "image/svg+xml"),
-          "/theme.js": ("theme.js", "text/javascript"), "/call.js": ("call.js", "text/javascript"),
+          "/theme.js": ("theme.js", "text/javascript"), "/in-app.js": ("in-app.js", "text/javascript"), "/call.js": ("call.js", "text/javascript"),
           **{f"/fonts/SourceSerif4-{name}.woff2": (f"fonts/SourceSerif4-{name}.woff2", "font/woff2")
              for name in ("Latin", "LatinExt", "Italic-Latin", "Italic-LatinExt")}}
 HEADERS = {

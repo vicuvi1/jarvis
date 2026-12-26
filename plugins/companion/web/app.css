@@ -65,6 +65,11 @@
   --r-xl: 26px;
   --r-full: 999px;
   --edge: 20px; /* from the side of the screen to the text */
+  /* Where the phone's own bars and camera are. The Android app says so itself (in-app.js) */
+  --safe-top: env(safe-area-inset-top);
+  --safe-right: env(safe-area-inset-right);
+  --safe-bottom: env(safe-area-inset-bottom);
+  --safe-left: env(safe-area-inset-left);
 
   --shadow-soft: 0 8px 28px -14px rgb(40 34 20 / 0.28), 0 1px 3px rgb(40 34 20 / 0.05);
   --shadow-float: 0 -10px 50px -10px rgb(40 34 20 / 0.3);
@@ -122,8 +127,9 @@ svg .thick { stroke-width: 4; }
 .mark { color: var(--accent); }
 
 button, input, textarea { font: inherit; color: inherit; }
-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: none; font-size: var(--fs-ui); font-weight: 600; cursor: pointer; touch-action: manipulation; }
-button:active { background: var(--surface-2); }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: none; font-size: var(--fs-ui); font-weight: 600; cursor: pointer; touch-action: manipulation; transition: transform 0.12s var(--ease), background-color 0.12s, opacity 0.12s; }
+/* Every tap answers at once: the button gives way a little */
+button:active { background: var(--surface-2); transform: scale(0.97); }
 button:disabled { opacity: 0.45; }
 button.main { border-color: transparent; background: var(--accent); color: var(--ink); }
 button.main:active { background: var(--accent); opacity: 0.85; }
@@ -144,7 +150,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .hint { margin-top: 12px; color: var(--muted); font-size: var(--fs-small); }
 
 /* Connecting this phone */
-#pair { height: 100%; overflow-y: auto; max-width: 420px; margin: 0 auto; padding: calc(64px + env(safe-area-inset-top)) 28px 40px; }
+#pair { height: 100%; overflow-y: auto; max-width: 420px; margin: 0 auto; padding: calc(64px + var(--safe-top)) 28px 40px; }
 #pair .mark { display: block; width: 52px; height: 52px; margin-bottom: 26px; }
 #pair h1 { font: 400 var(--fs-display)/1.15 var(--serif); letter-spacing: -0.01em; }
 #pair > p { margin-top: 12px; color: var(--muted); }
@@ -157,8 +163,8 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 #pair-here { width: 100%; margin-top: 18px; }
 
 /* The frame: a bar with the menu, then the place that is open */
-#app { display: flex; flex-direction: column; height: 100%; height: 100dvh; max-width: 720px; margin: 0 auto; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
-#bar { display: flex; align-items: center; gap: 4px; padding: calc(4px + env(safe-area-inset-top)) 8px 4px; }
+#app { display: flex; flex-direction: column; height: 100%; height: 100dvh; max-width: 720px; margin: 0 auto; padding: 0 var(--safe-right) 0 var(--safe-left); }
+#bar { display: flex; align-items: center; gap: 4px; padding: calc(4px + var(--safe-top)) 8px 4px; }
 .where { flex: 1; min-width: 0; display: grid; justify-items: center; text-align: center; }
 #place-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-ui); font-weight: 600; color: var(--soft); }
 #connection { color: var(--muted); font-size: var(--fs-caption); }
@@ -169,6 +175,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .notice { display: grid; gap: 2px; margin: 0 16px 8px; padding: 10px 14px; border-radius: var(--r-md); background: var(--warning-soft); color: var(--soft); font-size: var(--fs-small); }
 .notice.bad { background: var(--danger-soft); }
 .notice b { color: var(--text); font-size: var(--fs-ui); }
+.notice button { justify-self: start; margin: 8px 0 2px; color: var(--text); }
 .place { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* The start: almost nothing, so the eye goes to the box below */
@@ -245,7 +252,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .next-steps button { min-height: 44px; padding: 0 16px; border-color: var(--line); border-radius: var(--r-full); font: 500 var(--fs-ui)/1.3 var(--font); text-align: left; }
 
 /* The dock: what waits for a yes, ideas for a first question, and the box you write in */
-#dock { padding: 0 12px calc(10px + env(safe-area-inset-bottom)); }
+#dock { padding: 0 12px calc(10px + var(--safe-bottom)); }
 .typing #dock { padding-bottom: 8px; }
 .chips { display: flex; gap: 8px; margin: 0 -12px 10px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
@@ -276,7 +283,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 /* The other places: plain lists under small headings, with hairlines between */
-.page { overflow-y: auto; overscroll-behavior: contain; display: block; padding: 6px var(--edge) calc(28px + env(safe-area-inset-bottom)); }
+.page { overflow-y: auto; overscroll-behavior: contain; display: block; padding: 6px var(--edge) calc(28px + var(--safe-bottom)); }
 .page h2 { margin: 30px 0 8px; color: var(--muted); font-size: var(--fs-small); font-weight: 600; }
 .page > h2:first-child, .page > .needs:empty + h2 { margin-top: 10px; }
 .rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 56px; padding: 8px 0; border-top: 1px solid var(--hairline); }
@@ -350,7 +357,7 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 @keyframes rise { from { transform: translateY(24px); opacity: 0; } }
 
 /* The menu, from the left */
-#drawer { position: fixed; inset: 0 auto 0 0; width: min(86vw, 340px); height: 100%; padding: calc(8px + env(safe-area-inset-top)) 12px calc(8px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); background: var(--bg); box-shadow: 20px 0 60px -30px rgb(0 0 0 / 0.5); animation: from-left 0.28s var(--ease); }
+#drawer { position: fixed; inset: 0 auto 0 0; width: min(86vw, 340px); height: 100%; padding: calc(8px + var(--safe-top)) 12px calc(8px + var(--safe-bottom)) calc(12px + var(--safe-left)); background: var(--bg); box-shadow: 20px 0 60px -30px rgb(0 0 0 / 0.5); animation: from-left 0.28s var(--ease); }
 #drawer[open] { display: flex; flex-direction: column; }
 #drawer.leaving { animation: from-left 0.18s ease-in reverse forwards; }
 .drawer-top { display: flex; align-items: center; gap: 10px; min-height: 48px; padding-left: 10px; }
@@ -372,7 +379,7 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 #options-button svg { color: var(--muted); }
 
 /* A sheet, from below. --kb is how much of the screen the keyboard covers (fitKeyboard in app.js) */
-.sheet { position: fixed; inset: auto 0 var(--kb, 0px) 0; width: 100%; max-width: 560px; max-height: calc(100dvh - 40px - var(--kb, 0px)); margin: 0 auto; padding: 0 var(--edge) calc(20px + env(safe-area-inset-bottom)); overflow-y: auto; border-radius: 28px 28px 0 0; box-shadow: var(--shadow-float); animation: from-below 0.3s var(--ease); }
+.sheet { position: fixed; inset: auto 0 var(--kb, 0px) 0; width: 100%; max-width: 560px; max-height: calc(100dvh - 40px - var(--kb, 0px)); margin: 0 auto; padding: 0 var(--edge) calc(20px + var(--safe-bottom)); overflow-y: auto; border-radius: 28px 28px 0 0; box-shadow: var(--shadow-float); animation: from-below 0.3s var(--ease); }
 .sheet.leaving { animation: from-below 0.18s ease-in reverse forwards; }
 .grabber { display: block; width: 38px; height: 4px; margin: 10px auto 18px; border-radius: 2px; background: var(--line-strong); }
 .sheet menu { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
@@ -389,10 +396,10 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 #file-preview :is(img, video) { display: block; width: 100%; max-height: 50dvh; margin-top: 14px; object-fit: contain; border-radius: var(--r-md); }
 #file-preview audio { width: 100%; margin-top: 14px; }
 
-#toast { position: fixed; z-index: 5; inset: calc(62px + env(safe-area-inset-top)) auto auto 50%; translate: -50% 0; width: max-content; max-width: calc(100vw - 40px); margin: 0; padding: 12px 20px; border: 0; border-radius: var(--r-lg); background: var(--text); color: var(--bg); box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.45); font-size: var(--fs-ui); animation: rise 0.25s var(--ease); }
+#toast { position: fixed; z-index: 5; inset: calc(62px + var(--safe-top)) auto auto 50%; translate: -50% 0; width: max-content; max-width: calc(100vw - 40px); margin: 0; padding: 12px 20px; border: 0; border-radius: var(--r-lg); background: var(--text); color: var(--bg); box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.45); font-size: var(--fs-ui); animation: rise 0.25s var(--ease); }
 #toast.bad { box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.45), inset 4px 0 0 var(--danger-line); }
 
-#screen-dialog { position: fixed; inset: 0; width: 100%; height: 100%; padding: calc(10px + env(safe-area-inset-top)) 0 env(safe-area-inset-bottom); background: var(--bg); }
+#screen-dialog { position: fixed; inset: 0; width: 100%; height: 100%; padding: calc(10px + var(--safe-top)) 0 var(--safe-bottom); background: var(--bg); }
 #screen-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
 .screen-bar { display: flex; justify-content: space-between; padding: 0 14px; }
 .screen-place { flex: 1; min-height: 0; overflow: auto; display: grid; }
@@ -400,7 +407,7 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 #screen-picture.large { width: auto; max-width: none; height: 100%; }
 
 /* Calling Jarvis. The shape is Jarvis's mark; it moves only while a call is on */
-#call-screen { position: fixed; inset: 0; width: 100%; height: 100%; padding: calc(8px + env(safe-area-inset-top)) 24px calc(28px + env(safe-area-inset-bottom)); background: var(--bg); animation: rise 0.3s var(--ease); }
+#call-screen { position: fixed; inset: 0; width: 100%; height: 100%; padding: calc(8px + var(--safe-top)) 24px calc(28px + var(--safe-bottom)); background: var(--bg); animation: rise 0.3s var(--ease); }
 #call-screen[open] { display: flex; flex-direction: column; align-items: center; }
 #call-screen.leaving { animation: rise 0.18s ease-in reverse forwards; }
 #call-hide { align-self: flex-start; margin-left: -12px; }
@@ -426,13 +433,16 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 :root .nearby { --bg: #0c0b0a; }
 .nearby #call-shape { width: min(34vw, 22dvh, 150px); }
 .nearby #call-shape:is([data-state="waiting"], [data-state="calling"], [data-state="starting"]) { opacity: 0.45; }
+/* While it waits for the name the outer ring breathes, slowly, so the screen shows it is alive */
+.nearby #call-shape[data-state="waiting"] i:nth-child(1) { animation: breathe 5s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: scale(1.12); opacity: 0.6; } }
 .nearby #call-words { display: block; max-width: 34ch; max-height: 40dvh; overflow-y: auto; color: var(--soft); font: 400 var(--fs-title)/1.5 var(--serif); }
 
 @media (max-height: 520px) {
   #start .mark, .day { display: none; }
   #hello { margin-top: 0; font-size: var(--fs-heading); }
   #call-screen[open] { flex-flow: row wrap; justify-content: center; align-content: center; gap: 0 28px; }
-  #call-hide { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: 24px; }
+  #call-hide { position: absolute; top: calc(8px + var(--safe-top)); left: 24px; }
   #call-shape { width: 30dvh; margin: 0; grid-row: span 3; }
   #call-state { margin-top: 0; }
   #call-words { min-height: 0; margin: 0; }

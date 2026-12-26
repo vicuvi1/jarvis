@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- app.css, :root[data-theme="dark"] -->
+<resources>
+    <color name="bg">#1f1e1b</color>
+    <color name="surface_1">#2a2926</color>
+    <color name="line_strong">#47f4eede</color>
+    <color name="text">#f4f1e9</color>
+    <color name="soft">#dcd8cd</color>
+    <color name="muted">#c2bdb1</color>
+    <color name="accent">#7de2a9</color>
+    <color name="ink">#0c2015</color>
+    <color name="danger">#f2a08a</color>
+</resources>

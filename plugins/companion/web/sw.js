@@ -1,7 +1,7 @@
 /* Keeps only the page's shell for "Add to home screen", never any data (no offline copies), and
    shows the notifications Jarvis sends while the page is closed. */
-const CACHE = "jarvis-shell-11";
-const SHELL = ["/", "/app.css", "/theme.js", "/phone.js", "/control.js", "/live.js", "/call.js", "/app.js", "/answer.js", "/icon.svg", "/icon-180.png", "/icon-192.png",
+const CACHE = "jarvis-shell-12";
+const SHELL = ["/", "/app.css", "/in-app.js", "/theme.js", "/phone.js", "/control.js", "/live.js", "/call.js", "/app.js", "/answer.js", "/icon.svg", "/icon-180.png", "/icon-192.png",
   "/manifest.json", "/fonts/Urbanist-Latin.woff2", "/fonts/Urbanist-LatinExt.woff2", "/fonts/SourceSerif4-Latin.woff2",
   "/fonts/SourceSerif4-LatinExt.woff2", "/fonts/SourceSerif4-Italic-Latin.woff2", "/fonts/SourceSerif4-Italic-LatinExt.woff2"];
 

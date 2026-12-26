@@ -6,16 +6,19 @@ const GATHER_MS = 2000;
 const LINE_MS = 12000; // the PC may have to load its speech recognition first
 const SHAKY_MS = 4000; // a line that stopped may come back by itself
 
-/* Resolves once both sides are joined. on: state(name), heard(words, requestId), lost().
-   byName: only sentences that start with "Jarvis" are for Jarvis. */
+/* Resolves once both sides are joined. on: state(name, words), heard(words, requestId), level(loud), lost().
+   byName: only sentences that start with "Jarvis" are for Jarvis.
+   Inside the Android app the app holds the line, with its own microphone (in-app.js). */
 async function openLine(stream, on, byName = false) {
+  if (inApp) return openAppLine(on, byName);
   const pc = new RTCPeerConnection();
   const audio = new Audio();
   const messages = pc.createDataChannel("jarvis");
   let over = false;
   let shaky = 0;
   const line = {
-    audio,
+    muted: () => audio.paused, // a browser may keep Jarvis silent until the page has been touched
+    unmute: () => audio.play().catch(() => {}),
     quiet: () => messages.readyState === "open" && messages.send(JSON.stringify({ type: "quiet" })),
     close() {
       over = true;

@@ -103,6 +103,7 @@ const post = (path, data) => request(path, { method: "POST", headers: { "Content
 
 function forget() {
   token = "";
+  tellApp({ do: "forget" });
   localStorage.removeItem("jarvis-token");
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   $("app").hidden = true;
@@ -313,8 +314,9 @@ onSwipe($("app"), "right", showMenu, (finger) => finger.clientX < 28);
 
 /* Notifications, through the browser maker's push service; only this phone can read them. */
 
-const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+// The Android app's window has no push service of its own
+const canPush = () => !inApp && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const installed = () => inApp || matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 const onIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 /* Android's browser tells when Jarvis can be installed; one tap then does it. A browser that never tells
@@ -431,7 +433,7 @@ async function showSettings() {
   $("fact-pc").textContent = location.hostname;
   $("fact-approve").textContent = !state ? "…" : state.can_approve ? "Allowed, with your PIN" : "Only at the PC";
   $("push-switch").disabled = !canPush();
-  if (!canPush()) $("push-note").textContent = "On an iPhone, add Jarvis to the Home Screen first and open it from there.";
+  if (!canPush()) $("push-note").textContent = inApp ? "Not in the Android app yet." : "On an iPhone, add Jarvis to the Home Screen first and open it from there.";
   $("install-note").hidden = installed();
   $("push-switch").setAttribute("aria-checked", String(Boolean(await pushNow())));
 }

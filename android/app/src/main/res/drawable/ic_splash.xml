@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark while the app starts; Android shows the middle two thirds -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M30,54a24,24 0 1,0 48,0a24,24 0 1,0 -48,0" android:strokeColor="@color/accent" android:strokeAlpha="0.34" android:strokeWidth="1.5" />
+    <path android:pathData="M38,54a16,16 0 1,0 32,0a16,16 0 1,0 -32,0" android:strokeColor="@color/accent" android:strokeWidth="3.6" />
+    <path android:pathData="M49,54a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" android:fillColor="@color/accent" />
+</vector>

@@ -1,0 +1,83 @@
+package app.jarvis.phone.logic
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+private const val TOKEN = "mT3x_Qe-9aVbK2pLr8sWd5yHn1cJf6gZo0uIi7tEEEE"
+
+class MessagesTest {
+    @Test
+    fun whatThePageAsks() {
+        assertEquals(FromPage.Look(true), readFromPage("""{"do":"look","dark":true}"""))
+        assertEquals(FromPage.Microphone(true), readFromPage("""{"do":"microphone","byName":true}"""))
+        assertEquals(FromPage.Listens, readFromPage("""{"do":"listens"}"""))
+        assertEquals(FromPage.Open(true, TOKEN), readFromPage("""{"do":"open","byName":true,"token":"$TOKEN"}"""))
+        assertEquals(FromPage.Open(false, TOKEN), readFromPage("""{"do":"open","token":"$TOKEN"}"""))
+        assertEquals(FromPage.Quiet, readFromPage("""{"do":"quiet"}"""))
+        assertEquals(FromPage.Close, readFromPage("""{"do":"close"}"""))
+        assertEquals(FromPage.Forget, readFromPage("""{"do":"forget"}"""))
+        assertEquals(FromPage.Tailscale, readFromPage("""{"do":"tailscale"}"""))
+        assertEquals(FromPage.Save("0123456789abcdef", "Trip.pdf", TOKEN),
+            readFromPage("""{"do":"save","id":"0123456789abcdef","name":"Trip.pdf","token":"$TOKEN"}"""))
+    }
+
+    @Test
+    fun whatDoesNotFitIsDropped() {
+        for (wrong in listOf(
+            "", "hello", "[]", "{}", """{"do":"run","what":"rm"}""", """{"do":"look"}""", """{"do":"look","dark":"yes"}""",
+            """{"do":"open","byName":true}""", """{"do":"open","token":""}""", """{"do":"open","token":"short"}""",
+            """{"do":"open","token":"${TOKEN}\r\nHost: evil"}""", """{"do":"open","token":"$TOKEN $TOKEN"}""",
+            """{"do":"save","id":"../../etc/passwd","name":"x","token":"$TOKEN"}""", """{"do":"save","id":"0123456789ABCDEF","name":"x","token":"$TOKEN"}""",
+            """{"do":"save","id":"0123456789abcdef","token":"$TOKEN"}""", """{"do":"look","dark":true,"pad":"${"x".repeat(100_000)}"}""",
+        )) assertNull(wrong.take(60), readFromPage(wrong))
+    }
+
+    @Test
+    fun aFileNameIsOnlyAName() {
+        assertEquals("passwd", fileName("../../etc/passwd"))
+        assertEquals("notes.txt", fileName("C:\\Users\\me\\notes.txt"))
+        assertEquals("ab.pdf", fileName("a\u0000b?.pdf"))
+        assertEquals("file", fileName("..."))
+        assertEquals(120, fileName("x".repeat(500)).length)
+    }
+
+    @Test
+    fun whatThePcSaysOverTheLine() {
+        assertEquals(FromPc.State("waiting"), readFromPc("""{"type":"state","state":"waiting"}"""))
+        assertEquals(FromPc.Heard("What time is it?", "r1"), readFromPc("""{"type":"heard","text":"What time is it?","request_id":"r1"}"""))
+        for (wrong in listOf("", "{", """{"type":"state","state":"dancing"}""", """{"type":"state"}""", """{"type":"heard","text":"x"}""",
+            """{"type":"run"}""", """{"state":"waiting"}""")) assertNull(wrong, readFromPc(wrong))
+    }
+
+    @Test
+    fun whatTheAppTellsThePageIsJsonThePageKnows() {
+        val insets = JSONObject(ToPage.insets(40, 0, 24, 0))
+        assertEquals("insets", insets.getString("type"))
+        assertEquals(40, insets.getInt("top"))
+        assertEquals(24, insets.getInt("bottom"))
+        val refused = JSONObject(ToPage.notOpened(503, "Jarvis can't take a \"live\" call now."))
+        assertEquals("open", refused.getString("type"))
+        assertEquals(false, refused.getBoolean("ok"))
+        assertEquals(503, refused.getInt("status"))
+        assertEquals("Jarvis can't take a \"live\" call now.", refused.getString("error"))
+        assertEquals(true, JSONObject(ToPage.opened()).getBoolean("ok"))
+        assertEquals("r1", JSONObject(ToPage.heard("Hi", "r1")).getString("request_id"))
+        assertEquals("thinking", JSONObject(ToPage.state("thinking", "Jarvis is thinking…")).getString("state"))
+    }
+
+    @Test
+    fun theOfferAndItsAnswer() {
+        val offer = JSONObject(offerBody("v=0\r\nm=audio", true))
+        assertEquals("offer", offer.getString("type"))
+        assertEquals("v=0\r\nm=audio", offer.getString("sdp"))
+        assertEquals(true, offer.getBoolean("by_name"))
+        assertEquals("v=0", readAnswer("""{"type":"answer","sdp":"v=0"}"""))
+        assertNull(readAnswer("""{"type":"offer","sdp":"v=0"}"""))
+        assertNull(readAnswer("""{"error":"no"}"""))
+        assertNull(readAnswer("<html>"))
+        assertEquals("Jarvis can't take a live call now.", readProblem("""{"error":"Jarvis can't take a live call now."}"""))
+        assertEquals("", readProblem("<html>"))
+    }
+}

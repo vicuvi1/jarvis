@@ -463,9 +463,9 @@ let shownFile = null; // {file, url} while the sheet is open
 
 /* A file is shown here, and saved or shared with a second tap: a Home Screen app on an iPhone can't open
    it in a new page, and a phone shares only right after a tap. */
-function showFile(blob, name) {
+function showFile(blob, name, id) {
   const url = URL.createObjectURL(blob);
-  shownFile = { file: new File([blob], name, { type: blob.type }), url };
+  shownFile = { file: new File([blob], name, { type: blob.type }), url, id };
   $("file-name").textContent = name;
   const kind = blob.type.split("/")[0];
   const tag = { image: "img", video: "video", audio: "audio" }[kind];
@@ -478,7 +478,8 @@ function showFile(blob, name) {
 }
 
 $("file-save").onclick = async () => {
-  const { file, url } = shownFile;
+  const { file, url, id } = shownFile;
+  if (inApp) return tellApp({ do: "save", id, name: file.name, token }); // the Android app saves it in Downloads and offers to share it
   if (navigator.canShare?.({ files: [file] })) {
     try {
       return await navigator.share({ files: [file] });
@@ -502,7 +503,7 @@ function drawFile(file) {
   const open = button("", async () => {
     open.disabled = true;
     try {
-      showFile(await (await request(`/api/files/${file.id}`, { wait: FILE_MS })).blob(), file.name);
+      showFile(await (await request(`/api/files/${file.id}`, { wait: FILE_MS })).blob(), file.name, file.id);
     } catch (error) {
       toast(error.message, true);
     }

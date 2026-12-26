@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Jarvis</string>
+
+    <string name="setup_title">Connect to Jarvis</string>
+    <string name="setup_how">At the PC open More, Your phone. Scan the code you see there.</string>
+    <string name="scan">Scan the code</string>
+    <string name="or_type">Or type the address under the code</string>
+    <string name="address_example">name.tailnet.ts.net:8765</string>
+    <string name="connect">Connect</string>
+    <string name="wrong_address">That isn\'t your PC\'s address. It ends in .ts.net, like the one under the code.</string>
+    <string name="needs_tailscale">Tailscale has to be on, on this phone and at the PC.</string>
+    <string name="open_tailscale">Open Tailscale</string>
+    <string name="nothing_opens_it">Nothing on this phone opens that.</string>
+
+    <string name="scan_words">Point the camera at the code on your PC</string>
+    <string name="not_our_code">That is another code. Jarvis\'s is at the PC under More, Your phone.</string>
+    <string name="allow_camera">Allow the camera for Jarvis in your phone\'s settings, or type the address.</string>
+    <string name="close">Close</string>
+
+    <string name="cant_reach">I can\'t reach your PC</string>
+    <string name="cant_reach_why">It may be off or asleep, or Tailscale is off on this phone.</string>
+    <string name="try_again">Try again</string>
+    <string name="another_pc">Connect to another PC</string>
+    <string name="another_title">Connect to another PC?</string>
+    <string name="another_text">This phone forgets this PC. You need a new code from the PC to connect again.</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="allow_microphone">Allow the microphone for Jarvis in your phone\'s settings.</string>
+    <string name="open_first">Open Jarvis first, then start listening.</string>
+    <string name="battery_title">Keep listening with the screen off?</string>
+    <string name="battery_text">Android stops apps that run for a long time. Let Jarvis run without that limit, so it still hears you after an hour. Listening uses more battery.</string>
+    <string name="allow">Allow</string>
+    <string name="not_now">Not now</string>
+
+    <string name="channel_listening">Listening</string>
+    <string name="channel_again">After a restart</string>
+    <string name="again_title">Listen for “Jarvis” again?</string>
+    <string name="again_text">Your phone was restarted. Tap to go on listening.</string>
+
+    <string name="saved">Saved in Downloads.</string>
+    <string name="not_saved">I couldn\'t get that file from your PC.</string>
+</resources>

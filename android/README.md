@@ -1,0 +1,80 @@
+# Jarvis for Android
+
+A small app around the phone page your PC already serves (`plugins/companion/web`). The page is the
+screens; the app adds what a page can't do:
+
+- **It listens with the screen off and in other apps.** "Listen for “Jarvis”" starts a service that holds
+  the live line to the PC (`LineService`, `Line`), with a notification that says what Jarvis is doing and
+  has "Stop listening".
+- It keeps clear of the phone's bars and the keyboard, opens the camera, the photo picker and files, and
+  saves files from the PC in Downloads.
+- At the first start it scans the code of the PC's panel "Your phone".
+
+The page and the app talk through one door: `window.jarvisApp` (`Bridge.kt`, and
+`plugins/companion/web/in-app.js` on the page's side). In a browser the page works as before.
+
+## Where things are
+
+| File | What it does |
+| --- | --- |
+| `MainActivity` | The window with the page; permissions, files, the screen for "can't reach your PC" |
+| `SetupActivity`, `ScanActivity` | The first start: scan the code or type the address |
+| `LineService` | Keeps the line while the app is in the background; reconnects; pauses for phone calls |
+| `Line` | One WebRTC line to the PC (same steps as the page's `live.js`) |
+| `Bridge` | The door to the page, only for the PC's address |
+| `logic/` | Rules without Android in them, with tests: the address check, messages, states, waiting times |
+
+## Build
+
+You need a JDK (17 or newer), Gradle 9 and the Android SDK with `platforms;android-36`,
+`build-tools;36.0.0` and `platform-tools`. Gradle downloads the libraries from Google and Maven Central,
+never parts of the SDK.
+
+In PowerShell, from this folder (with the tools in `android-tools` in your user folder):
+
+```powershell
+$env:JAVA_HOME = "$env:USERPROFILE\android-tools\jdk"
+$env:ANDROID_HOME = "$env:USERPROFILE\android-tools\sdk"
+& "$env:USERPROFILE\android-tools\gradle-9.9.4\bin\gradle.bat" assembleDebug   # app\build\outputs\apk\debug\app-debug.apk
+& "$env:USERPROFILE\android-tools\gradle-9.9.4\bin\gradle.bat" testDebugUnitTest lintDebug
+```
+
+The app you keep on your phone is the release build. It is signed with your own key, which is not in
+the repository: say where its `keystore.properties` is (with `storeFile`, `storePassword`, `keyAlias`,
+`keyPassword`), then build.
+
+```powershell
+$env:JARVIS_KEYSTORE_PROPERTIES = "$env:USERPROFILE\android-tools\keys\keystore.properties"
+& "$env:USERPROFILE\android-tools\gradle-9.9.4\bin\gradle.bat" assembleRelease  # app\build\outputs\apk\release\app-release.apk
+```
+
+Without that variable the release build has no signature and a phone won't install it. The version is
+Jarvis's own, from `pyproject.toml`.
+
+The debug build has another name (`app.jarvis.phone.debug`), also runs in the emulator (x86_64), and
+lets a test server be plain http at `127.0.0.1` (the PC's port, lent with
+`adb reverse tcp:PORT tcp:PORT`). The release build knows only https to a `.ts.net` name.
+
+## Install
+
+1. Copy `app-release.apk` to the phone (USB, or put it in Documents\Jarvis and open it from the
+   Jarvis page in the phone's browser).
+2. Open it on the phone. Android asks once whether it may install apps from that source: allow it.
+3. With USB debugging on, `adb install -r app-release.apk` does the same.
+
+Then, with Tailscale on: at the PC open More, Your phone and show the code; in the app tap
+"Scan the code", choose a PIN, and tap "Listen for “Jarvis”". Android asks for the microphone, for
+notifications, and once whether Jarvis may run without battery limits (say yes, or Samsung stops it
+after a while).
+
+## Good to know
+
+- Android lets the microphone start only while the app is open. After the phone restarts, a
+  notification offers to go on; a tap opens the app and it listens again.
+- "Stop listening" (in the app or in the notification) is the end until you start it again.
+- Jarvis's voice plays like music does: on the loudspeaker, or in headphones when some are connected,
+  at the media volume.
+- No notifications for timers and answers while the app is closed yet: a web page's push service does
+  not exist inside an app.
+- Fonts: Source Serif 4 and Urbanist (SIL Open Font License), converted from the page's own files
+  (`web/fonts`, `ui/web/fonts`) to `.ttf`, because Android can't read `.woff2`.

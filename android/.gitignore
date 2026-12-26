@@ -1,0 +1,19 @@
+# Build outputs and Gradle's own folders
+.gradle/
+.kotlin/
+build/
+app/build/
+*.apk
+*.aab
+*.ap_
+
+# This PC's paths, and the signing key (never in the repository)
+local.properties
+keystore.properties
+*.jks
+*.keystore
+
+# Editors
+.idea/
+*.iml
+captures/

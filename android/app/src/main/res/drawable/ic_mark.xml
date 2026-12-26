@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Jarvis's mark as the page draws it (#i-mark in index.html); coloured where it is used -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
+    <path android:pathData="M5,32a27,27 0 1,0 54,0a27,27 0 1,0 -54,0" android:strokeColor="#ffffff" android:strokeAlpha="0.34" android:strokeWidth="1.6" />
+    <path android:pathData="M14,32a18,18 0 1,0 36,0a18,18 0 1,0 -36,0" android:strokeColor="#ffffff" android:strokeWidth="4" />
+    <path android:pathData="M26,32a6,6 0 1,0 12,0a6,6 0 1,0 -12,0" android:fillColor="#ffffff" />
+</vector>

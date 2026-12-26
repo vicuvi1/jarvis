@@ -23,7 +23,8 @@ const STEADY_MS = 5000; // a socket that held this long is opened again when it 
 const BARGE_GRACE_MS = 500; // ignore initial speaker onset when Jarvis starts talking
 const BARGE_HOLD_MS = 260; // sustained voice energy needed to interrupt Jarvis
 const READY_WORDS = "Tap to start. Your phone asks for the microphone.";
-const NEARBY_WORDS = "Put the phone near you, best on the charger. Its screen stays on, and your PC stays awake.";
+const NEARBY_WORDS = inApp ? "Put the phone near you. It goes on listening with the screen off and in other apps."
+  : "Put the phone near you, best on the charger. Its screen stays on, and your PC stays awake.";
 const LIVE_WORDS = { waiting: "Say “Jarvis” and what you want", listening: "Listening…", hearing: "I hear you…", thinking: "Jarvis is thinking…", speaking: "Jarvis is speaking…" };
 const CALL_BACK_MS = [300, 1000, 2000, 4000, 8000]; // the line dropped: how long before each new try
 const LISTEN = "jarvis-listen"; // in this phone's storage while it listens for the name
@@ -48,6 +49,7 @@ const spokenPart = (text) => splitReply(text || "").spoken.replace(/[*_#`>|]/g, 
 
 function showCall() {
   openLayer($("call-screen"));
+  if ($("call-screen").classList.contains("nearby")) tellApp({ do: "look", dark: true }); // that screen is almost black
   $("call-bar").hidden = true;
 }
 
@@ -58,8 +60,9 @@ async function goLive(mine) {
   let line;
   try {
     line = await openLine(call.stream, {
-      state: (name) => call.id === mine && callState(name, LIVE_WORDS[name] || ""),
+      state: (name, words) => call.id === mine && callState(name, words || LIVE_WORDS[name] || ""),
       heard: (words, requestId) => call.id === mine && liveHeard(words, requestId),
+      level: (loud) => call.id === mine && showLevel(loud),
       lost: () => call.id === mine && callBack(mine),
     }, call.byName);
   } catch (error) {
@@ -73,7 +76,7 @@ async function goLive(mine) {
   if (call.id !== mine) line.close();
   else {
     call.live = line;
-    if (call.byName) setTimeout(() => call.live === line && line.audio.paused && toast("Tap the screen once, so you can hear Jarvis."), 1000);
+    if (call.byName) setTimeout(() => call.live === line && line.muted() && toast("Tap the screen once, so you can hear Jarvis."), 1000);
   }
   return true;
 }
@@ -98,9 +101,11 @@ function liveHeard(words, requestId) {
   expect(requestId, pending);
 }
 
-/* Without a live line: one sentence, then its answer. */
-function takeTurns() {
-  if (!call.on) return;
+/* Without a live line: one sentence, then its answer. Inside the Android app the microphone was the
+   app's until now. */
+async function takeTurns() {
+  if (!call.on || !(call.stream || (await openMic(call.id, true)))) return;
+  startMeter();
   openCallSocket();
   callListen();
 }
@@ -117,7 +122,9 @@ function listenForName() {
 }
 
 function listenAgain() {
-  if (token && !call.on && localStorage.getItem(LISTEN)) listenForName();
+  if (!token || call.on) return;
+  if (inApp) return appListens().then((on) => on && !call.on && listenForName());
+  if (localStorage.getItem(LISTEN)) listenForName();
 }
 
 /* The user ended it, so it doesn't start again by itself. */
@@ -342,32 +349,48 @@ async function startCall(byName = false) {
   $("call-screen").classList.toggle("nearby", byName);
   $("hang-up").classList.add("on");
   $("hang-up-label").textContent = byName ? "Stop listening" : "End";
-  let stream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-  } catch {
-    if (call.id !== mine) return;
-    endCall();
-    return toast("Allow the microphone for Jarvis in your phone's settings.", true);
-  }
-  if (call.id !== mine) return stream.getTracks().forEach((track) => track.stop()); // ended while the phone asked
-  call.stream = stream;
-  stream.getAudioTracks()[0].onended = () => call.id === mine && micGone();
+  if (!(await openMic(mine))) return;
   await call.context?.resume().catch(() => {});
   if (call.id !== mine) return;
-  if (!byName) {
-    call.meter = call.context.createAnalyser();
-    call.meter.fftSize = 1024;
-    call.context.createMediaStreamSource(call.stream).connect(call.meter);
-    call.timer = setInterval(callTick, 50);
-  }
+  if (!byName) startMeter();
   $("call-hide").hidden = false;
   $("call-bar").hidden = $("call-screen").open;
   callState("calling", byName ? "Connecting to your PC…" : "Calling Jarvis…");
-  stayOn();
+  if (!(inApp && byName)) stayOn();
   if (await goLive(mine)) return;
   if (byName) callBack(mine);
   else takeTurns();
+}
+
+/* The microphone. Inside the Android app the app has it for the live line and only its permission is
+   asked for here; own: this page needs it itself. False without one, or when the call ended meanwhile. */
+async function openMic(mine, own = !inApp) {
+  let stream = null;
+  try {
+    if (own) stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    else if (!(await appMicrophone(call.byName))) throw new Error("not allowed");
+  } catch {
+    if (call.id !== mine) return false;
+    endCall();
+    toast("Allow the microphone for Jarvis in your phone's settings.", true);
+    return false;
+  }
+  if (call.id !== mine) { // ended while the phone asked
+    stream?.getTracks().forEach((track) => track.stop());
+    return false;
+  }
+  call.stream = stream;
+  if (stream) stream.getAudioTracks()[0].onended = () => call.id === mine && micGone();
+  return true;
+}
+
+/* How loud it is, twenty times a second: for the ring, and to know when a sentence ends. */
+function startMeter() {
+  if (call.meter || !call.stream) return;
+  call.meter = call.context.createAnalyser();
+  call.meter.fftSize = 1024;
+  call.context.createMediaStreamSource(call.stream).connect(call.meter);
+  call.timer = setInterval(callTick, 50);
 }
 
 /* The screen stays on during a call. The phone lets go of this each time the page is left. */
@@ -404,7 +427,7 @@ async function wakeCall() {
   if (call.stream.getAudioTracks()[0].readyState === "ended") return micGone();
   stayOn();
   await call.context?.resume().catch(() => {});
-  if (call.live) return call.live.audio.play().catch(() => {});
+  if (call.live) return call.live.unmute();
   if (!["listening", "thinking", "speaking"].includes(call.state)) return; // still calling
   if (!call.ws || call.ws.readyState > WebSocket.OPEN) openCallSocket();
   if (call.state === "listening") callListen();
@@ -418,7 +441,8 @@ function stopCall() {
   clearTimeout(call.timeout);
   endRecording(false);
   closeCallSocket();
-  call.live?.close();
+  if (call.live) call.live.close();
+  else tellApp({ do: "close" }); // the Android app may still be connecting, with the microphone on
   call.stream?.getTracks().forEach((track) => track.stop());
   call.context?.close();
   call.lock?.release?.();
@@ -556,6 +580,7 @@ $("call-hide").onclick = () => {
   closeLayer($("call-screen"));
 };
 $("call-screen").addEventListener("close", () => {
+  applyLook();
   if (!call.small && !call.byName) stopCall();
   call.small = false;
   $("call-bar").hidden = !call.on;
@@ -568,6 +593,6 @@ $("drawer-listen").onclick = () => {
   listenForName();
 };
 // A browser may keep Jarvis silent until the page has been touched
-document.addEventListener("pointerdown", () => call.live?.audio.paused && call.live.audio.play().catch(() => {}));
+document.addEventListener("pointerdown", () => call.live?.muted() && call.live.unmute());
 $("call-hide").hidden = true;
 callWords(READY_WORDS);

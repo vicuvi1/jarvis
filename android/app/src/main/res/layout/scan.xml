@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The camera, with a frame for the code and one sentence -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/camera_ground">
+
+    <androidx.camera.view.PreviewView
+        android:id="@+id/camera"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <View
+        android:layout_width="240dp"
+        android:layout_height="240dp"
+        android:layout_gravity="center"
+        android:background="@drawable/scan_frame" />
+
+    <FrameLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <Button
+            android:id="@+id/scan_close"
+            style="@style/Button.Quiet"
+            android:layout_width="wrap_content"
+            android:layout_margin="8dp"
+            android:background="@drawable/scan_pill"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:text="@string/close"
+            android:textColor="@color/camera_text" />
+
+        <TextView
+            android:id="@+id/scan_words"
+            style="@style/Words"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginStart="24dp"
+            android:layout_marginEnd="24dp"
+            android:layout_marginBottom="40dp"
+            android:accessibilityLiveRegion="polite"
+            android:background="@drawable/scan_pill"
+            android:gravity="center"
+            android:paddingStart="20dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="20dp"
+            android:paddingBottom="12dp"
+            android:text="@string/scan_words"
+            android:textColor="@color/camera_text" />
+    </FrameLayout>
+</FrameLayout>

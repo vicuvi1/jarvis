@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's own screens look like the phone page: its colours, its two fonts, its round buttons -->
+<resources>
+    <style name="Jarvis" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:fontFamily">@font/sans</item>
+        <item name="android:alertDialogTheme">@style/Jarvis.Dialog</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+
+    <style name="Jarvis.Dialog" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@drawable/sheet</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/soft</item>
+        <item name="android:fontFamily">@font/sans</item>
+    </style>
+
+    <!-- While the app starts: the mark on the page's ground -->
+    <style name="Jarvis.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <item name="postSplashScreenTheme">@style/Jarvis</item>
+    </style>
+
+    <style name="Title">
+        <item name="android:fontFamily">@font/serif</item>
+        <item name="android:textSize">32sp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:letterSpacing">-0.01</item>
+        <item name="android:lineSpacingMultiplier">1.05</item>
+    </style>
+
+    <style name="Words">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">@color/muted</item>
+        <item name="android:textFontWeight">500</item>
+        <item name="android:lineSpacingMultiplier">1.2</item>
+    </style>
+
+    <style name="Small" parent="Words">
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <style name="Label" parent="Words">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/soft</item>
+        <item name="android:textFontWeight">600</item>
+    </style>
+
+    <style name="Button">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:background">@drawable/button_line</item>
+        <item name="android:textColor">@color/text</item>
+    </style>
+
+    <style name="Button.Main">
+        <item name="android:background">@drawable/button_main</item>
+        <item name="android:textColor">@color/ink</item>
+    </style>
+
+    <style name="Button.Quiet">
+        <item name="android:background">@drawable/button_quiet</item>
+        <item name="android:textColor">@color/soft</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+</resources>

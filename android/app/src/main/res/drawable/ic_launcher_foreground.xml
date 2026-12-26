@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Jarvis's mark (plugins/companion/web/icon.svg), inside the part of an app icon that is never cut off -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M25,54a29,29 0 1,0 58,0a29,29 0 1,0 -58,0" android:strokeColor="#7de2a9" android:strokeAlpha="0.32" android:strokeWidth="2.2" />
+    <path android:pathData="M33,54a21,21 0 1,0 42,0a21,21 0 1,0 -42,0" android:strokeColor="#7de2a9" android:strokeWidth="4.8" />
+    <path android:pathData="M47,54a7,7 0 1,0 14,0a7,7 0 1,0 -14,0" android:fillColor="#7de2a9" />
+</vector>

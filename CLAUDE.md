@@ -646,6 +646,15 @@ Each plugin = folder `plugins/<name>/` with:
   minute (`answers`). A sleeping PC never refuses, so every request has a time limit and a silent event stream is hung up after
   50 s. An iPhone's Home Screen app has its own storage (pair there), opens no new pages (files show in a dialog), and allows
   sound, sharing and the notification question only right after a tap. Bump `CACHE` in `sw.js` with every change of the page
+- The Android app (`android/`, Kotlin, 2026-12-26; how to build: `android/README.md`): one window with the phone page from the PC,
+  plus what a page can't do. `LineService` (a foreground service of type microphone) holds the live line itself (`Line`, WebRTC, the
+  same steps as `live.js`), so "Listen for Jarvis" goes on with the screen off; it calls back forever, pauses during a phone call,
+  and "Stop listening" in its notification is the end. Page and app talk only through `window.jarvisApp` (`Bridge.kt`, a web message
+  listener for the PC's exact address; `plugins/companion/web/in-app.js` on the page's side, `inApp` false in a browser): in the app
+  `openLine` and the microphone are the app's, and whether it listens is what the app says (`appListens`), never what the page
+  remembers. The app keeps only the PC's address; the token stays in the page's storage and goes to the service in memory. Rules
+  without Android in them are in `logic/` with tests (address must be https and `.ts.net`; plain http to `127.0.0.1` only in the debug build, for `adb reverse`).
+  Tests of the page's side: `tests/test_phone_in_app.py` (a stand-in plays the app)
 - Phone calls (`plugins/calls`, `brain/calls.py`, `voice/call_pipeline.py`; roadmap phase 7): `calls__plan`
   (safe) checks the number (`check_number`: E.164, never emergency/short or premium-rate numbers) and fills
   safe limits (commit nothing unless the user said so for that call, forbidden facts); `calls__place`

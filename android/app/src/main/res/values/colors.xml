@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone page's own colours (plugins/companion/web/app.css, :root), under the same names -->
+<resources>
+    <color name="bg">#f7f4ec</color>
+    <color name="surface_1">#fffdf8</color>
+    <color name="line_strong">#4d282214</color>
+    <color name="text">#1d1c19</color>
+    <color name="soft">#3a3832</color>
+    <color name="muted">#55524a</color>
+    <color name="accent">#1d6a43</color>
+    <color name="ink">#ffffff</color>
+    <color name="danger">#a5301a</color>
+
+    <!-- The same in both themes: what shows before the page does, in the page's own look -->
+    <color name="ground_light">#f7f4ec</color>
+    <color name="ground_dark">#1f1e1b</color>
+    <color name="accent_light">#1d6a43</color>
+    <color name="accent_dark">#7de2a9</color>
+    <color name="icon_ground">#09110c</color>
+    <color name="camera_ground">#0c0b0a</color>
+    <color name="camera_text">#f4f1e9</color>
+    <color name="camera_pill">#99000000</color>
+</resources>

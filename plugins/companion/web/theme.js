@@ -10,6 +10,7 @@ function applyLook() {
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.size = chosenLook.size;
   document.querySelector('meta[name="theme-color"]').content = GROUND[theme];
+  tellApp({ do: "look", dark: theme === "dark" }); // the Android app colours the phone's own bars (in-app.js)
 }
 
 function setLook(name, choice) {
