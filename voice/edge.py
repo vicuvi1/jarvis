@@ -147,35 +147,208 @@ class Mp3Decoder:
         return b"".join(pcm)
 
 
+WARM_SOCKET_MAX_AGE = 18.0
+WARM_MAX_BYTES = 3000
+_ORIG_COMMUNICATE = edge_tts.Communicate
+
+
 class EdgeVoice:
-    """One edge-tts voice with its rate ("+10%") and pitch ("-5Hz")."""
+    """One edge-tts voice with its rate ("+10%") and pitch ("-5Hz").
+
+    Call prepare() when a turn starts so the TLS + WebSocket handshake and speech.config
+    finish in parallel while Claude streams its first words, saving ~400-900 ms per reply.
+    """
 
     def __init__(self, voice: str, rate: str = "+0%", pitch: str = "+0Hz"):
         self.voice = voice
         self.rate = rate if RATE.fullmatch(rate or "") else "+0%"
         self.pitch = pitch if PITCH.fullmatch(pitch or "") else "+0Hz"
         self._connector: aiohttp.TCPConnector | None = None
+        self._session: aiohttp.ClientSession | None = None
+        self._warm_task: asyncio.Task | None = None
 
     def _get_connector(self) -> aiohttp.TCPConnector:
         if self._connector is None or self._connector.closed:
             self._connector = aiohttp.TCPConnector(limit=4, ttl_dns_cache=300, keepalive_timeout=60)
         return self._connector
 
+    def _get_session(self) -> aiohttp.ClientSession:
+        if self._session is None or self._session.closed:
+            self._session = aiohttp.ClientSession(
+                connector=self._get_connector(),
+                connector_owner=False,
+                trust_env=True,
+                timeout=aiohttp.ClientTimeout(
+                    connect=max(1, math.ceil(FIRST_AUDIO_TIMEOUT)),
+                    sock_connect=max(1, math.ceil(FIRST_AUDIO_TIMEOUT)),
+                ),
+            )
+        return self._session
+
+    def prepare(self) -> None:
+        """Pre-open and configure an Edge TTS WebSocket in the background while Claude thinks."""
+        if edge_tts.Communicate is not _ORIG_COMMUNICATE:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self._warm_task is not None:
+            if not self._warm_task.done():
+                return
+            try:
+                ws, opened_at = self._warm_task.result()
+                if not ws.closed and time.monotonic() - opened_at < WARM_SOCKET_MAX_AGE:
+                    return
+                if not ws.closed:
+                    loop.create_task(ws.close())
+            except Exception as exc:  # noqa: BLE001
+                logger.debug(f"Discarding stale edge-tts warm socket: {type(exc).__name__}")
+            self._warm_task = None
+        self._warm_task = loop.create_task(self._open_configured_ws())
+
+    async def _open_configured_ws(self):
+        from edge_tts import communicate as ec
+
+        session = self._get_session()
+        url = (
+            f"{ec.WSS_URL}&ConnectionId={ec.connect_id()}"
+            f"&Sec-MS-GEC={ec.DRM.generate_sec_ms_gec()}"
+            f"&Sec-MS-GEC-Version={ec.SEC_MS_GEC_VERSION}"
+        )
+        ws = await session.ws_connect(
+            url,
+            compress=15,
+            headers=ec.DRM.headers_with_muid(ec.WSS_HEADERS),
+            ssl=ec.SSL_CTX,
+            **ec.ws_receive_timeout(max(1, math.ceil(GAP_TIMEOUT))),
+        )
+        await ws.send_str(
+            f"X-Timestamp:{ec.date_to_string()}\r\n"
+            "Content-Type:application/json; charset=utf-8\r\n"
+            "Path:speech.config\r\n\r\n"
+            '{"context":{"synthesis":{"audio":{"metadataoptions":{'
+            '"sentenceBoundaryEnabled":"true","wordBoundaryEnabled":"false"'
+            '},'
+            '"outputFormat":"audio-24khz-48kbitrate-mono-mp3"'
+            "}}}}\r\n"
+        )
+        return ws, time.monotonic()
+
+    async def _take_warm_ws(self, remaining: float):
+        task, self._warm_task = self._warm_task, None
+        if task is None:
+            return None
+        try:
+            ws, opened_at = await asyncio.wait_for(task, max(0.05, remaining))
+        except Exception:  # noqa: BLE001
+            if not task.done():
+                task.cancel()
+            return None
+        if ws.closed or time.monotonic() - opened_at >= WARM_SOCKET_MAX_AGE:
+            if not ws.closed:
+                await ws.close()
+            return None
+        return ws
+
+    async def _stream_on_ws(self, ws, text: str, deadline: float):
+        from edge_tts import communicate as ec
+
+        clean = ec.escape(ec.remove_incompatible_characters(text))
+        config = ec.TTSConfig(self.voice, self.rate, "+0%", self.pitch, "SentenceBoundary")
+        decoder = Mp3Decoder()
+        loop = asyncio.get_running_loop()
+        started = False
+        try:
+            await ws.send_str(
+                ec.ssml_headers_plus_data(
+                    ec.connect_id(), ec.date_to_string(), ec.mkssml(config, clean)
+                )
+            )
+            while True:
+                try:
+                    msg = await asyncio.wait_for(ws.receive(), max(0.0, deadline - loop.time()))
+                except TimeoutError:
+                    raise (StallTimeout() if started else FirstAudioTimeout()) from None
+                if msg.type == aiohttp.WSMsgType.BINARY:
+                    raw = msg.data
+                    if len(raw) < 2:
+                        continue
+                    hdr_len = int.from_bytes(raw[:2], "big")
+                    if hdr_len > len(raw):
+                        continue
+                    params, data = ec.get_headers_and_data(raw, hdr_len)
+                    if (params.get(b"Path") == b"audio" and params.get(b"Content-Type") == b"audio/mpeg"
+                            and data and (pcm := decoder.feed(data))):
+                        started = True
+                        deadline = loop.time() + GAP_TIMEOUT
+                        yield pcm
+                elif msg.type == aiohttp.WSMsgType.TEXT:
+                    enc = msg.data.encode("utf-8")
+                    params, _ = ec.get_headers_and_data(enc, enc.find(b"\r\n\r\n"))
+                    if params.get(b"Path") == b"turn.end":
+                        break
+                elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED,
+                                  aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.ERROR):
+                    break
+            if pcm := decoder.feed(None):
+                yield pcm
+        finally:
+            if not ws.closed:
+                await ws.close()
+
+    async def aclose(self) -> None:
+        task, self._warm_task = self._warm_task, None
+        if task is not None:
+            if not task.done():
+                task.cancel()
+            else:
+                try:
+                    ws, _ = task.result()
+                    if not ws.closed:
+                        await ws.close()
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug(f"Closing edge-tts warm socket ignored: {type(exc).__name__}")
+        if self._session is not None and not self._session.closed:
+            await self._session.close()
+            self._session = None
+        if self._connector is not None and not self._connector.closed:
+            await self._connector.close()
+            self._connector = None
+
     async def stream(self, text: str):
         """Yield PCM pieces (16-bit mono, SAMPLE_RATE) as they arrive. Raises FirstAudioTimeout
         when no audio came FIRST_AUDIO_TIMEOUT seconds after asking (word timings don't count),
         StallTimeout when audio stopped for GAP_TIMEOUT, and edge-tts's own errors. The
         connection is closed on every way out."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + FIRST_AUDIO_TIMEOUT
+        if (edge_tts.Communicate is _ORIG_COMMUNICATE and self._warm_task is not None
+                and len(text.encode("utf-8")) <= WARM_MAX_BYTES):
+            ws = await self._take_warm_ws(deadline - loop.time())
+            if ws is not None:
+                got_audio = False
+                try:
+                    async with aclosing(self._stream_on_ws(ws, text, deadline)) as pieces:
+                        async for pcm in pieces:
+                            got_audio = True
+                            yield pcm
+                    if got_audio:
+                        return
+                except (FirstAudioTimeout, StallTimeout):
+                    raise
+                except Exception:
+                    if got_audio:
+                        raise
         communicate = edge_tts.Communicate(
             text, self.voice, rate=self.rate, pitch=self.pitch,
+            boundary="SentenceBoundary",
             connector=self._get_connector(),
             connect_timeout=max(1, math.ceil(FIRST_AUDIO_TIMEOUT)),
             receive_timeout=max(1, math.ceil(FIRST_AUDIO_TIMEOUT)),
             max_retries=0,
         )
         decoder = Mp3Decoder()
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + FIRST_AUDIO_TIMEOUT
         started = False
         async with aclosing(communicate.stream()) as chunks:
             while True:

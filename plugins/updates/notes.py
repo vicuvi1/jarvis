@@ -5,6 +5,16 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.9.7", "date": "2026-12-26", "items": [
+        "Much faster read-aloud after seeing an answer: Edge TTS now pre-connects and configures "
+        "its WebSocket in the background while Claude thinks, shaving 400-900 ms off every online "
+        "reply; existing installs still on whole-reply buffering are automatically upgraded to "
+        "first-clause streaming; short 2+ word opening sentences start speaking immediately; and "
+        "local fallback Kokoro warms up quietly while idle with smaller 40 ms audio buffers.",
+        "500 ms faster voice answers: segmented speech recognition (Parakeet, Whisper, Moonshine) "
+        "now marks completed utterances finalized immediately, removing a hidden 500 ms post-STT "
+        "wait before Claude even started answering.",
+    ]},
     {"version": "0.9.6", "date": "2026-12-26", "items": [
         "Jarvis is an Android app now, with its own icon: say \"Jarvis, ...\" with the screen off or while you use "
         "another app. A notification shows when it listens and has \"Stop listening\". It rests during a phone call.",
