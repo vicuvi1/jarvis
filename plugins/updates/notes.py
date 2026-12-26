@@ -5,6 +5,23 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.8.4", "date": "2026-12-26", "items": [
+        "Proactive pre-turn recall and faster knowledge search: Jarvis now automatically injects "
+        "relevant snippets from your notes, projects, people, goals, and Obsidian vaults before "
+        "answering (wrapped safely as untrusted reference data), vault sync skips unchanged files "
+        "by modification time and size, post-reply sync stays DB-only without re-walking vaults, "
+        "stale search triggers background sync instead of blocking, and semantic vector search now "
+        "scans the entire embedded corpus with fast vectorized math.",
+        "Higher prompt-cache hit rate and consistent reasoning: volatile plugin context (coding, "
+        "morning, modes, mistakes, routines) now moves to per-turn user context instead of mutating "
+        "the cached system prompt, and confirming a tool action keeps the selected reasoning model "
+        "instead of dropping back to the everyday model.",
+        "Smarter Romanian memory, unified user name, and real project Channels: memory word "
+        "matching folds Romanian diacritics (e.g. Chisinau), About you call name stays in sync "
+        "with Personality settings, bilingual voice chats match language switches naturally, "
+        "conversations now save and group by project channel in the sidebar and reopen their "
+        "project automatically, and open chats no longer auto-close after 10 minutes of idleness.",
+    ]},
     {"version": "0.8.3", "date": "2026-12-25", "items": [
         "Faster voice replies and startup: enabled first-clause streaming speech (PhraseAggregator) "
         "by default so Jarvis starts speaking 1-3 seconds sooner, skipped eager local Kokoro warm-up "

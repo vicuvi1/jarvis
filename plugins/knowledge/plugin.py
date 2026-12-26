@@ -25,8 +25,9 @@ class KnowledgePlugin(BasePlugin):
         self.last_sync = 0.0
         self.sync_lock = asyncio.Lock()
         self.debounce_task: asyncio.Task | None = None
+        self._need_vault_sync = True
         self.unsubscribe = [
-            self.ctx.bus.subscribe("reply", self._on_dirty),
+            self.ctx.bus.subscribe("reply", self._on_reply),
             self.ctx.bus.subscribe("knowledge_dirty", self._on_dirty),
         ]
         self.syncing: asyncio.Task | None = asyncio.create_task(self._background_sync())
@@ -41,10 +42,19 @@ class KnowledgePlugin(BasePlugin):
             self.syncing.cancel()
             self.syncing = None
 
-    async def _on_dirty(self, _event=None):
-        """Schedule a debounced incremental sync shortly after new facts or replies arrive."""
+    async def _on_reply(self, _event=None):
+        """Schedule a fast DB-only incremental sync after a reply without re-walking vaults."""
         if self.ctx.is_private():
             return
+        if self.debounce_task and not self.debounce_task.done():
+            return
+        self.debounce_task = asyncio.create_task(self._debounced_sync())
+
+    async def _on_dirty(self, _event=None):
+        """Schedule a debounced full incremental sync when facts, notes, or vaults changed."""
+        if self.ctx.is_private():
+            return
+        self._need_vault_sync = True
         if self.debounce_task and not self.debounce_task.done():
             return
         self.debounce_task = asyncio.create_task(self._debounced_sync())
@@ -82,21 +92,24 @@ class KnowledgePlugin(BasePlugin):
     def _api_key(self) -> str:
         return os.environ.get("OPENAI_API_KEY", "").strip()
 
-    async def sync_now(self) -> knowledge.SyncStats:
+    async def sync_now(self, *, include_vaults: bool | None = None, embed: bool = True) -> knowledge.SyncStats:
         async with self.sync_lock:
             store_dir = Path(self.ctx.plugin_store_dir) if self.ctx.plugin_store_dir else None
             include_conv = bool(self.ctx.settings.get("index_conversations")) and bool(
                 self.ctx.settings.app_settings.get("keep_history", True)
             )
+            scan_vaults = self._need_vault_sync if include_vaults is None else include_vaults
+            self._need_vault_sync = False
             stats = await asyncio.to_thread(
                 knowledge.sync_local,
                 self.ctx.store,
                 store_dir,
                 self.ctx.main_db,
-                self.vault_folders(),
+                self.vault_folders() if scan_vaults else (),
                 include_conv,
+                include_vaults=scan_vaults,
             )
-            if self.ctx.settings.get("semantic_embeddings") and (key := self._api_key()):
+            if embed and self.ctx.settings.get("semantic_embeddings") and (key := self._api_key()):
                 try:
                     await asyncio.to_thread(knowledge.populate_embeddings, self.ctx.store, key)
                 except Exception as error:  # noqa: BLE001 - optional cloud embeddings never fail sync
@@ -104,12 +117,19 @@ class KnowledgePlugin(BasePlugin):
             self.last_sync = time.monotonic()
             return stats
 
+    def recall(self, query: str) -> str:
+        """Fast synchronous local-only recall snippet for pre-turn context injection."""
+        if self.ctx.is_private() or not query:
+            return ""
+        return knowledge.relevant_context(self.ctx.store, query)
+
     async def _background_sync(self):
         try:
             await asyncio.sleep(SYNC_START_SECS)
             while True:
                 if not self.ctx.is_private():
                     try:
+                        self._need_vault_sync = True
                         await self.sync_now()
                     except Exception as error:  # noqa: BLE001
                         self.ctx.log.warning(f"Knowledge background sync failed: {type(error).__name__}")
@@ -187,8 +207,11 @@ class KnowledgePlugin(BasePlugin):
         if not query:
             return ToolResult("Tell me what to search for.", is_error=True)
 
-        if time.monotonic() - self.last_sync > STALE_SECS:
-            await self.sync_now()
+        if self.last_sync == 0.0:
+            await self.sync_now(include_vaults=True, embed=False)
+        elif time.monotonic() - self.last_sync > STALE_SECS and not self.sync_lock.locked():
+            self._need_vault_sync = True
+            asyncio.create_task(self.sync_now())
 
         raw_sources = args.get("sources") or []
         wanted = {str(s).strip().lower() for s in raw_sources if str(s).strip()} or None

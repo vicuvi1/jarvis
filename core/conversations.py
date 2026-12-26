@@ -65,13 +65,38 @@ class Conversations:
         if time.time() - self.last > GAP_SECS:
             self.current = None
 
-    def begin_if_needed(self) -> bool:
-        """Before a message. True when it starts a new conversation."""
+    def project_of(self, conversation: int | None) -> str:
+        if not conversation:
+            return ""
+        row = self.db.execute(
+            "SELECT COALESCE(project_id, '') FROM conversations WHERE id = ?",
+            (conversation,),
+        ).fetchone()
+        return row[0] if row else ""
+
+    def set_project(self, conversation: int, project_id: str):
+        self.db.execute(
+            "UPDATE conversations SET project_id = ? WHERE id = ?",
+            ((project_id or "").strip(), conversation),
+        )
+
+    def begin_if_needed(self, project_id: str = "") -> bool:
+        """Before a message. True when it starts a new conversation (or switches project channel)."""
         now = time.time()
-        is_new = self.current is None or now - self.last > GAP_SECS
+        clean_proj = (project_id or "").strip()
+        switched_project = (
+            self.current is not None
+            and clean_proj != ""
+            and self.project_of(self.current) not in ("", clean_proj)
+        )
+        is_new = self.current is None or now - self.last > GAP_SECS or switched_project
         if is_new:
             self.current = self.db.execute(
-                "INSERT INTO conversations (title) VALUES (NULL)").lastrowid
+                "INSERT INTO conversations (title, project_id) VALUES (NULL, ?)",
+                (clean_proj,),
+            ).lastrowid
+        elif clean_proj and not self.project_of(self.current):
+            self.set_project(self.current, clean_proj)
         self.last = now
         return is_new
 
@@ -90,14 +115,32 @@ class Conversations:
                                "ORDER BY id", (conversation,)).fetchall()
         return [dict(zip(("ts", "role", "text", "channel"), row, strict=True)) for row in rows]
 
-    def newest(self, limit: int = 40) -> list[dict]:
+    def newest(self, limit: int = 40, project_id: str | None = None) -> list[dict]:
         """The conversations the user said something in, the pinned ones and then the newest."""
+        where = "WHERE role = 'user'"
+        params: list = []
+        if project_id is not None:
+            where += " AND COALESCE(conversations.project_id, '') = ?"
+            params.append(project_id.strip())
+        params.append(limit)
         rows = self.db.execute(
-            "SELECT conversation, MAX(ts), COUNT(*), title, pinned FROM history "
-            "JOIN conversations ON conversations.id = conversation WHERE role = 'user' "
-            "GROUP BY conversation ORDER BY pinned DESC, 2 DESC LIMIT ?", (limit,)).fetchall()
-        return [{"id": number, "ts": ts, "asked": asked, "titled": bool(title), "pinned": bool(pinned),
-                 "title": title or self.first_request(number)} for number, ts, asked, title, pinned in rows]
+            "SELECT conversation, MAX(ts), COUNT(*), title, pinned, COALESCE(conversations.project_id, '') "
+            "FROM history JOIN conversations ON conversations.id = conversation "
+            f"{where} GROUP BY conversation ORDER BY pinned DESC, 2 DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        return [
+            {
+                "id": number,
+                "ts": ts,
+                "asked": asked,
+                "titled": bool(title),
+                "pinned": bool(pinned),
+                "project_id": proj,
+                "title": title or self.first_request(number),
+            }
+            for number, ts, asked, title, pinned, proj in rows
+        ]
 
     def first_request(self, conversation: int) -> str:
         """The first thing the user said that is more than a yes or thanks."""
