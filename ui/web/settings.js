@@ -338,7 +338,7 @@ const PLUGIN_GROUPS = {
   "Getting work done": ["capture", "clipboard", "coding", "documents", "files", "gemini", "hidden_browser", "meetings", "protocols", "routines", "screen", "selection", "tasks"],
   "Phone and calls": ["calls", "companion", "phone", "telegram"],
   "This PC and your home": ["devices", "lights", "media", "pc_health", "system", "windows"],
-  "Jarvis itself": ["conversation", "housekeeping", "interpreter", "modes", "personality", "selfcheck", "stage", "undo", "updates", "watchers"],
+  "Jarvis itself": ["conversation", "growth", "housekeeping", "interpreter", "modes", "personality", "selfcheck", "stage", "undo", "updates", "watchers"],
 };
 
 function pluginGroups(plugins) {
