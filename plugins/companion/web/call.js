@@ -122,6 +122,7 @@ function socketLost(ws) {
   call.ws = call.turn = null;
   if (!call.on) return;
   if (Date.now() - (ws.openedAt || Infinity) > STEADY_MS) openCallSocket();
+  else refresh().catch(() => {}); // the PC hangs up at once on a phone it has forgotten: this finds out
   if (!turn || turn.sounded) return;
   if (shown.has(turn.id)) callSpeak(call.lastReply);
   else awaitOnStream(turn, "Thinking…");
