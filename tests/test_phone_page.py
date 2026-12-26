@@ -762,6 +762,63 @@ async def test_a_call_shows_each_answer_once_and_speaks_the_late_ones(companion,
     await use(companion, USUAL, go, args=FAKE_MICROPHONE)
 
 
+def half_a_second_of_mp3() -> bytes:
+    import io
+
+    import av
+    import numpy as np
+    out = io.BytesIO()
+    with av.open(out, "w", format="mp3") as file:
+        stream = file.add_stream("mp3", rate=24000, layout="mono")
+        frame = av.AudioFrame.from_ndarray(np.zeros((1, 12000), np.int16), format="s16", layout="mono")
+        frame.sample_rate = 24000
+        for packet in [*stream.encode(frame), *stream.encode(None)]:
+            file.mux(packet)
+    return out.getvalue()
+
+
+async def test_a_whole_call_between_the_real_page_and_the_real_server(companion, app, monkeypatch):  # noqa: F811
+    """Nothing of the connection is pretended: only the words heard, the answer and its sound are."""
+    async def hear(audio):
+        assert audio
+        return "What time is it?"
+
+    async def speak(text):
+        return half_a_second_of_mp3()
+
+    async def answer(event):
+        await companion.ctx.bus.publish("reply", {"request_id": event["request_id"], "channel": "phone", "text": "Ten past six."})
+
+    monkeypatch.setattr(companion, "hear", hear)
+    monkeypatch.setattr(companion, "speak", speak)
+    stop = companion.ctx.bus.subscribe("ask", answer, background=True)
+
+    def go(phone):
+        page = phone.page
+        page.click("#call")
+        expect(page.locator("#call-state")).to_have_text("Listening…")
+        while not page.evaluate("call.ws?.readyState === WebSocket.OPEN"):
+            page.wait_for_timeout(50)
+        page.evaluate("""() => {
+          const real = callState;
+          callState = (state, words) => { document.body.dataset.states += ` ${state}`; real(state, words); };
+        }""")
+        for count in (1, 2):
+            page.evaluate("document.body.dataset.states = ''; callState('thinking', ''); endRecording(false); sendCallSentence(new Blob(['a sentence']))")
+            expect(page.locator("#chat .msg.jarvis:not(.waiting)")).to_have_count(count)
+            expect(page.locator("body")).to_have_attribute("data-states", " thinking speaking listening")
+        page.wait_for_timeout(500)
+        assert page.locator("#chat .msg.you").all_inner_texts() == ["What time is it?"] * 2
+        assert page.locator("#chat .msg.jarvis").all_inner_texts() == ["Ten past six."] * 2
+        page.click("#hang-up")
+        assert page.evaluate("!call.on && !call.ws")
+
+    try:
+        await use(companion, USUAL, go, args=(*FAKE_MICROPHONE, "--autoplay-policy=no-user-gesture-required"))
+    finally:
+        stop()
+
+
 async def test_links_shared_text_the_return_key_and_disconnecting(companion, app):  # noqa: F811
     asked = []
 
