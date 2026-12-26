@@ -144,6 +144,8 @@ async def test_without_the_permission_nothing_starts_and_without_a_live_line_the
         page.evaluate("theApp.allowsMicrophone = true; theApp.refuses = { status: 503, error: 'Jarvis can’t take a live call now.' }")
         page.click("#call")  # a call, and Jarvis has no live line (the hub): one sentence, then its answer
         expect(page.locator("#call-state")).to_have_text("Listening…")
+        expect(page.locator("#toast")).to_contain_text("this call takes turns")  # the change of mode is said
+        assert page.evaluate("call.mode") == "turns"
         assert page.evaluate("microphones") == 1 and page.evaluate("Boolean(call.meter && call.recorder)")
         assert page.evaluate("told.find((message) => message.do === 'open').byName") is False
         page.click("#hang-up")

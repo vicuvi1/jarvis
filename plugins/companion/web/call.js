@@ -13,7 +13,8 @@
 const call = { on: false, id: null, stream: null, context: null, meter: null, recorder: null, state: "ready",
                startedAt: 0, loudAt: 0, quietSince: 0, floor: 0.01, timer: null, lock: null, timeout: null,
                ws: null, turn: null, orphan: null, lastReply: "", player: null, playing: null, sound: null,
-               audioAbort: null, line: null, small: false, live: null, byName: false, spokeAt: 0, bargeSince: 0 };
+               audioAbort: null, line: null, small: false, live: null, byName: false, spokeAt: 0, bargeSince: 0,
+               mode: "" }; // mode: "live" (the line) or "turns" (voice messages), "" before either
 const QUIET_MS = 1000;
 const LONGEST_MS = 30000;
 const SHORTEST_MS = 250; // a click or a cough
@@ -76,6 +77,7 @@ async function goLive(mine) {
   if (call.id !== mine) line.close();
   else {
     call.live = line;
+    call.mode = "live";
     if (call.byName) setTimeout(() => call.live === line && line.muted() && toast("Tap the screen once, so you can hear Jarvis."), 1000);
   }
   return true;
@@ -105,6 +107,8 @@ function liveHeard(words, requestId) {
    app's until now. */
 async function takeTurns() {
   if (!call.on || !(call.stream || (await openMic(call.id, true)))) return;
+  if (call.mode !== "turns") toast("No live line to your PC right now, so this call takes turns: one sentence, then its answer.", false, 7000);
+  call.mode = "turns"; // said once per call: it is slower, and what you say goes as a voice message
   startMeter();
   openCallSocket();
   callListen();
@@ -436,6 +440,7 @@ async function wakeCall() {
 function stopCall() {
   if (!call.on) return;
   call.on = false;
+  call.mode = "";
   call.id = null;
   clearInterval(call.timer);
   clearTimeout(call.timeout);

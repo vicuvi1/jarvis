@@ -195,6 +195,8 @@ Haiku, easy to add many plugins over time.
 - Voice preview (`voice/profiles.py` `preview_voice`, `preview`): built from the fields as shown (`voice_draft` in `ui/app.py`) with the
   same `plan_speech` and `make_tts` call as a reply, says who really spoke, saves nothing; the user's names only go to the voice on
   this PC; a voice that is billed (OpenAI, Cartesia) is not previewed. Tests: `tests/test_voice_preview.py`
+- A phone call's mode (`call.mode` in `plugins/companion/web/call.js`): "live" (the WebRTC line) or "turns"; when it has to take turns
+  the page says so once. The live page test asserts "live" before it waits for words, so a fallback fails at once
 - The yes card names the decision (`YES_KINDS` in `ui/web/activity.js`: heading and button per tool, else "Before I do this" /
   "Yes, do it"); a card that is gone never answers again (`answerConfirm`). `email_preview` ends with "No files attached…" when
   the email's words mention an attachment: `google__gmail_send` sends text only. Tests: `tests/test_decisions.py`
