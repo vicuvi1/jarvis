@@ -242,7 +242,7 @@ function filterButton(text, pressed, onClick) {
 }
 
 async function refreshPerformance() {
-  const { rows, cuts, gaps, weeks, start } = await window.pywebview.api.performance();
+  const { rows, cuts, gaps, weeks, start, endings } = await window.pywebview.api.performance();
   const measures = [
     ["turns", "Requests"], ["ms", "Average to audio", " ms"], ["instant", "Instant replies", "%"],
     ["missed", "Missed speech"], ["cuts", "False interruptions"], ["success", "Tool success", "%"],
@@ -275,7 +275,18 @@ async function refreshPerformance() {
   }));
   const cpu = rows.length ? `Jarvis CPU during startup of replies · ${mean(samples("cpu")).toFixed(1)}%. ` : "";
   $("performance-health").textContent = cpu +
-    startLine(start) + `Last 24 hours · ${cuts} speech interruptions · ${gaps} output gaps over 150 ms, including possible pauses.`;
+    startLine(start) + `Last 24 hours · ${cuts} speech interruptions · ${gaps} output gaps over 150 ms, including possible pauses.` + endingsLine(endings);
+}
+
+/* How the last turns ended (since Jarvis started): only counts, never what was said */
+const ENDINGS = {
+  key: "by letting the key go", smart_turn: "after a short pause", silence: "after a long silence",
+  hesitation_wait: "after waiting for a hesitation", no_speech: "with nothing said", limit: "at the longest length",
+  not_my_voice: "as another voice", cancelled: "by Mute",
+};
+function endingsLine(endings) {
+  const parts = Object.entries(endings || {}).map(([why, count]) => `${count} ${ENDINGS[why] || why}`);
+  return parts.length ? ` Turns ended: ${parts.join(", ")}.` : "";
 }
 
 

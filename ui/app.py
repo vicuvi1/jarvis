@@ -9,6 +9,7 @@ import queue
 import threading
 import time
 import webbrowser
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -422,7 +423,8 @@ class Api:
 
     def performance(self) -> dict:
         engine = self._app.engine
-        return {**performance(self._app.db), "weeks": reliability(self._app.db),
+        endings = Counter(capture["ended_by"] for capture in engine.captures) if engine else {}
+        return {**performance(self._app.db), "weeks": reliability(self._app.db), "endings": dict(endings),
                 "start": {"window": self._app.window_ready, **(engine.stages if engine else {})}}
 
     def why_slow(self) -> list[str]:

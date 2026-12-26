@@ -242,6 +242,7 @@ class VoiceEngine:
         self.status = "loading"
         self.checking = self.cancel_check = False
         self.device_index = None
+        self.captures: deque[dict] = deque(maxlen=50)  # see _note_capture
         self.mic_reason = "default"
         self.pair = ""
         self.muted = False
@@ -410,6 +411,7 @@ class VoiceEngine:
         if not await self.gate.cancel():
             return
         if dictated:
+            self._note_capture(False)
             await self._after_dictation(False)
         else:
             self._after_turn(False)
@@ -945,6 +947,7 @@ class VoiceEngine:
         self._cancel_live_words()
         had_speech = await self.gate.release()
         if self.gate.dictated:
+            self._note_capture(had_speech)
             await self._after_dictation(had_speech)
         else:
             self._after_turn(had_speech)
@@ -1148,7 +1151,21 @@ class VoiceEngine:
         self.request = {"request_id": request["request_id"], "channel": request["channel"]}
         self.manager.current_request = dict(self.request)
 
+    def _note_capture(self, had_speech: bool):
+        """How this turn was taken, for "Why wasn't I heard?": the way it opened and ended and
+        a few lengths, kept for the last 50 in memory only. Never words, sound or a voice
+        print, and nothing at all in private chat."""
+        gate = self.gate
+        if self.private or not gate:
+            return
+        capture = {"mode": "dictation" if getattr(gate, "dictated", False) else self.turn_opened_by,
+                   "ended_by": getattr(gate, "ended_by", "") or "key", "had_speech": had_speech,
+                   "waited_ms": getattr(gate, "trailing_ms", None),
+                   "asked_again": bool(getattr(gate, "extended", False))}
+        self.captures.append(capture)
+
     def _after_turn(self, had_speech: bool):
+        self._note_capture(had_speech)
         self._cancel_live_words()
         if not had_speech:
             # A noise can be too short even to reach recognition. Resume only

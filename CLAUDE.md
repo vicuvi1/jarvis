@@ -195,6 +195,9 @@ Haiku, easy to add many plugins over time.
 - Voice preview (`voice/profiles.py` `preview_voice`, `preview`): built from the fields as shown (`voice_draft` in `ui/app.py`) with the
   same `plan_speech` and `make_tts` call as a reply, says who really spoke, saves nothing; the user's names only go to the voice on
   this PC; a voice that is billed (OpenAI, Cartesia) is not previewed. Tests: `tests/test_voice_preview.py`
+- How a turn ended (`gate.ended_by`: key, smart_turn, silence, hesitation_wait, no_speech, limit, not_my_voice, cancelled) and the last
+  50 turns' notes in memory (`engine.captures`, `_note_capture`: never words, nothing in private chat), counted in Settings > Speed.
+  No event is sent for them. Replayed sequences: `tests/test_turn_endings.py`
 - Which microphone (`voice/audio.py` `resolve_microphone` → index and why): the favourite is the one device with exactly its name, else the
   one that agrees up to the 31 letters the audio library keeps; several that fit are never guessed between. `apply_gain` limits
   instead of clipping (only the part that would pass -1 dBFS, 100 ms release; `GAIN_LIMITER = False` is the way back) and
