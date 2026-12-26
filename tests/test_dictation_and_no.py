@@ -70,9 +70,10 @@ def test_words_go_where_their_own_key_sent_them(whole_engine, monkeypatch, lines
         releases.append(asyncio.run_coroutine_threadsafe(engine._release(), engine.loop))
         time.sleep(0.1)
     until = time.monotonic() + 8
-    while time.monotonic() < until and (ears.lines or engine.waiting_for_words):
+    arrived = lambda: sum(one["type"] in ("dictation", "user") for one in list(whole_engine.events))
+    while time.monotonic() < until and (ears.lines or engine.waiting_for_words or arrived() < len(typed + asked)):
         time.sleep(0.05)
-    time.sleep(0.3)
+    time.sleep(0.3)  # one too many would still come now
     events = list(whole_engine.events)
     assert [one["text"] for one in events if one["type"] == "dictation"] == typed
     assert [one["text"] for one in events if one["type"] == "user"] == asked

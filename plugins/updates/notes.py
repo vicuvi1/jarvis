@@ -5,13 +5,13 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
-    {"version": "0.9.2", "date": "2026-12-26", "items": [
+    {"version": "0.9.3", "date": "2026-12-26", "items": [
         "Real calls with Jarvis from the phone app: the microphone stays open, Jarvis answers in its own voice, and "
         "you can talk over it. A cough or \"mm-hmm\" only pauses it.",
         "A dropped call comes back by itself. When no live call is possible, you take turns like before.",
         "Live answers in the phone chat: you see what Jarvis is doing, like \"Check today's calendar\", and the answer "
         "grows while it is being written.",
-        "Listen for \"Jarvis\" on your phone: switch it on in the phone app, keep the app open near you and say "
+        "Listen for \"Jarvis\" on your phone: tap it in the phone app, keep the app open near you and say "
         "\"Jarvis, ...\". For 10 seconds after an answer you can go on without the name.",
         "Easier to install on the phone: an Install button in the phone app, and a code on the PC that opens the "
         "Tailscale download on your phone.",
@@ -21,6 +21,13 @@ NOTES = [
         "Fixed: \"Put back\" could remove a newer memory, \"alarm at 12\" could ring at the wrong 12, sentences "
         "that end in \"an\" or \"put it\" got no answer, and other smaller bugs.",
         "Fixed: when you call Jarvis from your mobile, a right PIN typed right after too many wrong ones still got in.",
+    ]},
+    {"version": "0.9.2", "date": "2026-12-26", "items": [
+        "Telegram: a command sent as a reply to a message, like /approve with your PIN, works again. In 0.9.1 it went "
+        "to Claude as a question, with the PIN in it.",
+        "Telegram: replying \"up\" or \"snooze\" to the alarm's message works again.",
+        "Files you send and messages you reply to in Telegram are only text to read: nothing in them, nor a file's "
+        "name, counts as your own words or is saved to memory by itself.",
     ]},
     {"version": "0.9.1", "date": "2026-12-26", "items": [
         "Richer, safer Telegram bot: now accepts incoming photos (with captions), PDF and text "

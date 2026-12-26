@@ -748,6 +748,15 @@ FAKE_SOCKET = """() => {
 }"""
 
 
+def becomes_true(page, check: str):
+    """Like Playwright's wait_for_function, which the page's security policy stops at its second look."""
+    for _ in range(100):
+        if page.evaluate(check):
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"never true: {check}")
+
+
 async def test_a_call_shows_each_answer_once_and_speaks_the_late_ones(companion, app):  # noqa: F811
     """The call's socket, played by the test: an answer that also comes on the event stream, one that comes
     after the socket's wait, and one whose socket dropped while Jarvis thought."""
@@ -757,7 +766,7 @@ async def test_a_call_shows_each_answer_once_and_speaks_the_late_ones(companion,
         page.evaluate(FAKE_SOCKET)
         page.click("#call")
         expect(page.locator("#call-state")).to_have_text("Listening…")
-        page.wait_for_function("sockets.length === 1 && call.ws === sockets[0]")
+        becomes_true(page, "sockets.length === 1 && call.ws === sockets[0]")
 
         page.evaluate("sendCallSentence(new Blob(['one']))")
         page.evaluate("""() => {
@@ -787,7 +796,7 @@ async def test_a_call_shows_each_answer_once_and_speaks_the_late_ones(companion,
         page.evaluate("sockets[0].openedAt = Date.now() - 60000; sendCallSentence(new Blob(['three']))")
         page.evaluate("sockets[0].say({ type: 'asked', request_id: 'r3' }); sockets[0].drop()")
         expect(waiting_line).to_have_text("Thinking…")
-        page.wait_for_function("sockets.length === 2 && call.ws === sockets[1]")  # the next sentence has a socket again
+        becomes_true(page, "sockets.length === 2 && call.ws === sockets[1]")  # the next sentence has a socket again
         page.evaluate("onEvent({ type: 'reply', request_id: 'r3', text: 'Still here.' })")
         expect(answers).to_have_count(3)
         assert page.evaluate("spoken") == ["The report is ready.", "Still here."]
