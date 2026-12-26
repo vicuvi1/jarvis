@@ -39,7 +39,7 @@ from pathlib import Path
 
 from brain.confirm import CUT_SHORT, is_backchannel, is_stop, needs_no_answer, words_only
 from core import llm, receipts
-from core.actions import action_key
+from core.actions import STILL_GOING, action_key
 from core.alerts import Alert
 from core.continuity import same_scope, worker_scope
 from core.loops import keep_running, spawn
@@ -108,7 +108,57 @@ UPDATE_PLAN = {
             "required": ["text", "done"]}}}, "required": ["steps"]},
 }
 KINDS = ["email_sent", "email_drafted", "event_created", "event_changed", "event_deleted",
-         "file_written", "reminder_set", "timer_set", "todo_added", "note_saved", "answer"]
+         "file_written", "change_suggested", "reminder_set", "timer_set", "todo_added",
+         "note_saved", "answer"]
+KEEP_RECENT_IMAGES = 2
+KEEP_RECENT_TURNS = 6
+MAX_OLD_TOOL_RESULT_CHARS = 2500
+
+
+def prune_worker_messages(messages: list[dict]) -> None:
+    """Keep long worker trajectories within token limits: retain only the newest screenshots
+    and trim oversized tool outputs from older turns without breaking tool_use/tool_result pairs."""
+    image_msg_indices = [
+        idx for idx, msg in enumerate(messages)
+        if msg.get("role") == "user" and isinstance(msg.get("content"), list)
+        and any(
+            isinstance(item, dict) and item.get("type") == "tool_result"
+            and isinstance(item.get("content"), list)
+            and any(isinstance(sub, dict) and sub.get("type") == "image" for sub in item["content"])
+            for item in msg["content"]
+        )
+    ]
+    keep_images = set(image_msg_indices[-KEEP_RECENT_IMAGES:])
+    trim_before = max(1, len(messages) - KEEP_RECENT_TURNS)
+
+    for idx, msg in enumerate(messages):
+        if msg.get("role") != "user" or not isinstance(msg.get("content"), list):
+            continue
+        for item in msg["content"]:
+            if not isinstance(item, dict) or item.get("type") != "tool_result":
+                continue
+            content = item.get("content")
+            if isinstance(content, list):
+                new_blocks = []
+                for sub in content:
+                    if isinstance(sub, dict) and sub.get("type") == "image" and idx not in keep_images:
+                        new_blocks.append({"type": "text", "text": "[Earlier screenshot omitted to save context]"})
+                    elif (
+                        idx < trim_before
+                        and isinstance(sub, dict)
+                        and sub.get("type") == "text"
+                        and isinstance(sub.get("text"), str)
+                        and len(sub["text"]) > MAX_OLD_TOOL_RESULT_CHARS
+                    ):
+                        new_blocks.append({
+                            **sub,
+                            "text": sub["text"][:MAX_OLD_TOOL_RESULT_CHARS] + "\n...[earlier output trimmed]",
+                        })
+                    else:
+                        new_blocks.append(sub)
+                item["content"] = new_blocks
+            elif idx < trim_before and isinstance(content, str) and len(content) > MAX_OLD_TOOL_RESULT_CHARS:
+                item["content"] = content[:MAX_OLD_TOOL_RESULT_CHARS] + "\n...[earlier output trimmed]"
 SET_DELIVERABLES = {
     "name": "set_deliverables",
     "description": "Say what the user will get from this job, right after your first "
@@ -327,6 +377,7 @@ class TasksPlugin(BasePlugin):
         self.notices = set()
         self.asked_parent = set()
         self.asked_price = set()
+        self.queued_approvals: dict[int, list] = {}
         self.desk = Desk(self)
         self.alike = similar
         self.closing = False
@@ -810,7 +861,9 @@ class TasksPlugin(BasePlugin):
         try:
             if not await self.spoken():
                 return
-            lines = [spoken_card(card) for card in board["cards"]]
+            lines = [spoken_card(card) for card in board.get("cards") or []]
+            if not lines:
+                return
             lines[0] = f"{WALK_INTRO.format(title=board['title'])} {lines[0]}"
             for index, line in enumerate(lines):
                 await self.ctx.bus.publish("board_focus", index)
@@ -885,7 +938,7 @@ class TasksPlugin(BasePlugin):
             except (ValueError, TypeError, AttributeError):
                 receipts = []
             jobs.append({"id": f"task-{number}", "goal": goal, "status": status,
-                         "result": result.replace(SPOKEN_END, "\n"), "started": started,
+                         "result": (result or "").replace(SPOKEN_END, "\n"), "started": started,
                          "priority": priority, "parent": parent, "board": bool(board),
                          "step": step, "done": sum(bool(item.get("done")) for item in plan),
                          "total": len(plan), "reviewed": bool(reviewed), "finished": finished,
@@ -1203,6 +1256,7 @@ class TasksPlugin(BasePlugin):
                        "said no to the price.' WHERE id=? AND status='queued'", (time.time(), time.time(), number))
             self.spawn_notice(number)
 
+        self.queued_approvals.setdefault(number, []).append(run)
         notice = asyncio.create_task(self.ctx.bus.publish("ask_yes", {
             "prompt": price_question(guess, goal), "run": run, "declined": declined, "source": "job",
             "job_id": f"task-{number}"}))
@@ -1231,6 +1285,7 @@ class TasksPlugin(BasePlugin):
 
         prompt = (f"Job {parent} ({before[:60]}) was only partly done. Start job {number} "
                   "anyway?")
+        self.queued_approvals.setdefault(number, []).append(run)
         notice = asyncio.create_task(self.ctx.bus.publish("ask_yes", {
             "prompt": prompt, "run": run, "declined": declined, "source": "job",
             "job_id": f"task-{number}"}))
@@ -1262,12 +1317,21 @@ class TasksPlugin(BasePlugin):
                 if job["status"] not in JOB_ACTIVE]
 
     async def change(self, args):
-        found = self.find_job(args.get("job", ""))
+        job_arg = (args.get("job") or "").strip()
+        found = self.find_job(job_arg)
         instruction = str(args["instruction"]).strip()[:500]
         if not instruction:
             return ToolResult("Say what to change.", is_error=True)
-        if args.get("job") and not found:
-            ended = self.ended_job(args["job"])
+        if not job_arg and self.focus:
+            focused = [row for row in found if f"task-{row[0]}" == self.focus or str(row[0]) == str(self.focus)]
+            if len(focused) == 1:
+                found = focused
+            elif not found:
+                ended_focus = self.ended_job(str(self.focus))
+                if len(ended_focus) == 1:
+                    return self.follow_up(ended_focus[0], instruction)
+        if job_arg and not found:
+            ended = self.ended_job(job_arg)
             if len(ended) == 1:
                 return self.follow_up(ended[0], instruction)
         if len(found) != 1:
@@ -1333,6 +1397,8 @@ class TasksPlugin(BasePlugin):
         job = self.active.get(number)
         if job:
             return await job.cancel(args)
+        for run_cb in self.queued_approvals.pop(number, ()):
+            await self.ctx.bus.publish("withdraw_yes", run_cb)
         db.execute("UPDATE tasks SET status='cancelled',finished=?,result='Cancelled before start.' "
                    "WHERE id=?", (time.time(), number))
         await self.notify(number)
@@ -1731,7 +1797,10 @@ class Worker:
 
     async def solve(self, task_id: int, goal: str) -> Outcome:
         """A model answer alone cannot verify side effects."""
-        had_errors = any(a["state"] == "error" for a in self.journal)
+        last_states: dict[str, str] = {}
+        for entry in self.journal:
+            last_states[entry["name"]] = entry["state"]
+        unrecovered_errors = {name for name, state in last_states.items() if state == "error"}
         setting = self.ctx.settings.get
         tools = self.worker_tools() + [ADD_CARD, UPDATE_PLAN, SET_DELIVERABLES]
         if setting("use_computer") and not self.provider:
@@ -1744,6 +1813,7 @@ class Worker:
             await self.wait_while_paused()
             await self.show()
             await self.check_pause()
+            prune_worker_messages(messages)
             response = await self.ask_claude(tools, messages)
             self.ctx.log.info(f"Background task step {step + 1}: {response.stop_reason}, "
                               f"{response.usage.input_tokens} in, "
@@ -1761,7 +1831,7 @@ class Worker:
                     self.progress.status = "verifying"
                     await self.show()
                     return self.verify(answer)
-                if had_errors or any(not item["done"] for item in self.progress.plan):
+                if unrecovered_errors or any(not item["done"] for item in self.progress.plan):
                     return Outcome("partial", f"Review the unfinished steps.{SPOKEN_END}\n{answer}")
                 if unproven := self.unproven():
                     return Outcome("partial", f"I couldn't check {unproven}.{SPOKEN_END}\n{answer}")
@@ -1774,8 +1844,14 @@ class Worker:
             messages.append({"role": "assistant", "content": response.content})
             if answer:
                 self.progress.add_thought(answer[:THOUGHT_CHARS])
+            call_names = {b.id: b.name for b in response.content if b.type == "tool_use"}
             results = await self.run_calls(response.content, goal)
-            had_errors |= any(item.get("is_error", False) for item in results)
+            for item in results:
+                tool_name = call_names.get(item.get("tool_use_id", ""), "")
+                if item.get("is_error", False):
+                    unrecovered_errors.add(tool_name or item.get("tool_use_id", "error"))
+                elif tool_name:
+                    unrecovered_errors.discard(tool_name)
             self.save_progress()
             while self.inbox:
                 results.append({"type": "text", "text": CHANGE_NOTE.format(text=self.inbox.pop(0))})
@@ -2164,7 +2240,14 @@ class Worker:
                 result = await self.run_after_yes(action, tool, args)
             else:
                 result = await self.dispatch(action, args)
-            if not (result.transient and call.name not in CHANGES_NOTHING):
+            if result.transient and result.content == STILL_GOING:
+                action["state"] = "running"
+                result = ToolResult(
+                    f"{STILL_GOING} (Tracked by Jarvis — do not call {call.name} again.)",
+                    is_error=False,
+                    transient=True,
+                )
+            elif not (result.transient and call.name not in CHANGES_NOTHING):
                 action["state"] = "error" if result.is_error else "ok"
             if result.receipt:
                 action["receipt"] = result.receipt

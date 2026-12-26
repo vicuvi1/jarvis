@@ -230,11 +230,14 @@ def cross_channel_context(
         return "", since_id
     current = normalize_channel(current_channel)
     cutoff = time.time() - max_age_secs
+    same_raw = ("", "voice", "typed", "desktop") if current == "desktop" else (current,)
+    placeholders = ",".join("?" for _ in same_raw)
     try:
         rows = db.execute(
             "SELECT id, role, text, COALESCE(channel, '') FROM history "
-            "WHERE ts >= ? AND id > ? ORDER BY id DESC LIMIT ?",
-            (cutoff, since_id, limit * 3),
+            f"WHERE ts >= ? AND id > ? AND LOWER(TRIM(COALESCE(channel, ''))) NOT IN ({placeholders}) "
+            "AND TRIM(COALESCE(text, '')) != '' ORDER BY id DESC LIMIT ?",
+            (cutoff, since_id, *same_raw, limit),
         ).fetchall()
     except sqlite3.Error:
         return "", since_id

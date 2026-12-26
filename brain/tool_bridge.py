@@ -16,6 +16,12 @@ from pipecat.frames.frames import (
 from pipecat.services.llm_service import FunctionCallParams, LLMService
 
 from brain.confirm import ConfirmGate, PendingAction
+from brain.prompts import (
+    NOT_FOR_VOICE,  # noqa: F401
+    SHOWS_THE_SCREEN,
+    SKIP_WHEN_NOT_READY,  # noqa: F401
+    _include_in_voice,
+)
 from core.actions import action_key
 from core.approvals import new_id
 from core.db import log_tool_call
@@ -37,24 +43,8 @@ IMAGE_NOTE = (
 )
 
 
-NOT_FOR_VOICE = ("hidden_browser__", "clock__now")
-SHOWS_THE_SCREEN = {"screen__look", "windows_mcp__Snapshot"}
-SKIP_WHEN_NOT_READY = {
-    "coding", "phone", "todo", "google", "telegram",
-    "lights", "money", "notion", "gemini", "companion", "calls",
-}
-
-
 def tool_sources(manager: PluginManager, mcp=None) -> list:
     return [manager, mcp] if mcp else [manager]
-
-
-def _include_in_voice(full_name: str, owner) -> bool:
-    if full_name.startswith(NOT_FOR_VOICE):
-        return False
-    plugin = getattr(owner, "plugin", None)
-    name = getattr(owner, "name", "")
-    return not (plugin and name in SKIP_WHEN_NOT_READY and plugin.not_ready())
 
 
 def tools_schema(manager: PluginManager, mcp=None) -> ToolsSchema | None:

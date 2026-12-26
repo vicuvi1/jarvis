@@ -206,10 +206,15 @@ class UpdatesPlugin(BasePlugin):
             await self.ctx.bus.publish("announce", self.tell_later)
         wait = CHECK_AFTER_START_SECS
         while True:
-            now = time.time()
-            if now - float(self.saved("checked") or 0) >= wait and now >= self.limited_until and not self.busy():
-                await self.check()
-                wait = CHECK_EVERY_SECS
+            try:
+                now = time.time()
+                if now - float(self.saved("checked") or 0) >= wait and now >= self.limited_until and not self.busy():
+                    await self.check()
+                    wait = CHECK_EVERY_SECS
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:  # noqa: BLE001 - keep update watcher alive
+                self.ctx.log.warning(f"Update check loop failed: {type(error).__name__}")
             await asyncio.sleep(LOOK_EVERY_SECS)
 
     async def look(self) -> str:

@@ -37,7 +37,7 @@ class Mail:
 def found_in(search_text: str) -> list[Mail]:
     """The emails of a gmail_search result."""
     return [Mail(email_id, sender.split("<")[0].strip().strip('"') or sender, address_of(sender), subject.strip(),
-                 preview.strip()) for email_id, sender, subject, _, preview in EMAIL.findall(search_text)]
+                 preview.strip()) for email_id, _, sender, subject, _, preview in EMAIL.findall(search_text)]
 
 
 def sort_into(mails: list[Mail], answer: str) -> bool:

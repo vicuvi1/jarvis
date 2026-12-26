@@ -5,8 +5,8 @@ import re
 from dataclasses import dataclass, replace
 from datetime import datetime
 
+from brain.prompts import LLM_MODEL
 from core.usage import spend_since
-from voice.speech import LLM_MODEL
 
 HAIKU, SONNET, OPUS = LLM_MODEL, "claude-sonnet-5-6", "claude-opus-5-6"
 NAMES = {HAIKU: "Haiku", SONNET: "Sonnet", OPUS: "Opus"}

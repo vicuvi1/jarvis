@@ -102,12 +102,22 @@ class BriefingPlugin(BasePlugin):
     async def watch_mornings(self):
         while True:
             await asyncio.sleep(CHECK_EVERY_SECS)
-            await self.review_when_due()
-            if self.ctx.settings.get("morning_greeting") and greeting_due(
-                    datetime.now(), self.last_greeted(), self.ctx.settings.get("greeting_hour"),
-                    seconds_since_input()):
-                self.ctx.store.execute("INSERT INTO greeted VALUES (?)", (date.today().isoformat(),))
-                await self.ctx.bus.publish("ask", GREETING)
+            try:
+                await self.review_when_due()
+                if (
+                    not self.ctx.is_private()
+                    and self.ctx.settings.get("morning_greeting")
+                    and greeting_due(
+                        datetime.now(), self.last_greeted(), self.ctx.settings.get("greeting_hour"),
+                        seconds_since_input(),
+                    )
+                ):
+                    self.ctx.store.execute("INSERT INTO greeted VALUES (?)", (date.today().isoformat(),))
+                    await self.ctx.bus.publish("ask", GREETING)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:  # noqa: BLE001 - keep daily watcher alive
+                self.ctx.log.warning(f"Briefing loop tick failed: {type(error).__name__}")
 
     def tools(self) -> list[Tool]:
         return [
@@ -161,8 +171,17 @@ class BriefingPlugin(BasePlugin):
         """What isn't set up yet (no city, no Google client) is left out. A part that failed
         is named with its reason, so an unreadable calendar never sounds like a free day."""
         parts = [f"Now: {datetime.now():%A %d %B %Y, %H:%M}", *more]
-        for title, tool in sections:
-            result = await self.ctx.run_tool(tool, {"background": True, **tool_args.get(tool, {})})
+        outcomes = await asyncio.gather(
+            *(self.ctx.run_tool(tool, {"background": True, **tool_args.get(tool, {})})
+              for _, tool in sections),
+            return_exceptions=True,
+        )
+        for (title, tool), result in zip(sections, outcomes, strict=True):
+            if isinstance(result, BaseException):
+                if isinstance(result, asyncio.CancelledError):
+                    raise result
+                self.ctx.log.warning(f"Briefing section {tool} failed: {type(result).__name__}")
+                continue
             if result.empty and tool in ONLY_IF_ANY:
                 continue
             if not result.is_error:

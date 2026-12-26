@@ -56,11 +56,28 @@ def microphone_to_use(chosen: int | None, favourite: str, devices: list[dict]) -
 
 
 NOT_A_MICROPHONE = ("cable output", "vb-audio", "voicemeeter", "steam streaming", "stereo mix", "virtual")
+BLUETOOTH_HANDSFREE = ("hands-free", "hands free", "ag audio", "bthhf", "hfp")
 
 
 def is_real_microphone(name: str) -> bool:
     """False for the devices of audio programs, which carry other apps' sound and never a voice."""
     return not any(word in name.lower() for word in NOT_A_MICROPHONE)
+
+
+def is_bluetooth_handsfree(name: str) -> bool:
+    """True for Windows Bluetooth Hands-Free Profile (HFP) headset mics, which force earbuds out
+    of high-quality A2DP stereo into low-bandwidth mono call audio while the mic is open."""
+    low = (name or "").lower()
+    return any(word in low for word in BLUETOOTH_HANDSFREE)
+
+
+def non_bluetooth_microphone(devices: list[dict]) -> dict | None:
+    """First real, non-Bluetooth-Hands-Free microphone (e.g. laptop array, webcam, USB mic)."""
+    for device in devices:
+        name = str(device.get("name") or "")
+        if name and is_real_microphone(name) and not is_bluetooth_handsfree(name):
+            return device
+    return None
 
 
 def input_devices() -> list[dict]:

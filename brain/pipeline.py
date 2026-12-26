@@ -8,7 +8,6 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
 
 from pipecat.frames.frames import (
     LLMMessagesAppendFrame,
@@ -61,6 +60,13 @@ from brain.intelligence import (
     spent_today,
 )
 from brain.navigation import Navigation
+from brain.prompts import (
+    PLUGIN_DATA_CLOSE,  # noqa: F401
+    VOLATILE_CONTEXT_PLUGINS,
+    plugin_data_blocks,
+    system_prompt,
+    with_time_note,
+)
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
 from core import instant, providers
@@ -99,39 +105,6 @@ DECLINING = re.compile(r"\b(?:mind|never|not|don'?t|forget|everything|whole|noth
                        r"|^(?:it )?all\W*$", re.IGNORECASE)
 
 IDLE_RESET_SECS = 30 * 60
-
-
-def with_time_note(text: str, now: datetime | None = None) -> str:
-    """The transcript as Claude gets it: with the local date and time at the end, so Claude
-    answers time and date questions without a slow round trip to the clock tool."""
-    now = now or datetime.now()
-    return f"{text}\n[Now: {now:%A %d %B %Y, %H:%M}]"
-
-
-PLUGIN_DATA_CLOSE = re.compile(r"</\s*plugin_data\s*>", re.IGNORECASE)
-# Per-turn changing plugin data goes on the user message instead of system_instruction so
-# Anthropic's cached system + tools prefix stays valid across background jobs and file drops.
-VOLATILE_CONTEXT_PLUGINS = frozenset({
-    "tasks", "study", "files", "projects", "second_opinion",
-    "coding", "morning", "modes", "mistakes", "routines",
-})
-
-
-def plugin_data_blocks(contexts: dict[str, str]) -> str:
-    """Each plugin's saved data wrapped in <plugin_data> tags, with closing tags escaped."""
-    parts = []
-    for name, text in contexts.items():
-        text = PLUGIN_DATA_CLOSE.sub("</ plugin_data>", text)
-        parts.append(f'<plugin_data plugin="{name}">\n{text}\n</plugin_data>')
-    return "\n\n".join(parts)
-
-
-def system_prompt(base: str, contexts: dict[str, str]) -> str:
-    """The voice system prompt, then each plugin's saved data (like remembered facts) wrapped
-    in <plugin_data> tags. The data goes last so the cached prefix (tools + base prompt) only
-    changes when the data does."""
-    blocks = plugin_data_blocks(contexts)
-    return f"{base}\n\n{blocks}" if blocks else base
 
 
 OPEN_MICROPHONE_NOTE = "[Open microphone]"

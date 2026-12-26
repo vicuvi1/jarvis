@@ -5,7 +5,9 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
-    {"version": "0.9.3", "date": "2026-12-26", "items": [
+    {"version": "0.9.6", "date": "2026-12-26", "items": [
+        "Jarvis is an Android app now, with its own icon: say \"Jarvis, ...\" with the screen off or while you use "
+        "another app. A notification shows when it listens and has \"Stop listening\". It rests during a phone call.",
         "Real calls with Jarvis from the phone app: the microphone stays open, Jarvis answers in its own voice, and "
         "you can talk over it. A cough or \"mm-hmm\" only pauses it.",
         "A dropped call comes back by itself. When no live call is possible, you take turns like before.",
@@ -21,6 +23,43 @@ NOTES = [
         "Fixed: \"Put back\" could remove a newer memory, \"alarm at 12\" could ring at the wrong 12, sentences "
         "that end in \"an\" or \"put it\" got no answer, and other smaller bugs.",
         "Fixed: when you call Jarvis from your mobile, a right PIN typed right after too many wrong ones still got in.",
+    ]},
+    {"version": "0.9.5", "date": "2026-12-26", "items": [
+        "Bluetooth earbuds audio fix (Galaxy Buds, AirPods, headsets): when Mic is on System "
+        "default and a real PC or webcam mic is available, Jarvis automatically avoids opening "
+        "the Bluetooth Hands-Free mic so Windows keeps your earbuds in crystal-clear stereo "
+        "instead of low-quality call audio; when a Bluetooth mic is used, Jarvis disables double "
+        "WebRTC echo/noise processing and shows a one-line tip in the window.",
+        "Much more reliable 'Jarvis, do this' wake word: hands-free wake word is now enabled by "
+        "default (Ctrl+1 push-to-talk still works too), continuous 'Jarvis do this' commands open "
+        "the turn immediately instead of being dropped when you do not pause after 'Jarvis', hot "
+        "Bluetooth mics no longer clip into square waves before Silero VAD, VAD thresholds are "
+        "tuned for earbuds and reset cleanly after speaking, and natural fillers ('Um, hey Jarvis') "
+        "and phonetic near-misses are recognized.",
+        "More natural voice out of the box: upgraded the default English voice from the older "
+        "Ryan (+6%) to Microsoft's warmer Andrew Multilingual Neural voice (+0%), which sounds "
+        "much more human and handles English and Romanian names naturally.",
+    ]},
+    {"version": "0.9.4", "date": "2026-12-26", "items": [
+        "Fixed: sorting your inbox works again. In 0.9.3 it failed as soon as there were emails to sort.",
+    ]},
+    {"version": "0.9.3", "date": "2026-12-26", "items": [
+        "Bulletproof background worker: long multi-step jobs now prune stale screenshots and "
+        "oversized old tool outputs to prevent token blowups, slow confirmed actions returning "
+        "'Still working on it' no longer falsely abort the job as uncertain, recovered tool "
+        "errors no longer leave finished jobs stuck as partial, 'change_suggested' is supported "
+        "as a deliverable kind, changing a job respects the currently open task focus, cancelling "
+        "a queued job withdraws its pending approvals, and empty report boards no longer crash.",
+        "True Pipecat-free always-on JarvisHub: extracted shared prompts and tool filters into "
+        "brain/prompts.py so headless hub mode starts without importing Pipecat, added the "
+        "'jarvis --hub' and 'jarvis-hub' CLI entry points, wired headless ask_yes, withdraw_yes, "
+        "shared_picture, and phone_control handlers, passed device_id on Companion requests for "
+        "per-device session isolation, and filtered cross-channel history directly in SQL.",
+        "Proactive loop and LLM resilience: daily briefings now run all sections in parallel and "
+        "guard morning checks against private mode and transient errors, the update checker loop "
+        "recovers cleanly from errors, Gmail check-in supports thread-aware reply checks and "
+        "never marks emails checked on invalid AI JSON, and core/llm guards empty provider "
+        "responses and timeouts cleanly.",
     ]},
     {"version": "0.9.2", "date": "2026-12-26", "items": [
         "Telegram: a command sent as a reply to a message, like /approve with your PIN, works again. In 0.9.1 it went "

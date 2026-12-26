@@ -63,7 +63,7 @@ def whole_engine(tmp_path, monkeypatch):
         pass
 
     monkeypatch.setattr(engine_module, "EchoCancellingTransport", lambda params: SimpleNamespace(
-        input=lambda: microphone, output=PassOn, echo=SimpleNamespace(lost_db=lambda: 0.0)))
+        input=lambda: microphone, output=PassOn, echo=SimpleNamespace(lost_db=lambda: 0.0, set_headset_mode=lambda on: None)))
     monkeypatch.setattr(engine_module, "device_pair", lambda index: "Mic / Speakers")
     monkeypatch.setattr(engine_module, "input_devices", lambda: [{"index": 0, "name": "Fake"}])
     monkeypatch.setattr(engine_module, "load_ears", lambda parakeet: wake_word.load_turn_model())

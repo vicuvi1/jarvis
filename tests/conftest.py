@@ -89,6 +89,13 @@ def nothing_opens_on_the_desktop(monkeypatch):
     monkeypatch.setattr(os, "startfile", lambda *args: None, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def nothing_is_full_screen(monkeypatch):
+    """What fills this PC's real screen (a game, a video) never decides a test."""
+    monkeypatch.setattr("core.alerts.full_screen", lambda: False)
+    monkeypatch.setattr("ui.mini.full_screen_in_front", lambda: False)
+
+
 LOCAL_HOSTS = ("127.", "::1", "localhost", "0.0.0.0")
 
 

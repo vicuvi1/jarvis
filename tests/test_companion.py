@@ -113,7 +113,7 @@ async def test_a_question_from_the_phone_gets_only_its_own_answer(companion):
     companion.manager.bus.subscribe("ask", on_ask)
     response = await companion.client.post("/api/ask", json={"text": "What's on today?"}, headers=headers)
     request_id = (await response.json())["request_id"]
-    assert asked == [{"text": "What's on today?", "request_id": request_id, "channel": "phone"}]
+    assert asked == [{"text": "What's on today?", "request_id": request_id, "channel": "phone", "device_id": 1}]
     queue = companion.listen(companion.devices.find(headers["Authorization"][7:]))
     await companion.manager.bus.publish("reply", {"text": "Asked at the PC", "request_id": "pc0000000001"})
     await companion.manager.bus.publish("reply", {"text": "Two meetings.", "request_id": request_id})

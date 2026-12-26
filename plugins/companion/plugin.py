@@ -502,7 +502,7 @@ class CompanionPlugin(BasePlugin):
         request_id = request_id or new_id()
         self.owners[request_id] = device["id"]
         self.log_chat(device["id"], "you", text)
-        question = {"text": text, "request_id": request_id, "channel": "phone"}
+        question = {"text": text, "request_id": request_id, "channel": "phone", "device_id": device["id"]}
         if live:
             question["call"] = device["id"]
         await self.ctx.bus.publish("ask", question)
@@ -681,7 +681,10 @@ class CompanionPlugin(BasePlugin):
         self.log_chat(device["id"], "you", text)
         if asked:
             await asked(request_id)
-        await self.ctx.bus.publish("ask", {"text": text, "request_id": request_id, "channel": "phone"})
+        await self.ctx.bus.publish(
+            "ask",
+            {"text": text, "request_id": request_id, "channel": "phone", "device_id": device["id"]},
+        )
         try:
             reply = await asyncio.wait_for(future, timeout)
             return request_id, reply

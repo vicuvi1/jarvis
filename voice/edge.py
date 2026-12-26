@@ -33,15 +33,15 @@ TTS_ENGINES = {
     "kokoro": "Local voice only",
 }
 EDGE_VOICES = {
+    "en-US-AndrewMultilingualNeural": "Andrew (male, US, natural multilingual)",
+    "en-US-BrianMultilingualNeural": "Brian (male, US, natural multilingual)",
+    "en-AU-WilliamMultilingualNeural": "William (male, AU, natural multilingual)",
+    "en-US-AvaMultilingualNeural": "Ava (female, US, natural multilingual)",
+    "en-US-EmmaMultilingualNeural": "Emma (female, US, natural multilingual)",
     "en-GB-RyanNeural": "Ryan (male, UK)",
     "en-GB-ThomasNeural": "Thomas (male, UK)",
     "en-GB-SoniaNeural": "Sonia (female, UK)",
     "en-GB-LibbyNeural": "Libby (female, UK)",
-    "en-US-BrianMultilingualNeural": "Brian (male, US, multilingual)",
-    "en-US-AndrewMultilingualNeural": "Andrew (male, US, multilingual)",
-    "en-US-AvaMultilingualNeural": "Ava (female, US, multilingual)",
-    "en-US-EmmaMultilingualNeural": "Emma (female, US, multilingual)",
-    "en-AU-WilliamMultilingualNeural": "William (male, AU, multilingual)",
     "en-US-AndrewNeural": "Andrew (male, US)",
     "en-US-GuyNeural": "Guy (male, US)",
     "en-US-AvaNeural": "Ava (female, US)",
@@ -94,7 +94,8 @@ def edge_voice_for(settings: dict) -> str | None:
     if settings["language"] == "ro":
         return settings["edge_voice_ro"] if settings["edge_voice_ro"] in EDGE_VOICES_RO else "ro-RO-EmilNeural"
     if settings["language"] == "en":
-        return settings["edge_voice"] if settings["edge_voice"] in EDGE_VOICES else "en-GB-RyanNeural"
+        return (settings["edge_voice"] if settings["edge_voice"] in EDGE_VOICES
+                else "en-US-AndrewMultilingualNeural")
     return None
 
 

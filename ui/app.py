@@ -2080,6 +2080,14 @@ class JarvisApp:
 
 
 def main():
+    import sys
+
+    if "--hub" in sys.argv[1:]:
+        sys.argv = [sys.argv[0], *[arg for arg in sys.argv[1:] if arg != "--hub"]]
+        from core.hub import main as hub_main
+
+        hub_main()
+        return
     setup_logging()
     problems.catch_everything(LOG_DIR)
     if not single_instance.claim():

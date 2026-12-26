@@ -58,7 +58,7 @@ def test_words_go_where_their_own_key_sent_them(whole_engine, monkeypatch, lines
     monkeypatch.setattr(engine_module, "make_stt", lambda *args: ears)
     monkeypatch.setattr(engine_module, "make_tts", lambda *args: Speaks())
     monkeypatch.setattr(engine_module, "EchoCancellingTransport", lambda params: SimpleNamespace(
-        input=lambda: microphone, output=PassOn, echo=SimpleNamespace(lost_db=lambda: 0.0)))
+        input=lambda: microphone, output=PassOn, echo=SimpleNamespace(lost_db=lambda: 0.0, set_headset_mode=lambda on: None)))
     engine.run(engine._restart(whole_engine.settings.all(), "key"))
     time.sleep(0.5)  # until the new pipeline runs
     del whole_engine.events[:]

@@ -72,7 +72,13 @@ from core.replies import listed_sources, spoken_part, without_next_steps
 from core.turns import TurnLog
 from core.usage import log_usage
 from core.work import Work
-from voice.audio import input_devices, is_real_microphone, microphone_to_use
+from voice.audio import (
+    input_devices,
+    is_bluetooth_handsfree,
+    is_real_microphone,
+    microphone_to_use,
+    non_bluetooth_microphone,
+)
 from voice.corrections import apply_corrections
 from voice.custom_words import CustomWords, fix_words, parse_words
 from voice.delivery import speak_names
@@ -559,11 +565,24 @@ class VoiceEngine:
             self.plugins_loaded = True
             self.stages["plugins"] = round(time.perf_counter() - began, 1)
             spawn(self._start_mcp(), "MCP servers")
-        if not await asyncio.to_thread(input_devices):
+        devices = await asyncio.to_thread(input_devices)
+        if not devices:
             raise NoMicrophone(NO_MICROPHONE)
         self.session = aiohttp.ClientSession()
         self.device_index = await asyncio.to_thread(self._microphone, settings)
         self.pair = await asyncio.to_thread(device_pair, self.device_index)
+        mic_name = self._microphone_name()
+        bt_hfp = is_bluetooth_handsfree(mic_name)
+        pc_mic = non_bluetooth_microphone(devices) if bt_hfp else None
+        if bt_hfp and pc_mic and settings["input_device"] is None and not (settings.get("favourite_mic") or ""):
+            logger.info(
+                f"Audio: avoiding Bluetooth Hands-Free mic '{mic_name}'; using '{pc_mic['name']}' "
+                "so earbuds stay in high-quality A2DP stereo"
+            )
+            self.device_index = pc_mic["index"]
+            self.pair = await asyncio.to_thread(device_pair, self.device_index)
+            bt_hfp = False
+            pc_mic = None
         language = self.language = settings["language"]
         edge, edge_mode = edge_for(settings)
         online_tts = bool(edge) or edge_mode in ("openai", "cartesia")
@@ -594,7 +613,14 @@ class VoiceEngine:
             self.gate.on_stranger = lambda: self.on_event({"type": "stranger"})
         self.gate.apply_profile(self.manager.app_settings.get("audio_profiles").get(self.pair, {}))
         self.gate.on_speakers = is_speaker_output(self.pair)
-        self.on_event({"type": "audio_profile", "speakers": self.gate.on_speakers, "pair": self.pair})
+        transport.echo.set_headset_mode(not self.gate.on_speakers and bool(self.pair))
+        self.on_event({
+            "type": "audio_profile",
+            "speakers": self.gate.on_speakers,
+            "pair": self.pair,
+            "bluetooth_hfp": bt_hfp,
+            "pc_mic": pc_mic["name"] if pc_mic else "",
+        })
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
         cloud = {"openai": "OpenAI gpt-4o-mini-tts", "cartesia": "Cartesia Sonic"}.get(edge_mode)

@@ -220,6 +220,7 @@ def desk(whole_engine, monkeypatch):  # noqa: F811
     """The whole engine again, with speakers that count and a voice that takes its time."""
     engine, card = whole_engine.engine, SoundCard()
     quiet_echo = SimpleNamespace(lost_db=lambda: 0.0, played=lambda audio, rate: None, clear_played=lambda: None,
+                                 set_headset_mode=lambda on: None,
                                  canceller=SimpleNamespace(set_stream_delay_ms=lambda ms: None))
 
     def output():
@@ -470,6 +471,7 @@ async def test_the_offer_needs_a_paired_phone_and_an_engine(companion):  # noqa:
     response = await companion.client.post("/api/call/offer", json=offer, headers=headers)
     assert await response.json() == {"type": "answer", "sdp": "v=0"}
     device = companion.phones()[0]["id"]
-    assert asked == [{"text": "What time is it?", "request_id": "live00000001", "channel": "phone", "call": device}]
+    assert asked == [{"text": "What time is it?", "request_id": "live00000001", "channel": "phone",
+                      "device_id": device, "call": device}]
     companion.manager.private = True
     assert (await companion.client.post("/api/call/offer", json=offer, headers=headers)).status == 403

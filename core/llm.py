@@ -108,7 +108,7 @@ async def complete(messages: list, *, system: str, model: str, max_tokens: int,
             reply = await ask_claude(messages, system, model, max_tokens, tools, effort, thinking,
                                      fallbacks, cache, betas, client, timeout, retries, api_key)
     except (anthropic.APIConnectionError, openai.APIConnectionError,
-            anthropic.InternalServerError, openai.InternalServerError) as error:
+            anthropic.InternalServerError, openai.InternalServerError, TimeoutError) as error:
         raise LLMUnavailable("offline", str(error)) from error
     except (anthropic.RateLimitError, openai.RateLimitError) as error:
         raise LLMUnavailable("limit", str(error)) from error
@@ -179,6 +179,8 @@ async def ask_other(messages, system, max_tokens, tools, provider, client, timeo
     finally:
         if own:
             await client.close()
+    if not getattr(response, "choices", None):
+        raise LLMUnavailable("offline", "Provider returned an empty response.")
     choice = response.choices[0]
     content = []
     if choice.message.content:
@@ -194,7 +196,7 @@ async def ask_other(messages, system, max_tokens, tools, provider, client, timeo
     prompt, reply = (counts.prompt_tokens or 0, counts.completion_tokens or 0) if counts else (0, 0)
     details = getattr(counts, "prompt_tokens_details", None)
     cached = getattr(details, "cached_tokens", 0) or 0
-    usage = Usage(prompt - cached, reply, cached)
+    usage = Usage(max(0, prompt - cached), reply, cached)
     stop = STOP_REASONS.get(choice.finish_reason, choice.finish_reason or "end_turn")
     return Reply(content, stop, provider["model"], usage, providers.dollars(provider, prompt, reply))
 

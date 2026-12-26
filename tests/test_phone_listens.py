@@ -21,7 +21,7 @@ from tests.test_live_call import (  # noqa: F401
     until,
 )
 from tests.test_phone_app import app  # noqa: F401
-from tests.test_phone_page import FAKE_MICROPHONE, SMALLEST, USUAL, becomes_true, use
+from tests.test_phone_page import FAKE_MICROPHONE, SMALLEST, USUAL, use, wait_until
 from tests.test_whole_engine import whole_engine  # noqa: F401
 from voice.engine import HEARD_AT_THE_PC
 from voice.live_call import LiveCall
@@ -154,7 +154,7 @@ async def test_the_page_listens_until_it_is_switched_off(companion, app, tmp_pat
         page.click("#hang-up")
         expect(page.locator("#call-screen")).to_be_hidden()
         assert not page.evaluate("call.on") and page.evaluate("localStorage.getItem('jarvis-listen')") is None
-        becomes_true(page, "!history.state?.over")  # the closed screen's step back in the history is done
+        wait_until(page, "!history.state?.over")  # the closed screen's step back in the history is done
         page.reload()
         expect(page.locator("#connection")).to_have_text("Connected")
         assert not page.evaluate("call.on")
