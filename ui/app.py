@@ -62,6 +62,7 @@ from ui.chat_tools import ChatTools
 from ui.dictated import Dictated
 from ui.everything import catalog
 from ui.explain import explain_request, selected_text
+from ui.growth import growth
 from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS, HoldButton, HoldHotkey, number_key_vk
 from ui.made_files import preview_url, video_url
 from ui.mini import MiniJarvis, other_app_full_screen
@@ -555,6 +556,9 @@ class Api:
     def dashboard(self) -> dict:
         return self._app.dashboard()
 
+    def growth(self, action: str, value=None) -> dict:
+        return growth(self._app, action, value)
+
     def talk_log(self) -> dict:
         return self._app.talk_log()
 
@@ -681,6 +685,8 @@ class JarvisApp:
         self.media: list[Path] = []
         self.manager.bus.subscribe("board_focus", self.focus_card)
         self.manager.bus.subscribe("stage", self.show_stage)
+        self.manager.bus.subscribe("open_growth", self.open_growth)
+        self.manager.bus.subscribe("growth_stopped", self.growth_stopped)
         self.manager.bus.subscribe("make_room", self.make_room)
         from ui.live_overlay import LiveOverlay
         self.live_overlay = LiveOverlay(self.answer_approval)
@@ -959,6 +965,15 @@ class JarvisApp:
         if on and not self.visible:
             self.show_window()
         self.send({"type": "stage", "on": on})
+
+    async def open_growth(self, _):
+        if not self.manager.private:
+            if not self.visible:
+                self.show_window()
+            self.send({"type": "open_growth"})
+
+    async def growth_stopped(self, _):
+        self.send({"type": "growth_stopped"})
 
     async def make_room(self, _):
         """Live mode works on the screen: Jarvis's own window goes to the tray."""
@@ -1568,7 +1583,7 @@ class JarvisApp:
         midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         return {
             "questions": len(self.questions()),
-            "spent": spend_report(self.db, midnight)["total"],
+            "spent": spend_report(self.db, midnight, include_growth=False)["total"],
             "limit": self.settings.get("daily_limit"),
         }
 

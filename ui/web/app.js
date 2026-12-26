@@ -132,6 +132,8 @@ const jarvis = {
     else if (event.type === "board") showBoard(event.board);
     else if (event.type === "media") showMedia(event);
     else if (event.type === "board_focus") focusCard(event.index);
+    else if (event.type === "open_growth" && !state?.private) $("growth-button").click();
+    else if (event.type === "growth_stopped") document.dispatchEvent(new Event("growth-stopped"));
     else if (event.type === "stage") setStage(event.on);
     else if (event.type === "open_mini_chat") {
       closePanels();
@@ -585,7 +587,7 @@ function showHome(on) {
   usedAt = Date.now();
   if (atHome() === on && !atThings()) return;
   stayAwake();
-  document.body.classList.remove("at-things", "at-protocols", "at-everything");
+  document.body.classList.remove("at-things", "at-protocols", "at-everything", "at-growth");
   document.body.classList.toggle("at-home", on);
   showHeadline();
   showAskBox();
@@ -598,7 +600,7 @@ function showPage(...names) {
   closePanels();
   stayAwake();
   usedAt = Date.now();
-  document.body.classList.remove("at-home", "at-protocols", "at-everything");
+  document.body.classList.remove("at-home", "at-protocols", "at-everything", "at-growth");
   document.body.classList.add("at-things", ...names);
   showMakes(false);
   renderRuns();
@@ -1130,7 +1132,7 @@ function flushStreamReply() {
 
 function addReplyText(text) {
   if (!currentReply && !$("confirm").hidden && text.trim() === $("confirm").dataset.prompt) return;
-  if (!currentReply) currentReply = addMessage("jarvis", "");
+  if (!currentReply) currentReply = addMessage("jarvis", "", new Date(), !document.body.classList.contains("at-growth"));
   currentReply.raw += text;
   $("thinking").hidden = true;
   if (!streamRenderRaf) streamRenderRaf = requestAnimationFrame(flushStreamReply);

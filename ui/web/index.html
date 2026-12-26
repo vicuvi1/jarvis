@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="simple.css">
   <link rel="stylesheet" href="updates.css">
   <link rel="stylesheet" href="glass.css">
+  <link rel="stylesheet" href="growth.css">
 </head>
 <body class="at-home" data-state="loading">
   <!-- The room behind the glass, and the glass (glass.css) -->
@@ -60,6 +61,7 @@
         <button id="offline-brief" type="button" class="place" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 7l8 6 8-6"/></svg>Inbox briefing · Sample</button>
         <button id="protocols-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h4m4 0h6M5 12h9m4 0h1M5 18h2m4 0h8"/></svg>All protocols</button>
         <button id="your-phone-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg>Your phone</button>
+        <button id="growth-button" type="button" class="place" aria-keyshortcuts="Control+G" title="Growth (Ctrl + G)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M5 14l5-5 4 3 6-7M14 5h6v6"/></svg>Growth</button>
         <button id="activity-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Activity</button>
         <button id="everything-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M18 6l-2.5 2.5m-7 7L6 18"/></svg>What I can do</button>
         <button id="about-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0"/></svg>About you<b id="about-count"></b></button>
@@ -200,6 +202,43 @@
           <ul id="routines" class="memories"></ul>
           <button id="new-routine" type="button" class="idea">New protocol…</button>
         </div>
+      </div>
+    </section>
+
+    <section id="growth" class="things" aria-labelledby="growth-title">
+      <div class="growth-head">
+        <div><h2 id="growth-title">Growth</h2><p id="growth-status" role="status"></p></div>
+        <button id="growth-switch" type="button" role="switch" aria-checked="false" aria-label="Watch for problems" hidden></button>
+      </div>
+      <p id="growth-error" role="alert"></p>
+      <div id="growth-content" hidden>
+        <section class="thing-card">
+          <div class="growth-head">
+            <h3>Growth spending</h3>
+            <button id="growth-edit" type="button" class="idea" aria-expanded="false" aria-controls="growth-limits">Edit limits</button>
+          </div>
+          <div id="growth-money"></div>
+          <form id="growth-limits" class="things-tools" hidden>
+            <label>Daily ($) <input id="growth-daily" type="number" min="0" max="999999" step="0.01" required></label>
+            <label>Monthly ($) <input id="growth-monthly" type="number" min="0" max="999999" step="0.01" required></label>
+            <button class="idea">Save limits</button>
+          </form>
+          <p id="growth-cost"></p>
+        </section>
+        <section class="thing-card">
+          <div class="growth-head"><h3>Ideas</h3><span id="growth-count"></span></div>
+          <form id="growth-add" class="things-tools">
+            <input id="growth-wish" maxlength="300" placeholder="What should Jarvis do better?" aria-label="New idea" required>
+            <button class="idea">Add idea</button>
+          </form>
+          <div id="growth-list"></div>
+        </section>
+        <section class="thing-card">
+          <div class="growth-head"><h3>Weekly report</h3><span>Last 7 days</span></div>
+          <div id="growth-stats"></div>
+          <p id="growth-sample"></p>
+          <p id="growth-exam"></p>
+        </section>
       </div>
     </section>
 
@@ -1375,6 +1414,7 @@
   <script src="previews.js"></script>
   <script src="protocol_parts.js"></script>
   <script src="protocols.js"></script>
+  <script src="growth.js"></script>
   <script src="everything.js"></script>
   <script src="appearance.js"></script>
   <script src="commands.js"></script>

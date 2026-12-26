@@ -50,10 +50,23 @@ def main() -> None:
     parser.add_argument("--json", type=Path, help="save the raw results here")
     parser.add_argument("--against", type=Path, help="results of the old code (--json output)")
     parser.add_argument("--failures", action="store_true", help="list the items that went wrong")
+    parser.add_argument("--growth", action="store_true", help="Save this build's full score for Growth")
     args = parser.parse_args()
+    if args.growth and args.split != "all":
+        parser.error("Growth needs the full exam.")
     logger.remove()
     corpus = harness.load_corpus()
     results = asyncio.run(harness.run_corpus(corpus, args.split))
+    if args.growth:
+        from core.build import build_id
+        from plugins.growth.report import EXAM
+
+        items = {item["id"]: item for item in corpus["items"]}
+        verdicts = [harness.judge(items[row["id"]], row) for row in results]
+        correct = sum(v["target_ok"] and not v["false_action"] for v in verdicts)
+        EXAM.parent.mkdir(parents=True, exist_ok=True)
+        EXAM.write_text(json.dumps({"build": build_id(), "correct": correct, "total": len(results)}),
+                        encoding="utf-8")
     if args.json:
         args.json.write_text(json.dumps(results, indent=1), encoding="utf-8")
     print(f"Corpus {corpus['version']}, split {args.split}: {len(results)} sentences\n")

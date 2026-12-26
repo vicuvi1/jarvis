@@ -71,10 +71,12 @@ def add_up(calls: list[dict], label) -> list[dict]:
     return sorted(groups.values(), key=lambda group: (-group["dollars"], -group["calls"]))
 
 
-def spend_report(db: sqlite3.Connection, since: float) -> dict:
+def spend_report(db: sqlite3.Connection, since: float, *, include_growth=True) -> dict:
     """Everything the Spending panel shows: the total, what it went to, which AI got it, each
     day, and the newest calls."""
     calls = calls_since(db, since)
+    if not include_growth:
+        calls = [call for call in calls if call["source"] != "growth"]
     days = add_up(calls, lambda call: datetime.fromtimestamp(call["ts"]).strftime("%Y-%m-%d"))
     return {
         "total": (add_up(calls, lambda call: "total") or [None])[0],
@@ -97,4 +99,6 @@ def budget_reached(db, settings) -> bool:
     if not limit or not settings.get("pause_paid_jobs"):
         return False
     midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-    return sum(spend_since(db, midnight.timestamp()).values()) >= limit
+    spent = spend_since(db, midnight.timestamp())
+    spent.pop("growth", None)
+    return sum(spent.values()) >= limit

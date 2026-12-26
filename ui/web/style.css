@@ -127,7 +127,7 @@ h3 { margin: 0; font: 600 var(--fs-ui)/1.35 var(--display); color: var(--text); 
 }
 .place svg { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .place:hover, .place[aria-pressed="true"] { background: var(--fill-strong); color: var(--text); }
-.at-things:not(.at-protocols, .at-everything) #things-button, .at-protocols #protocols-button, .at-everything #everything-button { background: var(--fill-strong); color: var(--text); }
+.at-things:not(.at-protocols, .at-everything, .at-growth) #things-button, .at-protocols #protocols-button, .at-everything #everything-button { background: var(--fill-strong); color: var(--text); }
 .place[hidden] { display: none; }
 .place b { margin-left: auto; color: var(--faint); font-size: var(--fs-caption); font-weight: 500; font-variant-numeric: tabular-nums; }
 .place b.warn { color: var(--warning); }
@@ -135,7 +135,7 @@ h3 { margin: 0; font: 600 var(--fs-ui)/1.35 var(--display); color: var(--text); 
 
 /* My things */
 .things { display: none; flex: 1; min-height: 0; width: 100%; flex-direction: column; align-items: center; padding: 6px 0 18px; overflow-y: auto; }
-.at-things:not(.at-protocols, .at-everything) #things, .at-protocols #protocols, .at-everything #everything { display: flex; }
+.at-things:not(.at-protocols, .at-everything, .at-growth) #things, .at-protocols #protocols, .at-everything #everything { display: flex; }
 .things { mask-image: linear-gradient(#000 calc(100% - 48px), transparent); }
 .things > * { width: var(--column); flex: none; }
 .things h2 { margin: 0 0 14px; font: 500 clamp(28px, 4.4vh, var(--fs-display))/1.16 var(--display); letter-spacing: -0.012em; }

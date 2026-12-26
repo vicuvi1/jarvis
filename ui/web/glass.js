@@ -9,7 +9,7 @@ const pillPlaces = new Map(); // group -> { index, edges }, where its pill lies 
 function chosenIn(group) {
   if (!group.matches(".rail")) return group.querySelector('[aria-pressed="true"], [aria-selected="true"], [aria-current="page"], .on');
   const at = (name) => document.body.classList.contains(name);
-  if (at("at-protocols") || at("at-everything")) return group.querySelector("#more-button");
+  if (at("at-protocols") || at("at-everything") || at("at-growth")) return group.querySelector("#more-button");
   if (at("at-things")) return group.querySelector("#things-button");
   return group.querySelector('.channels [aria-pressed="true"]') || group.querySelector("#home-button");
 }

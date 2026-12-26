@@ -1,0 +1,75 @@
+"""A local check of the existing mistakes ledger, with no duplicate of the user's words."""
+import threading
+import time
+
+from core import mistakes
+from plugins.growth import ideas, purse, report
+
+INTERVAL = 60
+PAUSED = {"private": True}
+
+
+class Watcher:
+    def __init__(self, ctx):
+        self.ctx = ctx
+        self.lock = threading.RLock()
+        self.checked = None
+        self.closed = False
+        ctx.store.executescript("""
+            CREATE TABLE IF NOT EXISTS controls (
+                id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER, daily INTEGER, monthly INTEGER);
+            INSERT OR IGNORE INTO controls VALUES (1, 1, 100, 1000);
+            CREATE TABLE IF NOT EXISTS ideas (key TEXT PRIMARY KEY, until REAL);
+        """)
+
+    def enabled(self):
+        return bool(self.ctx.store.execute("SELECT enabled FROM controls").fetchone()[0])
+
+    def check(self):
+        with self.lock:
+            if self.closed or self.ctx.is_private() or not self.enabled():
+                return
+            now = time.time()
+            mistakes.collect(self.ctx.main_db, now)
+            self.checked = now
+
+    def page(self, action, value=None):
+        """Serialize the desktop and the minute timer. Never retain a snapshot after deletion."""
+        with self.lock:
+            if self.closed or self.ctx.is_private():
+                return PAUSED
+            store, db = self.ctx.store, self.ctx.main_db
+            if action == "toggle":
+                if type(value) is not bool:
+                    raise ValueError("Choose on or off.")
+                store.execute("UPDATE controls SET enabled=?", (int(value),))
+                self.checked = None
+            if not self.enabled():
+                return {"enabled": False}
+            now = time.time()
+            if action == "limits":
+                if not isinstance(value, dict):
+                    raise ValueError("Enter both spending limits.")
+                store.execute("UPDATE controls SET daily=?, monthly=?",
+                              (purse.cents(value.get("daily")), purse.cents(value.get("monthly"))))
+            if action == "add":
+                if not isinstance(value, str) or not 1 <= len(value.strip()) <= 300:
+                    raise ValueError("Write an idea of up to 300 characters.")
+                mistakes.add_idea(db, "", value.strip())
+            if not self.checked or now - self.checked >= INTERVAL:
+                self.check()
+            if self.ctx.is_private():
+                return PAUSED
+            end = self.checked - mistakes.SETTLED_SECS
+            week, duplicates = report.week(db, end)
+            previous, _ = report.week(db, end - report.WEEK)
+            ranked = ideas.ranked(db, store, end, duplicates, now)
+            if action in ("later", "never"):
+                if not any(one["key"] == value for one in ranked):
+                    raise ValueError("This idea is no longer available.")
+                until = now + report.WEEK if action == "later" else None
+                store.execute("INSERT OR REPLACE INTO ideas VALUES (?, ?)", (value, until))
+                ranked = [one for one in ranked if one["key"] != value]
+            return PAUSED if self.ctx.is_private() else {
+                "enabled": True, "checked": self.checked, "ideas": ranked, "week": week,
+                "previous": previous, "exam": report.exam(), "budget": purse.balance(db, store, now)}

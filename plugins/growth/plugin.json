@@ -1,0 +1,8 @@
+{
+  "name": "growth",
+  "version": "1.0.0",
+  "description": "Groups recurring problems in your talk log and shows a weekly report. Works locally and pauses in private chat.",
+  "class": "GrowthPlugin",
+  "enabled": true,
+  "permissions": ["maintenance"]
+}
