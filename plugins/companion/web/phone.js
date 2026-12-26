@@ -347,6 +347,61 @@ $("install-later").onclick = () => {
   showInstall();
 };
 
+/* A newer Android app. It came with Jarvis on the PC; a tap lets the app fetch it there, and Android
+   puts it in the place of the old one (android/, AppUpdate.kt). */
+let ownApp = ""; // the version of the app this page runs in; "" in a browser and in the first app
+let updating = false;
+let atAndroid = false; // the app has the update and Android is putting it in, or asks first
+
+function newer(one, other) {
+  const [a, b] = [one, other].map((version) => version.split(".").map(Number));
+  const at = a.findIndex((number, i) => number !== b[i]);
+  return at >= 0 && a[at] > b[at];
+}
+
+const appUpdate = () => Boolean(ownApp && state?.app && newer(state.app, ownApp));
+
+function showAppUpdate() {
+  const there = appUpdate();
+  $("app-update").hidden = !(updating || (there && localStorage.getItem("jarvis-app-later") !== state.app));
+  $("app-update").querySelector(".answers").hidden = updating;
+  if (!updating) {
+    $("app-update-title").textContent = "New update ready";
+    $("app-update-words").textContent = there ? `Jarvis ${state.app} for this phone.` : "";
+  }
+  $("app-option").hidden = !ownApp;
+  $("app-option-words").textContent = there ? `You have ${ownApp}. ${state.app} is ready.` : `Version ${ownApp}, the newest one for your PC.`;
+  $("app-option-now").hidden = !there;
+  $("app-option-now").disabled = updating;
+}
+
+function updateApp() {
+  updateGoesOn({ percent: 0 });
+  tellApp({ do: "update" });
+}
+
+/* From the app: how far it is, or that it is over without an update, and why ("" when the user said no). */
+function updateGoesOn({ percent, over, problem }) {
+  updating = !over;
+  atAndroid = updating && percent === 100;
+  $("app-update-title").textContent = "Updating Jarvis…";
+  $("app-update-words").textContent = percent < 100 ? `Getting it from your PC, ${percent} %` : "Jarvis closes when it is done. If Android asks, tap Update.";
+  showAppUpdate();
+  if (problem) toast(problem, true);
+}
+
+$("app-update-now").onclick = $("app-option-now").onclick = updateApp;
+$("app-update-later").onclick = () => { // it stays in Settings, and the next version asks again
+  localStorage.setItem("jarvis-app-later", state.app);
+  showAppUpdate();
+};
+// Back from Android's settings without an update: the button is there again
+document.addEventListener("visibilitychange", () => !document.hidden && atAndroid && updateGoesOn({ over: true }));
+if (inApp) addEventListener("DOMContentLoaded", async () => {
+  ownApp = await appVersion();
+  showAppUpdate();
+});
+
 async function pushNow() {
   if (!canPush()) return null;
   const worker = await navigator.serviceWorker.getRegistration();

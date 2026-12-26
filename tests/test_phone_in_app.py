@@ -5,16 +5,17 @@ import asyncio
 
 from playwright.sync_api import expect, sync_playwright
 
+from plugins.companion import phone_app
 from tests.test_companion import companion  # noqa: F401
 from tests.test_first_plugins import jarvis  # noqa: F401
 from tests.test_phone_app import app  # noqa: F401
-from tests.test_phone_page import FAKE_MICROPHONE, GALAXY, Phone
+from tests.test_phone_page import FAKE_MICROPHONE, GALAXY, Phone, use
 
 # What the app puts into the page: window.jarvisApp. The stand-in answers like the app and notes what it was told.
 THE_APP = """() => {
   window.told = [];
   window.microphones = 0;
-  window.theApp = { allowsMicrophone: true, refuses: null, connects: true };
+  window.theApp = { allowsMicrophone: true, refuses: null, connects: true, version: "0.9.8" };
   const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   navigator.mediaDevices.getUserMedia = (wanted) => { microphones += 1; return real(wanted); };
   window.jarvisApp = {
@@ -25,6 +26,7 @@ THE_APP = """() => {
       told.push(message);
       const answer = (reply) => setTimeout(() => this.say(reply), 20);
       if (message.do === "microphone") answer({ type: "microphone", ok: theApp.allowsMicrophone });
+      if (message.do === "version" && theApp.version) answer({ type: "version", version: theApp.version });
       if (message.do === "listens") answer({ type: "listens", on: sessionStorage.getItem("app-listens") === "yes" });
       if (message.do === "open" && theApp.refuses) answer({ type: "open", ok: false, ...theApp.refuses });
       else if (message.do === "open") {
@@ -201,3 +203,88 @@ async def test_a_file_is_saved_by_the_app_and_leaving_tells_it(companion, app, t
         expect(page.locator("#pair")).to_be_visible()
 
     await in_the_app(companion, go)
+
+
+def with_app(monkeypatch, folder, *versions):
+    """The Android app that came with this Jarvis."""
+    (folder / "phone").mkdir()
+    for version in versions:
+        (folder / "phone" / f"Jarvis-{version}.apk").write_bytes(f"app {version}".encode())
+    monkeypatch.setattr(phone_app, "FOLDER", folder / "phone")
+
+
+async def test_a_newer_app_is_offered_and_a_tap_updates_it(companion, app, tmp_path, monkeypatch):  # noqa: F811
+    with_app(monkeypatch, tmp_path, "0.9.9", "0.9.10")
+
+    def go(phone):
+        page = phone.page
+        card, words = page.locator("#app-update"), page.locator("#app-update-words")
+        expect(card).to_be_visible()
+        expect(card).to_contain_text("New update ready")
+        expect(words).to_have_text("Jarvis 0.9.10 for this phone.")
+        assert phone.sticks_out() == []
+        page.click("#app-update-later")
+        expect(card).to_be_hidden()
+        page.reload()  # "Later" holds for this version, and Settings still has it
+        expect(page.locator("#connection")).to_have_text("Connected")
+        phone.open("settings")
+        expect(page.locator("#app-option-words")).to_have_text("You have 0.9.8. 0.9.10 is ready.")
+        assert not card.is_visible() and phone.sticks_out() == []
+        page.click("#app-option-now")
+        assert page.evaluate("told.at(-1)") == {"do": "update"}
+        phone.open("chat")
+        page.evaluate("jarvisApp.say({ type: 'update', percent: 40, over: false, problem: '' })")
+        expect(words).to_have_text("Getting it from your PC, 40 %")
+        assert not page.is_visible("#app-update-now")
+        page.evaluate("jarvisApp.say({ type: 'update', percent: 100, over: false, problem: '' })")
+        expect(words).to_contain_text("If Android asks, tap Update")
+        page.evaluate("localStorage.removeItem('jarvis-app-later')")
+        page.evaluate("jarvisApp.say({ type: 'update', percent: 0, over: true, problem: 'Your phone blocked the update.' })")
+        expect(page.locator("#toast")).to_have_text("Your phone blocked the update.")
+        expect(card).to_contain_text("New update ready")  # and it can be tried again
+        page.click("#app-update-now")
+        assert page.evaluate("told.at(-1)") == {"do": "update"}
+
+    await in_the_app(companion, go)
+
+
+async def test_the_newest_app_offers_nothing(companion, app, tmp_path, monkeypatch):  # noqa: F811
+    with_app(monkeypatch, tmp_path, "0.9.8")
+
+    def go(phone):
+        page = phone.page
+        phone.open("settings")
+        expect(page.locator("#app-option-words")).to_have_text("Version 0.9.8, the newest one for your PC.")
+        assert not page.is_visible("#app-option-now") and not page.is_visible("#app-update")
+
+    await in_the_app(companion, go)
+
+
+async def test_an_android_browser_gets_the_app_before_it_is_paired(companion, app, tmp_path, monkeypatch):  # noqa: F811
+    with_app(monkeypatch, tmp_path, "0.9.8")
+
+    def go(phone):
+        page = phone.page
+        page.goto(f"{phone.url}/#code=123456")
+        expect(page.locator("#get-app")).to_be_visible()
+        assert not page.is_visible("#pair-form") and phone.sticks_out() == []
+        with page.expect_download() as got:
+            page.click("#get-app")
+        assert got.value.suggested_filename == "Jarvis-0.9.8.apk"
+        page.click("#in-browser")
+        expect(page.locator("#pin")).to_be_visible()
+        assert not page.is_visible("#get-app") and page.input_value("#code") == "123456"
+
+    await use(companion, GALAXY, go, pair=False, user_agent="Mozilla/5.0 (Linux; Android 16; K) Chrome/140.0 Mobile Safari/537.36")
+
+
+async def test_the_app_file_is_the_newest_one_and_only_an_app(companion, tmp_path, monkeypatch):  # noqa: F811
+    assert (await companion.client.head("/Jarvis.apk")).status in (200, 404)
+    monkeypatch.setattr(phone_app, "FOLDER", tmp_path / "nothing")
+    assert phone_app.phone_app() is None and (await companion.client.get("/Jarvis.apk")).status == 404
+    with_app(monkeypatch, tmp_path, "0.9.9", "0.10.0")
+    (tmp_path / "phone" / "Jarvis-9.9.9-debug.apk").write_bytes(b"x")
+    assert phone_app.phone_app()[0] == "0.10.0"
+    answer = await companion.client.get("/Jarvis.apk")
+    assert answer.status == 200 and await answer.read() == b"app 0.10.0"
+    assert answer.headers["Content-Type"] == "application/vnd.android.package-archive"

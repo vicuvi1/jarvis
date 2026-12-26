@@ -28,6 +28,13 @@ jobs:
         run: |
           python scripts\release_notes.py $env:GITHUB_REF_NAME | Out-File -Encoding utf8 release-notes.md
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: The Android app that goes along (scripts/phone_app.py put it on its branch)
+        shell: pwsh
+        run: |
+          git fetch origin phone-app
+          git restore --source=FETCH_HEAD --worktree -- phone
+          Get-ChildItem phone
+          if (-not (Test-Path phone\Jarvis-*.apk)) { exit 1 }
       - name: Install the locked versions
         shell: pwsh
         run: |

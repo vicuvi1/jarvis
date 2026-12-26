@@ -28,6 +28,9 @@ const appMicrophone = async (byName) => (await askApp({ do: "microphone", byName
    while this page is closed. */
 const appListens = async () => (await askApp({ do: "listens" })).on;
 
+/* Which app this is, "0.9.8". The first one (0.9.6) doesn't know the question and never answers. */
+const appVersion = async () => (await askApp({ do: "version" })).version;
+
 /* What openLine (live.js) gives, with the app's line. When that line drops the app calls again by itself
    and says so as a state, so on.lost is never needed here. */
 async function openAppLine(on, byName) {
@@ -64,6 +67,7 @@ function fromApp(message) {
     endCall();
     closeLayer($("call-screen"));
   } else if (message.type === "unpaired") forget();
+  else if (message.type === "update") updateGoesOn(message);
   else if (message.type === "toast") toast(message.text, message.bad);
 }
 

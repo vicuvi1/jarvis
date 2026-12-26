@@ -21,6 +21,7 @@ The page and the app talk through one door: `window.jarvisApp` (`Bridge.kt`, and
 | `SetupActivity`, `ScanActivity` | The first start: scan the code or type the address |
 | `LineService` | Keeps the line while the app is in the background; reconnects; pauses for phone calls |
 | `Line` | One WebRTC line to the PC (same steps as the page's `live.js`) |
+| `AppUpdate` | "New update ready": gets the newer app from the PC and gives it to Android |
 | `Bridge` | The door to the page, only for the PC's address |
 | `logic/` | Rules without Android in them, with tests: the address check, messages, states, waiting times |
 
@@ -55,10 +56,21 @@ The debug build has another name (`app.jarvis.phone.debug`), also runs in the em
 lets a test server be plain http at `127.0.0.1` (the PC's port, lent with
 `adb reverse tcp:PORT tcp:PORT`). The release build knows only https to a `.ts.net` name.
 
+### For a release
+
+`python scripts/phone_app.py` does the release build above and puts it in `phone/` as
+`Jarvis-<version>.apk`; with `--push` also on the branch `phone-app`, where the release workflow takes it
+from. Jarvis's installer carries that file, and the PC gives it to the phone: for the first install (the
+page in the phone's browser offers it) and as "New update ready" in the app. So run it with `--push`
+before a release whenever something in this folder changed.
+
+Android updates the app only with one signed with the same key. The first time it asks; after that the
+app may do it by itself.
+
 ## Install
 
-1. Copy `app-release.apk` to the phone (USB, or put it in Documents\Jarvis and open it from the
-   Jarvis page in the phone's browser).
+1. At the PC open More, Your phone, scan the code with the phone's camera and tap "Get the Jarvis app".
+   Or copy `app-release.apk` to the phone.
 2. Open it on the phone. Android asks once whether it may install apps from that source: allow it.
 3. With USB debugging on, `adb install -r app-release.apk` does the same.
 

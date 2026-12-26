@@ -13,7 +13,7 @@ const val AGAIN_NOTICE = 2
 private const val LISTENING_CHANNEL = "listening"
 private const val AGAIN_CHANNEL = "again"
 
-/** The app's two notifications: the one that stays while Jarvis listens, and the offer after a restart. */
+/** The app's two notifications: the one that stays while Jarvis listens, and the offer after a restart or an update. */
 class Notices(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
@@ -44,14 +44,14 @@ class Notices(private val context: Context) {
 
     fun show(session: Session) = manager.notify(LISTENING_NOTICE, listening(session))
 
-    /** After the phone restarted: Android lets the microphone start only from the open app. */
-    fun offerToListenAgain() {
+    /** To open the app again: Android lets neither the app nor the microphone start by itself. */
+    fun offer(title: Int, text: Int) {
         if (!manager.areNotificationsEnabled()) return
         manager.notify(AGAIN_NOTICE, Notification.Builder(context, AGAIN_CHANNEL)
             .setSmallIcon(R.drawable.ic_mark_small)
             .setColor(context.getColor(R.color.accent))
-            .setContentTitle(context.getString(R.string.again_title))
-            .setContentText(context.getString(R.string.again_text))
+            .setContentTitle(context.getString(title))
+            .setContentText(context.getString(text))
             .setContentIntent(openApp())
             .setAutoCancel(true)
             .build())

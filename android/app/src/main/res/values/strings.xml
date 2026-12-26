@@ -35,9 +35,18 @@
     <string name="not_now">Not now</string>
 
     <string name="channel_listening">Listening</string>
-    <string name="channel_again">After a restart</string>
+    <string name="channel_again">After a restart or an update</string>
     <string name="again_title">Listen for “Jarvis” again?</string>
     <string name="again_text">Your phone was restarted. Tap to go on listening.</string>
+
+    <string name="updated_title">Jarvis is updated</string>
+    <string name="updated_text">Tap to open it.</string>
+    <string name="updated_listen">Tap to go on listening for “Jarvis”.</string>
+    <string name="update_not_fetched">I couldn\'t get the update from your PC. Try again.</string>
+    <string name="update_blocked">Your phone blocked the update. On a Samsung, turn off Auto Blocker in Settings, Security and privacy, then try again.</string>
+    <string name="update_no_room">There isn\'t enough room on your phone for the update.</string>
+    <string name="update_refused">Android didn\'t take the update. Remove Jarvis from this phone and get it again from your PC.</string>
+    <string name="update_failed">The update didn\'t work. Try again.</string>
 
     <string name="saved">Saved in Downloads.</string>
     <string name="not_saved">I couldn\'t get that file from your PC.</string>

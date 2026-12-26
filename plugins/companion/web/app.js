@@ -57,13 +57,29 @@ function takeCode() {
 function showPairing() {
   const installFirst = onIphone() && !installed() && !inSafari;
   $("install-first").hidden = !installFirst;
-  $("pair-form").hidden = installFirst;
+  const appFirst = appHere && !inBrowser;
+  $("app-first").hidden = !appFirst;
+  $("pair-form").hidden = installFirst || appFirst;
   $("install-code").textContent = scanned ? `${scanned.slice(0, 3)} ${scanned.slice(3)}` : "from the PC";
   $("code").value = scanned;
   $("code-field").hidden = Boolean(scanned);
   $("pair-how").textContent = installFirst ? "Two steps first, then it works like any app on your iPhone."
+    : appFirst ? "The app hears you say “Jarvis”, also with the screen off."
     : scanned ? "Almost done. Choose a PIN for this phone." : HOW;
 }
+/* An Android phone's browser: the app comes from the PC, when this Jarvis has it with it. */
+let appHere = false;
+let inBrowser = false; // the user wants it without the app
+
+async function lookForApp() {
+  if (!/Android/.test(navigator.userAgent) || installed()) return;
+  appHere = (await fetch("/Jarvis.apk", { method: "HEAD" }).catch(() => null))?.ok === true;
+  if (appHere && !token) showPairing();
+}
+$("in-browser").onclick = () => {
+  inBrowser = true;
+  showPairing();
+};
 $("pair-here").onclick = () => {
   inSafari = true;
   showPairing();
@@ -568,6 +584,7 @@ async function refresh() {
   rows($("jobs"), state.jobs, drawJob, "No background tasks. Ask for one in the chat, like “research a weekend trip in the background”.");
   rows($("files"), state.files, drawFile, "Nothing yet. What Jarvis makes for you shows up here.");
   showApprovals(state.approvals);
+  showAppUpdate();
   if (tab === "settings") showSettings();
 }
 
@@ -867,4 +884,7 @@ showRecording(0);
 if (token) {
   start();
   if (asked.get("tab")) openTab(asked.get("tab"));
-} else forget();
+} else {
+  forget();
+  lookForApp();
+}

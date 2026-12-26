@@ -5,6 +5,12 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.9.8", "date": "2026-12-26", "items": [
+        "The Jarvis app on your Android phone updates itself: after Jarvis on your PC is updated, the app says "
+        "\"New update ready\". Tap Update, and it gets the new app from your PC. It is also in the app's Settings.",
+        "Getting the app for the first time is easier too: scan the code under More, Your phone with your phone's "
+        "camera and tap \"Get the Jarvis app\".",
+    ]},
     {"version": "0.9.7", "date": "2026-12-26", "items": [
         "Much faster read-aloud after seeing an answer: Edge TTS now pre-connects and configures "
         "its WebSocket in the background while Claude thinks, shaving 400-900 ms off every online "

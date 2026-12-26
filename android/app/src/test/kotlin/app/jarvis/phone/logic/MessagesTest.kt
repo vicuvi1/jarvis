@@ -19,6 +19,8 @@ class MessagesTest {
         assertEquals(FromPage.Close, readFromPage("""{"do":"close"}"""))
         assertEquals(FromPage.Forget, readFromPage("""{"do":"forget"}"""))
         assertEquals(FromPage.Tailscale, readFromPage("""{"do":"tailscale"}"""))
+        assertEquals(FromPage.Version, readFromPage("""{"do":"version"}"""))
+        assertEquals(FromPage.Update, readFromPage("""{"do":"update","from":"https://elsewhere.example"}""")) // where from is never the page's choice
         assertEquals(FromPage.Save("0123456789abcdef", "Trip.pdf", TOKEN),
             readFromPage("""{"do":"save","id":"0123456789abcdef","name":"Trip.pdf","token":"$TOKEN"}"""))
     }

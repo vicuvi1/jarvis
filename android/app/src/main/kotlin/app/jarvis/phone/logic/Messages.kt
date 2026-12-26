@@ -19,6 +19,8 @@ sealed interface FromPage {
     data object Close : FromPage
     data object Forget : FromPage
     data object Tailscale : FromPage
+    data object Version : FromPage
+    data object Update : FromPage
     data class Save(val id: String, val name: String, val token: String) : FromPage
 }
 
@@ -39,6 +41,8 @@ fun readFromPage(text: String): FromPage? {
             "close" -> FromPage.Close
             "forget" -> FromPage.Forget
             "tailscale" -> FromPage.Tailscale
+            "version" -> FromPage.Version
+            "update" -> FromPage.Update
             "save" -> FromPage.Save(fileId(message), fileName(message.getString("name")), token(message))
             else -> null
         }
@@ -103,6 +107,12 @@ object ToPage {
     fun ended() = json("ended")
 
     fun unpaired() = json("unpaired")
+
+    fun version(name: String) = json("version", "version" to name)
+
+    /** How far the app's own update is. over: it ended without one; problem: why, "" when the user said no. */
+    fun update(percent: Int, over: Boolean = false, problem: String = "") =
+        json("update", "percent" to percent, "over" to over, "problem" to problem)
 
     fun toast(text: String, bad: Boolean = false) = json("toast", "text" to text, "bad" to bad)
 

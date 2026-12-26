@@ -642,6 +642,9 @@ Each plugin = folder `plugins/<name>/` with:
   "Your phone" (`ui/web/your_phone.js`, API method `phone(action, id)`) shows it with a QR code (`qr.py`). `push.py` is Web Push
   (RFC 8291/8292), only to the browsers' own push services; `only_when_away` keeps them for when nobody is at the PC. Tests: the
   autouse fixture `no_tailscale`, `tests/test_phone_app.py`, `tests/test_phone_page.py` (the page in a browser at phone size)
+- The Android app (`android/`) comes with Jarvis: `phone/Jarvis-<version>.apk` (`plugins/companion/phone_app.py`, `/Jarvis.apk`), in the
+  installer through the branch `phone-app`. When `android/` changed, run `scripts/phone_app.py --push` before the tag, or phones never get it.
+  The page compares versions and shows "New update ready"; `AppUpdate.kt` fetches from the PC only, and Android checks the signature
 - Phone pitfalls: on Windows asyncio stops listening for good after one bad accept, so `look_after` knocks on its own port each
   minute (`answers`). A sleeping PC never refuses, so every request has a time limit and a silent event stream is hung up after
   50 s. An iPhone's Home Screen app has its own storage (pair there), opens no new pages (files show in a dialog), and allows

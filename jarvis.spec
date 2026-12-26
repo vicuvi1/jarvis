@@ -12,6 +12,7 @@ from plugins.updates.changes import pack
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
 datas = [("ui/web", "ui/web"), ("ui/jarvis.ico", "ui"), ("plugins", "plugins")]
+datas += [(str(app), "phone") for app in Path("phone").glob("Jarvis-*.apk")]  # the Android app (scripts/phone_app.py)
 binaries = []
 hiddenimports = [
     "pipecat.services.whisper.stt",

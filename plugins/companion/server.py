@@ -16,6 +16,7 @@ from urllib.parse import unquote
 from aiohttp import web
 
 from plugins.companion.devices import PIN
+from plugins.companion.phone_app import phone_app
 
 WEB = Path(__file__).with_name("web")
 WINDOW = Path(__file__).parents[2] / "ui" / "web"
@@ -113,6 +114,15 @@ def make_app(companion) -> web.Application:
             return web.FileResponse(WINDOW / name, headers={"Content-Type": kind})
         name, kind = STATIC[request.path]
         return web.FileResponse(WEB / name, headers={"Content-Type": kind})
+
+    async def android_app(request: web.Request):
+        """The Android app itself. Like the page it holds no data, so a phone can get it before it is paired."""
+        app = phone_app()
+        if not app:
+            return problem(404, "This Jarvis has no Android app with it")
+        return web.FileResponse(app[1], headers={
+            "Content-Type": "application/vnd.android.package-archive",
+            "Content-Disposition": f'attachment; filename="{app[1].name}"'})
 
     async def body(request: web.Request) -> dict:
         try:
@@ -456,6 +466,7 @@ def make_app(companion) -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=MAX_AUDIO + 1024)
     for path in [*STATIC, *SHARED]:
         app.router.add_get(path, static)
+    app.router.add_get("/Jarvis.apk", android_app)
     app.router.add_post("/api/pair", pair)
     app.router.add_get("/api/state", state)
     app.router.add_post("/api/ask", ask)

@@ -104,6 +104,8 @@ class MainActivity : ComponentActivity() {
         keepClear()
         onBackPressedDispatcher.addCallback(this) { if (page.canGoBack()) page.goBack() else moveTaskToBack(true) }
         LineService.toPage = ::tellPage
+        AppUpdate.toPage = bridge::tell
+        Notices(this).dropOffer()
         load(intent.getStringExtra(PAIRING_CODE))
     }
 
@@ -120,6 +122,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (::page.isInitialized) {
             LineService.toPage = null
+            AppUpdate.toPage = null
             main.removeCallbacksAndMessages(null)
             if (LineService.now?.session?.byName == false) LineService.now?.end() // a call ends with its window
             (page.parent as ViewGroup).removeView(page)
@@ -322,6 +325,8 @@ class MainActivity : ComponentActivity() {
             FromPage.Close -> endLine()
             FromPage.Forget -> endLine()
             FromPage.Tailscale -> openTailscale()
+            FromPage.Version -> bridge.tell(ToPage.version(BuildConfig.VERSION_NAME))
+            FromPage.Update -> AppUpdate.start(this, origin)
             is FromPage.Save -> Files.save(this, origin, asked.id, asked.name, asked.token) { said, bad -> bridge.tell(ToPage.toast(said, bad)) }
         }
     }

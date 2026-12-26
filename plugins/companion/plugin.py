@@ -42,6 +42,7 @@ from core.replies import spoken_part
 from plugins.companion import connect, push
 from plugins.companion.connect import bindable
 from plugins.companion.devices import Devices
+from plugins.companion.phone_app import phone_app
 from plugins.companion.qr import svg_path
 from plugins.companion.server import make_app
 from plugins.documents.plugin import documents_folder
@@ -469,6 +470,7 @@ class CompanionPlugin(BasePlugin):
                 "push": bool(self.ctx.store.execute("SELECT 1 FROM pushes WHERE device=?", (device["id"],)).fetchone()),
                 "push_key": push.to_text(push.public_bytes(self.push_key())),
                 "jobs": await self.jobs(), "files": self.files(),
+                "app": (phone_app() or ("",))[0],  # the version of the Android app that came with this Jarvis
                 "chat": [dict(zip(("ts", "role", "text"), row, strict=True)) for row in rows]}
 
     def folder(self) -> Path:

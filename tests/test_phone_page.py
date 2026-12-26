@@ -993,6 +993,7 @@ def test_every_file_of_the_page_is_served_and_kept_for_offline():
     kept = set(re.findall(r'"(/[^"]*)"', re.search(r"const SHELL = \[(.*?)\];", worker, re.DOTALL).group(1)))
     page = (WEB / "index.html").read_text(encoding="utf-8") + (WEB / "app.css").read_text(encoding="utf-8")
     used = set(re.findall(r'(?:src|href)="(/[^"#]+)"', page)) | set(re.findall(r'url\("(/[^"]+)"\)', page))
+    used.remove("/Jarvis.apk")  # the Android app: downloaded, never kept
     assert used and used <= kept, "sw.js keeps every file the page loads"
     assert kept <= set(STATIC) | set(SHARED), "and the server hands each of them out"
     for name, _ in STATIC.values():
