@@ -67,8 +67,16 @@ const jarvis = {
         showUnseenUpdate();
       }
       if (event.value === "listening" && lastStatus !== "listening") beginTurn(true);
+      // The voice stopped: only a new start ("loading", then "idle") says it works again. An
+      // "idle" that was already on its way must not put "Ready" beside the fault.
+      if (voiceBroken && event.value === "loading") voiceRecovering = true;
+      if (voiceBroken && !voiceRecovering && event.value === "idle") return;
       setStatus(event.value);
-      if (event.value === "idle") $("broken").hidden = true;
+      if (event.value === "idle") {
+        voiceBroken = voiceRecovering = false;
+        $("broken").hidden = true;
+        showHeadline();
+      }
     }
     else if (event.type === "privacy") showPrivacy(event.enabled);
     else if (event.type === "update") onUpdateEvent(event);
@@ -149,7 +157,7 @@ const jarvis = {
     else if (event.type === "files") carry({ files: event.files });
     else if (event.type === "project") carry({ project: event.name });
     else if (event.type === "conversations") refreshConversations();
-    else if (event.type === "audio_profile" && event.bluetooth_hfp) {
+    else if (event.type === "audio_profile" && (showAudioRoute(event), event.bluetooth_hfp)) {
       const tip = event.pc_mic
         ? `Bluetooth earbud mic lowers Windows audio quality. Switch Mic to “${event.pc_mic}” for clear stereo voice.`
         : "Bluetooth earbud mic lowers Windows audio quality (Hands-Free call mode). Use a PC or webcam mic for clear stereo voice.";
@@ -194,8 +202,12 @@ const cannotAsk = () => lastStatus === "loading" || lastStatus === "error";
 
 /* One short label for the state, the same in voice mode, in the headline and for a screen
    reader. A waiting yes comes first, then what the engine does, then how the last turn ended. */
+let voiceBroken = false; // a voice part stopped (event "broken") and no new start has finished since
+let voiceRecovering = false; // a new start is under way after that
+
 function stateLabel() {
   const shown = document.body.dataset.state;
+  if (voiceBroken) return voiceRecovering ? "Starting the voice again…" : "Voice unavailable";
   if (shown === "loading" || shown === "error") return STATUS_TEXT[shown];
   if (!$("confirm").hidden) return $("confirm").dataset.expired ? "Approval expired" : APPROVAL_TEXT;
   if (shown !== "idle") return STATUS_TEXT[shown] || shown;
@@ -206,7 +218,8 @@ function stateLabel() {
 function showHeadline() {
   const shown = document.body.dataset.state;
   const running = works.now?.status === "working" && shown !== "listening";
-  $("headline").textContent = !$("confirm").hidden ? stateLabel()
+  document.body.classList.toggle("voice-out", voiceBroken);
+  $("headline").textContent = !$("confirm").hidden || voiceBroken ? stateLabel()
     : running ? "Working on it"
       : shown !== "idle" || (outcome && outcome.kind !== "failed") ? stateLabel()
         : talkingFreely ? "I'm here, just talk" : workingLabel() || (simpleOn() && !atHome() ? "What's next?" : STATUS_TEXT.idle);
@@ -647,11 +660,14 @@ function showBanner(message, forSecs = 0) {
 
 /* The voice part stopped: what happened, and the report for Claude */
 async function showBroken(what) {
+  voiceBroken = true;
+  voiceRecovering = false;
   hideBanner();
   $("broken-what").textContent = what;
   $("broken-note").textContent = "";
   $("broken").hidden = false;
   refreshAttention();
+  showHeadline();
   $("broken-report").textContent = await window.pywebview.api.broken_report();
 }
 
@@ -661,7 +677,7 @@ $("broken-retry").addEventListener("click", () => {
 });
 $("broken-copy").addEventListener("click", async () => {
   const copied = await window.pywebview.api.copy_broken();
-  $("broken-note").textContent = copied ? "Copied. Paste it to Claude." : "Windows didn't let Jarvis use the clipboard. Try again.";
+  $("broken-note").textContent = copied ? "Copied. Nothing in it names you, your keys or your files." : "Windows didn't let Jarvis use the clipboard. Try again.";
 });
 
 function forgetNotHeard() {

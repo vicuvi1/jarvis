@@ -117,7 +117,7 @@
       <p class="note">It tries again by itself every 30 seconds. Your notes, tasks and settings are safe and still open here.</p>
       <div class="setting-actions">
         <button id="broken-retry" type="button" class="primary small">Try now</button>
-        <button id="broken-copy" type="button" class="secondary small">Copy for Claude</button>
+        <button id="broken-copy" type="button" class="secondary small">Copy diagnostics</button>
         <span id="broken-note" class="note" role="status"></span>
       </div>
       <details><summary>What gets copied</summary><pre id="broken-report"></pre></details>
@@ -493,6 +493,7 @@
             <span class="setting-text"><span class="setting-title">Microphone</span></span>
             <select id="input-device"></select>
           </label>
+          <p class="note" id="audio-route" role="status"></p>
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Language</span></span>
             <select id="language"></select>

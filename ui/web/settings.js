@@ -33,6 +33,23 @@ function showKokoroVoice() {
   $("voice-row").hidden = piper && $("language").value !== "en";
 }
 
+/* Which microphone and speakers Jarvis really uses now, and why that microphone: from the
+   engine's own "audio_profile" event, so it is true also when the choice above says "System default". */
+const MIC_REASONS = {
+  favourite: "your favourite microphone",
+  chosen: "the microphone picked here",
+  default: "Windows' default microphone",
+  chosen_missing: "the microphone picked here isn't connected, so Windows' default is used",
+  favourite_ambiguous: "more than one microphone has your favourite's name, so it wasn't used: pick one here",
+  avoided_handsfree: "the earbuds' call microphone was left alone so that they keep their full sound",
+};
+function showAudioRoute(event) {
+  const [mic, speakers] = (event.pair || "").split(" / ");
+  $("audio-route").textContent = mic
+    ? `Listening with ${mic}${speakers ? `, speaking through ${speakers}` : ""}. Why this microphone: ${MIC_REASONS[event.reason] || "Windows' default microphone"}.`
+    : "No microphone is in use right now.";
+}
+
 /* Where the words Jarvis says go with the saved settings, and what differs from the choice */
 async function showVoiceRoute() {
   let lines = [];
