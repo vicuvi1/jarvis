@@ -495,7 +495,8 @@ async def test_the_microphone_is_let_go_however_a_call_ends(companion, app):  # 
         expect(page.locator("#call-state")).to_have_text("Listening…")
         page.keyboard.press("Escape")  # leaving the call's screen ends the call
         expect(page.locator("#call-screen")).to_be_hidden()
-        assert page.evaluate(live) == 0 and not page.evaluate("call.on")
+        wait_until(page, "!call.on")  # the browser hides the screen first and says so a moment later
+        assert page.evaluate(live) == 0
         page.click("#call")
         expect(page.locator("#call-state")).to_have_text("Listening…")
         page.click("#call-hide")  # "show the chat" keeps it, with a bar above the box
@@ -514,7 +515,8 @@ async def test_the_microphone_is_let_go_however_a_call_ends(companion, app):  # 
         companion.devices.revoke()
         page.evaluate("refresh().catch(() => {})")
         expect(page.locator("#pair")).to_be_visible()
-        assert page.evaluate(live) == 0 and not page.evaluate("call.on")
+        wait_until(page, "!call.on")
+        assert page.evaluate(live) == 0
 
     await use(companion, USUAL, go, args=FAKE_MICROPHONE)
 
