@@ -5,6 +5,13 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.11.1", "date": "2026-12-27", "items": [
+        "Your Obsidian notes in one click: under Settings > Plugins > memory, \"Choose your Obsidian vault\" lets "
+        "Jarvis search your notes and makes its own folder \"Jarvis\" in the vault for \"About me.md\".",
+        "Write #jarvis on a line in any note and Jarvis asks whether to remember it. Alone on a line, #jarvis "
+        "offers every \"- \" line of that note. Nothing is saved until you say so, a line you skipped is not "
+        "offered again, and your notes are never changed.",
+    ]},
     {"version": "0.11.0", "date": "2026-12-27", "items": [
         "Settings has \"Models & API keys\": one place to connect a service such as OpenRouter, add several models "
         "on one key, change or remove a key, and see where each key really is. Searching Settings for "
