@@ -5,6 +5,27 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.12.0", "date": "2026-12-27", "items": [
+        "The Growth room has four places: Overview, Activity, Versions and Connections. Overview shows what is new "
+        "since you last looked, the mode Growth is in, what the last review could and could not look at, and the "
+        "month's cost in one line.",
+        "Every review now leaves a receipt in Activity: its numbered steps, how long it worked and how long it "
+        "waited, each request to a model with its tokens and cost, and \"Export CSV\". A count nobody reported is "
+        "shown as not reported, never as zero.",
+        "Growth's money is counted per request. A request that was sent and got no bill stays \"unknown\" until you "
+        "say what it cost, whatever a retry answered, and a charge above what was held stops paid Growth work until "
+        "you have looked.",
+        "A review says what it could not check (skipped, not finished, failed) and no longer removes an issue just "
+        "because nobody could look at it again: it stays, marked as not rechecked.",
+        "Modes: Off and Observe work today. Prepare, Review and Auto are shown and say exactly what they still wait "
+        "for; nothing edits or installs code by itself. \"Stop now\" stops the very next step.",
+        "Versions: you can fine-tune one spacing value of the Growth room. Jarvis checks it, switches it on, verifies "
+        "the room shows it, and takes it back with Undo or by itself if the room never confirms it.",
+        "Connections: \"Detect\" finds OpenCode, Claude Code, Codex and Antigravity on this PC by asking only for "
+        "their version (no prompt is sent; they are hand-off only for now). You can add folders Growth may read "
+        "(read-only), a GitHub watchlist that is off until you switch it on, and see why each job would use which "
+        "model, with a $0 starter profile.",
+    ]},
     {"version": "0.11.1", "date": "2026-12-27", "items": [
         "Your Obsidian notes in one click: under Settings > Plugins > memory, \"Choose your Obsidian vault\" lets "
         "Jarvis search your notes and makes its own folder \"Jarvis\" in the vault for \"About me.md\".",

@@ -338,7 +338,8 @@ def test_what_a_source_gives_is_checked_before_it_is_kept(room):
     seen = view(room)["review"]
     assert [one["fingerprint"] for one in seen["findings"]] == [FOUND["fingerprint"]]
     assert seen["last"]["rejected"] == 4
-    assert {"check": "ui", "what": "This check failed (ValueError)", "reused": False} in seen["last"]["checked"]
+    assert {"check": "ui", "what": "This check failed (ValueError)", "reused": False, "state": "failed"} in seen["last"]["checked"]
+    assert seen["last"]["outcome"] == "incomplete", "a review with a broken check never counts as a whole one"
 
 
 def source_tree(folder, commit="b1"):
@@ -390,7 +391,8 @@ def test_what_can_be_seen_is_said_build_only_matching_source_another_version_or_
     room.watcher.review()
     seen = view(room)["review"]
     assert seen["coverage"]["state"] == "limited" and "another build" in seen["coverage"]["words"]
-    assert seen["findings"] == [] and seen["last"]["checked"], "what can still be checked is checked"
+    assert [bool(one.get("stale")) for one in seen["findings"]] == [True] and seen["last"]["checked"], \
+        "what nobody could look at again stays, marked stale; what can still be checked is checked"
 
     monkeypatch.setattr(manifest, "packed", lambda: packed)
     tree = source_tree(room.tmp / "checkout")

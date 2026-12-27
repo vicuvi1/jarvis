@@ -1,0 +1,316 @@
+/* The Growth room's four places: Overview, Activity, Versions, Connections. Everything shown is what the PC
+   worked out (plugins/growth/center.py); the page adds nothing, sends nothing and only ever writes text nodes.
+   A button that can't be used says why. Nothing is shown as done before the PC answered. */
+(() => {
+  const room = $("growth");
+  const api = (action, value = null) => window.pywebview.api.growth(action, value);
+  const dollars = micro => "$" + (micro / 1e6).toFixed(micro && micro < 10000 ? 4 : 2);
+  const clock = ts => ts ? new Date(ts * 1000).toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit"}) : "";
+  const span = ms => ms < 1000 ? ms + " ms" : ms < 90000 ? Math.round(ms / 1000) + " s" : Math.round(ms / 60000) + " min";
+  const many = (n, one, more) => n + " " + (n === 1 ? one : more);
+  const word = text => String(text || "").replaceAll("_", " ");
+  let tab = "overview", revision = null, cursor = "", newest = 0;
+
+  function row(title, ...lines) {
+    const box = make("div", "growth-row");
+    box.append(make("strong", "", title), ...lines.filter(Boolean).map(line => typeof line === "string" ? make("span", "", line) : line));
+    return box;
+  }
+
+  function button(label, run, why = "") {
+    const made = make("button", "idea", label);
+    made.type = "button";
+    if (why) {
+      made.setAttribute("aria-disabled", "true");
+      made.title = why;
+    }
+    made.onclick = () => why ? say(why) : run();
+    return made;
+  }
+
+  const say = text => { $("growth-said").textContent = text; };
+
+  /* One request; an answer that is an error is said, never drawn. Commands carry their own id, so a
+     double click does it once, and the revision they were made under. */
+  async function ask(action, value = null, command = false) {
+    if (!window.pywebview?.api?.growth || state?.private) return null;
+    if (command) value = {...(value || {}), operation_id: crypto.randomUUID(), ...(revision == null ? {} : {expected_revision: revision})};
+    try {
+      const data = await api(action, value);
+      if (data?.error) {
+        $("growth-error").textContent = data.error;
+        if (data.conflict) show(tab);
+        return null;
+      }
+      $("growth-error").textContent = "";
+      return data?.private ? null : data;
+    } catch {
+      $("growth-error").textContent = "Couldn’t reach Growth. Reopen it to try again.";
+      return null;
+    }
+  }
+
+  function show(name) {
+    tab = name;
+    room.dataset.tab = name;
+    for (const one of $("growth-tabs").children) one.setAttribute("aria-selected", String(one.dataset.growthTab === name));
+    for (const pane of ["activity", "versions", "connections"]) $("growth-" + pane).hidden = pane !== name;
+    ({overview, activity, versions, connections})[name]();
+  }
+
+  /* Overview */
+
+  async function overview() {
+    const data = await ask("overview");
+    if (!data?.modes) return;
+    revision = data.policy_revision;
+    $("growth-tabs").hidden = $("growth-over").hidden = false;
+    const news = data.since_seen.items;
+    newest = news.length ? news[0].id : 0;
+    $("growth-seen").hidden = !news.length;
+    const quiet = "Nothing new since you last looked." + (data.last ? " Last review " + clock(data.last.ended) + "." : " No review has finished yet.") +
+      (data.next_due ? " Next check " + clock(data.next_due) + "." : "") + (data.blocks.length ? " Waiting: " + data.blocks.join(" ") : "");
+    $("growth-news").replaceChildren(...(news.length ? news.map(one => row(word(one.kind), one.words, clock(one.utc))) : [make("p", "", quiet)]),
+      ...(news.length ? [make("p", "", data.morning.words)] : []));
+    const alerts = [data.paid_frozen, data.frozen, data.unsettled.length ? many(data.unsettled.length, "request has", "requests have") +
+      " an unknown cost. Paid work waits until you say what it cost, in Activity." : "", data.stopped ? "Growth is stopped. Nothing new starts until you choose Go on." : ""];
+    $("growth-alert").textContent = alerts.filter(Boolean).join(" ");
+    $("growth-stop").textContent = data.stopped ? "Go on" : "Stop now";
+    $("growth-stop").onclick = async () => { if (await ask(data.stopped ? "go_on" : "stop", null, true)) overview(); };
+    $("growth-modes").replaceChildren(...data.modes.map(mode => {
+      const made = button(mode.title, async () => {
+        if (mode.name === "auto" && !confirm("Auto switches a change on by itself when your rule fits. It only watches for the first seven days. Switch it on?")) return;
+        if (await ask("mode", {name: mode.name, confirmed: mode.name === "auto"}, true)) { say(mode.title + " is on."); overview(); }
+      }, mode.missing.length ? mode.title + " is not available yet. " + mode.missing.join(" ") : "");
+      made.setAttribute("role", "radio");
+      made.setAttribute("aria-checked", String(mode.on));
+      made.onfocus = made.onmouseenter = () => { $("growth-mode-why").textContent = mode.about + (mode.missing.length ? " Not available yet: " + mode.missing.join(" ") : ""); };
+      return made;
+    }));
+    const parts = data.coverage.sources.map(part => part.source + ": " + ["checked", "reused", "build", "skipped", "incomplete", "failed"]
+      .filter(kind => part[kind]).map(kind => part[kind] + " " + ({checked: "checked now", reused: "reused", build: "from the build", skipped: "skipped",
+        incomplete: "not finished", failed: "failed"})[kind]).join(", "));
+    $("growth-covered").textContent = !data.last ? "" : (data.coverage.whole ? "The last review looked at everything it should. " :
+      "The last review could not look at everything. ") + parts.filter(part => !part.endsWith(": ")).join(" · ");
+    const total = data.totals;
+    $("growth-line-text").textContent = "This month: " + (total.attempts ? many(total.attempts, "request", "requests") + " to a model, tokens reported by " +
+      total.reported + " of " + total.attempts + " (" + total.tokens.toLocaleString() + ")" : "no request to a model") + " · " + dollars(total.cash_microusd) +
+      " charged" + (total.unresolved_microusd ? " · " + dollars(total.unresolved_microusd) + " unknown" : "") +
+      (total.legacy.rows ? " · " + many(total.legacy.rows, "older row", "older rows") + " without token counts" : "") + ".";
+  }
+
+  async function day() {
+    const data = await ask("schedule");
+    if (!data?.day) return;
+    $("growth-day").replaceChildren(...data.day.map(one => make("p", "", (one.at ? clock(one.at) + " · " : "") + word(one.type) + " · " + one.why)),
+      ...data.held.map(one => make("p", "", "Waiting · " + word(one.type) + " · " + one.why)),
+      make("p", "", data.review.auto ? "Reviews: next " + clock(data.review.due) + (data.review.waiting ? " · " + data.review.waiting : "") + "." :
+        "Reviews by themselves are off."));
+  }
+
+  /* Activity */
+
+  function receipt(data) {
+    const box = make("div", "growth-receipt");
+    const list = make("ol");
+    for (const event of data.events) {
+      const more = Object.entries(event.payload).filter(([key]) => !["add", "tell"].includes(key)).map(([key, value]) => word(key) + " " + word(value)).join(", ");
+      list.append(make("li", "", event.words + " · +" + span(event.elapsed_ms) + (more ? " · " + more : "")));
+    }
+    box.append(list, ...data.attempts.map(one => make("p", "", one.runner === "local-rules" ? "Local checks · no model · $0" :
+      one.role.replaceAll("_", " ") + " · " + one.account + " · " + (one.model || one.requested_model) + " · " + one.state +
+      " · tokens " + (one.known_tokens == null ? "not reported" : one.known_tokens.toLocaleString()) + " · " +
+      (one.state === "unknown" ? dollars(one.held) + " held, cost unknown" : one.cash == null ? "no charge known" : dollars(one.cash) + " (" + one.charge_source + ")"))),
+      ...data.attempts.filter(one => one.state === "unknown").map(one => button("Say what it cost", async () => {
+        const typed = prompt("What did the service charge for this request, in dollars? Enter 0 if its bill shows nothing.");
+        if (typed === null || typed.trim() === "" || Number.isNaN(Number(typed))) return;
+        if (await ask("settle_attempt", {id: one.attempt_id, dollars: Number(typed)}, true)) activity();
+      })),
+      ...(data.missing_ranges.length ? [make("p", "", "Steps missing from this receipt: " + data.missing_ranges.join(", "))] : []));
+    return box;
+  }
+
+  function run(item) {
+    const state = item.outcome || item.state;
+    const head = make("button", "growth-open");
+    head.type = "button";
+    head.setAttribute("aria-expanded", "false");
+    const mark = make("span", "growth-state", word(state) + (item.why ? " · " + item.why : ""));
+    mark.dataset.state = ["failed", "interrupted", "blocked", "rejected"].includes(state) ? "bad" : ["incomplete", "deferred", "cancelled", "expired"].includes(state) ? "warn" : "ok";
+    head.append(make("strong", "", clock(item.requested) + " · " + word(item.kind) + (item.area && item.area !== "all" ? " (" + item.area + ")" : "") + " · build " + item.build), mark,
+      make("span", "", "Worked " + span(item.active_ms) + " · waited " + span(item.queued_ms + item.blocked_ms + item.paused_ms) + " · elapsed " + span(item.elapsed_ms) +
+        (item.unknown_ms ? " · " + span(item.unknown_ms) + " unknown" : "") + " · " + (item.cost.attempts ? many(item.cost.attempts, "request", "requests") + ", " +
+        dollars(item.cost.cash_microusd) + (item.cost.unresolved_microusd ? " + " + dollars(item.cost.unresolved_microusd) + " unknown" : "") : "no model")));
+    const box = make("div", "growth-row");
+    box.append(head);
+    head.onclick = async () => {
+      const open = box.querySelector(".growth-receipt");
+      if (open) { open.remove(); head.setAttribute("aria-expanded", "false"); return; }
+      const data = await ask("receipt", {run_id: item.run_id});
+      if (data) { box.append(receipt(data)); head.setAttribute("aria-expanded", "true"); }
+    };
+    return box;
+  }
+
+  async function activity(more = false) {
+    const filters = $("growth-paid").value ? {paid: $("growth-paid").value} : {};
+    const data = await ask("runs", {cursor: more ? cursor : "", range: $("growth-range").value, filters});
+    if (!data?.items) return;
+    cursor = data.next_cursor;
+    $("growth-more-runs").hidden = !cursor;
+    const drawn = data.items.map(run);
+    if (more) $("growth-runs").append(...drawn);
+    else $("growth-runs").replaceChildren(...(drawn.length ? drawn : [make("p", "", "No runs in this range yet. A review writes its receipt here when it ends.")]));
+    $("growth-reported").textContent = data.reporting_coverage.attempts ? "Token counts reported by " + data.reporting_coverage.reported + " of " +
+      many(data.reporting_coverage.attempts, "request", "requests") + " in this range." : "No request went to a model in this range.";
+  }
+
+  /* Versions */
+
+  function drawVersions(data) {
+    $("growth-running").textContent = "Running now: build " + data.running + (data.active ? " with a spacing change" + (data.active.pending ? " (health check pending)" : "") : "") + ".";
+    const good = data.pinned.last_good;
+    $("growth-good").textContent = "Last known good: " + (good.kind === "official" ? "build " + (good.version || good.base) : (good.summary || "a spacing change")) + ".";
+    const select = $("growth-token"), kept = select.value;
+    select.replaceChildren(...Object.entries(data.tokens).map(([name, token]) => {
+      const option = make("option", "", word(name.replace("growth-", "").replaceAll("-", " ")) + " (now " + token.now + ", " + token.low + "–" + token.high + ")");
+      option.value = name;
+      return option;
+    }));
+    if (kept) select.value = kept;
+    const token = data.tokens[select.value];
+    $("growth-px").min = token.low;
+    $("growth-px").max = token.high;
+    if (!$("growth-px").value) $("growth-px").value = token.now;
+    select.onchange = () => { const one = data.tokens[select.value]; $("growth-px").min = one.low; $("growth-px").max = one.high; $("growth-px").value = one.now; };
+    $("growth-pack-undo").hidden = !data.undo;
+    $("growth-pack-undo").title = data.undo ? "Back to: " + (data.undo.to ? "the change before" : "Jarvis as installed") + ". " + data.undo.data : "";
+    $("growth-records").replaceChildren(...(data.records.length ? data.records.map(one => row(clock(one.ts) + " · " + one.kind,
+      one.summary || one.revert_reason || "", one.reason || "", (one.verified_at ? "Verified " + clock(one.verified_at) : one.reverted_at ? "Undone " + clock(one.reverted_at) :
+        one.activated_at ? "Switched on " + clock(one.activated_at) + ", not verified" : one.staged_at ? "Staged " + clock(one.staged_at) : ""))) :
+      [make("p", "", "Nothing has been changed by Growth. Updates of Jarvis itself are in the Updates panel.")]));
+    $("growth-candidates").replaceChildren(...(data.candidates.length ? data.candidates.map(one => row(one.status + " · " + one.decision, one.why || "",
+      one.files.map(file => file.path + " +" + file.added + " −" + file.removed).join(", "))) :
+      [make("p", "", "No candidates. Jarvis makes none by itself until Prepare is available: see the mode on Overview for what it waits for.")]));
+  }
+
+  async function versions() {
+    const data = await ask("versions");
+    if (data?.tokens) drawVersions(data);
+  }
+
+  function wear(pack) {
+    for (const name of ["--growth-card-pad", "--growth-card-gap", "--growth-section-gap", "--growth-choice-gap"]) document.documentElement.style.removeProperty(name);
+    for (const [name, value] of Object.entries(pack?.css || {})) document.documentElement.style.setProperty(name, value);
+  }
+
+  /* The page says it shows exactly this pack and still works: only then is the change verified. */
+  async function confirmPack(pack, afterUndo = false) {
+    wear(pack);
+    if (!pack?.pending) return true;
+    const first = Object.entries(pack.css)[0];
+    const rendered = getComputedStyle(document.documentElement).getPropertyValue(first[0]).trim() === first[1];
+    const data = await ask("pack_running", {digest: pack.digest, rendered, health: Boolean($("growth-review-now")), recovery: Boolean($("growth-pack-undo")), after_undo: afterUndo}, true);
+    return Boolean(data?.verified);
+  }
+
+  /* Connections */
+
+  function drawConnections(data) {
+    $("growth-accounts").replaceChildren(...(data.accounts.filter(one => one.runner === "api").map(one => row(one.title,
+      (one.inference === "this_pc" ? "Runs on this PC" : "Sends data to the provider") + " · " + (one.signed_in ? "key saved" : "no key") + " · " + one.price_class +
+      (one.price_fetched ? " · price list from " + clock(one.price_fetched) : one.inference === "this_pc" ? "" : " · no price list fetched")))));
+    $("growth-detect-said").textContent = data.detected_at ? "Looked " + clock(data.detected_at) + (data.detect_old ? " (a while ago: choose Detect to look again)" : "") +
+      ". Only version and help text were asked for; no prompt was sent." : "Detect only asks each tool for its version and help text. No prompt is sent.";
+    $("growth-tools").replaceChildren(...(data.tools.length ? data.tools.map(tool => row(tool.title + " · " + word(tool.state) + (tool.version ? " · " + tool.version : ""),
+      tool.state === "missing" ? "Not found on this PC." : tool.wording, tool.state === "missing" ? "" : "Hand-off only: " + tool.why_handoff,
+      ...(tool.blockers || []).map(String), tool.disabled ? button("Allow again", async () => { const made = await ask("adapter_enable", {name: tool.name}, true); if (made) drawConnections(made); }) : null)) :
+      [make("p", "", "Not looked for yet.")]),
+      ...(data.backend.why !== undefined ? [make("p", "", data.backend.verified ? "A closed-off place to run code was found (" + data.backend.kind + ")." :
+        "No closed-off place to run code: " + data.backend.why)] : []));
+    const profile = data.assignments.profile;
+    $("growth-profile").textContent = profile.title + " · at most " + dollars(profile.limits.run) + " a run, " + dollars(profile.limits.day) + " a day, " + dollars(profile.limits.month) + " a month";
+    $("growth-who").replaceChildren(...data.assignments.roles.map(role => {
+      const out = make("span", "");
+      const why = button("Why this route?", async () => {
+        const made = await ask("route_preview", {role: role.role});
+        if (made) out.textContent = "Would use: " + (made.chosen === "rules" ? "the local checks" : made.chosen === "handoff" ? "a hand-off for you" : made.chosen) +
+          (made.fallback_reason ? " (" + made.fallback_reason + ")" : "") + ". " + made.decisions.map(one => one.route.split("|").slice(0, 2).join(" ") + ": " + one.why).join(" ") + " Nothing was sent.";
+      });
+      return row(role.title, role.about, role.routes.length ? role.routes.map(one => one.title || one.id).join(", ") : "Local checks only", why, out);
+    }));
+    $("growth-folders").replaceChildren(...(data.sources.length ? data.sources.filter(one => one.state !== "revoked").map(one => row(one.alias + " · " + one.state,
+      one.path, many(one.included, "file", "files") + " read at the last look" + (Object.keys(one.excluded).length ? " · left out: " +
+        Object.entries(one.excluded).map(([why, count]) => count + " " + word(why)).join(", ") : ""),
+      button(one.share ? "Excerpts may leave this PC: on" : "Excerpts may leave this PC: off", async () => { const made = await ask("source_share", {id: one.id, on: !one.share}, true); if (made) drawConnections(made); }),
+      button("Remove", async () => { const made = await ask("source_revoke", {id: one.id}, true); if (made) drawConnections(made); }))) :
+      [make("p", "", "No folder yet. Growth reads only Jarvis’s own code.")]));
+    $("growth-watch").setAttribute("aria-checked", String(data.watchlist.on));
+    $("growth-watch").textContent = data.watchlist.on ? "On" : "Off";
+    $("growth-watched").replaceChildren(...data.watchlist.entries.map(one => row(one.repo + " · " + word(one.state), "Compared with: " + one.feature,
+      one.newest ? one.newest.tag + " · license " + (one.newest.license || "unknown") + (one.newest.attribution === "link_only" ? " · link only, no reuse" : "") + " · " + one.newest.title : (one.why || "Not checked yet."),
+      one.checked ? "Checked " + clock(one.checked) : "", button("Check now", async () => { const made = await ask("watch_check", {id: one.id}, true); if (made) drawConnections(made); },
+        data.watchlist.on ? "" : "The watchlist is off. Switch it on first."),
+      button("Remove", async () => { const made = await ask("watch_remove", {id: one.id}, true); if (made) drawConnections(made); }))));
+  }
+
+  async function connections() {
+    const data = await ask("connections");
+    if (data?.assignments) drawConnections(data);
+  }
+
+  for (const one of $("growth-tabs").children) one.onclick = () => show(one.dataset.growthTab);
+  $("growth-tabs").onkeydown = event => {
+    if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    const all = [...$("growth-tabs").children], at = all.indexOf(document.activeElement);
+    all[(at + (event.key === "ArrowRight" ? 1 : all.length - 1)) % all.length].focus();
+  };
+  $("growth-seen").onclick = async () => { if (await ask("seen", {upto: newest}, true)) overview(); };
+  $("growth-line-open").onclick = () => show("activity");
+  $("growth-schedule").ontoggle = () => { if ($("growth-schedule").open) day(); };
+  $("growth-tomorrow").onclick = async () => { if (await ask("pause_until_tomorrow", null, true)) { say("Paused until tomorrow."); day(); } };
+  $("growth-range").onchange = $("growth-paid").onchange = () => activity();
+  $("growth-more-runs").onclick = () => activity(true);
+  $("growth-export").onclick = async () => {
+    const data = await ask("export", {range: $("growth-range").value});
+    if (!data) return;
+    $("growth-csv").textContent = data.csv;
+    $("growth-csv").hidden = false;
+    say(await window.pywebview.api.copy_text(data.csv) ? "Copied as CSV. Nothing was sent." : "The CSV is below: copy it from there.");
+  };
+  $("growth-pack").onsubmit = async event => {
+    event.preventDefault();
+    $("growth-pack-said").textContent = "Checking…";
+    const data = await ask("pack_try", {token: $("growth-token").value, px: $("growth-px").valueAsNumber}, true);
+    if (!data) { $("growth-pack-said").textContent = ""; return; }
+    const fine = await confirmPack(data.pack);
+    $("growth-pack-said").textContent = fine ? "Switched on and verified. Undo takes it back." : "It could not be verified, so it will be taken back at the next start. Choose Undo to take it back now.";
+    versions();
+  };
+  $("growth-pack-undo").onclick = async () => {
+    const data = await ask("pack_undo", null, true);
+    if (!data) return;
+    await confirmPack(data.active, true);
+    $("growth-pack-said").textContent = "Taken back.";
+    drawVersions(data);
+  };
+  $("growth-open-models").onclick = () => openModels();
+  $("growth-detect").onclick = async () => { $("growth-detect-said").textContent = "Looking…"; const data = await ask("detect", null, true); if (data) drawConnections(data); };
+  $("growth-add-folder").onclick = async () => { const data = await ask("source_add", null, true); if (data) drawConnections(data); };
+  $("growth-watch").onclick = async () => { const data = await ask("watch_toggle", {on: $("growth-watch").getAttribute("aria-checked") !== "true"}, true); if (data) drawConnections(data); };
+  $("growth-watch-add").onsubmit = async event => {
+    event.preventDefault();
+    const data = await ask("watch_add", {repo: $("growth-repo").value, feature: $("growth-feature").value}, true);
+    if (data) { $("growth-repo").value = $("growth-feature").value = ""; drawConnections(data); }
+  };
+  $("growth-button").addEventListener("click", () => {
+    $("growth-tabs").hidden = $("growth-over").hidden = true;
+    show("overview");
+  });
+  document.addEventListener("privacy-changed", () => { $("growth-tabs").hidden = $("growth-over").hidden = true; });
+  /* At every start: wear the spacing change that is switched on, and tell the PC that the room shows it. */
+  window.addEventListener("pywebviewready", async () => {
+    const data = await ask("pack_active");
+    if (data?.pack) confirmPack(data.pack);
+  });
+})();

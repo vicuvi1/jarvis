@@ -8,10 +8,12 @@ from core import build, mistakes
 from core.settings import Settings
 from plugins.growth import (
     catalog,
+    center,
     compare,
     handoff,
     ideas,
     issues,
+    ledger,
     manifest,
     models,
     purse,
@@ -36,6 +38,7 @@ class Watcher:
         self.clock = time.time
         self.busy = lambda manual=False: ""  # the plugin says what Jarvis is busy with (plugin.py busy_with)
         self.wake = lambda: None  # the plugin starts a review at once after "Run now"
+        self.pc_facts = lambda now: {}  # the plugin says how the PC is, for the schedule (plugin.py pc_facts)
         self.last_scope = None
         ctx.store.executescript("""
             CREATE TABLE IF NOT EXISTS controls (
@@ -51,10 +54,29 @@ class Watcher:
         compare.create(ctx.store)
         reviews.create(ctx.store)
         reviewer.create(ctx.store)
+        center.create(ctx.store)
+        center.start(ctx.store, time.time())
         purse.after_restart(ctx.main_db, ctx.store)
+        ledger.cut_off(ctx.store, time.time())
 
     def enabled(self):
         return bool(self.ctx.store.execute("SELECT enabled FROM controls").fetchone()[0])
+
+    def settings(self):
+        return Settings(self.ctx.main_db).all()
+
+    def apply_mode(self, name, now):
+        """The owner chose a mode: Off switches Growth off, any other switches it on with its reviews."""
+        self.ctx.store.execute("UPDATE controls SET enabled=?", (int(name != "off"),))
+        self.checked = None
+        if name != "off" and not reviews.state(self.ctx.store)["auto"]:
+            reviews.set_auto(self.ctx.store, True, now)
+
+    def more(self):
+        """The minute timer's last step: the watchlist and a review of changed source (center.tick)."""
+        with self.lock:
+            if not self.closed and not self.ctx.is_private() and self.enabled():
+                center.tick(self, self.clock())
 
     def check(self):
         with self.lock:
@@ -99,9 +121,10 @@ class Watcher:
                 return
             kind, area = want
             manual = kind == "now"
+            wanted_at = reviews.state(store)["wanted_at"] or now
             held = self.not_now(manual)
             if held:
-                reviews.change(store, waiting=held[0], why=held[1])
+                reviews.change(store, waiting=held[0], why=held[1], wanted_at=wanted_at)
                 return
             if not reviews.claim(store, self.owner, now):
                 return
@@ -110,27 +133,52 @@ class Watcher:
             root = source["root"] if source else None
             identity = f"{build_id}|{manifest.revision(root) if root else ''}|{(packed or {}).get('digest', '')}"
             scan = reviews.begin(store, now, kind, area, build_id, identity)
+            run_id = ledger.open_run(store, now, "review", area, build_id, scan, requested=wanted_at)
+            store.execute("UPDATE review_runs SET run_id=? WHERE scan=?", (run_id, scan))
+            ledger.append(store, run_id, "claimed", now, {"why": kind, "blocked_by": reviews.state(store)["why"]},
+                          add={"queued_ms": round(max(0, now - wanted_at) * 1000)})
+            ledger.append(store, run_id, "inspecting", now, {"source_folder": bool(root), "build_evidence": not problem})
+            began = time.monotonic()
+
+            def note(what, payload, add=None):
+                ledger.append(store, run_id, what, self.clock(), payload, add=add, elapsed_ms=round((time.monotonic() - began) * 1000))
+
             settings = Settings(self.ctx.main_db).all()
             scope = {"root": root, "build": build_id, "area": area, "cache": reviews.Cache(store), "kind": kind,
                      # For the reviewer that asks a model (reviewer.py): it only gets through permit
                      "store": store, "db": self.ctx.main_db, "settings": settings, "now": self.clock,
                      "hidden": lambda key: ideas.is_hidden(store, key, self.clock()),
                      "permit": lambda job, image=False: self.permit(job, image=image),
-                     "stop": lambda: bool(self.not_now(manual, scan)), "deadline": time.monotonic() + reviews.SOURCE_SECS}
+                     "stop": lambda: bool(self.not_now(manual, scan)), "deadline": time.monotonic() + reviews.SOURCE_SECS,
+                     "note": note, "run_id": run_id}
             self.last_scope = scope
+        active = lambda: {"active_ms": round((time.monotonic() - began) * 1000)}
         try:
             result = reviews.work(scope, [*reviews.sources(), ("ai", reviewer.review)])
         except Exception as error:  # noqa: BLE001 - the bookkeeping must end, whatever broke
-            reviews.cut(store, scan, self.clock(), f"The review failed ({type(error).__name__}).", "", build_id)
+            why = f"The review failed ({type(error).__name__})."
+            reviews.cut(store, scan, self.clock(), why, "", build_id)
+            ledger.append(store, run_id, "failed", self.clock(), {"why": why}, add=active())
             return
         with self.lock:
             held = self.not_now(manual, scan)  # asked again before anything is kept
             if held:
                 reviews.cut(store, scan, self.clock(), held[1], held[0], build_id)
+                ledger.append(store, run_id, "cancelled" if held[1] == reviews.STOPPED else "deferred", self.clock(),
+                              {"why": held[1]}, add=active())
                 return
             built = None if root or problem else packed["findings"]
             counts = reviews.keep(store, scan, self.clock(), area, result, built)
-            reviews.finish(store, scan, self.clock(), kind, area, build_id, result, counts)
+            outcome = reviews.finish(store, scan, self.clock(), kind, area, build_id, result, counts)
+            ledger.close(store, _local(store, self.clock(), run_id), self.clock(), "settled", cash=0, charge_source="no model")
+            ledger.append(store, run_id, outcome if outcome == "incomplete" or counts[1] else "no_change", self.clock(),
+                          {"found": counts[0], "new": counts[1], "why": reviews.coverage_words(reviews.last_run(store))}, add=active())
+
+    def beat(self):
+        """A sign of life for the review that is running, from the minute timer."""
+        at = reviews.state(self.ctx.store)
+        if at["stage"] != "idle":
+            ledger.beat(self.ctx.store, (reviews.last_run(self.ctx.store, ended=False) or {}).get("run_id") or "", self.clock())
 
     def review_status(self, now, private=False):
         store = self.ctx.store
@@ -153,7 +201,8 @@ class Watcher:
             "coverage": manifest.coverage(source, manifest.usable(packed, build_id)),
             "source": Path(at["source"]).name if at["source"] else "", "findings": shown,
             "last": last and {key: last[key] for key in ("kind", "area", "build", "started", "ended", "found", "new",
-                                                         "rejected", "checked", "evidence")},
+                                                         "rejected", "checked", "evidence", "outcome", "coverage", "run_id")},
+            "covered": reviews.coverage_words(last),
             "would": [one | {"reused": bool(last and last["input"] == identity and one["reused"] is not None)}
                       for one in (last["checked"] if last else [])],
             "runs": [dict(zip(("kind", "area", "build", "started", "ended", "outcome", "why", "found", "new"), run,
@@ -214,6 +263,8 @@ class Watcher:
                     raise ValueError("Choose on or off.")
                 store.execute("UPDATE controls SET enabled=?", (int(value),))
                 self.checked = None
+            if action in center.ACTIONS:
+                return center.act(self, action, value, self.clock())
             if action.startswith("review_"):
                 self.review_action(action, value, self.clock())
             if not self.enabled():
@@ -318,3 +369,10 @@ class Watcher:
                 "compare": compare.tracked(db, store, lambda key: ideas.is_hidden(store, key, now)),
                 "feedback": {"on": issues.collecting(store),
                              "tags": store.execute("SELECT COUNT(*) FROM feedback").fetchone()[0]}}
+
+
+def _local(store, now, run_id):
+    """The local checks as one receipt line: no model, no price."""
+    made = ledger.attempt(store, now, run_id, "local checks", "This PC", "", "local-rules", quota="none", price="no-model")
+    ledger.sent(store, made, now)
+    return made

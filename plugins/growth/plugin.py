@@ -7,6 +7,7 @@ import psutil
 
 from core.loops import keep_running
 from core.plugin import BasePlugin, Intent
+from plugins.growth import center, manifest
 from plugins.growth.watcher import INTERVAL, Watcher
 
 # What the voice engine says it is doing (bus topic "engine"), as a reason to leave a review for later
@@ -17,12 +18,44 @@ BUSY_CPU = 80  # percent, over the last minute
 LOW_BATTERY = 20  # percent, and not on the charger
 
 
+def idle_secs() -> int:
+    """Seconds since the last key or mouse movement; 0 where Windows can't be asked."""
+    try:
+        import ctypes
+
+        class LastInput(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+        last = LastInput(cbSize=ctypes.sizeof(LastInput))
+        ctypes.windll.user32.GetLastInputInfo(ctypes.byref(last))
+        return max(0, (ctypes.windll.kernel32.GetTickCount() - last.dwTime) // 1000)
+    except Exception:  # noqa: BLE001 - not Windows, or no desktop
+        return 0
+
+
+def pc_state() -> str:
+    """Why the PC itself should be left alone: a low battery or heavy work. A PC that can't say how its
+    battery is (no battery, a headless machine, a sensor that fails) has an unknown one, never a low one."""
+    try:
+        battery = psutil.sensors_battery()
+    except Exception:  # noqa: BLE001 - psutil raises different things per system when there is nothing to read
+        battery = None
+    if battery is not None and not battery.power_plugged and battery.percent < LOW_BATTERY:
+        return "a low battery"
+    try:
+        return "heavy work" if psutil.cpu_percent(None) > BUSY_CPU else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 class GrowthPlugin(BasePlugin):
     async def setup(self):
         self.watcher = Watcher(self.ctx)
         self.engine, self.call_until, self.cut_off, self.pc = "idle", 0.0, "", ""
+        self.source_digest, self.digest_since = "", None
         loop = asyncio.get_running_loop()
         self.watcher.busy = self.busy_with
+        self.watcher.pc_facts = self.pc_facts
         self.watcher.wake = lambda: asyncio.run_coroutine_threadsafe(self.tick(), loop)
         self.task = asyncio.create_task(keep_running("Growth", self.tick, INTERVAL))
         self.heard = [self.ctx.bus.subscribe("phone_feedback", self.on_phone_feedback),
@@ -69,14 +102,31 @@ class GrowthPlugin(BasePlugin):
         event = {"busy": []}
         await self.ctx.bus.publish("may_close", event)
         self.cut_off = str(event["busy"][0])[:80] if event["busy"] else ""
-        battery = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
-        low = battery is not None and not battery.power_plugged and battery.percent < LOW_BATTERY
-        self.pc = "a low battery" if low else "heavy work" if psutil.cpu_percent(None) > BUSY_CPU else ""
+        self.pc = pc_state()
 
     async def tick(self):
         await asyncio.to_thread(self.watcher.check)
         await self.look_around()
+        await asyncio.to_thread(self.watcher.beat)
         await asyncio.to_thread(self.watcher.review)
+        await asyncio.to_thread(self.watcher.more)
+
+    def pc_facts(self, now) -> dict:
+        """How the PC is, for the schedule (planner.py): only what is known; the rest stays the careful answer."""
+        try:
+            battery, known = psutil.sensors_battery(), True
+        except Exception:  # noqa: BLE001
+            battery, known = None, False
+        memory, disk = psutil.virtual_memory(), psutil.disk_usage(str(center.FOLDER.anchor or "/"))
+        root = self.watcher.source_root()
+        digest = manifest.revision(root["root"]) + ("+" if manifest.is_dirty(root["root"]) else "") if root and root["root"] else ""
+        if digest != self.source_digest:
+            self.source_digest, self.digest_since = digest, now
+        return {"source_digest": digest, "digest_since": self.digest_since, "idle_secs": idle_secs(),
+                "on_ac": (battery.power_plugged if battery is not None else True) if known else None,
+                "mic": self.engine in SPEECH, "call": time.time() < self.call_until, "locked": False, "online": True,
+                "cpu": psutil.cpu_percent(None), "free_memory_mb": memory.available // 2**20, "free_disk_mb": disk.free // 2**20,
+                "new_evidence": False, "private": self.ctx.is_private(), "active_ms_today": 0}
 
     def unsubscribe(self):
         """Growth no longer hears the bus (it was switched off or is closing)."""

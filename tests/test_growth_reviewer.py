@@ -159,7 +159,8 @@ def test_one_paid_review_is_held_sent_once_settled_once_and_never_asked_again_fo
     assert card["rule"] == "ai.code_review.suggestion" and card["confidence"] == "needs_verification"
     assert card["title"].startswith("Ask before a role moves") and f"suggested by {CHEAP}" in card["evidence"]
     assert spent(desk) == [round((900 * 0.3 + 300 * 1.2) / 1e6, 6)] and purse.open_holds(desk.store) == []
-    assert desk.store.execute("SELECT status, held FROM holds").fetchall() == [("settled", 10080)], "held: 2 x (12000 x 0.3 + 1200 x 1.2)"
+    assert desk.store.execute("SELECT status, held FROM holds ORDER BY id").fetchall() == [("settled", 5040), ("released", 5040)], \
+        "held: 2 x (12000 x 0.3 + 1200 x 1.2), one part per transmission; the retry that was not needed gave its part back"
     assert catalog.can(desk.store, ROUTER, CHEAP)["structured"] == "observed"
 
     assert len(ai_cards(again(desk))) == 1 and len(desk.service.asked) == 1, "an unchanged week asks nobody"
@@ -207,8 +208,9 @@ def test_more_than_three_and_design_ideas(desk):
 
 
 @pytest.mark.parametrize(("kind", "requests", "bill"), [
-    ("unauthorized", 1, "settled"), ("rate_limited", 1, "settled"), ("model_gone", 1, "settled"), ("no_vision", 1, "settled"),
-    ("timeout", 2, "unknown"), ("service_down", 2, "unknown")])
+    ("unauthorized", 1, ["settled", "released"]), ("rate_limited", 1, ["settled", "released"]),
+    ("model_gone", 1, ["settled", "released"]), ("no_vision", 1, ["settled", "released"]),
+    ("timeout", 2, ["unknown", "unknown"]), ("service_down", 2, ["unknown", "unknown"])])
 def test_each_way_a_request_fails_is_told_apart_and_never_tried_for_ever(desk, kind, requests, bill):
     choose(desk, "code_review", "code0001")
     allow(desk)
@@ -216,9 +218,9 @@ def test_each_way_a_request_fails_is_told_apart_and_never_tried_for_ever(desk, k
     data = again(desk)
     assert len(desk.service.asked) == requests and ai_cards(data) == []
     assert any(reviewer.WHY_NOT[kind] in one["what"] for one in data["review"]["last"]["checked"])
-    assert desk.store.execute("SELECT status FROM holds").fetchall() == [(bill,)]
-    if bill == "unknown":  # nobody knows the bill: paid work waits for the owner's word
-        assert spent(desk) == [] and view(desk)["unsettled"][0]["held"] == 0.01008
+    assert [status for (status,) in desk.store.execute("SELECT status FROM holds ORDER BY id")] == bill
+    if "unknown" in bill:  # nobody knows the bill: paid work waits for the owner's word
+        assert spent(desk) == [] and [one["held"] for one in view(desk)["unsettled"]] == [0.00504, 0.00504]
         again(desk)
         assert len(desk.service.asked) == requests, "no new paid request while a bill is open"
     else:

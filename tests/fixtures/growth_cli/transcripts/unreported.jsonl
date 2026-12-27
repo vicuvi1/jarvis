@@ -1,0 +1,4 @@
+{"type":"start","id":"e1","session":"s1"}
+{"type":"read","id":"e2","session":"s1","path":"a.py"}
+{"type":"result","id":"e3","session":"s1","text":"I only read a.py."}
+{"type":"end","id":"e4","session":"s1"}

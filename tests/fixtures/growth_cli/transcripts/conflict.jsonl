@@ -1,0 +1,12 @@
+{"type":"start","id":"e1","session":"s1"}
+{"type":"request","id":"e2","session":"s1","request":"r1"}
+{"type":"usage","id":"e3","session":"s1","request":"r1","input":100,"output":10}
+{"type":"usage","id":"e4","session":"s1","request":"r1","input":120,"output":10}
+{"type":"request","id":"e5","session":"s1","request":"r2"}
+{"type":"usage","id":"e6","session":"s1","request":"r2","input":200,"output":20}
+{"type":"request","id":"e7","session":"s1","request":"r3"}
+{"type":"usage","id":"e8","session":"s1","request":"r3","input":300,"output":30}
+{"type":"request","id":"e9","session":"s1","request":"r4"}
+{"type":"request","id":"e10","session":"s1","request":"r5"}
+{"type":"result","id":"e11","session":"s1","text":"Done."}
+{"type":"end","id":"e12","session":"s1"}

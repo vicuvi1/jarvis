@@ -430,8 +430,15 @@ def add_conversation_project(db: sqlite3.Connection):
     add_column(db, "conversations", "project_id", "TEXT DEFAULT ''")
 
 
+def add_usage_event(db: sqlite3.Connection):
+    """2026-12-27: a usage row written for something that has its own id elsewhere (a Growth model
+    attempt) carries that id, and the same id is never written twice. Older rows have none."""
+    add_column(db, "usage", "event", "TEXT")
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS usage_event ON usage(event) WHERE event IS NOT NULL")
+
+
 CORE_STEPS = [add_missing_usage_columns, add_missing_turn_columns, add_conversations, add_history_index,
               add_timing_details, add_tool_call_reasons, add_text_kept, add_speech_chunking,
               add_talk_log_details, add_conversation_pins, use_current_models,
               add_instant_ideas, add_reviewed, add_hint_off, add_conversation_project,
-              add_answer_output]
+              add_answer_output, add_usage_event]

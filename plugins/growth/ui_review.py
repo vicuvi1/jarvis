@@ -423,8 +423,15 @@ def journeys(run, build: str = "unknown", area: str = "all", stop=lambda: False)
                     seen = by_mark.setdefault(finding["fingerprint"], finding)
                     seen["evidence"] = list(dict.fromkeys(seen["evidence"] + finding["evidence"]))[:findings.MOST_EVIDENCE]
         what = f"{journey['what']} ({', '.join(walked)})" if walked else f"not walked, it needs the new room: {journey['what']}"
-        checked.append({"check": journey["id"], "what": what, "reused": False})
-    return {"findings": list(by_mark.values()), "checked": checked}
+        unfinished = not walked or any("not finished" in one for one in walked)
+        checked.append({"check": journey["id"], "what": what, "reused": False,
+                        "state": "skipped" if not walked else "incomplete" if unfinished else "checked"})
+    return {"findings": list(by_mark.values()), "checked": checked,
+            "journeys": sum(state_of(one) == "checked" for one in checked)}
+
+
+def state_of(entry: dict) -> str:
+    return entry.get("state", "checked")
 
 
 def review(scope: dict) -> dict:
@@ -438,8 +445,9 @@ def review(scope: dict) -> dict:
     if handed:
         mine = {journey["id"] for journey in JOURNEYS if area in ("all", journey["area"])}
         return {"findings": [one for one in handed.get("findings", []) if not findings.problems(one)],
-                "checked": [dict(one, reused=True) for one in handed.get("checked", []) if one.get("check") in mine],
+                "checked": [dict(one, reused=True, state="build") for one in handed.get("checked", []) if one.get("check") in mine],
                 "evidence": "build"}
     return {"findings": [], "evidence": "runtime",
-            "checked": [{"check": journey["id"], "what": f"not walked: this app has no browser to drive ({journey['what']})", "reused": False}
+            "checked": [{"check": journey["id"], "what": f"not walked: this app has no browser to drive ({journey['what']})", "reused": False,
+                         "state": "skipped"}
                         for journey in JOURNEYS if area in ("all", journey["area"])]}

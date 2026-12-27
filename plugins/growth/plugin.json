@@ -1,7 +1,7 @@
 {
   "name": "growth",
-  "version": "1.0.0",
-  "description": "Groups recurring problems in your talk log, shows a weekly report and, when you switch it on, reviews Jarvis's own code and pages on a schedule. Works locally and pauses in private chat.",
+  "version": "1.1.0",
+  "description": "Groups recurring problems in your talk log, shows a weekly report and, when you switch it on, reviews Jarvis's own code and pages on a schedule, with a receipt for every review. Works locally and pauses in private chat. Reads GitHub release notes only for projects you put on its watchlist, and only once you switched that on.",
   "class": "GrowthPlugin",
   "enabled": true,
   "permissions": [

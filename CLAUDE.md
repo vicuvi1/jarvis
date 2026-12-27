@@ -993,6 +993,35 @@ Each plugin = folder `plugins/<name>/` with:
   never an `h4` (tests read the first `#growth h4` as the first idea). "Copy for Fable" is `handoff.brief` (text only, shown before it is copied,
   nothing shaped like a key or a path of this PC); Later/Never go by fingerprint and `restore` takes them back. The page's pretend bridge answers
   `growth.<action>` before `growth` (`tests/desktop_page.py`). Tests: `tests/test_growth_room.py`, `tests/test_growth_final_proof.py`
+- Growth's receipts (0.12.0, `plugins/growth/ledger.py`): every review is a run (`runs`) with numbered, append-only `run_events` and
+  one `model_attempts` row per transmission; an event, the run's row and the room's notice are written in one transaction, and the
+  same operation id twice changes nothing. Empty means "not reported", never 0; totals add known fields only. `purse.attempts` gives
+  each transmission its own part of the job's hold: one that was sent and got no bill is `unknown` whatever the retry says, a charge
+  above its hold freezes paid work (`purse.frozen`), and the usage row carries the attempt's id (`usage.event`, unique). Growth's
+  store owns runs, events, attempts, holds; the main database only the one usage row per charged attempt
+- Honest coverage (`reviews.covered`, `coverage_words`): each check is checked / reused / build / skipped / incomplete / failed
+  (`state` in a source's `checked` entries). A review with a broken or unfinished check ends `incomplete`; a source that did not
+  look at everything removes none of its earlier findings (they get `stale`). `source_policy.py` is the one rule for which files of
+  a checkout may be read (`manifest.allowed` and `code_review.wanted` both use it)
+- The Growth room's four places (`ui/web/growth_center.js`, `plugins/growth/center.py`, actions in `center.ACTIONS`): Overview,
+  Activity, Versions, Connections. A command may carry `operation_id` (repeat = first answer) and `expected_revision` (of
+  `modes`); a folder only ever comes from Windows' picker (`ui/growth.py`). Tests: `tests/test_growth_center.py`
+- Modes (`plugins/growth/modes.py`): Off, Observe, Prepare, Review, Auto. Only Off and Observe can be chosen; the others say what
+  they wait for (`missing`: a verified place to run untrusted code, a tool allowed to work unattended, a start-up check outside
+  Growth). "Review Jarvis automatically" is Observe, never more. `may_go` is asked before every dispatch; `eligible` is the first
+  Auto rule (one spacing value of a pack, measured better, nothing unknown) and `NEVER_BY_ITSELF` lists what no rule may switch on.
+  Never make a higher mode choosable without those three really existing
+- Built and tested, but not started by anything in the app: `runtimes.py` (OpenCode, Claude Code, Codex, Antigravity: probe, plan,
+  JSONL decoder, permits; `start` refuses without verified isolation and there is no default spawn), `candidates.py` + `patches.py`
+  + `runner.py` (from the Workshop branch: a worker's patch is text, rebuilt and checked by our code; Docker without network or
+  nothing), `evaluate.py` (frozen experiment, verdicts Improved … Insufficient data), `routes.py` (per-role routes, $0 starter
+  profile, `decide`/`simulate`; it never loosens `models.REMOTE_ENABLED`), `planner.py` (durable jobs with fences; the live tick
+  only runs "watchlist" and "changed_files", `center.tick`), `grants.py` (read-only folders, copied snapshots), `watchlist.py`
+  (GitHub releases with ETags, off by default)
+- Spacing packs (`versions.py`, folder `data/growth/versions`): the only thing Growth can switch on. A pack is numbers from
+  `versions.TOKENS` (CSS variables `--growth-…` in `growth.css`) for one exact build; staged, approved for that digest, activated
+  by pointer swap with `journal.json`, verified only when the page says it shows it (`pack_running`), reverted by `center.start`
+  at the second start without that. Never accept text, CSS, HTML or a URL in a pack
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.
 
 PluginManager:

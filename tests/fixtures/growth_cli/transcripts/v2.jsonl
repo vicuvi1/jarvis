@@ -1,0 +1,10 @@
+{"schema":2,"event":"session.started","event_id":"e1","session_id":"s1"}
+{"schema":2,"event":"model.request","event_id":"e2","session_id":"s1","request_id":"rq1"}
+{"schema":2,"event":"file.read","event_id":"e3","session_id":"s1","file":"core/usage.py"}
+{"schema":2,"event":"model.usage","event_id":"e4","session_id":"s1","request_id":"rq1","totals":true,"tokens":{"in":100,"out":10,"cache_read":0,"cache_write":0,"reasoning":5}}
+{"schema":2,"event":"model.request","event_id":"e5","session_id":"s1","request_id":"rq2"}
+{"schema":2,"event":"tool.call","event_id":"e6","session_id":"s1","tool":"grep"}
+{"schema":2,"event":"file.write","event_id":"e7","session_id":"s1","file":"core/usage.py"}
+{"schema":2,"event":"model.usage","event_id":"e8","session_id":"s1","request_id":"rq2","totals":true,"tokens":{"in":250,"out":40,"cache_read":0,"cache_write":0,"reasoning":12}}
+{"schema":2,"event":"message.final","event_id":"e9","session_id":"s1","text":"Changed the price table.","thinking":{"text":"secret plan"},"patch":"--- a/core/usage.py\n"}
+{"schema":2,"event":"session.ended","event_id":"e10","session_id":"s1"}

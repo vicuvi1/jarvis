@@ -16,7 +16,7 @@ body.at-growth:not(.simple, .desk-open) #growth > .growth-head { padding-right: 
 #growth-switch::after { content: ""; width: 16px; height: 16px; border-radius: var(--r-full); background: currentColor; }
 #growth-switch[aria-checked="true"] { color: var(--ink); background: var(--accent); }
 #growth-switch[aria-checked="false"] { flex-direction: row-reverse; }
-#growth-content { display: grid; gap: 14px; }
+#growth-content, #growth .growth-pane:not([hidden]) { display: grid; gap: var(--growth-section-gap, 14px); }
 #growth .thing-card { gap: 10px; }
 #growth-money, #growth-stats { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); }
 #growth-money > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
@@ -43,7 +43,7 @@ body.at-growth:not(.simple, .desk-open) #growth > .growth-head { padding-right: 
 #growth-models .growth-ask { color: var(--text); padding: 10px 12px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); }
 #growth-list .growth-first { flex-direction: column; padding: 14px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); }
 #growth-list .growth-finding strong { color: var(--text); font-size: var(--fs-title); font-weight: 600; }
-#growth .growth-choices { display: flex; flex-wrap: wrap; gap: 8px; flex: none; }
+#growth .growth-choices { display: flex; flex-wrap: wrap; gap: var(--growth-choice-gap, 8px); flex: none; }
 #growth-list details .things-tools { flex-wrap: wrap; align-items: center; margin-top: 6px; }
 #growth-list details select { max-width: 100%; min-width: 0; }
 #growth-compare .growth-job { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--edge); justify-items: start; }
@@ -54,7 +54,7 @@ body.at-growth:not(.simple, .desk-open) #growth > .growth-head { padding-right: 
 #growth-told button { margin-left: 8px; }
 #growth-review p { overflow-wrap: anywhere; }
 #growth-cards { display: grid; gap: 10px; }
-#growth .growth-card { display: grid; gap: 6px; padding: 14px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); }
+#growth .growth-card { display: grid; gap: var(--growth-card-gap, 6px); padding: var(--growth-card-pad, 14px); border: 1px solid var(--edge-strong); border-radius: var(--r-md); }
 #growth .growth-card-title { color: var(--text); font-size: var(--fs-title); font-weight: 600; }
 #growth .growth-evidence { display: grid; gap: 2px; padding: 8px 12px; border-left: 2px solid var(--edge-strong); }
 #growth-filters button[aria-pressed="true"] { background: var(--fill-strong); color: var(--text); }
@@ -71,3 +71,30 @@ body.at-growth:not(.simple, .desk-open) #growth > .growth-head { padding-right: 
 #growth-content, #growth-models .growth-job { grid-template-columns: minmax(0, 1fr); }
 #growth-models .things-tools { min-width: 0; }
 #growth-models label { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+
+/* The room's four places (packet 03). One is shown at a time; the first is what was here before. */
+#growth-tabs { margin-bottom: 14px; }
+#growth-tabs button { min-height: 44px; }
+#growth-tabs button[aria-selected="true"], #growth-modes button[aria-checked="true"] { background: var(--fill-strong); color: var(--text); border-color: var(--accent-line); }
+#growth[data-tab]:not([data-tab="overview"]) :is(#growth-content, #growth-over) { display: none; }
+#growth .growth-pane:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+#growth-over { margin-bottom: var(--growth-section-gap, 14px); }
+#growth-modes button[aria-disabled="true"] { opacity: 0.6; }
+#growth-alert:empty, #growth-mode-why:empty, #growth-pack-said:empty { display: none; }
+#growth-alert { color: var(--warning); padding: 8px 12px; border: 1px solid var(--warning-line); border-radius: var(--r-md); background: var(--warning-soft); }
+#growth .growth-row { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--edge); overflow-wrap: anywhere; }
+#growth .growth-row strong { color: var(--text); font-weight: 600; }
+#growth .growth-row > button.growth-open { all: unset; cursor: pointer; display: grid; gap: 2px; min-height: 44px; align-content: center; }
+#growth .growth-row > button.growth-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#growth .growth-receipt { display: grid; gap: 2px; padding: 8px 12px; border-left: 2px solid var(--edge-strong); transition: opacity 180ms; }
+#growth .growth-receipt ol { margin: 0; padding-left: 22px; }
+#growth .growth-state { color: var(--text); }
+#growth .growth-state[data-state="warn"] { color: var(--warning); }
+#growth .growth-state[data-state="bad"] { color: var(--danger); }
+#growth-csv { max-height: 220px; margin: 0; overflow: auto; color: var(--text); font-size: var(--fs-caption); }
+#growth-pack input { width: 105px; }
+#growth-watch[aria-checked="true"] { background: var(--accent); color: var(--ink); }
+#growth .growth-pane :is(select, input) { max-width: 100%; min-width: 0; }
+#growth .growth-pane .things-tools { flex-wrap: wrap; align-items: center; }
+@media (prefers-reduced-motion: reduce) { #growth .growth-receipt { transition: none; } }
+#growth .growth-row > button.idea { justify-self: start; }

@@ -1,7 +1,9 @@
 """The desktop bridge only accepts the room's local actions."""
+from plugins.growth.center import ACTIONS as CENTER
+
 ACTIONS = ("view", "toggle", "limits", "add", "later", "never", "restore", "handoff", "model", "try", "resolve", "feedback", "track",
            "untrack", "review_auto", "review_now", "review_stop", "review_source", "review_preview", "scope_preview", "scope", "local_only", "same_reviewer",
-           "catalog_refresh")
+           "catalog_refresh", *CENTER)
 
 
 def growth(app, action, value=None):
@@ -13,6 +15,11 @@ def growth(app, action, value=None):
     if not plugin or not hasattr(plugin, "watcher"):
         return {"error": "Growth is starting or disabled. Check Settings → Plugins."}
     try:
+        if action == "source_add":  # the folder comes from Windows' own picker, never from the page
+            import webview
+
+            chosen = app.window.create_file_dialog(webview.FileDialog.FOLDER)
+            value = {"path": chosen[0] if chosen else ""}
         return plugin.watcher.page(action, value)
     except ValueError as error:
         return {"error": str(error)}

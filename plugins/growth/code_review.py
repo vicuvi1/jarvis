@@ -21,15 +21,11 @@ import time
 from html.parser import HTMLParser
 from pathlib import Path
 
-from plugins.growth import findings
+from plugins.growth import findings, source_policy
 
-ANALYZER = 1  # raise it when a rule or what is kept per file changes: everything is read again
-FOLDERS = ("core", "brain", "voice", "ui", "plugins", "tests", "scripts")
-KINDS = {".py": "python", ".js": "script", ".html": "page", ".json": "json"}
-NEVER_IN = {"__pycache__", "build", "dist", "data", "logs", "node_modules", "fixtures", "fonts", "phone",
-            "models", "voice-samples", "mockups", "spike"}
-PRIVATE_NAMES = re.compile(r"(?i)^\.|\.env|secret|credential|keystore|token|\.min\.js$|\.lock$")
-LARGEST = 600_000  # bytes of one file
+ANALYZER = 2  # raise it when a rule or what is kept per file changes: everything is read again
+FOLDERS = source_policy.PURPOSES["rules"]["folders"]
+KINDS = {".py": "python", ".js": "script", ".html": "page", ".json": "json", ".css": "style", ".kt": "android"}
 MOST_FILES = 5000
 VOID = {"input", "br", "img", "meta", "link", "hr", "use", "source", "path"}
 
@@ -39,15 +35,7 @@ VOID = {"input", "br", "img", "meta", "link", "hr", "use", "source", "path"}
 
 def wanted(root: Path, path: Path) -> bool:
     """A source file of Jarvis inside the checkout: no build product, data, key or link out of it."""
-    parts = path.relative_to(root).parts
-    if parts[0] not in FOLDERS or NEVER_IN & set(parts) or path.suffix not in KINDS:
-        return False
-    if PRIVATE_NAMES.search(path.name) or path.is_symlink():
-        return False
-    try:
-        return path.resolve().is_relative_to(root.resolve()) and path.stat().st_size <= LARGEST
-    except OSError:
-        return False
+    return source_policy.allowed(root, path, "rules")
 
 
 def read_facts(name: str, text: str) -> dict:
@@ -72,6 +60,11 @@ def read_facts(name: str, text: str) -> dict:
         facts["asks"] = sorted(set(re.findall(r'"(/api/[a-z/_]+)', text)))
     elif kind == "page":
         facts["ids"] = sorted(set(re.findall(r'\bid="([\w-]+)"', text)))
+    elif kind == "style":  # styling is indexed, so a change in it counts as a change; no rule reads it yet
+        facts["names"] = sorted(set(re.findall(r"var\((--[\w-]+)", text)))[:400]
+    elif kind == "android":
+        facts["symbols"] = [[found[1], text.count("\n", 0, found.start()) + 1]
+                            for found in re.finditer(r"(?m)^\s*(?:class|object|fun) (\w+)", text)]
     elif name.endswith("plugin.json"):
         try:
             manifest = json.loads(text)
@@ -439,7 +432,8 @@ def review(scope: dict) -> dict:
     rules = [rule for rule in RULES if area in ("all", rule["area"])]
     if root is None or not Path(root).is_dir():
         return {"findings": [], "evidence": "runtime",
-                "checked": [{"check": rule["id"], "what": f"not read: no source checkout ({rule['what']})", "reused": False} for rule in rules]}
+                "checked": [{"check": rule["id"], "what": f"not read: no source checkout ({rule['what']})", "reused": False,
+                             "state": "skipped"} for rule in rules]}
     root = Path(root)
     files = index(root, cache, stop, deadline)
 
@@ -452,7 +446,8 @@ def review(scope: dict) -> dict:
     found, checked = [], []
     for rule in rules:
         if stop() or (deadline and time.monotonic() > deadline):
-            checked.append({"check": rule["id"], "what": f"not finished: the review had to stop ({rule['what']})", "reused": False})
+            checked.append({"check": rule["id"], "what": f"not finished: the review had to stop ({rule['what']})", "reused": False,
+                            "state": "incomplete"})
             continue
         inputs = findings.digest(f"{ANALYZER}|{build}|" + "|".join(files["files"].get(name, {}).get("digest", "-") for name in rule["files"]))
         before = cache.get(f"rule:{rule['id']}")
@@ -465,4 +460,5 @@ def review(scope: dict) -> dict:
         checked.append({"check": rule["id"], "what": rule["what"], "reused": reused})
     if scope.get("confirm"):
         found = confirmed(found, Path(scope["confirm"]))
-    return {"findings": found, "checked": checked, "evidence": "build" if scope.get("confirm") else "runtime"}
+    return {"findings": found, "checked": checked, "evidence": "build" if scope.get("confirm") else "runtime",
+            "files": files["read"] + files["reused"] + files["moved"]}

@@ -5,6 +5,7 @@ from datetime import datetime
 from decimal import ROUND_CEILING, Decimal
 
 from core import usage
+from core.migrations import add_column
 
 
 def cents(value):
@@ -65,9 +66,14 @@ def check(db, store, now, model, max_input, max_output):
 # what was charged; `holds` in Growth's own store only keeps what is promised and not yet known.
 # held -> released (nothing was sent) | settled (charged, written to usage once) | unknown (it may
 # have been charged: counted in full and no new paid job until the owner says what it cost).
+# A job that may send more than once gets one hold per transmission (`attempts`), so a first try that
+# timed out stays unknown whatever the second try answers. The usage row carries the hold's id
+# (`usage.event`, unique): the same attempt is never written twice, whatever its time and model.
 MICRO = 1_000_000  # a hold is kept in millionths of a dollar, as a whole number
 QUOTE_SECS = 600
 UNRESOLVED = "An earlier Growth job may have been charged. Say what it cost first."
+FROZEN = "A Growth request cost more than was held for it. Paid Growth work waits until you have looked."
+TOKENS = ("tokens_in", "tokens_out", "cache_read", "cache_write")
 lock = threading.Lock()
 
 
@@ -79,6 +85,22 @@ def create(store):
     store.execute("CREATE TABLE IF NOT EXISTS holds (id TEXT PRIMARY KEY, job TEXT, ts REAL, held INTEGER, "
                   "charged INTEGER, status TEXT, sent INTEGER DEFAULT 0, logged INTEGER DEFAULT 0, "
                   "provider TEXT, model TEXT, done REAL)")
+    for column in ("parent", "note"):
+        add_column(store, "holds", column, "TEXT")
+    for column in TOKENS:  # as the service counted them; empty when it gave no count
+        add_column(store, "holds", column, "INTEGER")
+    store.execute("CREATE TABLE IF NOT EXISTS purse_state (id INTEGER PRIMARY KEY CHECK(id=1), frozen TEXT)")
+    store.execute("INSERT OR IGNORE INTO purse_state VALUES (1, '')")
+
+
+def frozen(store) -> str:
+    """Why no paid Growth job may start, or "": a charge that was higher than what was held."""
+    return store.execute("SELECT frozen FROM purse_state").fetchone()[0] or ""
+
+
+def unfreeze(store):
+    """The owner looked at the charge that was higher than its hold."""
+    store.execute("UPDATE purse_state SET frozen=''")
 
 
 def micro(dollars) -> int:
@@ -126,6 +148,8 @@ def reserve(db, store, now, hold_id, job, worst, per_job, provider="", model="")
     if any(type(n) is not int or n < 0 for n in (worst, per_job)):
         raise Refused("Growth needs a known highest cost.")
     with lock:
+        if frozen(store):
+            raise Refused(FROZEN)
         amounts = balance(db, store, now)
         if amounts["unknown"]:
             raise Refused(UNRESOLVED)
@@ -137,6 +161,24 @@ def reserve(db, store, now, hold_id, job, worst, per_job, provider="", model="")
         store.execute("INSERT INTO holds (id, job, ts, held, status, provider, model) VALUES (?, ?, ?, ?, 'held', ?, ?)",
                       (hold_id, job, now, worst, provider, model))
     return hold_id
+
+
+def attempts(store, hold_id, tries: int) -> list[str]:
+    """One hold for each transmission a job may make, in place of the job's one hold: the same money,
+    in `tries` parts. Each part is sent, released, settled or left unknown by itself."""
+    with lock:
+        row = store.execute("SELECT job, ts, held, provider, model FROM holds WHERE id=? AND status='held' AND sent=0",
+                            (hold_id,)).fetchone()
+        if not row or type(tries) is not int or tries < 1:
+            raise Refused("That hold can't be divided.")
+        job, ts, held, provider, model = row
+        share = held // tries
+        parts = [f"{hold_id}.{number}" for number in range(1, tries + 1)]
+        store.execute("DELETE FROM holds WHERE id=?", (hold_id,))
+        for number, part in enumerate(parts):
+            store.execute("INSERT INTO holds (id, job, ts, held, status, provider, model, parent) VALUES (?,?,?,?,'held',?,?,?)",
+                          (part, job, ts, share + (held - share * tries if number == 0 else 0), provider, model, hold_id))
+    return parts
 
 
 def mark_sent(store, hold_id) -> bool:
@@ -154,32 +196,46 @@ def release(store, hold_id) -> bool:
         return False
 
 
-def settle(db, store, now, hold_id, dollars, *, was="held") -> bool:
-    """The job is over and this is what it cost. Once: a second answer for the same job changes nothing."""
-    charged = micro(dollars)
+def unknown(store, hold_id, note="") -> bool:
+    """Sent, and nobody knows the bill (no answer in time, an answer without a count). It stays held in
+    full and paid work waits, whatever a later try answers, until the owner says what it cost."""
     with lock:
-        if store.execute("UPDATE holds SET status='settled', charged=?, done=? WHERE id=? AND status=?",
-                         (charged, now, hold_id, was)).rowcount != 1:
+        return store.execute("UPDATE holds SET status='unknown', note=? WHERE id=? AND status='held' AND sent=1",
+                             (note[:120], hold_id)).rowcount == 1
+
+
+def settle(db, store, now, hold_id, dollars, *, was="held", tokens=None, note="") -> bool:
+    """The job is over and this is what it cost. Once: a second answer for the same job changes nothing.
+    tokens: the service's own counts (TOKENS), each a whole number or None. A charge above what was held
+    is written as it is, and paid work is frozen until the owner has looked."""
+    charged = micro(dollars)
+    counts = [count if type(count) is int and count >= 0 else None for count in (tokens or (None,) * 4)]
+    with lock:
+        row = store.execute("SELECT held FROM holds WHERE id=? AND status=?", (hold_id, was)).fetchone()
+        if not row or store.execute(
+                "UPDATE holds SET status='settled', charged=?, done=?, note=?, tokens_in=?, tokens_out=?, cache_read=?, "
+                "cache_write=? WHERE id=? AND status=?", (charged, now, note[:120], *counts, hold_id, was)).rowcount != 1:
             return False
+        if charged > row[0]:
+            store.execute("UPDATE purse_state SET frozen=?", (FROZEN,))
         _write_usage(db, store, hold_id)
     return True
 
 
 def resolve(db, store, now, hold_id, dollars) -> bool:
     """The owner says what a job of unknown cost was charged (0 when the provider shows nothing)."""
-    return settle(db, store, now, hold_id, dollars, was="unknown")
+    return settle(db, store, now, hold_id, dollars, was="unknown", note="said by the owner")
 
 
 def _write_usage(db, store, hold_id):
-    """The charge goes into the usage table once; `logged` is set after it, and after_restart looks
-    for the row before writing it again."""
-    ts, charged, provider, model = store.execute(
-        "SELECT done, charged, provider, model FROM holds WHERE id=?", (hold_id,)).fetchone()
-    there = db.execute("SELECT 1 FROM usage WHERE source='growth' AND ts=? AND model=?", (ts, model)).fetchone()
-    if not there:
-        db.execute("INSERT INTO usage (ts, source, model, tokens_in, tokens_out, cache_read, cache_write, provider, "
-                   "dollars) VALUES (?, 'growth', ?, 0, 0, 0, 0, ?, ?)",
-                   (ts, model, f"Growth · {provider}", charged / MICRO))
+    """The charge goes into the usage table once. The settled hold is the note to write it (`logged` 0);
+    the row carries the hold's id, which the table keeps unique, so writing it again after a restart
+    between the two steps adds nothing. Tokens the service didn't count are 0 there and empty here."""
+    ts, charged, provider, model, *counts = store.execute(
+        f"SELECT done, charged, provider, model, {', '.join(TOKENS)} FROM holds WHERE id=?", (hold_id,)).fetchone()
+    db.execute("INSERT OR IGNORE INTO usage (ts, source, model, tokens_in, tokens_out, cache_read, cache_write, provider, "
+               "dollars, event) VALUES (?, 'growth', ?, ?, ?, ?, ?, ?, ?, ?)",
+               (ts, model, *(count or 0 for count in counts), f"Growth · {provider}", charged / MICRO, f"growth:{hold_id}"))
     store.execute("UPDATE holds SET logged=1 WHERE id=?", (hold_id,))
 
 
@@ -197,6 +253,6 @@ def after_restart(db, store) -> dict:
 
 def open_holds(store) -> list[dict]:
     """What the owner still has to settle, without a word of any request."""
-    return [{"id": hold_id, "job": job, "held": held / MICRO, "model": model, "ts": ts}
-            for hold_id, job, held, model, ts in store.execute(
-                "SELECT id, job, held, model, ts FROM holds WHERE status='unknown' ORDER BY ts")]
+    return [{"id": hold_id, "job": job, "held": held / MICRO, "model": model, "ts": ts, "note": note or ""}
+            for hold_id, job, held, model, ts, note in store.execute(
+                "SELECT id, job, held, model, ts, note FROM holds WHERE status='unknown' ORDER BY ts")]

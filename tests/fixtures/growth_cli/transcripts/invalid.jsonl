@@ -1,0 +1,8 @@
+{"type":"start","id":"e1","session":"s1"}
+{not json at all
+[1, 2, 3]
+{"type":"mystery","id":"m1","session":"s1"}
+{"type":"start","id":"e1","session":"s1"}
+{"type":"read","id":"c1","session":"s2","path":"nested.py"}
+{"type":"result","id":"e2","session":"s1","text":"Done."}
+{"type":"end","id":"e3","session":"s1"}

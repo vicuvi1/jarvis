@@ -230,6 +230,26 @@
       </div>
       <p id="growth-error" role="alert"></p>
       <p id="growth-told"><span id="growth-said" role="status"></span> <button id="growth-undo" type="button" class="idea" hidden>Undo</button></p>
+      <div id="growth-tabs" class="growth-choices" role="tablist" aria-label="Growth" hidden>
+        <button type="button" class="idea" role="tab" data-growth-tab="overview" aria-selected="true">Overview</button>
+        <button type="button" class="idea" role="tab" data-growth-tab="activity" aria-selected="false">Activity</button>
+        <button type="button" class="idea" role="tab" data-growth-tab="versions" aria-selected="false">Versions</button>
+        <button type="button" class="idea" role="tab" data-growth-tab="connections" aria-selected="false">Connections</button>
+      </div>
+      <section id="growth-over" class="thing-card" aria-label="Since your last visit" hidden>
+        <div class="growth-head"><h3>Since your last visit</h3><button id="growth-seen" type="button" class="idea" hidden>Mark as seen</button></div>
+        <div id="growth-news"></div>
+        <p id="growth-alert" role="alert"></p>
+        <div class="growth-head"><h3>Mode</h3><button id="growth-stop" type="button" class="idea">Stop now</button></div>
+        <div id="growth-modes" class="growth-choices" role="radiogroup" aria-label="How far Growth may go by itself"></div>
+        <p id="growth-mode-why" role="status"></p>
+        <p id="growth-covered"></p>
+        <p id="growth-line"><span id="growth-line-text"></span> <button id="growth-line-open" type="button" class="idea">Open Activity</button></p>
+        <details id="growth-schedule"><summary>What would run in the next 24 hours</summary>
+          <div id="growth-day"></div>
+          <button id="growth-tomorrow" type="button" class="idea">Pause until tomorrow</button>
+        </details>
+      </section>
       <div id="growth-content" hidden>
         <section class="thing-card" id="growth-review">
           <p id="growth-last-scan"></p>
@@ -280,6 +300,78 @@
           <p id="growth-cost"></p>
         </section>
       </div>
+      <section id="growth-activity" class="growth-pane" role="tabpanel" aria-label="Activity" hidden>
+        <div class="thing-card">
+          <div class="growth-head"><h3>Activity</h3>
+            <div class="growth-choices">
+              <label>Show <select id="growth-range"><option value="all">Everything</option><option value="today">Today</option><option value="week">This week</option><option value="month">This month</option><option value="last_month">Last month</option></select></label>
+              <label>Cost <select id="growth-paid"><option value="">Any</option><option value="free">Free</option><option value="paid">Paid</option></select></label>
+              <button id="growth-export" type="button" class="idea">Export CSV</button>
+            </div>
+          </div>
+          <p id="growth-reported"></p>
+          <div id="growth-runs"></div>
+          <button id="growth-more-runs" type="button" class="idea" hidden>Older runs</button>
+          <pre id="growth-csv" tabindex="0" hidden></pre>
+        </div>
+      </section>
+      <section id="growth-versions" class="growth-pane" role="tabpanel" aria-label="Versions" hidden>
+        <div class="thing-card">
+          <div class="growth-head"><h3>Versions</h3></div>
+          <p id="growth-running"></p>
+          <p id="growth-good"></p>
+        </div>
+        <div class="thing-card">
+          <div class="growth-head"><h3>Fine-tune spacing</h3><span>A change you can undo</span></div>
+          <p>One spacing value of this room at a time. Jarvis checks it, switches it on, and takes it back by itself if the room doesn’t show it healthy. No code is changed.</p>
+          <form id="growth-pack" class="things-tools">
+            <label>Value <select id="growth-token"></select></label>
+            <label>Pixels <input id="growth-px" type="number" step="1" required></label>
+            <button class="idea">Apply</button>
+            <button id="growth-pack-undo" type="button" class="idea" hidden>Undo</button>
+          </form>
+          <p id="growth-pack-said" role="status"></p>
+        </div>
+        <div class="thing-card">
+          <div class="growth-head"><h3>History</h3></div>
+          <div id="growth-records"></div>
+        </div>
+        <div class="thing-card">
+          <div class="growth-head"><h3>Candidates</h3></div>
+          <div id="growth-candidates"></div>
+        </div>
+      </section>
+      <section id="growth-connections" class="growth-pane" role="tabpanel" aria-label="Connections" hidden>
+        <div class="thing-card">
+          <div class="growth-head"><h3>Accounts and models</h3><button id="growth-open-models" type="button" class="idea">Models &amp; API keys</button></div>
+          <p>No model is required: the local checks need no key and send nothing.</p>
+          <div id="growth-accounts"></div>
+        </div>
+        <div class="thing-card">
+          <div class="growth-head"><h3>Installed coding tools</h3><button id="growth-detect" type="button" class="idea">Detect</button></div>
+          <p id="growth-detect-said">Detect only asks each tool for its version and help text. No prompt is sent.</p>
+          <div id="growth-tools"></div>
+        </div>
+        <div class="thing-card">
+          <div class="growth-head"><h3>Who may do what</h3><span id="growth-profile"></span></div>
+          <div id="growth-who"></div>
+        </div>
+        <div class="thing-card">
+          <div class="growth-head"><h3>Folders Growth may read</h3><button id="growth-add-folder" type="button" class="idea">Add folder</button></div>
+          <p>Read-only, and nothing from them leaves this PC unless you switch that on for a folder.</p>
+          <div id="growth-folders"></div>
+        </div>
+        <div class="thing-card">
+          <div class="growth-head"><h3>GitHub watchlist</h3><button id="growth-watch" type="button" class="idea" role="switch" aria-checked="false">Off</button></div>
+          <p>Public projects whose releases Jarvis may read, at most once a day each. Nothing is downloaded or run.</p>
+          <form id="growth-watch-add" class="things-tools">
+            <input id="growth-repo" placeholder="owner/project" aria-label="Project on GitHub" maxlength="200" required>
+            <input id="growth-feature" placeholder="Compared with which part of Jarvis?" aria-label="Part of Jarvis" maxlength="80" required>
+            <button class="idea">Add</button>
+          </form>
+          <div id="growth-watched"></div>
+        </div>
+      </section>
     </section>
 
     <section id="protocols" class="things" aria-labelledby="protocols-title">
@@ -1500,6 +1592,7 @@
   <script src="protocol_parts.js"></script>
   <script src="protocols.js"></script>
   <script src="growth.js"></script>
+  <script src="growth_center.js"></script>
   <script src="everything.js"></script>
   <script src="appearance.js"></script>
   <script src="commands.js"></script>

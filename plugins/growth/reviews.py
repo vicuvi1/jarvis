@@ -11,12 +11,19 @@ while the PC was off are caught up once. Speech, calls, private chat and Stop co
 before reading, between the sources and before anything is kept, and a review they cut leaves nothing behind.
 A source keeps what it worked out in `review_cache` and doesn't work on unchanged input again.
 
+What a review could not look at is said, never passed over (`coverage`): each check is "checked" (looked at
+now), "reused" (unchanged since it was looked at), "build" (evidence that came with the app), "skipped" (it
+could not run here, and why), "incomplete" (the review had to stop) or "failed" (the check broke). A source
+that did not look at everything removes nothing it found before: those findings stay, marked stale.
+
 The watcher (watcher.py) decides when and whether; this file is the bookkeeping, with the time handed in.
 """
 import json
 import secrets
+import time as clock
 from datetime import datetime, time, timedelta
 
+from core.migrations import add_column
 from plugins.growth import manifest
 
 AREAS = ("setup", "phone calls", "voice", "growth", "other")
@@ -31,6 +38,8 @@ ZONE = None  # the PC's own time zone; tests name one
 STOPPED = "You stopped it."
 CLOSED = "Jarvis was closed during the review."
 PC_REASONS = ("heavy work", "a low battery")
+STATES = ("checked", "reused", "build", "skipped", "incomplete", "failed")
+ENDED = ("done", "incomplete")  # a review that got to its end; "incomplete": a check broke or it had to stop
 
 # A later brief puts a reviewer that asks a model here: (name, review). It is asked only after the watcher's
 # permit (the owner's choice and the money held first), never by this file alone.
@@ -38,15 +47,22 @@ ai_source = None
 
 
 def sources() -> list:
-    """The local checks, as (name, review(scope)). The ones that aren't there yet are left out."""
+    """The local checks, as (name, review(scope)). One that can't be loaded is still in the list, as a check
+    that fails: a review never looks complete because a part of it was missing."""
     found = []
     for name in ("code_review", "ui_review"):
         try:
-            module = __import__(f"plugins.growth.{name}", fromlist=["review"])
-        except ImportError:
-            continue
-        found.append((name.removesuffix("_review"), module.review))
+            review = __import__(f"plugins.growth.{name}", fromlist=["review"]).review
+        except Exception as error:  # noqa: BLE001 - whatever stops it from loading, the review says so
+            review = _broken(error)
+        found.append((name.removesuffix("_review"), review))
     return found
+
+
+def _broken(error):
+    def review(scope):
+        raise error
+    return review
 
 
 def create(store):
@@ -64,12 +80,16 @@ def create(store):
         CREATE TABLE IF NOT EXISTS findings (
             fingerprint TEXT PRIMARY KEY, source TEXT, found REAL, scan TEXT, body TEXT);
     """)
+    add_column(store, "review", "wanted_at", "REAL")
+    add_column(store, "review", "nudge", "INTEGER")
+    for column, kind in (("coverage", "TEXT"), ("complete", "INTEGER"), ("run_id", "TEXT")):
+        add_column(store, "review_runs", column, kind)
 
 
 STATE = ("auto", "due", "done", "stage", "scan", "input", "retry", "why", "waiting", "lease", "lease_until", "area",
-         "build", "asked", "stopped", "idle", "source")
+         "build", "asked", "stopped", "idle", "source", "wanted_at", "nudge")
 RUN = ("scan", "started", "ended", "kind", "area", "build", "outcome", "why", "input", "found", "new", "rejected",
-       "checked", "evidence")
+       "checked", "evidence", "coverage", "complete", "run_id")
 
 
 def state(store) -> dict:
@@ -113,7 +133,8 @@ def tidy(store, now: float) -> dict:
 
 def wanted(at: dict, now: float, build_id: str) -> tuple[str, str] | None:
     """The one review that is due now, as (kind, area): "now" (the owner asked), "first", "build" (another
-    build than the last one reviewed), "weekly" (however many weeks were missed: one), "idle" (the next area)."""
+    build than the last one reviewed), "weekly" (however many weeks were missed: one), "changed" (the source
+    changed), "idle" (the next area)."""
     if at["stage"] != "idle":
         return None
     if at["asked"]:
@@ -126,6 +147,8 @@ def wanted(at: dict, now: float, build_id: str) -> tuple[str, str] | None:
         return "build", "all"
     if at["due"] is not None and now >= at["due"]:
         return "weekly", "all"
+    if at["nudge"]:
+        return "changed", "all"  # the source Jarvis runs from changed and stayed so for a while (center.tick)
     if now - (at["idle"] or at["done"]) >= DAY:
         return "idle", AREAS[at["area"] % len(AREAS)]
     return None
@@ -144,7 +167,7 @@ def begin(store, now: float, kind: str, area: str, build_id: str, identity: str)
     recheck = state(store)["asked"] == 2
     if recheck:
         store.execute("DELETE FROM review_cache")
-    change(store, stage="running", scan=scan, input=identity, why="", waiting="", asked=0, stopped=None)
+    change(store, stage="running", scan=scan, input=identity, why="", waiting="", asked=0, stopped=None, nudge=0)
     store.execute("INSERT INTO review_runs (scan, started, kind, area, build, outcome, input) VALUES (?,?,?,?,?,?,?)",
                   (scan, now, kind, area, build_id, "running", identity))
     return scan
@@ -175,40 +198,75 @@ class Cache:
             return default
 
 
+def state_of(entry: dict) -> str:
+    """How one check went. A check that says nothing about it was looked at now, or reused."""
+    return entry["state"] if entry.get("state") in STATES else "reused" if entry.get("reused") else "checked"
+
+
+def covered(name: str, entries: list[dict], failed: str = "") -> dict:
+    """One source's part of a review in numbers: what was expected of it and what became of each check."""
+    made = {"source": name, "expected": len(entries)} | {state: sum(state_of(one) == state for one in entries) for state in STATES}
+    if failed:
+        made |= {"expected": max(1, len(entries)), "failed": max(1, made["failed"])}
+    made["reasons"] = ([failed] if failed else []) + [one["what"][:160] for one in entries
+                                                      if state_of(one) in ("skipped", "incomplete", "failed")][:6]
+    made["complete"] = not (made["skipped"] or made["incomplete"] or made["failed"])
+    return made
+
+
 def work(scope: dict, checks: list) -> dict:
     """Asks each source in turn, until scope["stop"] says no. A source that breaks is noted and the others go
-    on. Returns {"by": [(name, findings)], "checked", "rejected", "evidence"}; nothing is kept here."""
-    result = {"by": [], "checked": [], "rejected": 0, "evidence": "runtime"}
+    on. Returns {"by": [(name, findings)], "checked", "rejected", "evidence", "coverage"}; nothing is kept here.
+    scope["note"](kind, payload, add), when given, gets a line for the run's receipt per source."""
+    result = {"by": [], "checked": [], "rejected": 0, "evidence": "runtime", "coverage": []}
+    note = scope.get("note") or (lambda kind, payload, add=None: None)
     for name, review in checks:
         if scope["stop"]():
-            break
+            result["coverage"].append(covered(name, [], "The review had to stop before this check.") | {"failed": 0, "incomplete": 1})
+            continue
         scope["found"] = [one for _, good in result["by"] for one in good]  # what the checks before this one found
+        scope["gaps"] = [one | {"kind": "code" if one["check"].count(".") else "ui"} for one in result["checked"]
+                         if state_of(one) in ("skipped", "incomplete")]
+        began = clock.monotonic()
+        note("source_started", {"source": name})
         try:
             answer = review(scope)
         except Exception as error:  # noqa: BLE001 - one broken check doesn't end the review
-            result["checked"].append({"check": name, "what": f"This check failed ({type(error).__name__})", "reused": False})
+            what = f"This check failed ({type(error).__name__})"
+            result["checked"].append({"check": name, "what": what, "reused": False, "state": "failed"})
+            result["coverage"].append(covered(name, [], what))
+            note("source_finished", {"source": name, "result": "failed"}, {"worker_ms": round((clock.monotonic() - began) * 1000)})
             continue
         given = answer.get("findings", []) if isinstance(answer, dict) else []
         good = [one for one in given if manifest.fits(one)]
         result["rejected"] += len(given) - len(good)
         result["by"].append((name, good))
-        result["checked"] += [one for one in (answer.get("checked", []) if isinstance(answer, dict) else [])
-                              if isinstance(one, dict) and {"check", "what", "reused"} <= set(one)]
+        entries = [one for one in (answer.get("checked", []) if isinstance(answer, dict) else [])
+                   if isinstance(one, dict) and {"check", "what", "reused"} <= set(one)]
+        result["checked"] += entries
+        part = covered(name, entries)
+        result["coverage"].append(part)
+        note("source_finished", {"source": name, "result": "complete" if part["complete"] else "partial",
+                                 **{state: part[state] for state in STATES}, "found": len(good)},
+             {"worker_ms": round((clock.monotonic() - began) * 1000), "files_inspected": int(answer.get("files", 0)) if isinstance(answer, dict) else 0,
+              "journeys": int(answer.get("journeys", 0)) if isinstance(answer, dict) else 0})
     return result
 
 
 def keep(store, scan: str, now: float, area: str, result: dict, built: list | None) -> tuple[int, int]:
     """Writes a finished review's findings: (how many, how many of them new). A source that looked at
-    everything replaces what it said before, so a finding that is gone goes. built: the findings that came
-    with the app (build evidence), None when the source itself was looked at or no manifest is usable."""
+    everything replaces what it said before, so a finding that is gone goes. One that skipped a check, had
+    to stop or broke removes nothing: what it found before stays, marked stale since now. built: the findings
+    that came with the app (build evidence), None when the source itself was looked at or no manifest is usable."""
     earlier = {key: (found, first) for key, found, first in store.execute("SELECT fingerprint, found, scan FROM findings")}
     before = set(earlier)
-    groups = [(name, "runtime", good) for name, good in result["by"]]
+    whole = {part["source"] for part in result.get("coverage", []) if part["complete"]}
+    groups = [(name, "runtime", good, name in whole or "coverage" not in result) for name, good in result["by"]]
     if area == "all":
-        groups.append(("build", "build", built or []))
+        groups.append(("build", "build", built or [], built is not None))
     found = set()
-    for name, evidence, good in groups:
-        if area == "all":
+    for name, evidence, good, complete in groups:
+        if area == "all" and complete:
             store.execute("DELETE FROM findings WHERE source=?", (name,))
         for one in good:
             if one["fingerprint"] in found:
@@ -218,18 +276,28 @@ def keep(store, scan: str, now: float, area: str, result: dict, built: list | No
             store.execute("INSERT OR REPLACE INTO findings VALUES (?,?,?,?,?)",
                           (one["fingerprint"], name, first[0], first[1],
                            json.dumps(one | {"evidence_kind": evidence})))
+        if area == "all" and not complete:
+            for key, body in store.execute("SELECT fingerprint, body FROM findings WHERE source=?", (name,)).fetchall():
+                if key not in found and "stale" not in json.loads(body):
+                    store.execute("UPDATE findings SET body=? WHERE fingerprint=?", (json.dumps(json.loads(body) | {"stale": now}), key))
     return len(found), len(found - before)
 
 
-def finish(store, scan: str, now: float, kind: str, area: str, build_id: str, result: dict, counts: tuple[int, int]):
+def finish(store, scan: str, now: float, kind: str, area: str, build_id: str, result: dict, counts: tuple[int, int]) -> str:
+    """The review got to its end: "done", or "incomplete" when a check broke or it had to stop on the way."""
     at = state(store)
-    store.execute("UPDATE review_runs SET ended=?, outcome='done', found=?, new=?, rejected=?, checked=?, evidence=? WHERE scan=?",
-                  (now, counts[0], counts[1], result["rejected"], json.dumps(result["checked"]), result["evidence"], scan))
+    coverage = result.get("coverage", [])
+    outcome = "incomplete" if any(part["failed"] or part["incomplete"] for part in coverage) else "done"
+    store.execute("UPDATE review_runs SET ended=?, outcome=?, found=?, new=?, rejected=?, checked=?, evidence=?, coverage=?, "
+                  "complete=? WHERE scan=?",
+                  (now, outcome, counts[0], counts[1], result["rejected"], json.dumps(result["checked"]), result["evidence"],
+                   json.dumps(coverage), int(all(part["complete"] for part in coverage)), scan))
     change(store, stage="idle", lease=None, lease_until=None, done=now, idle=now, build=build_id, retry=None, why="",
-           waiting="", due=next_weekly(now) if at["auto"] else None,
+           waiting="", wanted_at=None, due=next_weekly(now) if at["auto"] else None,
            area=at["area"] + 1 if kind == "idle" else at["area"])
     store.execute("DELETE FROM review_runs WHERE scan NOT IN (SELECT scan FROM review_runs ORDER BY started DESC LIMIT ?)",
                   (RUNS_KEPT,))
+    return outcome
 
 
 def cut(store, scan: str, now: float, why: str, waiting: str, build_id: str):
@@ -247,14 +315,26 @@ def waiting_words(reason: str) -> str:
     return "Waiting for the PC" if reason in PC_REASONS else "Waiting for a quiet moment"
 
 
-def last_run(store, outcome: str | None = "done") -> dict | None:
-    row = store.execute(f"SELECT {', '.join(RUN)} FROM review_runs" + (" WHERE outcome=?" if outcome else "") +
-                        " ORDER BY started DESC LIMIT 1", (outcome,) if outcome else ()).fetchone()
+def last_run(store, ended: bool = True) -> dict | None:
+    """The newest review that got to its end (ENDED), or the newest of any kind."""
+    row = store.execute(f"SELECT {', '.join(RUN)} FROM review_runs" + (" WHERE outcome IN ('done', 'incomplete')" if ended else "") +
+                        " ORDER BY started DESC LIMIT 1").fetchone()
     if not row:
         return None
     run = dict(zip(RUN, row, strict=True))
     run["checked"] = json.loads(run["checked"] or "[]")
+    run["coverage"] = json.loads(run["coverage"] or "[]")
     return run
+
+
+def coverage_words(run: dict | None) -> str:
+    """What the last review looked at, each kind apart: "12 checked now, 3 reused, 4 skipped"."""
+    if not run or not run["coverage"]:
+        return ""
+    names = {"checked": "checked now", "reused": "unchanged, reused", "build": "from the build", "skipped": "skipped",
+             "incomplete": "not finished", "failed": "failed"}
+    counts = {state: sum(part[state] for part in run["coverage"]) for state in STATES}
+    return ", ".join(f"{counts[state]} {names[state]}" for state in STATES if counts[state])
 
 
 def findings(store, hidden) -> list[dict]:
@@ -281,4 +361,7 @@ def status(at: dict, last: dict | None, shown: list[dict], private: bool = False
     new = sum(one["new"] for one in shown)
     if new:
         return f"{new} new issue{'s' if new != 1 else ''}"
-    return f"{len(shown)} open issue{'s' if len(shown) != 1 else ''}" if shown else "No new issues"
+    if shown:
+        return f"{len(shown)} open issue{'s' if len(shown) != 1 else ''}"
+    whole = last.get("complete") in (1, None) and last["outcome"] == "done"
+    return "No new issues" if whole else "No new issues in what could be checked"

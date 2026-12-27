@@ -1411,7 +1411,7 @@ async def test_claude_calls_are_logged_and_the_spend_is_said_per_source(jarvis):
     log_usage(db, "voice", "claude-haiku-5-5", 100_000, 20_000, 400_000, 0)
     assert await say(jarvis, "How much did I spend today?") == "About 2 cents today."
     jarvis.manager.plugins["tasks"].plugin.ctx.log_usage("claude-opus-5-6", 50_000, 10_000, 0, 0)
-    db.execute("INSERT INTO usage VALUES "
+    db.execute("INSERT INTO usage (id, ts, source, model, tokens_in, tokens_out, cache_read, cache_write, provider, dollars) VALUES "
                "(NULL, 1000, 'voice', 'claude-opus-5-6', 9000000, 0, 0, 0, 'Claude', NULL)")
     assert spend_since(db, 0)["questions"] > 36
     assert await say(jarvis, "What did Claude cost this month?") == (

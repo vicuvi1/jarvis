@@ -1,7 +1,7 @@
 """What a review may look at, and what a built app knows about its own source.
 
-A source checkout is read through one list (`allowed`): Jarvis's own code folders and file kinds, never
-data, logs, keys, build products or links. Nothing here clones, downloads or looks elsewhere on the PC.
+A source checkout is read through one list (`allowed`, by the rule in source_policy.py that the code check
+shares): Jarvis's own code folders and file kinds, never data, logs, keys, build products or links. Nothing here clones, downloads or looks elsewhere on the PC.
 
 An installed app has no source. When it is built from a trusted checkout, `write` (scripts/review_manifest.py,
 jarvis.spec) puts a small file next to BUILD: which files there were (path and a hash, no text), their public
@@ -18,15 +18,11 @@ import time
 from pathlib import Path
 
 from core import build
+from plugins.growth import source_policy
 
 VERSION = 1
 NAME = "REVIEW.json"
-FOLDERS = ("core", "brain", "voice", "ui", "plugins", "tests", "scripts", "android/app/src")
-FILES = ("pyproject.toml", "jarvis.spec", "jarvis.pyw")
-KINDS = (".py", ".js", ".css", ".html", ".json", ".kt", ".toml", ".spec", ".xml")
-NEVER = ("__pycache__", "node_modules", "build", "data", "logs", "phone", "fonts", "models")
-PRIVATE = re.compile(r"secret|credential|token|password|keystore|\.env|\.pem|\.key", re.IGNORECASE)
-LARGEST = 400_000  # bytes: larger files are data, not code
+FOLDERS, FILES = source_policy.PURPOSES["manifest"]["folders"], source_policy.PURPOSES["manifest"]["files"]
 MOST_FILES = 6000
 RUNNING_FROM = None if getattr(sys, "frozen", False) else build.ROOT  # a run from source is its own checkout
 
@@ -60,9 +56,7 @@ def allowed(root: Path) -> list[tuple[str, str]]:
         files = [start] if start.is_file() else sorted(start.rglob("*")) if start.is_dir() else []
         for file in files:
             inside = file.relative_to(root)
-            if (len(found) >= MOST_FILES or file.is_symlink() or not file.is_file() or file.suffix not in KINDS
-                    or any(part in NEVER or part.startswith(".") for part in inside.parts)
-                    or PRIVATE.search(file.name) or file.stat().st_size > LARGEST):
+            if len(found) >= MOST_FILES or not source_policy.allowed(root, file, "manifest"):
                 continue
             found.append((inside.as_posix(), hashlib.sha256(file.read_bytes()).hexdigest()[:16]))
     return sorted(set(found))
