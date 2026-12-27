@@ -20,6 +20,7 @@
     $("growth-money").replaceChildren();
     $("growth-sample").replaceChildren();
     $("growth-exam").textContent = $("growth-count").textContent = "";
+    $("growth-status").classList.remove("ink-reviewing");
     $("growth-status").textContent = state?.private ? "Paused in Private." : "";
     $("growth-models")?.remove();
     $("growth-compare")?.remove();
@@ -43,6 +44,7 @@
     const review = data.review;
     $("growth-run").hidden = false;
     $("growth-setup").hidden = review.auto;
+    $("growth-status").classList.toggle("ink-reviewing", review.stage === "running");
     $("growth-pause").textContent = review.stage !== "idle" ? "Stop this review" : review.auto ? "Pause" : "Resume";
     $("growth-pause").setAttribute("aria-pressed", String(!review.auto));
     $("growth-status").textContent = review.status + (review.why ? " · " + review.why : "");
@@ -529,6 +531,7 @@
   function render(data) {
     if (data.private) {
       clear();
+      $("growth-status").classList.remove("ink-reviewing");
       $("growth-status").textContent = "Paused in Private.";
       return;
     }
@@ -537,6 +540,7 @@
     toggle.setAttribute("aria-checked", String(data.enabled));
     toggle.textContent = data.enabled ? "On" : "Off";
     if (!data.enabled) {
+      $("growth-status").classList.remove("ink-reviewing");
       $("growth-status").textContent = "Off. Turn on to check the talk log locally.";
       return;
     }

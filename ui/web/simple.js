@@ -25,6 +25,7 @@ const simpleOn = () => document.body.classList.contains("simple");
 function drawSimple() {
   const on = Boolean(layout.simple) && !stageOn;
   document.body.classList.toggle("focus", !stageOn && !on && !layout.classic);
+  document.body.classList.toggle("ink-stage", stageOn && mainLook() === "ink" && !layout.simple);
   setScene(document.body.classList.contains("focus") ? layout.scene : null);
   showTheme();
   showAccent();
@@ -58,8 +59,8 @@ function chooseLook(look) {
   const change = { simple: on || null };
   if (calm || layout.calm) change.calm = calm || null;
   if (!on && Boolean(layout.classic) !== (look === "full")) change.classic = look === "full" || null;
-  if (!on && (layout.scene || look === "orbit" || look === "dawn")) {
-    change.scene = ["orbit", "dawn"].includes(look) ? look : null;
+  if (!on && (layout.scene || look === "orbit" || look === "dawn" || look === "ink")) {
+    change.scene = ["orbit", "dawn", "ink"].includes(look) ? look : null;
   }
   saveLayout(change);
   $("window-look").value = look;

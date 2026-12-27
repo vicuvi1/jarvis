@@ -85,15 +85,15 @@ def test_designs_share_navigation_and_keep_the_draft(browser, width):
     page, errors = open_page(browser, width=width, height=720, reduced=True, answers={"growth": {"enabled": False}})
     page.set_default_timeout(4000)
     page.fill("#ask-input", "Still working on it")
-    for look in ("Orbit", "Dawn", "Focus"):
+    for look in ("Ink", "Orbit", "Dawn", "Focus"):
         page.click("#look-switch")
-        assert page.locator("#context-menu .scene-sample").count() == 3
+        assert page.locator("#context-menu .scene-sample").count() == 4
         page.locator("#context-menu").get_by_text(look).click()
         assert page.input_value("#window-look") == look.lower()
         assert page.input_value("#ask-input") == "Still working on it"
         assert page.locator(".rail").evaluate("node => node.scrollWidth <= node.clientWidth")
         assert page.locator("#ask-main").bounding_box()["y"] < 670
-        if look == "Focus":
+        if look in ("Focus", "Ink"):
             assert page.locator(".rail > #channels").count() == 1
             assert page.locator("#voice-wave").is_visible()
             assert page.locator("#collections").is_hidden()
@@ -136,5 +136,42 @@ def test_orbit_activity_and_composer(browser):
     assert page.locator("#orbit-writing").count() == 1
     send(page, {"type": "assistant_end"}, {"type": "status", "value": "idle"})
     assert not page.locator("#orbit-writing").count()
+    assert not errors
+    page.context.close()
+
+
+def test_ink_file_timeline(browser):
+    page, errors = open_page(browser, width=1154, height=820, reduced=True)
+    page.evaluate("chooseLook('ink')")
+    send(page, {"type": "user", "text": "Check the voice pipeline"},
+         {"type": "status", "value": "thinking"})
+    work = {"kind": "now", "id": 42, "status": "working", "goal": "Review", "secs": 1,
+            "steps": [{"id": "a", "status": "running", "title": "Read a file", "detail": "voice/engine.py"}]}
+    send(page, {"type": "work", "work": work})
+    assert page.inner_text(".step.running .ink-file") == "engine.py"
+    assert page.eval_on_selector(".step.running", "n => getComputedStyle(n,'::before').animationName") == "none"
+    work["steps"][0]["status"] = "ok"
+    send(page, {"type": "work", "work": dict(work, status="done")})
+    assert page.is_visible(".step.ok .ink-file")
+    assert not errors
+    page.context.close()
+
+
+def test_ink_companion_actions_and_voice(browser):
+    page, errors = open_page(browser, width=1280, height=820, reduced=True)
+    page.set_default_timeout(4000)
+    page.evaluate("chooseLook('ink')")
+    assert page.is_visible("#hero .ink-face")
+    page.click("#ink-actions")
+    page.get_by_role("menuitem", name="Type a message").click()
+    assert page.is_visible("#ask-input:focus")
+    page.click("#ink-voice")
+    assert page.is_visible("body.ink-stage #stage-state")
+    page.keyboard.press("F11")
+    page.click("#focus-growth")
+    assert page.is_visible("#growth")
+    page.click("#home-button")
+    page.evaluate("chooseLook('focus')")
+    assert page.is_hidden("#ink-actions") and page.is_hidden("#hero .ink-face")
     assert not errors
     page.context.close()

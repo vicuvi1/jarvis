@@ -19,7 +19,7 @@ $("show-sidebar").addEventListener("click", () => {
 drawVoiceWave($("voice-wave"));
 
 const scenePreviews = new Map();
-const sceneNames = {focus: "Focus", orbit: "Orbit", dawn: "Dawn"};
+const sceneNames = {focus: "Focus", orbit: "Orbit", dawn: "Dawn", ink: "Ink"};
 $("look-switch").addEventListener("click", () => {
   const choices = Object.entries(sceneNames).map(([id, name]) => [
     (lookNow() === id ? "✓ " : "") + name, () => chooseLook(id)
@@ -31,7 +31,9 @@ $("look-switch").addEventListener("click", () => {
       const preview = make("div", "scene-sample");
       preview.setAttribute("aria-hidden", "true");
       preview.dataset.art = id;
-      if (id === "focus") {
+      if (id === "ink") {
+        preview.textContent = "●  ─────";
+      } else if (id === "focus") {
         const wave = $("voice-wave").cloneNode(true);
         wave.removeAttribute("id");
         wave.querySelector("linearGradient").id = "mini-spectrum";
@@ -55,6 +57,7 @@ $("look-switch").addEventListener("click", () => {
 const projectMenu = $("collection-list");
 const projectPlaces = [];
 function setScene(scene) {
+  document.body.classList.toggle("ink", scene === "ink");
   const active = scene === "orbit" || scene === "dawn";
   if (projectMenu.matches(":popover-open")) projectMenu.hidePopover();
   if (active) {
@@ -73,7 +76,7 @@ function setScene(scene) {
     for (const [mark, item] of projectPlaces) mark.replaceWith(item);
     projectPlaces.length = 0;
   }
-  $("look-switch").querySelector("span").textContent = active ? sceneNames[scene] : "Switch design";
+  $("look-switch").querySelector("span").textContent = active || scene === "ink" ? sceneNames[scene] : "Switch design";
   $("home-button").title = "Home (Ctrl + H)";
   for (const name of ["tasks", "make", "things", "more"]) {
     const button = $(name + "-button");
@@ -99,3 +102,19 @@ $("orbit-add").addEventListener("click", () => {
     ["Talk history", () => openTalkLog()], null, ["Models & keys", () => openModels()]);
   showMenu($("orbit-add"), items);
 });
+
+$("ink-history").onclick = () => openTalkLog();
+$("ink-voice").onclick = () => $("voice-mode").click();
+$("ink-actions").onclick = () => {
+  showMenu($("ink-actions"), [
+    ["Type a message", () => {
+      if (!$("ask-input").getClientRects().length) $("home-button").click();
+      $("ask-input").focus();
+    }],
+    ["Voice mode", () => $("ink-voice").click()],
+    ["Search everything", () => document.querySelector(".rail [data-commands]").click()],
+    ["Open tasks", () => { if ($("desk").hidden) $("tasks-button").click(); }],
+    ["Review Growth", () => $("focus-growth").click()],
+    ["Models & keys", () => openModels()]
+  ]);
+};
