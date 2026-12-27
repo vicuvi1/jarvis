@@ -464,3 +464,16 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 .typing #start .mark, .typing .day { display: none; }
 .typing #hello { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) { *, ::backdrop { animation: none !important; transition: none !important; } }
+
+#start { overflow-x: hidden; }
+#voice-scene { display: none; }
+:root:is([data-scene=orbit],[data-scene=dawn]) #voice-wave { display: none; }
+:root:is([data-scene=orbit],[data-scene=dawn]) #voice-scene {
+  display: block; width: min(145%, 620px, 63dvh); height: auto; aspect-ratio: 3;
+}
+:root[data-scene=orbit] #voice-scene { background: radial-gradient(ellipse closest-side, #4788ff33, transparent); }
+:root[data-scene=dawn] #hello { font-family: var(--serif); font-weight: 500; }
+:root[data-scene=dawn][data-theme=light] { --accent: #ac4124; --accent-soft: #e3683717; }
+:root[data-scene=orbit][data-theme=dark] { --accent: #8adfff; --accent-soft: #68caf51a; }
+:root[data-scene=dawn][data-theme=dark] { --accent: #ffb899; --accent-soft: #ff845719; }
+:root[data-scene=orbit][data-theme=light] { --accent: #125f9b; --accent-soft: #276dff12; }

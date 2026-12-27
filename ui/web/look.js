@@ -5,7 +5,7 @@
 const windowsIsLight = matchMedia("(prefers-color-scheme: light)");
 
 function showTheme() {
-  const theme = layout.theme || (document.body.classList.contains("focus") ? "light" : "dark");
+  const theme = layout.theme || (document.body.matches(".focus:not([data-scene=orbit])") ? "light" : "dark");
   document.body.classList.toggle("light", theme === "light" || (theme === "windows" && windowsIsLight.matches));
   $("theme").value = theme;
 }
@@ -14,7 +14,7 @@ function showTheme() {
 const accentPicks = () => [...$("accent").children, ...$("accent-picks").children];
 
 function showAccent() {
-  const accent = document.documentElement.dataset.accent = layout.accent || (document.body.classList.contains("focus") ? "violet" : "mint");
+  const accent = document.documentElement.dataset.accent = layout.accent || ({orbit: "sky", dawn: "gold"}[document.body.dataset.scene] || (document.body.classList.contains("focus") ? "violet" : "mint"));
   for (const pick of accentPicks()) pick.setAttribute("aria-pressed", pick.dataset.pick === accent);
   stayAwake(); // the hologram draws itself again
 }

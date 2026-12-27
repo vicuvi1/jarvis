@@ -69,7 +69,7 @@ body.focus:not(.light) {
 .focus .rail .pill, .focus .settings-tabs .pill { border-radius: 10px; background: var(--accent-soft); transition: none; }
 .focus :is(.rail, .settings-tabs) .on-pill { color: var(--accent) !important; font-weight: 700; }
 .focus .rail .on-pill svg { color: inherit; }
-.focus #focus-ai { margin-top: auto; }
+.focus #look-switch { margin-top: auto; }
 .focus .more-row { margin-top: 0 !important; }
 .focus #tasks-button[aria-pressed=true] { background: var(--fill-strong); }
 .focus .right { background: var(--surface-1) !important; }

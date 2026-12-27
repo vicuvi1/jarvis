@@ -98,6 +98,7 @@
     <!-- The conversation, and before it begins the start: a greeting and the day -->
     <section id="tab-chat" class="place">
       <div id="start">
+        <canvas id="voice-scene" aria-hidden="true"></canvas>
         <svg id="voice-wave" viewBox="0 -10 720 190" aria-hidden="true"></svg>
         <h2 id="hello">Hello</h2>
         <p id="weather"></p>
@@ -175,6 +176,8 @@
 
     <section id="tab-settings" class="place page" hidden>
       <h2>Look</h2>
+      <div class="option"><div><b>Design</b></div>
+        <div id="scene-choice" class="pill" role="group" aria-label="Design"><button type="button" data-scene="focus">Focus</button><button type="button" data-scene="orbit">Orbit</button><button type="button" data-scene="dawn">Dawn</button></div></div>
       <div class="option"><div><b>Theme</b></div>
         <div id="theme-choice" class="pill" role="group" aria-label="Theme"><button type="button" data-theme="auto">Phone's</button><button type="button" data-theme="light">Light</button><button type="button" data-theme="dark">Dark</button></div></div>
       <div class="option"><div><b>Text size</b></div>
@@ -279,6 +282,7 @@
   </dialog>
 
   <script src="/answer.js"></script>
+  <script src="/scenes.js"></script>
   <script src="/wave.js"></script>
   <script src="/phone.js"></script>
   <script src="/control.js"></script>

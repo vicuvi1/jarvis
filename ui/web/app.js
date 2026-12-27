@@ -630,7 +630,7 @@ function leaveOldConversation() {
 
 function setLevel(dbfs) {
   const level = dbfs === null ? 0 : Math.min(1, Math.max(0, (dbfs + 60) / 35));
-  if (document.body.classList.contains("focus")) $("voice-wave").style.setProperty("--level", level);
+  if (document.body.classList.contains("focus")) $("hero").style.setProperty("--level", level);
   if (dbfs !== null || lastStatus !== "speaking") holo.level(level);
 }
 

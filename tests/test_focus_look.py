@@ -78,3 +78,39 @@ def test_openrouter_can_be_found_without_submitting_a_key(browser, entry):
     assert not page.evaluate("calls.some(([name]) => ['add_provider', 'test_provider'].includes(name))")
     assert not errors
     page.context.close()
+
+
+@pytest.mark.parametrize("width", [800, 1024, 1280])
+def test_designs_share_navigation_and_keep_the_draft(browser, width):
+    page, errors = open_page(browser, width=width, height=720, reduced=True, answers={"growth": {"enabled": False}})
+    page.set_default_timeout(4000)
+    page.fill("#ask-input", "Still working on it")
+    for look in ("Orbit", "Dawn", "Focus"):
+        page.click("#look-switch")
+        assert page.locator("#context-menu .scene-sample").count() == 3
+        page.locator("#context-menu").get_by_text(look).click()
+        assert page.input_value("#window-look") == look.lower()
+        assert page.input_value("#ask-input") == "Still working on it"
+        assert page.locator(".rail").evaluate("node => node.scrollWidth <= node.clientWidth")
+        assert page.locator("#ask-main").bounding_box()["y"] < 670
+        if look == "Focus":
+            assert page.locator(".rail > #channels").count() == 1
+            assert page.locator("#voice-wave").is_visible()
+            assert page.locator("#collections").is_hidden()
+            continue
+        assert page.locator("#voice-scene").is_visible()
+        assert page.get_attribute("#voice-scene", "data-drawn") == look.lower()
+        assert page.locator("#voice-wave").is_hidden()
+        page.click("#collections")
+        assert page.locator("#collection-list #new-channel").is_visible()
+        page.keyboard.press("Escape")
+        page.click("#focus-growth")
+        assert page.locator("#growth").is_visible()
+        page.click("#home-button")
+        page.keyboard.press("F11")
+        assert page.locator("#voice-scene").is_hidden()
+        page.keyboard.press("F11")
+        assert page.locator("#voice-scene").is_visible()
+        assert page.locator("#channels").count() == 1
+    assert not errors
+    page.context.close()

@@ -12,6 +12,7 @@ function chosenIn(group) {
   if (at("focus") && at("at-growth")) return $("focus-growth");
   if (at("at-protocols") || at("at-everything") || at("at-growth")) return group.querySelector("#more-button");
   if (at("at-things")) return group.querySelector("#things-button");
+  if (document.body.dataset.scene) return $("home-button");
   return group.querySelector('.channels [aria-pressed="true"]') || group.querySelector("#home-button");
 }
 
