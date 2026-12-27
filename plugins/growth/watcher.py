@@ -3,7 +3,8 @@ import threading
 import time
 
 from core import mistakes
-from plugins.growth import ideas, purse, report
+from core.settings import Settings
+from plugins.growth import ideas, models, purse, report
 
 INTERVAL = 60
 METRIC = report.METRIC
@@ -25,6 +26,8 @@ class Watcher:
                 id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER, since REAL);
             INSERT OR IGNORE INTO metric VALUES (1, 1, NULL);
         """)
+        models.create(ctx.store)
+        purse.after_restart(ctx.main_db, ctx.store)
 
     def enabled(self):
         return bool(self.ctx.store.execute("SELECT enabled FROM controls").fetchone()[0])
@@ -46,6 +49,14 @@ class Watcher:
         if store.execute("SELECT version FROM metric").fetchone()[0] < METRIC:
             mistakes.recheck_slow(self.ctx.main_db, now)
             store.execute("UPDATE metric SET version=?, since=?", (METRIC, now - mistakes.RECHECK_SECS))
+
+    def permit(self, job, quoted=None):
+        """The one door a paid Growth job goes through: Growth on, nothing paused, the owner's choice
+        as it is now, and the money held first. Raises purse.Refused."""
+        with self.lock:
+            paused = "Private chat is on." if self.ctx.is_private() else getattr(self.ctx, "pause_reason", lambda: "")()
+            return models.permit(self.ctx.main_db, self.ctx.store, Settings(self.ctx.main_db).all(), time.time(),
+                                 job, quoted, enabled=not self.closed and self.enabled(), paused=paused)
 
     def page(self, action, value=None):
         """Serialize the desktop and the minute timer. Never retain a snapshot after deletion."""
@@ -70,6 +81,16 @@ class Watcher:
                 if not isinstance(value, str) or not 1 <= len(value.strip()) <= 300:
                     raise ValueError("Write an idea of up to 300 characters.")
                 mistakes.add_idea(db, "", value.strip())
+            settings = Settings(db).all()
+            tried = None
+            if action == "model":
+                models.decide(store, settings, now, value)
+            if action == "try":
+                tried = models.try_out(store, settings, now, value)
+            settled = action != "resolve" or (isinstance(value, dict) and purse.resolve(
+                db, store, now, value.get("id"), value.get("dollars")))
+            if not settled:
+                raise ValueError("That job is already settled.")
             if not self.checked or now - self.checked >= INTERVAL:
                 self.check()
             if self.ctx.is_private():
@@ -86,4 +107,6 @@ class Watcher:
                 ranked = [one for one in ranked if one["key"] != value]
             return PAUSED if self.ctx.is_private() else {
                 "enabled": True, "checked": self.checked, "ideas": ranked, "week": week,
-                "previous": previous, "exam": report.exam(), "budget": purse.balance(db, store, now)}
+                "previous": previous, "exam": report.exam(), "budget": purse.balance(db, store, now),
+                "models": models.matrix(store, settings, now), "unsettled": purse.open_holds(store),
+                "tried": tried}

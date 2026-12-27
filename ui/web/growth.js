@@ -21,7 +21,104 @@
     $("growth-sample").replaceChildren();
     $("growth-exam").textContent = $("growth-count").textContent = "";
     $("growth-status").textContent = state?.private ? "Paused during private chat." : "";
+    $("growth-models")?.remove();
     budget = null;
+  }
+
+  /* Models and spending (round 3, 10): which model a Growth job may use is the owner's decision. The page
+     only shows what the PC worked out (where it runs, what it sends, the most it can cost) and asks once
+     more before a choice that isn't the local rules is saved. Nothing here is sent to a provider. */
+  const cost = n => n == null ? "unknown" : n === 0 ? "$0" : n < 0.01 ? "under 1 cent" : money(n);
+
+  function modelsCard(data) {
+    $("growth-models")?.remove();
+    const card = make("section", "thing-card");
+    card.id = "growth-models";
+    const head = make("div", "growth-head");
+    head.append(make("h3", "", "Models and spending"), make("span", "", "Your decision"));
+    card.append(head);
+    for (const job of data.models) card.append(jobChoice(job, data.tried));
+    for (const open of data.unsettled) card.append(unsettled(open));
+    $("growth-content").append(card);
+  }
+
+  function jobChoice(job, tried) {
+    const box = make("div", "growth-job");
+    const pick = make("select");
+    pick.setAttribute("aria-label", "Model for: " + job.title);
+    job.options.forEach((option, i) => {
+      const line = make("option", "", option.title + " · " + option.model + (option.blocked ? " (not available)" : ""));
+      line.value = i;
+      line.selected = option.kind === job.kind && option.mark === job.mark;
+      pick.append(line);
+    });
+    const most = make("input");
+    most.type = "number";
+    most.min = "0.01";
+    most.step = "0.01";
+    most.value = job.most || "";
+    most.setAttribute("aria-label", "The most one job may cost, in dollars");
+    const mostLabel = make("label", "", "At most per job ($) ");
+    mostLabel.append(most);
+    const facts = make("p", "growth-facts");
+    const ask = make("p", "growth-ask");
+    ask.setAttribute("role", "alert");
+    const save = make("button", "idea", "Save choice");
+    const tryIt = make("button", "idea", "Try with an invented example");
+    save.type = tryIt.type = "button";
+    const chosen = () => job.options[pick.value];
+    const show = () => {
+      const option = chosen();
+      mostLabel.hidden = option.kind !== "paid";
+      ask.replaceChildren();
+      facts.replaceChildren(
+        "Runs: " + option.where + ". Sends: " + option.sends, make("br"),
+        "Price: " + option.price_source + ". Most for one job: " + cost(option.worst) + ".",
+        ...(option.blocked ? [make("br"), make("strong", "", option.blocked)] : []));
+    };
+    const send = () => request("model", {job: job.job, kind: chosen().kind, mark: chosen().mark, most: most.valueAsNumber || 0});
+    save.onclick = () => {
+      const option = chosen();
+      if (option.kind === "rules") return send();
+      const yes = make("button", "idea", "Yes, save this choice"), no = make("button", "idea", "Cancel");
+      yes.type = no.type = "button";
+      yes.onclick = send;
+      no.onclick = show;
+      ask.replaceChildren("Save “" + option.title + " · " + option.model + "” for “" + job.title + "”? " +
+        (option.kind === "paid" ? "Each job could cost up to " + cost(option.worst) + ", and never more than the " +
+          money(most.valueAsNumber || 0) + " you allow, inside Growth’s daily and monthly limits. " : "") +
+        "It would send: " + option.sends + " ", yes, " ", no);
+      yes.focus();
+    };
+    tryIt.onclick = () => request("try", job.job);
+    pick.onchange = show;
+    const tools = make("div", "things-tools");
+    tools.append(pick, mostLabel, save, tryIt);
+    box.append(make("h4", "", job.title), make("p", "", job.today + " " + job.bounds),
+      make("p", "", "Now: " + job.chosen + (job.blocked ? " — not used: " + job.blocked : "") + "."), tools, facts, ask);
+    if (tried?.job === job.job) box.append(make("p", "growth-tried",
+      "Tried with an invented example (“" + tried.example.sentences[0] + "” and two more). Sent to: " + tried.to +
+      " Nothing was sent. Most it could cost: " + cost(tried.worst) + ". " + (tried.blocked || tried.result)));
+    show();
+    return box;
+  }
+
+  /* A job that may have been charged while Jarvis closed: paid work waits until the owner says what it cost. */
+  function unsettled(open) {
+    const row = make("form", "things-tools");
+    const paid = make("input");
+    paid.type = "number";
+    paid.min = "0";
+    paid.step = "0.000001";
+    paid.required = true;
+    paid.setAttribute("aria-label", "What it cost, in dollars");
+    row.append(make("span", "", "A job on " + open.model + " may have been charged up to " + cost(open.held) +
+      ". Look in the provider’s console: what did it cost ($)?"), paid, make("button", "idea", "Settle"));
+    row.onsubmit = event => {
+      event.preventDefault();
+      request("resolve", {id: open.id, dollars: paid.valueAsNumber});
+    };
+    return row;
   }
 
   function allowance(label, used, limit) {
@@ -142,6 +239,7 @@
       list.append(rest);
     }
     report(data);
+    if (data.models) modelsCard(data);
   }
 
   async function request(action, value = null) {
@@ -168,7 +266,7 @@
 
   function refresh() {
     if (!active() || state?.private) return clear();
-    if (document.activeElement.closest("#growth-list, #growth-limits") || $("growth").querySelector("details[open]") ||
+    if (document.activeElement.closest("#growth-list, #growth-limits, #growth-models") || $("growth").querySelector("details[open]") ||
         $("context-menu").matches(":popover-open")) timer = setTimeout(refresh, 10000);
     else request("view");
   }

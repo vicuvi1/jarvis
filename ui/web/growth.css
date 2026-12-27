@@ -32,3 +32,12 @@ body.at-growth:not(.simple, .desk-open) #growth > .growth-head { padding-right: 
 #growth-stats small, #growth-content p, #growth-content span { font-size: var(--fs-small); }
 #growth-sample strong { color: var(--text); font-weight: 600; }
 #growth-speed { margin-left: 4px; }
+#growth-models .growth-job { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--edge); }
+#growth-models select { max-width: 100%; min-width: 0; }
+#growth-models .things-tools { align-items: center; flex-wrap: wrap; }
+#growth-models label { display: flex; align-items: center; gap: 6px; }
+#growth-models label[hidden] { display: none; }
+#growth-models input { width: 105px; height: 38px; flex: none; }
+#growth-models .growth-facts strong { color: var(--text); font-weight: 600; }
+#growth-models .growth-ask:empty { display: none; }
+#growth-models .growth-ask { color: var(--text); padding: 10px 12px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); }
