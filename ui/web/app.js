@@ -2017,73 +2017,6 @@ function release() {
   showAskBox();
 }
 
-const ADD_PROVIDER = "add";
-let presets = {};
-
-function renderProviders(data) {
-  presets = data.presets;
-  const others = data.providers.map((provider) => [provider.id, `${provider.name} · ${provider.model}`]);
-  fillSelect($("brain"), [["claude", "Claude Haiku (recommended)"], ...others], data.brain);
-  fillSelect($("bar-brain"), [["claude", "Claude Haiku"], ...others, [ADD_PROVIDER, "Add another AI…"]], data.brain);
-  fillSelect($("jobs-brain"), [["claude", "Claude (recommended)"], ...others], data.jobs_brain);
-  $("providers").replaceChildren(...data.providers.map((provider) => {
-    const item = make("li", "memory");
-    const text = make("div", "routine-text");
-    const note = make("div", "routine-steps", provider.price_in == null
-      ? `${provider.model} · no price filled in`
-      : `${provider.model} · $${provider.price_in} in, $${provider.price_out} out per 1M tokens`);
-    text.append(make("div", "provider-name", provider.name), note);
-    const test = make("button", "secondary small", "Test");
-    test.addEventListener("click", async () => {
-      test.disabled = true;
-      note.textContent = "Asking it something…";
-      const result = await window.pywebview.api.test_provider(provider.id);
-      note.textContent = result.message;
-      note.classList.toggle("bad-text", !result.ok);
-      test.disabled = false;
-    });
-    const remove = make("button", "memory-forget", "×");
-    remove.title = "Remove";
-    remove.setAttribute("aria-label", `Remove ${provider.name}`);
-    remove.addEventListener("click", async () => {
-      renderProviders(await window.pywebview.api.remove_provider(provider.id));
-    });
-    item.append(text, test, remove);
-    return item;
-  }));
-}
-
-function usePreset() {
-  const name = $("provider-preset").value;
-  $("provider-name").value = name;
-  $("provider-url").value = presets[name] || "";
-}
-
-function openProviderForm() {
-  $("provider-form").reset();
-  $("provider-error").textContent = "";
-  fillSelect($("provider-preset"), [...Object.keys(presets).map((name) => [name, name]), ["", "Something else"]]);
-  usePreset();
-  $("provider-form").hidden = false;
-  $("provider-new").hidden = true;
-}
-
-async function saveProvider(event) {
-  event.preventDefault();
-  const result = await window.pywebview.api.add_provider({
-    name: $("provider-name").value, base_url: $("provider-url").value,
-    model: $("provider-model").value, key: $("provider-key").value,
-    price_in: $("provider-price-in").value.replace(",", "."),
-    price_out: $("provider-price-out").value.replace(",", "."),
-  });
-  $("provider-error").textContent = result.error || "";
-  if (result.error) return;
-  $("provider-form").reset();
-  $("provider-form").hidden = true;
-  $("provider-new").hidden = false;
-  renderProviders(result);
-}
-
 function showPrivacy(enabled) {
   document.dispatchEvent(new Event("result-clear"));
   state.private = enabled;
@@ -2257,16 +2190,11 @@ $("brain").addEventListener("change", (event) => chooseBrain(event.target.value)
 $("jobs-brain").addEventListener("change", async (event) => {
   renderProviders(await window.pywebview.api.choose_jobs_brain(event.target.value));
 });
-$("bar-brain").addEventListener("change", async (event) => {
+$("bar-brain").addEventListener("change", (event) => {
   if (event.target.value !== ADD_PROVIDER) return chooseBrain(event.target.value);
   event.target.value = $("brain").value; // still the one that answers, until another is added
-  await openSettings("ai");
-  openProviderForm();
-  $("provider-form").scrollIntoView({ block: "center" });
+  openModels("", true);
 });
-$("provider-new").addEventListener("click", openProviderForm);
-$("provider-preset").addEventListener("change", usePreset);
-$("provider-form").addEventListener("submit", saveProvider);
 $("quiet-switch").addEventListener("change", async (event) => {
   renderAutomation(await window.pywebview.api.set_do_not_disturb(event.target.checked));
 });

@@ -298,6 +298,7 @@ function closePanels() {
   saveSettings();
   const hadFocus = !active || active === document.body || Boolean(active.closest(".panel"));
   const wasOpen = !$("scrim").hidden;
+  forgetTypedKeys();
   document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = true));
   $("scrim").hidden = true;
   if (wasOpen && hadFocus && panelOpener?.isConnected) panelOpener.focus({preventScroll: true});
@@ -393,6 +394,7 @@ function showSettingsTab(tab) {
     else button.removeAttribute("aria-current");
   }
   for (const part of document.querySelectorAll(".settings-body > [data-tab]")) part.hidden = part.dataset.tab !== tab;
+  if (tab !== "models") forgetTypedKeys();
   $("settings-body").scrollTop = 0;
 }
 
@@ -411,6 +413,7 @@ async function openSettings(tab = "general") {
   refreshUpdates();
   renderCorrections(await window.pywebview.api.corrections());
   renderProviders(await window.pywebview.api.providers());
+  renderModelExtras();
   pluginSentences = await prefs("sentences") || {};
   renderPlugins(await window.pywebview.api.plugins());
   renderPrefs();

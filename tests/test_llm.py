@@ -163,11 +163,15 @@ async def test_claude_jobs_still_get_the_screen_tools(jarvis, monkeypatch):  # n
 
 
 def test_removing_a_provider_gives_its_jobs_back_to_claude(jarvis, monkeypatch):  # noqa: F811
+    """Round 4/01: only when the owner says so; without their word nothing is removed."""
     settings = jarvis.manager.app_settings
     settings.set("providers", [PROVIDER])
     settings.set("jobs_brain", "p1")
     monkeypatch.setattr(providers.Secrets, "delete", lambda self, name: None)
-    providers.remove(settings, "p1")
+    with pytest.raises(providers.InUse):
+        providers.remove(settings, "p1")
+    assert settings.get("jobs_brain") == "p1"
+    providers.remove(settings, "p1", {"jobs_brain": "claude"})
     assert settings.get("jobs_brain") == "claude"
 
 

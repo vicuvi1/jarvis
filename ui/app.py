@@ -147,7 +147,7 @@ NO_RESTART = {"quiet_full_screen", "box_key", "sync_folder", "live_words", "talk
               "trust_youtube", "trust_wikipedia", "speak_phone_questions", "phone_own_voice", "alerts_phone", "custom_words",
               "alerts_voice", "alerts_desktop", "short_answers", "modes", "mode", "mode_before", "layout", "talk_look",
               "mini_mode", "mini_corner", "mini_seconds", "mini_window", "guide_done", "daily_limit", "pause_paid_jobs",
-              "corrections", "keep_history", "providers", "brain", "jobs_brain", "instant_commands", "never_upgrade",
+              "corrections", "keep_history", "providers", "provider_tests", "brain", "jobs_brain", "instant_commands", "never_upgrade",
               "offline_model", "listen_choice"}
 PHONE_WAIT_SECS = 120  # the first certificate from Tailscale can take over a minute
 LIVE = {"follow_up", "barge_in", "quiet_music", "voice_volume"}
@@ -677,8 +677,14 @@ class Api:
     def add_provider(self, values: dict) -> dict:
         return self._app.add_provider(values)
 
-    def remove_provider(self, provider_id: str) -> dict:
-        return self._app.remove_provider(provider_id)
+    def remove_provider(self, provider_id: str, instead: dict | None = None) -> dict:
+        return self._app.remove_provider(provider_id, instead)
+
+    def replace_provider_key(self, account_id: str, key: str) -> dict:
+        return self._app.replace_provider_key(account_id, key)
+
+    def disconnect_account(self, account_id: str, instead: dict | None = None) -> dict:
+        return self._app.disconnect_account(account_id, instead)
 
     def choose_brain(self, brain: str) -> dict:
         return self._app.choose_brain(brain)
@@ -2094,9 +2100,25 @@ class JarvisApp:
         return done
 
     def provider_list(self) -> dict:
-        """The user's AI providers (never their keys) and which one answers."""
-        return {"providers": self.settings.get("providers"), "presets": providers.PRESETS,
-                "brain": self.settings.get("brain"), "jobs_brain": self.settings.get("jobs_brain")}
+        """The user's AI providers (never their keys), their accounts with what each model is used
+        for, and which one answers."""
+        settings = self.settings.all()
+        growth, tested = self.growth_uses(), settings["provider_tests"]
+        accounts = providers.accounts(settings)
+        for account in accounts:
+            account["tested"] = tested.get(account["id"])
+            account["models"] = [model | {"used_for": [does for role, does in providers.ROLES.items()
+                                                       if settings.get(role) == model["id"]] + growth.get(model["id"], [])}
+                                 for model in account["models"]]
+        return {"providers": settings["providers"], "accounts": accounts, "presets": providers.PRESETS,
+                "brain": settings["brain"], "jobs_brain": settings["jobs_brain"]}
+
+    def growth_uses(self) -> dict:
+        """Which Growth jobs each saved model was chosen for; {} while Growth is off or starting."""
+        from plugins.growth import models as growth_models
+
+        watcher = getattr(self.plugin("growth"), "watcher", None)
+        return growth_models.used_for(watcher.ctx.store) if watcher else {}
 
     def add_provider(self, values: dict) -> dict:
         try:
@@ -2105,12 +2127,40 @@ class JarvisApp:
             return self.provider_list() | {"error": str(error)}
         return self.provider_list() | {"error": None}
 
-    def remove_provider(self, provider_id: str) -> dict:
-        was_answering = self.settings.get("brain") == provider_id
-        providers.remove(self.settings, provider_id)
+    def remove_provider(self, provider_id: str, instead: dict | None = None) -> dict:
+        return self.forget_models(providers.remove, provider_id, {provider_id}, instead)
+
+    def disconnect_account(self, account_id: str, instead: dict | None = None) -> dict:
+        models = {p["id"] for p in self.settings.get("providers") if providers.account_of(p) == account_id}
+        return self.forget_models(providers.disconnect, account_id, models, instead)
+
+    def forget_models(self, forget, what: str, models: set, instead: dict | None) -> dict:
+        """Removes models, or says first what that changes ("affected") and removes nothing. instead: the
+        owner's word for each role that was theirs ("claude", another model, "pause"). Growth jobs that
+        used one always pause: nothing of Growth's is ever sent to another service in its place."""
+        growth = self.growth_uses()
+        affected = {"roles": providers.uses(self.settings.all(), models),
+                    "growth": sorted({title for model in models for title in growth.get(model, [])})}
+        if (affected["roles"] or affected["growth"]) and instead is None:
+            return self.provider_list() | {"affected": affected}
+        was_answering = self.settings.get("brain") in models
+        try:
+            forget(self.settings, what, instead)
+        except providers.InUse as error:
+            return self.provider_list() | {"affected": affected, "error": str(error)}
+        accounts = {one["id"] for one in providers.accounts(self.settings.all())}
+        self.settings.set("provider_tests", {key: value for key, value in self.settings.get("provider_tests").items()
+                                             if key in accounts or key.startswith("service.")})
         if was_answering:
             self.restart_engine()
         return self.provider_list()
+
+    def replace_provider_key(self, account_id: str, key: str) -> dict:
+        try:
+            providers.replace_key(self.settings, account_id, key)
+        except ValueError as error:
+            return self.provider_list() | {"error": str(error)}
+        return self.provider_list() | {"error": None}
 
     def choose_jobs_brain(self, brain: str) -> dict:
         """Who does the next background jobs: no restart, each job picks it up when it starts."""
@@ -2134,6 +2184,8 @@ class JarvisApp:
         if not provider:
             return {"ok": False, "message": "That provider is gone."}
         result = providers.test(provider)
+        self.settings.set("provider_tests", self.settings.get("provider_tests") | {
+            providers.account_of(provider): {"ok": result["ok"], "at": time.time()}})
         if result["ok"]:
             counts = result["tokens_in"], result["tokens_out"]
             log_usage(self.db, "provider_test", provider["model"], *counts,

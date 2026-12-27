@@ -5,17 +5,20 @@ The page calls one method, prefs(action, ...); the actions are the methods named
 """
 import asyncio
 import json
+import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 import webview
 from loguru import logger
 
 from brain.intelligence import never_again
-from core import modes, offline
+from core import modes, offline, providers
 from core.backup import cloud_folders, last_backup
 from core.clipboard import set_clipboard_text
 from core.plugin import PluginSettings
+from core.secrets import Secrets
 from core.settings import CLAUDE_KEY, DEFAULTS, env_var
 from core.turns import RECORDINGS_DIR, read_samples, recording_path
 from ui.everything import catalog
@@ -29,13 +32,13 @@ from voice.speech_plan import plan_speech
 ACTIONS = {"values", "changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
            "set_voice", "modes", "save_mode", "switch_mode", "voice", "set_voice_extra", "learn_voice", "forget_voice",
            "dictated", "retype", "keep_haiku", "set_offline_model", "care", "backup_copy", "sync_folder", "sync_send",
-           "sync_take", "voice_route", "listen"}
+           "sync_take", "voice_route", "listen", "services"}
 VOICE_EXTRAS = ("live_words", "favourite_mic", "talk_button", "read_key", "box_key", "only_my_voice", "both_languages")
 # Kept by Jarvis itself, about this PC, or not a choice made on the settings page
 NOT_CHOICES = {"audio_profiles", "input_device", "mini_place", "layout", "talk_look", "alerts_until", "corrections",
-               "recordings_asked", "guide_done", "mode", "mode_before", "providers", "keep_recordings", "custom_words",
+               "recordings_asked", "guide_done", "mode", "mode_before", "providers", "provider_tests", "keep_recordings", "custom_words",
                "instant_commands", "listen_choice"}
-NOT_IN_FILE = {"audio_profiles", "input_device", "mini_place", "alerts_until", "recordings_asked", "guide_done",
+NOT_IN_FILE = {"audio_profiles", "input_device", "mini_place", "alerts_until", "recordings_asked", "guide_done", "provider_tests",
                "mode", "mode_before", "keep_recordings", "keep_history", "sync_folder", "listen_choice"}
 # Folders are another PC's own
 FOLDER_SETTINGS = {("housekeeping", "backup_folder"), ("housekeeping", "backup_second_folder"), ("memory", "folder")}
@@ -132,8 +135,74 @@ class SettingsTools:
             found.append({"key": key, "name": name, "state": state, "note": note})
         return found
 
+    def services(self) -> list[dict]:
+        """Everything Jarvis has an account for, by what it does: [{group, rows}], each row {key, name,
+        used, state ("ready", "missing", "none": no account needed, "off"), source (where the credential
+        is kept, in words), kind, tested, go}. Only what is true here: a key in an environment variable is
+        read there and never copied into the Windows Credential Manager, and a plugin's own sign-in is
+        linked, not handled."""
+        settings = self.app.settings.all()
+        tested = settings["provider_tests"]
+        speech = plan_speech(settings, bool(settings.get("both_languages")))
+
+        def from_variable(key, name, variable, used, kind="API key"):
+            there = bool(env_var(variable))
+            return {"key": key, "name": name, "used": used, "kind": kind, "state": "ready" if there else "missing",
+                    "source": f"Environment variable {variable} on this PC" if there
+                              else f"Not set. Jarvis can't keep this key yet: set {variable} in Windows.",
+                    "tested": None, "go": None}
+
+        def no_account(key, name, used, where):
+            return {"key": key, "name": name, "used": used, "kind": "No account", "state": "none", "source": where,
+                    "tested": None, "go": None}
+
+        answers = providers.chosen(settings)
+        claude_saved = bool(Secrets("app").get(CLAUDE_KEY))
+        chat = [{"key": "claude", "name": "Claude", "kind": "API key",
+                 "used": ("Second opinions and dictation clean-up" if answers else "Answers your questions")
+                         + ("" if providers.chosen(settings, "jobs_brain") else ", background jobs"),
+                 "state": "ready" if env_var(CLAUDE_KEY) else "missing",
+                 "source": "Windows Credential Manager" if claude_saved
+                           else f"Environment variable {CLAUDE_KEY} on this PC" if env_var(CLAUDE_KEY) else "No key yet",
+                 "tested": tested.get("service.claude"), "go": {"connect": "claude"}}]
+        for account in self.app.provider_list()["accounts"]:
+            local = urlparse(account["base_url"]).hostname in providers.THIS_PC
+            used = sorted({does for model in account["models"] for does in model["used_for"]})
+            chat.append({"key": account["id"], "name": account["name"], "kind": "On this PC" if local else "API key",
+                         "used": ", ".join(used).capitalize() if used else "Saved, not used for anything",
+                         "state": "ready" if account["has_key"] else "none" if local else "missing",
+                         "source": "Windows Credential Manager" if account["has_key"]
+                                   else "No key needed: it runs on this PC" if local else "No key saved",
+                         "tested": account["tested"], "go": {"models": account["id"]}})
+        hearing = [no_account("stt-local", "Parakeet, Whisper and Moonshine",
+                              "Hears you" if settings["stt"] != "deepgram" else "Not used now", "Runs on this PC"),
+                   from_variable("deepgram", "Deepgram", "DEEPGRAM_API_KEY",
+                                 "Hears you" if settings["stt"] == "deepgram" else "Not used now")]
+        speaking = [no_account("tts-local", "The voice on this PC (Kokoro, Piper)",
+                               "Speaks, or takes over" if "local" in speech.places else "Not used now", "Runs on this PC"),
+                    no_account("edge", "Microsoft's online voices", "Speaks" if "edge" in speech.places else "Not used now",
+                               "Online, without an account")]
+        for key, name, variable in (("openai", "OpenAI speech", "OPENAI_API_KEY"), ("cartesia", "Cartesia", "CARTESIA_API_KEY")):
+            speaking.append(from_variable(f"tts-{key}", name, variable, "Speaks" if key in speech.places else "Not used now"))
+        kinds = {"google": "Sign-in with Google (OAuth)", "companion": "Pairing code on your phone", "weather": "No account"}
+        links = [{"key": one["key"], "name": one["name"], "used": one["note"],
+                  "kind": kinds.get(one["key"], "Key or token in the plugin's own settings"),
+                  "state": {"connected": "ready"}.get(one["state"], one["state"]),
+                  "source": "Kept by the plugin" if one["state"] == "connected" else "Set up in the plugin",
+                  "tested": tested.get(f"service.{one['key']}"), "go": {"plugin": one["key"]}}
+                 for one in self.connections() if one["key"] != "claude"]
+        return [{"group": "Chat models", "rows": chat}, {"group": "Speech recognition", "rows": hearing},
+                {"group": "Speech output", "rows": speaking}, {"group": "Integrations", "rows": links}]
+
     def test(self, key: str) -> dict:
-        """One small real request (free, nothing is changed). {"ok", "text"}"""
+        """One small real request (free, nothing is changed). {"ok", "text"}. When it was and whether it
+        worked is kept (setting provider_tests), never what came back."""
+        result = self.ask_it(key)
+        self.app.settings.set("provider_tests", self.app.settings.get("provider_tests") | {
+            f"service.{key}": {"ok": result["ok"], "at": time.time()}})
+        return result
+
+    def ask_it(self, key: str) -> dict:
         from core import llm
 
         if key == "claude":

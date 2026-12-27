@@ -108,6 +108,15 @@ function settingTargets() {
     const part = box.closest("[data-tab]");
     if (title) found.push({ node: box, title, words: box.textContent, path: [tabName(part.dataset.tab), part.querySelector("h3")?.textContent] });
   }
+  // Things to do, not only fields: connecting a service is found by its name while its form is closed.
+  // Only names and fixed words are searched, never what was typed into a field.
+  const models = "Models & API keys";
+  const about = "API key provider LLM AI model service account connect add a provider";
+  found.push({ models: "", title: "Models & API keys", words: `${about} who answers reviewer`, path: ["Settings"] });
+  found.push({ models: "", form: true, title: "Add a provider", words: `${about} another AI`, path: [models] });
+  for (const name of Object.keys(presets)) {
+    found.push({ models: name, title: `Connect ${name}`, words: `${name} ${about}${name.startsWith("Ollama") ? " local on this PC" : ""}`, path: [models] });
+  }
   for (const plugin of pluginList) {
     const name = plugin.name.replaceAll("_", " ");
     found.push({ plugin: plugin.name, title: name, words: `${name} ${plugin.description}`, path: ["Plugins"] });
@@ -139,6 +148,10 @@ function findSettings() {
 
 function goToSetting(one) {
   $("settings-found").hidden = true;
+  if (one.models !== undefined) { // the keyboard is still in the search box: Back in the form returns there
+    $("settings-find").value = "";
+    return openModels(one.models, Boolean(one.form));
+  }
   $("settings-find").value = "";
   let node = one.node;
   if (one.plugin) {
@@ -402,7 +415,10 @@ function guideHeard(text) {
 
 $("settings-find").addEventListener("input", findSettings);
 $("settings-find").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") $("settings-found").querySelector("button")?.click();
+  if (event.key === "Enter") {
+    event.preventDefault(); // else the same Enter also presses whatever the result gives the keyboard to
+    $("settings-found").querySelector("button")?.click();
+  }
   if (event.key === "Escape" && $("settings-find").value) {
     event.preventDefault();
     $("settings-find").value = "";

@@ -60,6 +60,7 @@ DEFAULTS = {
     "brain": "claude",
     "jobs_brain": "claude",
     "providers": [],
+    "provider_tests": {},  # when an account or a connection was last tested: {id: {"ok", "at"}}, never what it answered
     # Phase 11: a new profile keeps no recordings until the user says yes (core/retention.py
     # settles older profiles at start, so their choice or the old default stays).
     "keep_recordings": False,

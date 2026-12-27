@@ -125,11 +125,12 @@ def test_claude_and_a_listed_service_are_there_an_unknown_one_is_missing():
 
 
 def test_removing_a_service_in_the_window_still_says_who_answers_now(db):
-    """The user's own click: the list they get back names Claude. Unchanged."""
+    """The user's own click, and (round 4/01) their word that Claude answers instead: the list they
+    get back names Claude."""
     settings = Settings(db)
     settings.set("providers", GONE_SETTINGS["providers"])
     settings.set("brain", "p1")
-    providers.remove(settings, "p1")
+    providers.remove(settings, "p1", {"brain": "claude"})
     assert settings.get("brain") == "claude" and not providers.missing(settings.all())
 
 

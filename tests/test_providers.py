@@ -44,7 +44,7 @@ def test_the_key_goes_to_the_keyring_and_not_into_the_settings(settings):
 
     settings.set("brain", provider["id"])
     assert providers.chosen(settings.all())["name"] == "Groq"
-    providers.remove(settings, provider["id"])
+    providers.remove(settings, provider["id"], {"brain": "claude"})  # round 4/01: the owner says who answers instead
     assert settings.get("brain") == "claude" and settings.get("providers") == []
     assert providers.api_key(provider) == "no-key"
 
@@ -158,3 +158,141 @@ async def test_the_chosen_provider_answers_and_its_cost_is_logged(manager, setti
     call = spend_report(manager.db, 0)["recent"][0]
     assert (call["provider"], call["tokens_in"], call["tokens_out"]) == ("Groq", 1000, 100)
     assert call["dollars"] == pytest.approx((1000 * 0.5 + 100 * 2) / 1_000_000)
+
+
+# Round 4 / 01: accounts apart from models, and nothing changes who answers without the owner's word
+
+SECRET = "sk-dummy-ROUND4-0123456789abcdef"
+
+
+def keyring_names() -> set:
+    return set(keyring.get_keyring().passwords)
+
+
+def test_removing_a_model_that_is_in_use_needs_the_owners_word(settings):
+    """Before: the model was removed and both roles went to Claude without a word."""
+    provider = providers.add(settings, FORM)
+    settings.set("brain", provider["id"])
+    settings.set("jobs_brain", provider["id"])
+    with pytest.raises(providers.InUse) as refused:
+        providers.remove(settings, provider["id"])
+    assert refused.value.roles == ["brain", "jobs_brain"]
+    with pytest.raises(providers.InUse):
+        providers.remove(settings, provider["id"], {"brain": "claude", "jobs_brain": "somebody else"})
+    assert settings.get("brain") == settings.get("jobs_brain") == provider["id"], "nothing changed"
+    assert settings.get("providers") == [provider] and providers.api_key(provider) == "gsk-secret"
+
+    providers.remove(settings, provider["id"], {"brain": "claude", "jobs_brain": "pause"})
+    assert settings.get("brain") == "claude" and settings.get("providers") == []
+    assert settings.get("jobs_brain") == provider["id"] and providers.missing(settings.all(), "jobs_brain"), \
+        "paused: nobody does background jobs until the owner chooses"
+    assert providers.api_key(provider) == "no-key"
+
+
+def test_one_account_backs_several_models_and_its_key_is_changed_once(settings):
+    first = providers.add(settings, FORM | {"name": "OpenRouter", "base_url": "https://openrouter.ai/api/v1",
+                                            "model": "vendor/text-model", "key": SECRET})
+    second = providers.add(settings, {"account": first["id"], "model": "vendor/vision-model"})
+    assert second["base_url"] == first["base_url"] and second["name"] == "OpenRouter" and second["id"] != first["id"]
+    assert providers.api_key(first) == providers.api_key(second) == SECRET
+    assert keyring_names() == {("jarvis", f"app.provider.{first['id']}")}, "one key, kept once"
+    [account] = providers.accounts(settings.all())
+    assert account["id"] == first["id"] and [one["model"] for one in account["models"]] == ["vendor/text-model", "vendor/vision-model"]
+    assert account["has_key"] and SECRET not in json.dumps(providers.accounts(settings.all()))
+
+    providers.replace_key(settings, first["id"], "sk-dummy-second")
+    assert providers.api_key(first) == providers.api_key(second) == "sk-dummy-second"
+    with pytest.raises(ValueError, match="key"):
+        providers.replace_key(settings, first["id"], "  ")
+    with pytest.raises(ValueError, match="no longer"):
+        providers.replace_key(settings, "gone", "x")
+
+    providers.remove(settings, first["id"])  # the entry that first held the key
+    assert providers.api_key(second) == "sk-dummy-second", "the other model still works"
+    settings.set("brain", second["id"])
+    with pytest.raises(providers.InUse):
+        providers.disconnect(settings, first["id"])
+    providers.disconnect(settings, first["id"], {"brain": "claude"})
+    assert settings.get("providers") == [] and keyring_names() == set() and settings.get("brain") == "claude"
+
+
+def test_another_address_is_another_account(settings):
+    first = providers.add(settings, FORM | {"key": SECRET})
+    with pytest.raises(ValueError, match="another account"):
+        providers.add(settings, {"account": first["id"], "model": "m", "base_url": "https://elsewhere.example/v1"})
+    with pytest.raises(ValueError, match="no longer"):
+        providers.add(settings, {"account": "gone", "model": "m"})
+    other = providers.add(settings, FORM | {"name": "Groq", "key": ""})  # the same name is not the same account
+    assert providers.api_key(other) == "no-key" and len(providers.accounts(settings.all())) == 2
+
+
+def test_models_saved_before_accounts_keep_their_ids_and_keys(settings):
+    old = {"id": "p1", "name": "Groq", "base_url": "https://api.groq.com/openai/v1", "model": "old-model",
+           "price_in": None, "price_out": None}
+    settings.set("providers", [old])
+    settings.set("brain", "p1")
+    providers.Secrets("app").set("provider.p1", SECRET)
+    assert providers.chosen(settings.all()) == old and providers.api_key(old) == SECRET
+    [account] = providers.accounts(settings.all())
+    assert (account["id"], account["has_key"], account["models"]) == ("p1", True, [old])
+    added = providers.add(settings, {"account": "p1", "model": "new-model"})
+    assert providers.api_key(added) == SECRET and settings.get("providers")[0] == old and settings.get("brain") == "p1"
+
+
+def test_what_a_service_answers_is_shown_without_the_key(settings, monkeypatch):
+    import openai
+
+    provider = providers.add(settings, FORM | {"key": SECRET})
+
+    class Refuses:
+        def __init__(self, **how):
+            assert how["api_key"] == SECRET
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        @property
+        def chat(self):
+            raise openai.OpenAIError(f"Incorrect API key provided: {SECRET}. Authorization: Bearer {SECRET}")
+
+    monkeypatch.setattr(openai, "OpenAI", Refuses)
+    answer = providers.test(provider)
+    assert not answer["ok"] and SECRET not in answer["message"] and "Incorrect API key" in answer["message"]
+    assert providers.redact("Bearer sk-or-v1-abcdefghijklmnop and key=abcdefgh12345678XYZ", "") .count("…") == 2
+
+
+async def test_the_real_test_asks_the_service_once_and_only_it(settings):
+    """A stand-in service on this PC: the labelled Test is the only thing that sends anything, the key goes
+    only to the account's own address, and a refused key is said in plain words."""
+    asked = []
+
+    async def chat(request):
+        asked.append(request.headers["Authorization"])
+        if request.headers["Authorization"] != f"Bearer {SECRET}":
+            return web.json_response({"error": {"message": "bad key"}}, status=401)
+        return web.json_response({"id": "1", "object": "chat.completion", "created": 1, "model": "m",
+                                  "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ready"}}],
+                                  "usage": {"prompt_tokens": 9, "completion_tokens": 1, "total_tokens": 10}})
+
+    app = web.Application()
+    app.router.add_post("/v1/chat/completions", chat)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+    try:
+        provider = providers.add(settings, FORM | {"base_url": f"http://127.0.0.1:{port}/v1", "key": SECRET})
+        second = providers.add(settings, {"account": provider["id"], "model": "other"})
+        assert asked == [], "saving and checking the form sends nothing"
+        good = await asyncio.to_thread(providers.test, second)
+        assert good["ok"] and (good["tokens_in"], good["tokens_out"]) == (9, 1)
+        providers.replace_key(settings, provider["id"], "sk-dummy-wrong")
+        bad = await asyncio.to_thread(providers.test, provider)
+        assert bad == {"ok": False, "message": "The API key was rejected."}
+        assert asked == [f"Bearer {SECRET}", "Bearer sk-dummy-wrong"]
+    finally:
+        await runner.cleanup()

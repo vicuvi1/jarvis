@@ -785,6 +785,21 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 .provider-form[hidden] { display: none; }
 .price-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .provider-name { font-size: var(--fs-ui); }
+.memory.account { flex-direction: column; align-items: stretch; gap: 8px; }
+.account-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.account-head .routine-text { flex: 1 1 220px; min-width: 0; }
+.account-models { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0 0 0 12px; border-left: 1px solid var(--line); list-style: none; }
+.account-models li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.account-models .routine-text { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.replace-key input { flex: 1; min-width: 160px; }
+.replace-key .field-error { flex: 1 0 100%; }
+.provider-ask { display: flex; flex-direction: column; gap: 10px; margin: 8px 0; padding: 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); }
+.provider-ask[hidden] { display: none; }
+.provider-ask label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.growth-role { flex-wrap: wrap; }
+.growth-role-text { display: flex; flex: 1 1 260px; flex-direction: column; gap: 4px; min-width: 0; }
+.growth-role input[type="number"] { width: 96px; }
+#services h4 { margin: 14px 0 2px; color: var(--faint); font-size: var(--fs-small); }
 
 /* Corrections, setup reminder, daily limit */
 .inline-form { display: flex; align-items: center; gap: 8px; }

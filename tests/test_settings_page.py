@@ -220,6 +220,142 @@ def test_only_a_new_profile_gets_the_guide_and_still_records_nothing(tmp_path, m
     assert again.settings.get("guide_done") is True
 
 
+# Models and API keys (round 4 / 01)
+
+DUMMY = "sk-dummy-ROUND4-0123456789abcdef"
+OPENROUTER = {"name": "OpenRouter", "base_url": "https://openrouter.ai/api/v1", "model": "vendor/text-model", "key": DUMMY}
+
+
+@pytest.fixture
+def vault(monkeypatch):
+    import keyring
+
+    from tests.conftest import MemoryKeyring
+
+    before = keyring.get_keyring()
+    keyring.set_keyring(MemoryKeyring())
+    for name in (CLAUDE_KEY, "DEEPGRAM_API_KEY", "OPENAI_API_KEY", "CARTESIA_API_KEY", "TTS_ENGINE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("core.settings.winreg", None)
+    yield keyring.get_keyring()
+    keyring.set_keyring(before)
+
+
+def test_the_dummy_key_is_in_the_keyring_and_nowhere_else(app, vault, tmp_path):
+    """One key for two models, changed once, and never in what the page gets, the settings, the log, a backup,
+    the settings file or the report for Claude."""
+    import zipfile
+
+    from loguru import logger
+
+    from core.backup import make_backup
+    from ui import broken
+
+    log = tmp_path / "jarvis.log"
+    sink = logger.add(log, level="DEBUG")
+    app.restart_engine = lambda: None
+    seen = [app.add_provider(OPENROUTER)]
+    first = seen[0]["providers"][0]["id"]
+    seen.append(app.add_provider({"account": first, "model": "vendor/vision-model"}))
+    seen.append(app.add_provider({"account": first, "model": " "}))  # a wrong form
+    assert seen[-1]["error"] and len(seen[-1]["providers"]) == 2
+    seen.append(app.replace_provider_key(first, DUMMY + "-second"))
+    seen.append(app.replace_provider_key(first, ""))
+    assert seen[-1]["error"] == "Paste the new key."
+    seen.append(app.provider_list())
+    [account] = seen[-1]["accounts"]
+    assert account["has_key"] and [one["used_for"] for one in account["models"]] == [[], []]
+    assert set(vault.passwords) == {("jarvis", f"app.provider.{first}")}
+    assert vault.passwords[("jarvis", f"app.provider.{first}")] == DUMMY + "-second"
+
+    logger.error("Something else went wrong")
+    logger.remove(sink)
+    app.db.commit()
+    backup = make_backup(app.db, tmp_path / "d", tmp_path / "backups")
+    with zipfile.ZipFile(backup) as archive:
+        packed = b"".join(archive.read(name) for name in archive.namelist())
+    places = {
+        "what the page gets": json.dumps(seen), "settings": json.dumps(app.settings.all()),
+        "the settings file": json.dumps(app.prefs.settings_data()), "the services list": json.dumps(app.prefs.do("services")),
+        "the log": log.read_text(encoding="utf-8"), "the database": (tmp_path / "jarvis.db").read_bytes().decode("latin-1"),
+        "the backup": packed.decode("latin-1"),
+        "the report for Claude": broken.report("The voice part stopped", app.settings, [], log),
+    }
+    for place, text in places.items():
+        assert "sk-dummy" not in text, place
+
+
+def test_removing_a_model_first_says_what_it_changes(app, vault):
+    app.restart_engine = lambda: None
+    listed = app.add_provider(OPENROUTER)
+    first = listed["providers"][0]["id"]
+    second = app.add_provider({"account": first, "model": "vendor/vision-model"})["providers"][1]["id"]
+    app.settings.set("brain", first)
+    app.settings.set("jobs_brain", first)
+    asked = app.remove_provider(first)
+    assert asked["affected"] == {"roles": ["brain", "jobs_brain"], "growth": []} and len(asked["providers"]) == 2
+    assert app.settings.get("brain") == first, "nothing happened yet"
+    half = app.remove_provider(first, {"brain": "claude"})
+    assert half["error"].startswith("Choose who") and len(half["providers"]) == 2
+    done = app.remove_provider(first, {"brain": second, "jobs_brain": "pause"})
+    assert "affected" not in done and [one["id"] for one in done["providers"]] == [second]
+    assert done["brain"] == second and done["jobs_brain"] == first, "paused, not handed to Claude"
+    assert done["accounts"][0]["has_key"] and done["accounts"][0]["models"][0]["used_for"] == ["answers your questions"]
+
+    last = app.disconnect_account(first)
+    assert last["affected"]["roles"] == ["brain"]
+    assert app.disconnect_account(first, {"brain": "claude"})["accounts"] == [] and vault.passwords == {}
+    assert app.remove_provider("gone")["providers"] == []
+
+
+def test_a_growth_job_that_used_a_removed_model_waits_and_is_never_handed_on(app, vault):
+    from plugins.growth import models, reviewer
+
+    listed = app.add_provider(OPENROUTER | {"price_in": "1", "price_out": "2"})
+    provider = listed["providers"][0]
+    watcher = SimpleNamespace(ctx=SimpleNamespace(store=app.db))  # Growth's own store, here the test's database
+    models.create(watcher.ctx.store)
+    reviewer.create(watcher.ctx.store)  # the reviewers' own tables (the service's listed prices), as the watcher makes them
+    app.plugin = lambda name: SimpleNamespace(watcher=watcher) if name == "growth" else None
+    route = next(one for one in models.routes(app.settings.all()) if one["provider"] == provider["id"])
+    models.decide(watcher.ctx.store, app.settings.all(), 1.0, {"job": "code_review", "kind": "paid", "mark": route["mark"], "most": 0.5})
+    before = (app.settings.get("brain"), app.settings.get("jobs_brain"), app.settings.get("tts_engine"), app.settings.get("stt"))
+    assert app.provider_list()["accounts"][0]["models"][0]["used_for"] == ["Review Jarvis's code"]
+    assert models.choice(watcher.ctx.store, "ui_review")["kind"] == "rules", "one reviewer's choice is not the other's"
+
+    asked = app.remove_provider(provider["id"])
+    assert asked["affected"] == {"roles": [], "growth": ["Review Jarvis's code"]} and len(asked["providers"]) == 1
+    app.remove_provider(provider["id"], {})
+    saved, route, blocked = models.current(watcher.ctx.store, app.settings.all(), "code_review")
+    assert (saved["kind"], route, blocked) == ("paid", None, "gone"), "it waits for a new choice"
+    with pytest.raises(models.Blocked):
+        models.permit(app.db, watcher.ctx.store, app.settings.all(), 2.0, "code_review")
+    assert before == (app.settings.get("brain"), app.settings.get("jobs_brain"), app.settings.get("tts_engine"), app.settings.get("stt"))
+
+
+def test_the_list_of_services_says_where_each_key_really_is(app, vault, monkeypatch):
+    app.add_provider(OPENROUTER)
+    app.add_provider({"name": "Ollama (this PC)", "base_url": "http://localhost:11434/v1", "model": "llama3.2:3b"})
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "dg-from-the-environment")
+    groups = {one["group"]: {row["name"]: row for row in one["rows"]} for one in app.prefs.do("services")}
+    assert list(groups) == ["Chat models", "Speech recognition", "Speech output", "Integrations"]
+    chat = groups["Chat models"]
+    assert (chat["Claude"]["state"], chat["Claude"]["source"]) == ("missing", "No key yet")
+    assert chat["OpenRouter"]["source"] == "Windows Credential Manager" and chat["OpenRouter"]["used"] == "Saved, not used for anything"
+    assert (chat["Ollama (this PC)"]["state"], chat["Ollama (this PC)"]["kind"]) == ("none", "On this PC")
+    deepgram = groups["Speech recognition"]["Deepgram"]
+    assert deepgram["state"] == "ready" and deepgram["source"] == "Environment variable DEEPGRAM_API_KEY on this PC"
+    assert not any("deepgram" in name.lower() for _, name in vault.passwords), "never copied into the vault"
+    assert "dg-from-the-environment" not in json.dumps(app.prefs.do("services"))
+    assert groups["Speech output"]["Cartesia"]["state"] == "missing" and "CARTESIA_API_KEY" in groups["Speech output"]["Cartesia"]["source"]
+    assert groups["Speech output"]["Microsoft's online voices"]["used"] == "Speaks"
+    assert groups["Integrations"]["Google Calendar and Gmail"]["kind"] == "Sign-in with Google (OAuth)"
+    monkeypatch.setenv(CLAUDE_KEY, "sk-ant-from-the-environment")
+    claude = app.prefs.do("services")[0]["rows"][0]
+    assert claude["source"] == f"Environment variable {CLAUDE_KEY} on this PC" and claude["used"] == "Answers your questions, background jobs"
+    assert vault.passwords.get(("jarvis", f"app.{CLAUDE_KEY}")) is None
+
+
 # In the window
 
 playwright_api = pytest.importorskip("playwright.sync_api")

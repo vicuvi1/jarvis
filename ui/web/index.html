@@ -211,10 +211,36 @@
     <section id="growth" class="things" aria-labelledby="growth-title">
       <div class="growth-head">
         <div><h2 id="growth-title">Growth</h2><p id="growth-status" role="status"></p></div>
+        <div id="growth-run" class="growth-choices" hidden>
+          <button id="growth-review-now" type="button" class="idea">Review now</button>
+          <button id="growth-pause" type="button" class="idea" aria-pressed="false">Pause</button>
+        </div>
         <button id="growth-switch" type="button" role="switch" aria-checked="false" aria-label="Watch for problems" hidden></button>
       </div>
       <p id="growth-error" role="alert"></p>
+      <p id="growth-told"><span id="growth-said" role="status"></span> <button id="growth-undo" type="button" class="idea" hidden>Undo</button></p>
       <div id="growth-content" hidden>
+        <section class="thing-card" id="growth-review">
+          <p id="growth-last-scan"></p>
+          <p id="growth-coverage"></p>
+          <p id="growth-reviewers"><span id="growth-local"></span> <button id="growth-models-keys" type="button" class="idea">Models &amp; API keys</button></p>
+          <div id="growth-setup" hidden>
+            <p>Jarvis can look over its own screens and code by itself: on this PC only, suggestions only, nothing spent, one quick look now and one summary a week. It can't look while the PC is off.</p>
+            <button id="growth-auto" type="button" class="idea">Review Jarvis automatically</button>
+          </div>
+          <div id="growth-filters" class="growth-choices" role="group" aria-label="Show suggestions about"></div>
+          <div id="growth-cards"></div>
+          <p id="growth-empty" hidden></p>
+          <div id="growth-brief" hidden>
+            <p>This is what would be copied. No keys, no words of yours, no whole files, no pictures. Nothing is sent anywhere, and copying it changes nothing.</p>
+            <pre id="growth-brief-text" tabindex="0"></pre>
+            <div class="growth-choices">
+              <button id="growth-brief-copy" type="button" class="idea">Copy</button>
+              <button id="growth-brief-close" type="button" class="idea">Close</button>
+            </div>
+          </div>
+          <details id="growth-checked"><summary>What was checked, and when</summary><div id="growth-history"></div></details>
+        </section>
         <section class="thing-card">
           <div class="growth-head">
             <h3>Growth spending</h3>
@@ -370,13 +396,14 @@
         <span class="settings-tabs-name" aria-hidden="true">This PC</span>
         <button type="button" data-tab="general"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg>General</button>
         <button type="button" data-tab="look"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 3a9 9 0 1 0 0 18V3zM12 3a9 9 0 0 1 0 18"/></svg>Look</button>
-        <button type="button" data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zm2 2v8h14V8zm1 1h2v2H6zm3 0h2v2H9zm3 0h2v2h-2zm3 0h2v2h-2zM7 13h10v2H7z"/></svg>Keys</button>
+        <button type="button" data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zm2 2v8h14V8zm1 1h2v2H6zm3 0h2v2H9zm3 0h2v2h-2zm3 0h2v2h-2zM7 13h10v2H7z"/></svg>Keyboard shortcuts</button>
         <span class="settings-tabs-name" aria-hidden="true">Talking</span>
         <button type="button" data-tab="voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg>Voice</button>
         <button type="button" data-tab="alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg>Alerts</button>
         <button type="button" data-tab="modes"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M20 14.500A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.500z"/></svg>Modes</button>
         <span class="settings-tabs-name" aria-hidden="true">What it can do</span>
         <button type="button" data-tab="ai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 14.1 9.9 21.5 12l-7.4 2.100L12 21.5l-2.1-7.400L2.5 12l7.4-2.100z"/></svg>AI</button>
+        <button type="button" data-tab="models"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M14.500 3.500a5 5 0 0 0-4.700 6.700L3.500 16.500V20.500h4v-2.500h2.500v-2.500h2l1.800-1.800a5 5 0 1 0 .7-10.200zm1.500 3.500h.01"/></svg>Models &amp; API keys</button>
         <button type="button" data-tab="connections"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></svg>Connections</button>
         <button type="button" data-tab="plugins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/></svg>Plugins</button>
         <span class="settings-tabs-name" aria-hidden="true">Care</span>
@@ -452,7 +479,7 @@
           <label class="setting"><span class="setting-text"><span class="setting-title">Hide after reply</span><span class="note">Approvals stay until resolved or dismissed.</span></span>
             <select id="mini_seconds" data-alert="mini_seconds"><option value="3">3 seconds</option><option value="6">6 seconds</option><option value="12">12 seconds</option><option value="30">30 seconds</option></select></label>
         </section>
-        <header class="settings-head" data-tab="keys"><h3>Keys</h3><p class="note">Keys that work in every app, also while Jarvis is hidden.</p></header>
+        <header class="settings-head" data-tab="keys"><h3>Keyboard shortcuts</h3><p class="note">Keys that work in every app, also while Jarvis is hidden.</p></header>
         <section class="card" data-tab="keys">
           <div class="setting"><span class="note">Every key of the window on one sheet. You can also press “?”.</span><span class="setting-actions"><button id="keys-button" type="button" class="secondary small">Show all keys</button></span></div>
           <div class="setting">
@@ -651,9 +678,9 @@
           <div id="modes" class="modes"></div>
           <p class="note">For a quieter voice and shorter answers at set hours, without switching a mode: Plugins → modes.</p>
         </section>
-        <header class="settings-head" data-tab="ai"><h3>AI</h3><p class="note">Who thinks for Jarvis, and how hard.</p></header>
-        <section class="card" data-tab="ai">
-          <h3>AI that answers</h3>
+        <header class="settings-head" data-tab="models"><h3>Models &amp; API keys</h3><p class="note">Connect a service once, choose what it does, and see who gets what.</p></header>
+        <section class="card" data-tab="models">
+          <h3>Who does what</h3>
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Who answers your questions</span><span class="note">Second opinions and dictation clean-up always use Claude.</span></span>
             <select id="brain"></select>
@@ -662,6 +689,43 @@
             <span class="setting-text"><span class="setting-title">Who does background jobs</span><span class="note">Only Claude can use the screen, mouse and keyboard in a job.</span></span>
             <select id="jobs-brain"></select>
           </label>
+          <div id="growth-roles"></div>
+          <p class="note">A model you save is only kept. Growth uses one only after you choose it for a Growth job here or in the Growth room. What hears you and the voice that speaks are chosen in Settings, Voice, and never change with these.</p>
+        </section>
+        <section class="card" data-tab="models">
+          <h3>Accounts and models</h3>
+          <p class="note">An account is one address and one key. It can have several exact models, and each model can do its own job.</p>
+          <ul id="providers" class="memories"></ul>
+          <div id="provider-ask" class="provider-ask" role="group" aria-label="What removing it changes" hidden></div>
+          <div class="setting-actions"><button id="claude-key-change" type="button" class="secondary small">Claude API key</button><button id="provider-new" type="button" class="secondary small">Add a provider</button></div>
+          <form id="provider-form" class="provider-form" autocomplete="off" hidden>
+            <p id="provider-for" class="note" hidden></p>
+            <label>Service <select id="provider-preset"></select></label>
+            <label>Name <input id="provider-name" type="text"></label>
+            <label>Address <input id="provider-url" type="text" placeholder="https://…/v1"></label>
+            <label>Model <input id="provider-model" type="text" placeholder="The model's exact name, from the provider's site"></label>
+            <label>API key <input id="provider-key" type="password" autocomplete="off" placeholder="Leave empty for a model on this PC"></label>
+            <div class="price-fields">
+              <label>Input price <input id="provider-price-in" type="text" inputmode="decimal" placeholder="$ per 1M tokens"></label>
+              <label>Output price <input id="provider-price-out" type="text" inputmode="decimal" placeholder="$ per 1M tokens"></label>
+            </div>
+            <p class="note">Saving checks the form and sends nothing. The prices are only used to show your spending. The key is stored in the Windows Credential Manager and is never shown again. What you say to Jarvis, and what its tools find (emails, files), goes to the service you choose for a job.</p>
+            <p id="provider-error" class="field-error" role="alert"></p>
+            <div class="setting-actions"><button type="submit" class="primary">Save provider</button><button id="provider-back" type="button" class="secondary">Back</button></div>
+          </form>
+        </section>
+        <section class="card" data-tab="models">
+          <h3>Everything Jarvis has an account for</h3>
+          <p class="note">Where each key or sign-in is kept. Jarvis never copies a key from Windows' variables into its own store.</p>
+          <div id="services"></div>
+        </section>
+        <header class="settings-head" data-tab="ai"><h3>AI</h3><p class="note">Who thinks for Jarvis, and how hard.</p></header>
+        <section class="card" data-tab="ai">
+          <h3>AI that answers</h3>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">Who answers, and API keys</span><span class="note">Which AI answers you and does background jobs, the services you connected and their keys.</span></span>
+            <span class="setting-actions"><button id="models-open" type="button" class="secondary small">Models &amp; API keys</button></span>
+          </div>
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Intelligence</span><span class="note">Automatic answers with Haiku and uses Sonnet or Opus when a question needs careful thinking, only while today's spending is under the daily limit (Spending). "Think harder" always uses Opus.</span></span>
             <select id="intelligence">
@@ -678,22 +742,6 @@
             <span class="setting-text"><span class="setting-title">Always Haiku for</span><span class="note" id="never-upgrade-kinds"></span></span>
             <button id="never-upgrade-clear" type="button" class="secondary small">Allow bigger models again</button>
           </div>
-          <ul id="providers" class="memories"></ul>
-          <div class="setting-actions"><button id="claude-key-change" type="button" class="secondary small">Claude API key</button><button id="provider-new" type="button" class="secondary small">Add a provider</button></div>
-          <form id="provider-form" class="provider-form" autocomplete="off" hidden>
-            <label>Service <select id="provider-preset"></select></label>
-            <label>Name <input id="provider-name" type="text"></label>
-            <label>Address <input id="provider-url" type="text" placeholder="https://…/v1"></label>
-            <label>Model <input id="provider-model" type="text" placeholder="The model's exact name, from the provider's site"></label>
-            <label>API key <input id="provider-key" type="password" placeholder="Leave empty for a model on this PC"></label>
-            <div class="price-fields">
-              <label>Input price <input id="provider-price-in" type="text" inputmode="decimal" placeholder="$ per 1M tokens"></label>
-              <label>Output price <input id="provider-price-out" type="text" inputmode="decimal" placeholder="$ per 1M tokens"></label>
-            </div>
-            <p class="note">The prices are only used to show your spending. The key is stored in the Windows Credential Manager. What you say to Jarvis, and what its tools find (emails, files), goes to the provider you choose.</p>
-            <p id="provider-error" class="field-error"></p>
-            <button type="submit" class="primary">Save provider</button>
-          </form>
         </section>
         <section class="card" data-tab="ai">
           <h3>Trusted searches</h3>
@@ -1432,6 +1480,7 @@
   <script src="activity.js"></script>
   <script src="spending.js"></script>
   <script src="app.js"></script>
+  <script src="models.js"></script>
   <script src="holo.js"></script>
   <script src="previews.js"></script>
   <script src="protocol_parts.js"></script>
