@@ -105,6 +105,59 @@ class Mp3Decoder:
 WARM_SOCKET_MAX_AGE = 18.0
 WARM_MAX_BYTES = 3000
 _ORIG_COMMUNICATE = edge_tts.Communicate
+# The inner parts of edge-tts that the ready-made socket uses. They are not its public interface
+# and an update can take one away (7.4.3 moved its frame reader), so they are looked for once.
+WARM_NEEDS = ("WSS_URL", "WSS_HEADERS", "SEC_MS_GEC_VERSION", "SSL_CTX", "DRM", "TTSConfig", "connect_id",
+              "date_to_string", "escape", "remove_incompatible_characters", "mkssml", "ssml_headers_plus_data",
+              "ws_receive_timeout")
+# Why a reply didn't use the ready-made socket (EdgeVoice.last_path["reason"]); never words or addresses.
+SKIPPED = {
+    "unsupported": "this edge-tts has no parts for a ready-made connection",
+    "replaced": "edge-tts is stood in for",
+    "not_prepared": "no connection was prepared",
+    "not_ready": "the prepared connection wasn't ready or had gone stale",
+    "too_long": "the text is too long for it",
+    "no_audio": "the prepared connection sent no audio",
+    "error": "the prepared connection failed",
+}
+
+
+def warm_missing() -> list[str]:
+    """The inner parts of the installed edge-tts that the ready-made socket needs and that aren't there."""
+    from edge_tts import communicate
+
+    return [name for name in WARM_NEEDS if not hasattr(communicate, name)]
+
+
+WARM_MISSING = warm_missing()
+if WARM_MISSING:
+    logger.warning(f"edge-tts {getattr(edge_tts, '__version__', '?')} lacks {', '.join(WARM_MISSING)}: "
+                   "the online voice connects anew for every reply")
+
+
+def frame_parts(raw: bytes, header_end: int, body_at: int) -> tuple[dict[bytes, bytes], bytes]:
+    """One message of the speech service: its "Name:value" header lines and what follows them.
+    A line without a colon is skipped (edge-tts's own reader moved between versions and raises on it)."""
+    headers = {}
+    for line in raw[:header_end].split(b"\r\n"):
+        name, colon, value = line.partition(b":")
+        if colon:
+            headers[name.strip()] = value.strip()
+    return headers, raw[body_at:]
+
+
+def binary_frame(raw: bytes) -> tuple[dict[bytes, bytes], bytes] | None:
+    """A binary message: two bytes with the header's length, the header, the audio. None: malformed."""
+    if len(raw) < 2:
+        return None
+    length = int.from_bytes(raw[:2], "big")
+    return frame_parts(raw[2:], length, length) if length + 2 <= len(raw) else None
+
+
+def text_frame(text: str) -> tuple[dict[bytes, bytes], bytes] | None:
+    raw = text.encode("utf-8")
+    end = raw.find(b"\r\n\r\n")
+    return frame_parts(raw, end, end + 4) if end != -1 else None
 
 
 class EdgeVoice:
@@ -121,6 +174,9 @@ class EdgeVoice:
         self._connector: aiohttp.TCPConnector | None = None
         self._session: aiohttp.ClientSession | None = None
         self._warm_task: asyncio.Task | None = None
+        # How the last phrase was fetched: {"path": "warm" | "plain", "reason": a key of SKIPPED or "",
+        # "detail": the error's class name or "", "fallback_ms": time lost before the plain path began}
+        self.last_path: dict = {}
 
     def _get_connector(self) -> aiohttp.TCPConnector:
         if self._connector is None or self._connector.closed:
@@ -142,7 +198,7 @@ class EdgeVoice:
 
     def prepare(self) -> None:
         """Pre-open and configure an Edge TTS WebSocket in the background while Claude thinks."""
-        if edge_tts.Communicate is not _ORIG_COMMUNICATE:
+        if edge_tts.Communicate is not _ORIG_COMMUNICATE or WARM_MISSING:
             return
         try:
             loop = asyncio.get_running_loop()
@@ -232,25 +288,18 @@ class EdgeVoice:
                 except TimeoutError:
                     raise (StallTimeout() if started else FirstAudioTimeout()) from None
                 if msg.type == aiohttp.WSMsgType.BINARY:
-                    raw = msg.data
-                    if len(raw) < 2:
+                    frame = binary_frame(msg.data)
+                    if frame is None:
                         continue
-                    hdr_len = int.from_bytes(raw[:2], "big")
-                    if hdr_len > len(raw):
-                        continue
-                    params, data = ec.get_headers_and_data(raw, hdr_len)
+                    params, data = frame
                     if (params.get(b"Path") == b"audio" and params.get(b"Content-Type") == b"audio/mpeg"
                             and data and (pcm := decoder.feed(data))):
                         started = True
                         deadline = loop.time() + GAP_TIMEOUT
                         yield pcm
                 elif msg.type == aiohttp.WSMsgType.TEXT:
-                    enc = msg.data.encode("utf-8")
-                    sep = enc.find(b"\r\n\r\n")
-                    if sep == -1:
-                        continue
-                    params, _ = ec.get_headers_and_data(enc, sep)
-                    if params.get(b"Path") == b"turn.end":
+                    frame = text_frame(msg.data)
+                    if frame and frame[0].get(b"Path") == b"turn.end":
                         break
                 elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED,
                                   aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.ERROR):
@@ -286,11 +335,14 @@ class EdgeVoice:
         StallTimeout when audio stopped for GAP_TIMEOUT, and edge-tts's own errors. The
         connection is closed on every way out."""
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + FIRST_AUDIO_TIMEOUT
-        if (edge_tts.Communicate is _ORIG_COMMUNICATE and self._warm_task is not None
-                and len(text.encode("utf-8")) <= WARM_MAX_BYTES):
+        asked = loop.time()
+        deadline = asked + FIRST_AUDIO_TIMEOUT  # one deadline for both ways: a failed warm try is not paid twice
+        reason, detail = self._why_not_warm(text), ""
+        if not reason:
             ws = await self._take_warm_ws(deadline - loop.time())
-            if ws is not None:
+            if ws is None:
+                reason = "not_ready"
+            else:
                 got_audio = False
                 try:
                     async with aclosing(self._stream_on_ws(ws, text, deadline)) as pieces:
@@ -298,18 +350,45 @@ class EdgeVoice:
                             got_audio = True
                             yield pcm
                     if got_audio:
+                        self.last_path = {"path": "warm", "reason": "", "detail": "", "fallback_ms": 0}
                         return
+                    reason = "no_audio"
                 except (FirstAudioTimeout, StallTimeout):
                     raise
-                except Exception:
+                except Exception as error:
                     if got_audio:
                         raise
+                    reason, detail = "error", type(error).__name__
+        lost = round((loop.time() - asked) * 1000)
+        self.last_path = {"path": "plain", "reason": reason, "detail": detail, "fallback_ms": lost}
+        if reason not in ("replaced", "not_prepared"):
+            logger.debug(f"edge-tts without the ready-made connection ({reason} {detail}), {lost} ms lost")
+        if loop.time() >= deadline:
+            raise FirstAudioTimeout()
+        async with aclosing(self._stream_plain(text, deadline)) as pieces:
+            async for pcm in pieces:
+                yield pcm
+
+    def _why_not_warm(self, text: str) -> str:
+        """A key of SKIPPED when this phrase can't go over the ready-made socket, "" when it can be tried."""
+        if edge_tts.Communicate is not _ORIG_COMMUNICATE:
+            return "replaced"
+        if WARM_MISSING:
+            return "unsupported"
+        if self._warm_task is None:
+            return "not_prepared"
+        return "too_long" if len(text.encode("utf-8")) > WARM_MAX_BYTES else ""
+
+    async def _stream_plain(self, text: str, deadline: float):
+        """edge-tts's own way: a new connection for this phrase, within what is left of the deadline."""
+        loop = asyncio.get_running_loop()
+        left = max(1, math.ceil(deadline - loop.time()))
         communicate = edge_tts.Communicate(
             text, self.voice, rate=self.rate, pitch=self.pitch,
             boundary="SentenceBoundary",
             connector=self._get_connector(),
-            connect_timeout=max(1, math.ceil(FIRST_AUDIO_TIMEOUT)),
-            receive_timeout=max(1, math.ceil(FIRST_AUDIO_TIMEOUT)),
+            connect_timeout=left,
+            receive_timeout=max(left, math.ceil(GAP_TIMEOUT)),
             max_retries=0,
         )
         decoder = Mp3Decoder()

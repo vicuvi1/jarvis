@@ -56,8 +56,9 @@ jobs:
           git fetch origin phone-app
           git restore --source=FETCH_HEAD --worktree -- phone
           Get-ChildItem phone
-          python scripts\check_phone_app.py $env:GITHUB_REF_NAME
+          python scripts\check_phone_app.py $env:GITHUB_REF_NAME --app-commit FETCH_HEAD | Tee-Object phone-app.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          "### The Android app in this build`n``````n$(Get-Content phone-app.txt -Raw)``````" >> $env:GITHUB_STEP_SUMMARY
       - name: Install the locked versions
         shell: pwsh
         run: |
@@ -78,6 +79,7 @@ jobs:
           path: |
             dist/JarvisSetup-*.exe
             release-notes.md
+            phone-app.txt
           if-no-files-found: error
           retention-days: 3
 

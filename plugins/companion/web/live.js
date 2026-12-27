@@ -8,7 +8,10 @@ const SHAKY_MS = 4000; // a line that stopped may come back by itself
 
 /* For finding where a line fails (off unless localStorage "jarvis-trace" is "1"): each try's steps with the ms
    since that try began, in window.lineTrace. Only the step's name and, for the PC's answer, its kind
-   ("2xx", "4xx", "5xx", "none"): never an address, the offer, a ticket, sound or words. */
+   ("2xx", "4xx", "5xx", "none"): never an address, the offer, a ticket, sound or words.
+   A try that fails always says why, as error.reason (LINE_FAILED in call.js has the words): "pc_unreachable"
+   (no answer at all), "pc_busy" (5xx: no voice engine now), "pc_refused" (4xx), "no_route" (answered, but the
+   two never joined) or "no_route_in_time". */
 let lineTries = 0;
 function lineSteps() {
   if (localStorage.getItem("jarvis-trace") !== "1") return () => {};
@@ -56,6 +59,8 @@ async function openLine(stream, on, byName = false, signal = null) {
     audio.srcObject = new MediaStream([event.track]);
     audio.play().catch(() => {});
   };
+  audio.onplaying = () => step("first sound");
+  pc.oniceconnectionstatechange = () => step(`ice ${pc.iceConnectionState}`);
   messages.onopen = () => step("messages open");
   messages.onmessage = (event) => {
     const message = JSON.parse(event.data);
@@ -75,6 +80,7 @@ async function openLine(stream, on, byName = false, signal = null) {
       answered = await post("/api/call/offer", { sdp, type, by_name: byName }, { signal });
     } catch (error) {
       step(`the PC answered ${error.status ? `${String(error.status)[0]}xx` : "none"}`);
+      error.reason = !error.status ? "pc_unreachable" : error.status >= 500 ? "pc_busy" : "pc_refused";
       throw error;
     }
     step("the PC answered 2xx");
@@ -110,14 +116,18 @@ function gathered(pc) {
   });
 }
 
+function noLine(reason) {
+  return Object.assign(new Error("No live line to the PC."), { reason });
+}
+
 function joined(pc) {
   return new Promise((done, failed) => {
     const check = () => {
       if (pc.connectionState === "connected") done();
-      else if (["failed", "closed"].includes(pc.connectionState)) failed(new Error("No live line to the PC."));
+      else if (["failed", "closed"].includes(pc.connectionState)) failed(noLine("no_route"));
     };
     pc.onconnectionstatechange = check;
-    setTimeout(() => failed(new Error("No live line to the PC.")), LINE_MS);
+    setTimeout(() => failed(noLine("no_route_in_time")), LINE_MS);
     check();
   });
 }

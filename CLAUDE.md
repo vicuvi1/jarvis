@@ -202,11 +202,13 @@ Haiku, easy to add many plugins over time.
   `installer`, `publish`): `scripts/release_gate.py` says yes only for a version tag whose tests ended "success" with tests, tag and
   installer of one commit. "Run workflow" on a branch builds without publishing. Tests: `tests/test_release_gate.py`
 - Before a release (`scripts/check_phone_app.py`, used by `.github/workflows/release.yml`): exactly one `phone/Jarvis-<x.y.z>.apk`, not
-  newer than the release, its SHA-256 printed. `tests/test_release_evidence.py` also checks the inner parts of edge-tts that
+  newer than the release, its SHA-256 printed. The app must be built from the `android/` being released: `scripts/phone_app.py`
+  writes `Jarvis-<x.y.z>.json` beside it (source commit, tree of `android/`, tree of the phone page, SHA-256) and `built_from` compares;
+  an app without a record is judged by dates (`--app-commit`), never by its name. A changed phone page alone needs no rebuild. `tests/test_release_evidence.py` also checks the inner parts of edge-tts that
   `voice/edge.py` uses and that the installed package says the checkout's version. The `engine` test fixture ends what is
   scheduled (`settle`) before it closes the loop
 - A phone call's mode (`call.mode` in `plugins/companion/web/call.js`): "live" (the WebRTC line) or "turns"; when it has to take turns
-  the page says so once. The live page test asserts "live" before it waits for words, so a fallback fails at once
+  the page says so once. A failed try has `error.reason` (`live.js`) and `#call-why` says it in words (`LINE_FAILED`) beside "Try live again". The live page test asserts "live" before it waits for words, so a fallback fails at once
 - The yes card names the decision (`YES_KINDS` in `ui/web/activity.js`: heading and button per tool, else "Before I do this" /
   "Yes, do it"); a card that is gone never answers again (`answerConfirm`). `email_preview` ends with "No files attached…" when
   the email's words mention an attachment: `google__gmail_send` sends text only. Tests: `tests/test_decisions.py`
@@ -256,6 +258,10 @@ Haiku, easy to add many plugins over time.
   in `voice/speech.py` for offline bypass, timeout/error failover to a lazy local voice, and `LocalReplayFrame`
   replays (with `ReplyCache` and mood-aware instructions on OpenAI). Local phonetic delivery (`spoken_english`)
   runs only for local English voices, never for online or bilingual Romanian voices. The spoken text goes to the chosen cloud provider (documentation/privacy.md).
+  The ready-made connection (`EdgeVoice.prepare`, `_stream_on_ws`) uses inner parts of edge-tts (`WARM_NEEDS`), looked for once at
+  import (`WARM_MISSING`: then no socket is opened and every reply takes `_stream_plain`); the service's frames are read by our own
+  `binary_frame` / `text_frame`. Both ways share one first-audio deadline, and `last_path` says which was used and why not the warm
+  one (`SKIPPED`, the error's class name, ms lost; never words). Tests on a stand-in socket: `tests/test_edge_warm.py`
   Speech that breaks off (Phase 05): first audio must come within `FIRST_AUDIO_TIMEOUT` (2.5 s; metadata
   doesn't count), then gaps of at most `GAP_TIMEOUT` (3.0 s). Before any audio the local voice says the phrase
   once; after audio nothing is repeated by itself: the rest of that context stays local and the window

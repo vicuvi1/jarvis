@@ -11,7 +11,8 @@ from tests.test_phone_page import FAKE_MICROPHONE, USUAL, use, wait_until
 STEPS = {"microphone ready", "offer made", "addresses gathered", "addresses: time was up", "the PC answered 2xx",
          "the PC answered 4xx", "the PC answered 5xx", "the PC answered none", "answer taken", "joined", "messages open",
          "the PC's sound is joined", "heard", "closed", "another message", "state waiting", "state listening", "state hearing",
-         "state thinking", "state speaking"}
+         "state thinking", "state speaking", "first sound", "ice new", "ice checking", "ice connected", "ice completed",
+         "ice disconnected", "ice failed", "ice closed"}
 WATCH = """() => {
   window.lines = [];
   window.offers = [];
@@ -37,6 +38,9 @@ async def test_a_try_is_traced_only_when_asked_and_a_hung_offer_ends_with_the_ca
         page.click("#call")  # no engine here: the PC says 503, and an ordinary call may take turns
         expect(page.locator("#call-path")).to_have_text("Taking turns")
         assert page.evaluate("window.lineTrace") is None, "nothing is noted unless it was asked for"
+        # ...but why it takes turns is always said, with the way to try again
+        expect(page.locator("#call-why")).to_have_text("No live line: Jarvis on your PC can't take a live call right now.")
+        expect(page.locator("#call-retry")).to_be_visible()
         page.click("#hang-up")
         wait_until(page, "!call.on")
 
@@ -69,5 +73,27 @@ async def test_a_try_is_traced_only_when_asked_and_a_hung_offer_ends_with_the_ca
         expect(page.locator("#toast")).to_contain_text("Private chat is on")
         assert not page.evaluate("call.on")
         assert [one["step"] for one in page.evaluate("lineTrace") if one["try"] == 3][-2:] == ["the PC answered 4xx", "closed"]
+
+    await use(companion, USUAL, go, args=FAKE_MICROPHONE)
+
+
+async def test_a_call_that_takes_turns_says_why_and_trying_again_says_the_new_reason(companion, app):  # noqa: F811
+    def go(phone):
+        page = phone.page
+        page.route("**/api/call/offer", lambda route: route.abort())  # the PC is asleep or out of reach
+        page.click("#call")
+        expect(page.locator("#call-path")).to_have_text("Taking turns")
+        expect(page.locator("#call-why")).to_have_text("No live line: your PC didn't answer.")
+        expect(page.locator("#call-retry")).to_be_visible()
+        page.unroute("**/api/call/offer")  # reachable again, but no voice engine runs in this test: 503
+        page.click("#call-retry")
+        expect(page.locator("#call-why")).to_have_text("No live line: Jarvis on your PC can't take a live call right now.")
+        expect(page.locator("#call-path")).to_have_text("Taking turns")
+        assert page.evaluate("call.mode") == "turns" and page.evaluate("call.on")
+        page.click("#hang-up")
+        wait_until(page, "!call.on")
+        page.click("#call")  # a new call starts without the old reason
+        assert page.evaluate("call.why") in ("", "pc_busy")
+        page.click("#hang-up")
 
     await use(companion, USUAL, go, args=FAKE_MICROPHONE)
