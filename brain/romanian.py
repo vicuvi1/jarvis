@@ -142,7 +142,7 @@ def reply_for(template: str, english_reply: str) -> str:
     """The Romanian reply, unless the plugin couldn't do it or nothing needed doing ("The
     sound is already off."): then its own words, which say why."""
     if not template:
-        if english_reply.strip().lower() == "no timers running.":
+        if english_reply.strip().lower() in ("no timers running.", "you have no running timers."):
             return "Nu ai niciun cronometru activ."
         return english_reply
     if COULD_NOT.search(english_reply) or " already " in english_reply:

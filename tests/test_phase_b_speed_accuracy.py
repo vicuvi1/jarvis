@@ -160,6 +160,7 @@ def test_romanian_detection_avoids_english_am_and_localizes_confirmations():
     assert confirm_for("Mute the speakers? Say yes or no.") == "Opresc sunetul? Spune da sau nu."
     assert confirm_for("Unmute the speakers? Say yes or no.") == "Pornesc sunetul? Spune da sau nu."
     assert reply_for("", "No timers running.") == "Nu ai niciun cronometru activ."
+    assert reply_for("", "You have no running timers.") == "Nu ai niciun cronometru activ."
 
 
 def test_intelligence_routes_polite_and_romanian_research_and_deep():

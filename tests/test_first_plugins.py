@@ -132,7 +132,7 @@ async def test_timer_is_set_listed_and_announced(jarvis):
     plugin = jarvis.manager.plugins["timers"].plugin
     await plugin.announce_due(time.time() + 301)
     assert jarvis.announced == ["Your timer for 5 minutes is done."]
-    assert await say(jarvis, "What timers do I have?") == "You have no timers, reminders or alarms."
+    assert await say(jarvis, "What timers do I have?") == "You have no running timers."
 
 
 def test_alarm_repeats():

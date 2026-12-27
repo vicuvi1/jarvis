@@ -60,6 +60,11 @@ def say_duration(seconds: int) -> str:
     return " ".join(parts) or "0 seconds"
 
 
+def first_capital(text: str) -> str:
+    """Only the first letter: str.capitalize would make "Ana" and "NASA" lowercase."""
+    return text[:1].upper() + text[1:]
+
+
 def clock_time(text: str, day: str | None, now: datetime,
                repeats: bool = False) -> datetime | None:
     """ "6 pm", "18:30", "6.30" -> the next such moment (tomorrow if "tomorrow" was said).
@@ -234,7 +239,7 @@ class TimersPlugin(BasePlugin):
 
     def alarms(self) -> list[tuple]:
         return self.ctx.store.execute(
-            "SELECT id, due, kind, label FROM alarms ORDER BY due"
+            "SELECT id, due, kind, label FROM alarms ORDER BY due, id"
         ).fetchall()
 
     def intents(self) -> list[Intent]:
@@ -307,9 +312,9 @@ class TimersPlugin(BasePlugin):
                     r"how (?:much longer|much more time|long) (?:does|do) (?:the|my) timers? have(?: left)?",
                     r"(?:how much|what) time (?:remains|is remaining) on (?:the|my) timers?",
                     r"how long (?:until|till|before) (?:the|my) timer (?:goes off|rings|ends|is done)",
-                    r"(?:what|which) (?:timers|reminders) (?:do i have|are (?:running|set))",
-                    r"(?:list|show|read) (?:me )?my (?:timers|reminders)",
-                    r"(?:any|do i have any) (?:timers|reminders)",
+                    r"(?:what|which) (?P<kind>timer|reminder)s (?:do i have|are (?:running|set))",
+                    r"(?:list|show|read) (?:me )?my (?P<kind>timer|reminder)s",
+                    r"(?:any|do i have any) (?P<kind>timer|reminder)s",
                 ],
                 handler=self.list_intent,
                 examples=["How much time is left?", "What reminders do I have?"],
@@ -528,23 +533,34 @@ class TimersPlugin(BasePlugin):
             return None
         return self.start_reminder(due, match.groups["what"])
 
-    def describe(self) -> list[str]:
+    def timers_left(self) -> str:
+        """Only the running timers, nearest first: one or two whole, more as the nearest and
+        the rest in short. Never a reminder or an alarm (a timer question isn't about those)."""
         now = time.time()
-        lines = []
-        for _, due, kind, label in self.alarms():
-            if kind == "timer":
-                lines.append(f"the {label} has {say_duration(max(0, round(due - now)))} left")
-            elif kind == "alarm":
-                lines.append(f"an alarm {datetime.fromtimestamp(due):%A at %H:%M}")
-            else:
-                lines.append(f"at {datetime.fromtimestamp(due):%A %H:%M}: {label}")
-        return lines
+        left = [(label, round(due - now)) for _, due, kind, label in self.alarms() if kind == "timer"]
+        if not left:
+            return "You have no running timers."
+
+        def whole(label: str, seconds: int) -> str:
+            return f"the {label} has {say_duration(seconds)} left" if seconds > 0 else f"the {label} is due now"
+
+        if len(left) <= 2:
+            return first_capital("; ".join(whole(*timer) for timer in left)) + "."
+        rest = ", ".join(f"the {label} has {say_duration(seconds)}" if seconds > 0 else f"the {label} is due now"
+                         for label, seconds in left[1:])
+        return f"{first_capital(whole(*left[0]))}. {len(left) - 1} more: {rest}."
+
+    def reminders_set(self) -> str:
+        lines = [f"at {datetime.fromtimestamp(due):%A %H:%M}: {label}"
+                 for _, due, kind, label in self.alarms() if kind == "reminder"]
+        return first_capital("; ".join(lines)) + "." if lines else "You have no reminders."
 
     async def list_intent(self, match: IntentMatch) -> str:
-        lines = self.describe()
-        if not lines:
-            return "You have no timers, reminders or alarms."
-        return "; ".join(lines).capitalize() + "."
+        """A question about time left or about timers reads timers; one about reminders reads
+        reminders. Everything together is the list tool's job."""
+        if match.groups.get("kind") == "reminder":
+            return self.reminders_set()
+        return self.timers_left()
 
     async def cancel_all_intent(self, match: IntentMatch) -> str:
         count = self.ctx.store.execute(
