@@ -161,6 +161,12 @@ class EdgeVoice:
                 logger.debug(f"Discarding stale edge-tts warm socket: {type(exc).__name__}")
             self._warm_task = None
         self._warm_task = loop.create_task(self._open_configured_ws())
+        self._warm_task.add_done_callback(self._consume_warm_error)
+
+    @staticmethod
+    def _consume_warm_error(task: asyncio.Task) -> None:
+        if not task.cancelled():
+            task.exception()
 
     async def _open_configured_ws(self):
         from edge_tts import communicate as ec
@@ -240,7 +246,10 @@ class EdgeVoice:
                         yield pcm
                 elif msg.type == aiohttp.WSMsgType.TEXT:
                     enc = msg.data.encode("utf-8")
-                    params, _ = ec.get_headers_and_data(enc, enc.find(b"\r\n\r\n"))
+                    sep = enc.find(b"\r\n\r\n")
+                    if sep == -1:
+                        continue
+                    params, _ = ec.get_headers_and_data(enc, sep)
                     if params.get(b"Path") == b"turn.end":
                         break
                 elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED,

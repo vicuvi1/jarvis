@@ -340,7 +340,6 @@ class RouterProcessor(FrameProcessor):
             if self.claude and (local or typed):
                 manager = self.router.manager
                 choice = choose(text, manager.app_settings, spent_today(manager.db), self.cheapest)
-            await self.select_model(choice)
             if choice.mode == "research":
                 manager = self.router.manager
                 worker = manager.tools().get("tasks__start")
@@ -348,9 +347,12 @@ class RouterProcessor(FrameProcessor):
                     goal = text + "\nCheck independent sources and flag disagreements or missing evidence."
                     args = {"goal": goal} | ({"budget": budget} if budget else {})
                     result = await manager.run_tool("tasks__start", args)
+                    self._pending_instant_check = False
                     self.on_handled("instant", "tasks")
                     await self.say(text, result.content if result.is_error else RESEARCH_STARTED)
                     return True
+            await self.select_model(choice)
+            self._pending_instant_check = True
             if budget:
                 self.request += (f"\n[The user allows ${budget:g} for this. If you start a background "
                                  f"job for it, pass budget {budget:g} to tasks__start.]")
@@ -359,6 +361,7 @@ class RouterProcessor(FrameProcessor):
                                  "the project when unclear. Wait for its confirmation.]")
             await self.refresh_system_prompt()
             return False
+        self._pending_instant_check = False
         self.on_handled("instant", reply.plugin)
         await self.say(text, reply.text)
         return True
@@ -446,6 +449,9 @@ class RouterProcessor(FrameProcessor):
     async def answered(self):
         """Claude's answer is complete: note which tool gave it, and offer once to skip Claude for a
         sentence that always gets the same one (core/instant.py)."""
+        if not getattr(self, "_pending_instant_check", False):
+            return
+        self._pending_instant_check = False
         manager = self.router.manager
         if self.private or not self.last_question or not manager.app_settings.get("keep_history"):
             return

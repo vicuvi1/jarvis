@@ -212,10 +212,13 @@ CHANNEL_LABELS = {
 }
 
 
+PC_CHANNELS = ("", "voice", "typed", "mic", "button", "pc", "window", "desktop")
+
+
 def normalize_channel(channel: str | None) -> str:
-    """Group local PC origins ('', 'voice', 'typed', 'mic', 'button') as 'pc'."""
+    """Group local PC origins ('', 'voice', 'typed', 'mic', 'button', 'desktop') as 'pc'."""
     raw = (channel or "").strip().lower()
-    if raw in ("", "voice", "typed", "mic", "button", "pc", "window"):
+    if raw in PC_CHANNELS:
         return "pc"
     return raw
 
@@ -236,7 +239,7 @@ def cross_channel_context(
         return "", since_id
     current = normalize_channel(current_channel)
     cutoff = time.time() - max_age_secs
-    same_raw = ("", "voice", "typed", "desktop") if current == "desktop" else (current,)
+    same_raw = PC_CHANNELS if current == "pc" else (current,)
     placeholders = ",".join("?" for _ in same_raw)
     try:
         rows = db.execute(

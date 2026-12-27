@@ -5,6 +5,21 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.12.2", "date": "2026-12-27", "items": [
+        "Orbital Ink + expressive Dot UI upgrade: upgraded the Ink look with Obsidian dark and "
+        "Porcelain light palettes, Urbanist typography, state-colored glowing Dot (mint listening, "
+        "violet thinking, ice-cyan speaking synced to voice level, amber approval, coral error), "
+        "action-specific timeline animations (scanning file-reading with shimmering filename pills, "
+        "searching pulse, command typing bounce), a live presence Dot in the chat header, and a "
+        "playful click/poke wiggle on Home.",
+        "Core, voice, and knowledge bug fixes: fixed Phone/Telegram-to-PC cross-channel continuity "
+        "after multiple PC turns, stopped fuzzy custom words from hijacking ordinary words like "
+        "'nation', 'bonnet', or 'line up', balanced STT keyterm quotas so contacts never crowd out "
+        "active project names, expanded unified file indexing from 8,000 to 100,000 chars and "
+        "wired Secrets keyring for embeddings, preserved 'make it instant' learning across instant "
+        "commands, fixed live call barge-in resampler audio bleed, fixed price-range parsing in "
+        "calls, guarded dictation shutdown, and fixed the Linux CI process-cancel test.",
+    ]},
     {"version": "0.12.1", "date": "2026-12-27", "items": [
         "A new look, Ink: a quiet dark window with Dot, a small animated face that listens, thinks, works and "
         "speaks with you. Choose it under Settings > Look.",

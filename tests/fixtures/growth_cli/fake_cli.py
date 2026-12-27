@@ -4,6 +4,7 @@
     fake_cli.py run <case>     prints transcripts/<case>.jsonl, or plays one of: stuck, huge, exit3
 """
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -39,6 +40,8 @@ def main(args):
 def play(case):
     out = sys.stdout.buffer
     if case == "stuck":
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
         out.write(f"{os.getpid()} {child.pid}\n".encode())
         out.flush()

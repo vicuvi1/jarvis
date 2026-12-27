@@ -27,7 +27,13 @@ class EventBus:
         """Returns a function that unsubscribes the handler."""
         entry = (handler, background)
         self._handlers[topic].append(entry)
-        return lambda: self._handlers[topic].remove(entry)
+
+        def unsubscribe():
+            handlers = self._handlers[topic]
+            if entry in handlers:
+                handlers.remove(entry)
+
+        return unsubscribe
 
     async def publish(self, topic: str, data: object = None):
         for handler, background in list(self._handlers[topic]):

@@ -129,7 +129,9 @@ const jarvis = {
     else if (event.type === "mic_check") showMicLevel(event);
     else if (event.type === "mic_recovery") showAudioRoute(event);
     else if (event.type === "output_level") {
-      if (lastStatus === "speaking") holo.level(Math.min(1, Math.max(0, (event.value + 52) / 40)));
+      const level = lastStatus === "speaking" ? Math.min(1, Math.max(0, (event.value + 52) / 40)) : 0;
+      document.documentElement.style.setProperty("--out-level", level.toFixed(3));
+      if (lastStatus === "speaking") holo.level(level);
     }
     else if (event.type === "level") setLevel(event.value);
     else if (event.type === "error") showError(event);
@@ -395,9 +397,9 @@ function workCard(work) {
 function stepRow(step, index) {
   const row = make("li", "step " + step.status);
   const label = String(step.title || "");
-  row.dataset.action = /^(read|reading|open file)\b/i.test(label) ? "file"
-    : /^(run|ran|running|terminal)\b/i.test(label) ? "command"
-    : /^(search|searching|found|find)\b/i.test(label) ? "search" : "other";
+  row.dataset.action = /^(read|reading|open|opened|edit|edited|write|wrote|inspect|check)\b.*\bfile\b|^(read|reading|open file|edit file|write file)\b/i.test(label) ? "file"
+    : /^(run|ran|running|terminal|command)\b/i.test(label) ? "command"
+    : /^(search|searching|found|find|look up|looking up)\b/i.test(label) ? "search" : "other";
   const sources = [];
   for (const source of step.sources || []) {
     let url;
@@ -415,7 +417,7 @@ function stepRow(step, index) {
   const head = make(expandable ? "summary" : "div", "step-head");
   const caption = make("b", "", step.title);
   // Only show a recognized file's basename inline. Keep the argument list in Details.
-  if (/^Read (a|the) file$/i.test(label) && ["running", "ok"].includes(step.status)) {
+  if (row.dataset.action === "file" && ["running", "ok"].includes(step.status)) {
     const name = String(step.detail || "").split(", ")[0].split(/[\\/]/).pop();
     if (/^[\w .()-]{1,90}\.[a-z0-9]{1,8}$/i.test(name)) caption.append(make("span", "ink-file", name));
   }
