@@ -5,6 +5,19 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.12.3", "date": "2026-12-28", "items": [
+        "Dot answers you: on the Ink start a tap makes it blink and a hold makes it lean in while you talk. "
+        "\"Ask Jarvis\" has \"What did you just do?\", with the last finished thing, when, how it ended and where to look.",
+        "On a phone call for you, an offer is only called fitting when its price surely is. A fee on top, a price "
+        "per person, \"about 90\" or no price are told apart as outside your limit or not checked, and a limit of 0 counts.",
+        "\"Make it instant\" is offered again, and only for an answer Claude really gave to that very question.",
+        "Growth notices every change in its source, also new files, and reviews it ten quiet minutes after the last "
+        "one. From source it walks Jarvis's screens itself. Its Overview starts with \"Since you left\": what was "
+        "checked, what changed or waits for you, what it cost, and the one thing that needs your decision.",
+        "A phone call that has to take turns says why, next to \"Try live again\".",
+        "A release is published only after its tests passed on that very commit, and only with the Android app "
+        "built from the same sources.",
+    ]},
     {"version": "0.12.2", "date": "2026-12-27", "items": [
         "Orbital Ink + expressive Dot UI upgrade: upgraded the Ink look with Obsidian dark and "
         "Porcelain light palettes, Urbanist typography, state-colored glowing Dot (mint listening, "
