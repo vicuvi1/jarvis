@@ -20,7 +20,8 @@ from plugins.companion.phone_app import phone_app
 
 WEB = Path(__file__).with_name("web")
 WINDOW = Path(__file__).parents[2] / "ui" / "web"
-SHARED = {"/answer.js": ("answer.js", "text/javascript"), "/tokens.css": ("tokens.css", "text/css"),
+SHARED = {"/wave.js": ("wave.js", "text/javascript"),
+          "/answer.js": ("answer.js", "text/javascript"), "/tokens.css": ("tokens.css", "text/css"),
           "/fonts/Urbanist-Latin.woff2": ("fonts/Urbanist-Latin.woff2", "font/woff2"),
           "/fonts/Urbanist-LatinExt.woff2": ("fonts/Urbanist-LatinExt.woff2", "font/woff2")}
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),

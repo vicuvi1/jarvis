@@ -5,7 +5,7 @@
 const windowsIsLight = matchMedia("(prefers-color-scheme: light)");
 
 function showTheme() {
-  const theme = layout.theme || "dark";
+  const theme = layout.theme || (document.body.classList.contains("focus") ? "light" : "dark");
   document.body.classList.toggle("light", theme === "light" || (theme === "windows" && windowsIsLight.matches));
   $("theme").value = theme;
 }
@@ -14,7 +14,7 @@ function showTheme() {
 const accentPicks = () => [...$("accent").children, ...$("accent-picks").children];
 
 function showAccent() {
-  const accent = document.documentElement.dataset.accent = layout.accent || "mint";
+  const accent = document.documentElement.dataset.accent = layout.accent || (document.body.classList.contains("focus") ? "violet" : "mint");
   for (const pick of accentPicks()) pick.setAttribute("aria-pressed", pick.dataset.pick === accent);
   stayAwake(); // the hologram draws itself again
 }
@@ -45,7 +45,7 @@ const KEYS = [
       .filter(([setting]) => state?.settings?.[setting] && state.settings[setting] !== "off").map(([setting, note]) => [`Ctrl+${state.settings[setting]}`, note])]],
   ["Open", () => PLACES_KEYS.map(([key, , note]) => [key, note])],
   ["In the window", () => [
-    ["Ctrl+K", "Search: find anything, or give a command (also Ctrl+Space)"], ["Ctrl+B", "Hide or show the menu"], ["Ctrl+Shift+S", "Full window or simple chat"], ["F11", "Full screen with voice mode"], ["Esc", "Close, or go back"], ["?", "This list"]]],
+    ["Ctrl+K", "Search: find anything, or give a command (also Ctrl+Space)"], ["Ctrl+B", "Hide or show the menu"], ["Ctrl+Shift+S", "Toggle simple chat"], ["F11", "Full screen with voice mode"], ["Esc", "Close, or go back"], ["?", "This list"]]],
   ["In the box", () => [
     ["Enter", "Send"], ["Shift+Enter", "New line"], ["↑", "Your last question"], ["/", "Commands like /timer and /note"], ["Ctrl+V", "Paste a picture"]]],
   ["In the talk log", () => [
@@ -55,7 +55,7 @@ const PLACES_KEYS = [
   ["Ctrl+L", null, "Talk log"],
   ["Ctrl+G", () => $("growth-button").click(), "Growth"],
   ["Ctrl+J", () => toggleDesk($("desk").hidden, true), "Tasks"],
-  ["Ctrl+M", () => $("things-button").click(), "My things"],
+  ["Ctrl+M", () => $("things-button").click(), "Library"],
   ["Ctrl+P", () => $("protocols-button").click(), "Protocols"],
   ["Ctrl+U", () => $("about-button").click(), "About you"],
   ["Ctrl+E", () => $("everything-button").click(), "Everything I can do"],

@@ -235,6 +235,8 @@ function closePanels() {
   const active = document.activeElement;
   if (talkOpen() || active?.closest("#settings")) active.blur(); // what is being typed is saved when it loses the keyboard
   saveSettings();
+  $("provider-key").value = "";
+  $("claude-key").value = "";
   const hadFocus = !active || active === document.body || Boolean(active.closest(".panel"));
   const wasOpen = !$("scrim").hidden;
   document.querySelectorAll(".panel").forEach((panel) => (panel.hidden = true));
@@ -340,7 +342,7 @@ async function openSettings(tab = "general") {
   showSettingsTab(tab);
   $("settings-find").focus({ preventScroll: true });
   voiceRestarts = false;
-  settingsSaved("Every change is saved right away.");
+  settingsSaved("Settings save automatically unless a Save button is shown.");
   // A voice command or the phone may have changed something since the page was filled
   const now = await prefs("values");
   if (now) state.settings = now;

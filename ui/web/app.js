@@ -630,6 +630,7 @@ function leaveOldConversation() {
 
 function setLevel(dbfs) {
   const level = dbfs === null ? 0 : Math.min(1, Math.max(0, (dbfs + 60) / 35));
+  if (document.body.classList.contains("focus")) $("voice-wave").style.setProperty("--level", level);
   if (dbfs !== null || lastStatus !== "speaking") holo.level(level);
 }
 
@@ -1212,6 +1213,7 @@ document.addEventListener("dragover", (event) => {
 
 /* The start page. What you ask from there is a new conversation, unless something still runs. */
 function goHome() {
+  showBrief(false);
   showHome(true);
   if (lastStatus !== "idle" || isOpen(works.now) || !$("confirm").hidden) return;
   window.pywebview.api.leave_conversation();
@@ -1248,7 +1250,7 @@ function askPlaceholder(shown) {
   const file = carried.files[carried.files.length - 1];
   if (file) return `Ask about ${file.name}`;
   if (carried.project) return `Ask about ${carried.project}, or add something to it`;
-  return "Talk, or type here";
+  return document.body.classList.contains("focus") ? "Ask Jarvis anything…" : "Talk, or type here";
 }
 
 function sendTyped() {
@@ -2020,9 +2022,11 @@ let presets = {};
 
 function renderProviders(data) {
   presets = data.presets;
+  $("provider-router").hidden = !presets.OpenRouter;
   const others = data.providers.map((provider) => [provider.id, `${provider.name} · ${provider.model}`]);
   fillSelect($("brain"), [["claude", "Claude Haiku (recommended)"], ...others], data.brain);
   fillSelect($("bar-brain"), [["claude", "Claude Haiku"], ...others, [ADD_PROVIDER, "Add another AI…"]], data.brain);
+  $("focus-model").querySelector("span").textContent = $("brain").selectedOptions[0]?.textContent.replace(" (recommended)", "") || "Models";
   fillSelect($("jobs-brain"), [["claude", "Claude (recommended)"], ...others], data.jobs_brain);
   $("providers").replaceChildren(...data.providers.map((provider) => {
     const item = make("li", "memory");
@@ -2052,6 +2056,8 @@ function renderProviders(data) {
 }
 
 function usePreset() {
+  $("provider-key").value = "";
+  $("provider-error").textContent = "";
   const name = $("provider-preset").value;
   $("provider-name").value = name;
   $("provider-url").value = presets[name] || "";
@@ -2064,6 +2070,7 @@ function openProviderForm() {
   usePreset();
   $("provider-form").hidden = false;
   $("provider-new").hidden = true;
+  $("provider-preset").focus();
 }
 
 async function saveProvider(event) {
@@ -2187,6 +2194,13 @@ $("limit-form").addEventListener("submit", async (event) => {
 });
 $("setup-button").addEventListener("click", () => openConnect());
 $("connect-close").addEventListener("click", closePanels);
+$("provider-router").addEventListener("click", () => goToSetting({ node: $("provider-new"), preset: "OpenRouter" }));
+async function openRouterSettings() {
+  $("claude-key").value = "";
+  await openSettings("ai");
+  if (!$("settings").hidden) goToSetting({ node: $("provider-new"), preset: presets.OpenRouter ? "OpenRouter" : "" });
+}
+$("connect-provider").addEventListener("click", openRouterSettings);
 $("city-form").addEventListener("submit", saveCity);
 $("claude-form").addEventListener("submit", connectClaude);
 $("claude-key-change").addEventListener("click", () => openConnect("claude"));
@@ -2264,7 +2278,14 @@ $("bar-brain").addEventListener("change", async (event) => {
 });
 $("provider-new").addEventListener("click", openProviderForm);
 $("provider-preset").addEventListener("change", usePreset);
+$("provider-url").addEventListener("input", () => { $("provider-key").value = ""; });
 $("provider-form").addEventListener("submit", saveProvider);
+$("provider-cancel").addEventListener("click", () => {
+  $("provider-form").reset();
+  $("provider-form").hidden = true;
+  $("provider-new").hidden = false;
+  $("provider-new").focus();
+});
 $("quiet-switch").addEventListener("change", async (event) => {
   renderAutomation(await window.pywebview.api.set_do_not_disturb(event.target.checked));
 });
@@ -2335,7 +2356,10 @@ document.addEventListener("keydown", (event) => {
   if (event.target.closest?.("dialog[open]")) return;
   if (document.querySelector(":popover-open")) return; // Escape closes that menu first
   if (!$("board").hidden) closeBoard();
-  else if (!$("scrim").hidden || !stageOn) closePanels();
+  else if ($("scrim").hidden && document.body.matches(".focus.at-home.brief-shown")) {
+    showBrief(false);
+    $("brief-button").focus();
+  } else if (!$("scrim").hidden || !stageOn) closePanels();
   else if (document.body.classList.contains("chat-open")) openDrawer(null, true);
   else setStage(false);
 });

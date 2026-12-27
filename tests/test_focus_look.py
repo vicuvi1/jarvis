@@ -1,0 +1,80 @@
+"""Focus uses the existing chat, Growth and provider actions in the main window."""
+import pytest
+
+playwright_api = pytest.importorskip("playwright.sync_api")
+from core.providers import PRESETS
+from tests.desktop_page import chromium, open_page, send
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with playwright_api.sync_playwright() as playwright:
+        opened = chromium(playwright)
+        yield opened
+        opened.close()
+
+
+@pytest.mark.parametrize("width,height", [(800, 720), (1280, 820)])
+def test_focus_keeps_the_composer_present_and_the_draft_intact(browser, width, height):
+    page, errors = open_page(browser, width=width, height=height, reduced=True,
+                             answers={"growth": {"enabled": False}})
+    page.set_default_timeout(3000)
+    assert page.locator("body.focus.light").count()
+    assert page.locator("#desk").is_hidden()
+    for selector in ("#voice-wave", "#ask-main", "#ask-input", "#brief-button", "#focus-ai", "#focus-growth"):
+        rect = page.locator(selector).bounding_box()
+        assert rect and 0 <= rect["x"] < rect["x"] + rect["width"] <= width
+        assert 0 <= rect["y"] < rect["y"] + rect["height"] <= height
+    page.fill("#ask-input", "Keep this draft")
+    page.click("#brief-button")
+    assert page.locator("body.brief-shown").count()
+    page.keyboard.press("Escape")
+    assert page.locator("#brief-button:focus").get_attribute("aria-expanded") == "false"
+    page.click("#focus-growth")
+    assert page.locator("#growth").is_visible()
+    page.click("#home-button")
+    page.keyboard.press("Control+b")
+    page.click("#show-sidebar")
+    assert page.locator("#focus-ai").is_visible()
+    page.evaluate("chooseLook('full')")
+    assert page.locator("#voice-wave").is_hidden()
+    page.evaluate("chooseLook('focus')")
+    assert page.input_value("#ask-input") == "Keep this draft"
+    send(page, {"type": "status", "value": "listening"})
+    assert page.locator("body[data-state=listening]").count()
+    assert not errors
+    page.context.close()
+
+
+@pytest.mark.parametrize("entry", ["settings", "connect", "palette", "shortcut"])
+def test_openrouter_can_be_found_without_submitting_a_key(browser, entry):
+    providers = {"providers": [], "presets": PRESETS, "brain": "claude", "jobs_brain": "claude"}
+    page, errors = open_page(browser, reduced=True, answers={"providers": providers})
+    page.set_default_timeout(3000)
+    if entry == "settings":
+        page.click("#focus-ai")
+        page.fill("#settings-find", "OpenRouter")
+        page.press("#settings-find", "Enter")
+    elif entry == "palette":
+        page.keyboard.press("Control+k")
+        page.fill("#command-query", "OpenRouter")
+        page.press("#command-query", "Enter")
+    elif entry == "shortcut":
+        page.click("#focus-ai")
+        page.click("#provider-router")
+    else:
+        page.evaluate("openConnect('claude')")
+        page.click("#connect-provider")
+    page.wait_for_selector("#provider-model:focus")
+    assert page.input_value("#provider-preset") == "OpenRouter"
+    assert page.input_value("#provider-url") == PRESETS["OpenRouter"]
+    assert page.get_attribute("#provider-key", "type") == "password"
+    page.fill("#provider-key", "sample")
+    page.select_option("#provider-preset", "")
+    assert not page.input_value("#provider-key")
+    page.fill("#provider-key", "sample")
+    page.click("#provider-cancel")
+    assert not page.input_value("#provider-key")
+    assert not page.evaluate("calls.some(([name]) => ['add_provider', 'test_provider'].includes(name))")
+    assert not errors
+    page.context.close()

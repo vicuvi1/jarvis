@@ -519,3 +519,5 @@ $("disconnect").onclick = async () => {
     toast(error.message, true);
   }
 };
+
+drawVoiceWave($("voice-wave"), 22);

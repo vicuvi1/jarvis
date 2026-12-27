@@ -200,7 +200,7 @@ def calls(page, name):
 
 
 def test_the_list_says_yes_finds_and_changes_jobs(browser):
-    page, errors = open_page(browser, width=1440, height=900, answers=answers() | {"task": ""})
+    page, errors = open_page(browser, classic=True, width=1440, height=900, answers=answers() | {"task": ""})
     page.wait_for_selector("#desk-list [data-task]")
     box = page.locator("#desk").bounding_box()
     # 14 px around the sheet of glass (--gap)

@@ -25,7 +25,7 @@ def saved(page) -> list:
 
 
 def test_the_simple_window_has_everything_at_hand_and_gives_it_back(browser):
-    page, errors = open_page(browser, width=1440, height=900)
+    page, errors = open_page(browser, classic=True, width=1440, height=900)
     before = {name: page.evaluate(PLACE, name) for name in MOVED}
     page.fill("#ask-input", "half a thought")
     page.click("#more-button")
@@ -91,7 +91,7 @@ def test_you_and_jarvis_work_on_one_file(browser):
            "secs": 60, "priority": 0, "result": "It's ready.", "receipts": [], "sources": [], "step": "", "steps": [],
            "plan": [], "counts": {}, "done": 1, "total": 1, "reviewed": False, "board": False}
     lines = [{"kind": "head", "text": "Report"}, {"kind": "text", "text": "Three runs."}, {"kind": "text", "text": "The end."}]
-    page, errors = open_page(browser, width=1440, height=900, answers={
+    page, errors = open_page(browser, classic=True, width=1440, height=900, answers={
         "tasks_list": [job], "message_task": {"error": ""},
         "task_thread": {"id": "task-1", "goal": "Write the report", "messages": [{"who": "user", "text": "Write it", "ts": 1}],
                         "files": [{"id": "f1", "name": "Report.docx"}], "steps": []},

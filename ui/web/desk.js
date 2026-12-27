@@ -568,7 +568,7 @@ $("desk-repeat").addEventListener("submit", async (event) => {
 });
 document.addEventListener("layout-ready", () => {
   resizable($("desk-edge"), $("desk"), "desk", { side: "left", least: 300, most: () => innerWidth * 0.7 });
-  if (!layout.desk_closed && !layout.simple && innerWidth >= DESK_OPENS_FROM) toggleDesk(true);
+  if (layout.classic && !layout.desk_closed && !layout.simple && innerWidth >= DESK_OPENS_FROM) toggleDesk(true);
 });
 $("desk-back").addEventListener("click", () => openTask(null, true));
 $("desk-form").addEventListener("submit", sendToTask);

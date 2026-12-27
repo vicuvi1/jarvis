@@ -1,5 +1,23 @@
 # The look of Jarvis
 
+## Focus
+
+Focus is the default desktop layout. The center holds the conversation, wave and input.
+The Today button opens the daily overview. Tasks opens the existing task panel on demand.
+Keep Growth, Models & keys and Settings in the sidebar. In Growth, show ideas before the weekly
+report and cost limits. The input offers a shortcut to the active model.
+
+Use Settings → Look to choose a layout. Focus defaults to light with violet accents and respects
+saved theme and accent choices. Classic brings back the dashboard. Simple chat and Conversation
+retain their own layouts. Full-screen voice mode still uses the hologram.
+
+Keep Focus styles in `ui/web/focus.css` under the `focus` body class. The SVG wave in
+`ui/web/wave.js` is shared with the phone. On desktop the real microphone level changes its
+height while listening, unless reduced motion is on. On the phone it is a static illustration.
+The phone loads this asset from the companion server and includes it in the offline shell.
+
+## Classic
+
 One sheet of glass in a dim room (the user's design, "Glass dashboard", 2026-12-25). Shafts of light stand in the room,
 and the whole window lies on one glass sheet in front of them. The hologram (a thin ring in the simple window) is the only
 thing that glows, so your eyes go to what Jarvis is doing.

@@ -153,7 +153,7 @@ def test_the_choice_is_kept_and_an_older_jarvis_reads_it_as_the_simple_window(br
     assert not page.evaluate("document.body.classList.contains('calm')")
     look(page, "full")
     saves = [call[1] for call in page.evaluate("window.calls") if call[0] == "save_layout"]
-    assert saves[-1] == {"simple": None}
+    assert saves[-1] == {"simple": None, "classic": True}
     assert not errors
     page.context.close()
 

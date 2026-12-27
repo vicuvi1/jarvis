@@ -333,7 +333,7 @@ def browser():
 
 
 def test_the_task_list_a_thread_and_an_approval_in_it(browser):
-    page, errors = open_page(browser, answers={"tasks_list": JOBS, "task_thread": THREAD,
+    page, errors = open_page(browser, classic=True, answers={"tasks_list": JOBS, "task_thread": THREAD,
                                                "message_task": {"error": ""}, "review_task": JOBS})
     send(page, {"type": "work", "work": JOBS[0]})
     page.wait_for_selector("#desk-list [data-task]")
@@ -363,7 +363,7 @@ def test_the_task_list_a_thread_and_an_approval_in_it(browser):
 
 
 def test_the_tasks_stand_beside_the_hologram_and_private_chat_hides_them(browser):
-    page, errors = open_page(browser, width=1440, height=900, answers={"tasks_list": JOBS})
+    page, errors = open_page(browser, classic=True, width=1440, height=900, answers={"tasks_list": JOBS})
     page.evaluate("setStage(true)")
     send(page, {"type": "work", "work": JOBS[0]})
     assert page.is_hidden("#desk")

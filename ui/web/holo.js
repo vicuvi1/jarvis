@@ -453,7 +453,7 @@ const holo = (() => {
 
   function draw(now) {
     holoRaf = 0;
-    if (document.hidden) return;
+    if (document.hidden || body.classList.contains("focus")) return;
     // At rest, or with motion off, render once per pose and sleep until something changes.
     const resting = body.classList.contains("resting") && !flights.length;
     if (resting || still()) {

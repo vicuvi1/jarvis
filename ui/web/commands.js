@@ -110,12 +110,15 @@
     if (personal) {
       for (const [id, title, note] of [
         ["pick-file", "Attach a file", "Choose from this device"],
-        ["things-button", "My things", "Channels and saved items"],
+        ["things-button", "Library", "My things, projects and saved items"],
+        ["growth-button", "Growth", "Review ideas and recurring issues"],
+        ["focus-ai", "Models & API keys", "Choose or add a provider"],
         ["activity-button", "Activity", "Review recent work"],
         ["settings-button", "Settings", "Jarvis preferences"]
       ]) {
         if (matches(title + " " + note)) add("Actions", title, note, () => $(id).click());
       }
+      if (query && matches("OpenRouter")) add("Actions", "OpenRouter", "Connect an API key", openRouterSettings);
       for (const job of [...backgroundJobs.values()].reverse()) {
         if (matches(job.goal)) add("Tasks", job.goal, TASK_STATUS[job.status] || job.status, () => openTask(job.id, true));
       }

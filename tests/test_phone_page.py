@@ -953,11 +953,11 @@ async def test_light_and_dark_follow_the_phone_or_the_choice_in_settings(compani
         page = phone.page
         theme = "document.documentElement.dataset.theme"
         ground = "getComputedStyle(document.body).backgroundColor"
-        assert page.evaluate(theme) == "dark" and page.evaluate(ground) == "rgb(31, 30, 27)"
+        assert page.evaluate(theme) == "dark" and page.evaluate(ground) == "rgb(19, 20, 28)"
         page.emulate_media(color_scheme="light")
         expect(page.locator("html")).to_have_attribute("data-theme", "light")
-        assert page.evaluate(ground) == "rgb(247, 244, 236)"
-        assert page.get_attribute("meta[name=theme-color]", "content") == "#f7f4ec"
+        assert page.evaluate(ground) == "rgb(253, 253, 255)"
+        assert page.get_attribute("meta[name=theme-color]", "content") == "#fdfdff"
         phone.open("settings")
         page.click("#theme-choice [data-theme=dark]")
         assert page.evaluate(theme) == "dark"

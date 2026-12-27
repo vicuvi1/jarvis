@@ -108,6 +108,12 @@ function settingTargets() {
     const part = box.closest("[data-tab]");
     if (title) found.push({ node: box, title, words: box.textContent, path: [tabName(part.dataset.tab), part.querySelector("h3")?.textContent] });
   }
+  const path = ["Models & keys", "Providers"];
+  found.push({node: $("provider-new"), title: "Add a provider", words: "API key provider model LLM", path});
+  found.push({node: $("claude-key-change"), title: "Claude API key", words: "Claude Anthropic API key", path});
+  for (const preset of Object.keys(presets)) {
+    found.push({node: $("provider-new"), title: preset, words: preset, preset, path});
+  }
   for (const plugin of pluginList) {
     const name = plugin.name.replaceAll("_", " ");
     found.push({ plugin: plugin.name, title: name, words: `${name} ${plugin.description}`, path: ["Plugins"] });
@@ -124,7 +130,7 @@ function findSettings() {
   list.hidden = !words.length;
   if (!words.length) return;
   const fits = (text) => words.every((word) => text.toLowerCase().includes(word));
-  const found = settingTargets().filter((one) => fits(`${one.words} ${one.path.join(" ")}`));
+  const found = settingTargets().filter((one) => fits(`${one.title} ${one.words} ${one.path.join(" ")}`));
   found.sort((a, b) => fits(b.title) - fits(a.title));
   list.replaceChildren(...found.slice(0, 12).map((one) => {
     const row = make("button", "settings-hit");
@@ -149,6 +155,19 @@ function goToSetting(one) {
     node = $(`plugin-${one.plugin}`);
     if (one.field) node = [...node.querySelectorAll(".plugin-fields label")].find((label) => label.dataset.key === one.field) || node;
   } else showSettingsTab(node.closest("[data-tab]").dataset.tab);
+  if (node === $("provider-new")) {
+    if ($("provider-form").hidden) openProviderForm();
+    if (one.preset && ($("provider-preset").value !== one.preset || $("provider-url").value !== presets[one.preset])) {
+      $("provider-form").reset();
+      $("provider-preset").value = one.preset;
+      usePreset();
+    }
+    node = $("provider-form");
+    node.scrollIntoView({ block: "center" });
+    $(one.preset ? "provider-model" : "provider-preset").focus();
+    return;
+  }
+  if (node.matches("button")) return node.focus();
   if (node.closest("details")) node.closest("details").open = true;
   node.scrollIntoView({ block: "center" });
   node.classList.remove("setting-hit");
@@ -402,7 +421,10 @@ function guideHeard(text) {
 
 $("settings-find").addEventListener("input", findSettings);
 $("settings-find").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") $("settings-found").querySelector("button")?.click();
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    if (!$("settings-found").hidden) $("settings-found").querySelector("button")?.click();
+  }
   if (event.key === "Escape" && $("settings-find").value) {
     event.preventDefault();
     $("settings-find").value = "";

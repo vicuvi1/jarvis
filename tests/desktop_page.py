@@ -101,9 +101,13 @@ def initial_state(**changes) -> dict:
 
 
 def open_page(browser, *, width=1280, height=820, scale=1.0, reduced=False, state=None,
-              clock=False, answers=None):
+              clock=False, answers=None, classic=False):
     """A new page with the app started (status idle). Returns (page, errors).
     clock: the page's timers only move with page.clock.run_for (to test the page resting)."""
+    if classic:
+        state = state or initial_state()
+        settings = state["settings"]
+        state = state | {"settings": settings | {"layout": settings.get("layout", {}) | {"classic": True}}}
     context = browser.new_context(viewport={"width": width, "height": height},
                                   device_scale_factor=scale,
                                   reduced_motion="reduce" if reduced else "no-preference")

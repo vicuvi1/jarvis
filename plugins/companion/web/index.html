@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#f7f4ec">
+  <meta name="theme-color" content="#fdfdff">
   <meta name="color-scheme" content="light dark">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -98,7 +98,7 @@
     <!-- The conversation, and before it begins the start: a greeting and the day -->
     <section id="tab-chat" class="place">
       <div id="start">
-        <svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg>
+        <svg id="voice-wave" viewBox="0 -10 720 190" aria-hidden="true"></svg>
         <h2 id="hello">Hello</h2>
         <p id="weather"></p>
         <ul id="today" class="day"></ul>
@@ -126,7 +126,7 @@
             <button type="button" id="plus" class="round" aria-label="Add a photo or a file" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
             <span class="gap"></span>
             <button type="button" id="record" class="round ghost" aria-label="Voice note"><svg aria-hidden="true"><use href="#i-mic"/></svg></button>
-            <button type="button" id="call" class="round ink" aria-label="Talk to Jarvis"><svg aria-hidden="true"><use href="#i-voice"/></svg></button>
+            <button type="button" id="call" class="round ink" aria-label="Talk to Jarvis"><svg aria-hidden="true"><use href="#i-voice"/></svg>Talk</button>
             <button id="send" class="round main" aria-label="Send" hidden><svg aria-hidden="true"><use href="#i-send"/></svg></button>
           </div>
         </form>
@@ -279,6 +279,7 @@
   </dialog>
 
   <script src="/answer.js"></script>
+  <script src="/wave.js"></script>
   <script src="/phone.js"></script>
   <script src="/control.js"></script>
   <script src="/live.js"></script>
