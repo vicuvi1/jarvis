@@ -1,6 +1,6 @@
 {
   "name": "memory",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Remembers facts about you between days (\"remember that my sister is Ana\") and finds things in your past conversations. Claude sees the facts and what it finds. Stored on this PC, and as a Markdown file in a folder you pick (your Obsidian vault or Google Drive), if you pick one. Once a day it can also suggest facts it noticed in what you said; nothing is saved until you say so.",
   "class": "MemoryPlugin",
   "enabled": true,
@@ -29,7 +29,7 @@
     "folder": {
       "type": "string",
       "title": "Memory folder",
-      "description": "A folder for Jarvis in your Obsidian vault or Google Drive, e.g. G:\\My Drive\\Notes\\Jarvis. Jarvis keeps \"About me.md\" there and reads your edits back. Passwords, keys and card numbers stay only on this PC. Empty: only on this PC.",
+      "description": "A folder for Jarvis in your Obsidian vault or Google Drive, e.g. G:\\My Drive\\Notes\\Jarvis. Jarvis keeps \"About me.md\" there and reads your edits back. Passwords, keys and card numbers stay only on this PC. In any other note of your vault, a line with #jarvis is offered as a memory, saved only when you say so. Empty: only on this PC.",
       "default": ""
     }
   }

@@ -18,6 +18,9 @@ ones are kept aside, so the window can show what changed and put it back.
 Folder: when the user picks one (their Obsidian vault or a Google Drive folder), the facts are
 also kept there as "About me.md", and the user's edits of that file come back (folder.py),
 once a minute and after each change, never while Claude waits for its prompt.
+
+Notes: a line marked #jarvis in any other note of the vault (the knowledge plugin's
+"vault_folder") is offered as a suggestion, once, with the same yes as the others (read_tags).
 """
 import asyncio
 import difflib
@@ -269,8 +272,11 @@ class MemoryPlugin(BasePlugin):
             "CREATE TABLE IF NOT EXISTS folder_state (path TEXT, written REAL, mtime REAL)")
         self.ctx.store.execute("DELETE FROM old_facts WHERE became = 0 AND tidied < ?",
                                (time.time() - REMOVED_KEPT_SECS,))
+        self.ctx.store.execute("CREATE TABLE IF NOT EXISTS offered_notes (text TEXT)")
         self.folder_problem = ""
         self.offered = 0.0
+        self.notes_read = 0.0
+        self.notes_waiting: list[str] = []
         self.syncing = asyncio.Lock()
         self.question = ""
         self.project: str | None = None
@@ -300,6 +306,7 @@ class MemoryPlugin(BasePlugin):
     async def look_after(self):
         """Once a minute: the folder, and once a day suggestions and tidying."""
         await self.sync_folder()
+        await self.read_tags()
         if self.ctx.pause_reason():
             return
         last = self.last_run()
@@ -362,6 +369,40 @@ class MemoryPlugin(BasePlugin):
             if str(error) != self.folder_problem:
                 self.ctx.log.warning(f"Memory folder: {error}")
             self.folder_problem = str(error)
+
+    def vaults(self) -> list[str]:
+        """The user's notes: the folders the knowledge plugin searches."""
+        chosen = str(self.ctx.settings.app_settings.get("plugin.knowledge.vault_folder", "") or "")
+        return [part.strip() for part in chosen.split(";") if part.strip()]
+
+    async def read_tags(self):
+        """Lines the user marked with #jarvis in their notes become suggestions; nothing is
+        saved without their yes. A note is read again only after it changed, and a line is
+        offered once, so one the user skipped doesn't come back. Lines that find no free place
+        among the suggestions wait in notes_waiting."""
+        if self.ctx.is_private():
+            return
+        found = list(self.notes_waiting)
+        for vault in self.vaults():
+            lines, self.notes_read = await asyncio.to_thread(
+                folder.tagged_notes, vault, self.notes_read, MAX_FACT_LENGTH)
+            found += lines
+        waiting = self.suggestions()
+        known = ([text for _, _, text in self.facts()] + [text for _, text in waiting]
+                 + [row[0] for row in self.ctx.store.execute("SELECT text FROM offered_notes")])
+        fresh = fresh_suggestions(found, known)
+        room = max(0, MAX_SUGGESTIONS - len(waiting))
+        offered, self.notes_waiting = fresh[:room], fresh[room:]
+        first = max((number for number, _ in waiting), default=0) + 1
+        for number, fact in enumerate(offered, start=first):
+            self.ctx.store.execute("INSERT INTO suggestions VALUES (?, ?, ?)", (number, time.time(), fact))
+            self.ctx.store.execute("INSERT INTO offered_notes VALUES (?)", (fact,))
+        if offered:
+            self.offered = time.time()
+            things = "thing" if len(offered) == 1 else "things"
+            await self.ctx.bus.publish(
+                "announce", f"I found {COUNT_WORDS[len(offered)]} {things} you marked for me in "
+                            "your notes. Say: review memories.")
 
     def take_edits(self, file_facts: list[str], written: float):
         """Make the saved facts what the file says. Kept anyway: facts saved since the file and

@@ -9,7 +9,7 @@
     "vault_folder": {
       "type": "string",
       "title": "Obsidian or notes vault folder",
-      "description": "Full path (or multiple paths separated by ;) to your Markdown/Obsidian notes vault. If you already set a Memory folder, it is indexed too.",
+      "description": "Full path (or multiple paths separated by ;) to your Markdown/Obsidian notes vault. If you already set a Memory folder, it is indexed too. Easiest: the button \"Choose your Obsidian vault\" under the memory plugin fills this in.",
       "default": ""
     },
     "index_conversations": {
