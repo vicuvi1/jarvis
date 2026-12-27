@@ -7,16 +7,23 @@
 const inApp = Boolean(window.jarvisApp);
 const appAnswers = {}; // what was asked → the one waiting for the app's answer
 let appHears = null; // the handlers of the line that is open: state, heard, level
+let opens = 0; // each "open" has a number, and the app's answer says which one it answers
 
 function tellApp(message) {
   window.jarvisApp?.postMessage(JSON.stringify(message));
 }
 
-/* The app answers with a message of the same name. */
-function askApp(message) {
+/* The app answers with a message of the same name. wait: ms after which the answer is null; an app from
+   before a question never answers it. */
+function askApp(message, wait = 0) {
   return new Promise((answered) => {
     appAnswers[message.do] = answered;
     tellApp(message);
+    if (wait) setTimeout(() => {
+      if (appAnswers[message.do] !== answered) return;
+      delete appAnswers[message.do];
+      answered(null);
+    }, wait);
   });
 }
 
@@ -28,14 +35,24 @@ const appMicrophone = async (byName) => (await askApp({ do: "microphone", byName
    while this page is closed. */
 const appListens = async () => (await askApp({ do: "listens" })).on;
 
-/* Which app this is, "0.9.8". The first one (0.9.6) doesn't know the question and never answers. */
-const appVersion = async () => (await askApp({ do: "version" })).version;
+/* Which app this is, "0.9.8". The first one (0.9.6) doesn't know the question and never answers. With the
+   version comes what else the app can be asked (appCan): "session", "settings". */
+let appCan = [];
+const appVersion = async () => {
+  const answer = await askApp({ do: "version" });
+  appCan = Array.isArray(answer.can) ? answer.can : [];
+  return answer.version;
+};
+
+/* Where the app's own service is: { on, byName, state, words }. null from an app that doesn't know the
+   question. "Stop" in the notification counts also while this page was asleep. */
+const appSession = () => (appCan.includes("session") ? askApp({ do: "session" }, 1500) : Promise.resolve(null));
 
 /* What openLine (live.js) gives, with the app's line. When that line drops the app calls again by itself
    and says so as a state, so on.lost is never needed here. */
 async function openAppLine(on, byName) {
   appHears = on;
-  const answer = await askApp({ do: "open", byName, token });
+  const answer = await askApp({ do: "open", byName, token, n: (opens += 1) });
   if (!answer.ok) {
     const error = new Error(answer.error || "No live line to the PC.");
     error.status = answer.status;
@@ -54,6 +71,7 @@ async function openAppLine(on, byName) {
 }
 
 function fromApp(message) {
+  if (message.type === "open" && message.n && message.n !== opens) return; // the answer to an earlier call
   if (message.type in appAnswers) {
     appAnswers[message.type](message);
     delete appAnswers[message.type];

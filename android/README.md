@@ -25,6 +25,27 @@ The page and the app talk through one door: `window.jarvisApp` (`Bridge.kt`, and
 | `Bridge` | The door to the page, only for the PC's address |
 | `logic/` | Rules without Android in them, with tests: the address check, messages, states, waiting times |
 
+## The page and the app, old and new
+
+The page comes from the PC, so it is usually newer than the app. Each side must work with an older
+other side: whatever a side doesn't know is dropped (`readFromPage` returns null; the page ignores a
+message type it has no line for), and the page only asks what the app said it can (`can` in the answer
+to "version", `appCan` in `in-app.js`).
+
+| | A browser | App 0.9.6 – 0.9.8 | App from 0.10.0 |
+| --- | --- | --- | --- |
+| Call and listening for the name with the screen off | the page's own line, screen on | the app's line | the app's line |
+| An answer to "open" says which call it answers (`n`) | — | no: the newest waiter gets it, as before | yes |
+| The page asks where the service is when it comes back ("session") | — | never asked; the "ended" message still ends it while the page is alive | yes: "Stop" in the notification also counts for a page that slept |
+| "Open settings" after a refused microphone ("settings") | not shown | not shown | shown |
+| A wait before calling again | fixed steps | fixed steps | the same steps, each up to a fifth shorter or longer |
+| An ended session comes back on a late "connected" | — | not through the service (it drops its session first) | never, also by the rule itself (`Session.after`) |
+
+Stop wins over everything, then a phone call, then a dropped line (the list is at `Session.after`).
+After a restart of the phone nothing listens by itself: `BootReceiver` only offers a notification to
+tap. Swiping the app away ends a call and keeps listening for the name, with its notification and
+"Stop listening".
+
 ## Build
 
 You need a JDK (17 or newer), Gradle 9 and the Android SDK with `platforms;android-36`,

@@ -483,7 +483,7 @@ function speedCell(turn) {
     bar.append(piece);
   }
   cell.title = `Hearing you ${ms(turn.stt_ms)}, thinking ${turn.llm_ms == null ? "none" : ms(thought - heard)}, starting to speak ${ms(turn.audio_ms - thought)}`;
-  cell.classList.toggle("slow", turn.audio_ms > SLOW_MS);
+  cell.classList.toggle("slow", turn.audio_ms > SLOW_MS || turn.problems.some((problem) => problem.kind === "Slow"));
   cell.append(bar, make("b", "", `${(turn.audio_ms / 1000).toFixed(1)} s`));
   return cell;
 }

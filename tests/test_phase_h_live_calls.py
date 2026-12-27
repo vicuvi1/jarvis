@@ -25,7 +25,7 @@ async def test_companion_websocket_voice_call_and_barge_in(jarvis, monkeypatch):
     async def fake_hear(audio):
         return "What's on my calendar?"
 
-    async def fake_speak(text):
+    async def fake_speak(text, language=""):
         return b"ID3-mp3-stream-bytes"
 
     async def fake_ask_handler(event):

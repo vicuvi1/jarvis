@@ -85,4 +85,38 @@ class SessionTest {
         assertEquals(over, over.after(Happened.Dropped()))
         assertFalse(over.awake)
     }
+
+    @Test
+    fun whatEndedStaysEndedWhateverComesLate() {
+        val stopped = listening.after(Happened.Joined).after(Happened.Dropped(NOT_PAIRED))
+        assertEquals(Phase.OVER, stopped.phase)
+        for (late in listOf(Happened.Joined, Happened.PcSaid("speaking"), Happened.Dropped(), Happened.Dropped(503, "busy"),
+            Happened.PhoneCallBegan, Happened.PhoneCallEnded)) {
+            assertEquals(stopped, stopped.after(late))
+        }
+        assertFalse(stopped.awake)
+        val refused = call.after(Happened.Dropped(PRIVATE_CHAT, "Private chat is on at the PC."))
+        assertEquals(refused, refused.after(Happened.Joined)) // a "connected" that was on its way
+    }
+
+    @Test
+    fun aPhoneCallComesBeforeALineThatJoinsOrDrops() {
+        val paused = listening.after(Happened.Joined).after(Happened.PhoneCallBegan)
+        assertEquals(Phase.PAUSED, paused.phase)
+        assertEquals(paused, paused.after(Happened.Joined))
+        assertEquals(paused, paused.after(Happened.Dropped()))
+        assertEquals(paused, paused.after(Happened.PcSaid("listening")))
+        assertFalse(paused.awake)
+        val back = paused.after(Happened.PhoneCallEnded)
+        assertEquals(Phase.CALLING_BACK, back.phase)
+        assertEquals(Phase.ON, back.after(Happened.Joined).phase)
+    }
+
+    @Test
+    fun aPcThatIsAwayIsNotAMicrophoneProblem() {
+        val away = listening.after(Happened.Dropped())
+        assertEquals("I can't reach your PC. I keep trying…", away.words)
+        assertTrue(away.awake)
+        assertEquals("calling", away.stateForPage)
+    }
 }

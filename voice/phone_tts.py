@@ -4,31 +4,55 @@ switching). No Pipecat imports so plugins stay decoupled from the voice pipeline
 import asyncio
 import io
 import os
+import re
+from dataclasses import dataclass
 
 import edge_tts
 import httpx
 from loguru import logger
 
-from brain.romanian import is_romanian
+from brain.romanian import language_of
 from core.replies import spoken_part
 from core.settings import env_var
-from voice.speech_plan import plan_speech
+from voice.speech_plan import edge_voice_for, plan_speech
 
-DEFAULT_EN_VOICE = "en-US-AndrewMultilingualNeural"
-DEFAULT_RO_VOICE = "ro-RO-EmilNeural"
 MAX_SPEAK_CHARS = 1500
 TTS_TIMEOUT_SECS = 8.0
 OPENAI_SPEECH_URL = "https://api.openai.com/v1/audio/speech"
 
 
-def pick_edge_voice(text: str, settings: dict) -> str:
-    """Choose the English or Romanian neural voice matching settings and reply language."""
-    lang = str(settings.get("language") or "en")
-    both = bool(settings.get("both_languages"))
-    use_ro = lang == "ro" or (both and is_romanian(text))
-    if use_ro:
-        return str(settings.get("edge_voice_ro") or DEFAULT_RO_VOICE)
-    return str(settings.get("edge_voice") or DEFAULT_EN_VOICE)
+RATE = re.compile(r"[+-][0-9]{1,3}%")
+PITCH = re.compile(r"[+-][0-9]{1,3}Hz")
+SILENCE_SECS = 0.3
+
+
+@dataclass(frozen=True)
+class Spoken:
+    """An answer for the phone. audio: MP3 made for this PC's own choice of voice, b"" when none
+    may be made; language: the one the answer is in; voice: "pc" with audio, else "text": nothing
+    speaks it (the companion makes that "phone" when the user allowed the phone's own voice)."""
+
+    audio: bytes
+    language: str
+    voice: str
+
+
+def spoken_language(text: str, settings: dict, known: str = "") -> str:
+    """The language this answer is spoken in. With one language: that one. With English and
+    Romanian together: the one the answer itself is in, either way round; a number, a name or a
+    few unclear words take the language of the answer before (known), else the main language.
+    The whole answer gets one voice here; at the desk each phrase gets its own."""
+    main = str(settings.get("language") or "en")
+    if not settings.get("both_languages") or main not in ("en", "ro"):
+        return main
+    return language_of(text) or (known if known in ("en", "ro") else main)
+
+
+def pick_edge_voice(text: str, settings: dict, known: str = "") -> str | None:
+    """The chosen Microsoft voice for the answer's language (the usual one when the saved name
+    isn't one of them), or None for a language without one."""
+    return edge_voice_for({"edge_voice": "", "edge_voice_ro": "", **settings,
+                           "language": spoken_language(text, settings, known)})
 
 
 async def _openai_mp3(text: str, settings: dict) -> bytes:
@@ -51,8 +75,8 @@ async def _openai_mp3(text: str, settings: dict) -> bytes:
         return resp.content
 
 
-async def _edge_mp3(text: str, voice: str) -> bytes:
-    communicate = edge_tts.Communicate(text, voice)
+async def _edge_mp3(text: str, voice: str, rate: str = "+0%", pitch: str = "+0Hz") -> bytes:
+    communicate = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch)
     chunks: list[bytes] = []
     async for chunk in communicate.stream():
         if chunk.get("type") == "audio":
@@ -60,28 +84,65 @@ async def _edge_mp3(text: str, voice: str) -> bytes:
     return b"".join(chunks)
 
 
-async def speak_mp3(text: str, settings: dict) -> bytes:
-    """Turn a Jarvis reply into MP3 bytes for playback in the phone browser."""
+async def speak_for_phone(text: str, settings: dict, known: str = "") -> Spoken:
+    """A Jarvis reply as MP3 for the phone, with the voice the settings chose and nothing else:
+    the plan (voice/speech_plan.py) says where the words may go before any connection is opened.
+    known: the language of the answer before, for a reply too short to tell."""
     clean = spoken_part(text or "").strip()[:MAX_SPEAK_CHARS]
     if not clean:
-        return b""
-    places = plan_speech({"language": "en", "edge_voice": "", "edge_voice_ro": "",
-                          **settings, "tts_engine": settings.get("tts_engine") or "auto"}).places
+        return Spoken(b"", "", "text")
+    settings = {"language": "en", "edge_voice": "", "edge_voice_ro": "", **settings,
+                "tts_engine": settings.get("tts_engine") or "auto"}
+    language = spoken_language(clean, settings, known)
+    places = plan_speech(settings).places
+    audio = b""
     if "openai" in places:
         try:
-            return await _openai_mp3(clean, settings)
-        except Exception as error:  # noqa: BLE001 - the phone's own voice speaks instead
+            audio = await _openai_mp3(clean, settings)
+        except Exception as error:  # noqa: BLE001 - then it is only shown
             logger.debug(f"Phone OpenAI TTS failed ({type(error).__name__})")
-            return b""
-    if "edge" not in places:
-        # "Local voice only", or a service without its key: nothing goes online, the phone's
-        # browser speaks and Telegram gets the text.
-        return b""
-    voice = pick_edge_voice(clean, settings)
-    try:
-        return await asyncio.wait_for(_edge_mp3(clean, voice), timeout=TTS_TIMEOUT_SECS)
-    except Exception:  # noqa: BLE001
-        return b""
+    elif "edge" in places and (voice := pick_edge_voice(clean, settings, known)):
+        rate, pitch = str(settings.get("edge_rate") or ""), str(settings.get("edge_pitch") or "")
+        tuned = {name: value for name, value, fits in (("rate", rate, RATE), ("pitch", pitch, PITCH))
+                 if fits.fullmatch(value) and int(value[1:].rstrip("%Hz"))}  # the user's own speed and pitch
+        try:
+            audio = await asyncio.wait_for(_edge_mp3(clean, voice, **tuned), timeout=TTS_TIMEOUT_SECS)
+        except Exception:  # noqa: BLE001
+            audio = b""
+    # Else "Local voice only", or a service without its key: nothing goes online. The voice on
+    # this PC can't be sent to the phone yet, so the answer is only shown there.
+    return Spoken(audio, language, "pc" if audio else "text")
+
+
+async def speak_mp3(text: str, settings: dict) -> bytes:
+    """Turn a Jarvis reply into MP3 bytes (Telegram, calls, the phone); b"" when none may be made."""
+    return (await speak_for_phone(text, settings)).audio
+
+
+_silence: bytes | None = None
+
+
+def silent_mp3() -> bytes:
+    """A moment of silence as MP3: what a phone page from before the voice rules gets in place of
+    "no sound", which it would read out with whatever voice its browser has."""
+    global _silence
+    if _silence is None:
+        try:
+            import av
+
+            out = io.BytesIO()
+            with av.open(out, "w", format="mp3") as file:
+                stream = file.add_stream("mp3", rate=24000, layout="mono")
+                frame = av.AudioFrame(format="s16", layout="mono", samples=int(24000 * SILENCE_SECS))
+                frame.planes[0].update(bytes(frame.samples * 2))
+                frame.sample_rate = 24000
+                for packet in [*stream.encode(frame), *stream.encode(None)]:
+                    file.mux(packet)
+            _silence = out.getvalue()
+        except Exception as error:  # noqa: BLE001
+            logger.warning(f"No silent MP3 for older phone pages ({type(error).__name__})")
+            _silence = b""
+    return _silence
 
 
 def mp3_to_ogg_opus(mp3_bytes: bytes) -> bytes:

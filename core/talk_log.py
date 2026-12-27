@@ -142,7 +142,8 @@ def still_open(turn: dict) -> bool:
 FLAGS = {
     "open": still_open,
     "wrong": lambda turn: bool(turn["problems"]),
-    "slow": lambda turn: (turn["audio_ms"] or 0) > SLOW_MS,
+    # The wait for the useful answer (the "Slow" problem, core/turns.py is_slow), or a slow first sound
+    "slow": lambda turn: "Slow" in problems(turn) or (turn["audio_ms"] or 0) > SLOW_MS,
     "tool": lambda turn: any("__" in action["name"] for action in turn["actions"]),
     "yes": lambda turn: any(action["name"] == "confirmed" or action["status"] == "asked for a yes"
                             for action in turn["actions"]),

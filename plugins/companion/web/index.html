@@ -118,7 +118,7 @@
           <small id="app-update-words"></small>
           <div class="answers"><button type="button" id="app-update-later">Later</button><button type="button" id="app-update-now" class="main">Update</button></div>
         </div>
-        <p id="call-bar" class="call-bar" hidden><button type="button" id="call-back"><svg aria-hidden="true"><use href="#i-voice"/></svg><span id="bar-state">Listening…</span></button><button type="button" id="bar-hang-up" class="quiet">End</button></p>
+        <p id="call-bar" class="call-bar" hidden><button type="button" id="call-back"><svg aria-hidden="true"><use href="#i-voice"/></svg><span id="bar-state">Listening…</span><span id="bar-path" class="path" role="status" hidden></span></button><button type="button" id="bar-hang-up" class="quiet">End</button></p>
         <form id="ask-form" class="composer">
           <textarea id="ask" rows="1" placeholder="Ask Jarvis" aria-label="Ask Jarvis" maxlength="1000" autocomplete="off" enterkeyhint="send"></textarea>
           <p id="recording" hidden><i></i><span id="record-time">Recording 0:00</span><button type="button" id="record-drop" class="quiet">Cancel</button></p>
@@ -242,11 +242,26 @@
 
   <!-- Calling Jarvis: one shape that shows what Jarvis is doing -->
   <dialog id="call-screen" aria-label="Talking to Jarvis">
-    <button type="button" id="call-hide" class="icon" aria-label="Show the chat"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
-    <button type="button" id="call-shape" data-state="ready" aria-label="Talk to Jarvis"><i></i><i></i><i></i></button>
-    <p id="call-state" role="status">Talk to Jarvis</p>
-    <p id="call-words">Tap to start. Your phone asks for the microphone.</p>
-    <button type="button" id="hang-up"><svg aria-hidden="true"><use href="#i-close"/></svg><span id="hang-up-label">Close</span></button>
+    <div class="call-top">
+      <button type="button" id="call-hide" class="icon" aria-label="Back to the chat"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+      <span id="call-pc" role="status"></span>
+      <span id="call-path" class="path" role="status" hidden></span>
+    </div>
+    <div class="call-middle">
+      <button type="button" id="call-shape" data-state="ready" aria-label="Talk to Jarvis"><i></i><i></i><i></i></button>
+      <p id="call-state" role="status">Talk to Jarvis</p>
+      <p id="call-mic"><span id="call-meter" aria-hidden="true"><i></i></span><span id="call-mic-words">Microphone off</span></p>
+      <p id="call-you" hidden></p>
+      <p id="call-words">Tap to start. Your phone asks for the microphone.</p>
+      <p id="call-voice" class="voice-kind" hidden></p>
+    </div>
+    <div class="call-actions">
+      <button type="button" id="call-settings" class="quiet" hidden>Open settings</button>
+      <button type="button" id="call-again" class="quiet" hidden>Play it again</button>
+      <button type="button" id="call-retry" class="quiet" hidden>Try live again</button>
+      <button type="button" id="call-interrupt" class="quiet" hidden><svg aria-hidden="true"><use href="#i-stop"/></svg>Interrupt answer</button>
+      <button type="button" id="hang-up"><svg aria-hidden="true"><use href="#i-close"/></svg><span id="hang-up-label">Close</span></button>
+    </div>
   </dialog>
 
   <dialog id="pin-dialog" class="sheet" aria-labelledby="pin-question">
@@ -282,6 +297,7 @@
   <script src="/phone.js"></script>
   <script src="/control.js"></script>
   <script src="/live.js"></script>
+  <script src="/timing.js"></script>
   <script src="/call.js"></script>
   <script src="/app.js"></script>
 </body>

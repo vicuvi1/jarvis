@@ -102,10 +102,12 @@ async def use(companion, size, do, pair=True, args=(), **context):  # noqa: F811
     def run():
         with sync_playwright() as playwright:
             phone = Phone(playwright, url, size, args, **context)
-            if pair:
-                phone.pair(code)
-            do(phone)
-            phone.browser.close()
+            try:
+                if pair:
+                    phone.pair(code)
+                do(phone)
+            finally:  # also after a failed check: a browser left open keeps the whole run waiting
+                phone.browser.close()
             assert phone.errors == []
 
     await asyncio.to_thread(run)
@@ -858,7 +860,7 @@ async def test_a_whole_call_between_the_real_page_and_the_real_server(companion,
         assert audio
         return "What time is it?"
 
-    async def speak(text):
+    async def speak(text, language=""):
         return half_a_second_of_mp3()
 
     async def answer(event):
@@ -896,7 +898,7 @@ async def test_a_whole_call_between_the_real_page_and_the_real_server(companion,
 async def test_links_shared_text_the_return_key_and_disconnecting(companion, app, monkeypatch):  # noqa: F811
     asked = []
 
-    async def speak(text):
+    async def speak(text, language=""):
         await asyncio.sleep(3)  # long enough to see that it reads
         return b""
 

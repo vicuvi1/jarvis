@@ -78,9 +78,11 @@ const ANSWER_MS = 45000;
 async function request(path, { wait = ANSWER_MS, signal, headers, ...options } = {}) {
   let response;
   const ending = new AbortController();
-  const timer = signal ? 0 : setTimeout(() => ending.abort(), wait);
+  const timer = setTimeout(() => ending.abort(), wait);
+  if (signal?.aborted) ending.abort();
+  signal?.addEventListener("abort", () => ending.abort(), { once: true });
   try {
-    response = await fetch(path, { ...options, signal: signal || ending.signal, headers: { Authorization: `Bearer ${token}`, ...headers } });
+    response = await fetch(path, { ...options, signal: ending.signal, headers: { Authorization: `Bearer ${token}`, ...headers } });
   } catch {
     throw new Error("I can't reach your PC now.");
   } finally {
@@ -99,7 +101,33 @@ async function request(path, { wait = ANSWER_MS, signal, headers, ...options } =
 }
 
 const api = async (path, options) => (await request(path, options)).json();
-const post = (path, data) => request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+const post = (path, data, options) => request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data), ...options });
+
+/* Who reads an answer out is the PC's decision, never this page's. With its sound comes "pc"; without it
+   "phone" (the user allowed the phone's own built-in voice at the PC) or "text": then it is only shown.
+   No word from the PC (no connection, a sound that didn't play) is "text" too. */
+const LANGUAGE_NAMES = { en: "English", ro: "Romanian" };
+const saidBy = (answer) => ({ voice: answer.headers.get("X-Jarvis-Voice") || "text", language: answer.headers.get("X-Jarvis-Language") || "" });
+
+function voiceLabel(voice, language) {
+  if (voice !== "pc" && voice !== "phone") return "Text only";
+  return `${voice === "pc" ? "PC" : "Phone"} voice${LANGUAGE_NAMES[language] ? ` · ${LANGUAGE_NAMES[language]}` : ""}`;
+}
+
+/* A voice that is on this phone itself and speaks the language. null when it has none, or doesn't say
+   whether a voice is its own: a browser's usual voice may send the words away, so it is never used. */
+async function ownVoice(language) {
+  if (!window.speechSynthesis || !LANGUAGE_NAMES[language]) return null;
+  let voices = speechSynthesis.getVoices();
+  if (!voices.length) { // a phone may list them a moment later
+    await new Promise((done) => {
+      speechSynthesis.addEventListener("voiceschanged", done, { once: true });
+      setTimeout(done, 1000);
+    });
+    voices = speechSynthesis.getVoices();
+  }
+  return voices.find((voice) => voice.localService === true && voice.lang.toLowerCase().startsWith(language)) || null;
+}
 
 function forget() {
   token = "";

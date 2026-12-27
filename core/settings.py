@@ -55,6 +55,7 @@ DEFAULTS = {
     "alerts_voice": "all",
     "alerts_phone": ["timer", "reminder", "alarm", "job_done", "approval"],
     "speak_phone_questions": False,
+    "phone_own_voice": False,
     "alerts_until": 0,
     "brain": "claude",
     "jobs_brain": "claude",

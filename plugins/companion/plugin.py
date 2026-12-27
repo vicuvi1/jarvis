@@ -42,11 +42,12 @@ from core.replies import spoken_part
 from plugins.companion import connect, push
 from plugins.companion.connect import bindable
 from plugins.companion.devices import Devices
+from plugins.companion.feedback import TAGS, Refs
 from plugins.companion.phone_app import phone_app
 from plugins.companion.qr import svg_path
 from plugins.companion.server import make_app
 from plugins.documents.plugin import documents_folder
-from voice.phone_tts import speak_mp3
+from voice.phone_tts import speak_mp3, spoken_language
 from voice.voice_note import words
 
 # What a tap on a paired phone does at once, and what needs the PIN first. Nothing else gets through.
@@ -105,6 +106,8 @@ class CompanionPlugin(BasePlugin):
         self.ctx.store.execute("CREATE TABLE IF NOT EXISTS pushes (endpoint TEXT PRIMARY KEY, "
                                "device INTEGER, p256dh TEXT, auth TEXT)")
         self.owners: dict[str, int] = {}
+        self.refs = Refs()  # which completed answer a phone may give feedback on
+        self.spoke: dict[int, str] = {}  # device → the language of its last spoken answer
         self.call_tickets: dict[str, tuple[int, float]] = {}
         self.call_waiters: dict[str, asyncio.Future] = {}
         self.listeners: dict[asyncio.Queue, int] = {}
@@ -303,6 +306,8 @@ class CompanionPlugin(BasePlugin):
 
     async def unpair(self, match: IntentMatch) -> str:
         count = self.devices.revoke()
+        self.refs.forget()
+        await self.ctx.bus.publish("phone_feedback", {"do": "forget", "device": None})
         self.ctx.store.execute("DELETE FROM pushes")
         self.ctx.store.execute("DELETE FROM phone_state")
         self.ctx.store.execute("DELETE FROM phone_notifications")
@@ -348,8 +353,42 @@ class CompanionPlugin(BasePlugin):
                   for one in self.phones()]
         return {"step": self.step, "text": self.trouble, "url": self.url, "phones": phones, **extra}
 
+    async def feedback_open(self, device: dict, request_id) -> dict:
+        """A reference for feedback on this phone's own answer, with what it is tagged with already;
+        {"off": why} when feedback can't be given on it."""
+        opened = None if self.ctx.is_private() else self.refs.open(device["id"], str(request_id), time.time())
+        if not opened:
+            return {"off": PRIVATE if self.ctx.is_private() else "Feedback is for an answer you just got here."}
+        ref, answer = opened
+        event = {"do": "state", "device": device["id"], "answer": answer["answer"]}
+        await self.ctx.bus.publish("phone_feedback", event)
+        if not event.get("ok"):
+            return {"off": event.get("error") or "Growth isn't running at the PC."}
+        return {"ref": ref, "given": event["given"]}
+
+    async def feedback(self, device: dict, ref, tag, undo: bool) -> tuple[int, dict]:
+        """One tag on an answer, or taking it back. Which phone, answer and way it went come from
+        the reference, never from the phone."""
+        now = time.time()
+        if self.refs.too_many(device["id"], now):
+            return 429, {"error": "One moment. That was a lot of taps."}
+        if tag not in TAGS:
+            return 400, {"error": "Choose one of the four."}
+        if self.ctx.is_private():
+            return 403, {"error": PRIVATE}
+        answer = self.refs.find(device["id"], ref, now)
+        if not answer:
+            return 410, {"error": "That answer is too long ago for feedback."}
+        event = {"do": "undo" if undo else "add", "device": device["id"], "answer": answer["answer"], "tag": tag}
+        await self.ctx.bus.publish("phone_feedback", event)
+        if not event.get("ok"):
+            return 409, {"error": event.get("error") or "Growth isn't running at the PC."}
+        return 200, {"given": event["given"]}
+
     def forget_phone(self, device_id: int):
         self.devices.revoke(device_id)
+        self.refs.forget(device_id)
+        spawn(self.ctx.bus.publish("phone_feedback", {"do": "forget", "device": device_id}), "forget feedback")
         self.ctx.store.execute("DELETE FROM pushes WHERE device=?", (device_id,))
         self.phone_bridge.clear_device(device_id)
         self.unlocked.pop(device_id, None)
@@ -499,10 +538,12 @@ class CompanionPlugin(BasePlugin):
 
     # Talking
 
-    async def ask(self, device: dict, text: str, request_id: str = "", live: bool = False) -> str:
-        """live: said in a live call, so the answer is spoken there."""
+    async def ask(self, device: dict, text: str, request_id: str = "", live: bool = False,
+                  route: str = "phone_chat") -> str:
+        """live: said in a live call, so the answer is spoken there. route: the way it came, for feedback."""
         request_id = request_id or new_id()
         self.owners[request_id] = device["id"]
+        self.refs.question(request_id, "phone_live" if live else route, time.time())
         self.log_chat(device["id"], "you", text)
         question = {"text": text, "request_id": request_id, "channel": "phone", "device_id": device["id"]}
         if live:
@@ -543,15 +584,32 @@ class CompanionPlugin(BasePlugin):
             self.ctx.log.warning(f"Companion voice note failed: {type(error).__name__}")
             return ""
 
-    async def speak(self, text: str) -> bytes:
-        """Synthesize Jarvis's real configured neural voice as MP3 bytes for the phone."""
+    async def speak(self, text: str, language: str = "") -> bytes:
+        """Jarvis's own chosen voice as MP3 for the phone, b"" when it may not or can't speak.
+        language: the one this answer is in, when the caller worked it out (say)."""
         if self.ctx.is_private():
             return b""
+        settings = self.ctx.settings.app_settings.all()
+        if language:
+            settings = {**settings, "language": language, "both_languages": False}
         try:
-            return await speak_mp3(text, self.ctx.settings.app_settings.all())
+            return await speak_mp3(text, settings)
         except Exception as error:  # noqa: BLE001
             self.ctx.log.warning(f"Companion TTS failed: {type(error).__name__}")
             return b""
+
+    async def say(self, text: str, device: dict) -> dict:
+        """An answer's sound for this phone, and what the phone may do with it: "audio" (MP3 or b""),
+        "language" ("en", "ro"), and "voice": "pc" (play the audio), "phone" (no audio, and the user
+        allowed the phone's own built-in voice: setting phone_own_voice) or "text" (only show it).
+        The decision is made here, never on the phone. An answer too short to tell its language
+        takes the one of this phone's answer before."""
+        settings = self.ctx.settings.app_settings.all()
+        language = spoken_language(spoken_part(text), settings, self.spoke.get(device["id"], ""))
+        self.spoke[device["id"]] = language
+        audio = await self.speak(text, language)
+        own = bool(settings.get("phone_own_voice")) and not self.ctx.is_private()
+        return {"audio": audio, "language": language, "voice": "pc" if audio else "phone" if own else "text"}
 
     def nodes_list(self) -> list[dict]:
         return [node.to_dict() for node in self.node_hub.list_nodes()]
@@ -681,6 +739,7 @@ class CompanionPlugin(BasePlugin):
         future: asyncio.Future = asyncio.get_running_loop().create_future()
         self.call_waiters[request_id] = future
         self.owners[request_id] = device["id"]
+        self.refs.question(request_id, "phone_turns", time.time())
         self.log_chat(device["id"], "you", text)
         if asked:
             await asked(request_id)
@@ -725,6 +784,8 @@ class CompanionPlugin(BasePlugin):
             return
         text = event.get("text", "")
         written = self.log_chat(device_id, "jarvis", text)
+        if answer := self.refs.answered(device_id, request_id):
+            await self.ctx.bus.publish("phone_feedback", {"do": "answered", **answer})
         waiter = self.call_waiters.pop(request_id, None)
         if waiter and not waiter.done():
             waiter.set_result(text)  # the call's socket carries it; on the stream too it showed twice

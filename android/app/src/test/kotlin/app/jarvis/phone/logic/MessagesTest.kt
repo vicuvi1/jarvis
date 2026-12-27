@@ -15,6 +15,12 @@ class MessagesTest {
         assertEquals(FromPage.Listens, readFromPage("""{"do":"listens"}"""))
         assertEquals(FromPage.Open(true, TOKEN), readFromPage("""{"do":"open","byName":true,"token":"$TOKEN"}"""))
         assertEquals(FromPage.Open(false, TOKEN), readFromPage("""{"do":"open","token":"$TOKEN"}"""))
+        assertEquals(FromPage.Open(true, TOKEN, 7), readFromPage("""{"do":"open","byName":true,"token":"$TOKEN","n":7}"""))
+        assertEquals(FromPage.Open(false, TOKEN, 0), readFromPage("""{"do":"open","token":"$TOKEN","n":-3}"""))
+        assertEquals(FromPage.Session, readFromPage("""{"do":"session"}"""))
+        assertEquals(FromPage.AppSettings, readFromPage("""{"do":"settings","page":"anything"}"""))
+        assertEquals(listOf("session", "settings"),
+            JSONObject(ToPage.version("0.10.0")).getJSONArray("can").let { can -> (0 until can.length()).map(can::getString) })
         assertEquals(FromPage.Quiet, readFromPage("""{"do":"quiet"}"""))
         assertEquals(FromPage.Close, readFromPage("""{"do":"close"}"""))
         assertEquals(FromPage.Forget, readFromPage("""{"do":"forget"}"""))
@@ -81,5 +87,31 @@ class MessagesTest {
         assertNull(readAnswer("<html>"))
         assertEquals("Jarvis can't take a live call now.", readProblem("""{"error":"Jarvis can't take a live call now."}"""))
         assertEquals("", readProblem("<html>"))
+    }
+
+    @Test
+    fun theAnswerToAnOpenSaysWhichOneItAnswers() {
+        assertEquals(7, JSONObject(ToPage.opened(7)).getInt("n"))
+        assertEquals(0, JSONObject(ToPage.opened()).getInt("n")) // an app asked by a page from before the numbers
+        val refused = JSONObject(ToPage.notOpened(403, "Private chat is on", 9))
+        assertEquals(listOf(false, 403, "Private chat is on", 9),
+            listOf(refused.getBoolean("ok"), refused.getInt("status"), refused.getString("error"), refused.getInt("n")))
+    }
+
+    @Test
+    fun aPageThatComesBackLearnsWhereTheServiceReallyIs() {
+        assertEquals(false, JSONObject(ToPage.session(null)).getBoolean("on"))
+        val listening = JSONObject(ToPage.session(Session(byName = true).after(Happened.Joined).after(Happened.PcSaid("waiting"))))
+        assertEquals(listOf(true, true, "waiting"),
+            listOf(listening.getBoolean("on"), listening.getBoolean("byName"), listening.getString("state")))
+        val calling = JSONObject(ToPage.session(Session(byName = false)))
+        assertEquals(listOf(true, false, "calling", "Calling Jarvis…"),
+            listOf(calling.getBoolean("on"), calling.getBoolean("byName"), calling.getString("state"), calling.getString("words")))
+    }
+
+    @Test
+    fun aMessageFromANewerPageIsDroppedAndNothingElseHappens() {
+        assertNull(readFromPage("""{"do":"mute","on":true}"""))
+        assertNull(readFromPage("""{"do":"session2"}"""))
     }
 }

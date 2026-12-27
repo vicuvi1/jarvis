@@ -23,7 +23,7 @@ models/
 *.tflite
 
 # The finished Android app (scripts/phone_app.py)
-phone/
+/phone/
 
 # Runtime data and logs
 data/

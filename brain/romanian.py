@@ -179,6 +179,22 @@ ENGLISH_WORDS = {"the", "is", "are", "and", "you", "your", "to", "of", "it", "th
                  "have", "has", "at", "be", "will", "can", "not", "i", "a", "do", "my", "me", "in", "or", "but", "from", "am"}
 
 
+def language_of(text: str) -> str:
+    """ "ro" or "en" when the text is clearly in one of the two, "" for a number, a name or a few
+    words that could be either ("15.", "Brașov.", "OK"). A sentence with both gets the language
+    most of its known words are in."""
+    words = re.findall(r"[a-zăâîșşțţ]+", text.lower())
+    romanian = sum(word in ROMANIAN_WORDS for word in words)
+    if romanian:
+        romanian += sum(word in SHARED_WORDS for word in words)
+    english = sum(word in ENGLISH_WORDS for word in words)
+    if romanian != english:
+        return "ro" if romanian > english else "en"
+    if not english and len(words) > 1 and ROMANIAN_LETTERS.search(text):
+        return "ro"
+    return ""
+
+
 def is_romanian(text: str) -> bool:
     """True when the text is Romanian and not English. A name with ș in an English sentence
     ("Take the train to Brașov") doesn't make it Romanian."""

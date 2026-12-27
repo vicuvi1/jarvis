@@ -115,7 +115,7 @@ function addMessage(role, text, live = true) {
 }
 
 /* Under an answer: copy it, share it, hear it. */
-function addActs(message, text) {
+function addActs(message, text, requestId) {
   const acts = make("div", "acts");
   const did = (node) => {
     node.classList.add("did");
@@ -127,7 +127,59 @@ function addActs(message, text) {
   if (navigator.share) {
     acts.append(iconButton("share", "Share", () => navigator.share({ text: plainReply(text) }).catch(() => {})));
   }
+  if (requestId) {
+    const more = button("⋯", () => showFeedback(acts, requestId, more), "more");
+    more.setAttribute("aria-label", "Something was wrong with this answer");
+    more.setAttribute("aria-expanded", "false");
+    acts.append(more);
+  }
   message.after(acts);
+}
+
+/* What was wrong with an answer that just came: "Too slow", "Misheard me", "Wrong voice", "Answer was cut off".
+   Optional: it works once it is switched on in the Growth room at the PC, and says so when it isn't. A row
+   under the answer, never a window over a call. The PC knows the answer by a reference it gives out here; a
+   tag that didn't arrive is not kept for later. */
+const FEEDBACK_TAGS = { too_slow: "Too slow", misheard: "Misheard me", wrong_voice: "Wrong voice", cut_off: "Answer was cut off" };
+
+async function showFeedback(acts, requestId, more) {
+  if (acts.nextElementSibling?.classList.contains("feedback")) {
+    more.setAttribute("aria-expanded", "false");
+    return acts.nextElementSibling.remove();
+  }
+  const row = make("div", "feedback");
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", "What was wrong with this answer?");
+  acts.after(row);
+  more.setAttribute("aria-expanded", "true");
+  let opened;
+  try {
+    opened = await (await post("/api/feedback/open", { request_id: requestId })).json();
+  } catch (error) {
+    opened = { off: error.message };
+  }
+  if (!row.isConnected) return;
+  if (opened.off) return row.append(make("small", "", opened.off));
+  const send = async (tag, undo) => {
+    try {
+      draw((await (await post("/api/feedback", { ref: opened.ref, tag, undo })).json()).given, undo ? "" : tag);
+    } catch (error) {
+      toast(error.message, true);
+    }
+  };
+  const draw = (given, noted) => {
+    row.replaceChildren(...Object.entries(FEEDBACK_TAGS).map(([tag, name]) => {
+      const chip = button(name, () => send(tag, given.includes(tag)), given.includes(tag) ? "on" : "");
+      chip.setAttribute("aria-pressed", String(given.includes(tag)));
+      return chip;
+    }));
+    if (!noted) return;
+    const note = make("small", "", `Noted: ${FEEDBACK_TAGS[noted]}. `);
+    note.setAttribute("role", "status");
+    note.append(button("Undo", () => send(noted, true), "quiet"));
+    row.append(note);
+  };
+  draw(opened.given);
 }
 
 /* One answer read out, with Jarvis's voice from the PC or else the phone's own. A second tap stops it.
@@ -153,21 +205,48 @@ async function readAloud(text, node) {
   window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));
   node.classList.add("did");
   const over = () => reading === mine && stopReading();
+  const onlyShown = (why) => {
+    if (reading !== mine) return;
+    over();
+    voiceNote(node, "text");
+    toast(why);
+  };
+  let said = { voice: "text", language: "" };
   try {
-    const answer = await post("/api/speak", { text: spoken });
+    const answer = await post("/api/speak", { text: spoken, v: 2 });
+    said = saidBy(answer);
     const sound = answer.status === 204 ? null : await answer.blob();
     if (reading !== mine) return;
-    if (!sound?.size) throw new Error("no voice from the PC");
-    mine.player.src = URL.createObjectURL(new Blob([sound], { type: "audio/mpeg" }));
-    mine.player.onended = mine.player.onerror = over;
-    await mine.player.play();
+    if (sound?.size) {
+      mine.player.src = URL.createObjectURL(new Blob([sound], { type: "audio/mpeg" }));
+      mine.player.onended = over;
+      mine.player.onerror = () => onlyShown("That sound didn't play. Tap Read aloud to try once more.");
+      await mine.player.play();
+      return voiceNote(node, "pc", said.language);
+    }
   } catch {
-    if (reading !== mine || !window.speechSynthesis) return over();
-    const line = (mine.line = new SpeechSynthesisUtterance(spoken));
-    line.lang = state?.language || "en";
-    line.onend = line.onerror = over;
-    speechSynthesis.speak(line);
+    return onlyShown("The voice didn't come through. Tap Read aloud to try once more.");
   }
+  const voice = said.voice === "phone" ? await ownVoice(said.language) : null;
+  if (reading !== mine) return;
+  if (!voice) {
+    return onlyShown(said.voice === "phone" ? "This phone has no voice of its own for this language. The answer is on the screen."
+      : "Local voice unavailable on the phone. The answer is on the screen.");
+  }
+  const line = (mine.line = new SpeechSynthesisUtterance(spoken));
+  line.voice = voice;
+  line.lang = voice.lang;
+  line.onend = line.onerror = over;
+  speechSynthesis.speak(line);
+  voiceNote(node, "phone", said.language);
+}
+
+/* Beside Read aloud: which voice read this answer. */
+function voiceNote(node, voice, language) {
+  const acts = node.parentElement;
+  if (!acts) return;
+  const note = acts.querySelector(".voice-kind") || acts.appendChild(make("small", "voice-kind"));
+  note.textContent = voiceLabel(voice, language);
 }
 
 const SLOW_MS = 60000;
@@ -216,8 +295,9 @@ function showReply(pending, text, requestId) {
   pending.className = "msg jarvis new";
   pending.removeAttribute("aria-busy");
   renderReply(pending, text);
-  addActs(pending, text);
+  addActs(pending, text, requestId);
   if (follow) bringIntoView(pending);
+  if (pending.call !== call.id) return; // the answer to a call that ended is shown, never spoken in the next
   if (forCall === "1") callSpeak(text);
   if (forCall === "live") callWords(spokenPart(text));
 }
@@ -679,6 +759,7 @@ function drawChat() {
   if (was && !earlier && state.chat.at(-1)?.role === "you") {
     const pending = addMessage("jarvis waiting", "Thinking…", false);
     if (was.dataset.call) pending.dataset.call = was.dataset.call;
+    pending.call = was.call;
     if (last) waiting.set(last, pending);
     if (call.turn) call.turn.pending = pending;
     if (call.orphan) call.orphan = pending;

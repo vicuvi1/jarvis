@@ -25,6 +25,7 @@ import app.jarvis.phone.logic.waitBeforeTry
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.audio.JavaAudioDeviceModule
 import kotlin.math.sqrt
+import kotlin.random.Random
 
 private const val LEVEL_EVERY = 8 // pieces of 10 ms of sound: the ring on the page moves twelve times a second
 
@@ -55,13 +56,13 @@ class LineService : Service() {
         private var wanted: Wanted? = null
 
         /** Only while the app is in front: Android's rule for starting the microphone. */
-        fun start(context: Context, origin: String, token: String, byName: Boolean) {
-            wanted = Wanted(origin, token, byName)
+        fun start(context: Context, origin: String, token: String, byName: Boolean, n: Int = 0) {
+            wanted = Wanted(origin, token, byName, n)
             context.startForegroundService(Intent(context, LineService::class.java))
         }
     }
 
-    private class Wanted(val origin: String, val token: String, val byName: Boolean)
+    private class Wanted(val origin: String, val token: String, val byName: Boolean, val n: Int)
 
     var session: Session? = null
         private set
@@ -127,13 +128,14 @@ class LineService : Service() {
             startForeground(LISTENING_NOTICE, notices.listening(first), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (_: RuntimeException) { // Android says no: the app isn't in front, or has no microphone permission
             session = null
-            toPage?.invoke(ToPage.notOpened(0, getString(R.string.open_first)))
+            asked = null
+            toPage?.invoke(ToPage.notOpened(0, getString(R.string.open_first), want.n))
             return stopSelf()
         }
         notices.dropOffer()
         if (want.byName) {
             kept.listening = true
-            toPage?.invoke(ToPage.opened())
+            toPage?.invoke(ToPage.opened(want.n))
         }
         sounds.addOnModeChangedListener(mainExecutor, phoneCalls)
         networks.registerDefaultNetworkCallback(network)
@@ -195,11 +197,11 @@ class LineService : Service() {
         took(Happened.Dropped(status, problem))
         if (session?.phase == Phase.OVER) {
             if (status == NOT_PAIRED) toPage?.invoke(ToPage.unpaired()) // the PC has forgotten this phone
-            else if (!before.joinedOnce) toPage?.invoke(ToPage.notOpened(status, problem))
+            else if (!before.joinedOnce) toPage?.invoke(ToPage.notOpened(status, problem, asked?.n ?: 0))
             else if (problem.isNotEmpty()) toPage?.invoke(ToPage.toast(problem, bad = true))
             return end(byUser = before.joinedOnce)
         }
-        main.postDelayed(callAgain, waitBeforeTry(tries))
+        main.postDelayed(callAgain, waitBeforeTry(tries, Random.nextDouble()))
         tries += 1
     }
 
@@ -208,7 +210,7 @@ class LineService : Service() {
         val before = session ?: return
         val after = before.after(event)
         session = after
-        if (after.phase == Phase.ON && !before.joinedOnce && !after.byName) toPage?.invoke(ToPage.opened())
+        if (after.phase == Phase.ON && !before.joinedOnce && !after.byName) toPage?.invoke(ToPage.opened(asked?.n ?: 0))
         if (after.phase == Phase.PAUSED) {
             main.removeCallbacks(callAgain)
             endLine()

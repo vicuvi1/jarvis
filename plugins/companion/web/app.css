@@ -217,6 +217,13 @@ a.button { display: flex; align-items: center; justify-content: center; backgrou
 .acts button { width: 44px; padding: 0; border: 0; border-radius: var(--r-full); color: var(--muted); }
 .acts svg { width: 19px; height: 19px; }
 .acts .did { color: var(--accent); }
+/* Feedback on an answer (round 3, 09) */
+.acts .more { font-size: var(--fs-title); line-height: 1; }
+.feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 10px; }
+.feedback button { min-height: 44px; padding: 0 14px; border-radius: var(--r-full); font-size: var(--fs-small); }
+.feedback button.on { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+.feedback small { flex: 1 0 100%; }
+.feedback small button { margin-left: 4px; }
 
 /* The written part of an answer (ui/web/answer.js makes it) */
 .msg p, .msg ul, .msg ol, .msg blockquote, .msg h4 { margin: 0 0 0.7em; }
@@ -413,14 +420,20 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 #screen-picture.large { width: auto; max-width: none; height: 100%; }
 
 /* Calling Jarvis. The shape is Jarvis's mark; it moves only while a call is on */
-#call-screen { position: fixed; inset: 0; width: 100%; height: 100%; padding: calc(8px + var(--safe-top)) 24px calc(28px + var(--safe-bottom)); background: var(--bg); animation: rise 0.3s var(--ease); }
-#call-screen[open] { display: flex; flex-direction: column; align-items: center; }
+/* The call's screen. Top: back to the chat, whether the PC hears you, which way the call goes. Middle (it
+   scrolls when the text is large or the phone lies on its side): what Jarvis is doing, the microphone, the
+   last words of both. Bottom: the buttons, always on the screen, above the phone's own bar. */
+#call-screen { position: fixed; inset: 0; width: 100%; height: 100%; padding: calc(4px + var(--safe-top)) 20px calc(16px + var(--safe-bottom)); background: var(--bg); animation: rise 0.3s var(--ease); }
+#call-screen[open] { display: flex; flex-direction: column; }
 #call-screen.leaving { animation: rise 0.18s ease-in reverse forwards; }
-#call-hide { align-self: flex-start; margin-left: -12px; }
-#call-shape { position: relative; flex: none; width: min(56vw, 34dvh, 240px); aspect-ratio: 1; min-height: 0; margin: auto 0 0; padding: 0; border: 0; border-radius: 50%; background: none !important; color: var(--accent); }
+.call-top { flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px; }
+#call-hide { flex: none; margin-left: -12px; }
+#call-pc { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-small); font-weight: 600; }
+.call-middle { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; padding: 4px 0 8px; }
+#call-shape { position: relative; flex: none; width: min(40vw, 22dvh, 160px); aspect-ratio: 1; min-height: 0; margin: auto 0 0; padding: 0; border: 0; border-radius: 50%; background: none !important; color: var(--accent); }
 #call-shape i { position: absolute; border-radius: 50%; }
 #call-shape i:nth-child(1) { inset: 0; border: 2px solid; opacity: 0.3; transition: transform 0.14s linear; }
-#call-shape i:nth-child(2) { inset: 20%; border: 0.5rem solid; }
+#call-shape i:nth-child(2) { inset: 20%; border: 0.4rem solid; }
 #call-shape i:nth-child(3) { inset: 41%; background: currentColor; }
 #call-shape:is([data-state="listening"], [data-state="hearing"]) { color: var(--listening); }
 #call-shape:is([data-state="listening"], [data-state="hearing"]) i:nth-child(1) { transform: scale(calc(1 + var(--level, 0) * 0.28)); }
@@ -431,9 +444,22 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 #call-shape[data-state="speaking"] i:nth-child(3) { animation: think 0.95s ease-in-out infinite; }
 @keyframes think { 50% { transform: scale(0.82); opacity: 0.55; } }
 @keyframes speak { from { transform: scale(0.72); opacity: 0.55; } to { transform: scale(1.2); opacity: 0; } }
-#call-state { margin-top: 36px; font: 400 var(--fs-heading)/1.3 var(--serif); text-align: center; }
-#call-words { max-width: 30ch; min-height: 4.4em; margin: 10px 0 auto; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; color: var(--muted); text-align: center; }
-#hang-up { flex: none; min-width: 132px; min-height: 56px; border-color: var(--line); border-radius: var(--r-full); font-size: var(--fs-body); }
+#call-state { margin: 18px 0 0; font: 400 var(--fs-heading)/1.3 var(--serif); text-align: center; }
+#call-mic { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; color: var(--muted); font-size: var(--fs-small); font-weight: 600; }
+#call-meter { width: 48px; height: 6px; overflow: hidden; border-radius: var(--r-full); background: var(--line); }
+#call-meter i { display: block; width: calc(var(--level, 0) * 100%); height: 100%; background: var(--listening); }
+#call-screen:not([data-mic="on"]) #call-meter { display: none; }
+.path { flex: none; padding: 2px 10px; border-radius: var(--r-full); background: var(--accent-soft); color: var(--muted); font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
+.path[data-path="live"] { color: var(--listening); }
+.voice-kind { color: var(--muted); font-size: var(--fs-small); }
+.acts .voice-kind { align-self: center; margin-left: 4px; }
+#call-voice { margin: 6px 0 0; }
+#call-you, #call-words { max-width: 32ch; margin: 12px 0 0; font-size: var(--fs-title); line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
+#call-you { color: var(--muted); }
+#call-words { color: var(--text); margin-bottom: auto; }
+.call-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding-top: 8px; }
+.call-actions button { flex: none; min-width: 48px; min-height: 48px; border-radius: var(--r-full); }
+#hang-up { min-width: 132px; min-height: 56px; border-color: var(--line); font-size: var(--fs-body); }
 #hang-up.on { border-color: transparent; background: var(--danger-soft); color: var(--danger); }
 /* A phone that lies nearby, often in the dark: little light, and an answer that can be read from a distance */
 :root .nearby { --bg: #0c0b0a; }
@@ -442,16 +468,14 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 /* While it waits for the name the outer ring breathes, slowly, so the screen shows it is alive */
 .nearby #call-shape[data-state="waiting"] i:nth-child(1) { animation: breathe 5s ease-in-out infinite; }
 @keyframes breathe { 50% { transform: scale(1.12); opacity: 0.6; } }
-.nearby #call-words { display: block; max-width: 34ch; max-height: 40dvh; overflow-y: auto; color: var(--soft); font: 400 var(--fs-title)/1.5 var(--serif); }
+.nearby #call-words { max-width: 34ch; color: var(--soft); font: 400 var(--fs-title)/1.5 var(--serif); }
 
 @media (max-height: 520px) {
   #start .mark, .day { display: none; }
   #hello { margin-top: 0; font-size: var(--fs-heading); }
-  #call-screen[open] { flex-flow: row wrap; justify-content: center; align-content: center; gap: 0 28px; }
-  #call-hide { position: absolute; top: calc(8px + var(--safe-top)); left: 24px; }
-  #call-shape { width: 30dvh; margin: 0; grid-row: span 3; }
-  #call-state { margin-top: 0; }
-  #call-words { min-height: 0; margin: 0; }
+  #call-shape { width: 20dvh; margin-top: 0; }
+  #call-state { margin-top: 6px; font-size: var(--fs-title); }
+  #call-you, #call-words { margin-top: 6px; }
 }
 .typing #start .mark, .typing .day { display: none; }
 .typing #hello { margin-top: 0; }

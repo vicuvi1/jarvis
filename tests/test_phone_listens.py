@@ -17,7 +17,9 @@ from tests.test_live_call import (  # noqa: F401
     Hears,
     LoudnessVad,
     Phone,
+    all_hung_up,
     desk,
+    keep_trace,
     until,
 )
 from tests.test_phone_app import app  # noqa: F401
@@ -136,10 +138,12 @@ async def test_the_page_listens_until_it_is_switched_off(companion, app, tmp_pat
 
     def go(phone):
         page = phone.page
+        page.evaluate("localStorage.setItem('jarvis-trace', '1')")
         page.click("#listen")
         expect(page.locator("#call-words")).to_contain_text("Put the phone near you")
         expect(page.locator("#chat .msg.you")).to_have_text("What time is it?", timeout=20000)
         expect(page.locator("#call-words")).to_have_text("Ten past six.")
+        keep_trace(page, "by-name")
         assert page.evaluate("getComputedStyle($('call-screen')).backgroundColor") == "rgb(12, 11, 10)", "hardly any light"
         page.keyboard.press("Escape")  # it goes on, and the chat says so
         expect(page.locator("#call-screen")).to_be_hidden()
@@ -159,9 +163,11 @@ async def test_the_page_listens_until_it_is_switched_off(companion, app, tmp_pat
         expect(page.locator("#connection")).to_have_text("Connected")
         assert not page.evaluate("call.on")
 
-    await use(companion, USUAL, go, args=(*FAKE_MICROPHONE, f"--use-file-for-fake-audio-capture={tmp_path / 'mic.wav'}"))
+    try:
+        await use(companion, USUAL, go, args=(*FAKE_MICROPHONE, f"--use-file-for-fake-audio-capture={tmp_path / 'mic.wav'}"))
+    finally:
+        await all_hung_up(calls, running)
     assert all(offers) and len(offers) == 4
-    await asyncio.gather(*running)
 
 
 async def test_the_listening_page_fits_the_smallest_phone_and_says_what_is_wrong(companion, app):  # noqa: F811

@@ -23,7 +23,7 @@ from voice.speech import LANGUAGES
 
 async def call_socket(companion, headers):  # noqa: F811
     ticket = (await (await companion.client.post("/api/call/ticket", headers=headers)).json())["ticket"]
-    ws = await companion.client.ws_connect(f"/api/call/ws?ticket={ticket}")
+    ws = await companion.client.ws_connect(f"/api/call/ws?ticket={ticket}&v=2")  # a page that knows the voice rules
     assert (await ws.receive_json())["state"] == "listening"
     return ws
 
@@ -45,7 +45,7 @@ async def on_a_call(companion, monkeypatch):  # noqa: F811
     async def on_ask(question):
         companion.asked.append(question)
 
-    async def speak(text):
+    async def speak(text, language=""):
         return b""
 
     monkeypatch.setattr(companion, "speak", speak)

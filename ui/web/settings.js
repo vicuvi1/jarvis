@@ -612,6 +612,7 @@ function fillAlerts() {
   const phoneKinds = phoneAlertKinds(prefs.alerts_phone);
   for (const box of document.querySelectorAll("#alerts_phone input")) box.checked = phoneKinds.includes(box.value);
   $("speak-phone").checked = !!prefs.speak_phone_questions;
+  $("phone-own-voice").checked = !!prefs.phone_own_voice;
   clearTimeout(quietTimer);
   const until = prefs.alerts_until * 1000;
   const paused = until > Date.now();
@@ -650,5 +651,6 @@ for (const b of document.querySelectorAll("[data-pause]")) b.onclick = () => sav
 for (const box of document.querySelectorAll("#alerts_phone input")) box.onchange = () =>
   saveAlert("alerts_phone", [...document.querySelectorAll("#alerts_phone input:checked")].map(b => b.value));
 document.getElementById("speak-phone").onchange = () => saveAlert("speak_phone_questions", $("speak-phone").checked);
+document.getElementById("phone-own-voice").onchange = () => saveAlert("phone_own_voice", $("phone-own-voice").checked);
 for (const c of document.querySelectorAll("[data-alert]")) c.onchange = () =>
   saveAlert(c.dataset.alert, c.id === "mini_seconds" ? Number(c.value) : c.value);

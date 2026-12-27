@@ -144,7 +144,7 @@ def main_screen():
 # conversation again, as after any restart).
 NO_RESTART = {"quiet_full_screen", "box_key", "sync_folder", "live_words", "talk_button", "read_key", "dictation_key",
               "explain_key", "stop_key", "graphics", "intelligence",
-              "trust_youtube", "trust_wikipedia", "speak_phone_questions", "alerts_phone", "custom_words",
+              "trust_youtube", "trust_wikipedia", "speak_phone_questions", "phone_own_voice", "alerts_phone", "custom_words",
               "alerts_voice", "alerts_desktop", "short_answers", "modes", "mode", "mode_before", "layout", "talk_look",
               "mini_mode", "mini_corner", "mini_seconds", "mini_window", "guide_done", "daily_limit", "pause_paid_jobs",
               "corrections", "keep_history", "providers", "brain", "jobs_brain", "instant_commands", "never_upgrade",
@@ -388,7 +388,7 @@ class Api:
             if not (isinstance(value, list) and set(value) <= set(alerts.CATEGORIES)):
                 raise ValueError("Unknown alert option")
             value = [c for c in alerts.CATEGORIES if c in value]
-        elif key in ("speak_phone_questions", "quiet_full_screen") and isinstance(value, bool):
+        elif key in ("speak_phone_questions", "phone_own_voice", "quiet_full_screen") and isinstance(value, bool):
             pass
         elif value not in alerts.OPTIONS.get(key, ()):
             raise ValueError("Unknown alert option")

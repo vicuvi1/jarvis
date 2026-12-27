@@ -15,8 +15,10 @@ from urllib.parse import unquote
 
 from aiohttp import web
 
+from plugins.companion import call_speed
 from plugins.companion.devices import PIN
 from plugins.companion.phone_app import phone_app
+from voice.phone_tts import silent_mp3
 
 WEB = Path(__file__).with_name("web")
 WINDOW = Path(__file__).parents[2] / "ui" / "web"
@@ -30,6 +32,7 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/app.css": ("app.css", "text/css"), "/manifest.json": ("manifest.json", "application/manifest+json"),
           "/sw.js": ("sw.js", "text/javascript"), "/icon.svg": ("icon.svg", "image/svg+xml"),
           "/theme.js": ("theme.js", "text/javascript"), "/in-app.js": ("in-app.js", "text/javascript"), "/call.js": ("call.js", "text/javascript"),
+          "/timing.js": ("timing.js", "text/javascript"),
           **{f"/fonts/SourceSerif4-{name}.woff2": (f"fonts/SourceSerif4-{name}.woff2", "font/woff2")
              for name in ("Latin", "LatinExt", "Italic-Latin", "Italic-LatinExt")}}
 HEADERS = {
@@ -47,6 +50,7 @@ MAX_OFFER = 50_000
 MAX_AUDIO = 5_000_000
 MAX_PICTURE = 15_000_000
 MAX_FILE = 100_000_000
+VOICE_RULES = 2  # a page that says so shows an answer without sound instead of reading it out itself
 LOOK_SECS = 2  # how soon a closed page is noticed, so an answer comes as a notification
 BEAT_SECS = 20
 
@@ -159,7 +163,17 @@ def make_app(companion) -> web.Application:
         text = await companion.hear(audio)
         if not text:
             return problem(422, "I couldn't make out any words")
-        return web.json_response({"text": text, "request_id": await companion.ask(request["device"], text)})
+        return web.json_response({"text": text, "request_id": await companion.ask(request["device"], text, route="phone_note")})
+
+    async def feedback_open(request: web.Request):
+        asked = await body(request)
+        return web.json_response(await companion.feedback_open(request["device"], str(asked.get("request_id", ""))[:80]))
+
+    async def feedback(request: web.Request):
+        asked = await body(request)
+        status, answer = await companion.feedback(request["device"], asked.get("ref"), asked.get("tag"),
+                                                  asked.get("undo") is True)
+        return web.json_response(answer) if status == 200 else problem(status, answer["error"])
 
     async def picture(request: web.Request):
         data = await read_all(request, MAX_PICTURE)
@@ -253,13 +267,18 @@ def make_app(companion) -> web.Application:
         return web.json_response({"said": await companion.cancel(request.match_info["job_id"])})
 
     async def speak(request: web.Request):
-        text = str((await body(request)).get("text", "")).strip()
+        asked = await body(request)
+        text = str(asked.get("text", "")).strip()
         if not text:
             return problem(400, "Nothing to say")
-        audio = await companion.speak(text[:1500])
-        if not audio:
-            return web.Response(status=204)
-        return web.Response(body=audio, content_type="audio/mpeg")
+        said = await companion.say(text[:1500], request["device"])
+        how = {"X-Jarvis-Voice": said["voice"], "X-Jarvis-Language": said["language"]}
+        if said["audio"]:
+            return web.Response(body=said["audio"], content_type="audio/mpeg", headers=how)
+        if asked.get("v") != VOICE_RULES and (quiet := silent_mp3()):
+            # A page from before the voice rules reads "no sound" out with any voice its browser has
+            return web.Response(body=quiet, content_type="audio/mpeg")
+        return web.Response(status=204, headers=how)
 
     async def nodes(request: web.Request):
         return web.json_response({"nodes": companion.nodes_list()})
@@ -340,6 +359,10 @@ def make_app(companion) -> web.Application:
         status, payload = companion.issue_call_ticket(request["device"])
         return web.json_response(payload, status=status)
 
+    async def call_timing(request: web.Request):
+        """How long a sentence call's answer took, measured by the phone: a few numbers."""
+        return web.Response(status=call_speed.take_timing(companion, await body(request)))
+
     async def call_offer(request: web.Request):
         """The phone offers a live line (WebRTC); the answer joins both sides."""
         offer = await body(request)
@@ -360,6 +383,8 @@ def make_app(companion) -> web.Application:
         companion.register_socket(device["id"], ws)
         active_turn: asyncio.Task | None = None
         active_request_id: str = ""
+        plays_pieces = False  # the page said it plays an answer's sound in pieces (call_speed.py)
+        knows_voice_rules = request.query.get("v") == "2"  # else "no sound" would be read by the browser's voice
 
         async def cancel_turn(*, drop_owner: bool = False):
             nonlocal active_turn, active_request_id
@@ -413,11 +438,10 @@ def make_app(companion) -> web.Application:
                     companion.reply_on_stream(device["id"], req_id, reply)
                     return
                 await ws.send_json({"type": "reply_text", "request_id": req_id, "text": reply})
-                mp3 = await companion.speak(reply)
-                if mp3:
-                    await ws.send_json({"type": "status", "state": "speaking", "request_id": req_id})
-                    await ws.send_bytes(mp3)
-                await ws.send_json({"type": "audio_end", "request_id": req_id, "has_audio": bool(mp3)})
+                sounded, said = await call_speed.send_voice(companion, ws, reply, req_id, device, plays_pieces,
+                                                            knows_voice_rules)
+                await ws.send_json({"type": "audio_end", "request_id": req_id, "has_audio": sounded,
+                                    "voice": said["voice"], "language": said["language"]})
                 await ws.send_json({"type": "status", "state": "listening"})
             except asyncio.CancelledError:
                 raise
@@ -450,6 +474,8 @@ def make_app(companion) -> web.Application:
                     kind = data.get("type")
                     if kind == "ping":
                         await ws.send_json({"type": "pong"})
+                    elif kind == "can":
+                        plays_pieces = data.get("pieces") is True
                     elif kind == "interrupt":
                         await cancel_turn(drop_owner=True)
                         await ws.send_json({"type": "status", "state": "listening"})
@@ -473,8 +499,11 @@ def make_app(companion) -> web.Application:
     app.router.add_post("/api/voice", voice)
     app.router.add_post("/api/speak", speak)
     app.router.add_post("/api/call/ticket", call_ticket)
+    app.router.add_post("/api/call/timing", call_timing)
     app.router.add_get("/api/call/ws", call_ws)
     app.router.add_post("/api/call/offer", call_offer)
+    app.router.add_post("/api/feedback/open", feedback_open)
+    app.router.add_post("/api/feedback", feedback)
     app.router.add_post("/api/picture", picture)
     app.router.add_get("/api/events", events)
     app.router.add_get("/api/knowledge", knowledge_search)

@@ -3,6 +3,7 @@ microphone, speech recognition, the voice detector, the speech models and the PC
 import asyncio
 import fractions
 import json
+import os
 import time
 import wave
 from types import SimpleNamespace
@@ -115,6 +116,32 @@ class Phone:
 
     def hears_jarvis(self, within=0.15) -> bool:
         return bool(self.loud_at) and time.monotonic() - self.loud_at[-1] < within
+
+
+def keep_trace(page, name: str):
+    """The line's steps of this run (live.js, "jarvis-trace"), in order, with a joined line in them. With
+    JARVIS_TRACE_FOLDER set they are also written there, for comparing runs and machines."""
+    trace = page.evaluate("window.lineTrace || []")
+    steps = [one["step"] for one in trace if one["try"] == 1]
+    order = ["microphone ready", "offer made", "the PC answered 2xx", "answer taken", "joined"]
+    assert [step for step in steps if step in order] == order, steps
+    folder = os.environ.get("JARVIS_TRACE_FOLDER")
+    if folder:
+        with open(os.path.join(folder, f"{name}-{int(time.time() * 1000)}.json"), "w", encoding="utf-8") as file:
+            json.dump(trace, file)
+
+
+async def all_hung_up(calls, running, seconds=10):
+    """The end of a test with real calls, also a failed one: every call hangs up and its task ends within
+    the time, or is cancelled. Without this a call left running keeps pytest from ever finishing."""
+    for call in calls:
+        call.hang_up()
+    if running:
+        _, late = await asyncio.wait(running, timeout=seconds)
+        for task in late:
+            task.cancel()
+        await asyncio.gather(*running, return_exceptions=True)
+        assert not late, f"{len(late)} call(s) did not end within {seconds} s"
 
 
 async def until(true, seconds=10):
@@ -400,6 +427,7 @@ async def test_the_page_calls_talks_calls_back_and_hangs_up(companion, app, tmp_
             window.lines = [];
             const Real = RTCPeerConnection;
             window.RTCPeerConnection = function () { const pc = new Real(); lines.push(pc); return pc; };
+            localStorage.setItem("jarvis-trace", "1");
         }""")
         page.click("#call")
         # The live line itself: a call that fell back to taking turns fails here and says so.
@@ -418,6 +446,7 @@ async def test_the_page_calls_talks_calls_back_and_hangs_up(companion, app, tmp_
             return Boolean(lines.length === 2 && call.live);
         }"""), "the phone called back by itself"
         expect(page.locator("#call-words")).not_to_be_empty()
+        keep_trace(page, "ordinary")
         page.click("#hang-up")
         expect(page.locator("#call-screen")).to_be_hidden()
         assert page.evaluate("lines.every((one) => one.connectionState === 'closed') && !call.live")
@@ -426,8 +455,10 @@ async def test_the_page_calls_talks_calls_back_and_hangs_up(companion, app, tmp_
         expect(page.locator("#toast")).to_contain_text("Private chat is on")
         assert not page.evaluate("call.on")
 
-    await use(companion, USUAL, go, args=(*FAKE_MICROPHONE, f"--use-file-for-fake-audio-capture={tmp_path / 'mic.wav'}"))
-    await asyncio.wait_for(asyncio.gather(*running), 20)
+    try:
+        await use(companion, USUAL, go, args=(*FAKE_MICROPHONE, f"--use-file-for-fake-audio-capture={tmp_path / 'mic.wav'}"))
+    finally:
+        await all_hung_up(calls, running)
     assert len(calls) == 2
 
 

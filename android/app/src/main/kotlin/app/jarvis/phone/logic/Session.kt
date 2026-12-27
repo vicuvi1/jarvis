@@ -57,9 +57,15 @@ const val PRIVATE_CHAT = 403
  * The session after something happened. Listening for the name goes on until the user ends it or the PC
  * no longer knows this phone. A call that never got a line ends (the page then takes turns); one that
  * had a line calls back.
+ *
+ * Which wins when two things happen close together: the user's Stop and a PC that forgot the phone (OVER)
+ * over everything; a phone call (PAUSED) over a line that joins or drops; a dropped line over what the PC
+ * said before. So a "connected" that arrives late never brings an ended session back.
  */
 fun Session.after(event: Happened): Session = when (event) {
-    Happened.Joined -> copy(phase = Phase.ON, pcState = "", problem = "", joinedOnce = true)
+    // What came first wins: an ended session stays ended, and a line that joins during a phone call waits for its end
+    Happened.Joined -> if (phase == Phase.OVER || phase == Phase.PAUSED) this
+    else copy(phase = Phase.ON, pcState = "", problem = "", joinedOnce = true)
     is Happened.PcSaid -> if (phase == Phase.ON && event.state in PC_STATES) copy(pcState = event.state) else this
     is Happened.Dropped -> when {
         phase == Phase.PAUSED || phase == Phase.OVER -> this

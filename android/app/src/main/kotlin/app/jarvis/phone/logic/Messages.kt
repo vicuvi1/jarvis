@@ -1,5 +1,6 @@
 package app.jarvis.phone.logic
 
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -9,12 +10,18 @@ import org.json.JSONObject
  * is dropped: null.
  */
 
+/** Questions of the page that came after 0.9.8: "session" (where the service is) and "settings" (Android's page for this app). */
+val CAN = listOf("session", "settings")
+
 /** What the page asks of the app. */
 sealed interface FromPage {
     data class Look(val dark: Boolean) : FromPage
     data class Microphone(val byName: Boolean) : FromPage
     data object Listens : FromPage
-    data class Open(val byName: Boolean, val token: String) : FromPage
+    /** n: the page's number for this "open"; the answer carries it, so a late one is never taken for the newest. */
+    data class Open(val byName: Boolean, val token: String, val n: Int = 0) : FromPage
+    data object Session : FromPage
+    data object AppSettings : FromPage
     data object Quiet : FromPage
     data object Close : FromPage
     data object Forget : FromPage
@@ -36,7 +43,9 @@ fun readFromPage(text: String): FromPage? {
             "look" -> FromPage.Look(message.getBoolean("dark"))
             "microphone" -> FromPage.Microphone(message.optBoolean("byName"))
             "listens" -> FromPage.Listens
-            "open" -> FromPage.Open(message.optBoolean("byName"), token(message))
+            "open" -> FromPage.Open(message.optBoolean("byName"), token(message), message.optInt("n").coerceAtLeast(0))
+            "session" -> FromPage.Session
+            "settings" -> FromPage.AppSettings
             "quiet" -> FromPage.Quiet
             "close" -> FromPage.Close
             "forget" -> FromPage.Forget
@@ -94,9 +103,14 @@ object ToPage {
 
     fun listens(on: Boolean) = json("listens", "on" to on)
 
-    fun opened() = json("open", "ok" to true)
+    fun opened(n: Int = 0) = json("open", "ok" to true, "n" to n)
 
-    fun notOpened(status: Int, error: String) = json("open", "ok" to false, "status" to status, "error" to error)
+    fun notOpened(status: Int, error: String, n: Int = 0) =
+        json("open", "ok" to false, "status" to status, "error" to error, "n" to n)
+
+    /** Where the service really is, for a page that comes back: on false when nothing listens and no call runs. */
+    fun session(now: Session?) = if (now == null) json("session", "on" to false)
+    else json("session", "on" to true, "byName" to now.byName, "state" to now.stateForPage, "words" to now.words)
 
     fun state(name: String, words: String) = json("state", "state" to name, "words" to words)
 
@@ -108,7 +122,8 @@ object ToPage {
 
     fun unpaired() = json("unpaired")
 
-    fun version(name: String) = json("version", "version" to name)
+    /** can: what the page may ask of this app that an older one would not understand (CAN). */
+    fun version(name: String) = json("version", "version" to name, "can" to JSONArray(CAN))
 
     /** How far the app's own update is. over: it ended without one; problem: why, "" when the user said no. */
     fun update(percent: Int, over: Boolean = false, problem: String = "") =

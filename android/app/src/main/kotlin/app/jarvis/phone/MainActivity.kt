@@ -321,6 +321,8 @@ class MainActivity : ComponentActivity() {
                 bridge.tell(ToPage.listens(kept.listening))
             }
             is FromPage.Open -> open(asked)
+            FromPage.Session -> bridge.tell(ToPage.session(LineService.now?.session))
+            FromPage.AppSettings -> open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
             FromPage.Quiet -> LineService.now?.quiet()
             FromPage.Close -> endLine()
             FromPage.Forget -> endLine()
@@ -334,15 +336,15 @@ class MainActivity : ComponentActivity() {
     private fun open(asked: FromPage.Open) {
         val running = LineService.now
         if (asked.byName && running?.session?.byName == true) { // it listens already: the page only opened again
-            bridge.tell(ToPage.opened())
+            bridge.tell(ToPage.opened(asked.n))
             return running.tellPage()
         }
-        if (!has(Manifest.permission.RECORD_AUDIO)) return bridge.tell(ToPage.notOpened(0, getString(R.string.allow_microphone)))
+        if (!has(Manifest.permission.RECORD_AUDIO)) return bridge.tell(ToPage.notOpened(0, getString(R.string.allow_microphone), asked.n))
         if (!asked.byName) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // a call keeps the screen on
         try {
-            LineService.start(this, origin, asked.token, asked.byName)
+            LineService.start(this, origin, asked.token, asked.byName, asked.n)
         } catch (_: IllegalStateException) { // the page asked while the app wasn't in front
-            bridge.tell(ToPage.notOpened(0, getString(R.string.open_first)))
+            bridge.tell(ToPage.notOpened(0, getString(R.string.open_first), asked.n))
         }
     }
 
