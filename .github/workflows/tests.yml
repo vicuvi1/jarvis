@@ -11,17 +11,44 @@ on:
   schedule:
     - cron: "0 4 * * 1"
   workflow_dispatch:
+    inputs:
+      suite:
+        description: "fast (what every push runs) or all (also the slow tests)"
+        type: choice
+        options: [all, fast]
+        default: all
+  # The release workflow runs these same tests on the tagged commit and publishes only after them.
+  workflow_call:
+    inputs:
+      suite:
+        type: string
+        default: fast
+    outputs:
+      sha:
+        description: The commit the tests ran on
+        value: ${{ jobs.test.outputs.sha }}
+
+permissions:
+  contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  SUITE: ${{ inputs.suite || (github.event_name == 'schedule' && 'all') || 'fast' }}
 
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+      - name: Which commit is tested
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -35,8 +62,8 @@ jobs:
       - name: Lint
         run: python -m ruff check .
       - name: Fast tests
-        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        if: env.SUITE != 'all'
         run: xvfb-run -a python -m pytest -q -p no:cacheprovider -m "not slow and not needs_models and not needs_hardware and not network"
       - name: All tests
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: env.SUITE == 'all'
         run: xvfb-run -a python -m pytest -q -p no:cacheprovider -m "not needs_models and not needs_hardware and not network"

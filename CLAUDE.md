@@ -198,6 +198,9 @@ Haiku, easy to add many plugins over time.
 - Hub and phones (2026-12-26): a picture shared from a phone or Telegram carries `"session"` (the device id, "telegram") and the hub
   (`_shared_pictures`) gives it only to that session's next question. `scripts/restore.py` unpairs every phone in restored data
   (`core/backup.py` `unpair_restored_phones`): an older backup would pair an unpaired phone again. Tests: `tests/test_hub_devices.py`
+- A release is published only after its tests (`release.yml`: jobs `tests` = `tests.yml` as a reusable workflow on the tagged commit,
+  `installer`, `publish`): `scripts/release_gate.py` says yes only for a version tag whose tests ended "success" with tests, tag and
+  installer of one commit. "Run workflow" on a branch builds without publishing. Tests: `tests/test_release_gate.py`
 - Before a release (`scripts/check_phone_app.py`, used by `.github/workflows/release.yml`): exactly one `phone/Jarvis-<x.y.z>.apk`, not
   newer than the release, its SHA-256 printed. `tests/test_release_evidence.py` also checks the inner parts of edge-tts that
   `voice/edge.py` uses and that the installed package says the checkout's version. The `engine` test fixture ends what is
@@ -589,6 +592,9 @@ Each plugin = folder `plugins/<name>/` with:
 - Your own instant commands (`core/instant.py`, setting `instant_commands`, table `instant_ideas`): a sentence that led to one
   safe tool call with the same arguments three times is offered as instant in the talk log; the router then runs that tool without
   Claude, after every plugin's intents. Follow-ups ("and tomorrow?") reuse the last clock, weather or timer intent (`follow_up`)
+  Only the end of the very answer Claude gave counts: `RouterProcessor.model_turn` is (request id, sentence), set when a sentence
+  is left to Claude and cleared by every new turn and Stop; the engine calls `answered(request_id)`, and the bridge keeps a
+  tool's result in `confirm.ran` only while its own request is still the open one. Tests: `tests/test_instant_offer.py`
 - Why this AI: `assistant_end` carries `why` (`why()` in `brain/pipeline.py`); "not for questions like this" saves the kind in
   setting `never_upgrade`, which `choose` respects. Bus topic `"memories_used"`: which memories share words with the answer
 - Reviews: `briefing__evening` and `briefing__week` gather everything in one call; the settings `evening_review` and

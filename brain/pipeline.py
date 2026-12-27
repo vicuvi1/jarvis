@@ -184,6 +184,9 @@ class RouterProcessor(FrameProcessor):
         self.cheapest = False
         self.last_question = ""
         self.offered = ""  # the sentence Jarvis just offered to make instant
+        # The question Claude is answering now, as (request id, sentence): only the end of that
+        # very answer counts for an instant command (answered). None: no answer of Claude's is due.
+        self.model_turn: tuple[str, str] | None = None
         self.spent: float | None = 0.0
         self.request = ""
         self.incoming_request_id = ""
@@ -254,6 +257,7 @@ class RouterProcessor(FrameProcessor):
         self.confirm.ran = []
         self.confirm.request_id = self.incoming_request_id or new_id()
         self.incoming_request_id = ""
+        self.model_turn = None
         await self.start_fresh_after_a_break()
         if self.written:
             await self.push_frame(LLMMessagesAppendFrame(run_llm=False, messages=[
@@ -347,12 +351,11 @@ class RouterProcessor(FrameProcessor):
                     goal = text + "\nCheck independent sources and flag disagreements or missing evidence."
                     args = {"goal": goal} | ({"budget": budget} if budget else {})
                     result = await manager.run_tool("tasks__start", args)
-                    self._pending_instant_check = False
                     self.on_handled("instant", "tasks")
                     await self.say(text, result.content if result.is_error else RESEARCH_STARTED)
                     return True
             await self.select_model(choice)
-            self._pending_instant_check = True
+            self.model_turn = (self.confirm.request_id, "" if THINK_HARDER.match(text) else text)
             if budget:
                 self.request += (f"\n[The user allows ${budget:g} for this. If you start a background "
                                  f"job for it, pass budget {budget:g} to tasks__start.]")
@@ -361,7 +364,6 @@ class RouterProcessor(FrameProcessor):
                                  "the project when unclear. Wait for its confirmation.]")
             await self.refresh_system_prompt()
             return False
-        self._pending_instant_check = False
         self.on_handled("instant", reply.plugin)
         await self.say(text, reply.text)
         return True
@@ -386,6 +388,7 @@ class RouterProcessor(FrameProcessor):
     async def stop_playback(self):
         """Stop: anything that began to play since the turn opened is cut too. Only playback:
         a background job or an action already running is not cancelled here."""
+        self.model_turn = None
         if self.interrupt_on_stop:
             await self.broadcast_interruption()
 
@@ -446,19 +449,21 @@ class RouterProcessor(FrameProcessor):
                              "You can undo it under Insights in the talk log.")
         return True
 
-    async def answered(self):
-        """Claude's answer is complete: note which tool gave it, and offer once to skip Claude for a
-        sentence that always gets the same one (core/instant.py)."""
-        if not getattr(self, "_pending_instant_check", False):
+    async def answered(self, request_id: str = ""):
+        """Claude's answer to the request with this id is complete: note which tool gave it, and
+        offer once to skip Claude for a sentence that always gets the same one (core/instant.py).
+        Any other end (an instant reply, a second end, an answer a newer turn or a Stop cut off,
+        another device's reply) changes nothing."""
+        if not self.model_turn or self.model_turn[0] != request_id:
             return
-        self._pending_instant_check = False
+        question, self.model_turn = self.model_turn[1], None
+        ran, self.confirm.ran = self.confirm.ran, []
         manager = self.router.manager
-        if self.private or not self.last_question or not manager.app_settings.get("keep_history"):
+        if self.private or not question or not manager.app_settings.get("keep_history"):
             return
-        instant.notice(manager.db, self.last_question, self.confirm.ran)
-        self.confirm.ran = []
+        instant.notice(manager.db, question, ran)
         for idea in instant.ideas(manager.db, manager.app_settings, new_only=True):
-            if idea["said"] == instant.plain(self.last_question):
+            if idea["said"] == instant.plain(question):
                 instant.mark_offered(manager.db, idea["said"])
                 self.offered = idea["said"]
                 await manager.bus.publish("announce", f"You asked that {idea['times']} times now. Say “make it "

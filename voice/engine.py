@@ -1164,7 +1164,7 @@ class VoiceEngine:
                                                  "channel": request.get("channel", "")})
         answered = getattr(getattr(self.brain, "router", None), "answered", None)
         if answered:
-            await answered()
+            await answered(request.get("request_id", ""))
 
     async def _send_text(self, text: str, how: str = "typed", request: dict | None = None):
         if self.switching_privacy or (self.private and how not in ("typed", "button")):

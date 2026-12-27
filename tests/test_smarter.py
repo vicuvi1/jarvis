@@ -91,23 +91,31 @@ def test_memories_an_answer_used():
 
 
 async def test_jarvis_offers_and_makes_it_instant_by_voice(jarvis):  # noqa: F811
+    """The sentence goes to Claude through the router, Claude's one tool call through the bridge,
+    and the engine ends the answer with its request id (more cases: tests/test_instant_offer.py)."""
     from brain.pipeline import RouterProcessor
+    from brain.tool_bridge import make_handler
 
-    manager, said = jarvis.manager, []
-    processor = RouterProcessor(Router(manager, ConfirmGate()), ConfirmGate(), said.append)
+    manager, said, gate = jarvis.manager, [], ConfirmGate()
+    processor = RouterProcessor(Router(manager, gate), gate, said.append)
     processor.on_handled = lambda *args: None
 
     async def say(text, reply):
         said.append(reply)
 
-    processor.say = say
+    async def nowhere(*frame):
+        pass
+
+    processor.say, processor.push_frame = say, nowhere
     manager.app_settings.set("keep_history", True)
-    manager.db.execute("INSERT INTO instant_ideas VALUES ('is it fine', 'quick__calculate', '{}', 2, ?, 0)",
-                       (json.dumps(["2026-12-01"]),))
-    processor.last_question = "Is it fine?"
-    processor.confirm.ran = [("quick__calculate", {}, SimpleNamespace(
-        content="Yes", is_error=False, untrusted=False, image=None))]
-    await processor.answered()
+    manager.db.execute("INSERT INTO instant_ideas VALUES ('is it fine', 'quick__calculate', ?, 2, ?, 0)",
+                       (json.dumps({"expression": "1 + 1"}), json.dumps(["2026-12-01"])))
+    processor.incoming_request_id = "request-1"
+    assert not await processor.handle("Is it fine?", local=True)
+    handler = make_handler("quick__calculate", manager.tools()["quick__calculate"][1], manager, gate, said.append)
+    await handler(SimpleNamespace(arguments={"expression": "1 + 1"}, result_callback=nowhere,
+                                  tool_call_id="call", context=None, llm=None))
+    await processor.answered("request-1")
     assert "make it instant" in jarvis.announced[-1]
     assert await processor.model_command("Make it instant")
     assert "is it fine" in manager.app_settings.get(instant.SETTING) and "Done." in said[-1]
