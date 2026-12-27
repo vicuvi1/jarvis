@@ -192,6 +192,48 @@ Haiku, easy to add many plugins over time.
   engine. Romanian yes/no/stop words live in `brain/confirm.py`. Patterns must never catch English.
 - Latency: each turn saves endpoint/ack/stt/router/llm/audio/output/interrupt ms in `turns`;
   `scripts/latency_report.py` prints p50/p90 against the phase 5 targets.
+- Voice preview (`voice/profiles.py` `preview_voice`, `preview`): built from the fields as shown (`voice_draft` in `ui/app.py`) with the
+  same `plan_speech` and `make_tts` call as a reply, says who really spoke, saves nothing; the user's names only go to the voice on
+  this PC; a voice that is billed (OpenAI, Cartesia) is not previewed. Tests: `tests/test_voice_preview.py`
+- Hub and phones (2026-12-26): a picture shared from a phone or Telegram carries `"session"` (the device id, "telegram") and the hub
+  (`_shared_pictures`) gives it only to that session's next question. `scripts/restore.py` unpairs every phone in restored data
+  (`core/backup.py` `unpair_restored_phones`): an older backup would pair an unpaired phone again. Tests: `tests/test_hub_devices.py`
+- Before a release (`scripts/check_phone_app.py`, used by `.github/workflows/release.yml`): exactly one `phone/Jarvis-<x.y.z>.apk`, not
+  newer than the release, its SHA-256 printed. `tests/test_release_evidence.py` also checks the inner parts of edge-tts that
+  `voice/edge.py` uses and that the installed package says the checkout's version. The `engine` test fixture ends what is
+  scheduled (`settle`) before it closes the loop
+- A phone call's mode (`call.mode` in `plugins/companion/web/call.js`): "live" (the WebRTC line) or "turns"; when it has to take turns
+  the page says so once. The live page test asserts "live" before it waits for words, so a fallback fails at once
+- The yes card names the decision (`YES_KINDS` in `ui/web/activity.js`: heading and button per tool, else "Before I do this" /
+  "Yes, do it"); a card that is gone never answers again (`answerConfirm`). `email_preview` ends with "No files attached…" when
+  the email's words mention an attachment: `google__gmail_send` sends text only. Tests: `tests/test_decisions.py`
+- A voice part that stopped (`voiceBroken` in `ui/web/app.js`): the headline says "Voice unavailable" and the fault stays until a new
+  start finished ("loading", then "idle"); an "idle" alone never hides it. `showAudioRoute` (settings.js) says which microphone and
+  speakers are really used and why, from the `audio_profile` event's `reason`. Tests: `tests/test_audio_state.py`
+- How a turn ended (`gate.ended_by`: key, smart_turn, silence, hesitation_wait, no_speech, limit, not_my_voice, cancelled) and the last
+  50 turns' notes in memory (`engine.captures`, `_note_capture`: never words, nothing in private chat), counted in Settings > Speed.
+  No event is sent for them. Replayed sequences: `tests/test_turn_endings.py`
+- Which microphone (`voice/audio.py` `resolve_microphone` → index and why): the favourite is the one device with exactly its name, else the
+  one that agrees up to the 31 letters the audio library keeps; several that fit are never guessed between. `apply_gain` limits
+  instead of clipping (only the part that would pass -1 dBFS, 100 ms release; `GAIN_LIMITER = False` is the way back) and
+  `capture_report` gives a recording's numbers, never its sound. Tests: `tests/test_microphone_choice.py`
+- Spent today (`core/usage.py` `spent_today`): the one total for the daily limit, from local midnight, without Growth's calls
+  (Growth has its own limits in `plugins/growth/purse.py`); `budget_reached` and `choose` both use it. A saved `brain` or
+  `jobs_brain` that isn't in the provider list (`providers.missing`) never means Claude: the window says `providers.GONE`, the
+  engine doesn't start, a job fails with the reason. Tests: `tests/test_spend_and_route.py`
+- Where the voice's words go (`voice/speech_plan.py` `plan_speech`, 2026-12-26; no Pipecat in it): the engine, the phone's voice
+  (`voice/phone_tts.py`) and the settings page (`prefs("voice_route")`) all ask it. "Local voice only" builds, probes and prepares no
+  online voice, also for the second language; a service without its key means the voice on this PC, never another company;
+  `TTS_ENGINE` can only narrow the choice. Build an `EdgeVoice` only from a plan. Tests: `tests/test_voice_destinations.py`
+- Mute is not Send: `_cancel_turn` in `voice/engine.py` and `cancel()` on the gates throw an open turn away (key, name, follow-up,
+  dictation, the kept sound); a question whose key was released goes on. Tests: `tests/test_mute_cancels.py`
+- Listening (`listen_choice`): an update never changes a saved `listen_mode` or `speech_chunking`. A new profile holds the key until
+  the guide's "How do you want to talk?"; a profile that listens for the name without having picked it is asked once
+  (`openListenReview` in `prefs.js`, `prefs("listen", mode)`). Tests: `tests/test_listen_choice.py`
+- Useful answer at the speakers (`answer_output_ms`, 2026-12-26): the turn's first device write (`output_ms`) can be an
+  acknowledgement before a tool, so the answer's own sound gets a frame class of its own (`answer_audio` in `voice/echo.py`, like
+  `QuietAudio`) and only its pieces set the marker; unknown stays empty. `core/latency.py` `why_slow` / `explain_slow` (Settings >
+  Speed, "Why was this slow?") name the largest measured part per route, never unmeasured time. Tests: `tests/test_useful_answer_timing.py`
 - Tool choice: `scripts/tool_choice.py` (paid, no tool runs) checks which tool the voice model calls first for the sentences
   in `tests/fixtures/tool_choice_corpus.json`. A new plugin with tools gets a sentence or two there (`--uncovered` lists the
   tools without one); `tests/test_tool_choice.py` checks that no instant command catches them
@@ -834,6 +876,10 @@ Each plugin = folder `plugins/<name>/` with:
 - The simple chat window (`simple.js`, `simple.css`, `body.simple`, layout value `simple`, Ctrl+Shift+S; the user wants both):
   the same page without hologram and tasks. `SIMPLE_PLACES` moves the existing buttons and puts them back, so there is never a
   second copy of a button. The big screen always has the full look. Tests: `tests/test_simple_window.py`
+- The Conversation look (`ui/web/conversation.css`, `body.calm`, layout value `calm` beside `simple`; `chooseLook` in `simple.js`): the
+  simple window made calmer, opt-in. One microphone button (`#ask-main`), the start's extras behind `#brief-button` ("Today"), no task
+  column, and under 900 px the list of places is a menu (`showPlaces`). It only moves and hides: never a second copy of a button.
+  Tests: `tests/test_conversation_look.py`
 - Working on a file together (`files.js`, API method `file(action, id, ...)`, `plugins/documents/lines.py`): Word (.docx), .md and
   .txt files a task made or was given, by id, never by path. Claude only suggests (`documents__suggest_change`, "safe": the
   file stays as it is, table `suggestions`); the user's Keep writes it. A line is only changed when it still has the words it

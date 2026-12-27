@@ -304,6 +304,8 @@ class TimersPlugin(BasePlugin):
                     r"how (?:much time is|long is) left(?: on (?:the|my) timers?)?",
                     r"how much (?:longer|more time)(?: is (?:there|left))? on (?:the|my) timers?",
                     r"(?:what(?:'s| is) the )?time (?:left|remaining) on (?:the|my) timers?",
+                    r"how (?:much longer|much more time|long) (?:does|do) (?:the|my) timers? have(?: left)?",
+                    r"(?:how much|what) time (?:remains|is remaining) on (?:the|my) timers?",
                     r"how long (?:until|till|before) (?:the|my) timer (?:goes off|rings|ends|is done)",
                     r"(?:what|which) (?:timers|reminders) (?:do i have|are (?:running|set))",
                     r"(?:list|show|read) (?:me )?my (?:timers|reminders)",

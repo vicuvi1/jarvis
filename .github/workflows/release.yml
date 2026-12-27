@@ -34,7 +34,8 @@ jobs:
           git fetch origin phone-app
           git restore --source=FETCH_HEAD --worktree -- phone
           Get-ChildItem phone
-          if (-not (Test-Path phone\Jarvis-*.apk)) { exit 1 }
+          python scripts\check_phone_app.py $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Install the locked versions
         shell: pwsh
         run: |

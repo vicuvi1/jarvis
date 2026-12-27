@@ -3,10 +3,9 @@ research, questions that need careful reasoning, and Haiku for everything else.
 No model or web text can opt in: only what the user said or typed at the PC is looked at."""
 import re
 from dataclasses import dataclass, replace
-from datetime import datetime
 
 from brain.prompts import LLM_MODEL
-from core.usage import spend_since
+from core.usage import spent_today  # noqa: F401 - the pipeline and the hub take it from here
 
 HAIKU, SONNET, OPUS = LLM_MODEL, "claude-sonnet-5-6", "claude-opus-5-6"
 NAMES = {HAIKU: "Haiku", SONNET: "Sonnet", OPUS: "Opus"}
@@ -77,11 +76,6 @@ def classify(text: str) -> str:
     if DEEP.search(text):
         return "deep"
     return "everyday"
-
-
-def spent_today(db) -> float:
-    midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-    return sum(spend_since(db, midnight.timestamp()).values())
 
 
 def choose(text: str, settings, spent: float, cheapest: bool = False) -> Choice:

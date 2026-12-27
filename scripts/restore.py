@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core.backup import restore
+from core.backup import restore, unpair_restored_phones
 from core.paths import DATA_DIR
 
 
@@ -38,6 +38,9 @@ def main():
     except ValueError as problem:
         sys.exit(str(problem))
     print(f"Restored. The replaced files are in {aside}.")
+    if phones := unpair_restored_phones(args.data):
+        print(f"{phones} paired phone(s) were unpaired: an older backup doesn't know which ones you "
+              "unpaired since. Say \"pair my phone\" to pair again.")
 
 
 if __name__ == "__main__":

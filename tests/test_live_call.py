@@ -402,6 +402,10 @@ async def test_the_page_calls_talks_calls_back_and_hangs_up(companion, app, tmp_
             window.RTCPeerConnection = function () { const pc = new Real(); lines.push(pc); return pc; };
         }""")
         page.click("#call")
+        # The live line itself: a call that fell back to taking turns fails here and says so.
+        assert page.evaluate("""async () => {
+            for (let i = 0; i < 200 && !call.mode; i++) await new Promise((done) => setTimeout(done, 100));
+            return call.mode; }""") == "live", "the page fell back to voice messages instead of the live line"
         expect(page.locator("#chat .msg.you").first).to_have_text("What time is it?", timeout=20000)
         expect(page.locator("#chat .msg.jarvis").first).to_have_text("Ten past six.")
         expect(page.locator("#call-state")).to_have_text("Listening…", timeout=8000)

@@ -44,7 +44,12 @@ def test_the_broken_page_comes_and_goes(browser):
     send(page, {"type": "broken", "error": "OSError", "message": "The disk is full."})
     page.wait_for_timeout(200)
     assert page.locator("#broken-what").inner_text() == "The disk is full."
+    # Since audio state 08 only a new start that finished takes the fault away ("loading", then
+    # "idle", as the engine sends them): an "idle" alone may have been on its way already.
     send(page, {"type": "status", "value": "idle"})
+    page.wait_for_timeout(200)
+    assert page.locator("#broken").is_visible()
+    send(page, {"type": "status", "value": "loading"}, {"type": "status", "value": "idle"})
     page.wait_for_timeout(200)
     assert not page.locator("#broken").is_visible()
     page.context.close()

@@ -1,0 +1,47 @@
+/* The Conversation look (simple.js, layout value calm): the simple chat window made calmer. One
+   reading column, one microphone button, no ring, the start page's extras behind "Today".
+   Everything here only counts with body.calm; the buttons are the simple window's own. */
+
+.brief-button, .places-button { display: none; }
+.calm .main { --column: min(740px, calc(100% - 40px)); }
+.calm .rail { width: 216px; }
+.calm .hero { display: none; }
+.calm .hero-row { padding: 56px 0 6px; gap: 0; }
+.calm .hero-row .now { color: var(--soft); font: 500 var(--fs-ui)/1.4 var(--font); letter-spacing: 0; }
+.calm .hero-row .hint { color: var(--muted); font-size: var(--fs-small); }
+.calm :is(.chat, .start) { font-size: var(--fs-message); line-height: 1.5; }
+.calm .message.jarvis, .calm .message.user .bubble { font-size: var(--fs-message); line-height: 1.5; }
+
+/* One way to start talking: the button in the typing card. Talking freely and voice mode stay
+   in the list of places, as ordinary lines. */
+.calm #talk-freely { min-height: 44px; margin-bottom: 8px; padding: 0 12px; border: 0; background: none; color: var(--soft); font-weight: 500; }
+.calm #talk-freely::after { content: ""; }
+.calm #talk-freely[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
+.calm .simple-top #stage-button { display: none; }
+.calm .ask-main { display: inline-flex; flex-direction: row; align-items: center; width: auto; min-width: 44px; height: 44px; padding: 0 14px; gap: 8px; white-space: nowrap; }
+.calm .ask-main[data-job="talk"]::after { content: "Hold to talk"; font: 600 var(--fs-ui) var(--font); }
+.calm .simple-tools #pick-file { width: 44px; height: 44px; }
+.calm .simple-top :is(#alerts-button, #mute-button) { width: 44px; min-height: 44px; }
+.calm .simple-top .desk-button { min-height: 44px; }
+.calm .comp { margin-bottom: 14px; }
+.calm :is(button, select, textarea, input, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The start: a greeting and one thing to try. The rest opens with "Today". */
+.calm .brief-button { display: inline-flex; align-self: flex-start; width: auto; align-items: center; min-height: 44px; margin: 6px 0 0; padding: 0 14px; border: 1px solid var(--edge); border-radius: var(--r-md); background: none; color: var(--soft); font: 500 var(--fs-ui) var(--font); cursor: pointer; }
+.calm .brief-button:hover { background: var(--fill); }
+.calm:not(.brief-shown) .start :is(#since, #offers, #pins) { display: none; }
+.calm:not(.brief-shown) .start .ideas > :nth-child(n + 2) { display: none; }
+
+@media (max-width: 900px) {
+  /* The list of chats and places becomes a menu over the conversation (simple.js showPlaces) */
+  .calm .rail { display: none; }
+  .calm.places-shown .rail { display: flex; position: absolute; z-index: 6; left: 0; top: 0; bottom: 0; width: min(280px, 86vw); background: var(--surface-1); border-right: 1px solid var(--hairline); box-shadow: var(--shadow-float); }
+  .calm .places-button { display: inline-flex; align-items: center; position: absolute; z-index: 3; left: 16px; top: 12px; min-height: 44px; padding: 0 14px; border: 1px solid var(--edge); border-radius: var(--r-md); background: none; color: var(--soft); font: 500 var(--fs-ui) var(--font); cursor: pointer; }
+  .calm .hero-row { padding-top: 64px; }
+  .calm .glance { left: 104px; }
+  .calm .main { --column: calc(100% - 36px); }
+  .calm .ask-main[data-job="talk"]::after { content: "Talk"; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .calm * { animation: none !important; transition: none !important; }
+}

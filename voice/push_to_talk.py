@@ -41,11 +41,16 @@ class PushToTalkGate(FrameProcessor):
         self.lead = 0  # samples from just before the key went down
         self.released_at: float | None = None
         self.trailing_ms = None
+        # Why the last turn ended: "key" (released), "cancelled" (Mute), and for a turn without
+        # the key (voice/wake_word.py) "smart_turn", "silence", "hesitation_wait", "no_speech",
+        # "limit" or "not_my_voice". Never what was said.
+        self.ended_by = ""
 
     async def press(self):
         if self.held:
             return
         self.held = True
+        self.ended_by = ""
         self.chunks = list(self.pre_roll)
         self.lead = sum(len(frame.audio) // 2 for frame in self.chunks)
         self.pre_roll.clear()
@@ -57,6 +62,7 @@ class PushToTalkGate(FrameProcessor):
         if not self.held:
             return False
         self.held = False
+        self.ended_by = self.ended_by or "key"
         self.released_at = time.perf_counter()
         self.trailing_ms = None
         speech = self.recording()
@@ -66,6 +72,19 @@ class PushToTalkGate(FrameProcessor):
             await self.push_turn_frame(VADUserStoppedSpeakingFrame())
         await self.push_turn_frame(ProposedUserStoppedSpeakingFrame())
         return speech is not None
+
+    async def cancel(self) -> bool:
+        """Mute: an open turn ends without being sent. What was recorded so far, and the sound
+        kept from just before a turn, is thrown away. True when a turn was open."""
+        was_held = self.held
+        self.held = False
+        self.ended_by = "cancelled"
+        self.chunks.clear()
+        self.pre_roll.clear()
+        self.lead = 0
+        if was_held:
+            await self.push_turn_frame(ProposedUserStoppedSpeakingFrame())
+        return was_held
 
     async def push_turn_frame(self, frame):
         frame.metadata["dictated"] = self.dictated

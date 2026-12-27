@@ -184,6 +184,7 @@ class WakeWordGate(PushToTalkGate):
             await super().press()
             return
         self.by_wake = False
+        self.ended_by = ""  # from here on the key decides
         self.turn_model.clear()
         if self.turn_task:
             self.turn_task.cancel()
@@ -289,6 +290,7 @@ class WakeWordGate(PushToTalkGate):
         self.turn_model.append_audio(apply_gain(said, self.turn_gain_db).tobytes(), True)
 
     async def start_wake_turn(self):
+        self.ended_by = ""
         self.extended = False
         self.extra_left = 0.0
         self.follow_up_until = 0.0
@@ -309,6 +311,7 @@ class WakeWordGate(PushToTalkGate):
         if self.turn_task and self.turn_task is not asyncio.current_task():
             self.turn_task.cancel()
         if self.heard_speech and not await self.sounds_like_user():
+            self.ended_by = "not_my_voice"
             self.held = False
             self.heard_speech = False
             await self.push_frame(ProposedUserStoppedSpeakingFrame())
@@ -318,10 +321,24 @@ class WakeWordGate(PushToTalkGate):
         elif self.heard_speech:
             had_speech = await super().release()
         else:
+            self.ended_by = self.ended_by or "no_speech"
             self.held = False
             await self.push_frame(ProposedUserStoppedSpeakingFrame())
             had_speech = False
         self.on_end(had_speech)
+
+    async def cancel(self) -> bool:
+        """Mute: also forget a turn opened by the name or a follow-up, the time to speak without
+        the key and everything heard lately, so that unmuting starts with nothing."""
+        self.by_wake = False
+        self.turn_model.clear()
+        if self.turn_task and self.turn_task is not asyncio.current_task():
+            self.turn_task.cancel()
+        self.heard_speech = self.speaking = self.extended = False
+        self.follow_up_until = 0.0
+        self.talking_secs = None
+        self.recent = np.zeros(0, dtype=np.int16)
+        return await super().cancel()
 
     async def sounds_like_user(self) -> bool:
         if not self.is_me or not self.chunks:
@@ -333,10 +350,12 @@ class WakeWordGate(PushToTalkGate):
         """Give up if nothing is said after the name, and cap very long turns."""
         await asyncio.sleep(NO_SPEECH_TIMEOUT_SECS)
         if self.by_wake and not self.heard_speech:
+            self.ended_by = "no_speech"
             await self.end_wake_turn()
             return
         await asyncio.sleep(MAX_TURN_SECS - NO_SPEECH_TIMEOUT_SECS)
         if self.by_wake:
+            self.ended_by = "limit"
             await self.end_wake_turn()
 
     async def turn_finished(self, audio: bytes) -> bool:
@@ -354,16 +373,21 @@ class WakeWordGate(PushToTalkGate):
                 self.extra_left = 0.0
             else:
                 self.extra_left -= len(audio) / 2 / SAMPLE_RATE
-                return self.extra_left <= 0
+                return self.ends(self.extra_left <= 0, "hesitation_wait")
         if self.turn_model.append_audio(audio, self.speaking) == EndOfTurnState.COMPLETE:
             if await self.hesitated():
                 self.extra_left = HESITATION_EXTRA_SECS
                 return False
-            return True
+            return self.ends(True, "silence")
         if paused:
             verdict, _ = await self.turn_model.analyze_end_of_turn()
-            return verdict == EndOfTurnState.COMPLETE
+            return self.ends(verdict == EndOfTurnState.COMPLETE, "smart_turn")
         return False
+
+    def ends(self, over: bool, why: str) -> bool:
+        if over:
+            self.ended_by = why
+        return over
 
     async def hesitated(self) -> bool:
         """Once per turn, at the long silence: did the last words trail off ("hmm", "and")?"""

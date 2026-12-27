@@ -7,7 +7,8 @@ last tool result). Two times use other clocks: "endpoint" is the silence the gat
 the start (end of speech to start, counted backwards; unknown for the key and typed questions),
 and interrupt_ms runs from the moment the gate noticed the user talking over Jarvis until
 Jarvis was silent. "output" is the first write to the sound device: when the listener hears it
-is later and not measured.
+is later and not measured. "answer_output" is that write for the useful answer's own sound: it
+differs from "output" when an acknowledgement was spoken before a tool.
 """
 import math
 import sqlite3
@@ -29,6 +30,7 @@ MARKERS = {
     "filler": "the first sound of an acknowledgement spoken before a tool",
     "answer": "the first sound of the useful answer",
     "output": "the first sound written to the sound device",
+    "answer_output": "the first sound of the useful answer written to the sound device",
 }
 # Markers stored as columns <name>_ms of table turns since 2026-12-15 (older ones existed before).
 NEW_TURN_MARKERS = ("request", "tool", "tool_done", "answer_text", "synthesis",
@@ -155,14 +157,16 @@ REPORT = [
      lambda t: True, lambda t: t["interrupt_ms"]),
     ("Instant reply, first sound", 500, None,
      lambda t: t["how"] in SPOKEN and (t["answered_by"] or "").startswith("instant"),
-     lambda t: _plus_endpoint(t, t["output_ms"] or t["audio_ms"])),
+     lambda t: _plus_endpoint(t, first_sound(t))),
     ("Claude reply, first sound", 1000, 1500,
      lambda t: t["how"] in SPOKEN and _by_ai(t),
-     lambda t: _plus_endpoint(t, t["output_ms"] or t["audio_ms"])),
+     lambda t: _plus_endpoint(t, first_sound(t))),
     ("Claude reply, first sound of the useful answer", 1000, 1500,
      lambda t: t["how"] in SPOKEN and _by_ai(t), lambda t: _plus_endpoint(t, t["answer_ms"])),
+    ("Useful answer sent to the speakers", None, None,
+     lambda t: t["how"] in SPOKEN and _answered(t), lambda t: _plus_endpoint(t, useful_write(t))),
     ("Typed question, first sound", None, None,
-     lambda t: t["how"] == "typed" and _by_ai(t), lambda t: t["output_ms"] or t["audio_ms"]),
+     lambda t: t["how"] == "typed" and _by_ai(t), lambda t: first_sound(t)),
     ("Waiting for the end of a hands-free turn", None, None,
      lambda t: t["how"] == "voice", lambda t: t["endpoint_ms"]),
     ("Speech recognition", None, None, lambda t: t["how"] in SPOKEN, lambda t: t["stt_ms"]),
@@ -177,10 +181,11 @@ REPORT = [
     ("Making the voice", None, None, lambda t: _answered(t),
      lambda t: span(t, "answer_synthesis_ms", "answer_ms")),
     ("Sending the answer to the speakers", None, None, lambda t: _answered(t),
-     lambda t: span(t, "answer_ms", "output_ms") if t["answer_ms"] == t["audio_ms"] else None),
+     lambda t: None if useful_write(t) is None or t["answer_ms"] is None
+     or useful_write(t) < t["answer_ms"] else useful_write(t) - t["answer_ms"]),
 ]
 REPORT_COLUMNS = ("how", "answered_by", "error", "endpoint_ms", "ack_ms", "stt_ms", "router_ms",
-                  "llm_ms", "audio_ms", "output_ms", "interrupt_ms",
+                  "llm_ms", "audio_ms", "output_ms", "interrupt_ms", "answer_output_ms",
                   *(f"{name}_ms" for name in NEW_TURN_MARKERS))
 
 
@@ -189,6 +194,21 @@ def span(turn: dict, start: str, end: str):
     if turn.get(start) is None or turn.get(end) is None or turn[end] < turn[start]:
         return None
     return turn[end] - turn[start]
+
+
+def first_sound(turn: dict):
+    """The first write to the sound device, else the first sound made. 0 is a real time."""
+    return turn["output_ms"] if turn["output_ms"] is not None else turn["audio_ms"]
+
+
+def useful_write(turn: dict):
+    """When the useful answer's first sound was written to the sound device. The turn's first
+    write counts only when no acknowledgement was spoken before the answer; else unknown."""
+    if turn.get("answer_output_ms") is not None:
+        return turn["answer_output_ms"]
+    if turn.get("answer_ms") is not None and turn["answer_ms"] == turn.get("audio_ms"):
+        return turn.get("output_ms")
+    return None
 
 
 def _plus_endpoint(turn: dict, ms):
@@ -291,7 +311,11 @@ def breakdown(turn: dict) -> dict | None:
         times["answer"] = times["audio"]
     if times["answer_text"] is None and times["tool"] is None and route == "model":
         times["answer_text"] = times["llm"]
-    output_counts = times["output"] is not None and times["answer"] == times["audio"]
+    if times["answer_output"] is not None:
+        times["output"] = times["answer_output"]
+    elif times["answer"] != times["audio"]:
+        times["output"] = None
+    output_counts = times["output"] is not None
     parts, skipped, previous = [], [], 0
     if turn.get("endpoint_ms") is not None:
         parts.append({"label": "waiting for the end of your sentence",
@@ -349,3 +373,118 @@ def basis_of(turn: dict) -> str:
     if turn.get("how") == "typed":
         return "sending the question"
     return "the start of the turn"
+
+
+# "Why was this slow?": the largest measured part of the recent answers of one route.
+WHY_COLUMNS = ("how", "answered_by", "error", "route", "build", "tts_engine", "cache_hit",
+               "fallback", "endpoint_ms", "stt_ms", "router_ms", "llm_ms", "audio_ms",
+               "output_ms", "interrupt_ms", "answer_output_ms",
+               *(f"{name}_ms" for name in NEW_TURN_MARKERS))
+LOCAL_VOICES = ("kokoro", "piper")
+
+
+def voice_kind(name: str | None) -> str:
+    """Whether the voice ran on this PC, never which service or voice it was."""
+    if not name:
+        return "unknown"
+    return "on this PC" if name.lower().startswith(LOCAL_VOICES) else "online"
+
+
+def why_slow(db: sqlite3.Connection, last: int = 100) -> list[dict]:
+    """Per route, over the last `last` turns that have words kept: how many answers were timed,
+    the median total and the part with the largest median among the measured ones. Time that
+    was not split between markers is counted (`unknown_ms`) but never named as the cause.
+    Turns without a total are counted by why: cancelled (talked over), failed, not_timed."""
+    have = {row[1] for row in db.execute("PRAGMA table_info(turns)")}
+    columns = [column if column in have else f"NULL AS {column}" for column in WHY_COLUMNS]
+    kept = "WHERE COALESCE(text_kept, 1) = 1 " if "text_kept" in have else ""
+    rows = db.execute(f"SELECT {', '.join(columns)} FROM turns {kept}ORDER BY id DESC LIMIT ?",
+                      (last,)).fetchall()
+    routes = {}
+    for row in rows:
+        turn = dict(zip(WHY_COLUMNS, row, strict=True))
+        if turn["how"] not in (*SPOKEN, "typed"):
+            continue
+        info = breakdown(turn)
+        if info is None:
+            continue
+        found = routes.setdefault(info["route"], {
+            "route": info["route"], "turns": [], "parts": {}, "unknown": [], "cancelled": 0,
+            "failed": 0, "not_timed": 0, "to_speakers": 0, "builds": set(), "bases": set(),
+            "voices": set(), "cache_hits": 0, "fallbacks": 0})
+        if info["total"] is None:
+            reason = ("cancelled" if turn["interrupt_ms"] is not None else
+                      "failed" if turn["error"] else "not_timed")
+            found[reason] += 1
+            continue
+        found["turns"].append(info["total"])
+        found["to_speakers"] += info["end"] == "output"
+        found["bases"].add(info["basis"])
+        found["builds"].add(turn["build"] or "unknown")
+        found["voices"].add(voice_kind(turn["tts_engine"]))
+        found["cache_hits"] += bool(turn["cache_hit"])
+        found["fallbacks"] += bool(turn["fallback"])
+        unknown = 0
+        for part in info["parts"]:
+            if part["state"] == "measured":
+                found["parts"].setdefault(part["label"], []).append(part["ms"])
+            elif part["ms"] is not None:
+                unknown += part["ms"]
+        found["unknown"].append(unknown)
+    report = []
+    for found in routes.values():
+        parts = sorted(((round(median(values)), label, len(values))
+                        for label, values in found["parts"].items()), reverse=True)
+        n = len(found["turns"])
+        report.append({
+            "route": found["route"], "n": n, "target": ROUTE_TARGETS.get(found["route"]),
+            "median": round(median(found["turns"])) if n else None,
+            "largest": {"label": parts[0][1], "ms": parts[0][0], "n": parts[0][2]} if parts else None,
+            "parts": [{"label": label, "ms": ms, "n": count} for ms, label, count in parts],
+            "unknown_ms": round(median(found["unknown"])) if n else None,
+            "to_speakers": found["to_speakers"], "cancelled": found["cancelled"],
+            "failed": found["failed"], "not_timed": found["not_timed"],
+            "builds": sorted(found["builds"]), "bases": sorted(found["bases"]),
+            "voices": sorted(found["voices"]), "cache_hits": found["cache_hits"],
+            "fallbacks": found["fallbacks"]})
+    return sorted(report, key=lambda row: -(row["median"] or 0))
+
+
+ROUTE_NAMES = {"instant": "Instant replies", "confirm": "Yes questions", "model": "AI replies",
+               "model+tools": "AI replies with a tool"}
+ENOUGH_TURNS = 30
+
+
+def explain_slow(report: list[dict]) -> list[str]:
+    """why_slow in plain sentences, one per route, the slowest first."""
+    lines = []
+    for row in report:
+        name = ROUTE_NAMES.get(row["route"], row["route"])
+        left_out = [f"{row[key]} {word}" for key, word in
+                    (("cancelled", "cut off"), ("failed", "failed"), ("not_timed", "without a time"))
+                    if row[key]]
+        if not row["n"]:
+            lines.append(f"{name}: none timed yet" + (f" ({', '.join(left_out)})." if left_out else "."))
+            continue
+        target = f", target {row['target'] / 1000:.1f} s" if row["target"] else ""
+        line = f"{name}: {row['n']} timed, median {row['median'] / 1000:.1f} s{target}. "
+        if row["largest"]:
+            largest = row["largest"]
+            line += (f"Most of the measured time went to {largest['label']}: "
+                     f"{largest['ms'] / 1000:.1f} s ({largest['n']} answers). ")
+        else:
+            line += "Where the time went was not measured. "
+        if row["unknown_ms"]:
+            line += f"{row['unknown_ms'] / 1000:.1f} s could not be told apart. "
+        if row["to_speakers"] < row["n"]:
+            line += (f"{row['n'] - row['to_speakers']} end when the sound was ready, "
+                     "not when it reached the speakers. ")
+        line += (f"Counted from {_and(row['bases'])}. Voice {_and(row['voices'])}; "
+                 f"{row['cache_hits']} from the cache, {row['fallbacks']} after a fallback. "
+                 f"Build {_and(row['builds'])}.")
+        if left_out:
+            line += f" Not counted: {', '.join(left_out)}."
+        if row["n"] < ENOUGH_TURNS:
+            line += f" Fewer than {ENOUGH_TURNS} answers: a first look, not a stable figure."
+        lines.append(line)
+    return lines or ["No timed answers yet. Ask a few questions by voice, then try again."]

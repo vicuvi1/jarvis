@@ -76,16 +76,16 @@ from voice.audio import (
     input_devices,
     is_bluetooth_handsfree,
     is_real_microphone,
-    microphone_to_use,
     non_bluetooth_microphone,
+    resolve_microphone,
 )
 from voice.corrections import apply_corrections
 from voice.custom_words import CustomWords, fix_words, parse_words
 from voice.delivery import speak_names
 from voice.dictation import DictationSwitch, clean_up, edit_command, spoken_commands
 from voice.ducking import MusicDucker
-from voice.echo import EchoCancellingTransport, QuietAudio
-from voice.edge import EdgeVoice, LocalReplayFrame, Online, edge_for, edge_voice_for
+from voice.echo import EchoCancellingTransport, QuietAudio, answer_audio
+from voice.edge import EdgeVoice, LocalReplayFrame, Online, plan_speech
 from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
 from voice.live_words import show_words
 from voice.my_voice import MyVoice
@@ -228,6 +228,7 @@ class VoiceEngine:
         # microphone here, and its answer isn't heard here unless the user wants that.
         self.answering_phone = False
         self.quiet_contexts: set[str] = set()
+        self.answer_marks = 0  # one number per answer whose first write is waited for
         self.request: dict = {}
         self.work: Work | None = None
         self.turns = TurnLog(manager.db, lambda: manager.app_settings.get("keep_recordings"),
@@ -241,6 +242,8 @@ class VoiceEngine:
         self.status = "loading"
         self.checking = self.cancel_check = False
         self.device_index = None
+        self.captures: deque[dict] = deque(maxlen=50)  # see _note_capture
+        self.mic_reason = "default"
         self.pair = ""
         self.muted = False
         self.brain = None
@@ -257,6 +260,7 @@ class VoiceEngine:
         self.turn_seq = 0
         self.contexts: OrderedDict[str, dict] = OrderedDict()
         self.tts = None
+        self.speech_plan = None  # voice/edge.py SpeechPlan of the running engine
         # Phase 09/J: how replies are cut for the voice (setting speech_chunking), and the task
         # that makes a few generic replies ahead of time when first_clause is on.
         self.chunking = "first_clause"
@@ -312,6 +316,10 @@ class VoiceEngine:
         self.answering: Work | None = None  # the request Claude is writing the answer to
         self.waiting_for_words: deque[tuple[int, bool]] = deque(maxlen=8)
         self.words_dictated = False
+        # Which press the words being handled belong to, and up to which press Mute threw
+        # dictation away before its words came back.
+        self.words_input = 0
+        self.cancelled_dictation = -1
         self.stopped_contexts: set[str] = set()
         self.played_by = ""
 
@@ -390,10 +398,23 @@ class VoiceEngine:
         if not self.gate:
             return
         self.gate.muted = self.muted or self.checking
-        if self.muted and isinstance(self.gate, WakeWordGate) and self.gate.by_wake:
-            await self.gate.end_wake_turn()
-        elif self.muted:
-            await self._release()
+        if self.muted:
+            await self._cancel_turn()
+
+    async def _cancel_turn(self):
+        """Mute is not Send: a turn that is still open is thrown away, never transcribed or
+        acted on, and dictation whose words are not back yet is not typed. A question that was
+        already sent (the key was released) goes on; Stop is what ends an answer."""
+        self._cancel_live_words()
+        self.cancelled_dictation = self.inputs
+        dictated = self.gate.dictated
+        if not await self.gate.cancel():
+            return
+        if dictated:
+            self._note_capture(False)
+            await self._after_dictation(False)
+        else:
+            self._after_turn(False)
 
     def set_conversation(self, on: bool):
         """Talk freely, without the key or the name, or go back to normal."""
@@ -564,6 +585,9 @@ class VoiceEngine:
         return words
 
     async def _start(self, settings: dict, api_key: str):
+        if providers.missing(settings):
+            # Never Claude in its place: the user chose where their words go.
+            raise ValueError(providers.GONE)
         # The models load in threads while the plugins start.
         began, self.stages = time.perf_counter(), {}
         both = self.both = bool(settings.get("both_languages")) and settings.get("language") in ("en", "ro")
@@ -595,11 +619,14 @@ class VoiceEngine:
                 "so earbuds stay in high-quality A2DP stereo"
             )
             self.device_index = pc_mic["index"]
+            self.mic_reason = "avoided_handsfree"
             self.pair = await asyncio.to_thread(device_pair, self.device_index)
             bt_hfp = False
             pc_mic = None
         language = self.language = settings["language"]
-        edge, edge_mode = edge_for(settings)
+        plan = self.speech_plan = plan_speech(settings, both)
+        edge_mode = plan.mode
+        edge = EdgeVoice(plan.voice, settings["edge_rate"], settings["edge_pitch"]) if plan.voice else None
         transport = self.transport = EchoCancellingTransport(
             LocalAudioTransportParams(
                 audio_in_enabled=True,
@@ -633,6 +660,8 @@ class VoiceEngine:
             "pair": self.pair,
             "bluetooth_hfp": bt_hfp,
             "pc_mic": pc_mic["name"] if pc_mic else "",
+            # Why this microphone (voice/audio.py resolve_microphone, or "avoided_handsfree")
+            "reason": self.mic_reason,
         })
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
@@ -649,12 +678,10 @@ class VoiceEngine:
             stt.on_nothing_heard = self._on_nothing_heard
         if language == "en" and hasattr(tts, "add_text_transformer"):
             tts.add_text_transformer(pronounce_english)
-        if both and hasattr(tts, "second_for"):
-            other = edge_voice_for({**settings, "language": "en" if language == "ro" else "ro"})
-            if other:
-                tts.second = EdgeVoice(other, settings["edge_rate"], settings["edge_pitch"])
-                tts.second_for = is_romanian if language == "en" else lambda text: not is_romanian(text)
-                tts.online = getattr(tts, "online", None) or Online()
+        if both and plan.second and hasattr(tts, "second_for"):
+            tts.second = EdgeVoice(plan.second, settings["edge_rate"], settings["edge_pitch"])
+            tts.second_for = is_romanian if language == "en" else lambda text: not is_romanian(text)
+            tts.online = getattr(tts, "online", None) or Online()
         if hasattr(tts, "style"):
             def style():
                 prefs = self.manager.app_settings
@@ -763,7 +790,9 @@ class VoiceEngine:
 
     def _microphone(self, settings: dict) -> int | None:
         """The device to listen with: the favourite one while it is connected."""
-        return microphone_to_use(settings["input_device"], settings.get("favourite_mic") or "", input_devices())
+        index, self.mic_reason = resolve_microphone(
+            settings["input_device"], settings.get("favourite_mic") or "", input_devices())
+        return index
 
     def _microphone_name(self) -> str:
         return (getattr(self, "pair", None) or "").split(" / ")[0]
@@ -832,6 +861,8 @@ class VoiceEngine:
         """Pre-connect the online Edge TTS WebSocket in parallel while Claude thinks/streams."""
         tts = self.tts
         if not tts or self._phone_is_quiet():
+            return
+        if self.speech_plan and "edge" not in self.speech_plan.places:
             return
         online = getattr(tts, "online", None)
         if online and not online.reachable():
@@ -916,6 +947,7 @@ class VoiceEngine:
         self._cancel_live_words()
         had_speech = await self.gate.release()
         if self.gate.dictated:
+            self._note_capture(had_speech)
             await self._after_dictation(had_speech)
         else:
             self._after_turn(had_speech)
@@ -934,7 +966,7 @@ class VoiceEngine:
                 if recording not in self.waiting_for_words or self.inputs != recording[0]:
                     return
             self.waiting_for_words.remove(recording)
-            self.words_dictated = True
+            self.words_input, self.words_dictated = recording[0], True
         self.on_event({"type": "status", "value": "idle"})
 
     def _dictation_over(self):
@@ -943,6 +975,9 @@ class VoiceEngine:
             self.on_event({"type": "status", "value": "idle"})
 
     def _on_dictated(self, text: str):
+        if self.words_input <= self.cancelled_dictation:
+            self._dictation_over()
+            return
         if command := edit_command(text):
             self.on_event({"type": "dictation", "text": "", "command": command})
             self._dictation_over()
@@ -1116,7 +1151,21 @@ class VoiceEngine:
         self.request = {"request_id": request["request_id"], "channel": request["channel"]}
         self.manager.current_request = dict(self.request)
 
+    def _note_capture(self, had_speech: bool):
+        """How this turn was taken, for "Why wasn't I heard?": the way it opened and ended and
+        a few lengths, kept for the last 50 in memory only. Never words, sound or a voice
+        print, and nothing at all in private chat."""
+        gate = self.gate
+        if self.private or not gate:
+            return
+        capture = {"mode": "dictation" if getattr(gate, "dictated", False) else self.turn_opened_by,
+                   "ended_by": getattr(gate, "ended_by", "") or "key", "had_speech": had_speech,
+                   "waited_ms": getattr(gate, "trailing_ms", None),
+                   "asked_again": bool(getattr(gate, "extended", False))}
+        self.captures.append(capture)
+
     def _after_turn(self, had_speech: bool):
+        self._note_capture(had_speech)
         self._cancel_live_words()
         if not had_speech:
             # A noise can be too short even to reach recognition. Resume only
@@ -1165,6 +1214,7 @@ class VoiceEngine:
                 self.rest = self._unspoken()
         if self.output:
             self.output.on_first_write = None
+            self.output.on_answer_write = None
 
     def _on_wake(self):
         lead = (SPEAKER_BARGE_IN_VAD if getattr(self.gate, "on_speakers", False) else BARGE_IN_VAD).start_secs
@@ -1399,6 +1449,7 @@ class VoiceEngine:
         turn.setdefault("tool", self._ms_since_release())
         if "answer" in turn:
             turn.setdefault("filler", turn.pop("answer"))
+            self._forget_answer_write(turn)
         turn.pop("answer_text", None)
         turn.pop("answer_synthesis", None)
         turn["route"] = "model+tools"
@@ -1431,6 +1482,23 @@ class VoiceEngine:
         if self.turn.get("released") and "ack" not in self.turn:
             self.turn["ack"] = self._ms_since_release()
             self.turns.set(ack_ms=self.turn["ack"])
+
+    def _forget_answer_write(self, turn: dict):
+        """What was taken for the answer was an acknowledgement, or the turn was cut: its sound
+        no longer counts as the answer reaching the sound device."""
+        for name in ("answer_context", "answer_class", "answer_output"):
+            turn.pop(name, None)
+        if self.output:
+            self.output.on_answer_write = None
+        if self.turn is turn:
+            self.turns.set(answer_output_ms=None)
+
+    def _answer_written(self, turn: dict, answer_class: type):
+        """The first piece of the useful answer's own sound was written to the sound device."""
+        if self.turn is not turn or turn.get("answer_class") is not answer_class or "answer_output" in turn:
+            return
+        turn["answer_output"] = self._ms_since_release()
+        self.turns.set(answer_output_ms=turn["answer_output"])
 
     def _first_write(self, turn: dict):
         if self.turn is not turn or "output" in turn:
@@ -1488,7 +1556,7 @@ class VoiceEngine:
         """The words exactly as speech recognition heard them, before anything fixes them."""
         if self.waiting_for_words:
             # Pipecat marks the words of the newest recording: one before it that got no answer is over.
-            self.words_dictated = self.waiting_for_words[-1 if frame.finalized else 0][1]
+            self.words_input, self.words_dictated = self.waiting_for_words[-1 if frame.finalized else 0]
             if frame.finalized:
                 self.waiting_for_words.clear()
             else:
@@ -1993,9 +2061,17 @@ class VoiceEngine:
                 turn["answer"] = now
                 self._save_markers()
                 self.turns.set(**self._voice_details())
+                if context_id and self.output and type(frame) is TTSAudioRawFrame:
+                    self.answer_marks += 1
+                    turn["answer_context"] = context_id
+                    turn["answer_class"] = answer_audio(self.answer_marks)
+                    self.output.on_answer_write = (
+                        self.answer_marks, partial(self._answer_written, turn, turn["answer_class"]))
             elif "answer" not in turn and "tool" in turn and "filler" not in turn:
                 turn["filler"] = now
                 self._save_markers()
+            if context_id and context_id == turn.get("answer_context") and type(frame) is TTSAudioRawFrame:
+                frame.__class__ = turn["answer_class"]
         elif isinstance(frame, BotStartedSpeakingFrame):
             self.speaking = True
             self.on_event({"type": "status", "value": "speaking"})

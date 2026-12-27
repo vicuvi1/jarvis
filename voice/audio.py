@@ -34,9 +34,57 @@ def gain_db_for(samples: np.ndarray, gain) -> float:
     return float(gain)
 
 
+# The gain's limiter (2026-12-26). False brings back the plain clip at full scale.
+GAIN_LIMITER = True
+LIMIT = 32767 * 10 ** (-1 / 20)  # louder than -1 dBFS is turned down
+LIMIT_BLOCK = 80  # samples: 5 ms at 16 kHz
+RELEASE_BLOCKS = 20  # the gain comes back over 100 ms
+
+
 def apply_gain(samples: np.ndarray, gain_db: float) -> np.ndarray:
+    """The samples made louder. Where that would go past full scale (a loud first word before
+    quiet ones, a door, a key click) only that part is turned down, a little before it and
+    easing back after it, so the quiet words keep their gain and nothing is cut flat."""
     scaled = samples.astype(np.float64) * 10 ** (gain_db / 20)
+    if GAIN_LIMITER and gain_db > 0 and len(scaled) and np.max(np.abs(scaled)) > LIMIT:
+        scaled = scaled * limiter_gain(scaled)
     return np.clip(scaled, -32768, 32767).astype(np.int16)
+
+
+def limiter_gain(scaled: np.ndarray) -> np.ndarray:
+    """For each sample the factor (at most 1) that keeps it under LIMIT."""
+    blocks = -(-len(scaled) // LIMIT_BLOCK)
+    padded = np.zeros(blocks * LIMIT_BLOCK)
+    padded[:len(scaled)] = np.abs(scaled)
+    peaks = padded.reshape(blocks, LIMIT_BLOCK).max(axis=1)
+    need = np.minimum(1.0, LIMIT / np.maximum(peaks, 1e-9))
+    ahead = np.minimum(need, np.append(need[1:], 1.0))  # start one block early
+    eased = ahead.copy()
+    for i in range(1, blocks):
+        eased[i] = min(ahead[i], eased[i - 1] + 1 / RELEASE_BLOCKS)
+    centres = (np.arange(blocks) + 0.5) * LIMIT_BLOCK
+    smooth = np.interp(np.arange(len(scaled)), centres, eased)
+    return np.minimum(smooth, np.repeat(need, LIMIT_BLOCK)[:len(scaled)])
+
+
+def capture_report(raw: np.ndarray, gain_db: float, out: np.ndarray, rate: int = 16000) -> dict:
+    """Numbers about one recording before and after the gain, never the sound itself. Levels in
+    dBFS; `saturated_in` are samples the microphone already delivered at full scale, `clipped`
+    those the gain pushed there. Absolute values are taken in a wider type: -32768 has none in
+    16 bits."""
+    wide_in, wide_out = np.abs(raw.astype(np.int32)), np.abs(out.astype(np.int32))
+    saturated_in = int(np.count_nonzero(wide_in >= 32767))
+    full_out = int(np.count_nonzero(wide_out >= 32767))
+    size = rate // 100
+    count = len(raw) // size
+    quiet = -180.0
+    if count:
+        energy = np.mean(raw[:count * size].astype(np.float64).reshape(count, size) ** 2, axis=1)
+        quiet = 10 * np.log10(max(float(np.percentile(energy, 10)), 1e-9) / 32768 ** 2)
+    return {"samples": len(raw), "raw_peak": round(peak_dbfs(raw), 1),
+            "speech_level": round(speech_level_dbfs(raw, rate), 1), "quiet_level": round(quiet, 1),
+            "gain_db": round(float(gain_db), 1), "out_peak": round(peak_dbfs(out), 1),
+            "saturated_in": saturated_in, "clipped": max(0, full_out - saturated_in)}
 
 
 def existing_input_device(index: int | None) -> int | None:
@@ -46,13 +94,34 @@ def existing_input_device(index: int | None) -> int | None:
     return index if any(device["index"] == index for device in input_devices()) else None
 
 
+def resolve_microphone(chosen: int | None, favourite: str, devices: list[dict]) -> tuple[int | None, str]:
+    """(device index or None for Windows' default, why). The favourite (setting favourite_mic, a
+    name) whenever it is connected: the one device with exactly that name, else the one whose
+    name is the same up to where the audio library cut it (31 letters). Several that fit are
+    never guessed between: then the chosen index decides if it is one of them, else the
+    favourite is not used ("favourite_ambiguous"). Without a favourite the chosen one, else the
+    default ("chosen_missing" when the chosen one is gone)."""
+    def by_number(index):
+        return any(device["index"] == index for device in devices)
+
+    if favourite:
+        fits = [device for device in devices if device["name"] == favourite]
+        if not fits:
+            fits = [device for device in devices
+                    if device["name"].startswith(favourite) or favourite.startswith(device["name"])]
+        if len(fits) == 1:
+            return fits[0]["index"], "favourite"
+        if len(fits) > 1:
+            if any(device["index"] == chosen for device in fits):
+                return chosen, "favourite"
+            return (chosen, "favourite_ambiguous") if by_number(chosen) else (None, "favourite_ambiguous")
+    if by_number(chosen):
+        return chosen, "chosen"
+    return None, "default" if chosen is None else "chosen_missing"
+
+
 def microphone_to_use(chosen: int | None, favourite: str, devices: list[dict]) -> int | None:
-    """The favourite one whenever it is connected (setting favourite_mic, a name), else the chosen
-    one, else None: Windows' default."""
-    for device in devices:
-        if favourite and (device["name"].startswith(favourite) or favourite.startswith(device["name"])):
-            return device["index"]
-    return chosen if any(device["index"] == chosen for device in devices) else None
+    return resolve_microphone(chosen, favourite, devices)[0]
 
 
 NOT_A_MICROPHONE = ("cable output", "vb-audio", "voicemeeter", "steam streaming", "stereo mix", "virtual")

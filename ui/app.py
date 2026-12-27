@@ -9,6 +9,7 @@ import queue
 import threading
 import time
 import webbrowser
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -31,11 +32,13 @@ from core.db import (
 from core.failures import ACCOUNT_REASONS, REASONS
 from core.latency import (
     average_latency,
+    explain_slow,
     performance,
     recent_latency,
     record_latency,
     record_performance,
     reliability,
+    why_slow,
 )
 from core.log import setup_logging
 from core.loops import spawn
@@ -145,9 +148,22 @@ NO_RESTART = {"quiet_full_screen", "box_key", "sync_folder", "live_words", "talk
               "alerts_voice", "alerts_desktop", "short_answers", "modes", "mode", "mode_before", "layout", "talk_look",
               "mini_mode", "mini_corner", "mini_seconds", "mini_window", "guide_done", "daily_limit", "pause_paid_jobs",
               "corrections", "keep_history", "providers", "brain", "jobs_brain", "instant_commands", "never_upgrade",
-              "offline_model"}
+              "offline_model", "listen_choice"}
 PHONE_WAIT_SECS = 120  # the first certificate from Tailscale can take over a minute
 LIVE = {"follow_up", "barge_in", "quiet_music", "voice_volume"}
+
+
+def voice_draft(values) -> dict:
+    """The voice fields of the settings page as they are shown, for a preview. Only what the
+    page could have picked: anything else is left out, so the saved value is used."""
+    values = values if isinstance(values, dict) else {}
+    draft = {key: values[key] for key, allowed in (
+        ("tts_engine", TTS_ENGINES), ("edge_voice", EDGE_VOICES), ("edge_voice_ro", EDGE_VOICES_RO),
+        ("speech_chunking", SPEECH_CHUNKING)) if values.get(key) in allowed}
+    for key, form in (("edge_rate", EDGE_RATE), ("edge_pitch", EDGE_PITCH)):
+        if isinstance(values.get(key), str) and form.fullmatch(values[key].strip()):
+            draft[key] = values[key].strip()
+    return draft
 
 
 def google_card(calendar, inbox) -> dict:
@@ -236,13 +252,18 @@ class Api:
             return True
         return False
 
-    def sound_check(self, language, mode, voice, calibrate=False, names="", cloud=False):
+    def sound_check(self, language, mode, voice, calibrate=False, names="", cloud=False,
+                    draft=None, backup=False):
+        """draft: what the voice fields show now, saved or not; only values this app offers."""
         engine = self._app.engine
         if not engine or language not in LANGUAGES or mode not in TTS_OPTIONS or voice not in KOKORO_VOICES | PIPER_VOICES:
             return {"error": "Select a voice and wait for Jarvis to start."}
         try:
             return engine.run(check_sound(engine, language, mode, voice, calibrate is True,
-                                          names, cloud is True), timeout=120)
+                                          names, cloud is True, voice_draft(draft), backup is True),
+                              timeout=120)
+        except ValueError as problem:
+            return {"error": str(problem)}
         except Exception:  # noqa: BLE001
             engine.cancel_check = True
             logger.exception("Sound check failed")
@@ -402,8 +423,13 @@ class Api:
 
     def performance(self) -> dict:
         engine = self._app.engine
-        return {**performance(self._app.db), "weeks": reliability(self._app.db),
+        endings = Counter(capture["ended_by"] for capture in engine.captures) if engine else {}
+        return {**performance(self._app.db), "weeks": reliability(self._app.db), "endings": dict(endings),
                 "start": {"window": self._app.window_ready, **(engine.stages if engine else {})}}
+
+    def why_slow(self) -> list[str]:
+        """The largest measured part of the recent answers, per route. No words, only times."""
+        return explain_slow(why_slow(self._app.db))
 
     def set_private(self, enabled: bool):
         if self._app.engine and type(enabled) is bool:
@@ -663,6 +689,9 @@ class JarvisApp:
         retention.settle_recordings(self.db, self.settings, self.recordings)
         if not used_before:
             self.settings.set("guide_done", False)
+            if not self.settings.saved("listen_mode"):
+                # Nothing listens without the key before the user chose that in the guide.
+                self.settings.set("listen_mode", "push_to_talk")
         self.settings.update_old_defaults()
         self.conversations = Conversations(self.db)
         self.claude_knows = self.conversations.current
@@ -1104,7 +1133,16 @@ class JarvisApp:
 
     def someone_can_answer(self) -> bool:
         """Claude needs its key; a provider the user chose instead doesn't need Claude's."""
-        return bool(self.api_key or providers.chosen(self.settings.all()))
+        settings = self.settings.all()
+        if providers.missing(settings):
+            return False
+        return bool(self.api_key or providers.chosen(settings))
+
+    def cannot_answer(self) -> str | None:
+        """What to tell the user when nobody can answer, or None."""
+        if self.someone_can_answer():
+            return None
+        return providers.GONE if providers.missing(self.settings.all()) else MISSING_KEY_MESSAGE
 
     def start_engine(self):
         with self.starting:
@@ -1247,13 +1285,15 @@ class JarvisApp:
             "edge_voices_ro": EDGE_VOICES_RO,
             "gain_options": GAIN_OPTIONS,
             "listen_modes": LISTEN_MODES,
+            "listen_review": (self.settings.get("listen_choice") is None
+                              and self.settings.get("listen_mode") == "wake_word"),
             "dictation_keys": DICTATION_KEYS,
             "talk_buttons": TALK_BUTTONS,
             "start_with_windows": autostart.is_enabled(),
             "muted": self.muted,
             "history": [] if self.manager.private else self.conversations.messages(self.conversations.current),
             "conversation": self.conversations.current,
-            "error": None if self.someone_can_answer() else MISSING_KEY_MESSAGE,
+            "error": self.cannot_answer(),
             "approvals": self.manager.approvals.open_list(),
             "jobs": self.open_jobs(),
         }
@@ -1837,6 +1877,8 @@ class JarvisApp:
                     "follow_up", "barge_in", "quiet_music", "explain_key", "stop_key"):
             if key in values:
                 self.settings.set(key, values[key])
+        if values.get("listen_mode") in LISTEN_MODES:
+            self.settings.set("listen_choice", values["listen_mode"])
         after = self.settings.all()
         self.settings_changed({key for key, value in after.items() if before.get(key) != value})
         return after

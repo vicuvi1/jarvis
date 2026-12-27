@@ -101,8 +101,8 @@ EDGE_CHUNK_MIN_WORDS = 40
 # Phase 09: how replies are cut for the voice (setting speech_chunking). "current" is the
 # behaviour before the phase and stays the default until real measurements favour the other.
 SPEECH_CHUNKING = {
-    "current": "Current: the online voice waits for the whole reply",
-    "first_clause": "Test: first clause at once, then longer phrases",
+    "first_clause": "First clause at once, then longer phrases (default)",
+    "current": "Whole reply: the online voice waits for all of it",
 }
 # The candidate's first piece: a whole sentence or a clause of at least this many words (a
 # shorter one leaves a pause while the next piece is made), cut before a joining word only

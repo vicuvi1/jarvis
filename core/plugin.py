@@ -198,6 +198,8 @@ class PluginContext:
     pause_reason: Callable[[], str] = lambda: ""
     # "agent" permission: the provider the user picked for background jobs, None for Claude.
     jobs_provider: Callable[[], dict | None] = lambda: None
+    # True when the service chosen for background tasks is not in the list: no job may run.
+    jobs_provider_missing: Callable[[], bool] = lambda: False
     # The action journal (core/actions.py): run_once for every outward action.
     actions: Any = None
     service_error: Callable[[], None] = lambda: None

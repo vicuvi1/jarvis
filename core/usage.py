@@ -93,12 +93,20 @@ def spend_since(db: sqlite3.Connection, since: float) -> dict[str, float]:
             for group in add_up(calls_since(db, since), lambda call: call["source"])}
 
 
+def spent_today(db, now: datetime | None = None) -> float:
+    """Dollars of today's priced calls, from local midnight, that count for the daily limit.
+    Growth has its own daily and monthly limits (plugins/growth/purse.py), so its calls are not
+    in here; the Spending panel still shows them. A call without a known price counts as 0.
+    Rounded to a millionth of a cent, so that sums of small amounts reach a limit they equal."""
+    midnight = (now or datetime.now()).replace(hour=0, minute=0, second=0, microsecond=0)
+    spent = spend_since(db, midnight.timestamp())
+    spent.pop("growth", None)
+    return round(sum(spent.values()), 8)
+
+
 def budget_reached(db, settings) -> bool:
-    """Stop before the next expensive job step, using today's priced calls."""
+    """Stop before the next expensive job step. A limit of 0 means there is none."""
     limit = settings.get("daily_limit")
     if not limit or not settings.get("pause_paid_jobs"):
         return False
-    midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-    spent = spend_since(db, midnight.timestamp())
-    spent.pop("growth", None)
-    return sum(spent.values()) >= limit
+    return spent_today(db) >= limit

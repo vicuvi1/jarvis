@@ -289,6 +289,8 @@ def test_the_guide_opens_once_and_hears_the_first_words(browser):
     send(page, {"type": "user", "text": "What time is it?", "spoken": True})
     assert page.locator("#guide-heard").inner_text() == "I heard: “What time is it?”"
     page.click("#first-start-next")
+    assert page.locator("#first-start-title").inner_text() == "How do you want to talk?"
+    page.click("#first-start-next")
     page.click("#first-start-next")
     page.click("#first-start-next")
     assert page.locator("#first-start").is_hidden() and ["guide_done"] in prefs_calls(page)

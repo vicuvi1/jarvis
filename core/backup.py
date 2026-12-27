@@ -186,6 +186,23 @@ def is_damaged(archive: zipfile.ZipFile) -> bool:
         return True
 
 
+def unpair_restored_phones(data_dir: Path) -> int:
+    """After a restore: a backup made before a phone was unpaired would pair it again, so every
+    phone in the restored data is unpaired. How many were; pairing again takes one code."""
+    count = 0
+    for file in data_dir.rglob("companion.db"):
+        if "replaced-" in str(file.relative_to(data_dir)):
+            continue
+        db = sqlite3.connect(file)
+        try:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'devices'").fetchone():
+                count += db.execute("UPDATE devices SET revoked = 1 WHERE revoked = 0").rowcount
+                db.commit()
+        finally:
+            db.close()
+    return count
+
+
 def restore(zip_path: Path, data_dir: Path) -> Path:
     """Puts a backup's databases in place; the replaced files go to data/replaced-<time>/.
     A zip that is damaged or isn't a backup raises ValueError before anything is touched.

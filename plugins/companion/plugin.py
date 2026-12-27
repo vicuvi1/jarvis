@@ -646,7 +646,8 @@ class CompanionPlugin(BasePlugin):
 
     async def take_picture(self, device: dict, data: bytes) -> str:
         """A picture shared from the phone goes into the conversation at the PC. Returns what is wrong, or ""."""
-        picture = {"data": data, "problem": "Jarvis can't take pictures right now"}
+        picture = {"data": data, "problem": "Jarvis can't take pictures right now",
+                   "session": str(device["id"])}  # the hub keeps it for this phone's next question
         await self.ctx.bus.publish("shared_picture", picture)
         if not picture["problem"]:
             self.log_chat(device["id"], "jarvis", HAVE_PHOTO)

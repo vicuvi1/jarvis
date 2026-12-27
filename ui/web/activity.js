@@ -100,6 +100,17 @@ function watchExpiry() {
   if (Number.isFinite(next)) expiryTimer = setTimeout(watchExpiry, Math.max(50, (next - now) * 1000 + 30));
 }
 
+/* What the yes means for the actions asked about most: [the card's heading, the yes button].
+   Anything else keeps the plain "Yes, do it". */
+const YES_KINDS = {
+  google__gmail_send: ["Send this email", "Send email"],
+  google__calendar_add: ["Add this to your calendar", "Add event"],
+  google__calendar_add_many: ["Add these to your calendar", "Add events"],
+  google__calendar_delete: ["Delete this event", "Delete event"],
+  calls__place: ["Make this call", "Call"],
+  tasks__on_screen: ["Let Jarvis use the screen", "Start"],
+};
+
 /* The yes card names the verified target and when the question ends. */
 function decorateConfirm() {
   const card = $("confirm");
@@ -107,6 +118,9 @@ function decorateConfirm() {
   const summary = card.dataset.prompt?.replace(/ Say yes or no\.$/, "");
   const item = approvalList.find(one => one.id === card.dataset.review) ||
     [...approvalList].reverse().find(one => one.summary === summary);
+  // The headline already says that an approval waits: the card says what the yes will do.
+  $("confirm-label").textContent = YES_KINDS[item?.tool]?.[0] || "Before I do this";
+  $("confirm-yes").textContent = YES_KINDS[item?.tool]?.[1] || "Yes, do it";
   $("confirm-target").hidden = !item?.target;
   $("confirm-target").textContent = item?.target ? "Target: " + item.target : "";
   const expired = Boolean(item?.expired);

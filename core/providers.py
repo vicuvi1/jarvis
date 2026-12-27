@@ -13,6 +13,10 @@ from core.secrets import Secrets
 from core.settings import Settings
 
 CLAUDE = "claude"
+GONE = ("The AI service that was chosen to answer isn't set up on this PC. "
+        "Pick who answers in Settings, AI.")
+GONE_FOR_JOBS = ("The AI service that was chosen for background tasks isn't set up on this PC. "
+                 "Pick one in Settings, AI.")
 PRESETS = {
     "OpenAI": "https://api.openai.com/v1",
     "Google Gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -45,6 +49,13 @@ def chosen(settings: dict, key: str = "brain") -> dict | None:
     None for Claude."""
     return next((provider for provider in settings.get("providers", [])
                  if provider["id"] == settings.get(key)), None)
+
+
+def missing(settings: dict, key: str = "brain") -> bool:
+    """The setting names a provider that isn't in the list (a settings file from another PC, a
+    list changed by hand). Nobody else may answer in its place: what the user meant for that
+    service would go to another company."""
+    return settings.get(key, CLAUDE) != CLAUDE and chosen(settings, key) is None
 
 
 def price(text) -> float | None:

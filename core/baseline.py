@@ -33,7 +33,9 @@ OUTCOMES = {
 TIMED = ("instant", "model", "tool")
 NEW_TURN_COLUMNS = ("endpoint_ms", "ack_ms", "router_ms", "output_ms", "interrupt_ms")
 # Phase 04 (core/db.py add_timing_details): the markers that explain a turn's time.
-TIMING_COLUMNS = (*(f"{name}_ms" for name in NEW_TURN_MARKERS), *(name for name, _ in TURN_DETAILS))
+# answer_output_ms: 2026-12-26 (core/db.py add_answer_output).
+TIMING_COLUMNS = (*(f"{name}_ms" for name in NEW_TURN_MARKERS), "answer_output_ms",
+                  *(name for name, _ in TURN_DETAILS))
 # Phase 11 (core/db.py add_text_kept): whether the row kept its words.
 PRIVACY_COLUMNS = ("text_kept",)
 # Phase 09 (core/db.py add_speech_chunking): how the reply was cut for the voice.

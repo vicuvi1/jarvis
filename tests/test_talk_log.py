@@ -291,7 +291,10 @@ def test_the_talk_log_in_the_window(browser):
     page.keyboard.press("Control+l")
     page.wait_for_selector(".talk-row[data-turn]")
     assert page.evaluate("rowIds().length") == 60 and page.locator(".talk-row[data-turn]").count() < 60, "only those near the screen are drawn"
-    assert page.locator(".talk-row[data-turn]:visible").nth(18).bounding_box()["y"] < 900, "about 20 turns on a screen"
+    # The made-up turns are 32 minutes apart from now, so in the morning hours a "Yesterday" line
+    # stands between the first ones and moves the rest down by its height: the 18th turn is on
+    # the screen at any time of day, the 19th only without that line.
+    assert page.locator(".talk-row[data-turn]:visible").nth(17).bounding_box()["y"] < 900, "about 20 turns on a screen"
 
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")

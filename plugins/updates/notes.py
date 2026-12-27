@@ -5,6 +5,23 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.9.9", "date": "2026-12-27", "items": [
+        "\"Local voice only\" now really keeps what Jarvis says on this PC, also for the second language and for "
+        "answers on the phone. Settings, Voice says where the words go and which microphone is really used.",
+        "Mute throws away what you were saying instead of sending it. Letting the talk key go still sends it.",
+        "An update no longer changes how Jarvis listens. If you never chose between holding the key and "
+        "\"Jarvis, ...\", you are asked once.",
+        "\"How much longer does the timer have?\" is answered at once, without the AI. Settings, Speed has "
+        "\"Why was this slow?\" and shows how your turns ended.",
+        "Preview plays the voice you will really hear, in two buttons: the selected voice and the backup voice.",
+        "A new look to try: Settings, Look, Conversation. One column and one button to talk.",
+        "The question before an action names what the yes does (\"Send email\"), and an email that speaks of an "
+        "attachment says that no file goes with it.",
+        "A loud first word no longer distorts the quiet ones after it, and your favourite microphone is found "
+        "by its exact name.",
+        "A picture shared from one phone only goes with that phone's next question. After putting a backup "
+        "back, pair your phones again.",
+    ]},
     {"version": "0.9.8", "date": "2026-12-26", "items": [
         "The Jarvis app on your Android phone updates itself: after Jarvis on your PC is updated, the app says "
         "\"New update ready\". Tap Update, and it gets the new app from your PC. It is also in the app's Settings.",

@@ -30,7 +30,7 @@ RECORDINGS_DIR = DATA_DIR / "recordings"
 KEEP_RECORDINGS = 50
 WAVE_BARS = 60
 COLUMNS = ("id", "ts", "how", "secs", "heard", "text", "answered_by", "actions", "reply", "error",
-           "stt_ms", "llm_ms", "audio_ms", "endpoint_ms", "router_ms", "output_ms", "route",
+           "stt_ms", "llm_ms", "audio_ms", "endpoint_ms", "router_ms", "output_ms", "answer_output_ms", "route",
            "text_kept", "conversation", "dollars", "mic", "stt", "starred", "rating", "note", "reviewed", "hint_off",
            *(f"{name}_ms" for name in NEW_TURN_MARKERS))
 WORDS = ("heard", "text", "reply")

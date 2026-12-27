@@ -352,6 +352,7 @@ class PluginManager:
             run_agent_tool=self.run_tool if "agent" in manifest["permissions"] else None,
             jobs_provider=(partial(providers.chosen, self.app_settings, "jobs_brain")
                            if "agent" in manifest["permissions"] else lambda: None),
+            jobs_provider_missing=partial(providers.missing, self.app_settings, "jobs_brain"),
             log_call=(lambda tool, status, name=info.name: log_tool_call(self.db, name, tool, {}, status))
             if "agent" in manifest["permissions"] else None,
             main_db=self.db if "maintenance" in manifest["permissions"] else None,

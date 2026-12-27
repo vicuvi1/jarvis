@@ -982,3 +982,6 @@ body.waking .stage::before { content: ""; position: absolute; inset: 0; pointer-
 #phone-test { margin-top: 12px; }
 
 .primary.small { min-height: 28px; padding: 4px 12px; font-size: var(--fs-caption); flex: none; }
+
+/* A voice part stopped: the invitation to talk is not shown beside the fault (app.js voiceBroken) */
+.voice-out #hint { display: none; }

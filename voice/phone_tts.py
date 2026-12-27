@@ -12,6 +12,7 @@ from loguru import logger
 from brain.romanian import is_romanian
 from core.replies import spoken_part
 from core.settings import env_var
+from voice.speech_plan import plan_speech
 
 DEFAULT_EN_VOICE = "en-US-AndrewMultilingualNeural"
 DEFAULT_RO_VOICE = "ro-RO-EmilNeural"
@@ -64,14 +65,18 @@ async def speak_mp3(text: str, settings: dict) -> bytes:
     clean = spoken_part(text or "").strip()[:MAX_SPEAK_CHARS]
     if not clean:
         return b""
-    engine = str(settings.get("tts_engine") or "auto").lower()
-    if engine == "openai":
+    places = plan_speech({"language": "en", "edge_voice": "", "edge_voice_ro": "",
+                          **settings, "tts_engine": settings.get("tts_engine") or "auto"}).places
+    if "openai" in places:
         try:
-            audio = await _openai_mp3(clean, settings)
-            if audio:
-                return audio
-        except Exception as error:  # noqa: BLE001 - fall back cleanly to Edge neural voice
-            logger.debug(f"Phone OpenAI TTS failed ({type(error).__name__}), using Edge voice")
+            return await _openai_mp3(clean, settings)
+        except Exception as error:  # noqa: BLE001 - the phone's own voice speaks instead
+            logger.debug(f"Phone OpenAI TTS failed ({type(error).__name__})")
+            return b""
+    if "edge" not in places:
+        # "Local voice only", or a service without its key: nothing goes online, the phone's
+        # browser speaks and Telegram gets the text.
+        return b""
     voice = pick_edge_voice(clean, settings)
     try:
         return await asyncio.wait_for(_edge_mp3(clean, voice), timeout=TTS_TIMEOUT_SECS)

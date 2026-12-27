@@ -8,7 +8,6 @@ clause goes ahead on its own (PhraseAggregator).
 """
 import asyncio
 import math
-import os
 import re
 import socket
 import time
@@ -24,33 +23,16 @@ from pipecat.frames.frames import ErrorFrame, TTSAudioRawFrame, TTSSpeakFrame
 
 from core.settings import env_var
 from voice.delivery import spoken_english
+from voice.speech_plan import (  # noqa: F401 - also for those who import them from here
+    EDGE_VOICES,
+    EDGE_VOICES_RO,
+    TTS_ENGINES,
+    SpeechPlan,
+    edge_voice_for,
+    engine_choice,
+    plan_speech,
+)
 
-TTS_ENGINES = {
-    "auto": "Online voice, Kokoro when offline",
-    "edge": "Online voice only (edge-tts)",
-    "openai": "Fast natural voice (OpenAI gpt-4o-mini-tts)",
-    "cartesia": "Ultra-fast voice (Cartesia Sonic)",
-    "kokoro": "Local voice only",
-}
-EDGE_VOICES = {
-    "en-US-AndrewMultilingualNeural": "Andrew (male, US, natural multilingual)",
-    "en-US-BrianMultilingualNeural": "Brian (male, US, natural multilingual)",
-    "en-AU-WilliamMultilingualNeural": "William (male, AU, natural multilingual)",
-    "en-US-AvaMultilingualNeural": "Ava (female, US, natural multilingual)",
-    "en-US-EmmaMultilingualNeural": "Emma (female, US, natural multilingual)",
-    "en-GB-RyanNeural": "Ryan (male, UK)",
-    "en-GB-ThomasNeural": "Thomas (male, UK)",
-    "en-GB-SoniaNeural": "Sonia (female, UK)",
-    "en-GB-LibbyNeural": "Libby (female, UK)",
-    "en-US-AndrewNeural": "Andrew (male, US)",
-    "en-US-GuyNeural": "Guy (male, US)",
-    "en-US-AvaNeural": "Ava (female, US)",
-    "en-US-EmmaNeural": "Emma (female, US)",
-}
-EDGE_VOICES_RO = {
-    "ro-RO-EmilNeural": "Emil (male)",
-    "ro-RO-AlinaNeural": "Alina (female)",
-}
 RATE = re.compile(r"[+-][0-9]{1,3}%")
 PITCH = re.compile(r"[+-][0-9]{1,3}Hz")
 SAMPLE_RATE = 24000
@@ -81,39 +63,12 @@ def available_tts_engines() -> dict:
     return engines
 
 
-def engine_choice(setting: str) -> str:
-    """auto, edge, openai or kokoro: the environment variable TTS_ENGINE wins over the setting."""
-    forced = (os.environ.get("TTS_ENGINE") or "").strip().lower()
-    if forced in TTS_ENGINES:
-        return forced
-    return setting if setting in TTS_ENGINES else "auto"
-
-
-def edge_voice_for(settings: dict) -> str | None:
-    """The edge-tts voice for the language, or None for a language it isn't set up for."""
-    if settings["language"] == "ro":
-        return settings["edge_voice_ro"] if settings["edge_voice_ro"] in EDGE_VOICES_RO else "ro-RO-EmilNeural"
-    if settings["language"] == "en":
-        return (settings["edge_voice"] if settings["edge_voice"] in EDGE_VOICES
-                else "en-US-AndrewMultilingualNeural")
-    return None
-
-
 def edge_for(settings: dict) -> tuple["EdgeVoice | None", str]:
     """The edge-tts voice to speak with first (None: local, OpenAI, or Cartesia) and the mode."""
-    mode = engine_choice(settings["tts_engine"])
-    if mode == "openai":
-        if env_var("OPENAI_API_KEY"):
-            return None, "openai"
-        mode = "auto"
-    if mode == "cartesia":
-        if env_var("CARTESIA_API_KEY"):
-            return None, "cartesia"
-        mode = "auto"
-    voice = edge_voice_for(settings)
-    if mode == "kokoro" or voice is None:
-        return None, mode
-    return EdgeVoice(voice, settings["edge_rate"], settings["edge_pitch"]), mode
+    plan = plan_speech(settings)
+    if plan.voice is None:
+        return None, plan.mode
+    return EdgeVoice(plan.voice, settings["edge_rate"], settings["edge_pitch"]), plan.mode
 
 
 class FirstAudioTimeout(TimeoutError):

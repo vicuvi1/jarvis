@@ -33,6 +33,38 @@ function showKokoroVoice() {
   $("voice-row").hidden = piper && $("language").value !== "en";
 }
 
+/* Which microphone and speakers Jarvis really uses now, and why that microphone: from the
+   engine's own "audio_profile" event, so it is true also when the choice above says "System default". */
+const MIC_REASONS = {
+  favourite: "your favourite microphone",
+  chosen: "the microphone picked here",
+  default: "Windows' default microphone",
+  chosen_missing: "the microphone picked here isn't connected, so Windows' default is used",
+  favourite_ambiguous: "more than one microphone has your favourite's name, so it wasn't used: pick one here",
+  avoided_handsfree: "the earbuds' call microphone was left alone so that they keep their full sound",
+};
+function showAudioRoute(event) {
+  const [mic, speakers] = (event.pair || "").split(" / ");
+  $("audio-route").textContent = mic
+    ? `Listening with ${mic}${speakers ? `, speaking through ${speakers}` : ""}. Why this microphone: ${MIC_REASONS[event.reason] || "Windows' default microphone"}.`
+    : "No microphone is in use right now.";
+}
+
+/* Where the words Jarvis says go with the saved settings, and what differs from the choice */
+async function showVoiceRoute() {
+  let lines = [];
+  try {
+    lines = await window.pywebview.api.prefs("voice_route");
+  } catch {
+    return;  // the line that says nothing was saved is enough
+  }
+  $("voice-route").replaceChildren(...(lines || []).map((line) => {
+    const row = document.createElement("p");
+    row.textContent = line;
+    return row;
+  }));
+}
+
 function showEdgeVoice() {
   const language = $("language").value;
   $("edge-voice-row").hidden = $("edge-how").hidden = $("tts-engine").value === "kokoro" || !["en", "ro"].includes(language);
@@ -52,21 +84,25 @@ async function showProfile() {
   $("reset-profile").dataset.pair = profile.pair;
 }
 
-async function soundCheck(calibrate, cloud = false) {
+/* A preview speaks with what the fields show and saves nothing; only calibrating saves first. */
+const PREVIEW_BUTTONS = ["cloud-sample", "preview-voice", "preview-backup", "calibrate"];
+async function soundCheck(calibrate, cloud = false, backup = false) {
   const message = $("sound-check");
-  await saveSettings();
-  $("cloud-sample").disabled = $("preview-voice").disabled = $("calibrate").disabled = true;
+  if (calibrate) await saveSettings();
+  for (const id of PREVIEW_BUTTONS) $(id).disabled = true;
   $("stop-check").hidden = false;
-  message.textContent = "Preparing the selected voice...";
+  message.textContent = backup ? "Preparing the backup voice..." : "Preparing the selected voice...";
+  const draft = Object.fromEntries(["tts_engine", "edge_voice", "edge_voice_ro", "edge_rate", "edge_pitch", "speech_chunking"]
+    .map((key) => [key, SAVED_BY_ITSELF[key][1]($(SAVED_BY_ITSELF[key][0]))]));
   try {
     const result = await window.pywebview.api.sound_check(
-      $("language").value, $("tts").value, chosenVoice(), calibrate, $("pronunciations").value, cloud);
+      $("language").value, $("tts").value, chosenVoice(), calibrate, $("pronunciations").value, cloud, draft, backup);
     message.textContent = result.message || result.error;
     if (calibrate) await showProfile();
   } catch {
     message.textContent = "Could not run the sound check.";
   } finally {
-    $("cloud-sample").disabled = $("preview-voice").disabled = $("calibrate").disabled = false;
+    for (const id of PREVIEW_BUTTONS) $(id).disabled = false;
     $("stop-check").hidden = true;
   }
 }
@@ -88,6 +124,7 @@ function fillSettings() {
   fillSelect($("piper-voice"), Object.entries(state.piper_voices), state.settings.piper_voice);
   showKokoroVoice();
   fillSelect($("tts-engine"), Object.entries(state.tts_engines), state.settings.tts_engine);
+  showVoiceRoute();
   fillSelect($("speech-chunking"), Object.entries(state.speech_chunkings), state.settings.speech_chunking);
   fillSelect($("edge-voice"), Object.entries(state.edge_voices), state.settings.edge_voice);
   fillSelect($("edge-voice-ro"), Object.entries(state.edge_voices_ro), state.settings.edge_voice_ro);
@@ -161,6 +198,7 @@ async function saveSettings() {
   fillBarPicks();
   setStatus(lastStatus);
   settingsSaved();
+  showVoiceRoute();
 }
 
 /* The line at the bottom of the settings. voiceRestarts: true while the voice engine starts again. */
@@ -221,7 +259,7 @@ function filterButton(text, pressed, onClick) {
 }
 
 async function refreshPerformance() {
-  const { rows, cuts, gaps, weeks, start } = await window.pywebview.api.performance();
+  const { rows, cuts, gaps, weeks, start, endings } = await window.pywebview.api.performance();
   const measures = [
     ["turns", "Requests"], ["ms", "Average to audio", " ms"], ["instant", "Instant replies", "%"],
     ["missed", "Missed speech"], ["cuts", "False interruptions"], ["success", "Tool success", "%"],
@@ -254,7 +292,29 @@ async function refreshPerformance() {
   }));
   const cpu = rows.length ? `Jarvis CPU during startup of replies · ${mean(samples("cpu")).toFixed(1)}%. ` : "";
   $("performance-health").textContent = cpu +
-    startLine(start) + `Last 24 hours · ${cuts} speech interruptions · ${gaps} output gaps over 150 ms, including possible pauses.`;
+    startLine(start) + `Last 24 hours · ${cuts} speech interruptions · ${gaps} output gaps over 150 ms, including possible pauses.` + endingsLine(endings);
+}
+
+/* How the last turns ended (since Jarvis started): only counts, never what was said */
+const ENDINGS = {
+  key: "by letting the key go", smart_turn: "after a short pause", silence: "after a long silence",
+  hesitation_wait: "after waiting for a hesitation", no_speech: "with nothing said", limit: "at the longest length",
+  not_my_voice: "as another voice", cancelled: "by Mute",
+};
+function endingsLine(endings) {
+  const parts = Object.entries(endings || {}).map(([why, count]) => `${count} ${ENDINGS[why] || why}`);
+  return parts.length ? ` Turns ended: ${parts.join(", ")}.` : "";
+}
+
+
+/* The largest measured part of the recent answers, one line per kind of reply */
+async function showWhySlow() {
+  const lines = await window.pywebview.api.why_slow();
+  $("why-slow-answer").replaceChildren(...lines.map((line) => {
+    const row = document.createElement("p");
+    row.textContent = line;
+    return row;
+  }));
 }
 
 
