@@ -314,7 +314,7 @@
     </section>
 
     <main id="chat" class="chat" aria-label="Conversation">
-      <div id="thinking" class="dots" aria-label="Jarvis is thinking" hidden><i></i><i></i><i></i></div>
+      <div id="thinking" class="dots" aria-label="Jarvis is thinking" role="status" hidden><span class="orbit-activity">Thinking</span><i></i><i></i><i></i></div>
       <section id="confirm" class="confirm-card" role="group" aria-labelledby="confirm-label confirm-text" hidden>
         <p id="confirm-label" class="confirm-label">Waiting for your approval</p>
         <p id="confirm-text" class="confirm-text"></p>
@@ -348,6 +348,7 @@
       <div id="replying" class="ctx" hidden><span class="cut"></span><button type="button" class="icon" aria-label="Don't reply to this">×</button></div>
       <div id="carried" class="files" hidden></div>
       <div class="comp-row">
+        <button id="orbit-add" type="button" aria-haspopup="menu" aria-label="Add or use a tool" title="Add or use a tool">+</button>
         <button id="pick-file" type="button" class="icon big-icon" title="Give Jarvis a file. You can also drop one on the window." aria-label="Give Jarvis a file"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.7" d="M10 4v12M4 10h12"/></svg></button>
         <textarea id="ask-input" rows="1" maxlength="20000" aria-label="Type a request"></textarea>
         <button id="focus-model" class="focus-only" type="button" title="Choose AI model" aria-label="Choose AI model"><span></span><svg width="20" height="20" viewBox="0 0 24 24" stroke-width="1.75" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
@@ -1250,7 +1251,7 @@
       <div id="desk-search-row" class="add" hidden><input id="desk-find" type="search" placeholder="Search every task" aria-label="Search every task"></div>
       <form id="desk-add" class="add" autocomplete="off">
         <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.7" d="M10 4v12M4 10h12"/></svg>
-        <input id="desk-new" type="text" maxlength="4000" placeholder="Add a task and Jarvis starts" aria-label="Add a task">
+        <input id="desk-new" type="text" maxlength="4000" placeholder="Add a task…" aria-label="Add a task">
         <button type="submit" class="icon" aria-label="Start this task"><svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.8" d="M10 16V4M5 9l5-5 5 5"/></svg></button>
       </form>
       <div id="desk-list" class="desk-list"></div>

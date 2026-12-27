@@ -61,6 +61,8 @@ let muted = false;
 
 const jarvis = {
   onEvent(event) {
+    if (["assistant_end", "user", "work"].includes(event.type) && event.work?.kind !== "background")
+      $("orbit-writing")?.remove();
     if (event.type === "status") {
       if (lastStatus === "loading" && event.value === "idle") {
         refreshDashboard();
@@ -167,6 +169,7 @@ const jarvis = {
 };
 
 function setStatus(value) {
+  if (["idle", "error", "listening", "loading"].includes(value)) $("orbit-writing")?.remove();
   const understanding = lastStatus === "listening" && value === "thinking";
   document.body.classList.toggle("understanding", understanding);
   if (understanding) requestAnimationFrame(() => window.pywebview?.api?.mark?.("ack"));
@@ -1151,6 +1154,12 @@ function flushStreamReply() {
 function addReplyText(text) {
   if (!currentReply && !$("confirm").hidden && text.trim() === $("confirm").dataset.prompt) return;
   if (!currentReply) currentReply = addMessage("jarvis", "", new Date(), !document.body.classList.contains("at-growth"));
+  if (!currentReply.raw && text && document.body.dataset.scene === "orbit") {
+    const writing = make("span", "orbit-activity", "Writing");
+    writing.id = "orbit-writing";
+    writing.setAttribute("role", "status");
+    currentReply.querySelector(".bubble").before(writing);
+  }
   currentReply.raw += text;
   $("thinking").hidden = true;
   if (!streamRenderRaf) streamRenderRaf = requestAnimationFrame(flushStreamReply);

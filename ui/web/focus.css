@@ -76,15 +76,15 @@ body.focus:not(.light) {
 .focus .desk-button { display: none; }
 #show-sidebar { display: none; }
 .focus.rail-hidden #show-sidebar { display: flex; position: absolute; top: 13px; left: 10px; z-index: 2; }
-.focus.rail-hidden .main .now { margin-left: 62px; }
+.focus.rail-hidden .main h2.now { margin-left: 62px; }
 .focus #connect-provider { margin-top: 12px; }
 .focus .main { --column: min(690px, calc(100% - 64px)); container-type: inline-size; }
 .focus .hero { display: none; }
-.focus .main .now {
+.focus .main h2.now {
   display: flex; align-items: center; gap: 9px; margin: 22px 0 0 28px; padding: 0;
   align-self: flex-start; max-width: 46%; font: 550 14px/1.35 var(--font); text-align: left;
 }
-.focus .main .now::before {
+.focus .main h2.now::before {
   content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%;
   background: var(--signal, #1bb283); box-shadow: 0 0 0 4px color-mix(in srgb, var(--signal, #1bb283) 12%, transparent);
 }
@@ -172,7 +172,7 @@ body.focus:not(.light) {
   .focus #ask-main { padding-inline: 10px; }
   .focus #ask-main::after { display: none; }
   .focus.at-home:not(.brief-shown) .ideas > :nth-child(n+3) { display: none; }
-  .focus .main .now { margin-left: 15px; font-size: 13px; }
+  .focus .main h2.now { margin-left: 15px; font-size: 13px; }
   .focus .main .brief-button { right: 12px; padding-inline: 10px; }
   .focus.at-home:not(.at-things) #timers { right: 117px; max-width: 30%; }
 }

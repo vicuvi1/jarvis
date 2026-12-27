@@ -65,7 +65,7 @@ body.focus[data-scene=orbit]:not(.light) {
 .focus[data-scene] #collection-list .nav[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
 .focus[data-scene] .more-menu { inset: calc(var(--topbar) - 6px) 18px auto auto; max-height: calc(100vh - var(--topbar) - 10px); transform-origin: top right; }
 .focus[data-scene] .main { --column: min(704px,calc(100% - 64px)); }
-.focus[data-scene] .main .now { margin: 20px 0 0 3vw; font-weight: 500; color: var(--muted); }
+.focus[data-scene] .main h2.now { margin: 20px 0 0 3vw; font-weight: 500; color: var(--muted); }
 .focus[data-scene] .main .brief-button { top: 13px; right: 3vw; border: 0; background: var(--fill); border-radius: 20px; }
 .focus[data-scene] .main .brief-button:hover { background: var(--fill-strong); }
 .focus[data-scene] .main .brief-button svg { color: var(--accent); }
@@ -142,4 +142,77 @@ body.focus[data-scene=orbit]:not(.light) {
 @media (min-width: 1240px), (min-width: 980px) and (max-width: 1160px) {
   .focus[data-scene] .rail #focus-ai { width: auto; padding-inline: 10px; gap: 7px; border-radius: 22px; }
   .focus[data-scene] .rail #focus-ai span { display: inline; font-size: 14px; }
+}
+
+/* Orbit desktop workspace */
+#orbit-add, .orbit-activity { display: none; }
+body.focus[data-scene=orbit] {
+  & #thinking { background: none; border: 0; padding: 12px 0; }
+  & #thinking i { display: none; }
+  & .orbit-activity { display: inline-flex; gap: 10px; align-items: center; color: var(--accent); font-size: 14px; font-weight: 600; }
+  & .orbit-activity::before, & .work-card .step.running::before {
+    content: ""; width: 18px; height: 18px; border: 0; border-radius: 50%;
+    background: repeating-conic-gradient(var(--accent) 0deg 15deg, transparent 16deg 30deg);
+    mask: radial-gradient(circle, transparent 22%, black 25%);
+    animation: orbit-turn 2.4s linear infinite;
+  }
+  & .step.running .step-head b, & .orbit-activity {
+    background: linear-gradient(100deg,var(--accent) 35%,var(--text) 50%,var(--accent) 65%) 100% 0 / 260% 100%;
+    background-clip: text; color: transparent; animation: orbit-glint 2.3s ease infinite;
+  }
+  & .work-card.now { margin: 0; padding: 14px 0; border: none; background: transparent; width: 100%; }
+  & .work-card.now .step.ok { color: var(--muted); }
+  & .work-card.now .step.ok::before { border: none; font-size: 14px; }
+  & .message:has(#orbit-writing) .say-wave { visibility: hidden; }
+  & .message:has(#orbit-writing) .bubble { animation: orbit-enter .22s ease-out; }
+  & #context-menu { border-radius: 10px; padding: 5px; min-width: 202px; }
+  & #context-menu:popover-open { animation: orbit-enter .16s ease-out; }
+  & #context-menu .menu-choice { border-radius: 6px; font-size: 14px; min-height: 34px; }
+  @media(min-width:940px) {
+    --topbar: 50px;
+    & .rail { padding: 0 15px; gap: 4px; }
+    & .brand { margin-right: 17px; font-size: 18px; gap: 7px; }
+    & .brand .logo { width: 26px; height: 26px; }
+    & .rail .nav, & .rail #look-switch { font-size: 14px; padding: 0 11px; min-height: 32px; height: 32px; border-radius: 7px; }
+    & .rail .pill { border-radius: 7px; background: var(--fill-strong); }
+    & .rail > :is(.search,#focus-settings,#more-button,#make-button) { width: 32px; height: 32px; padding: 0; }
+    & .rail #focus-ai { width: auto; padding-inline: 8px; gap: 6px; }
+    & .rail #focus-ai span { display: inline; }
+    & .rail #make-button svg { display: none; }
+    & .rail #make-button::before { content: "+"; font: 22px Arial; }
+    & .rail #make-button { order: 1; }
+    & .main { --column: min(724px,calc(100% - 54px)); }
+    & #desk { margin: 7px 8px 8px 0; border: 1px solid var(--hairline); border-radius: 13px; }
+    &:not(.task-open) #desk { width: clamp(344px,27vw,420px); }
+    & #desk-list .task-name strong, & #desk-list .task-line { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
+    & #desk-list .task { padding-block: 6px; }
+    & #desk-list .task.look-needs { background: #e9aa5012; border: 1px solid #e9aa5033; }
+    & #desk-list .task-act:not(.quiet) { color: var(--warning); }
+    & #ask { padding: 9px; border-radius: 13px; }
+    & #ask-input { padding: 7px; font-size: 16px; }
+    & #ask :is(#voice-mode,#ask-main,#orbit-add,#focus-model) { min-height: 32px; height: 32px; border-radius: 7px; font-size: 14px; }
+    & #ask #voice-mode, & #ask #ask-main { min-width: 32px; width: 32px; padding: 0; }
+    & #ask #ask-main::after, & #ask #pick-file { display: none; }
+    & #ask #orbit-add { display: grid; place-items: center; width: 32px; background: var(--fill-strong); border: none; color: var(--text); font: 21px Arial; cursor: pointer; }
+    & #ask #orbit-add:hover { background: var(--line-strong); }
+    & #ask #focus-model { padding: 0 5px; }
+    & #ask svg { max-width: 18px; }
+    & #ask:focus-within { border-color: var(--accent); }
+    &:not(.light) {
+      --bg: #101017; --surface-1: #191922; --surface-2: #24242f; --line: #353541;
+      & .rail { background: #0d0d14; }
+      & .main { margin: 7px 8px 8px; border-radius: 13px; background: #171721; border: 1px solid #24242e; }
+      &.at-home .main { background: radial-gradient(ellipse 65% 52% at 50% 34%, #172942, transparent),#14151f; }
+      & #ask { background: #252530; border: 1px solid #383845; box-shadow: 0 4px 12px #0003; }
+      & #ask:focus-within { border-color: #768da7; box-shadow: 0 0 0 2px #97dfff10; }
+      & #context-menu { background: #272733; }
+    }
+  }
+}
+@keyframes orbit-enter { from { opacity: 0; transform: translateY(6px); } }
+@keyframes orbit-turn { to { transform: rotate(180deg); } }
+@keyframes orbit-glint { to { background-position: 0 0; } }
+@media(prefers-reduced-motion:reduce) {
+  body.focus[data-scene=orbit] :is(.orbit-activity,.step.running .step-head b,#context-menu:popover-open,.message .bubble),
+  body.focus[data-scene=orbit] :is(.orbit-activity,.work-card .step.running)::before { animation: none; }
 }

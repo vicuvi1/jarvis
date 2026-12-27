@@ -88,3 +88,14 @@ projectMenu.addEventListener("beforetoggle", event => {
 projectMenu.addEventListener("click", event => {
   if (event.target.closest(".nav")) projectMenu.hidePopover();
 });
+
+$("orbit-add").addEventListener("click", () => {
+  const items = [["Images and files", () => $("pick-file").click()]];
+  if (!$("ask-input").value) items.push(["Commands  /", () => {
+    startTyping("/");
+    showSlash();
+  }]);
+  items.push(["Search everything", () => document.querySelector(".rail [data-commands]").click()],
+    ["Talk history", () => openTalkLog()], null, ["Models & keys", () => openSettings("ai")]);
+  showMenu($("orbit-add"), items);
+});

@@ -114,3 +114,27 @@ def test_designs_share_navigation_and_keep_the_draft(browser, width):
         assert page.locator("#channels").count() == 1
     assert not errors
     page.context.close()
+
+
+def test_orbit_activity_and_composer(browser):
+    page, errors = open_page(browser, width=1154, height=820, reduced=True)
+    page.set_default_timeout(4000)
+    page.evaluate("chooseLook('orbit')")
+    page.fill("#ask-input", "Preserve this draft")
+    page.click("#orbit-add")
+    menu = page.locator("#context-menu")
+    assert menu.bounding_box()["y"] + menu.bounding_box()["height"] <= page.locator("#orbit-add").bounding_box()["y"]
+    page.keyboard.press("Escape")
+    assert page.input_value("#ask-input") == "Preserve this draft"
+    page.fill("#ask-input", "")
+    send(page, {"type": "user", "text": "Check the guide"}, {"type": "status", "value": "thinking"})
+    assert page.locator("#thinking .orbit-activity").is_visible()
+    assert page.eval_on_selector("#thinking .orbit-activity", "n => getComputedStyle(n).animationName") == "none"
+    send(page, {"type": "assistant", "text": "Here is "}, {"type": "assistant", "text": "the guide."})
+    assert page.locator("#thinking").is_hidden()
+    page.wait_for_selector("#orbit-writing")
+    assert page.locator("#orbit-writing").count() == 1
+    send(page, {"type": "assistant_end"}, {"type": "status", "value": "idle"})
+    assert not page.locator("#orbit-writing").count()
+    assert not errors
+    page.context.close()
