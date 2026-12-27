@@ -228,7 +228,13 @@ def test_the_four_places_on_the_real_page(desk):
             page.set_default_timeout(4000)
             press(page, "#growth-button")
             expect(page.locator("#growth-modes [aria-checked='true']")).to_have_text("Observe")
-            expect(page.locator("#growth-news")).to_contain_text("Nothing new since you last looked")
+            # A review finished and found something since the owner last said "seen": that is told, with its numbers
+            expect(page.locator("#growth-since")).to_contain_text("Checked 2 of 2 checks in 1 review.")
+            expect(page.locator("#growth-since")).to_contain_text("1 new finding.")
+            expect(page.locator("#growth-since")).to_contain_text("No model was asked.")
+            expect(page.locator("#growth-since-actions button").first).to_have_text("Look at the new finding")
+            expect(page.locator("#growth-seen")).to_be_visible()
+            assert "Nothing new" not in page.inner_text("#growth-over")
             expect(page.locator("#growth-line-text")).to_contain_text("no request to a model")
             assert page.locator("#growth-cards > .growth-card").count() == 1, "what was here before is still on Overview"
             page.hover("#growth-modes button:has-text('Auto')")

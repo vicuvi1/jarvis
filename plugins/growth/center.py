@@ -21,6 +21,7 @@ from plugins.growth import (
     catalog,
     evaluate,
     grants,
+    ideas,
     ledger,
     models,
     modes,
@@ -33,6 +34,7 @@ from plugins.growth import (
     versions,
     watchlist,
 )
+from plugins.growth import since as away  # `since` is also a time in several functions here
 
 FOLDER = paths.DATA_DIR / "growth"
 DETECT_SECS = 600  # a look at the installed tools is shown this long before it is called old
@@ -47,6 +49,7 @@ LOCAL = "This PC"
 def create(store):
     for module in (ledger, modes, planner, routes, runtimes, versions, watchlist, grants, candidates, evaluate):
         module.create(store)
+    away.create(store)
     store.execute("CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, action TEXT, result TEXT, at REAL)")
     store.execute("CREATE TABLE IF NOT EXISTS detected (id INTEGER PRIMARY KEY CHECK(id=1), at REAL, tools TEXT, backend TEXT)")
     store.execute("INSERT OR IGNORE INTO detected VALUES (1, NULL, '[]', '{}')")
@@ -184,7 +187,7 @@ def overview(watcher, now: float) -> dict:
     at = reviews.state(store)
     last = reviews.last_run(store)
     news = ledger.since_seen(store)
-    since = min((one["utc"] for one in news["items"]), default=now - 86400)
+    since_when = min((one["utc"] for one in news["items"]), default=now - 86400)
     month = ledger.report(store, now, "month")
     held = watcher.not_now()
     return {
@@ -195,7 +198,8 @@ def overview(watcher, now: float) -> dict:
         "coverage": {"words": reviews.coverage_words(last), "sources": last["coverage"] if last else [],
                      "whole": bool(last and last["complete"] and last["outcome"] == "done")},
         "last": last and {"ended": last["ended"], "outcome": last["outcome"], "run_id": last["run_id"], "build": last["build"]},
-        "since_seen": news, "morning": modes.morning(store, since, now),
+        "since_seen": news, "morning": modes.morning(store, since_when, now),
+        "since": away.since_left(store, now, lambda key: ideas.is_hidden(store, key, now)),
         "totals": month["total"] | {"legacy": ledger.legacy(watcher.ctx.main_db, month["since"], month["until"])},
         "paid_frozen": purse.frozen(store), "unsettled": purse.open_holds(store)}
 
@@ -309,8 +313,11 @@ def _do(watcher, action, value, now, store, db) -> dict:
     if action == "export":
         since, until = ledger.period(now, value.get("range") or "all")
         return {"csv": ledger.export_csv(store, since, until), "name": f"growth-{value.get('range') or 'all'}.csv"}
-    if action == "seen":
-        ledger.acknowledge(store, value.get("upto"))
+    if action == "seen":  # the owner's own word moves the cursors; looking never does
+        if value.get("upto") is not None:
+            ledger.acknowledge(store, value.get("upto"))
+        if value.get("events") is not None:
+            away.acknowledge(store, now, value.get("events"))
         return overview(watcher, now)
     if action == "detect":  # version and help commands only; no prompt is sent anywhere
         tools = runtimes.connections(store, shutil.which, runtimes.run_quiet)

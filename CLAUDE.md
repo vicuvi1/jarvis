@@ -1041,6 +1041,13 @@ Each plugin = folder `plugins/<name>/` with:
   Jarvis runs from (`running_checkout`): a chosen folder is read, never run. A walk is kept by `content_mark` (the pages and the
   walkers), so the same pages aren't walked twice; one that can't happen lists the skipped journeys and the last walk.
   `journey.ink_dot` presses Dot with a real mouse (`ink.dot.no_reaction`, `ink.dot.blocks_talk`)
+- "Since you left" (the top of Growth's Overview; `plugins/growth/since.py`, `center.overview()["since"]`): three lines from the receipts
+  since the owner last chose "Mark as seen" (checks done of expected and what could not run; what changed, waits or was installed, with
+  findings that came and went and a verdict's numbers; the model's reported tokens, cash, unresolved, active and waiting time, the next
+  check), what didn't finish, and one decision (`decision`: a change that waits, an unknown cost, a new verified finding, a review that
+  could not finish). The cursor is the last acknowledged row of `run_events` (`seen.event`); looking never moves it. Each line names its
+  runs. A review after which a finding is gone ends "done" with `gone` in its payload, not "no_change". In `center.py` the module is
+  imported as `away`. Dot's "What did you just do?" leads here for a review. Tests: `tests/test_growth_since.py`
 - Modes (`plugins/growth/modes.py`): Off, Observe, Prepare, Review, Auto. Only Off and Observe can be chosen; the others say what
   they wait for (`missing`: a verified place to run untrusted code, a tool allowed to work unattended, a start-up check outside
   Growth). "Review Jarvis automatically" is Observe, never more. `may_go` is asked before every dispatch; `eligible` is the first

@@ -242,14 +242,15 @@ def test_what_did_you_just_do_shows_the_last_finished_task_and_opens_it(browser)
     page.context.close()
 
 
-def test_a_review_leads_to_its_growth_receipt(browser):
+def test_a_review_leads_to_since_you_left_in_growth(browser):
     review = {"title": "Reviewed Jarvis", "when": 1798370000, "result": "Finished, but not everything was checked",
               "open": {"kind": "growth", "id": "run-9"}}
     page, errors = open_recent(browser, review)
-    assert page.inner_text("#recent-open") == "Open the receipt"
+    assert page.inner_text("#recent-open") == "See it in Growth"
     page.click("#recent-open")
     page.wait_for_selector("#growth:visible")
-    assert ["growth", "runs"] == page.evaluate("window.calls.filter(call => call[0] === 'growth' && call[1] === 'runs')[0].slice(0, 2)")
+    assert page.evaluate("window.calls.some(call => call[0] === 'growth' && call[1] === 'overview')")
+    assert page.is_hidden("#recent-card")
     assert not errors
     page.context.close()
 

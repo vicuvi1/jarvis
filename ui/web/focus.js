@@ -137,7 +137,7 @@ async function showRecent() {
   const open = none ? null : found.open;
   $("recent-open").hidden = !open;
   if (open) {
-    $("recent-open").textContent = open.kind === "task" ? "Open the task" : "Open the receipt";
+    $("recent-open").textContent = open.kind === "task" ? "Open the task" : "See it in Growth";
     $("recent-open").onclick = () => {
       card.hidePopover();
       if (open.kind === "growth") return document.dispatchEvent(new CustomEvent("growth-receipt", { detail: open.id }));

@@ -86,7 +86,7 @@ def create(store):
         CREATE TABLE IF NOT EXISTS notices (
             id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, seq INTEGER, kind TEXT, utc REAL, words TEXT);
         CREATE TABLE IF NOT EXISTS seen (id INTEGER PRIMARY KEY CHECK(id=1), notice INTEGER);
-        INSERT OR IGNORE INTO seen VALUES (1, 0);
+        INSERT OR IGNORE INTO seen (id, notice) VALUES (1, 0);
         CREATE TABLE IF NOT EXISTS audit (utc REAL, what TEXT, about TEXT, before TEXT, after TEXT, who TEXT);
     """)
 

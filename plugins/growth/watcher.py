@@ -203,15 +203,19 @@ class Watcher:
                               {"why": held[1]}, add=active())
                 return
             built = None if root or problem else packed["findings"]
+            before = {key for (key,) in store.execute("SELECT fingerprint FROM findings")}
             counts = reviews.keep(store, scan, self.clock(), area, result, built)
+            gone = len(before - {key for (key,) in store.execute("SELECT fingerprint FROM findings")})
             outcome = reviews.finish(store, scan, self.clock(), kind, area, build_id, result, counts)
             if outcome == "done" and area == "all" and not moved:
                 source_watch.mark_reviewed(store, self.clock(), looked_at)
             if moved:
                 note("note", {"words": "The source changed during this review. It is looked at again once it stays the same."})
             ledger.close(store, _local(store, self.clock(), run_id), self.clock(), "settled", cash=0, charge_source="no model")
-            ledger.append(store, run_id, outcome if outcome == "incomplete" or counts[1] else "no_change", self.clock(),
-                          {"found": counts[0], "new": counts[1], "why": reviews.coverage_words(reviews.last_run(store))}, add=active())
+            # "no_change" only when nothing new was found and nothing found before went away
+            ledger.append(store, run_id, outcome if outcome == "incomplete" or counts[1] or gone else "no_change", self.clock(),
+                          {"found": counts[0], "new": counts[1], "gone": gone,
+                           "why": reviews.coverage_words(reviews.last_run(store))}, add=active())
 
     def beat(self):
         """A sign of life for the review that is running, from the minute timer."""
