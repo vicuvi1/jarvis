@@ -1,0 +1,15 @@
+== dry run RED (tests failed, as for v0.12.2)
+Blocked: the tests of this commit ended as “failure”, not “success”.
+exit 1
+== dry run RED (tests cancelled)
+Blocked: the tests of this commit ended as “cancelled”, not “success”.
+exit 1
+== dry run RED (stale: tests of another commit)
+Blocked: stale. The tag names ae25f0f893ff, the tests ran on ee688ae5cbbb, the installer is of ae25f0f893ff.
+exit 1
+== dry run GREEN
+Publish v0.12.3: tests passed on ae25f0f893ff, which the installer is built from.
+exit 0
+== diagnostic build on a branch
+Not a release: refs/heads/main is not a version tag. Nothing is published.
+exit 1

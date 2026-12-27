@@ -1,0 +1,31 @@
+{
+ "opencode on PATH": null,
+ "would_start": false,
+ "gates": [
+  {
+   "gate": "The tool",
+   "ok": false,
+   "why": "OpenCode isn't installed on this PC (no program named opencode was found)."
+  },
+  {
+   "gate": "A closed-off place to run it",
+   "ok": false,
+   "why": "No workshop image is chosen yet. It needs an exact one (name@sha256:\u2026) that is already on this PC. Nothing a worker returns is run, and the connector only exports."
+  },
+  {
+   "gate": "A cost Jarvis can hold at $0",
+   "ok": false,
+   "why": "Free or promotional models there are limited offers with their own data rules. A consumer subscription login is not known to allow unattended third-party automation."
+  },
+  {
+   "gate": "A confined launcher in this build",
+   "ok": false,
+   "why": "This build has no launcher that starts a coding tool confined. It can only write the brief."
+  },
+  {
+   "gate": "Your go-ahead",
+   "ok": true,
+   "why": "Growth isn't stopped. A run would still ask you first, every time."
+  }
+ ]
+}

@@ -1,0 +1,7 @@
+clean checkout          t=0    ('81f6aac', 0)
+first edit              t=60   ('81f6aac+', 60)
+second edit             t=500  ('81f6aac+', 60)
+new untracked file      t=550  ('81f6aac+', 60)
+a changed-files review is due at t=660: True
+a changed-files review is due at t=1149: True
+a changed-files review is due at t=1150: True

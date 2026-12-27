@@ -1,0 +1,5 @@
+== edge-tts 7.4.2 (the pinned one)
+38 passed, 1 warning in 3.21s
+== edge-tts 7.4.3 put first on the path (the version check in test_release_evidence is expected to refuse it)
+FAILED tests/test_release_evidence.py::test_the_inner_parts_of_edge_tts_that_the_voice_uses_are_there
+1 failed, 37 passed, 1 warning in 2.71s

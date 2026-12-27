@@ -1,0 +1,3 @@
+800x800: under the pointer button#talk.talk-here; Dot reacted: True; microphone calls: ['press']; Dot tabIndex -1; page errors []
+1154x800: under the pointer button#talk.talk-here; Dot reacted: True; microphone calls: ['press']; Dot tabIndex -1; page errors []
+1440x800: under the pointer button#talk.talk-here; Dot reacted: True; microphone calls: ['press']; Dot tabIndex -1; page errors []

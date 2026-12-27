@@ -1,0 +1,22 @@
+        processor = RouterProcessor(Router(manager, ConfirmGate()), ConfirmGate(), said.append)
+        processor.on_handled = lambda *args: None
+    
+        async def say(text, reply):
+            said.append(reply)
+    
+        processor.say = say
+        manager.app_settings.set("keep_history", True)
+        manager.db.execute("INSERT INTO instant_ideas VALUES ('is it fine', 'quick__calculate', '{}', 2, ?, 0)",
+                           (json.dumps(["2026-12-01"]),))
+        processor.last_question = "Is it fine?"
+        processor.confirm.ran = [("quick__calculate", {}, SimpleNamespace(
+            content="Yes", is_error=False, untrusted=False, image=None))]
+        await processor.answered()
+>       assert "make it instant" in jarvis.announced[-1]
+                                    ^^^^^^^^^^^^^^^^^^^^
+E       IndexError: list index out of range
+tests/test_smarter.py:111: IndexError
+---------------------------- Captured stderr setup -----------------------------
+=========================== short test summary info ============================
+FAILED tests/test_smarter.py::test_jarvis_offers_and_makes_it_instant_by_voice
+1 failed in 3.01s
