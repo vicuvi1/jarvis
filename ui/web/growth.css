@@ -66,3 +66,8 @@ body.at-growth:not(.simple, .desk-open) #growth > .growth-head { padding-right: 
 #growth-ai .growth-scope { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 #growth-ai .growth-scope strong { color: var(--text); font-weight: 600; }
 #growth-ai .growth-payload { max-height: 220px; margin: 8px 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); font: inherit; font-size: var(--fs-small); }
+
+/* Let the model selector shrink to the card even at 200% text size. */
+#growth-content, #growth-models .growth-job { grid-template-columns: minmax(0, 1fr); }
+#growth-models .things-tools { min-width: 0; }
+#growth-models label { min-width: 0; max-width: 100%; flex-wrap: wrap; }
