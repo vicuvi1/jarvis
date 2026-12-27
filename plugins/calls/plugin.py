@@ -143,7 +143,11 @@ class CallsPlugin(BasePlugin):
                 "from": {"type": "string", "description": "YYYY-MM-DD"}, "to": {"type": "string"},
                 "after": {"type": "string", "description": "HH:MM"}, "before": {"type": "string"},
                 "not": {"type": "array", "items": {"type": "string"}, "description": "weekdays"},
-                "max_price": {"type": "number"}}},
+                "max_price": {"type": "number", "description": "Only if the user named one; 0 means it must be free"},
+                "currency": {"type": "string", "description": "EUR, RON, USD...: only if the user named it"},
+                "price_for": {"type": "string", "enum": ["total", "person"],
+                              "description": "What max_price is for: everything together (default) or each person"},
+                "people": {"type": "integer", "description": "How many people it is for, if the user said"}}},
             "facts_allowed": {"type": "array", "items": {"type": "string"}},
             "facts_forbidden": {"type": "array", "items": {"type": "string"}},
             "language": {"type": "string", "description": "en or ro"},
@@ -497,9 +501,9 @@ class CallsPlugin(BasePlugin):
             self.ctx.store.execute("INSERT INTO call_turns VALUES (?, ?, ?, ?)",
                                    (self.call_id, time.time(), data["who"], data["text"]))
             if self.session:
-                self.work.plan = [{"text": f"{o['day']} {o['time']} {o['price']}".strip()
-                                   + ("" if o["fits"] else " (doesn't fit)"), "done": o["fits"]}
-                                  for o in self.session.options]
+                marks = {"fits": "", "outside": " (doesn't fit)", "unverified": " (not checked: ask)"}
+                self.work.plan = [{"text": f"{o['day']} {o['time']} {o['price']}".strip() + marks[o["status"]],
+                                   "done": o["fits"] is True} for o in self.session.options]
         elif kind == "status" and data.get("status") == "talking":
             self.talking = True
             self.ctx.store.execute("UPDATE calls SET status='talking' WHERE id=?", (self.call_id,))
@@ -572,7 +576,7 @@ class CallsPlugin(BasePlugin):
 
     async def clashes(self, session: CallSession) -> str:
         """Options that fit but clash with the user's calendar, as one sentence ("" if none)."""
-        dated = [o for o in session.options if o["fits"] and o["time"] and o["day"][:4].isdigit()]
+        dated = [o for o in session.options if o["fits"] is True and o["time"] and o["day"][:4].isdigit()]
         if not dated or not self.ctx.run_tool:
             return ""
         try:

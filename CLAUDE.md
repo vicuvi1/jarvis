@@ -721,6 +721,11 @@ Each plugin = folder `plugins/<name>/` with:
   dtmf, ask_user and end, wraps the other side as `<other_side>` data, and `guard` replaces
   commitments (and forbidden values, when given) before TTS; a forbidden fact never gets into the plan. Voicemail by its words (hang up, no message), 20 s silence, the
   minute cap. The summary's times must be recorded options (`only_recorded`). No audio is kept;
+  An offer is "fits", "outside" or "unverified" (`judge` in `brain/calls.py`, prices by `brain/prices.py`: Decimal, upper end of a
+  range, fees and tax added, "about", "from", a fee without an amount, another currency or "each" for unknown people are
+  unverified, never the cheaper reading). `option["fits"]` is True only for "fits"; the limit has `max_price` (0 is a limit),
+  `currency`, `price_for` (total | person) and `people`. An unverified option makes our own `plain_summary` the summary, and a
+  plan that may commit agrees to nothing until an option surely fits (`guard`). Tests: `tests/test_call_prices.py`
   transcripts 30 days. Real calls need Telnyx (setting `provider`, off by default); tests use
   `tests/calls/fake_business.py`. Calling Jarvis yourself is free: the companion's live call
 - Calls on WhatsApp and Viber (2026-12-25; plan field `via`, free, no Telnyx): same plan, yes, `CallSession`, guard and limits,
