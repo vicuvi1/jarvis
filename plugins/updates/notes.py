@@ -5,6 +5,12 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.12.1", "date": "2026-12-27", "items": [
+        "A new look, Ink: a quiet dark window with Dot, a small animated face that listens, thinks, works and "
+        "speaks with you. Choose it under Settings > Look.",
+        "In Ink a task's steps name the file being read, and a running Growth review shows in the room's status line.",
+        "In Ink the menu has \"Ask Jarvis\", History and Voice mode.",
+    ]},
     {"version": "0.12.0", "date": "2026-12-27", "items": [
         "The Growth room has four places: Overview, Activity, Versions and Connections. Overview shows what is new "
         "since you last looked, the mode Growth is in, what the last review could and could not look at, and the "
