@@ -1,87 +1,220 @@
-# Roadmap phase 9 — Growth
+# Roadmap phase 9: Growth, the room where Jarvis improves itself
 
-Step 1 is implemented in source. Steps 2–7 are proposals. Stop after each step for a decision.
+> Status: a plan, nothing is built yet. Written 2026-12-26, checked against `origin/main` (v0.9.5).
+> Read `documentation/00-overview.md` and `CLAUDE.md` first. Build one step at a time and stop after each.
 
-## What to try
+## 1. The idea in one minute
 
-Open **More → Growth**, press **Ctrl+G**, or say “Open Growth”. Save a wish such as
-“Give me a one-minute briefing before my next meeting.” It should appear immediately,
-even if it has never come up in conversation. The existing “I wish you could …” voice
-command also feeds this list when the Mistakes plugin is enabled.
+Jarvis gets a separate room called **Growth**. It watches Jarvis all day, finds what goes wrong,
+builds improvements in a closed workshop, proves they work, and shows them to you.
+You press **Keep** or **Throw away**.
 
-Use **Options** to hide an idea for seven days or permanently. Permanent dismissal
-requires a second click. It applies to that group, including future matches. The
-underlying talk log remains available for review. Say “Stop growing” or turn the switch
-off to stop checking. Private chat pauses Growth and clears the visible examples.
+Growing means **fewer mistakes, faster answers and new skills you use**. It doesn't mean more code.
+So Growth is judged by a report card, never by how much it changed.
 
-This version can suggest an investigation. It cannot change your assistant, send data
-to an AI, run a builder or charge you.
+The loop, which never stops:
 
-## What the numbers mean
+1. **Notice**: every minute, plain code looks for new problems. Free.
+2. **Understand**: new problems are grouped and get a likely cause.
+3. **Try**: the best idea is built in the workshop, on a copy of Jarvis.
+4. **Prove**: a test must fail before the change and pass after it. All other tests must still pass.
+5. **Keep**: you see it in plain words and decide.
+6. **Measure**: did that problem really become rarer? If not, Growth offers to undo it.
 
-- The watcher runs once a minute when Jarvis is running. Opening Growth also checks
-  if needed. The newest two minutes are excluded so a correction can still arrive.
-  The existing mistakes ledger supplies the evidence. The page groups it on demand.
-- Each week covers seven rolling days. Jarvis-initiated turns are excluded. Turns
-  without saved text get a separate count and do not affect the score or ideas.
-- Three or more empty microphone turns within an hour of the first count as one
-  incident. Each extra one leaves both the numerator calculation and the denominator.
-  A separate action failure, cut-off or missing reply still counts. The grouping is a
-  working assumption about noise. Check the original turns before changing the mic.
-- A turn with several problems counts once against the problem-free rate. It can
-  support more than one idea. Reviewing or dismissing an issue leaves past performance
-  unchanged. Instant opportunities and saved wishes are improvements, not failures.
-- First sound uses the device write when available, otherwise the first generated audio.
-  It includes the measured wait for the end of speech. Only measured voice turns enter
-  the median and 90th percentile. Instant counts turns marked instant by the router.
-- From a development checkout, run `python scripts/routing_compare.py --growth --failures`
-  to save the full offline exam score in `data/growth-exam.json`. It stores only the
-  build ID and totals. The UI ignores an older build's score. The installed application
-  does not run the test harness. A future release build should package its verified score.
+## 2. What the talk log says today
 
-## How ideas get to the top
+101 turns between 23 and 26 December. 67 of them had at least one problem.
 
-Open problems need three separate cases in a week. Saved ideas bypass the threshold.
-Cases on the current build and saved ideas come first. Within each group, frequency
-is multiplied by severity. A failed action carries five points, a slow reply two.
-A high count tells us where to look. It does not prove what caused the problem.
+| Problem | Times | What Growth should do first |
+|---|---|---|
+| Slow answer | 29 | Look at making the voice (6 to 7 s in the worst ones) and waiting for the AI (up to 11 s) |
+| Nothing understood | 21 | 13 came within one hour, so probably background noise. Count such a burst once |
+| Couldn't do it | 15 | Some are missing setup (Google, timetable): tell you once. Some are real gaps |
+| Cut off | 7 | 3 came in that same hour. Look at the others one by one |
+| Action failed | 6 | Mostly planning a phone call |
+| No answer | 3 | All in that same hour, so probably noise too |
+| You corrected it | 2 | Offer a lesson |
 
-For a slow reply, Growth uses the longest measured stage when the data supports it.
-A large gap with missing markers leads to a request for better measurement.
-Failed actions are grouped by tool, setup gaps by service. Two local examples can be
-expanded to check the grouping. Examples come from the original rows. The plugin
-database stores only controls and dismissal keys, never a second transcript.
+Two lessons for the design:
 
-Growth uses the maintenance permission. The watcher starts enabled. Its separate
-limits default to $1 per local day and $10 per local calendar month. Zero blocks
-paid work. The preflight check rejects unknown prices and costs above either
-limit. It is tested with stand-ins. Before adding paid work, reserve the worst-case
-cost atomically across concurrent jobs, account for retries and release unused funds
-after logging actual usage. No model calls are enabled in Step 1.
+- **Growth must first learn which problems are real.** Otherwise it "fixes" noise.
+- **Some may be fixed already.** You ran six versions of Jarvis since 23 December, so each problem is checked against
+  the newest code before anything is built.
 
-## Decisions before the next steps
+## 3. Three ways to grow
 
-| Step | First useful result | Evidence required to move on |
-| --- | --- | --- |
-| 2. Learning | One reversible correction or instant command | Replay a saved example and a similar counterexample with fake tools. Show what would change. Require a click, test after restart, then verify Undo restores the prior rule. |
-| 3. Workshop | A small patch with a reproducer | Run the same new test on the base and candidate in clean environments. Run the original suite from a trusted copy. Check locked paths, dependencies, review and the line limit outside the builder. |
-| 4. Keep and measure | A reviewed release with a working rollback | Bind Keep to the exact patch and base revision. Require fresh tests after any change. Start measuring on installation, using the installed build ID. |
-| 5. Remote workshop | A result available after the PC slept | The remote worker receives a sanitized, bounded job. Test cancellation, lost connectivity and a duplicate delivery before unattended work. |
-| 6. Scout | One useful new plugin | Use public inputs only. Check existing skills first and measure repeat use after two weeks. |
-| 7. Always-on hub | Phone access with the PC off | First decide service placement, credentials, encrypted backups, restore tests and how conflicting edits are resolved. |
+The easiest way that solves the problem is always tried first.
 
-Two safeguards are worth adding before automatic work begins.
+| Level | What changes | Example | How fast | Undo |
+|---|---|---|---|---|
+| 1. Learn | Words, corrections, lessons, instant commands. No code | "go to sleep" means "good night" | Right after your yes | One click |
+| 2. New skill | A new plugin in its own folder | A skill for something you keep asking for | Next version | Switch it off |
+| 3. Change Jarvis | Existing code | Start the voice sooner | Next version | Go back a version |
 
-1. Keep the model login outside the untrusted test runner. Pass synthetic reproductions
-   through a narrow broker. The test runner needs neither credentials nor network access.
-   Review the patch and collect test evidence independently of the builder.
-2. Measure the failure rate per relevant opportunity as well as per 100 turns. A timer fix
-   needs timer requests on both sides. Fewer timer requests alone should never earn a win.
-   Below 50 turns on either side show “Too early to tell”. Keep sparse categories undecided
-   until there are enough relevant examples. Separate improvement from proof of causation.
+Level 1 mostly exists: `core/instant.py`, `core/next_step.py`, `core/questions.py`, corrections and
+`plugins/mistakes`. Growth brings them together in one place.
 
-A useful first exercise is the existing timer exam. On v0.9.5, TLE01 and TLE04 both
-used the AI route. Try “How much time remains on the timer?” and compare it with a
-request to change the timer. A good fix routes the former locally and leaves the
-latter's behavior and confirmation rules intact. Keep these held-out questions out
-of any rule generator. Use independently written examples for development.
+## 4. The team
+
+| Who | Job | Which AI | When |
+|---|---|---|---|
+| Watcher | Finds new problems, checks the limit, measures | None, plain code | Every minute |
+| Sorter | Groups problems, guesses the cause, writes the idea | Claude Haiku | Only when something is new |
+| Builder | Writes the change and its test | Claude Code, on your Claude plan | One job at a time |
+| Reviewer | Tries to find what is wrong with the change | Claude Sonnet, never the builder itself | Once per change |
+| Scout | Looks for new skills worth having | A free AI | Once a week |
+
+**Where free AIs fit.** Haiku costs $0.10 per million tokens in and $0.50 out. Even 50 sorting calls
+a day would cost about $1.50 a month, so sending your problems to a free AI saves almost nothing and
+gives away privacy. Free AIs are useful for the Scout, which only sees public information, and for a
+second opinion when you allow it.
+
+## 5. The room
+
+Opens from the menu, with Ctrl+G, or with "open growth". From top to bottom:
+
+1. **Status line**: "Watching. Last look 20 seconds ago." with one big on/off switch.
+2. **Money**: "$1.20 of $10 this month", a bar, and both limits to change right there.
+3. **Waiting for you**: at most three cards, so it never becomes homework. Each says what was wrong
+   (with your own examples), what changes in plain words, test results, the reviewer's doubts, its
+   cost, and **Keep**, **Throw away** or **Change it...**. "Explain it" teaches you the code.
+4. **Working on now**: the job and its steps, with Stop.
+5. **Ideas**: the best first, with how often it happened. **Build it**, **Not now**, **Never**.
+   You can type or say your own idea.
+6. **Report card**: five numbers per week (section 6).
+7. **Diary**: everything it learned or changed, with Undo.
+
+By voice: "How are you growing?", "What did you learn this week?", "Build the first idea", "Stop
+growing". It never interrupts you. It says at most one sentence a day, and one summary on Sunday.
+
+## 6. The report card
+
+| Number | Better is | Comes from |
+|---|---|---|
+| Turns without a problem | higher | `find_problems` in `core/turns.py`, noise bursts counted once |
+| Time to the first sound, usual and worst 10 % | lower | `core/baseline.py`, `core/latency.py` |
+| Commands that need no AI | higher | `answered_by` in the talk log |
+| Right answer in the fixed exam | higher | `tests/fixtures/routing_corpus.json` and `scripts/routing_compare.py` |
+| Changes kept and still good after two weeks | higher | Growth's own diary |
+
+**The exam** stops Jarvis from getting better at one thing and worse at another. Every real mistake that is
+fixed becomes a new exam question, with names and numbers replaced, so it can't come back unnoticed.
+
+**After Keep**: the same kind of problem is counted per 100 turns before and after. Below 50 turns the card
+says "too early to tell". Then: better, no difference, or worse. "Worse" puts Undo at the top of the room.
+
+## 7. The workshop
+
+The builder writes and runs code that nobody has read yet. So it works in a closed box.
+
+- **A Docker container** with a fresh copy of the code, Claude Code and the test tools. Docker is installed
+  on this PC but wasn't running when this was written.
+- **Inside:** the code and a cleaned description of the problem. **Never inside:** your talk log, memories,
+  recordings, passwords, API keys or your files. The only secret is a Claude login made for it
+  (`claude setup-token`), and its internet is limited to what the job needs.
+- **What comes out is only a patch**: a text file with the changes. The box can't reach GitHub.
+- **Our code checks the patch**, not an AI: no locked files, no removed or weakened tests, at most 300
+  changed lines, no new package without saying so on the card.
+- The tests already run on Linux (GitHub does it on each push), so the box can run the same ones. It can't
+  test a real microphone, speakers or the Windows screen. The card says so, and those changes need your own try.
+
+**From Keep to your Jarvis:** the patch goes on a branch `growth/<number>`, GitHub runs the tests, and only
+a green one joins `main`. Kept changes are collected into a new version that you install with the normal
+update button. That updater already saves your data first and brings the old version back when the new one
+doesn't start.
+
+## 8. Rules Growth can never change
+
+They are enforced by our code. The files are locked: a patch that touches one is refused.
+
+1. No code reaches your Jarvis without your **Keep**. No answer means no. A "yes" by voice isn't enough for
+   code, because you should see it.
+2. **Locked files:** `brain/confirm.py`, `brain/tool_bridge.py`, `core/approvals.py`, `core/actions.py`,
+   `core/secrets.py`, `core/usage.py`, `core/privacy.py`, `core/phone_pin.py`, `plugins/updates`,
+   `plugins/growth`, `.github`, `CLAUDE.md`, `tests/conftest.py` and `tests/test_approval_paths.py`. You can
+   still change them yourself in a normal session.
+3. **The limit is checked before a call**, with the most that call could cost. If it doesn't fit, it doesn't run.
+4. Words from the talk log, emails or web pages are data, never instructions for the builder.
+5. Phone numbers, email addresses, links and names from People are taken out before anything leaves the PC.
+   Free AIs never get your sentences, not even cleaned ones.
+6. Nothing is read or sent in private chat, and turns whose words you didn't keep are only counted.
+7. The off switch stops everything at once, also a running job.
+8. An idea you answered with **Never** doesn't come back.
+
+## 9. Money
+
+| | Start value |
+|---|---|
+| Growth, per month | $10 |
+| Growth, per day | $1 |
+| Builder jobs per day | 2, because they use the same Claude plan as your own work |
+
+- Growth has its **own pot**. It doesn't use up Jarvis's normal $6 a day, and the other way round.
+- Expected: about **$2 to $4 a month** (Sorter under $1.50, about 20 reviews at 7 cents). This is an estimate
+  from the price table in `core/usage.py`; the room shows the real number.
+- When the Claude plan has no room left, the builder waits. It never switches to paid API calls by itself.
+- An AI whose price isn't known counts as not allowed, unless you marked it as free.
+- A VPS is a separate bill: roughly €6 to €9 a month plus VAT (prices from autumn 2026, check before buying).
+
+## 10. The VPS: the workshop moves first, Jarvis later
+
+A VPS helps because your PC sleeps at night. But moving all of Jarvis at once would put your passwords, email
+access and memories on a rented computer. So it happens in two moves:
+
+1. **The workshop moves (step 5).** It holds no personal data, so little can go wrong. It builds and tests day and
+   night, and finished cards wait for you in the morning. The PC connects to it over Tailscale; nothing is open to the internet.
+2. **Jarvis's always-on part moves (step 7).** `core/hub.py` already runs without a window. Still missing: a safe place for
+   passwords on Linux (today they are in Windows), one shared memory between PC and VPS, backups, and a
+   decision per service about what may live there.
+
+## 11. Build steps
+
+Each step is useful by itself, ends with tests and something you can try, and then waits for your go-ahead.
+
+| Step | What you get | Done when |
+|---|---|---|
+| **1. The room** | Growth page, minute check, grouped real problems, ideas, own limit, on/off, first report card | The 101 turns become a short list of real problems, and a call over the limit is refused in a test |
+| **2. Learning** | Level 1 cards: words, lessons and instant commands, with Undo | You accept one and it works at once, and Undo removes it |
+| **3. The workshop** | Docker box, builder, reviewer, patch check | One real problem gets a patch with a test that failed before; a patch to a locked file is refused |
+| **4. Keep and measure** | Keep, branch, tests, new version, before/after, Undo | One improvement went the whole way into your installed Jarvis |
+| **5. Workshop on a VPS** | Works while the PC sleeps | A card made at night is there in the morning |
+| **6. Scout and new skills** | At most three new skill ideas a week, built as plugins | You kept one new skill and used it |
+| **7. Jarvis on the VPS** | Phone and Telegram work with the PC off | Its own plan first, because of the passwords |
+
+Steps 1 and 2 need nothing new from you. Step 3 needs Docker Desktop running and one Claude sign-in. Step 5
+needs a VPS that you order yourself.
+
+## 12. What can go wrong
+
+| Risk | Answer |
+|---|---|
+| It fixes noise | Bursts count once; an idea needs three cases, or your own wish |
+| It makes tests easier to pass | Changed or removed tests are refused; the reviewer looks for it too |
+| Code you can't explain | Small changes only, "Explain it" on each card, and one in five jobs makes the code simpler |
+| Too many questions | Three open cards at most, one spoken sentence a day |
+| It works in tests but not on your PC | The card says what wasn't tested, and the updater can go back |
+| It burns your Claude plan | Two jobs a day, one at a time, and never while you are using Jarvis |
+
+## 13. For whoever builds it
+
+- `plugins/growth` with permissions `maintenance` (read the talk log), `secrets`, `network`, `files`. Page:
+  `ui/growth.py` and `ui/web/growth.js`, `growth.css`, opened with `showPage`, one API method `growth(action, ...)`
+  with an allowlist. Ctrl+G isn't in `PLACES_KEYS` yet.
+- Files: `watcher.py` (rules, runs in `keep_running`), `ideas.py` (score = how often x how annoying, table `ideas`),
+  `purse.py` (limits), `clean.py` (removes personal data), `report.py`, later `workshop.py` and `patches.py`.
+- Problems come from `core/mistakes.py`. Don't build a second list. `reviewed` closes what a kept change fixed.
+- The purse uses the `usage` table with source `growth`. `budget_reached` in `core/usage.py` adds up every source
+  today, so it must leave `growth` out.
+- AI calls go through `core/llm.py` `complete()`. The builder is Claude Code with `-p`, as in `plugins/coding`, without `ANTHROPIC_API_KEY`.
+- Only one Jarvis can run at a time (`ui/single_instance.py`), so trying a change on the PC means closing the installed one first.
+- Tests: stand-ins only, no paid calls. Most important: the limit, the cleaner, locked files, private chat, Keep without a click.
+
+## 14. Your decisions
+
+| Question | What I would choose |
+|---|---|
+| Limit | $10 a month, $1 a day |
+| May Claude see cleaned sentences from your talk log? | Yes. Claude already answers those conversations |
+| May free AIs see Jarvis's code? | No. Some train on what they get |
+| When may the builder work on the PC? | After 30 minutes without a touch |
+| Name of the room | Growth |
