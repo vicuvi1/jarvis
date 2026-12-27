@@ -18,10 +18,12 @@ const when = (tested) => (tested ? `${tested.ok ? "Worked" : "Failed"} ${new Dat
 function renderProviders(data) {
   presets = data.presets;
   providersNow = data;
+  $("provider-router").hidden = !presets.OpenRouter;
   const others = data.providers.map((provider) => [provider.id, modelName(provider)]);
   const paused = (role) => (data[role] !== "claude" && !data.providers.some((one) => one.id === data[role])
     ? [[data[role], "Paused: choose who does this"]] : []);
   fillSelect($("brain"), [["claude", "Claude Haiku (recommended)"], ...others, ...paused("brain")], data.brain);
+  $("focus-model").querySelector("span").textContent = $("brain").selectedOptions[0]?.textContent.replace(" (recommended)", "") || "Models";
   fillSelect($("bar-brain"), [["claude", "Claude Haiku"], ...others, [ADD_PROVIDER, "Add another AI…"]], data.brain);
   fillSelect($("jobs-brain"), [["claude", "Claude (recommended)"], ...others, ...paused("jobs_brain")], data.jobs_brain);
   $("providers").replaceChildren(...(data.accounts || []).map(accountItem));
@@ -149,6 +151,7 @@ async function forgetModels(method, id, name, going) {
 /* The form: a new service, or one more model for a saved account. */
 
 function usePreset() {
+  $("provider-key").value = "";
   const name = $("provider-preset").value;
   $("provider-name").value = name;
   $("provider-url").value = presets[name] || "";
@@ -294,6 +297,7 @@ function serviceRow(one) {
 
 $("provider-new").addEventListener("click", () => openModels("", true));
 $("provider-preset").addEventListener("change", usePreset);
+$("provider-url").addEventListener("input", () => { $("provider-key").value = ""; });
 $("provider-form").addEventListener("submit", saveProvider);
 $("provider-back").addEventListener("click", closeProviderForm);
 $("models-open").addEventListener("click", () => openModels());

@@ -145,7 +145,7 @@ def test_a_click_opens_the_file(my_things):
 
 
 def test_the_hologram_rests_with_the_page(browser):
-    page, errors = open_page(browser, clock=True)
+    page, errors = open_page(browser, classic=True, clock=True)
     page.evaluate("""() => { const canvas = document.getElementById('holo-light');
         window.changed = () => { // how much a pixel changed since the last look, on average
             const now = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data, before = window.seen;

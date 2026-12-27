@@ -30,7 +30,7 @@ def wait_under(page, group, button):
 
 def test_the_room_has_no_layer_of_its_own(browser):
     """A full-screen layer under the hologram is mixed in again for every frame (no graphics card)."""
-    page, _ = open_page(browser, width=1440, height=900)
+    page, _ = open_page(browser, classic=True, width=1440, height=900)
     session = page.context.new_cdp_session(page)
     layers = []
     session.on("LayerTree.layerTreeDidChange", lambda event: layers.append(event.get("layers", [])))
@@ -64,7 +64,7 @@ CUT_OFF = """() => {
 
 
 def test_only_the_strip_around_the_hologram_is_shown_and_nothing_is_cut_off(browser):
-    page, errors = open_page(browser, width=1440, height=900)
+    page, errors = open_page(browser, classic=True, width=1440, height=900)
     page.wait_for_function("document.getElementById('holo-light').style.clipPath !== ''")
     for state in ("idle", "listening", "thinking", "speaking"):
         send(page, {"type": "status", "value": state})
@@ -127,7 +127,7 @@ def test_a_title_is_read_as_one_text(browser):
     page, _ = open_page(browser, width=1440, height=900)
     page.click("#things-button")
     title = page.locator("#things-title")
-    assert title.get_attribute("aria-label") == title.text_content() == "My things"
+    assert title.get_attribute("aria-label") == title.text_content() == "Library"
 
 
 def test_the_accent_is_kept_and_shown_again(browser):

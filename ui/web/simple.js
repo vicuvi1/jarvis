@@ -24,6 +24,10 @@ const simpleOn = () => document.body.classList.contains("simple");
 
 function drawSimple() {
   const on = Boolean(layout.simple) && !stageOn;
+  document.body.classList.toggle("focus", !stageOn && !on && !layout.classic);
+  setScene(document.body.classList.contains("focus") ? layout.scene : null);
+  showTheme();
+  showAccent();
   document.body.classList.toggle("calm", on && Boolean(layout.calm));
   if (on === simpleOn()) return;
   const focused = document.activeElement;
@@ -47,23 +51,29 @@ function drawSimple() {
 }
 
 /* The one switch: from the menu, the button at the top, "Look" in the settings or Ctrl + Shift + S.
-   look: "full", "simple" or "conversation" (the simple window, calmer: conversation.css). An older
+   look: "focus", "orbit", "dawn", "full", "simple" or "conversation" (the simple window, calmer: conversation.css). An older
    Jarvis reads only `simple`, so the Conversation look is the simple one there. */
 function chooseLook(look) {
-  const on = look !== "full", calm = look === "conversation";
+  const on = ["simple", "conversation"].includes(look), calm = look === "conversation";
   const change = { simple: on || null };
   if (calm || layout.calm) change.calm = calm || null;
+  if (!on && Boolean(layout.classic) !== (look === "full")) change.classic = look === "full" || null;
+  if (!on && (layout.scene || look === "orbit" || look === "dawn")) {
+    change.scene = ["orbit", "dawn"].includes(look) ? look : null;
+  }
   saveLayout(change);
   $("window-look").value = look;
   if (on && stageOn) setStage(false);
   drawSimple();
-  toggleDesk(!on && !layout.desk_closed && innerWidth >= DESK_OPENS_FROM);
+  showAskBox();
+  toggleDesk(look === "full" && !layout.desk_closed && innerWidth >= DESK_OPENS_FROM);
   showBrief(false);
   scrollDown();
 }
 
-const chooseSimple = (on) => chooseLook(on ? "simple" : "full");
-const lookNow = () => (!layout.simple ? "full" : layout.calm ? "conversation" : "simple");
+const mainLook = () => layout.classic ? "full" : layout.scene || "focus";
+const chooseSimple = (on) => chooseLook(on ? "simple" : mainLook());
+const lookNow = () => (!layout.simple ? mainLook() : layout.calm ? "conversation" : "simple");
 
 /* The Conversation look's start shows a greeting and one idea; "Today" opens the rest */
 function showBrief(open) {

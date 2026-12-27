@@ -1,5 +1,36 @@
 # The look of Jarvis
 
+## Focus
+
+Focus is the default desktop layout. The center holds the conversation, wave and input.
+The Today button opens the daily overview. Tasks opens the existing task panel on demand.
+Keep Growth, Models & keys and Settings in the sidebar. In Growth, show ideas before the weekly
+report and cost limits. The input offers a shortcut to the active model.
+
+Use Settings → Look to choose a layout. Focus defaults to light with violet accents and respects
+saved theme and accent choices. Classic brings back the dashboard. Simple chat and Conversation
+retain their own layouts. Full-screen voice mode still uses the hologram.
+
+Keep Focus styles in `ui/web/focus.css` under the `focus` body class. The SVG wave in
+`ui/web/wave.js` is shared with the phone. On desktop the real microphone level changes its
+height while listening, unless reduced motion is on. On the phone it is a static illustration.
+The phone loads this asset from the companion server and includes it in the offline shell.
+
+## Orbit and Dawn
+
+The palette button beside the Jarvis logo in Focus opens a visual picker. In Orbit and Dawn,
+use the named palette button in the top bar. Settings → Look also offers all six layouts.
+Orbit starts with a dark blue palette and a ringed globe. Dawn starts with a light surface
+and a mountain sunrise. Explicit theme and accent preferences still apply.
+
+Both layouts share the Focus controls. Projects opens the current projects and protocols.
+The drawing in `ui/web/scenes.js` is shared by desktop and phone and does no work while idle.
+The phone keeps its choice independently in Settings → Look → Design. Its Theme control
+still follows the phone by default. The desktop picker also keeps the active draft and
+uses the existing layout settings to save the choice.
+
+## Classic
+
 One sheet of glass in a dim room (the user's design, "Glass dashboard", 2026-12-25). Shafts of light stand in the room,
 and the whole window lies on one glass sheet in front of them. The hologram (a thin ring in the simple window) is the only
 thing that glows, so your eyes go to what Jarvis is doing.

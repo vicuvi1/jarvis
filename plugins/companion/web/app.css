@@ -12,25 +12,25 @@
 
 :root {
   /* Paper, and what lies on it: sheets and the box you write in, then bubbles and pressed things */
-  --bg: #f7f4ec;
-  --surface-1: #fffdf8;
-  --surface-2: #ece8dd;
-  --surface-3: #e2ddd0;
+  --bg: #fdfdff;
+  --surface-1: #ffffff;
+  --surface-2: #f6f7fb;
+  --surface-3: #eef0f8;
   --hairline: rgb(40 34 20 / 0.1);
   --line: rgb(40 34 20 / 0.16);
   --line-strong: rgb(40 34 20 / 0.3);
   --scrim: rgb(30 26 16 / 0.4);
 
-  --text: #1d1c19;
-  --soft: #3a3832;
-  --muted: #55524a;
-  --faint: #5f5b52;
+  --text: #191b31;
+  --soft: #404458;
+  --muted: #555b74;
+  --faint: #5b6176;
   --ink: #ffffff; /* on the accent */
 
   /* The one accent: what is chosen, the button that sends, the mark */
-  --accent: #1d6a43;
-  --accent-soft: rgb(29 106 67 / 0.1);
-  --accent-line: rgb(29 106 67 / 0.4);
+  --accent: #5544d5;
+  --accent-soft: rgb(85 68 213 / 0.1);
+  --accent-line: rgb(85 68 213 / 0.4);
 
   /* Amber only for "waiting for you", red only for "went wrong" */
   --success: #2c6620;
@@ -78,22 +78,22 @@
 }
 
 .nearby, :root[data-theme="dark"] {
-  --bg: #1f1e1b;
-  --surface-1: #2a2926;
-  --surface-2: #33322e;
-  --surface-3: #3d3b36;
+  --bg: #13141c;
+  --surface-1: #191a24;
+  --surface-2: #20212e;
+  --surface-3: #292b3a;
   --hairline: rgb(244 238 222 / 0.09);
   --line: rgb(244 238 222 / 0.15);
   --line-strong: rgb(244 238 222 / 0.28);
   --scrim: rgb(8 7 5 / 0.6);
-  --text: #f4f1e9;
-  --soft: #dcd8cd;
-  --muted: #c2bdb1;
-  --faint: #b3aea2;
-  --ink: #0c2015;
-  --accent: #7de2a9;
-  --accent-soft: rgb(125 226 169 / 0.13);
-  --accent-line: rgb(125 226 169 / 0.42);
+  --text: #f8f8ff;
+  --soft: #dcdeee;
+  --muted: #b9bbcf;
+  --faint: #a4a8bc;
+  --ink: #161429;
+  --accent: #bbb3ff;
+  --accent-soft: rgb(187 179 255 / 0.13);
+  --accent-line: rgb(187 179 255 / 0.42);
   --success: #a9dc9b;
   --warning: #f0c674;
   --warning-soft: rgb(240 198 116 / 0.1);
@@ -152,7 +152,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 /* Connecting this phone */
 #pair { height: 100%; overflow-y: auto; max-width: 420px; margin: 0 auto; padding: calc(64px + var(--safe-top)) 28px 40px; }
 #pair .mark { display: block; width: 52px; height: 52px; margin-bottom: 26px; }
-#pair h1 { font: 400 var(--fs-display)/1.15 var(--serif); letter-spacing: -0.01em; }
+#pair h1 { font: 620 var(--fs-display)/1.15 var(--font); letter-spacing: -0.025em; }
 #pair > p { margin-top: 12px; color: var(--muted); }
 #pair form { display: grid; gap: 20px; margin-top: 32px; }
 #pair label { display: grid; gap: 8px; font-size: var(--fs-ui); font-weight: 600; color: var(--soft); }
@@ -185,8 +185,8 @@ a.button { display: flex; align-items: center; justify-content: center; backgrou
 #start::before, #start::after { content: ""; flex: 1; }
 #start::after { flex: 1.5; }
 #start > * { flex: none; }
-#start .mark { width: 46px; height: 46px; }
-#hello { margin-top: 20px; font: 400 var(--fs-display)/1.15 var(--serif); letter-spacing: -0.01em; }
+#voice-wave { width: min(112%, 450px); height: auto; aspect-ratio: 720 / 190; }
+#hello { margin-top: 20px; font: 620 var(--fs-display)/1.15 var(--font); letter-spacing: -0.025em; }
 #weather { margin-top: 8px; color: var(--muted); }
 #weather:empty { display: none; }
 .day { width: min(100%, 300px); margin-top: 26px; text-align: left; }
@@ -259,6 +259,14 @@ a.button { display: flex; align-items: center; justify-content: center; backgrou
 .diagram-box { display: grid; place-items: center; height: 100%; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-1); font: 600 13px/1.2 var(--font); text-align: center; overflow: hidden; }
 .next-steps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 1em; }
 .next-steps button { min-height: 44px; padding: 0 16px; border-color: var(--line); border-radius: var(--r-full); font: 500 var(--fs-ui)/1.3 var(--font); text-align: left; }
+
+#call.round { width: auto; padding: 0 16px; gap: 7px; display: inline-flex; background: var(--accent); color: var(--ink); border-radius: var(--r-full); font-weight: 650; }
+#listen { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+#bar #place-title { font-size: var(--fs-title); color: var(--text); }
+#ask-form { box-shadow: 0 4px 18px rgb(36 35 80 / .07); border-radius: 22px; }
+#ask-form:focus-within { border-color: var(--accent-line); }
+#chips button { background: var(--surface-1); }
+#chat .msg.you { background: var(--accent-soft); }
 
 /* The dock: what waits for a yes, ideas for a first question, and the box you write in */
 #dock { padding: 0 12px calc(10px + var(--safe-bottom)); }
@@ -480,3 +488,16 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 .typing #start .mark, .typing .day { display: none; }
 .typing #hello { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) { *, ::backdrop { animation: none !important; transition: none !important; } }
+
+#start { overflow-x: hidden; }
+#voice-scene { display: none; }
+:root:is([data-scene=orbit],[data-scene=dawn]) #voice-wave { display: none; }
+:root:is([data-scene=orbit],[data-scene=dawn]) #voice-scene {
+  display: block; width: min(145%, 620px, 63dvh); height: auto; aspect-ratio: 3;
+}
+:root[data-scene=orbit] #voice-scene { background: radial-gradient(ellipse closest-side, #4788ff33, transparent); }
+:root[data-scene=dawn] #hello { font-family: var(--serif); font-weight: 500; }
+:root[data-scene=dawn][data-theme=light] { --accent: #ac4124; --accent-soft: #e3683717; }
+:root[data-scene=orbit][data-theme=dark] { --accent: #8adfff; --accent-soft: #68caf51a; }
+:root[data-scene=dawn][data-theme=dark] { --accent: #ffb899; --accent-soft: #ff845719; }
+:root[data-scene=orbit][data-theme=light] { --accent: #125f9b; --accent-soft: #276dff12; }

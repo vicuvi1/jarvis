@@ -955,11 +955,11 @@ async def test_light_and_dark_follow_the_phone_or_the_choice_in_settings(compani
         page = phone.page
         theme = "document.documentElement.dataset.theme"
         ground = "getComputedStyle(document.body).backgroundColor"
-        assert page.evaluate(theme) == "dark" and page.evaluate(ground) == "rgb(31, 30, 27)"
+        assert page.evaluate(theme) == "dark" and page.evaluate(ground) == "rgb(19, 20, 28)"
         page.emulate_media(color_scheme="light")
         expect(page.locator("html")).to_have_attribute("data-theme", "light")
-        assert page.evaluate(ground) == "rgb(247, 244, 236)"
-        assert page.get_attribute("meta[name=theme-color]", "content") == "#f7f4ec"
+        assert page.evaluate(ground) == "rgb(253, 253, 255)"
+        assert page.get_attribute("meta[name=theme-color]", "content") == "#fdfdff"
         phone.open("settings")
         page.click("#theme-choice [data-theme=dark]")
         assert page.evaluate(theme) == "dark"
@@ -1080,3 +1080,20 @@ def test_the_panel_on_the_pc_shows_the_steps_the_code_and_the_phones():
         browser.close()
 
 
+
+
+async def test_design_choices_survive_reloading_the_phone(companion, app):  # noqa: F811
+    def choose(phone):
+        page = phone.page
+        for scene in ("orbit", "dawn", "focus"):
+            phone.open("settings")
+            page.click(f"#scene-choice [data-scene={scene}]")
+            phone.open("chat")
+            if scene == "orbit":
+                page.reload()
+                expect(page.locator("#connection")).to_have_text("Connected")
+            assert page.get_attribute("html", "data-scene") == scene
+            assert page.locator("#voice-wave").is_visible() == (scene == "focus")
+            assert page.locator("#voice-scene").is_visible() == (scene != "focus")
+            assert not phone.sticks_out()
+    await use(companion, SMALLEST, choose)

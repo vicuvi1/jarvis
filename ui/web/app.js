@@ -61,6 +61,8 @@ let muted = false;
 
 const jarvis = {
   onEvent(event) {
+    if (["assistant_end", "user", "work"].includes(event.type) && event.work?.kind !== "background")
+      $("orbit-writing")?.remove();
     if (event.type === "status") {
       if (lastStatus === "loading" && event.value === "idle") {
         refreshDashboard();
@@ -169,6 +171,7 @@ const jarvis = {
 };
 
 function setStatus(value) {
+  if (["idle", "error", "listening", "loading"].includes(value)) $("orbit-writing")?.remove();
   const understanding = lastStatus === "listening" && value === "thinking";
   document.body.classList.toggle("understanding", understanding);
   if (understanding) requestAnimationFrame(() => window.pywebview?.api?.mark?.("ack"));
@@ -632,6 +635,7 @@ function leaveOldConversation() {
 
 function setLevel(dbfs) {
   const level = dbfs === null ? 0 : Math.min(1, Math.max(0, (dbfs + 60) / 35));
+  if (document.body.classList.contains("focus")) $("hero").style.setProperty("--level", level);
   if (dbfs !== null || lastStatus !== "speaking") holo.level(level);
 }
 
@@ -1152,6 +1156,12 @@ function flushStreamReply() {
 function addReplyText(text) {
   if (!currentReply && !$("confirm").hidden && text.trim() === $("confirm").dataset.prompt) return;
   if (!currentReply) currentReply = addMessage("jarvis", "", new Date(), !document.body.classList.contains("at-growth"));
+  if (!currentReply.raw && text && document.body.dataset.scene === "orbit") {
+    const writing = make("span", "orbit-activity", "Writing");
+    writing.id = "orbit-writing";
+    writing.setAttribute("role", "status");
+    currentReply.querySelector(".bubble").before(writing);
+  }
   currentReply.raw += text;
   $("thinking").hidden = true;
   if (!streamRenderRaf) streamRenderRaf = requestAnimationFrame(flushStreamReply);
@@ -1214,6 +1224,7 @@ document.addEventListener("dragover", (event) => {
 
 /* The start page. What you ask from there is a new conversation, unless something still runs. */
 function goHome() {
+  showBrief(false);
   showHome(true);
   if (lastStatus !== "idle" || isOpen(works.now) || !$("confirm").hidden) return;
   window.pywebview.api.leave_conversation();
@@ -1250,7 +1261,7 @@ function askPlaceholder(shown) {
   const file = carried.files[carried.files.length - 1];
   if (file) return `Ask about ${file.name}`;
   if (carried.project) return `Ask about ${carried.project}, or add something to it`;
-  return "Talk, or type here";
+  return document.body.classList.contains("focus") ? "Ask Jarvis anything…" : "Talk, or type here";
 }
 
 function sendTyped() {
@@ -2122,6 +2133,12 @@ $("limit-form").addEventListener("submit", async (event) => {
 });
 $("setup-button").addEventListener("click", () => openConnect());
 $("connect-close").addEventListener("click", closePanels);
+function openRouterSettings() {
+  $("claude-key").value = "";
+  return openModels("OpenRouter");
+}
+$("provider-router").addEventListener("click", openRouterSettings);
+$("connect-provider").addEventListener("click", openRouterSettings);
 $("city-form").addEventListener("submit", saveCity);
 $("claude-form").addEventListener("submit", connectClaude);
 $("claude-key-change").addEventListener("click", () => openConnect("claude"));
@@ -2268,7 +2285,10 @@ document.addEventListener("keydown", (event) => {
   if (event.target.closest?.("dialog[open]")) return;
   if (document.querySelector(":popover-open")) return; // Escape closes that menu first
   if (!$("board").hidden) closeBoard();
-  else if (!$("scrim").hidden || !stageOn) closePanels();
+  else if ($("scrim").hidden && document.body.matches(".focus.at-home.brief-shown")) {
+    showBrief(false);
+    $("brief-button").focus();
+  } else if (!$("scrim").hidden || !stageOn) closePanels();
   else if (document.body.classList.contains("chat-open")) openDrawer(null, true);
   else setStage(false);
 });

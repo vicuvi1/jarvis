@@ -166,7 +166,7 @@ BACKGROUND = "getComputedStyle(document.body).backgroundColor"
 
 
 def test_the_light_theme_stops_at_the_big_screen(browser):
-    page, errors = open_page(browser, width=1440, height=900, answers=answers())
+    page, errors = open_page(browser, classic=True, width=1440, height=900, answers=answers())
     dark = page.evaluate(BACKGROUND)
     page.evaluate("openSettings('look')")
     page.select_option("#theme", "light")
@@ -178,7 +178,7 @@ def test_the_light_theme_stops_at_the_big_screen(browser):
 
 
 def test_the_menu_hides_and_every_place_has_a_key(browser):
-    page, errors = open_page(browser, width=1440, height=900, answers=answers())
+    page, errors = open_page(browser, classic=True, width=1440, height=900, answers=answers())
     page.keyboard.press("Control+b")
     assert page.locator(".rail").is_hidden()
     page.keyboard.press("Control+b")

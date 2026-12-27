@@ -27,7 +27,9 @@ function showMenu(at, items) {
   const box = at.getBoundingClientRect?.();
   const [x, y] = box ? [box.left, box.bottom + 4] : [at.clientX, at.clientY];
   menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
-  menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`;
+  const above = box && at.closest("#ask") && box.top >= menu.offsetHeight + 8;
+  const top = above ? box.top - menu.offsetHeight - 6 : y;
+  menu.style.top = `${Math.max(8, Math.min(top, innerHeight - menu.offsetHeight - 8))}px`;
   menu.firstElementChild?.focus({ preventScroll: true });
   menu.addEventListener("toggle", () => { if (opener?.isConnected && document.activeElement === document.body) opener.focus({ preventScroll: true }); }, { once: true });
 }

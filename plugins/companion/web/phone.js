@@ -509,6 +509,7 @@ function keptSwitch(node, name) {
 
 async function showSettings() {
   choices($("theme-choice"), "theme");
+  choices($("scene-choice"), "scene");
   choices($("size-choice"), "size");
   keptSwitch($("enter-switch"), "jarvis-enter-sends");
   keptSwitch($("share-switch"), "jarvis-share-state");
@@ -547,3 +548,6 @@ $("disconnect").onclick = async () => {
     toast(error.message, true);
   }
 };
+
+drawVoiceWave($("voice-wave"), 22);
+drawScene($("voice-scene"), chosenLook.scene);

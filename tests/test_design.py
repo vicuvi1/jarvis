@@ -9,7 +9,7 @@ from core.paths import PROJECT_DIR
 
 WEB = PROJECT_DIR / "ui" / "web"
 SHEETS = ["style.css", "duo.css", "desk.css", "results.css", "appearance.css", "commands.css", "mini.css", "talk.css", "chat.css",
-          "look.css", "prefs.css", "simple.css", "conversation.css", "updates.css", "accents.css", "glass.css", "growth.css"]
+          "look.css", "prefs.css", "simple.css", "conversation.css", "updates.css", "accents.css", "glass.css", "growth.css", "focus.css", "scenes.css"]
 ACCENTS = ["gold", "sky", "violet"]  # mint is the default, in tokens.css
 
 

@@ -20,6 +20,8 @@
   <link rel="stylesheet" href="updates.css">
   <link rel="stylesheet" href="glass.css">
   <link rel="stylesheet" href="growth.css">
+  <link rel="stylesheet" href="focus.css">
+  <link rel="stylesheet" href="scenes.css">
 </head>
 <body class="at-home" data-state="loading">
   <!-- The room behind the glass, and the glass (glass.css) -->
@@ -32,17 +34,23 @@
   <nav class="rail" data-slide="list" aria-label="Jarvis">
     <h1 class="brand"><i class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 20 20"><path stroke-width="2" d="M3.5 9v2M7.800 6v8M12.200 3.500v13M16.500 7.500v5"/></svg></i><span>Jarvis<small id="brand-clock"></small></span></h1>
     <button type="button" class="search" data-commands aria-label="Search everything" aria-haspopup="dialog" aria-keyshortcuts="Control+K"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 4a5 5 0 1 0 0 10A5 5 0 0 0 9 4zM12.700 12.700L16.500 16.500"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
-    <button id="home-button" type="button" class="nav" title="Start page (Ctrl + H)"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M10 3l7 3.5-7 3.5-7-3.5zM3.5 10l6.5 3.3 6.5-3.3M3.5 13.5l6.5 3.3 6.5-3.3"/></svg><span>Everything</span></button>
-    <button id="tasks-button" type="button" class="nav" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M3.5 5.500L5 7l2.5-3M3.5 13L5 14.5 7.5 11.500M10.5 5.500H17M10.5 13H17"/></svg><span>Tasks</span><b id="tasks-waiting"></b></button>
-    <button id="make-button" type="button" class="nav" aria-expanded="false" aria-controls="makes"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M4 16l.8-3.4L13 4.400l2.6 2.6-8.2 8.200L4 16zM11.5 6l2.5 2.5"/></svg><span>Make</span></button>
-    <button id="things-button" type="button" class="nav"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M4 4.5h12v11.5H4zM4 8.5h12M8 12h4"/></svg><span>My things</span></button>
-    <div class="cap"><span>Channels</span><button id="new-channel" type="button" class="icon" aria-label="New channel" title="A project: Jarvis keeps its chats, files and tasks together"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.7" d="M10 4v12M4 10h12"/></svg></button></div>
-    <input id="channel-name" class="channel-name" type="text" maxlength="60" placeholder="Name it, then Enter" aria-label="Name of the new channel" autocomplete="off" hidden>
+    <button id="home-button" aria-label="Home" type="button" class="nav" title="Start page (Ctrl + H)"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M10 3l7 3.5-7 3.5-7-3.5zM3.5 10l6.5 3.3 6.5-3.3M3.5 13.5l6.5 3.3 6.5-3.3"/></svg><span>Home</span></button>
+    <button id="tasks-button" aria-label="Tasks" type="button" class="nav" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M3.5 5.500L5 7l2.5-3M3.5 13L5 14.5 7.5 11.500M10.5 5.500H17M10.5 13H17"/></svg><span>Tasks</span><b id="tasks-waiting"></b></button>
+    <button id="collections" class="nav" type="button" title="Projects and protocols" aria-label="Projects and protocols" popovertarget="collection-list"><svg width="19" height="19" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6q0-2 2-2h5l3 3h6q2 0 2 2v9q0 2-2 2H5q-2 0-2-2Z"/></svg><span>Projects</span></button>
+    <div id="collection-list" popover></div>
+    <button id="make-button" aria-label="Create" type="button" class="nav" aria-expanded="false" aria-controls="makes"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M4 16l.8-3.4L13 4.400l2.6 2.6-8.2 8.200L4 16zM11.5 6l2.5 2.5"/></svg><span>Create</span></button>
+    <button id="things-button" aria-label="Library" type="button" class="nav"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M4 4.5h12v11.5H4zM4 8.5h12M8 12h4"/></svg><span>Library</span></button>
+    <button id="focus-growth" type="button" class="nav focus-only" title="Growth" aria-label="Growth"><svg width="20" height="20" viewBox="0 0 24 24" stroke-width="1.75" aria-hidden="true"><path d="M4 20V6m0 14h16M8 14l4-5 3 3 5-8m-5 0h5v5"/></svg><span>Growth</span></button>
+    <div class="cap"><span>Projects</span><button id="new-channel" type="button" class="icon" aria-label="New project" title="A project: Jarvis keeps its chats, files and tasks together"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.7" d="M10 4v12M4 10h12"/></svg></button></div>
+    <input id="channel-name" class="channel-name" type="text" maxlength="60" placeholder="Name it, then Enter" aria-label="Name of the new project" autocomplete="off" hidden>
     <div id="channels" class="channels"></div>
     <div class="cap"><span>Protocols</span></div>
     <div id="rail-protocols" class="channels"></div>
     <button id="rail-spent" type="button" class="well" title="What it went to" hidden><span>Spent today</span><b id="rail-spent-now">$0</b><small id="rail-spent-limit"></small></button>
-    <button id="more-button" type="button" class="nav more-row" popovertarget="more-menu" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="2.6" d="M4 10h.01M10 10h.01M16 10h.01"/></svg><span>More</span><b id="more-news"></b></button>
+    <button id="look-switch" class="nav focus-only" type="button" aria-haspopup="menu" aria-label="Switch design" title="Switch design"><svg width="20" height="20" viewBox="0 0 24 24" stroke-width="1.7" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c3 0 1-3 1-4 0-3 8 0 8-6a9 9 0 0 0-9-8Z"/><path d="M7 12h.1M10 8h.1M15 8h.1M17 12h.1" stroke-width="2.8"/></svg><span>Focus</span><svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.8" d="M6 8l4 4 4-4"/></svg></button>
+    <button id="focus-ai" type="button" class="nav focus-only" title="Models &amp; keys" aria-label="Models &amp; keys"><svg width="20" height="20" viewBox="0 0 24 24" stroke-width="1.75" aria-hidden="true"><path d="M13.5 11a5 5 0 1 0-2.5-2.5L3 16.5V21h4.5v-3H11v-3zM16 7h.1"/></svg><span>Models &amp; keys</span></button>
+    <button id="focus-settings" type="button" class="nav focus-only" title="Settings" aria-label="Settings"><svg width="20" height="20" viewBox="0 0 24 24" stroke-width="1.75" aria-hidden="true"><path d="M3 7h10m4 0h4M3 17h4m4 0h10M17 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg><span>Settings</span></button>
+    <button id="more-button" aria-label="More" type="button" class="nav more-row" popovertarget="more-menu" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="2.6" d="M4 10h.01M10 10h.01M16 10h.01"/></svg><span>More</span><b id="more-news"></b></button>
     <button id="rail-update" type="button" class="nav rail-update" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M10 3.500v9M6 9l4 4 4-4M4 16.500h12"/></svg><span id="rail-update-text"></span></button>
   </nav>
 
@@ -93,14 +101,17 @@
   <button id="stage-exit" type="button" class="icon stage-exit" title="Exit full screen (Esc or F11)" aria-label="Exit full screen"><svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M8 3v5H3M17 8h-5V3M3 12h5v5M12 17v-5h5"/></svg></button>
   <div class="main" id="conversation-pane">
     <div id="timers" class="glance" aria-label="Timers"></div>
+    <button id="show-sidebar" type="button" class="icon-button" aria-label="Show sidebar" title="Show sidebar (Ctrl+B)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v2H3zm0 6h18v2H3zm0 6h18v2H3z"/></svg></button>
     <button id="desk-button" class="small desk-button" type="button" aria-expanded="false">Tasks<b id="desk-count"></b></button>
 
     <button id="places-button" type="button" class="places-button" aria-expanded="false" aria-label="Chats and places">Menu</button>
     <div id="simple-top" class="simple-top">
-      <button id="full-button" type="button" class="place" title="The window with the hologram and the tasks (Ctrl + Shift + S)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M15 4v16"/></svg>Full window</button>
+      <button id="full-button" type="button" class="place" title="Return to the main window (Ctrl + Shift + S)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M15 4v16"/></svg>Main window</button>
     </div>
     <div class="hero-row">
     <section id="hero" class="hero orb-place">
+      <canvas id="voice-scene" aria-hidden="true"></canvas>
+      <svg id="voice-wave" class="focus-only" viewBox="0 -10 720 190" aria-hidden="true"></svg>
       <button id="talk" class="talk-here" aria-label="Hold to talk"></button>
     </section>
     <div class="hero-words">
@@ -125,7 +136,7 @@
 
     <section class="start" aria-label="What Jarvis can do for you now">
       <div class="say"><h2 id="hello" class="hello"></h2><p class="hello-note">What should we do?</p></div>
-      <button id="brief-button" type="button" class="brief-button" aria-expanded="false" aria-controls="since offers pins">Today</button>
+      <button id="brief-button" type="button" class="brief-button" aria-expanded="false" aria-controls="since offers pins"><svg width="20" height="20" viewBox="0 0 24 24" stroke-width="1.75" aria-hidden="true"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M8 3v4m8-4v4M3 10h18"/></svg><span>Today</span></button>
       <div id="since" class="since" hidden></div>
       <div id="offers" class="offers"></div>
       <div id="ideas" class="ideas"></div>
@@ -133,11 +144,11 @@
     </section>
 
     <section id="things" class="things" aria-labelledby="things-title">
-      <h2 id="things-title">My things</h2>
+      <h2 id="things-title">Library</h2>
       <p id="things-message" class="things-message" role="status"></p>
       <div class="things-tools">
         <div id="things-kinds" class="filters" data-slide="row" role="group" aria-label="Show"></div>
-        <input id="things-find" type="search" placeholder="Find in my things" aria-label="Find in my things">
+        <input id="things-find" type="search" placeholder="Search library" aria-label="Search library">
         <select id="things-sort" aria-label="Order"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">By name</option></select>
       </div>
       <div class="things-cards">
@@ -180,9 +191,9 @@
           <ul id="habits" class="memories"></ul>
         </div>
         <div id="projects-card" class="thing-card">
-          <h3>Channels</h3>
+          <h3>Projects</h3>
           <form id="project-form" class="inline-form" autocomplete="off">
-            <input id="new-project" type="text" maxlength="60" placeholder="Rome trip" aria-label="Name of a new channel">
+            <input id="new-project" type="text" maxlength="60" placeholder="Rome trip" aria-label="Name of a new project">
             <button type="submit" class="secondary small">Start</button>
           </form>
           <ul id="projects" class="memories"></ul>
@@ -242,19 +253,6 @@
           <details id="growth-checked"><summary>What was checked, and when</summary><div id="growth-history"></div></details>
         </section>
         <section class="thing-card">
-          <div class="growth-head">
-            <h3>Growth spending</h3>
-            <button id="growth-edit" type="button" class="idea" aria-expanded="false" aria-controls="growth-limits">Edit limits</button>
-          </div>
-          <div id="growth-money"></div>
-          <form id="growth-limits" class="things-tools" hidden>
-            <label>Daily ($) <input id="growth-daily" type="number" min="0" max="999999" step="0.01" required></label>
-            <label>Monthly ($) <input id="growth-monthly" type="number" min="0" max="999999" step="0.01" required></label>
-            <button class="idea">Save limits</button>
-          </form>
-          <p id="growth-cost"></p>
-        </section>
-        <section class="thing-card">
           <div class="growth-head"><h3>Ideas</h3><span id="growth-count"></span></div>
           <form id="growth-add" class="things-tools">
             <input id="growth-wish" maxlength="300" placeholder="What should Jarvis do better?" aria-label="New idea" required>
@@ -267,6 +265,19 @@
           <div id="growth-stats"></div>
           <p id="growth-sample"></p>
           <p id="growth-exam"></p>
+        </section>
+        <section class="thing-card">
+          <div class="growth-head">
+            <h3>Growth spending</h3>
+            <button id="growth-edit" type="button" class="idea" aria-expanded="false" aria-controls="growth-limits">Edit limits</button>
+          </div>
+          <div id="growth-money"></div>
+          <form id="growth-limits" class="things-tools" hidden>
+            <label>Daily ($) <input id="growth-daily" type="number" min="0" max="999999" step="0.01" required></label>
+            <label>Monthly ($) <input id="growth-monthly" type="number" min="0" max="999999" step="0.01" required></label>
+            <button class="idea">Save limits</button>
+          </form>
+          <p id="growth-cost"></p>
         </section>
       </div>
     </section>
@@ -329,7 +340,7 @@
     </section>
 
     <main id="chat" class="chat" aria-label="Conversation">
-      <div id="thinking" class="dots" aria-label="Jarvis is thinking" hidden><i></i><i></i><i></i></div>
+      <div id="thinking" class="dots" aria-label="Jarvis is thinking" role="status" hidden><span class="orbit-activity">Thinking</span><i></i><i></i><i></i></div>
       <section id="confirm" class="confirm-card" role="group" aria-labelledby="confirm-label confirm-text" hidden>
         <p id="confirm-label" class="confirm-label">Waiting for your approval</p>
         <p id="confirm-text" class="confirm-text"></p>
@@ -363,8 +374,10 @@
       <div id="replying" class="ctx" hidden><span class="cut"></span><button type="button" class="icon" aria-label="Don't reply to this">×</button></div>
       <div id="carried" class="files" hidden></div>
       <div class="comp-row">
+        <button id="orbit-add" type="button" aria-haspopup="menu" aria-label="Add or use a tool" title="Add or use a tool">+</button>
         <button id="pick-file" type="button" class="icon big-icon" title="Give Jarvis a file. You can also drop one on the window." aria-label="Give Jarvis a file"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.7" d="M10 4v12M4 10h12"/></svg></button>
         <textarea id="ask-input" rows="1" maxlength="20000" aria-label="Type a request"></textarea>
+        <button id="focus-model" class="focus-only" type="button" title="Choose AI model" aria-label="Choose AI model"><span></span><svg width="20" height="20" viewBox="0 0 24 24" stroke-width="1.75" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
         <span id="ask-route" class="ask-route" hidden></span>
         <button id="ask-main" type="button" class="icon big-icon ask-main" aria-label="Talk">
           <span class="for-talk"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.8" d="M10 2.5a2.6 2.6 0 0 1 2.6 2.6v4.3a2.6 2.6 0 0 1-5.2 0V5.1A2.6 2.6 0 0 1 10 2.5zM4.5 9.2a5.5 5.5 0 0 0 11 0M10 14.7v2.8"/></svg></span>
@@ -445,8 +458,8 @@
         <section class="card" data-tab="look">
           <h3>Window</h3>
           <label class="setting">
-            <span class="setting-text"><span class="setting-title">Look</span><span class="note">Full has the hologram and your tasks. Simple is only your chats and the conversation. Conversation is the simple one made calmer: one column, one button to talk. Ctrl + Shift + S changes between Full and Simple.</span></span>
-            <select id="window-look"><option value="full">Full</option><option value="simple">Simple chat</option><option value="conversation">Conversation</option></select>
+            <span class="setting-text"><span class="setting-title">Look</span><span class="note">Focus has a sidebar. Orbit and Dawn move navigation to the top. Classic brings back the hologram and tasks.</span></span>
+            <select id="window-look"><option value="focus">Focus</option><option value="orbit">Orbit</option><option value="dawn">Dawn</option><option value="full">Classic</option><option value="simple">Simple chat</option><option value="conversation">Conversation</option></select>
           </label>
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Theme</span><span class="note">The big screen stays dark: the hologram is made of light.</span></span>
@@ -697,7 +710,7 @@
           <p class="note">An account is one address and one key. It can have several exact models, and each model can do its own job.</p>
           <ul id="providers" class="memories"></ul>
           <div id="provider-ask" class="provider-ask" role="group" aria-label="What removing it changes" hidden></div>
-          <div class="setting-actions"><button id="claude-key-change" type="button" class="secondary small">Claude API key</button><button id="provider-new" type="button" class="secondary small">Add a provider</button></div>
+          <div class="setting-actions"><button id="claude-key-change" type="button" class="secondary small">Claude API key</button><button id="provider-new" type="button" class="secondary small">Add a provider</button><button id="provider-router" type="button" class="secondary small" hidden>Connect OpenRouter</button></div>
           <form id="provider-form" class="provider-form" autocomplete="off" hidden>
             <p id="provider-for" class="note" hidden></p>
             <label>Service <select id="provider-preset"></select></label>
@@ -804,7 +817,7 @@
       </div>
     </div>
     <footer class="settings-footer">
-      <p id="settings-saved" class="note" role="status">Every change is saved right away.</p>
+      <p id="settings-saved" class="note" role="status">Settings save automatically unless a Save button is shown.</p>
     </footer>
   </aside>
 
@@ -985,6 +998,7 @@
           <input id="claude-key" type="password" placeholder="sk-ant-…" aria-label="Claude API key">
           <button type="submit" class="secondary">Save</button>
         </form>
+        <button id="connect-provider" type="button" class="secondary small">Use OpenRouter or another provider</button>
         <p id="claude-note" class="note" role="status"></p>
       </section>
       <section id="connect-weather" class="card">
@@ -1295,7 +1309,7 @@
       <div id="desk-search-row" class="add" hidden><input id="desk-find" type="search" placeholder="Search every task" aria-label="Search every task"></div>
       <form id="desk-add" class="add" autocomplete="off">
         <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.7" d="M10 4v12M4 10h12"/></svg>
-        <input id="desk-new" type="text" maxlength="4000" placeholder="Add a task and Jarvis starts" aria-label="Add a task">
+        <input id="desk-new" type="text" maxlength="4000" placeholder="Add a task…" aria-label="Add a task">
         <button type="submit" class="icon" aria-label="Start this task"><svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.8" d="M10 16V4M5 9l5-5 5 5"/></svg></button>
       </form>
       <div id="desk-list" class="desk-list"></div>
@@ -1503,5 +1517,8 @@
   <script src="since.js"></script>
   <script src="prefs.js"></script>
   <script src="chat.js"></script>
+  <script src="scenes.js"></script>
+  <script src="wave.js"></script>
+  <script src="focus.js"></script>
 </body>
 </html>

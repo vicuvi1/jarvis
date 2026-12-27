@@ -30,7 +30,7 @@ def browser():
 @pytest.mark.parametrize("reduced", [False, True])
 @pytest.mark.parametrize("name", OPEN)
 def test_the_hologram_does_not_stay_on_a_page(browser, name, reduced):
-    page, errors = open_page(browser, answers=ANSWERS, reduced=reduced)
+    page, errors = open_page(browser, classic=True, answers=ANSWERS, reduced=reduced)
     window = [0, 0, 1280, 820]
     page.wait_for_function(f"({LIT})({window}) > 0")
     page.evaluate(OPEN[name])

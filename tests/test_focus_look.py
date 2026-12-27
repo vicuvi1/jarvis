@@ -1,0 +1,140 @@
+"""Focus uses the existing chat, Growth and provider actions in the main window."""
+import pytest
+
+playwright_api = pytest.importorskip("playwright.sync_api")
+from core.providers import PRESETS
+from tests.desktop_page import chromium, open_page, send
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with playwright_api.sync_playwright() as playwright:
+        opened = chromium(playwright)
+        yield opened
+        opened.close()
+
+
+@pytest.mark.parametrize("width,height", [(800, 720), (1280, 820)])
+def test_focus_keeps_the_composer_present_and_the_draft_intact(browser, width, height):
+    page, errors = open_page(browser, width=width, height=height, reduced=True,
+                             answers={"growth": {"enabled": False}})
+    page.set_default_timeout(3000)
+    assert page.locator("body.focus.light").count()
+    assert page.locator("#desk").is_hidden()
+    for selector in ("#voice-wave", "#ask-main", "#ask-input", "#brief-button", "#focus-ai", "#focus-growth"):
+        rect = page.locator(selector).bounding_box()
+        assert rect and 0 <= rect["x"] < rect["x"] + rect["width"] <= width
+        assert 0 <= rect["y"] < rect["y"] + rect["height"] <= height
+    page.fill("#ask-input", "Keep this draft")
+    page.click("#brief-button")
+    assert page.locator("body.brief-shown").count()
+    page.keyboard.press("Escape")
+    assert page.locator("#brief-button:focus").get_attribute("aria-expanded") == "false"
+    page.click("#focus-growth")
+    assert page.locator("#growth").is_visible()
+    page.click("#home-button")
+    page.keyboard.press("Control+b")
+    page.click("#show-sidebar")
+    assert page.locator("#focus-ai").is_visible()
+    page.evaluate("chooseLook('full')")
+    assert page.locator("#voice-wave").is_hidden()
+    page.evaluate("chooseLook('focus')")
+    assert page.input_value("#ask-input") == "Keep this draft"
+    send(page, {"type": "status", "value": "listening"})
+    assert page.locator("body[data-state=listening]").count()
+    assert not errors
+    page.context.close()
+
+
+@pytest.mark.parametrize("entry", ["settings", "connect", "palette", "shortcut"])
+def test_openrouter_can_be_found_without_submitting_a_key(browser, entry):
+    providers = {"providers": [], "presets": PRESETS, "brain": "claude", "jobs_brain": "claude"}
+    page, errors = open_page(browser, reduced=True, answers={"providers": providers})
+    page.set_default_timeout(3000)
+    if entry == "settings":
+        page.click("#focus-ai")
+        page.fill("#settings-find", "OpenRouter")
+        page.press("#settings-find", "Enter")
+    elif entry == "palette":
+        page.keyboard.press("Control+k")
+        page.fill("#command-query", "OpenRouter")
+        page.press("#command-query", "Enter")
+    elif entry == "shortcut":
+        page.click("#focus-ai")
+        page.click("#provider-router")
+    else:
+        page.evaluate("openConnect('claude')")
+        page.click("#connect-provider")
+    page.wait_for_selector("#provider-model:focus")
+    assert page.input_value("#provider-preset") == "OpenRouter"
+    assert page.input_value("#provider-url") == PRESETS["OpenRouter"]
+    assert page.get_attribute("#provider-key", "type") == "password"
+    page.fill("#provider-key", "sample")
+    page.select_option("#provider-preset", "")
+    assert not page.input_value("#provider-key")
+    page.fill("#provider-key", "sample")
+    page.click("#provider-back")
+    assert not page.input_value("#provider-key")
+    assert not page.evaluate("calls.some(([name]) => ['add_provider', 'test_provider'].includes(name))")
+    assert not errors
+    page.context.close()
+
+
+@pytest.mark.parametrize("width", [800, 1024, 1280])
+def test_designs_share_navigation_and_keep_the_draft(browser, width):
+    page, errors = open_page(browser, width=width, height=720, reduced=True, answers={"growth": {"enabled": False}})
+    page.set_default_timeout(4000)
+    page.fill("#ask-input", "Still working on it")
+    for look in ("Orbit", "Dawn", "Focus"):
+        page.click("#look-switch")
+        assert page.locator("#context-menu .scene-sample").count() == 3
+        page.locator("#context-menu").get_by_text(look).click()
+        assert page.input_value("#window-look") == look.lower()
+        assert page.input_value("#ask-input") == "Still working on it"
+        assert page.locator(".rail").evaluate("node => node.scrollWidth <= node.clientWidth")
+        assert page.locator("#ask-main").bounding_box()["y"] < 670
+        if look == "Focus":
+            assert page.locator(".rail > #channels").count() == 1
+            assert page.locator("#voice-wave").is_visible()
+            assert page.locator("#collections").is_hidden()
+            continue
+        assert page.locator("#voice-scene").is_visible()
+        assert page.get_attribute("#voice-scene", "data-drawn") == look.lower()
+        assert page.locator("#voice-wave").is_hidden()
+        page.click("#collections")
+        assert page.locator("#collection-list #new-channel").is_visible()
+        page.keyboard.press("Escape")
+        page.click("#focus-growth")
+        assert page.locator("#growth").is_visible()
+        page.click("#home-button")
+        page.keyboard.press("F11")
+        assert page.locator("#voice-scene").is_hidden()
+        page.keyboard.press("F11")
+        assert page.locator("#voice-scene").is_visible()
+        assert page.locator("#channels").count() == 1
+    assert not errors
+    page.context.close()
+
+
+def test_orbit_activity_and_composer(browser):
+    page, errors = open_page(browser, width=1154, height=820, reduced=True)
+    page.set_default_timeout(4000)
+    page.evaluate("chooseLook('orbit')")
+    page.fill("#ask-input", "Preserve this draft")
+    page.click("#orbit-add")
+    menu = page.locator("#context-menu")
+    assert menu.bounding_box()["y"] + menu.bounding_box()["height"] <= page.locator("#orbit-add").bounding_box()["y"]
+    page.keyboard.press("Escape")
+    assert page.input_value("#ask-input") == "Preserve this draft"
+    page.fill("#ask-input", "")
+    send(page, {"type": "user", "text": "Check the guide"}, {"type": "status", "value": "thinking"})
+    assert page.locator("#thinking .orbit-activity").is_visible()
+    assert page.eval_on_selector("#thinking .orbit-activity", "n => getComputedStyle(n).animationName") == "none"
+    send(page, {"type": "assistant", "text": "Here is "}, {"type": "assistant", "text": "the guide."})
+    assert page.locator("#thinking").is_hidden()
+    page.wait_for_selector("#orbit-writing")
+    assert page.locator("#orbit-writing").count() == 1
+    send(page, {"type": "assistant_end"}, {"type": "status", "value": "idle"})
+    assert not page.locator("#orbit-writing").count()
+    assert not errors
+    page.context.close()

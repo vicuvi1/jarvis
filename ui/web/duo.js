@@ -31,7 +31,7 @@ function renderChannels(projects) {
   if (!projects.length) {
     const first = make("div", "idea-card");
     const text = make("span", "idea-words");
-    text.append(make("b", "", "Your first channel"), make("small", "", "One place for its chats, files and tasks"));
+    text.append(make("b", "", "Your first project"), make("small", "", "One place for its chats, files and tasks"));
     first.append(text, smallButton("Create", nameChannel));
     return void $("channels").replaceChildren(first);
   }
@@ -42,7 +42,7 @@ function renderChannels(projects) {
     dot.dataset.colour = project.id % CHANNEL_COLOURS;
     row.prepend(dot);
     row.setAttribute("aria-pressed", open);
-    row.title = open ? "Close this channel" : `Work in ${project.name}`;
+    row.title = open ? "Close this project" : `Work in ${project.name}`;
     menuOn(row, () => [
       [open ? "Close it" : "Open it", () => row.click()],
       ["See what is in it", () => { openPanel("project"); renderProject(project); }],
