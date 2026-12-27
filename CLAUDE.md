@@ -1057,6 +1057,11 @@ Each plugin = folder `plugins/<name>/` with:
   review with its own sentence (the tool as Detect found it in the last ten minutes, a closed-off place, a cost held at $0, a confined
   launcher, the owner's go-ahead) and the brief to paste by hand. It starts and sends nothing; `mode_facts` keeps `connector` and
   `launcher` False until they really exist. `runtimes.cancel` also says how many started processes go on (`left`); a zombie has ended
+- `scripts/growth_cycle.py` (by hand, never from the app): one whole workshop cycle on a made-up project with the real modules: the
+  frozen experiment, 30 baseline runs in the container, one request to a model on this PC only (any other address is refused; the
+  attempt and its tokens go into the ledger at 0), the returned file made into a patch, `candidates.submit`, 30 candidate runs,
+  `evaluate.verdict`, and nothing applied (`awaiting_approval`). It needs a Docker image named by digest and a local model server,
+  and fetches or starts neither. A run of it: `documentation/phases/next-run-06/cycle.jsonl`
 - Spacing packs (`versions.py`, folder `data/growth/versions`): the only thing Growth can switch on. A pack is numbers from
   `versions.TOKENS` (CSS variables `--growth-…` in `growth.css`) for one exact build; staged, approved for that digest, activated
   by pointer swap with `journal.json`, verified only when the page says it shows it (`pack_running`), reverted by `center.start`

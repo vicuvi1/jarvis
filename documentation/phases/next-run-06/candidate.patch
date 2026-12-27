@@ -1,0 +1,14 @@
+diff --git a/stats.py b/stats.py
+index 33716d5..e852b47 100644
+--- a/stats.py
++++ b/stats.py
+@@ -1,6 +1,6 @@
+ def average(numbers):
+     """The mean of the numbers; 0 for no numbers at all."""
+-    total = 0
+-    for number in numbers:
+-        total += number
++    if not numbers:
++        return 0
++    total = sum(numbers)
+     return total / len(numbers)
