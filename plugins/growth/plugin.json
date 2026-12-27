@@ -1,8 +1,27 @@
 {
   "name": "growth",
   "version": "1.0.0",
-  "description": "Groups recurring problems in your talk log and shows a weekly report. Works locally and pauses in private chat.",
+  "description": "Groups recurring problems in your talk log, shows a weekly report and, when you switch it on, reviews Jarvis's own code and pages on a schedule. Works locally and pauses in private chat.",
   "class": "GrowthPlugin",
   "enabled": true,
-  "permissions": ["maintenance"]
+  "permissions": [
+    "maintenance"
+  ],
+  "settings": {
+    "review_quiet_from": {
+      "type": "integer",
+      "title": "No automatic reviews from (hour)",
+      "description": "Jarvis starts no review by itself between this hour and the one below. The same hour twice: no such time.",
+      "default": 0,
+      "min": 0,
+      "max": 23
+    },
+    "review_quiet_until": {
+      "type": "integer",
+      "title": "No automatic reviews until (hour)",
+      "default": 0,
+      "min": 0,
+      "max": 23
+    }
+  }
 }

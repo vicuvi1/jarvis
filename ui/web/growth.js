@@ -20,11 +20,143 @@
     $("growth-money").replaceChildren();
     $("growth-sample").replaceChildren();
     $("growth-exam").textContent = $("growth-count").textContent = "";
-    $("growth-status").textContent = state?.private ? "Paused during private chat." : "";
+    $("growth-status").textContent = state?.private ? "Paused in Private." : "";
     $("growth-models")?.remove();
     $("growth-compare")?.remove();
     $("growth-phone")?.remove();
-    budget = null;
+    $("growth-run").hidden = $("growth-undo").hidden = $("growth-brief").hidden = true;
+    $("growth-said").textContent = "";
+    $("growth-cards").replaceChildren();
+    $("growth-history").replaceChildren();
+    budget = shown = undo = null;
+  }
+
+  /* The review of Jarvis itself (round 4): what was found on its own screens and in its own code, the three
+     most useful first. Every line here is what the PC worked out; the page adds nothing and sends nothing.
+     A finding's text only ever goes into text nodes. */
+  const PLACES = [["all", "All"], ["interface", "Interface"], ["code", "Code"], ["voice", "Voice"], ["phone", "Phone"]];
+  const when = (ts) => ts ? new Date(ts * 1000).toLocaleString([], {weekday: "long", hour: "2-digit", minute: "2-digit"}) : "";
+  const said = (text) => { $("growth-said").textContent = text; };
+  let shown = null, undo = null, place = "all";
+
+  function reviewTop(data) {
+    const review = data.review;
+    $("growth-run").hidden = false;
+    $("growth-setup").hidden = review.auto;
+    $("growth-pause").textContent = review.stage !== "idle" ? "Stop this review" : review.auto ? "Pause" : "Resume";
+    $("growth-pause").setAttribute("aria-pressed", String(!review.auto));
+    $("growth-status").textContent = review.status + (review.why ? " · " + review.why : "");
+    const last = review.last;
+    $("growth-last-scan").textContent = (last ? "Last review finished " + when(last.ended) + " · build " + last.build +
+      " · " + plural(last.checked.length, "check", "checks") : "No review has finished yet") +
+      (review.auto && review.due ? " · Next review " + when(review.due) : review.auto ? "" : " · Reviews by themselves are off") + ".";
+    $("growth-coverage").textContent = review.coverage.words.replace(/\.+$/, "") + (review.source ? " · Source folder: " + review.source : "") + ".";
+    const paid = data.models.some(job => job.kind === "paid" || job.kind === "local");
+    $("growth-local").textContent = (paid ? "Local checks, and a reviewer you chose" : "Local checks active · Connect a reviewer") +
+      " · " + (data.budget.month ? money(data.budget.month) : "$0") + " spent this month.";
+  }
+
+  function card(item) {
+    const box = make("article", "growth-card");
+    const title = make("p", "growth-card-title", item.title);
+    title.setAttribute("role", "heading");
+    title.setAttribute("aria-level", "4");
+    const evidence = make("div", "growth-evidence");
+    evidence.hidden = true;
+    evidence.append(make("p", "", "Where: " + item.where), make("p", "", "Rule: " + item.rule + " · Build " + item.build + " · " +
+      (item.evidence_kind === "build" ? "Checked when this version was built" : "Checked on this PC")),
+      ...item.evidence.map(line => make("p", "", line)));
+    const act = (name, label, run) => {
+      const button = make("button", "idea", label);
+      button.type = "button";
+      button.dataset.act = name;
+      button.onclick = run;
+      return button;
+    };
+    const tools = make("div", "growth-choices");
+    const showIt = act("evidence", "Show evidence", () => {
+      evidence.hidden = !evidence.hidden;
+      showIt.setAttribute("aria-expanded", String(!evidence.hidden));
+    });
+    showIt.setAttribute("aria-expanded", "false");
+    tools.append(showIt, act("copy", "Copy for Fable", () => handoff([item.key])),
+      act("later", "Later", () => decide("later", item)), act("never", "Never", () => decide("never", item)),
+      act("fixed", "Already fixed", () => { said("Checking again…"); request("review_now", {recheck: true}); }));
+    box.append(title, make("span", "", item.label + " · " + item.component + (item.new ? " · New" : "")),
+      make("p", "", item.observed + " " + item.consequence), make("p", "", "Change: " + item.proposal),
+      make("p", "", "Success: " + item.test), evidence, tools);
+    return box;
+  }
+
+  /* A group from the talk log among the first three: one line, and the way to its place in the list below. */
+  function pointer(item) {
+    const box = make("article", "growth-card growth-from-talk");
+    const title = make("p", "growth-card-title", item.finding || item.title);
+    title.setAttribute("role", "heading");
+    title.setAttribute("aria-level", "4");
+    const go = make("button", "idea", "Show it below");
+    go.type = "button";
+    go.onclick = () => $("growth-list").scrollIntoView({block: "start"});
+    box.append(title, make("span", "", "From your conversations · counted"), make("p", "", item.title), go);
+    return box;
+  }
+
+  function reviewCards(data) {
+    const fits = key => place === "all" || (data.places[key] || []).includes(place);
+    const ideasByKey = Object.fromEntries(data.ideas.map(item => [item.key, item]));
+    const draw = key => data.cards[key] ? card(data.cards[key]) : ideasByKey[key] ? pointer(ideasByKey[key]) : null;
+    const first = (place === "all" ? data.top : [...data.top, ...data.rest].filter(fits)).slice(0, 3);
+    const rest = [...data.top, ...data.rest].filter(key => fits(key) && !first.includes(key) && data.cards[key]);
+    const opinions = data.opinions.filter(key => fits(key) && data.cards[key]);
+    $("growth-filters").replaceChildren(...PLACES.map(([name, label]) => {
+      const button = make("button", "idea", label);
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(place === name));
+      button.onclick = () => { place = name; reviewCards(data); };
+      return button;
+    }));
+    const fold = (label, keys) => {
+      const more = make("details");
+      more.append(make("summary", "", label + " (" + keys.length + ")"), ...keys.map(draw));
+      return more;
+    };
+    $("growth-cards").replaceChildren(...first.map(draw).filter(Boolean), ...(rest.length ? [fold("More suggestions", rest)] : []),
+      ...(opinions.length ? [fold("Ideas to consider: opinions, not defects", opinions)] : []));
+    const last = data.review.last;
+    $("growth-empty").hidden = first.length > 0;
+    $("growth-empty").textContent = first.length ? "" : place !== "all" ? "Nothing about this in the last review." :
+      last ? "No new issues. Checked: " + last.checked.map(one => one.what).join("; ") + "." :
+      data.review.auto ? "The first review hasn’t finished yet. Local checks need no key and no model." :
+      "Nothing reviewed yet. Local checks need no key and no model: choose “Review now”.";
+    $("growth-history").replaceChildren(
+      ...data.review.would.map(one => make("p", "", one.what + (one.reused ? " · unchanged since the last review, would be reused" : ""))),
+      ...data.review.runs.map(run => make("p", "", when(run.started) + " · " + run.kind + (run.area && run.area !== "all" ? " (" + run.area + ")" : "") +
+        " · build " + run.build + " · " + (run.outcome === "done" ? run.found + " found, " + run.new + " new" : run.outcome + (run.why ? ": " + run.why : "")))));
+  }
+
+  /* Later and Never can be taken back at once: the card returns. */
+  async function decide(action, item) {
+    await request(action, item.key);
+    if ($("growth-error").textContent) return;
+    undo = item.key;
+    said(action === "later" ? "Put off for a week: “" + item.title + "”." : "Hidden: “" + item.title + "”.");
+    $("growth-undo").hidden = false;
+  }
+
+  /* Copy for Fable: the PC writes the brief, the page shows it and copies it. Nothing is sent anywhere. */
+  async function handoff(keys) {
+    said("Copying…");
+    try {
+      const data = await window.pywebview.api.growth("handoff", keys);
+      if (!data?.handoff) return said(data?.error || "That suggestion is no longer in the list.");
+      $("growth-brief-text").textContent = data.handoff;
+      $("growth-brief").hidden = false;
+      const done = await window.pywebview.api.copy_text(data.handoff);
+      said(done ? "Copied. Paste it to Fable. Nothing was sent, and nothing was changed." :
+        "Windows didn’t let Jarvis use the clipboard. The text is below: copy it from there.");
+    } catch {
+      said("Couldn’t make the brief. Try again.");
+    }
   }
 
   /* Models and spending (round 3, 10): which model a Growth job may use is the owner's decision. The page
@@ -40,8 +172,84 @@
     head.append(make("h3", "", "Models and spending"), make("span", "", "Your decision"));
     card.append(head);
     for (const job of data.models) card.append(jobChoice(job, data.tried));
+    if (data.reviewers) card.append(reviewersBox(data.reviewers));
     for (const open of data.unsettled) card.append(unsettled(open));
     $("growth-content").append(card);
+  }
+
+  /* Reviewers that ask a model (round 4, 04). A chosen model and a saved key send nothing: each thing that
+     may leave this PC has its own switch, and before one is switched on the page shows where it would go and
+     a request made from an invented finding. The PC builds that text; the page only shows it. */
+  const known = can => can ? "Text: " + can.text + " · Pictures: " + can.images + " · JSON answers: " + can.structured +
+    (can.context ? " · Up to " + can.context.toLocaleString() + " tokens" : "") + (can.listed ? "" : " · Not in the service’s list") + "." : "";
+
+  function reviewersBox(reviewers) {
+    const box = make("div", "growth-job");
+    box.id = "growth-ai";
+    const allowed = reviewers.allowed;
+    const lines = make("div", "growth-scopes"), ask = make("div", "growth-ask");
+    ask.setAttribute("role", "alert");
+    const flip = (label, on, run) => {
+      const button = make("button", "idea", on ? "On" : "Off");
+      button.type = "button";
+      button.setAttribute("role", "switch");
+      button.setAttribute("aria-checked", String(on));
+      button.setAttribute("aria-label", label);
+      button.onclick = run;
+      return button;
+    };
+    const row = (title, words, button) => {
+      const line = make("div", "growth-scope");
+      const text = make("div");
+      text.append(make("strong", "", title), make("p", "", words));
+      line.append(text, button);
+      return line;
+    };
+    const nothing = !reviewers.scopes.some(scope => allowed[scope.name]);
+    const local = make("button", "idea", "Local only");
+    local.type = "button";
+    local.setAttribute("aria-pressed", String(nothing));
+    local.onclick = () => request("local_only");
+    lines.append(row("Local only", nothing ? "Nothing leaves this PC for a review, whatever is chosen above." :
+      "Switch everything below off again.", local));
+    for (const scope of reviewers.scopes) {
+      lines.append(row(scope.title, scope.words, flip(scope.title, allowed[scope.name], () =>
+        allowed[scope.name] ? request("scope", {name: scope.name, on: false}) : request("scope_preview", {name: scope.name, job: "code_review"}))));
+    }
+    lines.append(row("Only services that keep nothing", "A reviewer is asked only where it can be told not to keep what it gets. A service that can’t promise that is skipped.",
+      flip("Only services that keep nothing", allowed.keep_private, () => request("scope", {name: "keep_private", on: !allowed.keep_private}))));
+    const seen = reviewers.preview;
+    if (seen) {
+      const text = make("pre", "growth-payload", seen.payload || seen.blocked || "Choose a reviewer for this job first: then this shows the request.");
+      text.tabIndex = 0;
+      const yes = make("button", "idea", "Allow this from now on"), no = make("button", "idea", "Cancel");
+      yes.type = no.type = "button";
+      yes.disabled = !seen.payload;
+      yes.onclick = () => request("scope", {name: seen.scope, on: true, seen: seen.seen});
+      no.onclick = () => request("view");
+      ask.append(make("p", "", "This is what a review would send, here made from an invented finding. To: " + seen.to +
+        ". Never a key, your settings or your words. It costs nothing to look."), text, yes, " ", no);
+    }
+    const tools = make("div", "things-tools");
+    const same = make("button", "idea", "Use the same reviewer for screens as for code");
+    same.type = "button";
+    same.onclick = () => request("same_reviewer");
+    tools.append(same);
+    for (const service of reviewers.services) {
+      const fetchList = make("button", "idea", "Refresh " + service.name + "’s list of models");
+      fetchList.type = "button";
+      fetchList.title = service.fetched ? "Fetched " + new Date(service.fetched * 1000).toLocaleDateString() : "Not fetched yet";
+      fetchList.onclick = () => request("catalog_refresh", service.id);
+      if (!tools.querySelector(`[data-name="${CSS.escape(service.name)}"]`)) {
+        fetchList.dataset.name = service.name;
+        tools.append(fetchList);
+      }
+    }
+    box.append(make("h4", "", "What a reviewer may be sent"), make("p", "", "A saved key and a chosen model send nothing by themselves. " +
+      "A model’s suggestion is shown as “Suggested by a model · not run”, never as something that was checked."), lines, ask, tools,
+      ...reviewers.runs.map(run => make("p", "", new Date(run.at * 1000).toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit"}) +
+        " · " + run.model + " · " + run.why)));
+    return box;
   }
 
   function jobChoice(job, tried) {
@@ -76,6 +284,7 @@
       facts.replaceChildren(
         "Runs: " + option.where + ". Sends: " + option.sends, make("br"),
         "Price: " + option.price_source + ". Most for one job: " + cost(option.worst) + ".",
+        ...(option.can ? [make("br"), known(option.can)] : []),
         ...(option.blocked ? [make("br"), make("strong", "", option.blocked)] : []));
     };
     const send = () => request("model", {job: job.job, kind: chosen().kind, mark: chosen().mark, most: most.valueAsNumber || 0});
@@ -320,7 +529,7 @@
   function render(data) {
     if (data.private) {
       clear();
-      $("growth-status").textContent = "Paused during private chat.";
+      $("growth-status").textContent = "Paused in Private.";
       return;
     }
     if (!data.enabled) clear();
@@ -331,8 +540,12 @@
       $("growth-status").textContent = "Off. Turn on to check the talk log locally.";
       return;
     }
-    const checked = new Date(data.checked * 1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
-    $("growth-status").textContent = "Watching locally · Last checked " + checked;
+    shown = data;
+    $("growth-review").hidden = !data.review;
+    if (data.review) {
+      reviewTop(data);
+      reviewCards(data);
+    } else $("growth-status").textContent = "Watching locally";
     $("growth-content").hidden = false;
     budget = data.budget;
     $("growth-money").replaceChildren(allowance("Today", budget.today, budget.daily),
@@ -382,7 +595,7 @@
 
   function refresh() {
     if (!active() || state?.private) return clear();
-    if (document.activeElement.closest("#growth-list, #growth-limits, #growth-models, #growth-compare") || $("growth").querySelector("details[open]") ||
+    if (document.activeElement.closest("#growth-list, #growth-limits, #growth-models, #growth-compare, #growth-cards, #growth-brief") || !$("growth-brief").hidden || $("growth").querySelector("details[open]") ||
         $("context-menu").matches(":popover-open")) timer = setTimeout(refresh, 10000);
     else request("view");
   }
@@ -407,6 +620,22 @@
     request("add", $("growth-wish").value);
   };
   toggle.onclick = () => request("toggle", toggle.getAttribute("aria-checked") !== "true");
+  $("growth-review-now").onclick = () => { said("A review was asked for. It waits for a quiet moment."); request("review_now"); };
+  $("growth-pause").onclick = () => {
+    const review = shown?.review;
+    if (!review) return;
+    if (review.stage !== "idle") request("review_stop");
+    else request("review_auto", !review.auto);
+  };
+  $("growth-auto").onclick = () => request("review_auto", true);
+  $("growth-undo").onclick = async () => {
+    await request("restore", undo);
+    $("growth-undo").hidden = true;
+    said("It is back in the list.");
+  };
+  $("growth-models-keys").onclick = () => openModels();
+  $("growth-brief-copy").onclick = async () => said(await window.pywebview.api.copy_text($("growth-brief-text").textContent) ? "Copied." : "Windows didn’t let Jarvis use the clipboard.");
+  $("growth-brief-close").onclick = () => { $("growth-brief").hidden = true; };
   $("growth-button").onclick = () => {
     if (stageOn) openDrawer("chat");
     if (innerWidth < 940 && !$("desk").hidden) toggleDesk(false);

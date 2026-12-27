@@ -5,6 +5,22 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.11.0", "date": "2026-12-27", "items": [
+        "Settings has \"Models & API keys\": one place to connect a service such as OpenRouter, add several models "
+        "on one key, change or remove a key, and see where each key really is. Searching Settings for "
+        "\"OpenRouter\" or \"API key\" now finds it. The old \"Keys\" tab is called \"Keyboard shortcuts\".",
+        "Removing a model that is in use first shows what it answers and asks what should take its place. Nothing "
+        "is handed to another service by itself any more.",
+        "Growth can look over Jarvis by itself, without any conversation: switch on \"Review Jarvis automatically\". "
+        "On this PC only, suggestions only, nothing spent; one look now, one a week, and one after each update. It "
+        "waits while you talk, in private chat and on battery, and it can't look while the PC is off.",
+        "The Growth room now opens with what was found: up to three suggestions with their evidence, \"Review now\", "
+        "\"Pause\", and filters for Interface, Code, Voice and Phone. \"Copy for Fable\" puts a ready brief on the "
+        "clipboard; \"Later\" and \"Never\" can be undone.",
+        "You can let a model of your choice review Jarvis's code or screens. It is off until you choose the model "
+        "and switch on what may be sent, after seeing a sample. A saved key alone sends nothing, and a paid review "
+        "is held against your Growth limits first.",
+    ]},
     {"version": "0.10.0", "date": "2026-12-27", "items": [
         "A call from your phone keeps to itself: when you hang up and call again, nothing of the first call (a late "
         "answer, a recording, a voice) reaches the second. The call says how it is connected: Live, Reconnecting, "

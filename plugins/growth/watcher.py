@@ -1,10 +1,25 @@
 """A local check of the existing mistakes ledger, with no duplicate of the user's words."""
+import secrets
 import threading
 import time
+from pathlib import Path
 
-from core import mistakes
+from core import build, mistakes
 from core.settings import Settings
-from plugins.growth import compare, ideas, issues, models, purse, report
+from plugins.growth import (
+    catalog,
+    compare,
+    handoff,
+    ideas,
+    issues,
+    manifest,
+    models,
+    purse,
+    ranking,
+    report,
+    reviewer,
+    reviews,
+)
 
 INTERVAL = 60
 METRIC = report.METRIC
@@ -17,6 +32,11 @@ class Watcher:
         self.lock = threading.RLock()
         self.checked = None
         self.closed = False
+        self.owner = secrets.token_hex(8)  # this window, for the review's lease
+        self.clock = time.time
+        self.busy = lambda manual=False: ""  # the plugin says what Jarvis is busy with (plugin.py busy_with)
+        self.wake = lambda: None  # the plugin starts a review at once after "Run now"
+        self.last_scope = None
         ctx.store.executescript("""
             CREATE TABLE IF NOT EXISTS controls (
                 id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER, daily INTEGER, monthly INTEGER);
@@ -29,6 +49,8 @@ class Watcher:
         models.create(ctx.store)
         issues.create(ctx.store)
         compare.create(ctx.store)
+        reviews.create(ctx.store)
+        reviewer.create(ctx.store)
         purse.after_restart(ctx.main_db, ctx.store)
 
     def enabled(self):
@@ -43,6 +65,116 @@ class Watcher:
             self.same_metric(now)
             issues.tidy(self.ctx.main_db, self.ctx.store, now)
             self.checked = now
+
+    def source_root(self):
+        """The source a review reads: the folder the owner chose, or the checkout Jarvis runs from; checked
+        each time (manifest.checkout). None in an installed app without a chosen folder."""
+        chosen = reviews.state(self.ctx.store)["source"] or manifest.RUNNING_FROM
+        return manifest.checkout(chosen, build.build_id()) if chosen else None
+
+    def not_now(self, manual=False, scan=None):
+        """Why no review may read, go on or keep its result at this moment: (the room's words, why), or None.
+        Private chat, Growth off and Stop always count; the owner's own "Run now" doesn't wait for the
+        quiet hours or the PC, only for speech and calls."""
+        if self.closed:
+            return "", "Jarvis is closing."
+        if self.ctx.is_private():
+            return "Paused in Private", "Private chat is on."
+        if not self.enabled():
+            return "", "Growth is off."
+        if scan and reviews.state(self.ctx.store)["stopped"] == scan:
+            return "", reviews.STOPPED
+        reason = self.busy(manual)
+        return (reviews.waiting_words(reason), f"Not now: {reason}.") if reason else None
+
+    def review(self):
+        """One step of the review queue, from the minute timer (reviews.py): at most one review, and only
+        when one is due and nothing comes first. The sources work outside the lock, so the room stays live."""
+        store, now, build_id = self.ctx.store, self.clock(), build.build_id()
+        with self.lock:
+            if self.closed:
+                return
+            want = reviews.wanted(reviews.tidy(store, now), now, build_id)
+            if not want:
+                return
+            kind, area = want
+            manual = kind == "now"
+            held = self.not_now(manual)
+            if held:
+                reviews.change(store, waiting=held[0], why=held[1])
+                return
+            if not reviews.claim(store, self.owner, now):
+                return
+            source, packed = self.source_root(), manifest.packed()
+            problem = manifest.usable(packed, build_id)
+            root = source["root"] if source else None
+            identity = f"{build_id}|{manifest.revision(root) if root else ''}|{(packed or {}).get('digest', '')}"
+            scan = reviews.begin(store, now, kind, area, build_id, identity)
+            settings = Settings(self.ctx.main_db).all()
+            scope = {"root": root, "build": build_id, "area": area, "cache": reviews.Cache(store), "kind": kind,
+                     # For the reviewer that asks a model (reviewer.py): it only gets through permit
+                     "store": store, "db": self.ctx.main_db, "settings": settings, "now": self.clock,
+                     "hidden": lambda key: ideas.is_hidden(store, key, self.clock()),
+                     "permit": lambda job, image=False: self.permit(job, image=image),
+                     "stop": lambda: bool(self.not_now(manual, scan)), "deadline": time.monotonic() + reviews.SOURCE_SECS}
+            self.last_scope = scope
+        try:
+            result = reviews.work(scope, [*reviews.sources(), ("ai", reviewer.review)])
+        except Exception as error:  # noqa: BLE001 - the bookkeeping must end, whatever broke
+            reviews.cut(store, scan, self.clock(), f"The review failed ({type(error).__name__}).", "", build_id)
+            return
+        with self.lock:
+            held = self.not_now(manual, scan)  # asked again before anything is kept
+            if held:
+                reviews.cut(store, scan, self.clock(), held[1], held[0], build_id)
+                return
+            built = None if root or problem else packed["findings"]
+            counts = reviews.keep(store, scan, self.clock(), area, result, built)
+            reviews.finish(store, scan, self.clock(), kind, area, build_id, result, counts)
+
+    def review_status(self, now, private=False):
+        store = self.ctx.store
+        shown = reviews.findings(store, lambda key: ideas.is_hidden(store, key, now))
+        return reviews.status(reviews.state(store), reviews.last_run(store), shown, private)
+
+    def review_room(self, now):
+        """The room's "review" part. Times are the review's own, never the moment the page was opened."""
+        store, at, build_id = self.ctx.store, reviews.state(self.ctx.store), build.build_id()
+        shown = reviews.findings(store, lambda key: ideas.is_hidden(store, key, now))
+        last, packed = reviews.last_run(store), manifest.packed()
+        source = self.source_root()
+        root = source["root"] if source else None
+        identity = f"{build_id}|{manifest.revision(root) if root else ''}|{(packed or {}).get('digest', '')}"
+        runs = store.execute("SELECT kind, area, build, started, ended, outcome, why, found, new FROM review_runs "
+                             "ORDER BY started DESC LIMIT 8").fetchall()
+        return {  # a design idea is an opinion: it never counts as an issue in the status line
+            "auto": bool(at["auto"]), "status": reviews.status(at, last, [one for one in shown if one["confidence"] != "opinion"]), "why": at["why"], "stage": at["stage"],
+            "due": at["due"], "done": at["done"], "retry": at["retry"],
+            "coverage": manifest.coverage(source, manifest.usable(packed, build_id)),
+            "source": Path(at["source"]).name if at["source"] else "", "findings": shown,
+            "last": last and {key: last[key] for key in ("kind", "area", "build", "started", "ended", "found", "new",
+                                                         "rejected", "checked", "evidence")},
+            "would": [one | {"reused": bool(last and last["input"] == identity and one["reused"] is not None)}
+                      for one in (last["checked"] if last else [])],
+            "runs": [dict(zip(("kind", "area", "build", "started", "ended", "outcome", "why", "found", "new"), run,
+                              strict=True)) for run in runs]}
+
+    def review_action(self, action, value, now):
+        store = self.ctx.store
+        if action == "review_auto":
+            if type(value) is not bool:
+                raise ValueError("Choose on or off.")
+            reviews.set_auto(store, value, now)
+        if action == "review_now":
+            reviews.change(store, asked=2 if isinstance(value, dict) and value.get("recheck") else 1)
+            self.wake()
+        if action == "review_stop":
+            at = reviews.state(store)
+            reviews.change(store, asked=0, **({"stopped": at["scan"]} if at["stage"] != "idle" else {}))
+        if action == "review_source":
+            if value and not manifest.checkout(str(value), build.build_id())["root"]:
+                raise ValueError(manifest.checkout(str(value), build.build_id())["why"])
+            reviews.change(store, source=str(Path(str(value)).resolve()) if value else "")
 
     def phone_feedback(self, event):
         """Bus topic "phone_feedback", from the phone app plugin: an answer was completed on a phone,
@@ -63,13 +195,13 @@ class Watcher:
             mistakes.recheck_slow(self.ctx.main_db, now)
             store.execute("UPDATE metric SET version=?, since=?", (METRIC, now - mistakes.RECHECK_SECS))
 
-    def permit(self, job, quoted=None):
+    def permit(self, job, quoted=None, image=False):
         """The one door a paid Growth job goes through: Growth on, nothing paused, the owner's choice
         as it is now, and the money held first. Raises purse.Refused."""
         with self.lock:
             paused = "Private chat is on." if self.ctx.is_private() else getattr(self.ctx, "pause_reason", lambda: "")()
             return models.permit(self.ctx.main_db, self.ctx.store, Settings(self.ctx.main_db).all(), time.time(),
-                                 job, quoted, enabled=not self.closed and self.enabled(), paused=paused)
+                                 job, quoted, enabled=not self.closed and self.enabled(), paused=paused, image=image)
 
     def page(self, action, value=None):
         """Serialize the desktop and the minute timer. Never retain a snapshot after deletion."""
@@ -82,6 +214,8 @@ class Watcher:
                     raise ValueError("Choose on or off.")
                 store.execute("UPDATE controls SET enabled=?", (int(value),))
                 self.checked = None
+            if action.startswith("review_"):
+                self.review_action(action, value, self.clock())
             if not self.enabled():
                 return {"enabled": False}
             now = time.time()
@@ -106,6 +240,22 @@ class Watcher:
             tried = None
             if action == "model":
                 models.decide(store, settings, now, value)
+            preview = None
+            if action == "scope_preview":  # what a scope would let out, before it is switched on
+                if not isinstance(value, dict) or value.get("name") not in reviewer.SCOPES or value.get("job") not in models.REVIEW_JOBS:
+                    raise ValueError("Choose what to look at.")
+                preview = reviewer.sample(store, settings, value["job"], value["name"])
+            if action == "scope":
+                reviewer.set_scope(store, settings, now, value)
+            if action == "local_only":
+                reviewer.local_only(store, now)
+            if action == "same_reviewer":
+                models.same_reviewer(store, now)
+            if action == "catalog_refresh":  # the service's public list of models, only for this click
+                entry = next((one for one in settings.get("providers", []) if one["id"] == value), None)
+                if not entry:
+                    raise ValueError("That service is no longer saved.")
+                catalog.refresh(store, entry["base_url"], now)
             if action == "try":
                 tried = models.try_out(store, settings, now, value)
             settled = action != "resolve" or (isinstance(value, dict) and purse.resolve(
@@ -130,15 +280,41 @@ class Watcher:
                 if group["code"] != "idea":
                     group["builds"] = compare.builds(db, store, group["source"])[:8]
             if action in ("later", "never"):
-                if not any(one["key"] == value for one in ranked):
+                if not any(one["key"] == value for one in ranked) and not store.execute(
+                        "SELECT 1 FROM findings WHERE fingerprint=?", (value,)).fetchone():
                     raise ValueError("This idea is no longer available.")
                 until = now + report.WEEK if action == "later" else None
                 store.execute("INSERT OR REPLACE INTO ideas VALUES (?, ?)", (value, until))
                 ranked = [one for one in ranked if one["key"] != value]
+            if action == "restore":  # Undo of a Later or Never: the card is back
+                store.execute("DELETE FROM ideas WHERE key=?", (str(value),))
+                ranked = ideas.ranked(db, store, end, duplicates, now, before)
+            review = self.review_room(self.clock())
+            made = ranking.cards(review["findings"], ranked)
+            first, rest, opinions = ranking.top(made)
+            brief = None
+            if action == "handoff":  # Copy for Fable: the text only; the page shows it before it is copied
+                wanted = value if isinstance(value, list) else [value]
+                chosen = [card for key in wanted[:3] for card in made if card["key"] == key and card["type"] == "finding"]
+                if not chosen:
+                    raise ValueError("This suggestion is no longer in the list.")
+                brief = handoff.brief(chosen, build.build_id())
             return PAUSED if self.ctx.is_private() else {
                 "enabled": True, "checked": self.checked, "ideas": ranked, "week": week,
                 "previous": previous, "exam": report.exam(), "budget": purse.balance(db, store, now),
                 "models": models.matrix(store, settings, now), "unsettled": purse.open_holds(store),
-                "tried": tried, "compare": compare.tracked(db, store, lambda key: ideas.is_hidden(store, key, now)),
+                "tried": tried, "review": review,
+                "top": [card["key"] for card in first], "rest": [card["key"] for card in rest],
+                "opinions": [card["key"] for card in opinions],
+                "cards": {card["key"]: card for card in made if card["type"] == "finding"},
+                "places": {card["key"]: card["places"] for card in made}, "handoff": brief, "build": build.build_id(),
+                "reviewers": {
+                    "allowed": reviewer.allowed(store), "preview": preview,
+                    "scopes": [{"name": name, "title": title, "words": words} for name, (title, words) in reviewer.SCOPES.items()],
+                    "services": [{"id": one["id"], "name": one["name"], "model": one["model"],
+                                  "fetched": catalog.listed(store, one["base_url"])[0]} for one in settings.get("providers", [])],
+                    "runs": [dict(zip(("at", "job", "model", "outcome", "why"), row, strict=True)) for row in store.execute(
+                        "SELECT at, job, model, outcome, why FROM reviewer_runs ORDER BY at DESC LIMIT 6")]},
+                "compare": compare.tracked(db, store, lambda key: ideas.is_hidden(store, key, now)),
                 "feedback": {"on": issues.collecting(store),
                              "tags": store.execute("SELECT COUNT(*) FROM feedback").fetchone()[0]}}

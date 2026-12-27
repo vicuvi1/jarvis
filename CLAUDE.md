@@ -955,6 +955,40 @@ Each plugin = folder `plugins/<name>/` with:
   voice. A paid Growth job starts only through `Watcher.permit` → `models.permit` → `purse.reserve` (one lock): its highest cost is held first
   (`holds`: held → released | settled, written to `usage` once | unknown). An unknown one counts in full and blocks paid work until the owner
   settles it. There is no Workshop on main (it lives unmerged on the branches `feature/growth-phase-3` and later)
+- Models & API keys (Round 4/01; Settings tab `models`, `ui/web/models.js`, opened from anywhere with `openModels(service, form)`): an entry of
+  `providers` is one exact model; entries with the same `"account"` share one key kept once as `provider.<account id>` (`core/providers.py`
+  `account_of`, `accounts`, `replace_key`, `disconnect`); an entry without it is its own account, and a name or address never links two.
+  `providers.remove`/`disconnect` change nothing and raise `InUse` unless `instead` gives each role the model has ("brain", "jobs_brain") "claude",
+  another model or "pause"; Growth jobs that used it always wait (`models.current` → "gone"). A key goes to Python once and never back
+  (`has_key` only; `forgetTypedKeys` empties the fields; `providers.redact` for what a service answers). Settings search lists actions too
+  (`settingTargets`: "Connect <service>"), never field values; `prefs("services")` says where each credential really is
+- Reviews without conversations (Round 4/02, `plugins/growth/reviews.py`, tables `review`, `review_runs`, `review_cache`, `findings`): off until
+  "Review Jarvis automatically" (`review_auto`); then first, weekly (Sunday 10:00, missed weeks once), per new build, one area a day, or "Review now".
+  `Watcher.review` runs at most one under a lease; `not_now` (private, Growth off, Stop, speech, calls, "may_close", and for its own reviews quiet
+  hours, heavy work, low battery) is asked before reading, between sources and before keeping. Local only: never the microphone, a chat turn or money.
+  A source is `review(scope) -> {"findings", "checked", "evidence"}` (`reviews.sources`); findings must pass `manifest.fits` (no machine paths). A
+  checkout is read only through `manifest.allowed`. `REVIEW.json` (`manifest.write`, packed by `jarvis.spec`, `scripts/review_manifest.py`) is build
+  evidence for an installed app; `manifest.coverage` says running_build / source_ahead / build_only / limited. Never run `ruff --fix` on `jarvis.spec`
+- Reviewing Jarvis itself (Round 4/03): a finding is one dict (`plugins/growth/findings.py` `make`/`problems`: rule id, where without a machine path,
+  confidence verified | needs_verification | opinion, fingerprint from rule + component + scenario). `code_review.review(scope)` only reads (ast and
+  text, never imports or runs the checkout; facts per file by content, `ANALYZER` version) and can only say needs_verification; `scope["confirm"]`
+  (a build or a test, never the running app) tries its examples on disposable data. `ui_review.journeys(run, ...)` walks the real pages with a
+  pretend bridge (`scripts/review_journeys.py`; no browser in the plugin, so the app gets a build's walk as `scope["journeys"]`). A walk reports
+  only what an interaction showed; a design idea is kind "design" + "opinion", never a defect. The Growth journey goes by the ids in
+  `ui_review.ROOM` and is given a made-up room (`sample_room`); fixtures that prove a check notices a defect are in `tests/fixtures/review/`
+- Growth's AI reviewers (Round 4/04, `plugins/growth/reviewer.py`, the queue's last source): off until the owner chose a reviewer for `code_review`
+  / `ui_review` AND switched a scope on (`scopes`: summaries, excerpts, images; `scope_preview` shows the destination and a sample first; a saved key
+  allows nothing). The model gets no tools; `validate` checks the answer against a fixed shape and the ids sent; a suggestion is a finding with rule
+  `ai.<job>.suggestion` ("Suggested by a model · not run"). The key never reaches Growth: `core.providers.send` makes the one request. A paid review
+  goes by the service's own list (`catalog.py`, fetched only on the owner's click, a week at most) and is held first for the request and its one
+  retry; "free" needs a listed zero and never falls on to a paid model. `REMOTE_ENABLED` stays False. What a model was shown is kept in
+  `reviewer_seen`: a recheck, a hidden idea or an unchanged week never asks it again
+- The Growth room (Round 4/05, `ui/web/growth.js`): header Review now / Pause, the status line from `reviews.status`, the last review's own time,
+  coverage, "Models & API keys", filters, then up to three cards (`plugins/growth/ranking.py` `top`: run before read, new before seen, one cause
+  once, spread over interface / code / voice / phone; opinions apart and never counted as issues). A finding's title is a `<p role="heading">`,
+  never an `h4` (tests read the first `#growth h4` as the first idea). "Copy for Fable" is `handoff.brief` (text only, shown before it is copied,
+  nothing shaped like a key or a path of this PC); Later/Never go by fingerprint and `restore` takes them back. The page's pretend bridge answers
+  `growth.<action>` before `growth` (`tests/desktop_page.py`). Tests: `tests/test_growth_room.py`, `tests/test_growth_final_proof.py`
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.
 
 PluginManager:

@@ -8,6 +8,7 @@ import ast
 from pathlib import Path
 
 from core.build import stamp
+from plugins.growth.manifest import write as review_manifest
 from plugins.updates.changes import pack
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
@@ -56,6 +57,7 @@ for plugin_file in Path("plugins").glob("*/*.py"):
 datas += collect_data_files("pipecat")
 datas.append((str(stamp(Path("build") / "stamp")), "."))
 datas.append((str(pack(Path("build") / "stamp")), "."))  # what changed in each version, from git
+datas.append((str(review_manifest(Path("build") / "stamp")), "."))  # what the checks found in this source (Growth)
 for distribution in ["pipecat-ai", "jarvis", "piper-tts", "pywebview", "pycaw",
                      "onnx-asr", "kokoro-onnx", "google-api-python-client", "google-auth"]:
     datas += copy_metadata(distribution, recursive=True)

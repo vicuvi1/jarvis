@@ -556,8 +556,10 @@ async function wakeCall() {
   if (inApp && call.live) agreeWithApp();
   if (!call.stream) return;
   if (call.stream.getAudioTracks()[0].readyState === "ended") return micGone();
+  const mine = call.id;
   stayOn();
   await call.context?.resume().catch(() => {});
+  if (call.id !== mine) return; // the call ended while the phone woke up
   if (call.live) return call.live.unmute();
   if (!["listening", "thinking", "speaking"].includes(call.state)) return; // still calling
   if (!call.ws || call.ws.readyState > WebSocket.OPEN) openCallSocket();

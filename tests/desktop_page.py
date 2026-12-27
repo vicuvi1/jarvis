@@ -51,6 +51,7 @@ API_STUB = """(() => {
       let name = asked;
       window.calls.push([name, ...args]);
       if (["talk", "prefs", "file"].includes(name)) name = `${name}.${args[0]}`;  // one method, many actions
+      if (name === "growth" && `growth.${args[0]}` in (window.sampleAnswers || {})) name = `growth.${args[0]}`;
       if (name in (window.sampleAnswers || {})) return Promise.resolve(structuredClone(window.sampleAnswers[name]));
       return name in answers ? answers[name](...args) : Promise.resolve(null);
     };
