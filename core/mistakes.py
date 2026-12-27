@@ -15,7 +15,7 @@ import time
 from difflib import SequenceMatcher
 
 from core import problems
-from core.turns import SHORT_ANSWER, recent_turns
+from core.turns import SHORT_ANSWER, is_slow, recent_turns, slow_reason
 
 IDEA, COULD_BE_INSTANT = "Idea", "Could be instant"
 IMPROVEMENTS = (IDEA, COULD_BE_INSTANT)
@@ -26,6 +26,7 @@ SAME_SENTENCE = 0.85
 CORRECTED, REPEATED = "You corrected it", "You repeated it"
 EXAMPLES = 8
 MAX_REPLY_LENGTH = 200
+RECHECK_SECS = 14 * 86400
 
 
 def add_idea(db: sqlite3.Connection, said: str, idea: str):
@@ -59,8 +60,6 @@ def collect(db: sqlite3.Connection, now: float | None = None) -> None:
     for turn in reversed(settled):
         if turn["how"] == "jarvis":
             continue
-        actions = [{"name": action["name"], "args": action["args"], "status": action["status"]}
-                   for action in turn["actions"]]
         found = [
             problem for problem in turn["problems"]
             if not (turn["how"] == "typed" and problem["kind"] in (CORRECTED, REPEATED))
@@ -69,14 +68,41 @@ def collect(db: sqlite3.Connection, now: float | None = None) -> None:
         if slow_command:
             found.append({"kind": COULD_BE_INSTANT, "text": slow_command})
         for problem in found:
-            db.execute(
-                "INSERT OR IGNORE INTO mistakes (ts, turn_id, kind, detail, said, answered_by, "
-                "actions, reply) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (turn["ts"], turn["id"], problem["kind"], problem["text"], turn["text"],
-                 turn["answered_by"], json.dumps(actions), turn["reply"]))
+            _save(db, turn, problem["kind"], problem["text"])
     if settled:
         db.execute("DELETE FROM mistakes_seen")
         db.execute("INSERT INTO mistakes_seen VALUES (?)", (settled[0]["id"],))
+
+
+def _save(db: sqlite3.Connection, turn: dict, kind: str, detail: str, reviewed: float | None = None):
+    actions = [{"name": action["name"], "args": action["args"], "status": action["status"]}
+               for action in turn["actions"]]
+    db.execute(
+        "INSERT OR IGNORE INTO mistakes (ts, turn_id, kind, detail, said, answered_by, "
+        "actions, reply, reviewed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (turn["ts"], turn["id"], kind, detail, turn["text"], turn["answered_by"],
+         json.dumps(actions), turn["reply"], reviewed))
+
+
+def recheck_slow(db: sqlite3.Connection, now: float) -> int:
+    """Until 2026-12-27 "Slow" went by the first sound, so a quick acknowledgement hid a slow
+    answer. This looks once more at the turns of the last two weeks that collect() already
+    passed and adds the missing "Slow" entries; older turns keep what they had. A turn the user
+    already closed gets its entry closed too, turns without words are left alone, and running it
+    again adds nothing. Returns how many it added."""
+    last = db.execute("SELECT MAX(turn_id) FROM mistakes_seen").fetchone()[0] or 0
+    since = now - RECHECK_SECS
+    recent = db.execute("SELECT COUNT(*) FROM turns WHERE id >= (SELECT MIN(id) FROM turns "
+                        "WHERE ts >= ?)", (since,)).fetchone()[0]
+    have = {turn_id for turn_id, in db.execute("SELECT turn_id FROM mistakes WHERE kind = 'Slow'")}
+    added = 0
+    for turn in recent_turns(db, recent, now=now):
+        if (turn["id"] > last or turn["ts"] < since or turn["how"] == "jarvis" or turn["id"] in have
+                or turn["text_kept"] == 0 or not is_slow(turn)):
+            continue
+        _save(db, turn, "Slow", slow_reason(turn), turn["reviewed"])
+        added += 1
+    return added
 
 
 def repeated(db: sqlite3.Connection, since: float) -> list[str]:

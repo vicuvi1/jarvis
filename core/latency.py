@@ -211,6 +211,41 @@ def useful_write(turn: dict):
     return None
 
 
+def useful_result(turn: dict) -> dict:
+    """The wait for the useful answer of one turn row, the one definition Speed, the talk log
+    and Growth share. ms: from `start` until `end`, the end-of-speech wait added once when it is
+    known; None when it was not measured (a missing time is never 0). end: "written" (sent to
+    the sound device), "ready" (the sound was made, the write not recorded) or "first sound"
+    (a row from before the answer markers: an acknowledgement may be in it). An acknowledgement
+    alone is never an answer. outcome: timed, legacy, invalid (times out of order or negative),
+    cancelled (talked over), failed, no_answer (nothing to wait for) or missing.
+    first_sound: the first sound of any kind, for comparing with older figures."""
+    def at(name):
+        return turn.get(f"{name}_ms")
+
+    endpoint, answer, written = at("endpoint"), at("answer"), at("answer_output")
+    first = first_sound({"output_ms": at("output"), "audio_ms": at("audio")})
+    found = {"ms": None, "end": None, "start": start_of(turn), "route": route_of(turn),
+             "outcome": "missing", "first_sound": None if first is None else first + (endpoint or 0)}
+    times = (endpoint, answer, written, at("audio"), at("output"))
+    if (any(ms is not None and ms < 0 for ms in times) or span(turn, "answer_ms", "answer_output_ms") is None
+            and None not in (answer, written) or span(turn, "audio_ms", "output_ms") is None
+            and None not in (at("audio"), at("output"))):
+        return found | {"outcome": "invalid", "first_sound": None}
+    ms, end, outcome = useful_write(turn), "written", "timed"
+    if ms is None and answer is not None:
+        ms, end = answer, "ready"
+    if ms is None and at("filler") is None and first is not None:
+        ms, end, outcome = first, "first sound", "legacy"
+    if ms is not None:
+        return found | {"ms": ms + (endpoint or 0), "end": end, "outcome": outcome}
+    if at("interrupt") is not None:
+        return found | {"outcome": "cancelled"}
+    if turn.get("error"):
+        return found | {"outcome": "failed"}
+    return found | {"outcome": "missing" if _answered(turn) else "no_answer"}
+
+
 def _plus_endpoint(turn: dict, ms):
     return None if ms is None else ms + (turn["endpoint_ms"] or 0)
 
@@ -362,17 +397,22 @@ def _and(labels: list[str]) -> str:
     return labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " and " + labels[-1]
 
 
-def basis_of(turn: dict) -> str:
-    """Where a turn's total starts."""
+STARTS = {"speech_end": "the end of your speech",
+          "turn_end": "the end of the turn (end of speech unknown)", "key": "releasing the key",
+          "sent": "sending the question", "turn_start": "the start of the turn"}
+
+
+def start_of(turn: dict) -> str:
+    """Where a turn's total starts, as a key of STARTS. Totals with different starts are
+    different measurements."""
     if turn.get("endpoint_ms") is not None:
-        return "the end of your speech"
-    if turn.get("how") == "voice":
-        return "the end of the turn (end of speech unknown)"
-    if turn.get("how") == "key":
-        return "releasing the key"
-    if turn.get("how") == "typed":
-        return "sending the question"
-    return "the start of the turn"
+        return "speech_end"
+    return {"voice": "turn_end", "key": "key", "typed": "sent"}.get(turn.get("how"), "turn_start")
+
+
+def basis_of(turn: dict) -> str:
+    """Where a turn's total starts, in words."""
+    return STARTS[start_of(turn)]
 
 
 # "Why was this slow?": the largest measured part of the recent answers of one route.

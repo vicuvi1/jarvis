@@ -6,6 +6,7 @@ from core import mistakes
 from plugins.growth import ideas, purse, report
 
 INTERVAL = 60
+METRIC = report.METRIC
 PAUSED = {"private": True}
 
 
@@ -20,6 +21,9 @@ class Watcher:
                 id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER, daily INTEGER, monthly INTEGER);
             INSERT OR IGNORE INTO controls VALUES (1, 1, 100, 1000);
             CREATE TABLE IF NOT EXISTS ideas (key TEXT PRIMARY KEY, until REAL);
+            CREATE TABLE IF NOT EXISTS metric (
+                id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER, since REAL);
+            INSERT OR IGNORE INTO metric VALUES (1, 1, NULL);
         """)
 
     def enabled(self):
@@ -31,7 +35,17 @@ class Watcher:
                 return
             now = time.time()
             mistakes.collect(self.ctx.main_db, now)
+            self.same_metric(now)
             self.checked = now
+
+    def same_metric(self, now):
+        """Once per change of what "Slow" means: the last two weeks, the ones the room shows, are
+        checked again by the new rule, so this week and the one before are counted alike. The
+        version is written last: closing Jarvis in the middle only runs it again."""
+        store = self.ctx.store
+        if store.execute("SELECT version FROM metric").fetchone()[0] < METRIC:
+            mistakes.recheck_slow(self.ctx.main_db, now)
+            store.execute("UPDATE metric SET version=?, since=?", (METRIC, now - mistakes.RECHECK_SECS))
 
     def page(self, action, value=None):
         """Serialize the desktop and the minute timer. Never retain a snapshot after deletion."""

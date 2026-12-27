@@ -50,7 +50,7 @@ def ranked(db, store, end, duplicates, now):
     hidden = {key for key, in store.execute("SELECT key FROM ideas WHERE until IS NULL OR until > ?", (now,))}
     fields = ["m.turn_id", "m.kind", "m.detail", "t.text", "t.reply", "t.build",
               "t.route", "t.answered_by", "t.how", "t.endpoint_ms", "t.router_ms",
-              "t.stt_ms", "t.llm_ms", "t.audio_ms", "t.output_ms",
+              "t.stt_ms", "t.llm_ms", "t.audio_ms", "t.output_ms", "t.answer_output_ms",
               *(f"t.{name}_ms" for name in latency.NEW_TURN_MARKERS)]
     rows = db.execute(
         f"SELECT {', '.join(fields)} FROM mistakes m LEFT JOIN turns t ON t.id=m.turn_id "

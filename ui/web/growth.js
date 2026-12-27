@@ -18,7 +18,8 @@
     $("growth-list").replaceChildren();
     $("growth-stats").replaceChildren();
     $("growth-money").replaceChildren();
-    $("growth-sample").textContent = $("growth-exam").textContent = $("growth-count").textContent = "";
+    $("growth-sample").replaceChildren();
+    $("growth-exam").textContent = $("growth-count").textContent = "";
     $("growth-status").textContent = state?.private ? "Paused during private chat." : "";
     budget = null;
   }
@@ -56,6 +57,27 @@
     return card;
   }
 
+  const ROUTES = {instant: "instant replies", confirm: "yes questions", model: "AI replies", "model+tools": "AI replies with a tool"};
+  const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+
+  /* The wait for the useful answer first, the first sound (acknowledgements included) second */
+  function usefulLines(week) {
+    const useful = week.useful, lines = [];
+    const first = [useful.n ? "Useful answer " + time(useful.p50) + " · " + useful.n + " measured" : "Useful answer not measured yet"];
+    if (useful.ready) first.push(useful.ready + " timed when the sound was ready, not at the speakers");
+    for (const [key, words] of [["missing", "not timed"], ["cancelled", "cut off"], ["failed", "failed"], ["invalid", "with times out of order"]])
+      if (useful[key]) first.push(useful[key] + " " + words);
+    if (useful.legacy) first.push(useful.legacy + " from older builds, first sound only");
+    lines.push(first.join(" · ") + ".");
+    const second = ["First sound " + time(week.timings.median) + " · " + plural(week.timings.n, "voice timing", "voice timings") + ", acknowledgements included"];
+    if (useful.largest) second.push(useful.largest.state === "measured" ?
+      "Most of the wait: " + useful.largest.label + ", " + time(useful.largest.ms) :
+      "Most of the wait was not split into steps: " + time(useful.largest.ms));
+    if (week.phone.turns) second.push(plural(week.phone.turns, "phone question", "phone questions") + ": the sound on the phone is not measured");
+    lines.push(second.join(" · ") + ".");
+    return lines;
+  }
+
   function report({week, previous, exam}) {
     function stat(name, read) {
       const box = make("div");
@@ -66,12 +88,23 @@
     $("growth-stats").replaceChildren(
       stat("Problem-free", w => rate(w.clean, w.total)),
       stat("Instant", w => rate(w.instant, w.total)),
-      stat("First sound · median", w => time(w.timings.median)),
-      stat("First sound · 90% by", w => time(w.timings.p90)));
-    const sample = [week.clean + " of " + week.total + " turns problem-free", week.timings.n + " voice timings"];
+      stat("Useful answer · half by", w => time(w.useful.p50)),
+      stat("Useful answer · 90% by", w => time(w.useful.p90)));
+    const [useful, first] = usefulLines(week);
+    const sample = [week.clean + " of " + week.total + " turns problem-free"];
     if (week.collapsed) sample.push(week.collapsed + " extra empty turns grouped as noise");
     if (week.hidden) sample.push(week.hidden + " without saved text excluded");
-    $("growth-sample").textContent = sample.join(" · ") + ". The last two minutes are still settling.";
+    const speed = make("button", "idea", "Why was this slow?");
+    speed.type = "button";
+    speed.id = "growth-speed";
+    speed.title = "Opens Settings › Speed" + (ROUTES[week.useful.route] ? ", where " + ROUTES[week.useful.route] + " are explained" : "");
+    speed.onclick = async () => {
+      await openSettings("speed");
+      await showWhySlow();
+      $("why-slow-answer").scrollIntoView({block: "center"});
+    };
+    $("growth-sample").replaceChildren(make("strong", "", useful), make("br"), first, make("br"),
+      sample.join(" · ") + ". Seven days up to two minutes ago; newer turns are still settling. ", speed);
     $("growth-exam").textContent = (exam ? "Routing exam · " + exam.correct + " of " + exam.total + " correct" :
       "Routing exam pending for this build") + " · No changes tracked yet.";
   }

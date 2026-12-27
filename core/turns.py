@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from core import instant
-from core.latency import NEW_TURN_MARKERS, ROUTE_TARGETS, breakdown
+from core.latency import NEW_TURN_MARKERS, ROUTE_TARGETS, STARTS, breakdown, useful_result
 from core.loops import spawn
 from core.paths import DATA_DIR
 from core.privacy import logged_args
@@ -256,7 +256,7 @@ def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
     if turn.get("text_kept") == 0:
         if turn["error"]:
             add("Error", turn["error"])
-        if (turn["audio_ms"] or 0) > SLOW_MS:
+        if is_slow(turn):
             add("Slow", slow_reason(turn))
         return problems
 
@@ -288,19 +288,33 @@ def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
     elif text and said_next and SequenceMatcher(
             None, text.lower(), said_next.lower()).ratio() >= SAME_WORDS:
         add("You repeated it", f"Next you said: “{said_next}”")
-    if (turn["audio_ms"] or 0) > SLOW_MS:
+    if is_slow(turn):
         add("Slow", slow_reason(turn))
     return problems
 
 
+def is_slow(turn: dict) -> bool:
+    """The user waited more than SLOW_MS for the useful answer (core/latency.py `useful_result`):
+    an acknowledgement before a tool doesn't make a slow answer quick. A row without that time
+    (older builds, or the answer never came) goes by its first sound, as before 2026-12-27."""
+    found = useful_result(turn)
+    ms = found["ms"] if found["outcome"] == "timed" else turn.get("audio_ms")
+    return (ms or 0) > SLOW_MS
+
+
 def slow_reason(turn: dict) -> str:
-    """Where the time until the first sound went, from the markers the turn has (see
+    """Where the time until the useful answer went, from the markers the turn has (see
     core/latency.py). Time between markers that weren't recorded is called not measured, never
     given to a step it can't be shown to belong to."""
     info = breakdown(turn)
     if not info or info["total"] is None:
-        return (f"{turn['audio_ms'] / 1000:.1f} s until the first sound; where the time went "
-                "was not measured.")
+        found = useful_result(turn)
+        if found["outcome"] == "timed":
+            what = "was sent to the speakers" if found["end"] == "written" else "was ready"
+            return (f"{found['ms'] / 1000:.1f} s from {STARTS[found['start']]} until the answer's "
+                    f"first sound {what}; where the time went was not measured.")
+        return (f"{(turn.get('audio_ms') or 0) / 1000:.1f} s until the first sound; the useful "
+                "answer was not timed, and where the time went was not measured.")
     target = ROUTE_TARGETS.get(info["route"])
     goal = f", target {target / 1000:.1f} s" if target else ""
     what = "was sent to the speakers" if info["end"] == "output" else "was ready"

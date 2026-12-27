@@ -30,3 +30,5 @@ body.at-growth:not(.simple, .desk-open) #growth > .growth-head { padding-right: 
 #growth-list details p { padding: 5px 12px; border-left: 2px solid var(--edge-strong); }
 #growth-stats strong { display: block; font: 600 var(--fs-heading) var(--display); color: var(--accent); margin: 4px 0; }
 #growth-stats small, #growth-content p, #growth-content span { font-size: var(--fs-small); }
+#growth-sample strong { color: var(--text); font-weight: 600; }
+#growth-speed { margin-left: 4px; }
