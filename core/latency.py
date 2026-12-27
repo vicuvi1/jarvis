@@ -11,9 +11,11 @@ is later and not measured. "answer_output" is that write for the useful answer's
 differs from "output" when an acknowledgement was spoken before a tool.
 """
 import math
+import re
 import sqlite3
 import statistics
 import time
+from collections import deque
 
 MARKERS = {
     "ack": "the window drew its first sign of having heard",
@@ -218,7 +220,8 @@ def useful_result(turn: dict) -> dict:
     the sound device), "ready" (the sound was made, the write not recorded) or "first sound"
     (a row from before the answer markers: an acknowledgement may be in it). An acknowledgement
     alone is never an answer. outcome: timed, legacy, invalid (times out of order or negative),
-    cancelled (talked over), failed, no_answer (nothing to wait for) or missing.
+    cancelled (talked over), timeout (a service took too long), failed, no_answer (nothing to
+    wait for) or missing.
     first_sound: the first sound of any kind, for comparing with older figures."""
     def at(name):
         return turn.get(f"{name}_ms")
@@ -242,8 +245,125 @@ def useful_result(turn: dict) -> dict:
     if at("interrupt") is not None:
         return found | {"outcome": "cancelled"}
     if turn.get("error"):
-        return found | {"outcome": "failed"}
+        return found | {"outcome": "timeout" if TOOK_TOO_LONG.search(turn["error"]) else "failed"}
     return found | {"outcome": "missing" if _answered(turn) else "no_answer"}
+
+
+TOOK_TOO_LONG = re.compile(r"too long|timed out|timeout", re.IGNORECASE)
+NOT_TIMED = ("legacy", "missing", "invalid", "cancelled", "timeout", "failed")
+PAUSE_SECS = 300  # the first answer after this long without one is not a warm one
+
+
+def answer_table(turns: list[dict]) -> list[dict]:
+    """The comparison table of a benchmark: one row per kind of reply, way of asking, language
+    and warm / after a pause. Only timed answers are in p50 and p90; every other turn that
+    wanted an answer is counted by why it has no time. Totals with different starts (end of
+    speech, key, sent) are never in one row. turns: rows with the columns of WHY_COLUMNS plus
+    ts, language and dollars where they exist, oldest first."""
+    rows, before = {}, None
+    for turn in turns:
+        result = useful_result(turn)
+        ts = turn.get("ts")
+        paused = before is not None and ts is not None and ts - before >= PAUSE_SECS
+        before = ts if ts is not None else before
+        if result["outcome"] == "no_answer":
+            continue
+        key = (result["route"], turn.get("how") or "unknown", result["start"],
+               turn.get("language") or "unknown", "after a pause" if paused else "warm")
+        row = rows.setdefault(key, dict(zip(("route", "how", "start", "language", "state"), key, strict=True))
+                              | {"times": [], "written": 0, "dollars": 0.0} | dict.fromkeys(NOT_TIMED, 0))
+        row["dollars"] += turn.get("dollars") or 0
+        if result["outcome"] != "timed":
+            row[result["outcome"]] += 1
+            continue
+        row["times"].append(result["ms"])
+        row["written"] += result["end"] == "written"
+    table = []
+    for row in rows.values():
+        times = row.pop("times")
+        table.append(row | {"n": len(times), "p50": percentile(times, 0.5), "p90": percentile(times, 0.9),
+                            "dollars": round(row["dollars"], 4)})
+    return sorted(table, key=lambda row: (row["route"], row["how"], row["language"], row["state"]))
+
+
+ENOUGH_TO_COMPARE = 30
+
+
+def better(before: dict, after: dict) -> tuple[bool, str]:
+    """Whether `after` may replace `before` (two answer_table rows of the same kind): p90 at
+    least 15 % lower, p50 at most 5 % higher, and no more failures, cuts, missing times or
+    cost. With fewer than 30 timed answers on a side there is no verdict."""
+    if min(before["n"], after["n"]) < ENOUGH_TO_COMPARE:
+        return False, f"too few answers ({before['n']} and {after['n']}, {ENOUGH_TO_COMPARE} needed on each side)"
+    if after["p90"] > before["p90"] * 0.85:
+        return False, f"p90 {before['p90']} to {after['p90']} ms is less than 15 % lower"
+    if after["p50"] > before["p50"] * 1.05:
+        return False, f"p50 {before['p50']} to {after['p50']} ms is more than 5 % higher"
+    for why in ("failed", "timeout", "cancelled", "missing", "invalid"):
+        if after[why] / (after["n"] + after[why]) > before[why] / (before["n"] + before[why]):
+            return False, f"more answers {why}"
+    if after["dollars"] / after["n"] > before["dollars"] / before["n"]:
+        return False, "it costs more per answer"
+    return True, f"p90 {before['p90']} to {after['p90']} ms"
+
+
+# A sentence call on the phone ("Taking turns"), timed on the phone's own clock: the PC's clock
+# and the phone's are never subtracted from each other. Marks are ms from the end of speech the
+# page detected: stop (the recording ended), sent (it left, or the PC took it), heard (the PC's
+# transcript came back), text (the answer's words), audio (its sound arrived), play (the player
+# moved). Kept in memory only, the newest PHONE_KEPT: never words, sound, a device or an address.
+PHONE_MARKS = ("stop", "sent", "heard", "text", "audio", "play")
+PHONE_PATHS = ("socket", "voice_note")
+PHONE_OUTCOMES = ("played", "phone_voice", "text_only", "cancelled", "failed", "timeout")
+PHONE_PARTS = (("stop", "sent", "sending the recording"), ("sent", "text", "the PC's answer"),
+               ("text", "audio", "making and sending the voice"), ("audio", "play", "starting to play"))
+PHONE_KEPT = 200
+PHONE_LONGEST_MS = 180_000
+PHONE_TURN_ID = re.compile(r"[a-z0-9]{8,24}")
+phone_timings: deque = deque(maxlen=PHONE_KEPT)
+
+
+def note_phone_timing(report, now: float | None = None) -> bool:
+    """Takes one sentence call's times from the phone. False for anything that doesn't fit
+    exactly, a turn id seen already, or times out of order; nothing is kept then."""
+    if not isinstance(report, dict) or not PHONE_TURN_ID.fullmatch(str(report.get("id") or "")):
+        return False
+    marks = report.get("marks")
+    if (report.get("path") not in PHONE_PATHS or report.get("outcome") not in PHONE_OUTCOMES
+            or not isinstance(marks, dict) or any(one["id"] == report["id"] for one in phone_timings)):
+        return False
+    times = [marks[name] for name in PHONE_MARKS if name in marks]
+    if (set(marks) - set(PHONE_MARKS) or any(type(ms) is not int or not 0 <= ms <= PHONE_LONGEST_MS for ms in times)
+            or times != sorted(times) or (report["outcome"] == "played") != ("play" in marks)):
+        return False
+    phone_timings.append({"id": report["id"], "ts": time.time() if now is None else now, "path": report["path"],
+                          "outcome": report["outcome"], "pieces": report.get("pieces") is True, "marks": dict(marks)})
+    return True
+
+
+def phone_answers(start: float = 0, end: float | None = None) -> dict:
+    """The sentence calls the phone timed between two moments. timed: answers whose sound
+    started to play there; p50 and p90 from the end of speech to that, on the phone's clock.
+    The others are counted by outcome, and a live call is not in here at all: nothing on that
+    path tells when an answer's own sound plays. largest: the part with the largest median."""
+    kept = [one for one in phone_timings if one["ts"] >= start and (end is None or one["ts"] < end)]
+    played = [one["marks"] for one in kept if one["outcome"] == "played"]
+    parts = {}
+    for marks in played:
+        for first, last, label in PHONE_PARTS:
+            if first in marks and last in marks:
+                parts.setdefault(label, []).append(marks[last] - marks[first])
+    largest = max(({"label": label, "ms": round(median(values))} for label, values in parts.items()),
+                  key=lambda part: part["ms"], default=None)
+    times = [marks["play"] for marks in played]
+    return {"timed": len(times), "p50": percentile(times, 0.5), "p90": percentile(times, 0.9), "largest": largest,
+            "paths": {path: sum(one["path"] == path for one in kept) for path in PHONE_PATHS},
+            "not_timed": {outcome: count for outcome in PHONE_OUTCOMES[1:]
+                          if (count := sum(one["outcome"] == outcome for one in kept))}}
+
+
+def forget_phone_timings():
+    phone_timings.clear()
 
 
 def _plus_endpoint(turn: dict, ms):

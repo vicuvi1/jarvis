@@ -55,8 +55,9 @@ def useful(turns):
     for turn in turns:
         result = latency.useful_result(turn)
         if result["outcome"] != "timed":
-            if result["outcome"] in found:
-                found[result["outcome"]] += 1
+            why = "failed" if result["outcome"] == "timeout" else result["outcome"]
+            if why in found:
+                found[why] += 1
             continue
         times.append(result["ms"])
         found["written" if result["end"] == "written" else "ready"] += 1
@@ -106,5 +107,6 @@ def week(db, end):
         "timings": baseline.stats([baseline.first_sound(t) for t in spoken]),
         "useful": useful(spoken), "metric": METRIC,
         # The sound of a phone answer plays on the phone: the PC's times say nothing about it.
-        "phone": {"turns": sum(t["how"] == "phone" for t in counted), "timed": 0},
+        # Sentence calls are timed by the phone itself (latency.phone_answers), in memory only.
+        "phone": {"turns": sum(t["how"] == "phone" for t in counted)} | latency.phone_answers(start, end),
     }, duplicates

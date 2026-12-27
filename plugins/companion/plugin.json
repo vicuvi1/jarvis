@@ -28,6 +28,12 @@
       "description": "Like mypc.tail1234.ts.net. Empty: asked from Tailscale.",
       "default": ""
     },
+    "voice_in_pieces": {
+      "type": "boolean",
+      "title": "Experiment: the answer's sound in pieces",
+      "description": "In a call that takes turns, send the first sentence's sound before the rest. Off: the whole answer as one sound, as always. Only pages that can play pieces get them.",
+      "default": false
+    },
     "port": {
       "type": "integer",
       "title": "Port",

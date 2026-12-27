@@ -113,7 +113,7 @@ def test_the_week_counts_what_was_not_timed_and_keeps_the_phone_apart(room):  # 
     assert (useful["n"], useful["written"], useful["ready"]) == (2, 1, 1)
     assert (useful["legacy"], useful["missing"], useful["cancelled"]) == (1, 1, 1)
     assert useful["starts"] == {"speech_end": 1, "key": 1}
-    assert week["phone"] == {"turns": 1, "timed": 0}
+    assert (week["phone"]["turns"], week["phone"]["timed"], week["phone"]["p50"]) == (1, 0, None)
     assert week["timings"]["n"] == 5
 
 
