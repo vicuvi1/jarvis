@@ -4,6 +4,7 @@ browser and prints what they found as JSON: the build's evidence for the review 
     python scripts/review_journeys.py                 every journey, JSON on stdout
     python scripts/review_journeys.py --area setup    one area (setup, phone calls, voice, growth)
     python scripts/review_journeys.py --pictures documentation/phases/round4-03
+    python scripts/review_journeys.py --out walk.json  the JSON into a file (a review that walks them itself)
 
 Needs Playwright (a development package). The window is the real ui/web page with a stand-in for the
 app behind it (tests/desktop_page.py); the phone page is the real plugins/companion/web with every
@@ -38,7 +39,8 @@ class Run:
     loaded, for showing that a journey notices a defect ("desktop": a script, "phone": a stylesheet)."""
 
     def __init__(self, playwright, pictures: Path | None = None, inject: dict | None = None, growth_answers=None):
-        self.browser = desktop_page.chromium(playwright)
+        # Nothing the pages ask for goes anywhere: no name outside this machine can be looked up.
+        self.browser = desktop_page.chromium(playwright, "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost")
         self.pictures, self.inject, self.growth_answers = pictures, inject or {}, growth_answers
         self.taken = 0
 
@@ -130,5 +132,10 @@ if __name__ == "__main__":
     asked = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     asked.add_argument("--area", default="all")
     asked.add_argument("--pictures", type=Path)
+    asked.add_argument("--out", type=Path)
     wanted = asked.parse_args()
-    json.dump(walk(wanted.area, wanted.pictures), sys.stdout, indent=1, ensure_ascii=False)
+    walked = walk(wanted.area, wanted.pictures)
+    if wanted.out:
+        wanted.out.write_text(json.dumps(walked, ensure_ascii=False), encoding="utf-8")
+    else:
+        json.dump(walked, sys.stdout, indent=1, ensure_ascii=False)

@@ -95,9 +95,128 @@ def test_without_a_browser_nothing_is_claimed_and_a_builds_walk_is_handed_on(wal
     assert "import playwright" not in source and "from playwright" not in source and "from tests" not in source
     alone = ui_review.review({"root": None, "build": "installed", "area": "all", "cache": {}})
     assert alone["findings"] == [] and alone["evidence"] == "runtime"
-    assert all("no browser to drive" in one["what"] for one in alone["checked"]) and len(alone["checked"]) == 4
+    assert all("no browser to drive" in one["what"] for one in alone["checked"]) and len(alone["checked"]) == len(ui_review.JOURNEYS)
     made_up = dict(walked["findings"][0], where=r"C:\Users\somebody\Desktop") if walked["findings"] else None
     handed = {"findings": [*walked["findings"], *([made_up] if made_up else []), {"rule": "not.a.finding"}], "checked": walked["checked"]}
     from_build = ui_review.review({"root": None, "build": "installed", "area": "phone calls", "cache": {}, "journeys": handed})
     assert from_build["evidence"] == "build" and from_build["findings"] == walked["findings"]
     assert [one["check"] for one in from_build["checked"]] == ["journey.dropped_call"] and from_build["checked"][0]["reused"]
+
+
+# Dot, and the walk a review makes by itself
+
+def test_dot_answers_a_press_on_the_page_as_it_is(walked):
+    said = {one["check"]: one for one in walked["checked"]}
+    assert said["journey.ink_dot"]["state"] == "checked"
+    assert "800×800, 800×800 with reduced motion, 1154×800, 1440×800" in said["journey.ink_dot"]["what"]
+    assert not {"ink.dot.no_reaction", "ink.dot.blocks_talk"} & rules(walked)
+
+
+def test_a_dot_that_ignores_its_owner_is_noticed():
+    """Red: the fixture makes Dot ignore a press, as it did in 0.12.2. Green: the walk above."""
+    ignored = review_journeys.walk("voice", inject={"desktop": (FIXTURES / "dot_ignores_the_owner.js").read_text(encoding="utf-8")})
+    found = {one["rule"]: one for one in ignored["findings"]}
+    assert "ink.dot.no_reaction" in found and "ink.dot.blocks_talk" not in found
+    one = found["ink.dot.no_reaction"]
+    assert one["confidence"] == "verified" and "under the pointer: talk" in one["observed"]
+    assert {line for line in one["evidence"]} >= {"pressed at 800×800", "pressed at 1154×800", "pressed at 1440×800"}
+
+
+ANSWER = """import json, os, sys, pathlib
+out = pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
+here = pathlib.Path(__file__).parent
+(here / "ran.txt").open("a").write("x")
+(here / "environment.json").write_text(json.dumps(dict(os.environ)))
+"""
+
+
+def checkout_with(tmp_path, monkeypatch, body: str):
+    """A made-up checkout whose walking script is `body` (after the lines that find --out)."""
+    from plugins.growth import manifest
+
+    root = tmp_path / "checkout"
+    for folder in ("scripts", "ui/web", "plugins/companion/web", "plugins/growth", "tests"):
+        (root / folder).mkdir(parents=True, exist_ok=True)
+    (root / "ui" / "web" / "index.html").write_text("<p>one</p>", encoding="utf-8")
+    (root / "scripts" / "review_journeys.py").write_text(ANSWER + body, encoding="utf-8")
+    monkeypatch.setattr(manifest, "RUNNING_FROM", root)
+    return root
+
+
+def walked_answer(findings_made=()) -> str:
+    checked = [{"check": journey["id"], "what": "walked by the stand-in", "reused": False, "state": "checked"}
+               for journey in ui_review.JOURNEYS]
+    return f"out.write_text(json.dumps({{'findings': {list(findings_made)!r}, 'checked': {checked!r}, 'journeys': 5}}))\n"
+
+
+def test_a_review_from_source_walks_in_a_process_of_its_own_and_not_twice_for_the_same_pages(tmp_path, monkeypatch):
+    good = findings.make("ink.dot.no_reaction", "Ink start", "b1", "ui", "ui/web/focus.js", "o", "c", "verified", "p", "t", evidence=["pressed at 800×800"])
+    bad = dict(good, where="C:\\Users\\someone\\secret.js")
+    root = checkout_with(tmp_path, monkeypatch, walked_answer([good, bad, "nonsense"]))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-not-a-real-key")
+    monkeypatch.setenv("SOME_SERVICE_TOKEN", "not-a-real-token")
+    cache, scope = {}, {"root": root, "build": "b1", "area": "all"}
+    first = ui_review.review(scope | {"cache": cache})
+    assert [one["rule"] for one in first["findings"]] == ["ink.dot.no_reaction"], "only findings of the promised shape"
+    assert all(one["state"] == "checked" and not one["reused"] for one in first["checked"]) and first["journeys"] == 5
+
+    given = __import__("json").loads((root / "scripts" / "environment.json").read_text(encoding="utf-8"))
+    assert not [name for name in given if "KEY" in name.upper() or "TOKEN" in name.upper()], "no key reaches the walk"
+    assert given["HOME"] == given["LOCALAPPDATA"] == given["APPDATA"] and "jarvis-walk-" in given["HOME"]
+    assert not Path(given["HOME"]).exists(), "the invented profile is gone afterwards"
+
+    again = ui_review.review(scope | {"cache": cache})
+    assert (root / "scripts" / "ran.txt").read_text() == "x", "the same pages are not walked again"
+    assert all(one["state"] == "reused" and "the pages are the same" in one["what"] for one in again["checked"])
+    assert [one["rule"] for one in again["findings"]] == ["ink.dot.no_reaction"] and again["journeys"] == 0
+
+    (root / "ui" / "web" / "index.html").write_text("<p>two</p>", encoding="utf-8")  # a page changed
+    assert all(one["state"] == "checked" for one in ui_review.review(scope | {"cache": cache})["checked"])
+    assert (root / "scripts" / "ran.txt").read_text() == "xx"
+
+
+@pytest.mark.parametrize("body, said", [
+    ("sys.exit(1)\n", "no browser could be started here"),
+    ("out.write_text('not json')\n", "gave no answer that can be read"),
+    ("out.write_text(json.dumps({'findings': [], 'checked': []}))\n", "doesn't cover the journeys"),
+])
+def test_a_walk_that_fails_says_which_journeys_were_skipped_and_claims_nothing(tmp_path, monkeypatch, body, said):
+    root = checkout_with(tmp_path, monkeypatch, body)
+    cache = {"journeys:last": {"at": 1798370000, "mark": "older"}}
+    result = ui_review.review({"root": root, "build": "b1", "area": "all", "cache": cache})
+    assert result["findings"] == [] and [one["check"] for one in result["checked"]] == [j["id"] for j in ui_review.JOURNEYS]
+    assert all(one["state"] == "skipped" and said in one["what"] for one in result["checked"])
+    assert all("never walked as they are now; the last walk was 2026-12-2" in one["what"] for one in result["checked"])
+    assert set(cache) == {"journeys:last"}, "a walk that failed is not kept"
+
+
+def test_a_walk_ends_with_its_browsers_when_the_review_has_to_stop(tmp_path, monkeypatch):
+    import psutil
+
+    body = ("import subprocess, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
+            "(here / 'pids.txt').write_text(f'{os.getpid()} {child.pid}')\n"
+            "time.sleep(600)\n")
+    root = checkout_with(tmp_path, monkeypatch, body)
+    pids = root / "scripts" / "pids.txt"
+    result = ui_review.review({"root": root, "build": "b1", "area": "all", "stop": pids.exists})
+    assert all(one["state"] == "skipped" and "the review had to stop" in one["what"] for one in result["checked"])
+    for pid in map(int, pids.read_text().split()):
+        assert not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE, "nothing goes on after Stop"
+
+    monkeypatch.setattr(ui_review, "WALK_SECS", 0.5)
+    pids.unlink()
+    slow = ui_review.review({"root": root, "build": "b1", "area": "all"})
+    assert all("the walk took too long" in one["what"] for one in slow["checked"])
+
+
+def test_a_folder_the_owner_chose_is_never_run(tmp_path, monkeypatch):
+    from plugins.growth import manifest
+
+    root = checkout_with(tmp_path, monkeypatch, walked_answer())
+    monkeypatch.setattr(manifest, "RUNNING_FROM", tmp_path / "another")
+    result = ui_review.review({"root": root, "build": "b1", "area": "all", "cache": {}})
+    assert all(one["state"] == "skipped" and "never run" in one["what"] for one in result["checked"])
+    assert not (root / "scripts" / "ran.txt").exists()
+    monkeypatch.setattr(manifest, "RUNNING_FROM", None)  # the installed app
+    assert all("no browser to drive" in one["what"] for one in ui_review.review({"build": "b1", "area": "all"})["checked"])

@@ -1029,6 +1029,18 @@ Each plugin = folder `plugins/<name>/` with:
 - The Growth room's four places (`ui/web/growth_center.js`, `plugins/growth/center.py`, actions in `center.ACTIONS`): Overview,
   Activity, Versions, Connections. A command may carry `operation_id` (repeat = first answer) and `expected_revision` (of
   `modes`); a folder only ever comes from Windows' picker (`ui/growth.py`). Tests: `tests/test_growth_center.py`
+- Which source Growth looks at (`plugins/growth/source_watch.py`, table `source_watch`): a fingerprint by content of the files a review may
+  read (`source_policy` purpose "rules"; untracked, deleted and renamed files count, git doesn't), taken once a minute by
+  `Watcher.scan_source` outside the room's lock (only changed files are hashed again). Seen, since when, generation (A -> B -> A is the
+  third) and the fingerprint whose review ended "done" are kept apart and outlive a restart. `pc_facts` only reads that state; what the
+  PC can't tell is None (`locked` off Windows, `new_evidence`), which the planner takes as the careful answer. A change takes back the
+  nudge and the queued job of the source before; a review of a source that moved meanwhile is not called reviewed. The schedule shows
+  only `center.DISPATCHED`. Tests through the real `GrowthPlugin.tick`: `tests/test_growth_source_watch.py`
+- A review from source walks the journeys itself (`ui_review.walk_apart`): this checkout's own `scripts/review_journeys.py` in another
+  process, no key-like names in its environment, an invented profile, 100 s, ended with its browsers on Stop. Only for the checkout
+  Jarvis runs from (`running_checkout`): a chosen folder is read, never run. A walk is kept by `content_mark` (the pages and the
+  walkers), so the same pages aren't walked twice; one that can't happen lists the skipped journeys and the last walk.
+  `journey.ink_dot` presses Dot with a real mouse (`ink.dot.no_reaction`, `ink.dot.blocks_talk`)
 - Modes (`plugins/growth/modes.py`): Off, Observe, Prepare, Review, Auto. Only Off and Observe can be chosen; the others say what
   they wait for (`missing`: a verified place to run untrusted code, a tool allowed to work unattended, a start-up check outside
   Growth). "Review Jarvis automatically" is Observe, never more. `may_go` is asked before every dispatch; `eligible` is the first

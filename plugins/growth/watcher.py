@@ -16,11 +16,13 @@ from plugins.growth import (
     ledger,
     manifest,
     models,
+    planner,
     purse,
     ranking,
     report,
     reviewer,
     reviews,
+    source_watch,
 )
 
 INTERVAL = 60
@@ -40,6 +42,8 @@ class Watcher:
         self.wake = lambda: None  # the plugin starts a review at once after "Run now"
         self.pc_facts = lambda now: {}  # the plugin says how the PC is, for the schedule (plugin.py pc_facts)
         self.last_scope = None
+        self.hashes = {}  # source_watch.fingerprint's memory of each file: only changed ones are read again
+        self.scanning = threading.Lock()
         ctx.store.executescript("""
             CREATE TABLE IF NOT EXISTS controls (
                 id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER, daily INTEGER, monthly INTEGER);
@@ -55,6 +59,7 @@ class Watcher:
         reviews.create(ctx.store)
         reviewer.create(ctx.store)
         center.create(ctx.store)
+        source_watch.create(ctx.store)
         center.start(ctx.store, time.time())
         purse.after_restart(ctx.main_db, ctx.store)
         ledger.cut_off(ctx.store, time.time())
@@ -71,6 +76,12 @@ class Watcher:
         self.checked = None
         if name != "off" and not reviews.state(self.ctx.store)["auto"]:
             reviews.set_auto(self.ctx.store, True, now)
+
+    def look_at_source(self):
+        """The minute timer's look at the source, before the queue is asked: never in private chat, with
+        Growth off or while closing."""
+        if not (self.closed or self.ctx.is_private() or not self.enabled()):
+            self.scan_source()
 
     def more(self):
         """The minute timer's last step: the watchlist and a review of changed source (center.tick)."""
@@ -94,6 +105,25 @@ class Watcher:
         chosen = reviews.state(self.ctx.store)["source"] or manifest.RUNNING_FROM
         return manifest.checkout(chosen, build.build_id()) if chosen else None
 
+    def scan_source(self) -> dict:
+        """One look at the source a review would read: its fingerprint by content, noted with the time
+        (source_watch.py). The walk and the hashing happen outside the room's lock; only the note is taken
+        under it. A changed source takes back what was asked for the one before. Returns the state, with
+        "digest" "" when there is no source to look at (an installed app without a chosen folder)."""
+        with self.scanning:
+            source = self.source_root()
+            root = source["root"] if source else None
+            digest, files = source_watch.fingerprint(root, self.hashes) if root else ("", 0)
+            with self.lock:
+                store, now = self.ctx.store, self.clock()
+                before = source_watch.state(store)["seen"]
+                at = source_watch.observe(store, now, digest, files)
+                if digest != before:
+                    planner.drop_stale_source(store, now, digest)
+                    if reviews.state(store)["nudge"]:
+                        reviews.change(store, nudge=0)
+                return at | {"digest": digest}
+
     def not_now(self, manual=False, scan=None):
         """Why no review may read, go on or keep its result at this moment: (the room's words, why), or None.
         Private chat, Growth off and Stop always count; the owner's own "Run now" doesn't wait for the
@@ -114,6 +144,10 @@ class Watcher:
         when one is due and nothing comes first. The sources work outside the lock, so the room stays live."""
         store, now, build_id = self.ctx.store, self.clock(), build.build_id()
         with self.lock:
+            if self.closed or not reviews.wanted(reviews.tidy(store, now), now, build_id):
+                return
+        looked_at = self.scan_source()["digest"]  # what this review is about, by content
+        with self.lock:
             if self.closed:
                 return
             want = reviews.wanted(reviews.tidy(store, now), now, build_id)
@@ -131,7 +165,7 @@ class Watcher:
             source, packed = self.source_root(), manifest.packed()
             problem = manifest.usable(packed, build_id)
             root = source["root"] if source else None
-            identity = f"{build_id}|{manifest.revision(root) if root else ''}|{(packed or {}).get('digest', '')}"
+            identity = f"{build_id}|{manifest.revision(root) if root else ''}|{(packed or {}).get('digest', '')}|{looked_at}"
             scan = reviews.begin(store, now, kind, area, build_id, identity)
             run_id = ledger.open_run(store, now, "review", area, build_id, scan, requested=wanted_at)
             store.execute("UPDATE review_runs SET run_id=? WHERE scan=?", (run_id, scan))
@@ -160,6 +194,7 @@ class Watcher:
             reviews.cut(store, scan, self.clock(), why, "", build_id)
             ledger.append(store, run_id, "failed", self.clock(), {"why": why}, add=active())
             return
+        moved = self.scan_source()["digest"] != looked_at  # somebody edited the source while it was read
         with self.lock:
             held = self.not_now(manual, scan)  # asked again before anything is kept
             if held:
@@ -170,6 +205,10 @@ class Watcher:
             built = None if root or problem else packed["findings"]
             counts = reviews.keep(store, scan, self.clock(), area, result, built)
             outcome = reviews.finish(store, scan, self.clock(), kind, area, build_id, result, counts)
+            if outcome == "done" and area == "all" and not moved:
+                source_watch.mark_reviewed(store, self.clock(), looked_at)
+            if moved:
+                note("note", {"words": "The source changed during this review. It is looked at again once it stays the same."})
             ledger.close(store, _local(store, self.clock(), run_id), self.clock(), "settled", cash=0, charge_source="no model")
             ledger.append(store, run_id, outcome if outcome == "incomplete" or counts[1] else "no_change", self.clock(),
                           {"found": counts[0], "new": counts[1], "why": reviews.coverage_words(reviews.last_run(store))}, add=active())
@@ -192,7 +231,7 @@ class Watcher:
         last, packed = reviews.last_run(store), manifest.packed()
         source = self.source_root()
         root = source["root"] if source else None
-        identity = f"{build_id}|{manifest.revision(root) if root else ''}|{(packed or {}).get('digest', '')}"
+        identity = f"{build_id}|{manifest.revision(root) if root else ''}|{(packed or {}).get('digest', '')}|{source_watch.state(store)['seen']}"
         runs = store.execute("SELECT kind, area, build, started, ended, outcome, why, found, new FROM review_runs "
                              "ORDER BY started DESC LIMIT 8").fetchall()
         return {  # a design idea is an opinion: it never counts as an issue in the status line
@@ -224,6 +263,8 @@ class Watcher:
             if value and not manifest.checkout(str(value), build.build_id())["root"]:
                 raise ValueError(manifest.checkout(str(value), build.build_id())["why"])
             reviews.change(store, source=str(Path(str(value)).resolve()) if value else "")
+            source_watch.forget(store)
+            self.hashes.clear()
 
     def phone_feedback(self, event):
         """Bus topic "phone_feedback", from the phone app plugin: an answer was completed on a phone,

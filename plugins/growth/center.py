@@ -185,8 +185,11 @@ def schedule(watcher, now: float) -> dict:
     store = watcher.ctx.store
     facts = watcher.pc_facts(now)
     at = reviews.state(store)
-    return {"rules": planner.rules(store), "limits": planner.LIMITS, "next": planner.next_due(store, now, facts),
-            "day": planner.simulate(store, now, facts), "held": planner.held(store, now, facts),
+    day = [one for one in planner.simulate(store, now, facts) if one["type"] in (*DISPATCHED, "idle")]
+    coming = next((one for one in day if one["type"] != "idle"), None)
+    return {"rules": planner.rules(store), "limits": planner.LIMITS,  # only what the minute timer really starts is shown
+            "next": coming or {"at": None, "type": "", "why": day[-1]["why"]}, "day": day,
+            "held": [one for one in planner.held(store, now, facts) if one["type"] in DISPATCHED],
             "review": {"auto": bool(at["auto"]), "due": at["due"], "retry": at["retry"], "waiting": at["waiting"], "why": at["why"]},
             "active_ms_today": planner.active_today(store, now), "jobs": planner.listing(store, 12)}
 
@@ -338,6 +341,9 @@ def _do(watcher, action, value, now, store, db) -> dict:
     return versions_page(watcher, now)
 
 
+DISPATCHED = ("watchlist", "changed_files")  # the planner's job types that tick() really starts
+
+
 def tick(watcher, now: float) -> list[str]:
     """Once a minute, after the review queue: the watchlist when the owner switched it on, and a review of
     what changed in the source Jarvis runs from. Returns what it did, in words, for the log."""
@@ -346,7 +352,7 @@ def tick(watcher, now: float) -> list[str]:
         return did
     facts = watcher.pc_facts(now)
     for job in planner.due(store, now, facts):
-        if job["type"] not in ("watchlist", "changed_files"):
+        if job["type"] not in DISPATCHED:
             continue  # the other kinds are the review queue's own (first, weekly, a new build, one area a day)
         made = planner.enqueue(store, now, job)
         if made["reused"]:
