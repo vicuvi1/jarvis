@@ -883,6 +883,12 @@ Each plugin = folder `plugins/<name>/` with:
   conversation. A question waiting for a yes stays visible in voice mode (`#confirm` in `duo.css`): keep that
   `holo.js` draws the hologram on one canvas (`#holo-light`) at the `.orb-place` that is shown, no WebGL; time stands still
   while the page rests. Channels are projects. What isn't needed all day is in `#more-menu`
+- Dot (the Ink look, `ui/web/focus.js`, `scenes.css`): the hero's `.ink-face` is a picture (`pointer-events: none`, aria-hidden); the
+  one talk target stays `#talk`. Dot only watches that button's own events (`ink-held` while held, `ink-poke` after a tap or the
+  keyboard) and never calls press or release. A running step hops once: `stepBegins` in `app.js` keys it by task and step id and
+  later pictures of the same step get `arrived` and `--since`. `endedWell()` decides whether an answer lands with a flourish.
+  "What did you just do?" (`showRecent`, API method `recent`, `ui/recent.py`): the last finished task, Growth run or tool call,
+  never thoughts, arguments or paths; `growth-receipt` (a document event) opens Activity at that run. Tests: `tests/test_dot.py`
 - A page in the place of the conversation (My things, Protocols, What I can do) opens through `showPage` (`app.js`), which closes
   the Make row; `holo.js` clears its canvas when its place isn't shown. "Didn't catch that" goes away after 8 s, other errors stay
   until the next turn. Tests: `tests/test_pages.py`

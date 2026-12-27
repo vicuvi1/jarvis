@@ -71,6 +71,7 @@ from ui.made_files import preview_url, video_url
 from ui.mini import MiniJarvis, other_app_full_screen
 from ui.phone_control import PhoneControl
 from ui.protocols import ProtocolPage
+from ui.recent import last_activity
 from ui.results import review_result
 from ui.settings_tools import SettingsTools
 from ui.talk_page import TalkPage
@@ -596,6 +597,10 @@ class Api:
 
     def growth(self, action: str, value=None) -> dict:
         return growth(self._app, action, value)
+
+    def recent(self) -> dict:
+        """The last thing Jarvis finished, for "What did you just do?" (ui/recent.py)."""
+        return last_activity(self._app)
 
     def talk_log(self) -> dict:
         return self._app.talk_log()

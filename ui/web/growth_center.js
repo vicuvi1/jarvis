@@ -55,7 +55,7 @@
     room.dataset.tab = name;
     for (const one of $("growth-tabs").children) one.setAttribute("aria-selected", String(one.dataset.growthTab === name));
     for (const pane of ["activity", "versions", "connections"]) $("growth-" + pane).hidden = pane !== name;
-    ({overview, activity, versions, connections})[name]();
+    return ({overview, activity, versions, connections})[name]();
   }
 
   /* Overview */
@@ -142,6 +142,7 @@
         (item.unknown_ms ? " · " + span(item.unknown_ms) + " unknown" : "") + " · " + (item.cost.attempts ? many(item.cost.attempts, "request", "requests") + ", " +
         dollars(item.cost.cash_microusd) + (item.cost.unresolved_microusd ? " + " + dollars(item.cost.unresolved_microusd) + " unknown" : "") : "no model")));
     const box = make("div", "growth-row");
+    box.dataset.run = item.run_id;
     box.append(head);
     head.onclick = async () => {
       const open = box.querySelector(".growth-receipt");
@@ -308,6 +309,15 @@
     show("overview");
   });
   document.addEventListener("privacy-changed", () => { $("growth-tabs").hidden = $("growth-over").hidden = true; });
+  /* "What did you just do?" (focus.js) leads here: Activity, with that review's receipt open. */
+  document.addEventListener("growth-receipt", async event => {
+    $("growth-button").click();
+    await show("activity");
+    $("growth-tabs").hidden = false;
+    const head = [...$("growth-runs").children].find(box => box.dataset.run === event.detail)?.querySelector(".growth-open");
+    if (head?.getAttribute("aria-expanded") === "false") head.click();
+    (head || $("growth-tabs").querySelector("[aria-selected=true]"))?.focus();
+  });
   /* At every start: wear the spacing change that is switched on, and tell the PC that the room shows it. */
   window.addEventListener("pywebviewready", async () => {
     const data = await ask("pack_active");
