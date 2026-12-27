@@ -161,3 +161,14 @@ async def test_labels_keep_their_letters_and_equal_times_keep_their_order(env, m
 async def test_the_general_tool_still_lists_everything(env, mixed):
     listed = (await mixed.list_tool({})).content
     assert listed.count("\n") == 3 and "Private appointment" in listed and "alarm" in listed
+
+
+async def test_a_timer_question_from_the_phone_reads_only_the_timers_too(env, mixed):
+    """Round 3 / 11 (V3): the phone's questions go through the same router, so what the phone shows,
+    speaks or reads aloud is this sentence."""
+    processor, gate, said = processor_for(env)
+    before = rows(env)
+    env.ran = []
+    assert await processor.handle("How much time remains on the timer?", local=False) is True
+    assert said == ["The pasta timer has 4 minutes left; the tea timer has 7 minutes left."]
+    assert env.ran == ["timers.list_intent"] and rows(env) == before and gate.voice_waiting is None

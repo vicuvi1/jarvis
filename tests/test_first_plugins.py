@@ -1146,10 +1146,12 @@ def selection_with(jarvis, monkeypatch, selected: str, clipboard="my own copy"):
         if letter == "v":
             app["pasted"].append(app["clipboard"])
 
-    def set_text(text):
+    def set_text(text, private=False):
         app["clipboard"], app["changes"] = text, app["changes"] + 1
         return True
 
+    # Never the PC's real clipboard: with a password manager's copy on it, put_back marks the text private
+    monkeypatch.setattr(module, "copied_privately", lambda: False)
     monkeypatch.setattr(module, "press_ctrl", press)
     monkeypatch.setattr(module, "keys_released", lambda: True)
     monkeypatch.setattr(module, "front_window", lambda: app["window"])

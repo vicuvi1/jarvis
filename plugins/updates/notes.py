@@ -5,6 +5,28 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.10.0", "date": "2026-12-27", "items": [
+        "A call from your phone keeps to itself: when you hang up and call again, nothing of the first call (a late "
+        "answer, a recording, a voice) reaches the second. The call says how it is connected: Live, Reconnecting, "
+        "Taking turns or Sending a voice message.",
+        "The phone's call screen answers three things at a glance: is the microphone on, can your PC hear you, and "
+        "how to stop. End call is always on the screen, and Interrupt answer is its own button.",
+        "On the phone an English answer gets your English voice and a Romanian one your Romanian voice, whichever "
+        "language comes first for you.",
+        "When Jarvis's voice can't be sent to the phone, the answer is shown instead of being read by whatever voice "
+        "the phone's browser has. Settings, Alerts, \"Let the phone use its own voice\" allows a voice that is built "
+        "into the phone.",
+        "\"How much time is left on the timer?\" reads only your timers, no longer your reminders and alarms first.",
+        "Settings, Voice has \"Check my microphone\": seven seconds, and it says whether you are too quiet, too loud "
+        "or in a noisy room. A microphone that was unplugged comes back by itself, and never after Stop or Mute.",
+        "Growth counts the wait for the real answer, not for \"One moment\". Its room leads with what keeps going "
+        "wrong, compares two versions without guessing, and has \"Models and spending\": nothing paid runs there "
+        "without your choice.",
+        "On the phone you can mark an answer as too slow, misheard, wrong voice or cut off. It is off until you "
+        "switch it on in the Growth room.",
+        "The Android app (0.10.0): \"Stop\" in its notification also counts for a page that was asleep, and a "
+        "refused microphone has \"Open settings\".",
+    ]},
     {"version": "0.9.9", "date": "2026-12-27", "items": [
         "\"Local voice only\" now really keeps what Jarvis says on this PC, also for the second language and for "
         "answers on the phone. Settings, Voice says where the words go and which microphone is really used.",

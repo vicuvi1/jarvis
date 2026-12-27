@@ -905,6 +905,56 @@ Each plugin = folder `plugins/<name>/` with:
   top-level function or variable: it gets overwritten and the page breaks (a test checks this)
 - The page rests: 8 s after the last event its endless animations stop (`stayAwake` in `app.js`).
   Don't add an endless animation that also runs while idle
+- A phone call owns what it started (Round 3/01, `plugins/companion/web/call.js`): `call.id` is new with every call, `call.attempt` with every try
+  for the live line, `call.socketTry` with every try for the socket. Whatever comes back after an await or a timer (ticket, line, recording, upload,
+  answer, screen lock) asks first whether it is still its turn; `later()` is the only way to set `call.timeout`; `stopCall` takes the id away first
+  and aborts `call.abort`. A pending bubble knows its call (`pending.call`): `showReply` never speaks an answer in another call. An upload the PC
+  may have is never sent again. The label `#call-path` ("Live", "Reconnecting", "Taking turns", "Sending a voice message") says the real way;
+  listening for the name never takes turns. Tests: `tests/test_call_ownership.py` (its `RIG` holds back each part; `void` a held call in `evaluate`)
+- The call's screen (Round 3/02): top row = back to the chat, whether the PC hears you (`showTop`), the way; the middle scrolls; the bottom row
+  always has End call, apart from Interrupt answer. "Microphone on" follows what really records, and there is no mute button (no path stops
+  capture and keeps the call). Inside the Android app the service's word counts: `agreeWithApp` asks "session" when the page comes back. The page
+  asks the app only what it said it can (`appCan`, from "version"); each "open" has a number `n`. Kotlin: `Session.after` keeps what ended ended,
+  `waitBeforeTry(tries, chance)` spreads the wait. The table of old and new sides is in `android/README.md`. Tests: `tests/test_call_screen.py`
+- `.gitignore` has `/phone/` (the finished app), never `phone/`: that hid new files in `android/.../jarvis/phone/` (AppUpdate.kt was missing in 0.9.9)
+- Live line diagnosis (Round 3/01B): `localStorage "jarvis-trace" = "1"` fills `window.lineTrace` with each try's steps (`lineSteps` in `live.js`:
+  names and the kind of the PC's answer only). `openLine` takes the call's abort signal. Tests with real calls end through `all_hung_up`
+- The phone's voice (Round 3/03): `voice/phone_tts.py` `spoken_language` picks the answer's own language both ways round (`brain/romanian.py`
+  `language_of`: "ro", "en" or "" for a number or a name, which takes the language of that phone's answer before, `CompanionPlugin.spoke`).
+  The PC decides what the phone may do with an answer (`CompanionPlugin.say`: "pc" with sound, "phone" only with setting `phone_own_voice`,
+  else "text") and sends it along (`X-Jarvis-Voice`/`X-Jarvis-Language`, `voice`/`language` in `audio_end`). The page never uses
+  `speechSynthesis` without that word and a voice with `localService === true` in the language (`ownVoice`); without sound it shows the answer.
+  A page that doesn't say `v: 2` gets `silent_mp3()` in place of "no sound". The PC's local voice can't be sent to the phone yet
+- Answer speed (Round 3/04): `scripts/answer_bench.py` (offline fixture is synthetic; `--db` real turns, `--split` A/B) prints `latency.answer_table`:
+  rows never mix starts (speech_end, turn_end, key, sent); cut/failed/timeout/missing are counted, never timed. `latency.better` is the promotion rule
+  (p90 -15 %, p50 +5 % at most, 30 a side). A sentence call is timed by the phone itself (`web/timing.js` → `POST /api/call/timing` →
+  `latency.note_phone_timing`, memory only, never private, never words); PC and phone clocks are never subtracted; live calls are not measured.
+  `plugins/companion/call_speed.py` `send_voice` sends a call answer's sound; setting `voice_in_pieces` (off, an experiment) sends the first
+  sentence first, only to a page that sent `{"type":"can","pieces":true}` (no page does yet)
+- "Check my microphone" (Round 3/05; `voice/profiles.py` `check_microphone`, `voice/audio.py` `judge_microphone`, `WakeWordGate.tap`): only after a
+  tap, 2 s quiet + 5 s speech with the gate closed; never plays, transcribes, records or saves; one result + one next step, loudness only.
+  The microphone is reopened by itself only through `VoiceEngine._recover` (`MicRecovery` in `voice/audio.py`): Stop, Mute, a privacy switch, a
+  phone on the live line and a running answer come first; 3 tries a minute, then event `mic_recovery` and only the user or a changed device list
+  starts it again. `ENDPOINT_IDENTITY` stays False until the Windows endpoint id is proven on the PC (MME gives none for the open stream)
+- Timer status (Round 3/06, `plugins/timers`): `list_intent` answers a time-left or "timers" question with timers only (`timers_left`) and a
+  "reminders" question with reminders only (`reminders_set`), chosen by the pattern's `kind` group; only the tool `timers__list` lists everything.
+  Never build a spoken sentence with `str.capitalize()` (it lowercases names); use `first_capital`. Tests: `tests/test_timer_status_route.py`
+- The wait for an answer has one definition (Round 3/07), `core/latency.py` `useful_result` (ms with the end-of-speech wait added once, start, end
+  written/ready/first sound, outcome): Speed, "Slow" (`core/turns.py` `is_slow`, strictly over `SLOW_MS`), the talk log's Slow filter and Growth's
+  week (`useful`, first sound second, phone apart) all use it. An acknowledgement is never the answer; rows without answer markers are `legacy`.
+  `mistakes.recheck_slow` re-reads the last 14 days once per `plugins/growth/report.py` `METRIC` (version in the Growth store, written last)
+- Growth issues (Round 3/09): a group is a code at a source (`plugins/growth/issues.py` `CODES`, `SOURCES`) and its key is `stable_key(code, source,
+  detail)`, never its words; `ideas.old_key` keeps decisions saved under the 0.9.9 wording (`OLD_SUGGEST`, `OLD_TITLES`: never edit those two).
+  `compare.py` compares two builds the user named: under 30 replies a side "Collecting evidence", another metric or unequal timing "Cannot
+  compare", never "fixed". Phone feedback is off until switched on in the Growth room: the phone app plugin gives a 30-minute reference for a
+  completed answer of that phone (`plugins/companion/feedback.py`), works out device, route and build itself, and tells Growth on bus topic
+  `"phone_feedback"`. A row lives only as long as its turn keeps its words (`issues.tidy`); never words, never in private chat
+- Growth's model is the owner's decision (Round 3/10, `plugins/growth/models.py`, table `choices` in Growth's store): rules (default), a service on
+  this PC, or an exact paid model with a per-job maximum; "free online", "auto", no key or no price can't be chosen, a changed or missing service
+  is refused and never replaced, and `REMOTE_ENABLED = False` keeps every online run off. It never reads or writes `brain`, `jobs_brain` or the
+  voice. A paid Growth job starts only through `Watcher.permit` → `models.permit` → `purse.reserve` (one lock): its highest cost is held first
+  (`holds`: held → released | settled, written to `usage` once | unknown). An unknown one counts in full and blocks paid work until the owner
+  settles it. There is no Workshop on main (it lives unmerged on the branches `feature/growth-phase-3` and later)
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.
 
 PluginManager:
