@@ -4,7 +4,7 @@ import time
 
 from core import mistakes
 from core.settings import Settings
-from plugins.growth import ideas, models, purse, report
+from plugins.growth import compare, ideas, issues, models, purse, report
 
 INTERVAL = 60
 METRIC = report.METRIC
@@ -27,6 +27,8 @@ class Watcher:
             INSERT OR IGNORE INTO metric VALUES (1, 1, NULL);
         """)
         models.create(ctx.store)
+        issues.create(ctx.store)
+        compare.create(ctx.store)
         purse.after_restart(ctx.main_db, ctx.store)
 
     def enabled(self):
@@ -39,7 +41,18 @@ class Watcher:
             now = time.time()
             mistakes.collect(self.ctx.main_db, now)
             self.same_metric(now)
+            issues.tidy(self.ctx.main_db, self.ctx.store, now)
             self.checked = now
+
+    def phone_feedback(self, event):
+        """Bus topic "phone_feedback", from the phone app plugin: an answer was completed on a phone,
+        or its user tagged one (issues.take). Nothing is taken while Growth is off or private chat is
+        on; forgetting a phone always works."""
+        with self.lock:
+            if event.get("do") != "forget" and (self.closed or self.ctx.is_private() or not self.enabled()):
+                event["ok"], event["error"] = False, "Private chat is on." if self.ctx.is_private() else issues.OFF
+                return
+            issues.take(self.ctx.main_db, self.ctx.store, event, time.time())
 
     def same_metric(self, now):
         """Once per change of what "Slow" means: the last two weeks, the ones the room shows, are
@@ -77,6 +90,14 @@ class Watcher:
                     raise ValueError("Enter both spending limits.")
                 store.execute("UPDATE controls SET daily=?, monthly=?",
                               (purse.cents(value.get("daily")), purse.cents(value.get("monthly"))))
+            if action == "feedback":
+                if type(value) is not bool:
+                    raise ValueError("Choose on or off.")
+                store.execute("UPDATE collecting SET phone=?", (int(value),))
+                if not value:
+                    issues.forget_device(store, None)  # switching it off also forgets what was collected
+            if action == "untrack":
+                store.execute("DELETE FROM changes WHERE key=?", (value,))
             if action == "add":
                 if not isinstance(value, str) or not 1 <= len(value.strip()) <= 300:
                     raise ValueError("Write an idea of up to 300 characters.")
@@ -97,8 +118,17 @@ class Watcher:
                 return PAUSED
             end = self.checked - mistakes.SETTLED_SECS
             week, duplicates = report.week(db, end)
-            previous, _ = report.week(db, end - report.WEEK)
-            ranked = ideas.ranked(db, store, end, duplicates, now)
+            previous, before = report.week(db, end - report.WEEK)
+            ranked = ideas.ranked(db, store, end, duplicates, now, before)
+            if action == "track":
+                group = isinstance(value, dict) and next(
+                    (one for one in ranked if one["key"] == value.get("key") and one["code"] != "idea"), None)
+                if not group:
+                    raise ValueError("This issue is no longer in the list.")
+                compare.track(db, store, group, value, now)
+            for group in ranked:
+                if group["code"] != "idea":
+                    group["builds"] = compare.builds(db, store, group["source"])[:8]
             if action in ("later", "never"):
                 if not any(one["key"] == value for one in ranked):
                     raise ValueError("This idea is no longer available.")
@@ -109,4 +139,6 @@ class Watcher:
                 "enabled": True, "checked": self.checked, "ideas": ranked, "week": week,
                 "previous": previous, "exam": report.exam(), "budget": purse.balance(db, store, now),
                 "models": models.matrix(store, settings, now), "unsettled": purse.open_holds(store),
-                "tried": tried}
+                "tried": tried, "compare": compare.tracked(db, store, lambda key: ideas.is_hidden(store, key, now)),
+                "feedback": {"on": issues.collecting(store),
+                             "tags": store.execute("SELECT COUNT(*) FROM feedback").fetchone()[0]}}

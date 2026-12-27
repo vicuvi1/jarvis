@@ -10,11 +10,18 @@ class GrowthPlugin(BasePlugin):
     async def setup(self):
         self.watcher = Watcher(self.ctx)
         self.task = asyncio.create_task(keep_running("Growth", self.tick, INTERVAL))
+        self.unsubscribe = self.ctx.bus.subscribe("phone_feedback", self.on_phone_feedback)
+
+    async def on_phone_feedback(self, event):
+        if isinstance(event, dict):
+            self.watcher.phone_feedback(event)
 
     async def tick(self):
         await asyncio.to_thread(self.watcher.check)
 
     async def teardown(self):
+        if hasattr(self, "unsubscribe"):
+            self.unsubscribe()
         if hasattr(self, "task"):
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)

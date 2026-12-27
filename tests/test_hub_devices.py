@@ -139,3 +139,23 @@ def test_a_restored_backup_never_brings_an_unpaired_phone_back(tmp_path):
     assert unpair_restored_phones(data) == 1
     assert Devices(connect(data / "plugins" / "companion.db")).find(token) is None
     assert unpair_restored_phones(data) == 0 and unpair_restored_phones(tmp_path / "nothing") == 0
+
+
+def test_a_feedback_reference_belongs_to_one_phone_and_one_answer():
+    """Round 3, 09: the reference a phone gets for feedback is bound to that phone's own completed answer."""
+    from plugins.companion.feedback import REF_SECS, Refs
+
+    refs, now = Refs(), time.time()
+    refs.question("r1", "phone_turns", now)
+    assert refs.open(1, "r1", now) is None, "not answered yet"
+    answer = refs.answered(1, "r1")
+    assert answer["source"] == "phone_turns" and "r1" not in answer["answer"] and refs.answered(1, "r1") is None
+    assert refs.answered(2, "never-asked") is None
+    ref, same = refs.open(1, "r1", now)
+    assert same == answer and refs.open(2, "r1", now) is None, "the other phone gets no reference to it"
+    assert refs.find(1, ref, now)["answer"] == answer["answer"]
+    assert refs.find(2, ref, now) is None and refs.find(1, "guessed", now) is None and refs.find(1, None, now) is None
+    assert refs.find(1, ref, now + REF_SECS + 1) is None, "it grows old"
+    assert [refs.too_many(2, now + i) for i in range(11)][-1] and not refs.too_many(1, now)
+    refs.forget(1)
+    assert refs.find(1, ref, now) is None and refs.open(1, "r1", now) is None

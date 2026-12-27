@@ -1,5 +1,5 @@
 """The desktop bridge only accepts the room's local actions."""
-ACTIONS = ("view", "toggle", "limits", "add", "later", "never", "model", "try", "resolve")
+ACTIONS = ("view", "toggle", "limits", "add", "later", "never", "model", "try", "resolve", "feedback", "track", "untrack")
 
 
 def growth(app, action, value=None):

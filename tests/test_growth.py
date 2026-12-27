@@ -219,3 +219,17 @@ def test_desktop_growth_navigation_and_privacy(room):
         page.keyboard.press("Control+g")
         assert "Paused" in page.inner_text("#growth-status") and not errors
         browser.close()
+
+
+def test_a_group_is_named_by_its_code_and_source_not_by_its_words(room):
+    from plugins.growth import issues
+
+    sample(room.db)
+    groups = growth(room.app, "view")["ideas"]
+    assert {(one["code"], one["source"]) for one in groups} >= {("slow", "desk_wake"), ("not_understood", "desk_wake"),
+                                                                ("setup", "desk_wake")}
+    for one in groups:
+        detail = {"slow": one["stage"], "setup": "Google", "action_failed": "calls__plan"}.get(one["code"], "")
+        assert one["key"] == issues.stable_key(one["code"], one["source"], detail)
+        assert one["finding"].endswith(f"on {one['count']} of {one['eligible']} replies.") and one["eligible"] == 89
+        assert one["before"] == {"affected": 0, "eligible": 0} and one["reported"] == 0

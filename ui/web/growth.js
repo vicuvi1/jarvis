@@ -22,6 +22,8 @@
     $("growth-exam").textContent = $("growth-count").textContent = "";
     $("growth-status").textContent = state?.private ? "Paused during private chat." : "";
     $("growth-models")?.remove();
+    $("growth-compare")?.remove();
+    $("growth-phone")?.remove();
     budget = null;
   }
 
@@ -131,27 +133,136 @@
     return box;
   }
 
-  function idea(item) {
-    const card = make("article");
-    const count = item.count + (item.count === 1 ? " case" : " cases");
-    const detail = item.category === "Saved idea" ? item.category :
-      count + " · " + (item.current ? item.current + " on this build" : "Unconfirmed on this build");
-    const text = make("div");
-    text.append(make("h4", "", item.title), make("span", "", detail));
-    if (item.examples.length) {
-      const examples = make("details");
-      examples.append(make("summary", "", "Show examples"));
-      for (const phrase of item.examples) examples.append(make("p", "", "“" + phrase + "”"));
-      text.append(examples);
+  /* One issue (round 3, 09): what happened and out of how many replies, then what to do about it. The
+     first one leads the list with its three choices in sight; the others keep them in a menu. Details,
+     the user's own sentences and the builds to compare stay closed until "Inspect". */
+  const share = (a, n) => n ? a + " of " + n + " (" + Math.round(100 * a / n) + "%)" : String(a);
+
+  function facts(item) {
+    const lines = ["Last 7 days · " + (item.current ? item.current + " on this build" : "Unconfirmed on this build")];
+    if (item.before.eligible) lines.push("The week before: " + share(item.before.affected, item.before.eligible));
+    const seen = [];
+    if (item.noticed) seen.push((item.code === "slow" ? "timed by Jarvis: " : "noticed by Jarvis: ") + item.noticed);
+    if (item.reported) seen.push("reported by you: " + item.reported);
+    if (seen.length) lines.push(seen.join(", "));
+    if (item.code === "slow") {
+      lines.push(item.stage ? "Most of the wait: " + item.stage : "Where the time goes was not measured");
+      if (item.missing) lines.push(plural(item.missing, "reply", "replies") + " without a measured time");
     }
-    const more = make("button", "idea", "Options");
-    more.type = "button";
-    more.onclick = () => showMenu(more, [
-      ["Not now · hide for a week", () => request("later", item.key)],
-      ["Never suggest this", () => request("never", item.key), "Hide permanently?"]
-    ]);
-    card.append(text, more);
+    return lines.join(" · ") + ".";
+  }
+
+  function buildsToCompare(item) {
+    const row = make("form", "things-tools");
+    const pick = (label, chosen) => {
+      const select = make("select");
+      select.setAttribute("aria-label", label);
+      for (const one of item.builds) {
+        const option = make("option", "", one.build + " · " + plural(one.replies, "reply", "replies"));
+        option.value = one.build;
+        option.selected = one.build === chosen;
+        select.append(option);
+      }
+      return select;
+    };
+    const before = pick("The build before the change", item.builds[1]?.build);
+    const after = pick("The build with the change", item.builds[0]?.build);
+    row.append(make("span", "", "Did a change help? Compare"), before, make("span", "", "with"), after, make("button", "idea", "Compare"));
+    row.onsubmit = event => {
+      event.preventDefault();
+      request("track", {key: item.key, baseline: before.value, candidate: after.value});
+    };
+    return row;
+  }
+
+  function idea(item, lead = false) {
+    const card = make("article", lead ? "growth-first" : "");
+    const text = make("div");
+    const count = item.count + (item.count === 1 ? " case" : " cases");
+    if (item.finding) {
+      const finding = make("p", "growth-finding");
+      finding.append(make("strong", "", item.finding));
+      text.append(finding, make("h4", "", item.title), make("span", "", facts(item)));
+    } else {
+      text.append(make("h4", "", item.title), make("span", "", item.category === "Saved idea" ? item.category : count));
+    }
+    const details = make("details");
+    if (item.examples.length || item.builds?.length > 1) {
+      details.append(make("summary", "", "Inspect"));
+      for (const phrase of item.examples) details.append(make("p", "", "“" + phrase + "”"));
+      if (item.builds?.length > 1) details.append(buildsToCompare(item));
+      text.append(details);
+    }
+    const later = () => request("later", item.key), never = () => request("never", item.key);
+    const tools = make("div", "growth-choices");
+    if (lead) {
+      const inspect = make("button", "idea", "Inspect"), wait = make("button", "idea", "Remind me next week"), no = make("button", "idea", "Never suggest");
+      inspect.type = wait.type = no.type = "button";
+      inspect.hidden = !details.children.length;
+      inspect.onclick = () => { details.open = !details.open; details.querySelector("summary").focus(); };
+      wait.onclick = later;
+      no.onclick = () => showMenu(no, [["Never suggest this", never, "Hide permanently?"]]);
+      tools.append(inspect, wait, no);
+    } else {
+      const more = make("button", "idea", "Options");
+      more.type = "button";
+      more.onclick = () => showMenu(more, [
+        ...(details.children.length ? [["Inspect", () => { details.open = true; details.querySelector("summary").focus(); }]] : []),
+        ["Remind me next week", later],
+        ["Never suggest", never, "Hide permanently?"]
+      ]);
+      tools.append(more);
+    }
+    card.append(text, tools);
     return card;
+  }
+
+  /* Did a change help? The two builds the user named, counted alike. Never more than what was measured. */
+  function compareCard(data) {
+    $("growth-compare")?.remove();
+    if (!data.compare?.length) return;
+    const card = make("section", "thing-card");
+    card.id = "growth-compare";
+    const head = make("div", "growth-head");
+    head.append(make("h3", "", "Before and after"), make("span", "", "Two builds, counted the same way"));
+    card.append(head);
+    const line = (name, side, phone) => name + " " + side.build + ": " + share(side.affected, side.eligible) + " replies" +
+      (phone ? " · the wait is not measured on the phone" : " · half by " + time(side.p50) + ", 90% by " + time(side.p90) +
+        (side.missing ? " · " + side.missing + " not timed" : "")) + (side.errors ? " · " + plural(side.errors, "error", "errors") : "") + ".";
+    for (const one of data.compare) {
+      const box = make("div", "growth-job");
+      const stop = make("button", "idea", "Stop comparing");
+      stop.type = "button";
+      stop.onclick = () => request("untrack", one.key);
+      const verdict = make("p", "growth-verdict");
+      verdict.append(make("strong", "", one.words));
+      box.append(make("h4", "", one.title), make("p", "", line("Before, build", one.baseline, one.phone)),
+        make("p", "", line("After, build", one.candidate, one.phone)), verdict, stop);
+      card.append(box);
+    }
+    $("growth-content").append(card);
+  }
+
+  /* Feedback from the phone is the user's choice, off until it is switched on here. */
+  function phoneCard(data) {
+    $("growth-phone")?.remove();
+    if (!data.feedback) return;
+    const card = make("section", "thing-card");
+    card.id = "growth-phone";
+    const head = make("div", "growth-head");
+    const flip = make("button", "idea", data.feedback.on ? "On" : "Off");
+    flip.type = "button";
+    flip.setAttribute("role", "switch");
+    flip.setAttribute("aria-checked", String(data.feedback.on));
+    flip.setAttribute("aria-label", "Feedback from your phone");
+    flip.onclick = () => request("feedback", !data.feedback.on);
+    head.append(make("h3", "", "Feedback from your phone"), flip);
+    card.append(head, make("p", "", data.feedback.on ?
+      "Under an answer on your phone you can tap “Too slow”, “Misheard me”, “Wrong voice” or “Answer was cut off”. " +
+      "Jarvis keeps the tag and which kind of answer it was, never the words. " + plural(data.feedback.tags, "tag", "tags") +
+      " kept. Switching this off forgets them." :
+      "Off. On: under an answer on your phone you can say what was wrong with it. Only the tag and the kind of answer are kept, on this PC."));
+    $("growth-content").append(card);
   }
 
   const ROUTES = {instant: "instant replies", confirm: "yes questions", model: "AI replies", "model+tools": "AI replies with a tool"};
@@ -230,15 +341,20 @@
       "Checking the talk log is free. Growth has its own limits.";
     $("growth-count").textContent = "3+ cases this week or a saved idea";
     const list = $("growth-list");
-    list.replaceChildren(...data.ideas.slice(0, 3).map(idea));
-    if (!data.ideas.length) list.append(make("p", "", "No recurring problems to review yet."));
-    if (data.ideas.length > 3) {
+    const first = data.ideas.find(item => item.finding);
+    const others = data.ideas.filter(item => item !== first);
+    list.replaceChildren(...(first ? [idea(first, true)] : []), ...others.slice(0, first ? 2 : 3).map(item => idea(item)));
+    if (!data.ideas.length) list.append(make("p", "", "No recurring problems to review yet. " +
+      "An issue shows here once it happened three times in a week."));
+    const more = others.slice(first ? 2 : 3);
+    if (more.length) {
       const rest = make("details");
-      rest.append(make("summary", "", "More ideas (" + (data.ideas.length - 3) + ")"),
-        ...data.ideas.slice(3).map(idea));
+      rest.append(make("summary", "", "More ideas (" + more.length + ")"), ...more.map(item => idea(item)));
       list.append(rest);
     }
     report(data);
+    compareCard(data);
+    phoneCard(data);
     if (data.models) modelsCard(data);
   }
 
@@ -266,7 +382,7 @@
 
   function refresh() {
     if (!active() || state?.private) return clear();
-    if (document.activeElement.closest("#growth-list, #growth-limits, #growth-models") || $("growth").querySelector("details[open]") ||
+    if (document.activeElement.closest("#growth-list, #growth-limits, #growth-models, #growth-compare") || $("growth").querySelector("details[open]") ||
         $("context-menu").matches(":popover-open")) timer = setTimeout(refresh, 10000);
     else request("view");
   }

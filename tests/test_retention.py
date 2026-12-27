@@ -338,3 +338,34 @@ def test_deleted_talk_log_text_does_not_come_back_with_the_next_turn(tmp_path, m
     turns.set(text="next")
     rows = app.db.execute("SELECT text, reply, text_kept, audio_ms FROM turns ORDER BY id").fetchall()
     assert rows == [(None, None, 0, 900), ("next", None, 1, None)]
+
+
+def test_phone_feedback_lives_only_as_long_as_its_turn_keeps_its_words(tmp_path):
+    """Round 3, 09: a tag from the phone is no second copy of anything, and goes with the talk log."""
+    import time
+
+    from core import retention
+    from core.db import open_shared
+    from plugins.growth import issues
+
+    db, store, now = connect(tmp_path / "jarvis.db"), open_shared(tmp_path / "growth.db"), time.time()
+    issues.create(store)
+    store.execute("UPDATE collecting SET phone=1")
+    for i, kept in enumerate((1, 1, 0)):
+        db.execute("INSERT INTO turns (ts, how, text, reply, text_kept) VALUES (?, 'phone', ?, 'Noon.', ?)",
+                   (now - 100 + i * 20, MARKER, kept))
+        event = {"do": "answered", "device": 1, "answer": f"a{i}", "source": "phone_turns", "asked": now - 100 + i * 20}
+        issues.take(db, store, event, now - 99 + i * 20)
+        assert event["ok"] is bool(kept), "history off for a turn: nothing to give feedback on"
+        if kept:
+            issues.take(db, store, {"do": "add", "device": 1, "answer": f"a{i}", "tag": "too_slow"}, now)
+    assert MARKER not in str(store.execute("SELECT * FROM feedback").fetchall() + store.execute("SELECT * FROM answers").fetchall())
+    db.execute("DELETE FROM turns WHERE id=1")  # one turn deleted in the talk log
+    issues.tidy(db, store, now)
+    assert [answer for answer, in store.execute("SELECT answer FROM feedback")] == ["a1"]
+    retention.clear_talk_log_text(db)  # "Delete talk log text…"
+    issues.tidy(db, store, now)
+    assert store.execute("SELECT COUNT(*) FROM feedback").fetchone()[0] == 0
+    assert store.execute("SELECT COUNT(*) FROM answers").fetchone()[0] == 0
+    store.close()
+    db.close()
