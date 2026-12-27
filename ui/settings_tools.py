@@ -21,6 +21,7 @@ from core.plugin import PluginSettings
 from core.secrets import Secrets
 from core.settings import CLAUDE_KEY, DEFAULTS, env_var
 from core.turns import RECORDINGS_DIR, read_samples, recording_path
+from plugins.memory.folder import JARVIS_FOLDER
 from ui.everything import catalog
 from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS
 from ui.made_files import made_folders
@@ -32,7 +33,7 @@ from voice.speech_plan import plan_speech
 ACTIONS = {"values", "changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
            "set_voice", "modes", "save_mode", "switch_mode", "voice", "set_voice_extra", "learn_voice", "forget_voice",
            "dictated", "retype", "keep_haiku", "set_offline_model", "care", "backup_copy", "sync_folder", "sync_send",
-           "sync_take", "voice_route", "listen", "services"}
+           "sync_take", "voice_route", "listen", "services", "choose_vault"}
 VOICE_EXTRAS = ("live_words", "favourite_mic", "talk_button", "read_key", "box_key", "only_my_voice", "both_languages")
 # Kept by Jarvis itself, about this PC, or not a choice made on the settings page
 NOT_CHOICES = {"audio_profiles", "input_device", "mini_place", "layout", "talk_look", "alerts_until", "corrections",
@@ -41,7 +42,8 @@ NOT_CHOICES = {"audio_profiles", "input_device", "mini_place", "layout", "talk_l
 NOT_IN_FILE = {"audio_profiles", "input_device", "mini_place", "alerts_until", "recordings_asked", "guide_done", "provider_tests",
                "mode", "mode_before", "keep_recordings", "keep_history", "sync_folder", "listen_choice"}
 # Folders are another PC's own
-FOLDER_SETTINGS = {("housekeeping", "backup_folder"), ("housekeeping", "backup_second_folder"), ("memory", "folder")}
+FOLDER_SETTINGS = {("housekeeping", "backup_folder"), ("housekeeping", "backup_second_folder"), ("memory", "folder"),
+                   ("knowledge", "vault_folder")}
 FILE_KIND = "jarvis-settings"
 LARGEST_FILE_BYTES = 2_000_000
 SENTENCES = 2
@@ -275,6 +277,25 @@ class SettingsTools:
                 count += 1
         self.app.settings_changed(taken)
         return {"count": count}
+
+    # The user's notes
+
+    def choose_vault(self) -> dict:
+        """The user picks their Obsidian vault, and that is all: Jarvis searches it, keeps its
+        memory in its own folder "Jarvis" inside it, and offers lines marked #jarvis as memories.
+        {} when nothing was picked, else {"vault", "folder", "error"}."""
+        chosen = self.app.window.create_file_dialog(webview.FileDialog.FOLDER)
+        if not chosen:
+            return {}
+        vault = Path(chosen[0])
+        own = vault / JARVIS_FOLDER
+        try:
+            own.mkdir(exist_ok=True)
+        except OSError:
+            return {"error": f"Windows couldn't make a folder in {vault}."}
+        problems = [self.app.set_plugin_setting(plugin, key, str(value))["error"]
+                    for plugin, key, value in (("knowledge", "vault_folder", vault), ("memory", "folder", own))]
+        return {"vault": str(vault), "folder": str(own), "error": next(filter(None, problems), "")}
 
     # Backups in the cloud, and a second PC
 

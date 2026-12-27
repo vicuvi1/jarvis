@@ -518,6 +518,10 @@ Each plugin = folder `plugins/<name>/` with:
   come back once a minute and after each change (in a thread, never while Claude waits); facts that
   look like a password never go there. A file without facts removes nothing; when most lines vanish at once the rows wait 30
   days in `old_facts` (`became = 0`) for "Put back"
+- Notes bridge (`folder.tagged_notes`, `MemoryPlugin.read_tags`, 2026-12-27): the vault stays a searched library, never memory.
+  A line marked `#jarvis` in a note (alone on a line: the note's "- " lines) becomes a suggestion, once (table `offered_notes`),
+  saved only with the usual yes; notes are only read, and only after they changed. "Choose your Obsidian vault" (`prefs`
+  action `choose_vault`) sets the knowledge `vault_folder` and the memory `folder` to `<vault>\Jarvis`. Tests: `tests/test_vault_bridge.py`
 - Memories (`plugins/memory`, table `memories`, from `facts` on 2026-12-14): each row keeps `source`
   (said, suggested, folder, tidied), `why`, `project` (shown only in that project), `last_used`.
   Up to `prompt_limit` all are sent (same text each time, for the prompt cache); past it the

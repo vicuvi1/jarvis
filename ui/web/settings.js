@@ -538,12 +538,36 @@ function pluginCard(plugin) {
     }));
     card.append(row);
   }
+  if (plugin.name === "memory" && plugin.enabled) card.append(vaultRow());
   const inside = make("div", "plugin-fields");
   inside.append(...(plugin.settings || []).map((field) => settingField(plugin.name, field)));
   if (plugin.settings?.length) card.append(inside);
   const small = [plugin.version && `Version ${plugin.version}`, plugin.permissions?.length && `Permissions: ${plugin.permissions.join(", ")}`].filter(Boolean);
   if (small.length) card.append(make("p", "note", small.join(" · ")));
   return card;
+}
+
+/* One click for the notes: the vault is searched, Jarvis gets its own folder in it, and lines
+   marked #jarvis are offered as memories. The two settings it fills are shown below it. */
+function vaultRow() {
+  const row = make("div", "plugin-try");
+  const button = make("button", "secondary small", "Choose your Obsidian vault…");
+  button.type = "button";
+  button.addEventListener("click", async () => {
+    const chosen = await prefs("choose_vault");
+    if (chosen.error) return settingsSaved(chosen.error, true);
+    if (!chosen.vault) return;
+    const show = (plugin, key, text) => {
+      const field = pluginList.find((one) => one.name === plugin)?.settings?.find((one) => one.key === key);
+      if (field) field.value = text;
+    };
+    show("knowledge", "vault_folder", chosen.vault);
+    show("memory", "folder", chosen.folder);
+    renderPlugins();
+    settingsSaved(`Jarvis now works in ${chosen.folder}.`);
+  });
+  row.append(button, make("small", "", "Jarvis makes its own folder \"Jarvis\" in it, searches your notes, and asks about lines you mark with #jarvis."));
+  return row;
 }
 
 /* "gemini-pro" -> "Gemini pro", "claude-haiku-5-5" -> "Claude Haiku 5.5" */
