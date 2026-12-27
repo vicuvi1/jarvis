@@ -4,7 +4,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from core.db import open_shared
@@ -13,6 +15,7 @@ from plugins.growth.runtimes import Decoder, Refused
 
 HERE = Path(__file__).parent / "fixtures" / "growth_cli"
 FAKE = HERE / "fake_cli.py"
+ROOT = Path(__file__).parent.parent
 NOW = 1_800_000_000.0
 JOB = {"role": "review", "prompt": "Explain the price table.", "model": "fixture-model-1"}
 GRANT = {"max_secs": 120, "max_spend_micro": 0, "tools": []}
@@ -515,43 +518,182 @@ def test_a_switched_off_tool_does_not_start(store):
 
 # cancel
 
-def alive(pid) -> bool:
-    if sys.platform != "win32":
-        try:
-            import os
-            os.kill(pid, 0)
-        except OSError:
-            return False
-        return True
-    import ctypes
-    handle = ctypes.windll.kernel32.OpenProcess(0x00100000, False, pid)
-    if not handle:
+def running(pid) -> bool:
+    """Is this process still doing anything? One that has exited and only waits for its parent to collect
+    it (a zombie on Linux: the pid is still there, so os.kill(pid, 0) says yes) is not."""
+    try:
+        process = psutil.Process(pid)
+        return process.is_running() and process.status() != psutil.STATUS_ZOMBIE
+    except psutil.Error:
         return False
-    waiting = ctypes.windll.kernel32.WaitForSingleObject(handle, 0) == 258
-    ctypes.windll.kernel32.CloseHandle(handle)
-    return waiting
 
 
-def test_cancel_ends_a_stuck_tool_and_what_it_started():
-    process = subprocess.Popen([sys.executable, str(FAKE), "run", "stuck"], stdout=subprocess.PIPE,
-                               **{**runtimes.quiet_kwargs(), "stdin": subprocess.PIPE})
-    own, child = (int(pid) for pid in process.stdout.readline().split())
-    assert alive(own) and alive(child)  # in a venv on Windows `own` is itself started by the launcher
+@pytest.fixture
+def supervisor(tmp_path):
+    """Starts the pretend tool and cleans up after the test whatever happened in it, also a failed
+    assertion: everything the tool and its helper started is ended and collected, so no test leaves a
+    process behind for the next one."""
+    started, pids = [], set()
+    work = tmp_path / "work.txt"
+
+    def start(case):
+        process = subprocess.Popen([sys.executable, str(FAKE), "run", case], stdout=subprocess.PIPE,
+                                   **{**runtimes.quiet_kwargs(), "stdin": subprocess.PIPE,
+                                      "env": runtimes.small_env() | {"FAKE_CLI_WORK": str(work)}})
+        own, child = (int(pid) for pid in process.stdout.readline().split())
+        started.append(process)
+        pids.update({process.pid, own, child})
+        return SimpleNamespace(process=process, own=own, child=child, work=work)
+
+    yield start
+    family = []
+    for pid in pids:
+        try:
+            family.append(psutil.Process(pid))
+            family += family[-1].children(recursive=True)
+        except psutil.Error:
+            continue
+    for one in family:
+        try:
+            one.kill()
+        except psutil.Error:
+            pass
+    psutil.wait_procs(family, timeout=5)
+    for process in started:
+        if process.poll() is None:
+            process.kill()
+        process.wait(5)
+        process.stdout.close()
+        if process.stdin and not process.stdin.closed:
+            process.stdin.close()
+    assert not [pid for pid in pids if running(pid)], "the supervisor leaves nothing running"
+
+
+def work_done(path) -> int:
+    return len(path.read_text().splitlines()) if path.exists() else 0
+
+
+def test_a_tool_that_ends_when_asked_is_not_killed(supervisor):
+    tool = supervisor("polite")
+    assert running(tool.own) and running(tool.child)
+    answer = runtimes.cancel(tool.process, grace=3.0)
+    assert answer["stopped"] is True and answer["how"] == "asked" and answer["left"] == 0
+    assert answer["secs"] < 3.0, "it didn't wait out the grace"
+    assert not running(tool.own) and not running(tool.child)
+
+
+def test_a_tool_that_ignores_the_request_is_ended_within_the_time_promised(supervisor):
+    tool = supervisor("stuck")
+    assert running(tool.own)  # in a venv on Windows `own` is itself started by the launcher
     began = time.monotonic()
-    answer = runtimes.cancel(process, grace=0.5)
+    answer = runtimes.cancel(tool.process, grace=0.5)
     assert answer["stopped"] is True and answer["how"] == "killed"
     assert time.monotonic() - began < 0.5 + 2 * runtimes.KILL_WAIT
+    assert not running(tool.own) and tool.process.poll() is not None
+
+
+def test_what_the_tool_started_is_ended_with_it(supervisor):
+    """The helper is the tool's child, not ours: after the tool is gone nobody of ours can collect it, so
+    on Linux its pid may stay as a zombie. It has ended all the same: it must not be running."""
+    tool = supervisor("stuck")
+    assert running(tool.child)
+    answer = runtimes.cancel(tool.process, grace=0.2)
+    assert answer["left"] == 0 and answer["stopped"] is True
+    assert not running(tool.child)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="zombies and subreapers are Linux's")
+def test_a_helper_nobody_collected_yet_has_ended_all_the_same(supervisor):
+    """Where the orphaned helper isn't collected at once (a container whose first process doesn't, or a
+    parent that adopts orphans, as this test makes itself for a moment) its pid stays: os.kill(pid, 0)
+    still succeeds, which is what the old assertion took for "alive"."""
+    import ctypes
+    import os
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    assert libc.prctl(36, 1, 0, 0, 0) == 0  # PR_SET_CHILD_SUBREAPER: orphans come to us and wait for us
+    try:
+        tool = supervisor("stuck")
+        monkey_wait = runtimes.still_running
+        runtimes.still_running = lambda started: 0  # cancel itself doesn't collect it in this test
+        try:
+            answer = runtimes.cancel(tool.process, grace=0.2)
+        finally:
+            runtimes.still_running = monkey_wait
+        assert answer["how"] == "killed"
+        deadline = time.monotonic() + 5
+        while running(tool.child) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        os.kill(tool.child, 0)  # the pid is still there...
+        assert psutil.Process(tool.child).status() == psutil.STATUS_ZOMBIE  # ...as a process that has ended
+        assert not running(tool.child)
+    finally:
+        libc.prctl(36, 0, 0, 0, 0)
+
+
+def test_no_work_goes_on_after_stop(supervisor):
+    tool = supervisor("stuck")
     deadline = time.monotonic() + 5
-    while (alive(child) or alive(own)) and time.monotonic() < deadline:
+    while work_done(tool.work) < 4 and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert not alive(child) and not alive(own) and process.poll() is not None
-    process.stdout.close()
+    assert work_done(tool.work) >= 4, "the tool and its helper were working"
+    runtimes.cancel(tool.process, grace=0.2)
+    after = work_done(tool.work)
+    time.sleep(0.5)
+    assert work_done(tool.work) == after, "not one more line after Stop"
+
+
+def test_a_helper_that_survives_is_reported_not_called_stopped(supervisor, monkeypatch):
+    tool = supervisor("stuck")
+    monkeypatch.setattr(runtimes, "kill_tree", lambda process, group=None: process.kill())  # only the tool itself
+    monkeypatch.setattr(runtimes, "own_group", lambda process: None)
+    monkeypatch.setattr(runtimes, "KILL_WAIT", 0.5)
+    answer = runtimes.cancel(tool.process, grace=0.2)
+    assert answer["left"] == 1 and answer["stopped"] is False, "a run with something left behind is not stopped"
+    assert running(tool.child)
+
+
+def test_the_supervisor_cleans_up_after_a_test_that_fails(tmp_path):
+    """The fixture's own promise, tried from the outside: a test that fails in the middle leaves nothing."""
+    test = tmp_path / "test_fails.py"
+    test.write_text(
+        "from tests.test_growth_runtimes import supervisor  # noqa\n"
+        "def test_fails(supervisor, tmp_path):\n"
+        "    tool = supervisor('stuck')\n"
+        f"    open({str(tmp_path / 'pids.txt')!r}, 'w').write(f'{{tool.own}} {{tool.child}}')\n"
+        "    assert False, 'on purpose'\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, "-m", "pytest", str(test), "-q", "-p", "no:cacheprovider", "--rootdir", str(ROOT)],
+                          cwd=ROOT, capture_output=True, text=True, check=False, timeout=120)
+    assert "1 failed" in done.stdout and "on purpose" in done.stdout, done.stdout[-600:]
+    assert not [pid for pid in map(int, (tmp_path / "pids.txt").read_text().split()) if running(pid)]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="taskkill and the launcher's own process exist only on Windows")
+def test_on_windows_the_whole_tree_goes_with_taskkill(supervisor):
+    import ctypes
+
+    def open_and_waiting(pid) -> bool:
+        handle = ctypes.windll.kernel32.OpenProcess(0x00100000, False, pid)
+        if not handle:
+            return False
+        waiting = ctypes.windll.kernel32.WaitForSingleObject(handle, 0) == 258
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return waiting
+
+    tool = supervisor("stuck")
+    assert open_and_waiting(tool.own) and open_and_waiting(tool.child)
+    answer = runtimes.cancel(tool.process, grace=0.5)
+    assert answer["stopped"] is True and answer["how"] == "killed"
+    deadline = time.monotonic() + 5
+    while (open_and_waiting(tool.child) or open_and_waiting(tool.own)) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not open_and_waiting(tool.child) and not open_and_waiting(tool.own) and tool.process.poll() is not None
 
 
 def test_cancelling_what_is_over_does_nothing():
     process = subprocess.Popen([sys.executable, "-c", "pass"], **runtimes.quiet_kwargs())
     process.wait(30)
-    assert runtimes.cancel(process) == {"stopped": True, "how": "already_over", "exit": 0, "secs": 0.0}
+    assert runtimes.cancel(process) == {"stopped": True, "how": "already_over", "exit": 0, "left": 0, "secs": 0.0}
 
 
 # what it said and what it did

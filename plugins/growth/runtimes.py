@@ -685,13 +685,17 @@ def collect(events, exit_code, seen=None) -> dict:
 
 def cancel(process, grace=3.0) -> dict:
     """Ask a started process to stop, wait `grace` seconds, then end it and everything it started.
-    Bounded: it never waits longer than the grace plus a few seconds. Says what happened.
+    Bounded: it never waits longer than the grace plus a few seconds. Says what happened: "how" is
+    "asked" (it ended when asked), "killed" (it had to be ended) or "still_running"; "left" is how many
+    of the processes it had started are still running afterwards (None when that can't be looked up).
+    A process that has ended but whose parent hasn't collected it yet (a zombie) is not running.
     Asking is SIGTERM to its group; on Windows, where ending the parent first would leave what it started
     running and out of reach, asking is closing its stdin."""
     began = time.monotonic()
     if process.poll() is not None:
-        return {"stopped": True, "how": "already_over", "exit": process.returncode, "secs": 0.0}
+        return {"stopped": True, "how": "already_over", "exit": process.returncode, "left": 0, "secs": 0.0}
     group = own_group(process)
+    started = family(process)
     how = "asked"
     try:
         if sys.platform == "win32":
@@ -709,8 +713,36 @@ def cancel(process, grace=3.0) -> dict:
         process.wait(KILL_WAIT)
     except subprocess.TimeoutExpired:
         how = "still_running"
-    return {"stopped": process.poll() is not None, "how": how, "exit": process.poll(),
+    left = still_running(started)
+    return {"stopped": process.poll() is not None and not left, "how": how, "exit": process.poll(), "left": left,
             "secs": round(time.monotonic() - began, 2)}
+
+
+def family(process) -> list | None:
+    """What the process has started so far, looked up before it is ended (afterwards nobody can say whose
+    they were). None when the PC can't be asked."""
+    try:
+        import psutil
+
+        return psutil.Process(process.pid).children(recursive=True)
+    except Exception:  # noqa: BLE001 - no psutil, or the process is gone already
+        return None
+
+
+def still_running(started: list | None) -> int | None:
+    """How many of them go on after the end. One that has exited and only waits to be collected doesn't."""
+    if started is None:
+        return None
+    import psutil
+
+    left = 0
+    _, alive = psutil.wait_procs(started, timeout=KILL_WAIT)
+    for one in alive:
+        try:
+            left += one.is_running() and one.status() != psutil.STATUS_ZOMBIE
+        except psutil.Error:
+            continue
+    return left
 
 
 def own_group(process):

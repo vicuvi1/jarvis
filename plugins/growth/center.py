@@ -37,7 +37,7 @@ from plugins.growth import (
 FOLDER = paths.DATA_DIR / "growth"
 DETECT_SECS = 600  # a look at the installed tools is shown this long before it is called old
 READS = ("overview", "runs", "receipt", "spend", "export", "connections", "versions", "schedule", "pack_active", "route_preview")
-COMMANDS = ("seen", "detect", "assign", "profile", "source_add", "source_revoke", "source_share", "watch_toggle", "watch_add",
+COMMANDS = ("seen", "detect", "agent_check", "assign", "profile", "source_add", "source_revoke", "source_share", "watch_toggle", "watch_add",
             "watch_remove", "watch_check", "mode", "stop", "go_on", "rules", "pause_until_tomorrow", "resume", "pack_try",
             "pack_undo", "pack_running", "settle_attempt", "unfreeze", "adapter_enable")
 ACTIONS = (*READS, *COMMANDS)
@@ -74,6 +74,57 @@ def mode_facts(store) -> dict:
     start-up check outside Growth exists, so those two are said plainly, never assumed."""
     return {"backend": detected(store)["backend"] or {"verified": False, "why": "Not looked for yet: open Connections and choose Detect."},
             "connector": False, "launcher": False}
+
+
+# The one small job a coding tool would be given first: read a made-up file and name what is wrong with it.
+# Nothing of it is the owner's; it stands in the brief word for word, so the brief needs no folder.
+SAMPLE_JOB = """Read-only review. Change nothing, run nothing, open no other file and no web page.
+
+This made-up Python file has one mistake:
+
+    def average(numbers):
+        total = 0
+        for number in numbers:
+            total += number
+        return total / len(numbers)
+
+Answer with one JSON object and nothing else:
+{"where": "the function", "observed": "what goes wrong, in one sentence", "proposal": "the smallest change, in one sentence"}
+"""
+
+
+def agent_check(store, now: float, name: str) -> dict:
+    """Would a read-only review by this coding tool start right now? Every condition, each with its own
+    sentence, and the brief the owner can paste into the tool themselves. Asking starts nothing and sends
+    nothing: it only reads what Detect found. "would_start" is true only when every condition holds."""
+    adapter = runtimes.known(name)
+    found = detected(store)
+    tool = next((one for one in found["tools"] if one["name"] == name), None)
+    fresh = bool(found["at"]) and now - found["at"] <= DETECT_SECS
+    if not tool or not fresh:
+        installed = (False, "Not looked for in the last ten minutes: choose Detect first.")
+    elif tool["state"] == "missing":
+        installed = (False, f"{adapter['title']} isn't installed on this PC (no program named {' or '.join(adapter['executables'])} was found).")
+    elif tool["state"] == "needs_sign_in":
+        installed = (False, f"{adapter['title']} is installed ({tool['version']}) but nobody is signed in to it.")
+    elif tool["state"] in ("installed", "policy_blocked"):
+        installed = (False, f"{adapter['title']} is installed but can't be used as it is: {' '.join(tool['blockers']) or 'its version is unknown.'}")
+    else:
+        installed = (True, f"{adapter['title']} {tool['version']} was found. That is all that is known: it was never given a job.")
+    backend = found["backend"] if fresh and found["backend"] else {"verified": False, "why": "Not looked for: choose Detect first."}
+    go = modes.may_go(store)
+    gates = [
+        {"gate": "The tool", "ok": installed[0], "why": installed[1]},
+        {"gate": "A closed-off place to run it", "ok": backend.get("verified") is True,
+         "why": f"Found ({backend.get('kind')})." if backend.get("verified") is True else str(backend.get("why"))},
+        {"gate": "A cost Jarvis can hold at $0", "ok": adapter["unattended"] is True,
+         "why": "Its cost can be held at $0." if adapter["unattended"] else adapter["why_not"]},
+        {"gate": "A confined launcher in this build", "ok": mode_facts(store)["launcher"] is True,
+         "why": "This build has no launcher that starts a coding tool confined. It can only write the brief."},
+        {"gate": "Your go-ahead", "ok": not go, "why": go or "Growth isn't stopped. A run would still ask you first, every time."},
+    ]
+    return {"name": name, "title": adapter["title"], "would_start": all(one["ok"] for one in gates), "gates": gates,
+            "handoff": runtimes.brief(adapter, "review", "choose one exact model in the tool", SAMPLE_JOB)}
 
 
 def route_list(store, settings: dict, now: float) -> list[dict]:
@@ -264,6 +315,8 @@ def _do(watcher, action, value, now, store, db) -> dict:
     if action == "detect":  # version and help commands only; no prompt is sent anywhere
         tools = runtimes.connections(store, shutil.which, runtimes.run_quiet)
         store.execute("UPDATE detected SET at=?, tools=?, backend=?", (now, json.dumps(tools), json.dumps(candidates.backend())))
+    if action == "agent_check":
+        return connections(watcher, now) | {"agent": agent_check(store, now, str(value.get("name")))}
     if action == "adapter_enable":
         runtimes.enable(store, str(value.get("name")), now)
     if action == "assign":

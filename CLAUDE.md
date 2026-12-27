@@ -1053,6 +1053,10 @@ Each plugin = folder `plugins/<name>/` with:
   profile, `decide`/`simulate`; it never loosens `models.REMOTE_ENABLED`), `planner.py` (durable jobs with fences; the live tick
   only runs "watchlist" and "changed_files", `center.tick`), `grants.py` (read-only folders, copied snapshots), `watchlist.py`
   (GitHub releases with ETags, off by default)
+- "Could it review?" (Connections, `center.agent_check`, action `agent_check`): for one coding tool, every condition of a read-only
+  review with its own sentence (the tool as Detect found it in the last ten minutes, a closed-off place, a cost held at $0, a confined
+  launcher, the owner's go-ahead) and the brief to paste by hand. It starts and sends nothing; `mode_facts` keeps `connector` and
+  `launcher` False until they really exist. `runtimes.cancel` also says how many started processes go on (`left`); a zombie has ended
 - Spacing packs (`versions.py`, folder `data/growth/versions`): the only thing Growth can switch on. A pack is numbers from
   `versions.TOKENS` (CSS variables `--growth-…` in `growth.css`) for one exact build; staged, approved for that digest, activated
   by pointer swap with `journal.json`, verified only when the page says it shows it (`pack_running`), reverted by `center.start`

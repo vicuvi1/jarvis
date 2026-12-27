@@ -225,10 +225,23 @@
       ". Only version and help text were asked for; no prompt was sent." : "Detect only asks each tool for its version and help text. No prompt is sent.";
     $("growth-tools").replaceChildren(...(data.tools.length ? data.tools.map(tool => row(tool.title + " · " + word(tool.state) + (tool.version ? " · " + tool.version : ""),
       tool.state === "missing" ? "Not found on this PC." : tool.wording, tool.state === "missing" ? "" : "Hand-off only: " + tool.why_handoff,
-      ...(tool.blockers || []).map(String), tool.disabled ? button("Allow again", async () => { const made = await ask("adapter_enable", {name: tool.name}, true); if (made) drawConnections(made); }) : null)) :
+      ...(tool.blockers || []).map(String), tool.disabled ? button("Allow again", async () => { const made = await ask("adapter_enable", {name: tool.name}, true); if (made) drawConnections(made); }) : null,
+      button("Could it review?", async () => { const made = await ask("agent_check", {name: tool.name}, true); if (made) drawConnections(made); }))) :
       [make("p", "", "Not looked for yet.")]),
       ...(data.backend.why !== undefined ? [make("p", "", data.backend.verified ? "A closed-off place to run code was found (" + data.backend.kind + ")." :
         "No closed-off place to run code: " + data.backend.why)] : []));
+    const agent = data.agent;  // the answer to "Could it review?": every condition in words, and the brief to paste by hand
+    $("growth-agent").hidden = !agent;
+    if (agent) {
+      const copy = button("Copy the brief", async () => {
+        $("growth-agent-said").textContent = await window.pywebview.api.copy_text(agent.handoff) ? "Copied. Paste it into " + agent.title + " yourself." : "Windows didn’t let Jarvis use the clipboard.";
+      });
+      $("growth-agent").replaceChildren(make("strong", "", agent.would_start ? agent.title + " could review now. It still asks you first." :
+        agent.title + " can’t review by itself yet. Nothing was started."),
+        ...agent.gates.map(one => make("p", "", (one.ok ? "Yes · " : "Missing · ") + one.gate + ": " + one.why)),
+        copy, Object.assign(make("span", "", ""), {id: "growth-agent-said"}));
+      $("growth-agent-said").setAttribute("role", "status");
+    }
     const profile = data.assignments.profile;
     $("growth-profile").textContent = profile.title + " · at most " + dollars(profile.limits.run) + " a run, " + dollars(profile.limits.day) + " a day, " + dollars(profile.limits.month) + " a month";
     $("growth-who").replaceChildren(...data.assignments.roles.map(role => {
