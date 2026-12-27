@@ -87,6 +87,140 @@ def capture_report(raw: np.ndarray, gain_db: float, out: np.ndarray, rate: int =
             "saturated_in": saturated_in, "clipped": max(0, full_out - saturated_in)}
 
 
+# "Check my microphone" (round 3, 05): two quiet seconds, five of speech. Levels only.
+CHECK_QUIET_SECS = 2
+CHECK_SPEECH_SECS = 5
+CHECK_MIN_SPEECH_SECS = 1.0  # less speech than this: ask again, judge nothing
+CHECK_SPEECH_OVER_NOISE_DB = 10  # a 10 ms piece this far over the room counts as speech
+CHECK_CLEAR_OVER_NOISE_DB = 12
+CHECK_NOISY_ROOM_DB = -45.0
+CHECK_SILENT_DB = -80.0
+CHECK_OVERLOADED = 20  # samples the microphone itself delivered at full scale
+
+CHECK_SAYS = {
+    "no_signal": ("No sound is arriving from this microphone.",
+                  "Plug it in again or pick another input above, then try again."),
+    "silent": ("The microphone is open but completely silent.",
+               "Check its mute switch and Windows' Settings > Privacy > Microphone, then try again."),
+    "too_little_speech": ("I didn't hear enough speech to judge.",
+                          "Try again and keep talking for the five seconds."),
+    "noisy": ("The room is too loud next to your voice.",
+              "Move closer to the microphone or turn the noise down, then try again."),
+    "overloaded": ("The microphone itself is overloaded: the sound is distorted before Jarvis gets it.",
+                   "Lower the input level in Windows' sound settings or move back a little."),
+    "too_quiet": ("Your voice is too quiet even with the most gain Jarvis adds.",
+                  "Move closer or raise the input level in Windows' sound settings."),
+    "clipping": ("The microphone is fine, but Jarvis's own gain pushed the loudest parts to full scale.",
+                 "Set the microphone gain in Settings to Automatic or a lower number."),
+    "ok": ("The level is good.", "Nothing to change. This checks loudness, not whether words are understood."),
+}
+
+
+def piece_levels(samples: np.ndarray, rate: int = 16000) -> np.ndarray:
+    """The level of each 10 ms piece in dBFS."""
+    size = rate // 100
+    count = len(samples) // size
+    if not count:
+        return np.zeros(0)
+    energy = np.mean(samples[:count * size].astype(np.float64).reshape(count, size) ** 2, axis=1)
+    return 10 * np.log10(np.maximum(energy, 1e-9) / 32768 ** 2)
+
+
+def judge_microphone(quiet: np.ndarray, speech: np.ndarray, gain="auto", rate: int = 16000) -> dict:
+    """What "Check my microphone" says about two quiet seconds and five of speech: one result,
+    one next step, and the numbers behind them (capture_report). The room is measured in the
+    quiet part, the voice only in the pieces of the second part that stand out from it, so a
+    fan alone never passes. It judges loudness; nothing here knows whether words are clear."""
+    def answer(result, **detail):
+        message, next_step = CHECK_SAYS[result]
+        return {"result": result, "message": message, "next": next_step, "detail": detail}
+
+    if len(quiet) + len(speech) < rate // 2:
+        return answer("no_signal")
+    gain_db = gain_db_for(speech, gain)
+    report = capture_report(speech, gain_db, apply_gain(speech, gain_db), rate)
+    if max(peak_dbfs(quiet), report["raw_peak"]) < CHECK_SILENT_DB:
+        return answer("silent", **report)
+    room = piece_levels(quiet, rate)
+    noise = float(np.median(room)) if len(room) else -180.0
+    pieces = piece_levels(speech, rate)
+    voiced = pieces[pieces > max(noise + CHECK_SPEECH_OVER_NOISE_DB, -60.0)]
+    speech_secs = len(voiced) / 100
+    voice = float(10 * np.log10(np.mean(10 ** (voiced / 10)))) if len(voiced) else -180.0
+    detail = {**report, "noise": round(noise, 1), "voice": round(voice, 1), "speech_secs": round(speech_secs, 1)}
+    if report["saturated_in"] >= CHECK_OVERLOADED:
+        return answer("overloaded", **detail)
+    if speech_secs < CHECK_MIN_SPEECH_SECS:
+        return answer("noisy" if noise > CHECK_NOISY_ROOM_DB else "too_little_speech", **detail)
+    if voice - noise < CHECK_CLEAR_OVER_NOISE_DB:
+        return answer("noisy", **detail)
+    if report["speech_level"] < -3.0 - AUTO_MAX_DB:
+        return answer("too_quiet", **detail)
+    if report["clipped"]:
+        return answer("clipping", **detail)
+    return answer("ok", **detail)
+
+
+# Windows' own endpoint id for the favourite microphone (round 3, 05). Off: the audio library
+# (MME) gives no id for the stream it opened, so the id can only be matched back by name, and
+# that is not yet proven on the PC. Off, the name rules of resolve_microphone decide alone.
+ENDPOINT_IDENTITY = False
+
+
+def microphone_by_endpoint(endpoint_id: str, endpoints: list[dict], devices: list[dict]) -> tuple[int | None, str]:
+    """(device index or None, why) for a saved Windows endpoint id. `endpoints` are Windows'
+    own {"id", "name"}, `devices` the audio library's {"index", "name"} (names cut at 31
+    letters). Only a name that one endpoint and one device have is ever used: two microphones
+    with the same name can't be told apart here, so the user is asked ("endpoint_ambiguous")."""
+    wanted = next((end for end in endpoints if end["id"] == endpoint_id), None)
+    if not wanted:
+        return None, "endpoint_missing"
+
+    def same(one, other):
+        return bool(one and other) and (one.startswith(other) or other.startswith(one))
+
+    if sum(1 for end in endpoints if same(end["name"], wanted["name"])) > 1:
+        return None, "endpoint_ambiguous"
+    fits = [device for device in devices if same(device["name"], wanted["name"])]
+    if len(fits) == 1:
+        return fits[0]["index"], "endpoint"
+    return None, "endpoint_ambiguous" if fits else "endpoint_missing"
+
+
+class MicRecovery:
+    """Whether the engine may open the microphone again by itself after a device went or
+    changed. Stop, Mute and a privacy switch always come first, a phone on the line keeps its
+    line, and Windows' repeated notifications become one try: at most MAX_TRIES in WINDOW_SECS,
+    never two within DEBOUNCE_SECS. After that only the user starts it again (reset)."""
+    DEBOUNCE_SECS = 3
+    MAX_TRIES = 3
+    WINDOW_SECS = 60
+
+    def __init__(self):
+        self.tries: list[float] = []
+        self.gave_up = False
+
+    def may(self, now: float, *, stopped=False, muted=False, private=False, phone_line=False,
+            busy=False) -> str:
+        """ "go", or why not: stopped, muted, private, phone_line, busy, debounced, give_up
+        (said once, when the tries ran out) and gave_up (every time after it)."""
+        for held, why in ((stopped, "stopped"), (muted, "muted"), (private, "private"),
+                          (phone_line, "phone_line"), (busy, "busy"), (self.gave_up, "gave_up")):
+            if held:
+                return why
+        self.tries = [at for at in self.tries if now - at < self.WINDOW_SECS]
+        if self.tries and now - self.tries[-1] < self.DEBOUNCE_SECS:
+            return "debounced"
+        if len(self.tries) >= self.MAX_TRIES:
+            self.gave_up = True
+            return "give_up"
+        self.tries.append(now)
+        return "go"
+
+    def reset(self):
+        self.tries, self.gave_up = [], False
+
+
 def existing_input_device(index: int | None) -> int | None:
     """The saved microphone if it is still plugged in, else None (Windows' default mic)."""
     if index is None:

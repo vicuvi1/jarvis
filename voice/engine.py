@@ -73,9 +73,12 @@ from core.turns import TurnLog
 from core.usage import log_usage
 from core.work import Work
 from voice.audio import (
+    ENDPOINT_IDENTITY,
+    MicRecovery,
     input_devices,
     is_bluetooth_handsfree,
     is_real_microphone,
+    microphone_by_endpoint,
     non_bluetooth_microphone,
     resolve_microphone,
 )
@@ -91,7 +94,13 @@ from voice.live_words import show_words
 from voice.my_voice import MyVoice
 from voice.name import without_name
 from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe, transcribe_any
-from voice.profiles import device_pair, is_speaker_output, microphones_connected, same_microphone
+from voice.profiles import (
+    device_pair,
+    is_speaker_output,
+    microphone_endpoints,
+    microphones_connected,
+    same_microphone,
+)
 from voice.push_to_talk import PushToTalkGate
 from voice.silence import SilentReply
 from voice.speech import (
@@ -244,6 +253,8 @@ class VoiceEngine:
         self.device_index = None
         self.captures: deque[dict] = deque(maxlen=50)  # see _note_capture
         self.mic_reason = "default"
+        self.mic_recovery = MicRecovery()  # see _recover
+        self.mics_at_give_up: list[str] | None = None
         self.pair = ""
         self.muted = False
         self.brain = None
@@ -346,6 +357,7 @@ class VoiceEngine:
         asyncio.ensure_future(self.manager.bus.publish("engine", event))
 
     def start(self, settings: dict, api_key: str):
+        self.mic_recovery.reset()  # the user (or the app) asked: automatic recovery may try again
         asyncio.run_coroutine_threadsafe(self._restart(settings, api_key), self.loop)
 
     def stop(self):
@@ -493,9 +505,12 @@ class VoiceEngine:
         finally:
             self.switching_privacy = False
 
-    async def _restart(self, settings: dict, api_key: str, *, privacy=None):
-        """One restart at a time: two at once would leave two pipelines listening."""
+    async def _restart(self, settings: dict, api_key: str, *, privacy=None, recovery=False):
+        """One restart at a time: two at once would leave two pipelines listening. A recovery
+        that waited here while Jarvis was stopped does nothing."""
         async with self.restart_lock:
+            if recovery and not self.started_with:
+                return
             await self._stop()
             if privacy is not None:
                 log.PRIVATE_SESSION = self.private = self.manager.private = privacy
@@ -771,27 +786,59 @@ class VoiceEngine:
             asyncio.create_task(self._heal())
 
     async def _watch_mic(self):
-        """No audio from the mic for a while (device unplugged, PC woke from sleep): restart."""
+        """No audio from the mic for a while (device unplugged, PC woke from sleep), or another
+        microphone or output than the one in use: one recovery (_recover)."""
         while True:
             await asyncio.sleep(WATCH_EVERY_SECS)
             if self.status == "idle" and not self.checking:
                 pair = await asyncio.to_thread(device_pair, self.device_index)
-                if await asyncio.to_thread(self._favourite_came):
-                    await self._restart(*self.started_with)
+                changed = await asyncio.to_thread(self._favourite_came) or (
+                    pair and pair != self.pair and self.started_with and self.status == "idle"
+                    and not self.checking and not self.conversation)
+                if changed and await self._recover("changed"):
                     return
-                if (pair and pair != self.pair and self.started_with and self.status == "idle"
-                        and not self.checking and not self.conversation):
-                    await self._restart(*self.started_with)
-                    return
-            if self.gate and time.monotonic() - self.gate.last_audio_at > MIC_SILENT_RESTART_SECS:
-                logger.warning("No audio from the microphone; restarting the voice engine")
-                await self._heal()
+            silent = self.gate and time.monotonic() - self.gate.last_audio_at > MIC_SILENT_RESTART_SECS
+            if silent and await self._recover("silent"):
                 return
+
+    async def _recover(self, why: str) -> bool:
+        """The one way the microphone is opened again by itself. False: not now (Jarvis was
+        stopped or is muted, privacy is switching, a phone has the line, an answer is being
+        worked on or spoken, Windows only repeated itself, or the tries ran out). When they
+        ran out the window is told once and only the user, or a device that came or went,
+        starts it again."""
+        if self.mic_recovery.gave_up:
+            now = await asyncio.to_thread(microphones_connected)
+            if now != self.mics_at_give_up:
+                self.mic_recovery.reset()
+        answer = self.mic_recovery.may(
+            time.monotonic(), stopped=not self.started_with, muted=self.muted,
+            private=self.switching_privacy, phone_line=bool(self.live_calls),
+            busy=self.checking or self.status not in ("idle", "listening"))
+        if answer == "give_up":
+            self.mics_at_give_up = await asyncio.to_thread(microphones_connected)
+            logger.warning("The audio devices keep changing; waiting for the user")
+            self.on_event({"type": "mic_recovery", "state": "gave_up"})
+        if answer != "go":
+            return False
+        if why == "silent":
+            logger.warning("No audio from the microphone; restarting the voice engine")
+            await self._heal()
+        else:
+            await self._restart(*self.started_with, recovery=True)
+        return True
 
     def _microphone(self, settings: dict) -> int | None:
         """The device to listen with: the favourite one while it is connected."""
+        devices = input_devices()
+        saved_id = settings.get("favourite_mic_id") if ENDPOINT_IDENTITY else ""
+        if saved_id:
+            index, why = microphone_by_endpoint(saved_id, microphone_endpoints(), devices)
+            if index is not None:
+                self.mic_reason = why
+                return index
         index, self.mic_reason = resolve_microphone(
-            settings["input_device"], settings.get("favourite_mic") or "", input_devices())
+            settings["input_device"], settings.get("favourite_mic") or "", devices)
         return index
 
     def _microphone_name(self) -> str:
@@ -815,7 +862,7 @@ class VoiceEngine:
             delay = max(delay, RETRY_AFTER_FAILURE_SECS)
         await asyncio.sleep(delay)
         if self.started_with:
-            await self._restart(*self.started_with)
+            await self._restart(*self.started_with, recovery=True)
 
     async def shutdown(self):
         self.started_with = None

@@ -493,7 +493,18 @@
             <span class="setting-text"><span class="setting-title">Microphone</span></span>
             <select id="input-device"></select>
           </label>
+          <p class="note" id="mic-preferred"></p>
           <p class="note" id="audio-route" role="status"></p>
+          <div class="setting" id="mic-check-row">
+            <span class="setting-text"><span class="setting-title">Check my microphone</span><span class="note">Stay quiet for two seconds, then talk for five. Nothing is recorded, sent or saved.</span><span id="mic-check-result" role="status" class="note"></span><span id="mic-check-detail" class="note" hidden></span></span>
+            <span class="setting-actions">
+              <span id="mic-level" class="mic-level" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><span id="mic-level-bar"></span></span>
+              <span id="mic-level-text" class="note" hidden></span>
+              <button type="button" id="mic-check" class="secondary small">Check</button>
+              <button type="button" id="mic-check-cancel" class="secondary small" hidden>Cancel</button>
+              <button type="button" id="mic-check-other" class="secondary small" hidden>Pick another microphone</button>
+            </span>
+          </div>
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Language</span></span>
             <select id="language"></select>

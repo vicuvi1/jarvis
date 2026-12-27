@@ -83,7 +83,7 @@ from voice.custom_words import parse_words
 from voice.edge import EDGE_VOICES, EDGE_VOICES_RO, TTS_ENGINES, available_tts_engines
 from voice.edge import PITCH as EDGE_PITCH
 from voice.edge import RATE as EDGE_RATE
-from voice.profiles import check_sound
+from voice.profiles import check_microphone, check_sound
 from voice.speech import (
     ENGLISH_ONLY_TTS,
     KOKORO_VOICES,
@@ -268,6 +268,18 @@ class Api:
             engine.cancel_check = True
             logger.exception("Sound check failed")
             return {"error": "Check your microphone, speakers and voice model, then try again."}
+
+    def microphone_check(self):
+        """ "Check my microphone": seven seconds of listening, one plain result. Saves nothing."""
+        engine = self._app.engine
+        if not engine:
+            return {"error": "Wait until Jarvis is ready."}
+        try:
+            return engine.run(check_microphone(engine), timeout=30)
+        except Exception:  # noqa: BLE001
+            engine.cancel_check = True
+            logger.exception("Microphone check failed")
+            return {"error": "The microphone check didn't finish. Try again."}
 
     def stop_sound_check(self):
         if self._app.engine:

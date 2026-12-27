@@ -100,13 +100,18 @@ async def test_idle_output_change_restarts_once_with_existing_settings(monkeypat
 
     starts = []
 
-    async def restart(settings, key):
+    async def restart(settings, key, recovery=False):
         starts.append(settings)
 
     monkeypatch.setattr(engine, "WATCH_EVERY_SECS", 0)
     monkeypatch.setattr(engine, "device_pair", lambda index: "Webcam / Bose")
     active = SimpleNamespace(status="idle", checking=False, device_index=None, conversation=False,
                              pair="Webcam / Speakers", started_with=({"tts": "natural"}, "fake"),
-                             _restart=restart, gate=None, _favourite_came=lambda: False)
+                             _restart=restart, gate=None, _favourite_came=lambda: False,
+                             muted=False, switching_privacy=False, live_calls={},
+                             mic_recovery=engine.MicRecovery())
+    active._recover = lambda why: engine.VoiceEngine._recover(active, why)
     await engine.VoiceEngine._watch_mic(active)
+    assert starts == [{"tts": "natural"}]
+    assert await active._recover("changed") is False  # Windows saying it again is not a second restart
     assert starts == [{"tts": "natural"}]

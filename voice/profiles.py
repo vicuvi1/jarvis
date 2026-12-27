@@ -8,7 +8,13 @@ from pipecat.frames.frames import OutputAudioRawFrame, TTSAudioRawFrame
 
 from core.settings import env_var
 from core.usage import log_usage
-from voice.audio import input_devices
+from voice.audio import (
+    CHECK_QUIET_SECS,
+    CHECK_SPEECH_SECS,
+    input_devices,
+    judge_microphone,
+    peak_dbfs,
+)
 from voice.delivery import dictionary, speak_names
 from voice.edge import FAILURES, EdgeVoice
 from voice.speech import PIPER_VOICES, make_tts, voice_for
@@ -37,6 +43,20 @@ def microphones_connected() -> list[str]:
     comtypes.CoInitialize()
     try:
         return [device.FriendlyName for device in AudioUtilities.GetAllDevices()
+                if device.id.startswith("{0.0.1.") and device.state.value == 1 and device.FriendlyName]
+    except (OSError, comtypes.COMError, AttributeError):
+        return []
+
+
+def microphone_endpoints() -> list[dict]:
+    """Windows' own id and full name of each connected microphone, for voice/audio.py
+    microphone_by_endpoint. The ids stay on this PC: never logged, never in a report."""
+    import comtypes
+    from pycaw.pycaw import AudioUtilities
+
+    comtypes.CoInitialize()
+    try:
+        return [{"id": device.id, "name": device.FriendlyName} for device in AudioUtilities.GetAllDevices()
                 if device.id.startswith("{0.0.1.") and device.state.value == 1 and device.FriendlyName]
     except (OSError, comtypes.COMError, AttributeError):
         return []
@@ -273,6 +293,44 @@ async def check_sound(engine, language, mode, voice, calibrate, names="", cloud=
         return {"error": str(exc)}
     finally:
         output.echo.measurements = None
+        gate.recent = gate.recent[:0]
+        gate.muted = engine.muted
+        engine.checking = False
+
+
+CHECK_STEPS = (("quiet", "Stay quiet for two seconds.", CHECK_QUIET_SECS),
+               ("speech", "Now talk in your normal voice for five seconds.", CHECK_SPEECH_SECS))
+
+
+async def check_microphone(engine):
+    """ "Check my microphone": listens for seven seconds with the command gate closed and says
+    one thing about the level. Input only: nothing is played, transcribed, sent, written to a
+    file or saved, and no setting changes. Events "mic_check" carry the step and the level."""
+    gate = engine.gate
+    if not gate or engine.status != "idle" or engine.checking or gate.held:
+        return {"error": "Wait until Jarvis is ready."}
+    if engine.muted:
+        return {"error": "The microphone is muted. Unmute it first."}
+    engine.checking = True
+    engine.cancel_check = False
+    gate.muted = True
+    parts = {}
+    try:
+        for name, message, seconds in CHECK_STEPS:
+            gate.tap = heard = []
+            for tick in range(seconds * 10):
+                if (engine.cancel_check or engine.gate is not gate or engine.muted
+                        or engine.status != "idle"):
+                    return {"error": "Microphone check stopped.", "result": "stopped"}
+                await asyncio.sleep(0.1)
+                last = np.frombuffer(b"".join(heard[-5:]), dtype=np.int16)
+                engine.on_event({"type": "mic_check", "step": name, "message": message,
+                                 "left": round(seconds - (tick + 1) / 10, 1),
+                                 "level": round(max(peak_dbfs(last), -90.0), 1)})
+            parts[name] = np.frombuffer(b"".join(heard), dtype=np.int16)
+        return judge_microphone(parts["quiet"], parts["speech"], engine.manager.app_settings.get("gain"))
+    finally:
+        gate.tap = None
         gate.recent = gate.recent[:0]
         gate.muted = engine.muted
         engine.checking = False

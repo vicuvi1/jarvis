@@ -129,6 +129,7 @@ class WakeWordGate(PushToTalkGate):
         self.on_stranger: Callable[[], None] | None = None
         self.extended = False
         self.extra_left = 0.0
+        self.tap: list[bytes] | None = None  # see process_frame
 
     def apply_profile(self, profile: dict):
         self.profile = profile
@@ -404,6 +405,8 @@ class WakeWordGate(PushToTalkGate):
     async def process_frame(self, frame, direction):
         if isinstance(frame, InputAudioRawFrame):
             self.last_audio_at = time.monotonic()
+            if self.tap is not None and frame.sample_rate == SAMPLE_RATE:
+                self.tap.append(frame.audio)  # "Check my microphone", while the gate is muted
         if (not isinstance(frame, InputAudioRawFrame) or frame.sample_rate != SAMPLE_RATE
                 or self.muted):
             await super().process_frame(frame, direction)

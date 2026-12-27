@@ -88,3 +88,36 @@ def test_the_settings_say_which_microphone_is_really_used_and_why(browser, event
     assert page.input_value("#input-device") == ""
     assert not errors
     page.context.close()
+
+
+def test_check_my_microphone_shows_preferred_and_used_a_level_in_words_and_one_next_step(browser):
+    """Round 3, 05. The check starts only after a tap; Cancel, Try again and another input are there."""
+    result = {"result": "too_quiet", "message": "Your voice is too quiet even with the most gain Jarvis adds.",
+              "next": "Move closer or raise the input level in Windows' sound settings.",
+              "detail": {"raw_peak": -41.2, "voice": -52.0, "noise": -66.1, "speech_secs": 3.1, "gain_db": 30.0,
+                         "saturated_in": 0, "clipped": 0}}
+    page, errors = open_page(browser, width=1024, height=768, reduced=True, answers={"microphone_check": result})
+    send(page, {"type": "audio_profile", "speakers": True, "bluetooth_hfp": False, "pc_mic": "",
+                "pair": "Webcam mic / Speakers", "reason": "default"})
+    page.evaluate("openSettings('voice')")
+    assert page.inner_text("#mic-preferred") == "Preferred: Windows' default microphone."
+    assert page.inner_text("#audio-route").startswith("Using now. Listening with Webcam mic")
+    assert ["microphone_check"] not in page.evaluate("window.calls")
+    assert page.locator("#mic-level").is_hidden() and page.locator("#mic-check-cancel").is_hidden()
+    send(page, {"type": "mic_check", "step": "speech", "message": "Now talk in your normal voice for five seconds.",
+                "left": 3.4, "level": -22.0})
+    assert page.inner_text("#mic-level-text") == "good"
+    assert page.get_attribute("#mic-level", "aria-valuenow") == "69"
+    assert page.inner_text("#mic-check-result") == "Now talk in your normal voice for five seconds. 4 s"
+    page.click("#mic-check")
+    page.wait_for_function("document.getElementById('mic-check').textContent === 'Try again'")
+    assert ["microphone_check"] in page.evaluate("window.calls")
+    assert page.inner_text("#mic-check-result") == f"{result['message']} {result['next']}"
+    assert "voice -52 dBFS" in page.inner_text("#mic-check-detail") and "room -66.1 dBFS" in page.inner_text("#mic-check-detail")
+    assert page.locator("#mic-check-other").is_visible() and page.locator("#mic-level").is_hidden()
+    page.click("#mic-check-other")
+    assert page.evaluate("document.activeElement.id") == "input-device"
+    send(page, {"type": "mic_recovery", "state": "gave_up"})
+    assert "kept changing" in page.inner_text("#audio-route")
+    assert not errors
+    page.context.close()

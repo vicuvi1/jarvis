@@ -43,11 +43,71 @@ const MIC_REASONS = {
   favourite_ambiguous: "more than one microphone has your favourite's name, so it wasn't used: pick one here",
   avoided_handsfree: "the earbuds' call microphone was left alone so that they keep their full sound",
 };
+/* The microphone the user asked for, which may not be the one in use (unplugged, two of a name) */
+function showPreferredMic() {
+  const settings = state.settings || {};
+  const picked = (state.devices || []).find((device) => device.index === settings.input_device);
+  const wanted = settings.favourite_mic ? `${settings.favourite_mic} (your favourite)`
+    : picked ? picked.name : "Windows' default microphone";
+  $("mic-preferred").textContent = `Preferred: ${wanted}.`;
+}
+
+const MIC_GAVE_UP = "The audio devices kept changing, so Jarvis stopped following them. Check your devices, then press Check or restart the voice.";
 function showAudioRoute(event) {
+  showPreferredMic();
+  if (event.type === "mic_recovery") {
+    $("audio-route").textContent = MIC_GAVE_UP;
+    return;
+  }
   const [mic, speakers] = (event.pair || "").split(" / ");
+  const handsfree = event.bluetooth_hfp ? " The headset is in call mode (hands-free), as far as its name tells." : "";
   $("audio-route").textContent = mic
-    ? `Listening with ${mic}${speakers ? `, speaking through ${speakers}` : ""}. Why this microphone: ${MIC_REASONS[event.reason] || "Windows' default microphone"}.`
+    ? `Using now. Listening with ${mic}${speakers ? `, speaking through ${speakers}` : ""}. Why this microphone: ${MIC_REASONS[event.reason] || "Windows' default microphone"}.${handsfree}`
     : "No microphone is in use right now.";
+}
+
+/* "Check my microphone": only after a tap. The level is shown as a bar and as words. */
+const MIC_LEVEL_WORDS = [[-12, "very loud"], [-30, "good"], [-50, "quiet"], [-200, "almost silent"]];
+function showMicLevel(event) {
+  const percent = Math.max(0, Math.min(100, Math.round((event.level + 70) / 70 * 100)));
+  $("mic-level-bar").style.width = `${percent}%`;
+  $("mic-level").setAttribute("aria-valuenow", percent);
+  $("mic-level-text").textContent = MIC_LEVEL_WORDS.find(([floor]) => event.level >= floor)[1];
+  const left = Math.ceil(event.left);
+  const said = `${event.message} ${left} s`;
+  if ($("mic-check-result").textContent !== said) $("mic-check-result").textContent = said;
+}
+
+function micCheckDetail(detail) {
+  if (!detail || detail.raw_peak === undefined) return "";
+  const parts = [`loudest ${detail.raw_peak} dBFS`];
+  if (detail.voice !== undefined) parts.push(`voice ${detail.voice} dBFS`, `room ${detail.noise} dBFS`, `${detail.speech_secs} s of speech`);
+  parts.push(`gain ${detail.gain_db} dB`, `${detail.saturated_in} overloaded at the microphone`, `${detail.clipped} clipped by the gain`);
+  return `Details: ${parts.join(", ")}.`;
+}
+
+async function checkMicrophone() {
+  const running = (on) => {
+    $("mic-check").hidden = on;
+    $("mic-check-cancel").hidden = $("mic-level").hidden = $("mic-level-text").hidden = !on;
+  };
+  running(true);
+  $("mic-check-other").hidden = $("mic-check-detail").hidden = true;
+  $("mic-check-result").textContent = "Starting…";
+  let result;
+  try {
+    result = await window.pywebview.api.microphone_check() || { error: "The microphone check didn't finish. Try again." };
+  } catch {
+    result = { error: "The microphone check didn't finish. Try again." };
+  }
+  running(false);
+  $("mic-level-bar").style.width = "0";
+  $("mic-check-result").textContent = result.error || `${result.message} ${result.next}`;
+  $("mic-check").textContent = "Try again";
+  $("mic-check-other").hidden = !result.result || ["ok", "stopped"].includes(result.result);
+  const detail = micCheckDetail(result.detail);
+  $("mic-check-detail").textContent = detail;
+  $("mic-check-detail").hidden = !detail;
 }
 
 /* Where the words Jarvis says go with the saved settings, and what differs from the choice */
@@ -117,6 +177,7 @@ function fillSettings() {
   $("graphics").value = document.body.dataset.graphics = state.settings.graphics || "balanced";
   const devices = [["", "System default"], ...state.devices.map((d) => [d.index, d.name])];
   fillSelect($("input-device"), devices, state.settings.input_device ?? "");
+  showPreferredMic();
   fillSelect($("language"), Object.entries(state.languages), state.settings.language);
   fillSttOptions(state.settings.language, state.settings.stt);
   fillTtsOptions(state.settings.language, state.settings.tts);

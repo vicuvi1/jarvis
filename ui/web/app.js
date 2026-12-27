@@ -119,6 +119,8 @@ const jarvis = {
       refreshProtocols();
     }
     else if (event.type === "sound_check") $("sound-check").textContent = event.message;
+    else if (event.type === "mic_check") showMicLevel(event);
+    else if (event.type === "mic_recovery") showAudioRoute(event);
     else if (event.type === "output_level") {
       if (lastStatus === "speaking") holo.level(Math.min(1, Math.max(0, (event.value + 52) / 40)));
     }
@@ -2326,6 +2328,9 @@ $("preview-voice").addEventListener("click", () => soundCheck(false));
 $("preview-backup").addEventListener("click", () => soundCheck(false, false, true));
 $("calibrate").addEventListener("click", () => soundCheck(true));
 $("stop-check").addEventListener("click", () => window.pywebview.api.stop_sound_check());
+$("mic-check").addEventListener("click", checkMicrophone);
+$("mic-check-cancel").addEventListener("click", () => window.pywebview.api.stop_sound_check());
+$("mic-check-other").addEventListener("click", () => $("input-device").focus());
 document.addEventListener("keydown", (event) => {
   if (event.key === "F11") {
     event.preventDefault();
