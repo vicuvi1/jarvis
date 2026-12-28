@@ -451,7 +451,9 @@ $("record").onclick = async () => {
   $("record").disabled = true; // a second tap while the phone asks for the microphone
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
   } catch {
     return toast("Allow the microphone for Jarvis in your phone's settings.", true);
   } finally {

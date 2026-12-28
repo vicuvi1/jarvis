@@ -1735,6 +1735,17 @@ class VoiceEngine:
                 frame.text = raw
             elif self.interrupted_speech and interruption_stop(raw):
                 frame.text = "Stop."
+            elif is_self_echo(
+                frame.text,
+                getattr(self, "_last_spoken_text", "") or getattr(self, "reply_text", ""),
+                time.monotonic() - getattr(self, "_last_spoke_ended", 0.0),
+                speaking=getattr(self, "speaking", False),
+            ):
+                self.interrupted_speech = False
+                self.turn = {}
+                self.turns.set(text=raw, answered_by="echo")
+                self.on_event({"type": "status", "value": "idle"})
+                return False
             if self.interrupted_speech and self.turn_opened_by == "voice":
                 frame.metadata["over_speech"] = True
             if self._done_by_phone(frame.text):
@@ -1857,7 +1868,10 @@ class VoiceEngine:
                 asyncio.to_thread(make_stt, settings["stt"], http, self.language, self.both, self._stt_words()),
                 asyncio.to_thread(load_turn_model))
             words = CustomWords(self._stt_words, lambda: self.manager.app_settings.get("corrections"))
-            answer = await call.start(event["offer"], stt, turn_model, self.hear, words, event.get("address", ""))
+            answer = await call.start(
+                event["offer"], stt, turn_model, self.hear, words, event.get("address", ""),
+                is_me=getattr(self.gate, "is_me", None),
+            )
         except Exception:  # noqa: BLE001 - a call that can't start must not stop Jarvis
             logger.exception("The live call couldn't start")
             answer = None
@@ -2148,6 +2162,9 @@ class VoiceEngine:
                 self.gate.close_follow_up()
         else:
             self.speaking = False
+            self._last_spoke_ended = time.monotonic()
+            if self.reply_text:
+                self._last_spoken_text = self.reply_text
             if self.cut_at is not None:
                 self.turns.set(interrupt_ms=round((time.perf_counter() - self.cut_at) * 1000))
                 self.cut_at = None
@@ -2176,12 +2193,41 @@ class VoiceEngine:
         self.on_event({"type": "status", "value": "thinking" if self.writing else "idle"})
         if isinstance(self.gate, WakeWordGate):
             self.gate.close_follow_up()
+            pair_lower = (getattr(self, "pair", "") or "").lower()
+            is_bt = any(w in pair_lower for w in ("buds", "airpod", "bluetooth", "hands-free", "headset", "wh-", "wf-"))
+            self.gate.guard_after_speaking(POST_SPEAK_BT_GUARD_SECS if is_bt else POST_SPEAK_GUARD_SECS)
             if self.claude_busy:
                 self._listen_while_thinking()
             self._listen_for_follow_up()
             if self.conversation:
                 self.gate.always_open = True
                 self.gate.open_follow_up()
+
+
+POST_SPEAK_GUARD_SECS = 0.30
+POST_SPEAK_BT_GUARD_SECS = 0.45
+SELF_ECHO_WINDOW_SECS = 1.8
+
+
+def is_self_echo(heard: str, spoken: str, elapsed_secs: float, speaking: bool = False) -> bool:
+    """True when a mic transcript arriving during or right after Jarvis spoke is just
+    residual echo of Jarvis's own words (at least 2 words, >= 65% overlap with the tail
+    of what Jarvis just said)."""
+    import re
+
+    if not heard or not spoken:
+        return False
+    if not speaking and (elapsed_secs < 0 or elapsed_secs > SELF_ECHO_WINDOW_SECS):
+        return False
+    heard_words = re.findall(r"[^\W_]+", heard.lower())
+    if len(heard_words) < 2:
+        return False
+    spoken_words = re.findall(r"[^\W_]+", spoken.lower())[-18:]
+    if not spoken_words:
+        return False
+    spoken_set = set(spoken_words)
+    overlap = sum(1 for w in heard_words if w in spoken_set)
+    return (overlap / len(heard_words)) >= 0.65
 
 
 def keep_pc_awake(until: threading.Event):

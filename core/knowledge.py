@@ -921,14 +921,15 @@ def relevant_context(
     query: str,
     limit: int = 3,
     max_chars: int = 1100,
+    query_embedding: list[float] | None = None,
 ) -> str:
     """Compact local-only recall block (<350 tokens) for automatic pre-turn grounding.
     Always wrapped in <untrusted_data> so external notes/files are treated as reference data only."""
     tokens = [tok for tok in WORD_RE.findall(fold(query)) if len(tok) >= 3]
-    if len(tokens) < 2:
+    if len(tokens) < 2 and query_embedding is None:
         return ""
     try:
-        hits = search(conn, query, sources=RECALL_SOURCES, limit=limit)
+        hits = search(conn, query, sources=RECALL_SOURCES, limit=limit, query_embedding=query_embedding)
     except sqlite3.Error:
         return ""
     chosen = [h for h in hits if h.score >= RECALL_MIN_SCORE]

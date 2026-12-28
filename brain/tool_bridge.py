@@ -60,6 +60,48 @@ def tools_schema(manager: PluginManager, mcp=None) -> ToolsSchema | None:
         if _include_in_voice(full_name, owner)
     ]
     return ToolsSchema(standard_tools=tools) if tools else None
+CORE_TOOL_PLUGINS = frozenset({
+    "knowledge", "files", "tasks", "reminders", "memory", "media",
+    "system", "screen", "notes", "projects", "time", "devices",
+})
+
+
+def select_tools_for_turn(
+    manager: PluginManager,
+    query: str,
+    mcp=None,
+    max_extra: int = 16,
+) -> ToolsSchema | None:
+    """Keep core tools hot and attach only the most relevant domain tools for this turn.
+    Reduces prompt bloat and improves tool-selection accuracy when 100+ tools are installed."""
+    import re
+
+    q_words = {w for w in re.findall(r"[a-z0-9]{3,}", (query or "").lower())}
+    core: list[FunctionSchema] = []
+    scored: list[tuple[int, FunctionSchema]] = []
+    for source in tool_sources(manager, mcp):
+        for full_name, (owner, tool) in source.tools().items():
+            if not _include_in_voice(full_name, owner):
+                continue
+            schema = FunctionSchema(
+                name=full_name,
+                description=tool.description,
+                properties=tool.input_schema.get("properties", {}),
+                required=tool.input_schema.get("required", []),
+            )
+            plugin_prefix = full_name.split("__", 1)[0].lower()
+            if plugin_prefix in CORE_TOOL_PLUGINS:
+                core.append(schema)
+            else:
+                hay = f"{full_name.replace('__', ' ').replace('_', ' ')} {tool.description}".lower()
+                score = sum(2 if w in plugin_prefix else 1 for w in q_words if w in hay)
+                if score > 0:
+                    scored.append((score, schema))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    chosen = core + [schema for _, schema in scored[:max_extra]]
+    return ToolsSchema(standard_tools=chosen) if chosen else None
+
+
 PICTURE_GONE = ("[An earlier picture from a tool was here. It was removed when a newer one "
                 "arrived; call the tool again to see how things look now.]")
 

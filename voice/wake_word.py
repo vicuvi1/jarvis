@@ -235,11 +235,22 @@ class WakeWordGate(PushToTalkGate):
         while len(self._recent_chunks) > 1 and self._recent_samples - len(self._recent_chunks[0]) >= limit:
             self._recent_samples -= len(self._recent_chunks.popleft())
 
+    def guard_after_speaking(self, seconds: float):
+        """Hold off mic triggering while Windows/Bluetooth audio buffers finish draining."""
+        if seconds > 0:
+            self.ignore_until = max(getattr(self, "ignore_until", 0.0), time.monotonic() + seconds)
+
+    def _in_echo_guard(self) -> bool:
+        return time.monotonic() < getattr(self, "ignore_until", 0.0) or self.echo_lost_db() > MAX_LOST_DB
+
     async def listen_for_name(self, frame: InputAudioRawFrame):
         """Someone starts talking: look at their first words, after each time in
         CHECK_NAME_AFTER_SECS or when they pause, whichever comes first."""
         if self.vad.params is not None and self.vad.params != NORMAL_VAD:
             self.vad.set_params(NORMAL_VAD)
+        if self._in_echo_guard():
+            self.talking_secs = None
+            return
         audio = self._vad_audio(frame.audio)
         state = await self.vad.analyze_audio(audio.tobytes())
         if state == VADState.SPEAKING and self.talking_secs is None:
@@ -271,9 +282,11 @@ class WakeWordGate(PushToTalkGate):
 
     async def user_started_talking(self, frame: InputAudioRawFrame) -> bool:
         """The mic is open without the key: True when VAD hears the user, not leftover echo."""
+        if self._in_echo_guard():
+            return False
         audio = self._vad_audio(frame.audio)
         state = await self.vad.analyze_audio(audio.tobytes())
-        if state != VADState.SPEAKING or self.echo_lost_db() > MAX_LOST_DB:
+        if state != VADState.SPEAKING:
             return False
         if not self.profile:
             return True

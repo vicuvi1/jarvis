@@ -31,7 +31,7 @@ DEFAULTS = {
     "tts_engine": "auto",
     "edge_voice": "en-US-AndrewMultilingualNeural",
     "edge_voice_ro": "ro-RO-EmilNeural",
-    "edge_rate": "+0%",
+    "edge_rate": "+10%",
     "edge_pitch": "+0Hz",
     # Phase 09/J: how replies are cut for the voice (voice/speech.py SPEECH_CHUNKING). Set it
     # back to "current" to restore whole-reply buffering.
@@ -111,9 +111,10 @@ RAISED_LIMIT_KEY = "daily_limit_2026_12_23"
 VOICE_UPGRADE_KEY = "voice_upgrade_2026_12_26"
 VOICE_UPGRADES = {
     "edge_voice": ("en-GB-RyanNeural", "en-US-AndrewMultilingualNeural"),
-    "edge_rate": ("+6%", "+0%"),
+    "edge_rate": ("+6%", "+10%"),
 }
 SPEED_UPGRADE_KEY = "speed_upgrade_2026_12_26"
+RATE_UPGRADE_KEY = "rate_upgrade_2026_12_28"
 
 
 class Settings:
@@ -152,6 +153,10 @@ class Settings:
                 if self.get(key) == old:
                     self.set(key, new)
             self.set(VOICE_UPGRADE_KEY, True)
+        if not self.get(RATE_UPGRADE_KEY):
+            if self.get("edge_rate") in ("+0%", "+6%"):
+                self.set("edge_rate", DEFAULTS["edge_rate"])
+            self.set(RATE_UPGRADE_KEY, True)
         self.set(SPEED_UPGRADE_KEY, True)
         if self.get(CHANGED_DEFAULTS_KEY):
             return

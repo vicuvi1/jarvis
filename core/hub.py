@@ -476,9 +476,15 @@ class JarvisHub:
         ):
             return f"Error: {SEE_SCREEN}"
         if tool.risk == "confirm":
-            # Nobody could answer the question here: a yes from the phone or Telegram doesn't
-            # count for what was asked there, and this mode has no window and no microphone.
-            return f"Error: {NEEDS_PC}"
+            approver = getattr(self, "approver", None)
+            if approver is not None:
+                approved = await approver(full_name, tool.question(args), args, channel, request_id)
+                if not approved:
+                    return "Cancelled: the user did not approve this action."
+            else:
+                # Nobody could answer the question here: a yes from the phone or Telegram doesn't
+                # count for what was asked there, and this mode has no window and no microphone.
+                return f"Error: {NEEDS_PC}"
         result = await self.manager.run_tool(full_name, args)
         return result_text(result)
 
