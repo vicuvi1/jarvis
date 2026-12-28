@@ -120,7 +120,9 @@ DATE_WORDS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday"
 CLOSERS = "\"')]»”’"
 # Generic replies the candidate makes ahead of time after start (all in the reply cache's
 # COMMON list, so nothing personal). WARM_PAUSE_SECS between them leaves the CPU to the rest.
-WARM_PHRASES = ("Okay.", "Done.", "Let me check.", "One moment.", "Sure.", "Got it.")
+WARM_PHRASES = ("Okay.", "Done.", "Let me check.", "One moment.", "Sure.", "Got it.", "Paused.", "Playing.",
+                "Hey, what can I do for you?", "Yes, I can hear you.", "Noted.", "Okay, I won't.", "Next one.",
+                "Muted.", "Sound is back on.", "You're welcome.", "Nothing is playing right now.")
 WARM_PAUSE_SECS = 0.5
 # Context ids of phrases made ahead of time: never played, never offered again (phase 10).
 WARM_CONTEXT = "warm-up-"

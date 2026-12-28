@@ -1,8 +1,12 @@
-"""Starts and ends an open conversation by voice. The voice engine does the listening: it and
-this plugin tell each other on the bus topic "conversation" (True or False)."""
+"""Starts and ends an open conversation by voice, and answers "hi" and "can you hear me?" at once. The voice
+engine does the listening: it and this plugin tell each other on the bus topic "conversation" (True or False)."""
 from core.plugin import BasePlugin, Intent, IntentMatch
 
 THANKS = r"(?:,? (?:thanks|thank you|jarvis|for now))*"
+NAME = r"(?:,? jarvis)?"
+# Both are kept as sound (COMMON in voice/reply_cache.py), so they are heard at once.
+HELLO = "Hey, what can I do for you?"
+I_HEAR_YOU = "Yes, I can hear you."
 
 
 class ConversationPlugin(BasePlugin):
@@ -25,7 +29,18 @@ class ConversationPlugin(BasePlugin):
                              r"(?:good)?bye|talk to you later|see you(?: later)?)" + THANKS,
                              r"(?:stop listening|(?:end|stop) (?:the |this |our )?conversation)"],
                    handler=self.end, examples=["That's all"]),
+            Intent(patterns=[rf"(?:hi|hello|hey|hey there|hi there|hello there){NAME}"],
+                   handler=self.greet, examples=["Hi"]),
+            Intent(patterns=[(r"(?:can|do) you (?:still )?hear me(?: (?:well|now|okay|clearly|properly))?" + NAME),
+                             rf"are you (?:still )?(?:there|listening|awake){NAME}"],
+                   handler=self.hear, examples=["Can you hear me?", "Are you there?"]),
         ]
+
+    async def greet(self, match: IntentMatch) -> str:
+        return HELLO
+
+    async def hear(self, match: IntentMatch) -> str:
+        return I_HEAR_YOU
 
     async def start(self, match: IntentMatch) -> str:
         await self.ctx.bus.publish("conversation", True)

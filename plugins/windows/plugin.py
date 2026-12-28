@@ -29,6 +29,9 @@ DESKTOP_TITLE = "Program Manager"
 CLOSE_WAIT_SECS = 2.0
 THIS = r"(?:this|that|it|the|this window|that window|the window|my window)"
 NOT_IN_AN_APP = "No other app's window is in front."
+APP_NAMES = {"code": "VS Code", "winword": "Word", "powerpnt": "PowerPoint", "msedge": "Edge",
+             "windowsterminal": "Terminal", "calculatorapp": "Calculator", "applicationframehost": ""}
+SPOKEN_APPS = 6
 NOT_SWITCHED = "Windows didn't let me switch; look for the flashing button in the taskbar."
 
 
@@ -153,6 +156,13 @@ class WindowsPlugin(BasePlugin):
                           r"(?:no,? )?not (?:that|this) (?:one|window)"],
                 handler=self.other_window_intent,
                 examples=["No, the other window"],
+            ),
+            Intent(
+                patterns=[(r"(?:what|which) (?:windows|apps|programs) (?:are open|are running|do i have open)"
+                           r"(?: right now)?"),
+                          r"what(?:'s| is) open(?: right now)?", r"(?:list|show me) (?:the |my )?open (?:windows|apps)"],
+                handler=self.open_apps_intent,
+                examples=["What windows are open?"],
             ),
             Intent(
                 patterns=[r"switch(?: over)? to (?:the |my )?(?P<app>.+?)(?: window| app)?"],
@@ -332,6 +342,17 @@ class WindowsPlugin(BasePlugin):
         if not bring_to_front(found[0]):
             return ToolResult(NOT_SWITCHED, is_error=True)
         return ToolResult("That window is in front now.")
+
+    async def open_apps_intent(self, match: IntentMatch) -> str:
+        """Only the apps' names: a window's title can be long or private."""
+        names = list(dict.fromkeys(APP_NAMES.get(program, program.capitalize()) or title
+                                   for _, title, program in open_windows() if title != DESKTOP_TITLE))
+        if not names:
+            return "No windows are open."
+        said, more = names[:SPOKEN_APPS], len(names) - SPOKEN_APPS
+        if more > 0:
+            said.append(f"{more} more")
+        return f"{said[0]} is open." if len(said) == 1 else f"{', '.join(said[:-1])} and {said[-1]} are open."
 
     async def list_tool(self, args: dict) -> ToolResult:
         lines = [f"{title} ({program})" for _, title, program in open_windows()]

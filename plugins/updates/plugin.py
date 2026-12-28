@@ -120,7 +120,7 @@ class UpdatesPlugin(BasePlugin):
                    handler=self.update_intent, risk="confirm", prepare=lambda match: why_not(),
                    confirm_prompt="Download and install the newest Jarvis? I will close and "
                                   "start again.",
-                   examples=["Update Jarvis", "Install the update"]),
+                   examples=["Update Jarvis", "Update yourself", "Install the update"]),
             Intent(patterns=[r"(?:reinstall|re-install) (?:jarvis|yourself)",
                              r"force (?:the |an? )?update",
                              r"update (?:jarvis|yourself) anyway"],

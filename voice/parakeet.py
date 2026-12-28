@@ -23,18 +23,27 @@ MULTILINGUAL = "nemo-parakeet-tdt-0.6b-v3"
 SURE = 0.45
 SHORTEST_DOUBT = 3
 SAMPLE_RATE = 16000
+MOST_THREADS = 8
+
+
+def thread_options():
+    """At most 8 threads, and idle ones sleep. The model has three parts with threads of their own;
+    while the idle ones kept spinning, they took the processor from the part (and the voice) at work."""
+    import onnxruntime
+
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = min(MOST_THREADS, max(2, (os.cpu_count() or 4) // 2))
+    options.inter_op_num_threads = 1
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    return options
 
 
 @lru_cache(maxsize=1)
 def load_parakeet():
     """The model, loaded once: the STT and the wake name share it."""
     import onnx_asr
-    import onnxruntime
 
-    options = onnxruntime.SessionOptions()
-    options.intra_op_num_threads = max(2, (os.cpu_count() or 4) // 2)
-    options.inter_op_num_threads = 1
-    return onnx_asr.load_model(MODEL, quantization="int8", sess_options=options)
+    return onnx_asr.load_model(MODEL, quantization="int8", sess_options=thread_options())
 
 
 @lru_cache(maxsize=1)
@@ -42,12 +51,8 @@ def load_multilingual():
     """Parakeet v3: 25 European languages, English and Romanian among them; it notices the
     language of each sentence by itself. As large as v2, a little less exact in English."""
     import onnx_asr
-    import onnxruntime
 
-    options = onnxruntime.SessionOptions()
-    options.intra_op_num_threads = max(2, (os.cpu_count() or 4) // 2)
-    options.inter_op_num_threads = 1
-    return onnx_asr.load_model(MULTILINGUAL, quantization="int8", sess_options=options)
+    return onnx_asr.load_model(MULTILINGUAL, quantization="int8", sess_options=thread_options())
 
 
 def transcribe(samples: np.ndarray) -> str:

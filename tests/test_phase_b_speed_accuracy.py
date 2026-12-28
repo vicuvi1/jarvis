@@ -185,6 +185,9 @@ async def test_router_passes_unsure_word_hints_and_keeps_volatile_context_out_of
         def match(self, text):
             return None
 
+        def command_words(self):
+            return set()
+
         async def prompt_context(self):
             return dict(state)
 

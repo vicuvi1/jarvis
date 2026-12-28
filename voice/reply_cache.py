@@ -33,14 +33,15 @@ COMMON = {
     "Let me check.", "Let me check that.", "Let me look.", "One moment.",
     "Just a second.", "Hold on.", "On it.", "I'm on it.", "Sure.", "Got it.",
     "Checking now.", "Yes sir.", "Yes, sir.", "Hello.", "Hi.", "Hey.", "Good morning.",
-    "Good evening.", "Good night.", OFFLINE, CLAUDE_UNREACHABLE,
+    "Good evening.", "Good night.", "Hey, what can I do for you?", "Yes, I can hear you.",
+    "Nothing is playing right now.", OFFLINE, CLAUDE_UNREACHABLE,
 }
 NUMBERED = re.compile(r"(?:Volume [0-9]{1,3}|The volume is [0-9]{1,3} percent|"
                       r"It's [0-9]{1,2}:[0-9]{2}(?: AM| PM)?)\.")
 MAX_REPLIES = 64
 MAX_BYTES_PER_REPLY = 192_000
 # Part of every key: raise it when the way clips are made or stored changes.
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 DISK_BUDGET_BYTES = 50_000_000
 DISK_KEEP_BYTES = 40_000_000
 WAV_HEADER_BYTES = 44  # what the wave module writes; anything else is not one of our clips

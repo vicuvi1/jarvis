@@ -1,6 +1,7 @@
 """Zero-LLM intent router: answers what a plugin intent matches, without calling Claude."""
 import re
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from brain.confirm import ConfirmGate, PendingAction, from_away, is_small
@@ -21,6 +22,7 @@ SOUND_ALIKES = {
     "opens": "open",
     "opened": "open",
 }
+SWAPPED_FROM = 5  # letters: shorter words have too many others made of the same letters
 STOVE_TIMER = re.compile(r"\bstove (?:timer|alarm)\b", re.IGNORECASE)  # the name of a timer
 SOUND_ALIKE_WORDS = re.compile(r"\b(" + "|".join(SOUND_ALIKES) + r")\b", re.IGNORECASE)
 
@@ -30,6 +32,18 @@ def fix_sound_alikes(text: str) -> str:
     if STOVE_TIMER.search(text):
         return text
     return SOUND_ALIKE_WORDS.sub(lambda word: SOUND_ALIKES[word[0].lower()], text)
+
+
+def fix_swapped_letters(text: str, known: Iterable[str]) -> str:
+    """ "udpate yourslef" -> "update yourself": a word with the same first letter and the same letters as one
+    of the words commands are made of. Never a guess about a word that is only similar."""
+    right = {(word[0], *sorted(word)): word for word in known if len(word) >= SWAPPED_FROM}
+
+    def fix(word: re.Match) -> str:
+        said = word[0].lower()
+        return right.get((said[0], *sorted(said)), word[0])
+
+    return re.sub(rf"[^\W\d_]{{{SWAPPED_FROM},}}", fix, text)
 
 
 # Small words around a command: "Uh, can you open Notepad please".
@@ -180,7 +194,8 @@ class Router:
         """The intent a sentence means: as it is, or with small words or sound-alikes put right."""
         return (self.manager.match(text) or self.safe_match(without_small_words(text))
                 or self.manager.match(without_courtesy(text))
-                or self.manager.match(fix_sound_alikes(text)))
+                or self.manager.match(fix_sound_alikes(text))
+                or self.manager.match(fix_swapped_letters(text, self.manager.command_words())))
 
     def route(self, text: str) -> str:
         """Where the sentence would go, without doing anything: "instant", "asks" (instant after

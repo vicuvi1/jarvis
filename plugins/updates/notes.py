@@ -5,6 +5,15 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.17.0", "date": "2026-12-28", "items": [
+        "Quick commands answer sooner. When Microsoft's voice is slow, the voice on this PC says the sentence after "
+        "about half a second; before, you waited up to 2.5 seconds. You may hear the other voice now and then.",
+        "The everyday answers (\"Timer set\", \"Paused\", \"Yes, I can hear you\") are ready before you ask.",
+        "Windows slowed Jarvis down while its window was hidden, so hearing and speaking sometimes took several times as "
+        "long. Jarvis now asks Windows for full speed.",
+        "More answers come at once, without Claude: \"Hi\", \"Can you hear me?\", \"What windows are open?\", \"How many tasks "
+        "do I have?\", \"Set an alarm for 7 tomorrow\". Two swapped letters in a typed command no longer matter.",
+    ]},
     {"version": "0.16.0", "date": "2026-12-28", "items": [
         "Jarvis finishes what it began. If you talk while it starts a song, makes a document or opens an app, that "
         "goes on; only looking things up stops. It tells you when something failed or a file is ready. \"Stop\" still stops it.",

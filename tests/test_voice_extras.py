@@ -115,7 +115,7 @@ async def test_the_other_voice_speaks_the_other_language():
 
         async def stream(self, text):
             spoken.append((self.voice, text))
-            yield b"\0\0"
+            yield b"ed"
 
         def resting(self):
             return False

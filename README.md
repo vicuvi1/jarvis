@@ -136,7 +136,7 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
   (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram
   if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins. What you change is saved by itself, and the
   line at the bottom says so when the voice has to start again.
-- Voice: **edge-tts** (Microsoft's online voices, default `en-GB-RyanNeural`) speaks first, with
+- Voice: **edge-tts** (Microsoft's online voices, default `en-US-BrianMultilingualNeural`) speaks first, with
   the local voice below as an automatic fallback (see "Online voice (edge-tts)").
 - Local voice: **Kokoro** (default) or **Piper**. Kokoro sounds more natural but starts speaking about
   0.55 s later on a CPU (Piper ~0.1 s, Kokoro ~0.65 s for the first words). Kokoro has US and
@@ -652,6 +652,9 @@ with the last errors, without keys, email addresses or your Windows name. Look a
 
 **How fast it starts.** Settings → Speed shows the seconds the last start took and which part took them.
 
+**How fast it answers.** `python scripts/whole_path.py` measures from the end of a sentence to Jarvis's first sound, with a pretend
+microphone and speakers, so you hear nothing and don't have to talk. It is free; `--claude` asks real questions, about a cent each.
+
 **Without internet.** With Ollama on this PC, Settings → AI → "Without internet" lets a small local model answer simple
 questions. It has no tools and doesn't see your conversation.
 
@@ -875,7 +878,9 @@ keeps Kokoro/Piper as the fallback. Each reply is cut into a short first piece a
 sentences; every piece streams from Microsoft and starts playing as its first MP3 bytes arrive,
 so you can still talk over Jarvis as before. What Jarvis says is sent to Microsoft.
 
-- **Fallback**: no audio within 2.5 s, an error, or no internet → the local voice speaks the rest
+- **Race**: the local voice makes each piece too, and speaks it when Microsoft's has no sound after
+  about half a second. So the voice can change now and then; `edge` below never does that.
+- **Fallback**: an error or no internet → the local voice speaks the rest
   of that reply (written to the log as `edge-tts failed (...)`). The next reply tries edge-tts
   again; after two failures in a row it waits two minutes first. A quick check of `speech.platform.bing.com` (≤ 0.5 s, in the background, at most every
   30 s) sends an offline PC straight to the local voice.

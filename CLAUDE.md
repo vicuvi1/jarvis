@@ -1185,3 +1185,17 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
   ability; never "works" because it is switched on. A new ability gets a line in `ABILITIES`. Only a plugin with a real `test_connection` or a line
   in `TEST_READS` has a Test button. A failure that was the request's fault (`NOT_BROKEN`) doesn't count
 - Trying commands on the real PC: never open Notepad for it (Windows brings the user's old unsaved notes back), and never press a call button
+
+## Fast (reliability plan phase 4, 0.17.0, tests/test_first_sound.py, tests/test_full_speed.py)
+- The two voices race for the first sound of each phrase (`EdgeFirst.races`, `HeadStart`, `unless_slower` in `voice/edge.py`): the voice on this
+  PC starts to make it `LOCAL_STARTS_AFTER` after the online one was asked and speaks when that one has no sound within `PATIENCE`. One phrase has
+  one voice. A lost race counts as a miss (two in a row: the online voice rests two minutes, so the voice doesn't keep changing); it is no warning
+- `without_silence` takes the 0.13-0.2 s of silence off the start of Microsoft's sound. Everyday answers are made ahead (`WARM_PHRASES` in
+  `voice/speech.py`, `COMMON` in `voice/reply_cache.py`): a new fixed instant answer that is said often gets a line in both
+- Windows slows a program without a visible window down (`core/full_speed.py`): hearing a sentence took 950 ms in place of 96 ms. `main()` of the
+  app and of the hub ask for full speed. A script that measures time must ask too, or its numbers are wrong (`scripts/whole_path.py` does)
+- `thread_options` in `voice/parakeet.py`: at most 8 threads and no spinning, because idle threads took the processor from the voice
+- `scripts/whole_path.py` measures from the end of a spoken sentence to the first sound through the real engine, with a pretend microphone and
+  speakers and an empty profile. `--online-voice slow|dead` and `--no-race` compare; `--claude` is paid. Run it before and after a change of speed
+- `fix_swapped_letters` (`brain/router.py`, last try): the same first letter and the same letters as a word of the instant commands' examples,
+  5 letters or more ("udpate yourslef"). Never make it a "nearly the same" guess

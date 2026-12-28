@@ -176,6 +176,11 @@ class PluginManager:
                     return info, intent, IntentMatch(text=text, groups=groups)
         return None
 
+    def command_words(self) -> set[str]:
+        """The words in the examples of all instant commands ("update", "yourself", "timer")."""
+        return {word for info in self.plugins.values() if info.status == "loaded" for intent in info.intents
+                for example in intent.examples for word in re.findall(r"[^\W\d_]+", example.lower())}
+
     async def run_intent(self, info: PluginInfo, intent: Intent, match: IntentMatch) -> str | None:
         try:
             # An approved action is not cut off: stopping it in the middle can't be told from "not done".

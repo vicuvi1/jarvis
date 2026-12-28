@@ -34,6 +34,7 @@ from brain.router import Router
 from core import llm, modes, providers
 from core.approvals import approved_request, new_id
 from core.db import add_history, connect, cross_channel_context
+from core.full_speed import ask_for_full_speed
 from core.loops import spawn
 from core.paths import DATA_DIR, PLUGINS_DIR
 from core.phone_pin import SEE_SCREEN, pin_missing
@@ -515,6 +516,7 @@ def main():
     parser.add_argument("--plugins", type=Path, default=PLUGINS_DIR)
     parser.add_argument("--data", type=Path, default=DATA_DIR / "plugins")
     args = parser.parse_args()
+    ask_for_full_speed()
     try:
         asyncio.run(run_forever(args.db, args.plugins, args.data))
     except KeyboardInterrupt:

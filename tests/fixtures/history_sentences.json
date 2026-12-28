@@ -27,6 +27,12 @@
     {"said": "Close the music.", "goes_to": "media"},
     {"said": "Turn off the music", "goes_to": "media"},
     {"said": "Cancel my alarm", "goes_to": "timers"},
-    {"said": "How many tasks do I have?", "goes_to": "todo", "phase": 4}
+    {"said": "How many tasks do I have?", "goes_to": "todo"},
+    {"said": "Can you hear me?", "goes_to": "conversation"},
+    {"said": "Hi", "goes_to": "conversation"},
+    {"said": "Udpate yourslef", "goes_to": "updates"},
+    {"said": "Good thing", "goes_to": "claude"},
+    {"said": "Set an alarm for 7 tomorrow", "goes_to": "timers"},
+    {"said": "What windows are open?", "goes_to": "windows"}
   ]
 }

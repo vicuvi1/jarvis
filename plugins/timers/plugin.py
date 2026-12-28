@@ -301,10 +301,12 @@ class TimersPlugin(BasePlugin):
                 patterns=[
                     (rf"(?:please )?(?:set (?:an |the |my )?alarm|wake me(?: up)?)(?: for| at)?"
                      rf"(?: (?P<day>today|tomorrow))?(?: at)? {CLOCK_TIME}{REPEAT}"),
+                    (rf"(?:please )?(?:set (?:an |the |my )?alarm|wake me(?: up)?)(?: for| at)? {CLOCK_TIME} "
+                     r"(?P<day>today|tomorrow)(?: morning)?"),
                 ],
                 handler=self.alarm_intent,
                 examples=["Set an alarm for 7 am", "Set an alarm for 6:30 every weekday",
-                          "Wake me up tomorrow at 7"],
+                          "Wake me up tomorrow at 7", "Set an alarm for 7 tomorrow"],
             ),
             Intent(
                 patterns=[rf"snooze(?: (?:it|that|the alarm))?(?: for {DURATION})?"],

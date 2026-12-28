@@ -31,6 +31,7 @@ from core.db import (
     replace_last_question,
 )
 from core.failures import ACCOUNT_REASONS, REASONS
+from core.full_speed import ask_for_full_speed
 from core.latency import (
     average_latency,
     explain_slow,
@@ -2251,6 +2252,7 @@ def main():
     if not single_instance.claim():
         single_instance.show_running_window()
         return
+    ask_for_full_speed()
     growth_start.check(time.time(), sys.argv[1:])  # before any plugin: a change of Growth's that didn't work is undone
     JarvisApp().run()
 

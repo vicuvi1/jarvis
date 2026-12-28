@@ -123,8 +123,10 @@ class TodoPlugin(BasePlugin):
         return [
             Intent(patterns=[rf"what(?:'s| is| are)(?: on| in)? my {LIST}",
                              rf"(?:read|show|list|check)(?: me)? my {LIST}",
-                             r"what do i (?:have|need) to do"],
-                   handler=self.list_intent, examples=["What's on my to-do list?"]),
+                             r"what do i (?:have|need) to do",
+                             (r"how many (?:tasks?|to-?dos?|things) (?:do i have|have i got|are (?:there|left|open))"
+                              r"(?: left| open| to do| on my list)*")],
+                   handler=self.list_intent, examples=["What's on my to-do list?", "How many tasks do I have?"]),
             Intent(patterns=[(r"what(?:'s| is| are| do i have)(?: on)?(?: my)? "
                              rf"{LIST} (?:for )?today"), r"what do i (?:have|need) to do today"],
                    handler=self.today_intent, examples=["What do I have to do today?"]),
