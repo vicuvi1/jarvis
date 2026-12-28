@@ -132,6 +132,7 @@ async def test_stop_talking_is_not_stop_the_timer(env):
 
 
 async def test_tell_me_the_volume_reads_and_turn_it_up_asks(env):
+    env.manager.app_settings.set("confirm_simple", True)
     env.fakes.reset({"volume": 50})
     processor, gate, said = processor_for(env)
     env.ran = []

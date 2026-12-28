@@ -5,6 +5,17 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.13.7", "date": "2026-12-28", "items": [
+        "Fixed code-block rendering crash: defined the missing copyButton() helper in the chat "
+        "renderer so replies containing code blocks never fail, and styled code headers and Copy "
+        "buttons to match Kimi's crisp monochrome look.",
+        "No more double-asking: volume up/down/set and mute/unmute now execute immediately without "
+        "nagging yes/no prompts (strict mode still available via confirm_simple), and strengthened "
+        "Jarvis's system prompt so it acts directly instead of asking \"Should I...?\" before calling tools.",
+        "Visually verified Kimi UI polish across every section: added clean clearance between the "
+        "Mic Health pill and the Today button on Home, added bottom scroll clearance so Library and "
+        "Growth cards never hide behind the composer, and polished dark card inputs and spacing.",
+    ]},
     {"version": "0.13.6", "date": "2026-12-28", "items": [
         "True Kimi typography & section polish: switched Ink body and UI text to crisp Inter/Segoe "
         "14px (13px compact sidebar, borderless chat action icons, and unified 820px Kimi dark "

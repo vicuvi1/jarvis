@@ -87,7 +87,9 @@ class Harness:
         patch(mock.patch("pycaw.pycaw.AudioUtilities.GetSpeakers",
                          lambda: SimpleNamespace(EndpointVolume=self.fakes.speakers)))
         self.db = connect(self.tmp / "jarvis.db")
-        self.manager = PluginManager(Settings(self.db), self.db, plugins_dir=PLUGINS_DIR,
+        settings = Settings(self.db)
+        settings.set("confirm_simple", True)
+        self.manager = PluginManager(settings, self.db, plugins_dir=PLUGINS_DIR,
                                      data_dir=self.tmp / "d")
         await self.manager.load_all()
         patch(mock.patch.object(sys.modules["jarvis_plugin_system"], "open_windows", list))

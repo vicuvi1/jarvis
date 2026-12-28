@@ -115,6 +115,24 @@ function block(language, code) {
   return arrows.length ? diagram(arrows) : codeBlock(code, language);
 }
 
+function copyButton(getText) {
+  const button = make("button", "copy-code", "Copy");
+  button.type = "button";
+  button.addEventListener("click", async () => {
+    const text = String(getText() || "");
+    try {
+      if (window.pywebview?.api?.copy_text) await window.pywebview.api.copy_text(text);
+      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+      setTimeout(() => { button.textContent = "Copy"; }, 1400);
+    } catch {
+      button.textContent = "Copy failed";
+      setTimeout(() => { button.textContent = "Copy"; }, 1400);
+    }
+  });
+  return button;
+}
+
 function codeBlock(code, language = "") {
   const node = make("div", "code-block");
   const head = make("div", "code-head");

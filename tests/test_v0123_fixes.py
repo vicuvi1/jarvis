@@ -72,7 +72,7 @@ def test_ui_fixes_present_in_assets():
 
     assert "pointer-events: none;" in scenes
     assert "position: relative;" in scenes
-    assert "body.focus.ink:not(.at-home) .mic-health-pill" in scenes
+    assert "body.focus.ink .mic-health-pill" in scenes
     assert ".message.jarvis > .answer-bar" in scenes
     assert "mic-health-pill" in html
     assert "growth-pulse" in html
@@ -200,10 +200,14 @@ def test_v0136_stop_listening_simple_confirm_and_compact_mini():
     assert is_stop("Stop listening.") is True
     assert is_stop("Okay, stop reading") is True
     assert routine_simple_action("lights__switch", SimpleNamespace()) is True
+    assert routine_simple_action("system__set_volume", SimpleNamespace()) is True
+    assert routine_simple_action("system__set_mute", SimpleNamespace()) is True
     assert routine_simple_action("google__gmail_send", SimpleNamespace()) is False
     strict = SimpleNamespace(app_settings=SimpleNamespace(get=lambda k: k == "confirm_simple"))
     assert routine_simple_action("lights__switch", strict) is False
     assert (WIDTH, HEIGHT) == (304, 112)
+    answer_js = (Path(__file__).resolve().parent.parent / "ui/web/answer.js").read_text(encoding="utf-8")
+    assert "function copyButton(" in answer_js
 
 
 async def test_v0136_my_voice_blocks_bystander_on_wake_word():

@@ -23,6 +23,7 @@ async def test_nothing_to_undo_is_said(jarvis):  # noqa: F811
 
 
 async def test_volume_and_mute_are_undone_through_a_yes_and_only_once(jarvis):  # noqa: F811
+    jarvis.manager.app_settings.set("confirm_simple", True)
     FakeSpeakers.level, FakeSpeakers.muted = 0.5, 0
     assert await say(jarvis, "Set the volume to 80") == "Set the volume to 80 percent? Say yes or no."
     assert await confirm(jarvis) == "Volume 80."
@@ -47,6 +48,7 @@ async def test_volume_and_mute_are_undone_through_a_yes_and_only_once(jarvis):  
 
 
 async def test_only_the_newest_action_is_kept_and_it_expires(jarvis):  # noqa: F811
+    jarvis.manager.app_settings.set("confirm_simple", True)
     FakeSpeakers.level, FakeSpeakers.muted = 0.5, 0
     await say(jarvis, "Volume up")
     await confirm(jarvis)

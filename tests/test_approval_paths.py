@@ -40,6 +40,7 @@ class Speakers:
 
 @pytest.fixture
 def speakers(jarvis, monkeypatch):  # noqa: F811
+    jarvis.manager.app_settings.set("confirm_simple", True)
     fake = Speakers()
     monkeypatch.setattr("pycaw.pycaw.AudioUtilities.GetSpeakers", lambda: SimpleNamespace(
         id=fake.device, FriendlyName="Speakers", EndpointVolume=fake))

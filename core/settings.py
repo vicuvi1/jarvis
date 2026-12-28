@@ -43,6 +43,7 @@ DEFAULTS = {
     "dictation_cleanup": False,
     "follow_up": True,
     "barge_in": True,
+    "confirm_simple": False,
     "quiet_music": True,
     "explain_key": "3",
     "stop_key": "4",

@@ -8,6 +8,7 @@ from core import instant
 from core.plugin_manager import PluginManager
 
 CONFIRM_INTENT_PROMPT = "Should I do that? Say yes or no."
+SIMPLE_CONFIRM_INTENTS = frozenset({"system__apply_volume", "system__apply_mute"})
 
 # Words speech recognition heard instead of the real one, taken from the user's recordings.
 # Only tried when the sentence as heard matches no intent, and the fixed sentence must then
@@ -188,7 +189,14 @@ class Router:
         if not found:
             return await self.run_own_command(text) or await self.answer_several(without_small_words(text))
         info, intent, match = found
-        if intent.risk == "confirm":
+        tool_key = f"{info.name}__{getattr(intent.handler, '__name__', 'intent')}"
+        settings = getattr(self.manager, "app_settings", None)
+        skip_simple = (
+            tool_key in SIMPLE_CONFIRM_INTENTS
+            and settings is not None
+            and not settings.get("confirm_simple")
+        )
+        if intent.risk == "confirm" and not skip_simple:
             if intent.prepare:
                 clarification = intent.prepare(match)
                 if clarification:
@@ -205,11 +213,15 @@ class Router:
                 run=lambda: self.manager.run_intent(info, intent, match),
                 from_tool=False,
                 preview=intent.preview(match) if intent.preview else "",
-                tool=f"{info.name}__{getattr(intent.handler, '__name__', 'intent')}",
+                tool=tool_key,
                 target=match.groups.get("device", "") or "",
                 request_id=getattr(self.confirm, "request_id", "") or "",
             ))
             return RouterReply(prompt, needs_confirmation=True, plugin=info.name)
+        if skip_simple and intent.prepare:
+            clarification = intent.prepare(match)
+            if clarification:
+                return RouterReply(clarification, plugin=info.name)
         reply = await self.manager.run_intent(info, intent, match)
         if (reply and info.name == "weather" and "city" not in match.groups
                 and reply.startswith(("Tomorrow:", "It's "))):

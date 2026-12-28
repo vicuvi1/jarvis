@@ -174,6 +174,8 @@ def routine_navigation(name: str, args: dict) -> bool:
 
 
 SIMPLE_REVERSIBLE_TOOLS = frozenset({
+    "system__set_volume",
+    "system__set_mute",
     "lights__switch",
     "money__log",
     "timers__move_reminder",
