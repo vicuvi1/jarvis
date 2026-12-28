@@ -1,7 +1,6 @@
 """Unified personal knowledge search across all local Jarvis databases, Obsidian/Markdown vaults,
 and connected cloud sources (Notion, Google Drive)."""
 import asyncio
-import os
 import time
 from pathlib import Path
 
@@ -90,7 +89,9 @@ class KnowledgePlugin(BasePlugin):
         return folders
 
     def _api_key(self) -> str:
-        return os.environ.get("OPENAI_API_KEY", "").strip()
+        from core.settings import env_var
+
+        return (env_var("OPENAI_API_KEY") or "").strip()
 
     async def sync_now(self, *, include_vaults: bool | None = None, embed: bool = True) -> knowledge.SyncStats:
         async with self.sync_lock:

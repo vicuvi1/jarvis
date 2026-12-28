@@ -250,12 +250,18 @@ def fits(option: dict, limits: dict) -> bool:
             return False
         if limits.get("to") and day > limits["to"]:
             return False
-    price = re.sub(r"[^\d.,]", "", str(option.get("price") or "")).strip(".,")
-    price = re.sub(r",(\d{1,2})$", r".\1", price)  # "40,50 €"
-    price = re.sub(r"[.,](?=\d{3}(?:[.,]|$))", "", price)  # "1.200" and "1,200"
-    if price and limits.get("max_price"):
+    raw_price = str(option.get("price") or "")
+    prices = []
+    for token in re.findall(r"\d+(?:[.,]\d+)*", raw_price):
+        cleaned = re.sub(r",(\d{1,2})$", r".\1", token.strip(".,"))
+        cleaned = re.sub(r"[.,](?=\d{3}(?:[.,]|$))", "", cleaned)
         try:
-            return float(price) <= float(limits["max_price"])
+            prices.append(float(cleaned))
+        except ValueError:
+            continue
+    if prices and limits.get("max_price"):
+        try:
+            return max(prices) <= float(limits["max_price"])
         except ValueError:
             return True
     return True

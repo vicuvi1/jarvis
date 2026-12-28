@@ -34,12 +34,15 @@
   <nav class="rail" data-slide="list" aria-label="Jarvis">
     <h1 class="brand"><i class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 20 20"><path stroke-width="2" d="M3.5 9v2M7.800 6v8M12.200 3.500v13M16.500 7.500v5"/></svg></i><span>Jarvis<small id="brand-clock"></small></span></h1>
     <button type="button" class="search" data-commands aria-label="Search everything" aria-haspopup="dialog" aria-keyshortcuts="Control+K"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 4a5 5 0 1 0 0 10A5 5 0 0 0 9 4zM12.700 12.700L16.500 16.500"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+    <button type="button" id="ink-actions" class="nav ink-only" aria-haspopup="menu"><i class="ink-face" aria-hidden="true"></i><span>Ask Jarvis</span></button>
     <button id="home-button" aria-label="Home" type="button" class="nav" title="Start page (Ctrl + H)"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M10 3l7 3.5-7 3.5-7-3.5zM3.5 10l6.5 3.3 6.5-3.3M3.5 13.5l6.5 3.3 6.5-3.3"/></svg><span>Home</span></button>
     <button id="tasks-button" aria-label="Tasks" type="button" class="nav" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M3.5 5.500L5 7l2.5-3M3.5 13L5 14.5 7.5 11.500M10.5 5.500H17M10.5 13H17"/></svg><span>Tasks</span><b id="tasks-waiting"></b></button>
     <button id="collections" class="nav" type="button" title="Projects and protocols" aria-label="Projects and protocols" popovertarget="collection-list"><svg width="19" height="19" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6q0-2 2-2h5l3 3h6q2 0 2 2v9q0 2-2 2H5q-2 0-2-2Z"/></svg><span>Projects</span></button>
     <div id="collection-list" popover></div>
     <button id="make-button" aria-label="Create" type="button" class="nav" aria-expanded="false" aria-controls="makes"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M4 16l.8-3.4L13 4.400l2.6 2.6-8.2 8.200L4 16zM11.5 6l2.5 2.5"/></svg><span>Create</span></button>
     <button id="things-button" aria-label="Library" type="button" class="nav"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M4 4.5h12v11.5H4zM4 8.5h12M8 12h4"/></svg><span>Library</span></button>
+    <button type="button" class="nav ink-only" id="ink-history" aria-label="History"><svg viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.5" d="M3 7a7.5 7.5 0 1 1 0 6M3 3v4h4M10 6v5l3 1"/></svg><span>History</span></button>
+    <button type="button" class="nav ink-only" id="ink-voice" aria-label="Voice mode"><svg viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.7" d="M2 9v2M6 5v10M10 2v16M14 6v8M18 8v4"/></svg><span>Voice mode</span></button>
     <button id="focus-growth" type="button" class="nav focus-only" title="Growth" aria-label="Growth"><svg width="20" height="20" viewBox="0 0 24 24" stroke-width="1.75" aria-hidden="true"><path d="M4 20V6m0 14h16M8 14l4-5 3 3 5-8m-5 0h5v5"/></svg><span>Growth</span></button>
     <div class="cap"><span>Projects</span><button id="new-channel" type="button" class="icon" aria-label="New project" title="A project: Jarvis keeps its chats, files and tasks together"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.7" d="M10 4v12M4 10h12"/></svg></button></div>
     <input id="channel-name" class="channel-name" type="text" maxlength="60" placeholder="Name it, then Enter" aria-label="Name of the new project" autocomplete="off" hidden>
@@ -110,6 +113,7 @@
     </div>
     <div class="hero-row">
     <section id="hero" class="hero orb-place">
+      <i class="ink-face ink-only" aria-hidden="true"></i>
       <canvas id="voice-scene" aria-hidden="true"></canvas>
       <svg id="voice-wave" class="focus-only" viewBox="0 -10 720 190" aria-hidden="true"></svg>
       <button id="talk" class="talk-here" aria-label="Hold to talk"></button>
@@ -597,7 +601,7 @@
           <h3>Window</h3>
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Look</span><span class="note">Focus has a sidebar. Orbit and Dawn move navigation to the top. Classic brings back the hologram and tasks.</span></span>
-            <select id="window-look"><option value="focus">Focus</option><option value="orbit">Orbit</option><option value="dawn">Dawn</option><option value="full">Classic</option><option value="simple">Simple chat</option><option value="conversation">Conversation</option></select>
+            <select id="window-look"><option value="focus">Focus</option><option value="ink">Ink</option><option value="orbit">Orbit</option><option value="dawn">Dawn</option><option value="full">Classic</option><option value="simple">Simple chat</option><option value="conversation">Conversation</option></select>
           </label>
           <label class="setting">
             <span class="setting-text"><span class="setting-title">Theme</span><span class="note">The big screen stays dark: the hologram is made of light.</span></span>

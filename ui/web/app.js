@@ -112,6 +112,11 @@ const jarvis = {
       stageWho = "";
       keepStageLine();
       finishAnswer(currentReply);
+      if (currentReply && document.body.classList.contains("ink") && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const reply = currentReply;
+        reply.classList.add("ink-land");
+        setTimeout(() => reply.classList.remove("ink-land"), 850);
+      }
       showFoundFiles();
       $("announcer").textContent = lastMessage("jarvis")?.raw || "";
       currentReply = null;
@@ -124,7 +129,9 @@ const jarvis = {
     else if (event.type === "mic_check") showMicLevel(event);
     else if (event.type === "mic_recovery") showAudioRoute(event);
     else if (event.type === "output_level") {
-      if (lastStatus === "speaking") holo.level(Math.min(1, Math.max(0, (event.value + 52) / 40)));
+      const level = lastStatus === "speaking" ? Math.min(1, Math.max(0, (event.value + 52) / 40)) : 0;
+      document.documentElement.style.setProperty("--out-level", level.toFixed(3));
+      if (lastStatus === "speaking") holo.level(level);
     }
     else if (event.type === "level") setLevel(event.value);
     else if (event.type === "error") showError(event);
@@ -392,6 +399,10 @@ function workCard(work) {
 
 function stepRow(step, index) {
   const row = make("li", "step " + step.status);
+  const label = String(step.title || "");
+  row.dataset.action = /^(read|reading|open|opened|edit|edited|write|wrote|inspect|check)\b.*\bfile\b|^(read|reading|open file|edit file|write file)\b/i.test(label) ? "file"
+    : /^(run|ran|running|terminal|command)\b/i.test(label) ? "command"
+    : /^(search|searching|found|find|look up|looking up)\b/i.test(label) ? "search" : "other";
   const sources = [];
   for (const source of step.sources || []) {
     let url;
@@ -407,7 +418,13 @@ function stepRow(step, index) {
   const detail = [STEP_STATE[step.status], step.detail].filter(Boolean).join(" · ");
   const expandable = detail || sources.length;
   const head = make(expandable ? "summary" : "div", "step-head");
-  head.append(make("b", "", step.title));
+  const caption = make("b", "", step.title);
+  // Only show a recognized file's basename inline. Keep the argument list in Details.
+  if (row.dataset.action === "file" && ["running", "ok"].includes(step.status)) {
+    const name = String(step.detail || "").split(", ")[0].split(/[\\/]/).pop();
+    if (/^[\w .()-]{1,90}\.[a-z0-9]{1,8}$/i.test(name)) caption.append(make("span", "ink-file", name));
+  }
+  head.append(caption);
   if (sources.length) head.append(make("span", "source-total", some(sources.length, "source", "sources")));
   if (step.secs >= 0.1) head.append(make("span", "step-time", step.secs.toFixed(1) + " s"));
   if (!expandable) {
@@ -1159,7 +1176,7 @@ function flushStreamReply() {
 function addReplyText(text) {
   if (!currentReply && !$("confirm").hidden && text.trim() === $("confirm").dataset.prompt) return;
   if (!currentReply) currentReply = addMessage("jarvis", "", new Date(), !document.body.classList.contains("at-growth"));
-  if (!currentReply.raw && text && document.body.dataset.scene === "orbit") {
+  if (!currentReply.raw && text && document.body.matches(".ink,[data-scene=orbit]")) {
     const writing = make("span", "orbit-activity", "Writing");
     writing.id = "orbit-writing";
     writing.setAttribute("role", "status");

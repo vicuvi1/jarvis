@@ -570,33 +570,49 @@ class VoiceEngine:
             add_mcp_tools(self.brain, self.manager, self.mcp, self._on_reply)
 
     def _stt_words(self) -> list[str]:
-        """Custom words plus known People and Project names, cached for 30 s for STT & CustomWords."""
+        """Custom words plus active project, project names, and people with per-bucket quotas."""
         raw = self.manager.app_settings.get("custom_words") or ""
+        proj_info = self.manager.plugins.get("projects")
+        proj_plugin = getattr(proj_info, "plugin", None) if proj_info and proj_info.status == "loaded" else None
+        active_project = str(proj_plugin.current_project_name() or "") if proj_plugin and hasattr(proj_plugin, "current_project_name") else ""
         now = time.monotonic()
         cached = getattr(self, "_stt_words_cache", None)
-        if cached and cached[1] == raw and now - cached[0] < 30.0:
+        if cached and cached[1] == (raw, active_project) and now - cached[0] < 30.0:
             return cached[2]
         words = list(parse_words(raw))
         seen = {w.lower() for w in words}
-        for plugin_name, query in (("people", "SELECT name FROM people"), ("projects", "SELECT name FROM projects")):
+
+        def add_word(candidate: str) -> bool:
+            cleaned = str(candidate or "").strip()
+            if len(cleaned) >= 3 and cleaned.lower() not in seen and len(words) < 50:
+                seen.add(cleaned.lower())
+                words.append(cleaned)
+                return True
+            return False
+
+        if active_project:
+            add_word(active_project)
+        for plugin_name, query, quota in (
+            ("projects", "SELECT name FROM projects", 20),
+            ("people", "SELECT name FROM people", 25),
+        ):
             info = self.manager.plugins.get(plugin_name)
             store = getattr(info, "store", None) if info and info.status == "loaded" else None
             if not store:
                 continue
+            added = 0
             try:
                 for (name,) in store.execute(query):
-                    cleaned = str(name or "").strip()
-                    if len(cleaned) >= 3 and cleaned.lower() not in seen:
-                        seen.add(cleaned.lower())
-                        words.append(cleaned)
-                        if len(words) >= 50:
+                    if add_word(name):
+                        added += 1
+                        if added >= quota or len(words) >= 50:
                             break
             except Exception as error:  # noqa: BLE001
                 logger.debug(f"Skipping STT keyterms from {plugin_name}: {type(error).__name__}")
                 continue
             if len(words) >= 50:
                 break
-        self._stt_words_cache = (now, raw, words)
+        self._stt_words_cache = (now, (raw, active_project), words)
         return words
 
     async def _start(self, settings: dict, api_key: str):
@@ -1030,12 +1046,15 @@ class VoiceEngine:
             self._dictation_over()
             return
         text = spoken_commands(text)
-        if self.clean_dictation and self.started_with[1]:
+        if self.clean_dictation and self.started_with and self.started_with[1]:
             asyncio.run_coroutine_threadsafe(self._type_cleaned(text), self.loop)
         else:
             self._type(text)
 
     async def _type_cleaned(self, text: str):
+        if not self.started_with:
+            self._type(text)
+            return
         settings, api_key = self.started_with
         self._type(await clean_up(text, api_key, parse_words(settings["custom_words"]),
                                   on_usage=partial(log_usage, self.manager.db, "dictation")))

@@ -17,9 +17,10 @@ from pipecat.processors.frame_processor import FrameProcessor
 from voice.corrections import apply_corrections
 
 SIMILAR = 0.8
+SHORT_SIMILAR = 0.85
 PHONETIC_SIMILAR = 0.92
 PHONETIC_MIN_ORTHO = 0.5
-PHONETIC_MIN_LETTERS = 6
+PHONETIC_MIN_LETTERS = 7
 MIN_LETTERS = 5
 EXTRA_WORDS = 2
 END_PUNCTUATION = re.compile(r"[.,!?;:]+$")
@@ -63,16 +64,19 @@ def likeness(heard: str, target: str) -> float:
     phonetic match for longer names/places ("Kishino" -> "Chișinău")."""
     if heard == target:
         return 1.0
-    if len(target) < MIN_LETTERS:
+    if not heard or len(target) < MIN_LETTERS:
+        return 0.0
+    if heard[0] != target[0] and phonetic(heard)[:1] != phonetic(target)[:1]:
         return 0.0
     ortho = SequenceMatcher(None, heard, target).ratio()
-    if ortho >= SIMILAR:
+    needed = SHORT_SIMILAR if len(target) < PHONETIC_MIN_LETTERS else SIMILAR
+    if ortho >= needed:
         return ortho
     if len(target) >= PHONETIC_MIN_LETTERS and ortho >= PHONETIC_MIN_ORTHO:
         sound = SequenceMatcher(None, phonetic(heard), phonetic(target)).ratio()
         if sound >= PHONETIC_SIMILAR:
             return max(ortho, SIMILAR)
-    return ortho
+    return 0.0
 
 
 def fix_words(text: str, custom: list[str]) -> str:

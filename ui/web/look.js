@@ -5,7 +5,7 @@
 const windowsIsLight = matchMedia("(prefers-color-scheme: light)");
 
 function showTheme() {
-  const theme = layout.theme || (document.body.matches(".focus:not([data-scene=orbit])") ? "light" : "dark");
+  const theme = layout.theme || (document.body.matches(".focus:not(.ink,[data-scene=orbit])") ? "light" : "dark");
   document.body.classList.toggle("light", theme === "light" || (theme === "windows" && windowsIsLight.matches));
   $("theme").value = theme;
 }

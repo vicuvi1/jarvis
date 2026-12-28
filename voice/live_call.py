@@ -85,6 +85,8 @@ class PhoneVoice(MediaStreamTrack):
             self.on_change()
 
     def clear(self):
+        self.resampler = None
+        self.sounds_like = None
         if self.sound:
             self.sound.clear()
             self.on_change()
@@ -92,11 +94,14 @@ class PhoneVoice(MediaStreamTrack):
     async def recv(self) -> AudioFrame:
         if self.readyState != "live":
             raise MediaStreamError
+        now = time.monotonic()
         if self.started is None:
-            self.started = time.monotonic()
-        wait = self.started + self.sent / VOICE_RATE - time.monotonic()
+            self.started = now
+        wait = self.started + self.sent / VOICE_RATE - now
         if wait > 0:
             await asyncio.sleep(wait)
+        elif wait < -0.1:
+            self.started = now - self.sent / VOICE_RATE
         sound = b""
         if self.sound and not self.paused:
             sound = bytes(self.sound[:PIECE * 2])
