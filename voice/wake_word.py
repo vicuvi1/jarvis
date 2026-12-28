@@ -66,7 +66,7 @@ THINKING_SECS = 20
 MAX_LOST_DB = 14
 NORMAL_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.45, start_secs=0.12, min_volume=0.35)
 BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.5, start_secs=0.16, min_volume=0.4)
-SPEAKER_BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.7, start_secs=0.26, min_volume=0.55)
+SPEAKER_BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.7, start_secs=0.18, min_volume=0.55)
 
 
 def load_turn_model():
@@ -272,6 +272,11 @@ class WakeWordGate(PushToTalkGate):
         gain_db = gain_db_for(said, self.gain)
         rest = after_name(await asyncio.to_thread(self.transcribe, apply_gain(said, gain_db)))
         if self.muted or self.held or rest is None:
+            return
+        if self.is_me and not await asyncio.to_thread(self.is_me, said):
+            self.talking_secs = None
+            if self.on_stranger:
+                self.on_stranger()
             return
         self.talking_secs = None
         self.turn_gain_db = gain_db

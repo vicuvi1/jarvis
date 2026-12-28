@@ -5,6 +5,20 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.13.6", "date": "2026-12-28", "items": [
+        "True Kimi typography & section polish: switched Ink body and UI text to crisp Inter/Segoe "
+        "14px (13px compact sidebar, borderless chat action icons, and unified 820px Kimi dark "
+        "cards + white pill primary buttons across Tasks, Library, and Growth) while keeping the "
+        "geometric display font for the animated JARVIS wordmark.",
+        "Compact notification window: shrank Mini Jarvis from 396x176 to a sleek 304x112 floating "
+        "pill with tighter spacing so it stays out of your way while working.",
+        "Faster stopping & stronger speaker focus: \"stop listening\" and \"stop reading\" now stop "
+        "immediately, speaker barge-in reacts faster (0.18s), and \"Only my voice\" now checks your "
+        "voiceprint on wake-word triggers and shorter phrases (0.65s) to ignore people speaking near you.",
+        "Less annoying confirmations: simple, easily reversible everyday actions (lights, local "
+        "expense logging, moving reminders, Notion saves, clipboard copy) now run without nagging "
+        "yes/no prompts while keeping strict confirmations for emails, deletes, calls, and system actions.",
+    ]},
     {"version": "0.13.5", "date": "2026-12-28", "items": [
         "Hardened Growth, approvals, and releases: Growth candidate screen checks now run through "
         "a trusted Python harness with only candidate CSS overlaid; remote phone/Telegram approvals "

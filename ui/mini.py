@@ -15,7 +15,7 @@ from ctypes import wintypes
 import webview
 from loguru import logger
 
-WIDTH, HEIGHT = 396, 176
+WIDTH, HEIGHT = 304, 112
 MARGIN = 16
 STAYS_SECS = 6
 SHOWN_FOR = {"listening", "thinking", "speaking"}

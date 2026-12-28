@@ -18,8 +18,8 @@ PRINT_FILE = DATA_DIR / "my_voice.npy"
 RATE = 16000
 # 1 is the same direction, 0 has nothing in common. Sentences of one person on one microphone are
 # usually above 0.6, other people below 0.3: a wrong "not you" is worse than a stranger's sentence.
-SAME_PERSON = 0.38
-SHORTEST_SECS = 1.0
+SAME_PERSON = 0.42
+SHORTEST_SECS = 0.65
 LEARN_FROM, FEWEST = 12, 5
 
 

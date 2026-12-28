@@ -190,3 +190,30 @@ def test_node_agent_safe_read_excerpt_and_allowlists(tmp_path, monkeypatch):
     assert bad_app["ok"] is False
     bad_media = execute_action("media_control", {"command": "rm -rf"})
     assert bad_media["ok"] is False
+
+
+def test_v0136_stop_listening_simple_confirm_and_compact_mini():
+    from brain.confirm import is_stop
+    from brain.tool_bridge import routine_simple_action
+    from ui.mini import HEIGHT, WIDTH
+
+    assert is_stop("Stop listening.") is True
+    assert is_stop("Okay, stop reading") is True
+    assert routine_simple_action("lights__switch", SimpleNamespace()) is True
+    assert routine_simple_action("google__gmail_send", SimpleNamespace()) is False
+    strict = SimpleNamespace(app_settings=SimpleNamespace(get=lambda k: k == "confirm_simple"))
+    assert routine_simple_action("lights__switch", strict) is False
+    assert (WIDTH, HEIGHT) == (304, 112)
+
+
+async def test_v0136_my_voice_blocks_bystander_on_wake_word():
+    events = []
+    strangers = []
+    gate = make_gate(events, FakeTurnModel(), heard="Jarvis open Spotify")
+    gate.is_me = lambda _samples: False
+    gate.on_stranger = lambda: strangers.append(True)
+    gate.talking_secs = 0.8
+    gate.vad = FakeVad([VADState.SPEAKING])
+    await gate.check_name(paused=False)
+    assert events == [] and not gate.held and strangers == [True]
+

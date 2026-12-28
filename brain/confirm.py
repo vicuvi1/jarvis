@@ -46,7 +46,7 @@ FILLER = re.compile(
     r"would you|will you|i said|i mean|yourself|my god|the fuck|fucking|and listen( to me)?|"
     r"for a (second|minute|moment|bit)|te rog|acum|hai)\b"
 )
-STOP_PHRASE = (r"(stop(ped|s| it| that)?( talking| speaking)?|still|stove|"
+STOP_PHRASE = (r"(stop(ped|s| it| that)?( talking| speaking| listening| reading)?|still|stove|"
                r"(wait|hold on|hang on)( a (second|sec|minute|moment))?|((be|go|keep|stay) )?quiet|silence|shush|"
                r"shut( up)?|never ?mind|cancel|(that's )?enough|"
                r"gata|opre[sș]te( te)?|taci|stai|destul|ajunge)")

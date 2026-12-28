@@ -111,7 +111,7 @@ def test_mini_jarvis_opens_where_it_was_left_if_that_is_on_the_screen():
     keeper = SimpleNamespace(get=settings.get, set=settings.__setitem__)
     mini.configure(keeper)
     area = SimpleNamespace(left=0, top=0, right=1000, bottom=800)
-    size = SimpleNamespace(left=0, top=0, right=396, bottom=176)
+    size = SimpleNamespace(left=0, top=0, right=304, bottom=112)
     assert mini.dragged_place(area, size) == (100, 50)
     settings["mini_place"] = [900, 50]
     assert mini.dragged_place(area, size) is None, "half of it would be outside"

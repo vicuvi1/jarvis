@@ -173,6 +173,24 @@ def routine_navigation(name: str, args: dict) -> bool:
     return False
 
 
+SIMPLE_REVERSIBLE_TOOLS = frozenset({
+    "lights__switch",
+    "money__log",
+    "timers__move_reminder",
+    "notion__save",
+    "clipboard__copy",
+})
+
+
+def routine_simple_action(name: str, source) -> bool:
+    """Low-risk, easily reversible everyday actions that run without nagging yes/no
+    unless the user explicitly turns on strict confirmations (confirm_simple=True)."""
+    if name not in SIMPLE_REVERSIBLE_TOOLS:
+        return False
+    settings = getattr(source, "app_settings", None)
+    return not bool(settings and settings.get("confirm_simple"))
+
+
 def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=None):
     """actions: the journal (core/actions.py); every "confirm" tool runs through run_once.
     locked: whether this turn came from a phone without its PIN (core/phone_pin.py)."""
@@ -211,7 +229,7 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=
                     properties=FunctionCallResultProperties(run_llm=False),
                 )
                 return
-            if not tool.target and routine_navigation(full_name, args):
+            if not tool.target and (routine_navigation(full_name, args) or routine_simple_action(full_name, source)):
                 await params.result_callback(result_text(await source.run_tool(full_name, args)))
                 return
             target = await resolve() if tool.target else ""
