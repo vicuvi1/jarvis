@@ -58,6 +58,13 @@ class PretendDesk:
         return self.ids.get((window, name))
 
 
+@pytest.fixture(autouse=True)
+def both_apps_are_there(monkeypatch):
+    """Whatever this PC has: on GitHub's Linux there is no WhatsApp and no cable for the voice."""
+    monkeypatch.setattr(apps, "installed", lambda app: True)
+    monkeypatch.setattr(apps, "cable_microphone", lambda: True)
+
+
 @pytest.fixture
 def desk(monkeypatch):
     desk = PretendDesk()

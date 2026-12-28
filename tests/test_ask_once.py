@@ -231,7 +231,8 @@ async def test_the_dropped_question_is_never_run_by_the_next_yes(jarvis):  # noq
     ("lights__switch", {"name": "fan", "on": True}, ""),
     ("todo__delete", {"id": "1"}, ""),
 ])
-async def test_an_action_that_cannot_work_is_never_asked_about(jarvis, tool, args, why):  # noqa: F811
+async def test_an_action_that_cannot_work_is_never_asked_about(jarvis, monkeypatch, tool, args, why):  # noqa: F811
+    monkeypatch.setattr("plugins.calls.apps.installed", lambda app: True)  # whatever this PC has
     answer, said = await ask_tool(jarvis, tool, args)
     assert answer.startswith(f"Error: {why}") and len(answer) > 20
     assert said == [] and jarvis.gate.pending is None

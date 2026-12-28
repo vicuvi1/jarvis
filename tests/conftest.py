@@ -47,7 +47,8 @@ if sys.platform != "win32":
     _fake_module(
         "winrt.windows.media.control",
         GlobalSystemMediaTransportControlsSessionManager=_NotOnThisPlatform(),
-        GlobalSystemMediaTransportControlsSessionPlaybackStatus=_NotOnThisPlatform(),
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus=types.SimpleNamespace(
+            CLOSED=0, OPENED=1, CHANGING=2, STOPPED=3, PLAYING=4, PAUSED=5),
     )
 
 
