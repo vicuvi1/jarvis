@@ -704,6 +704,10 @@ async def test_what_you_write_grows_the_box_and_sends(companion, app):  # noqa: 
         assert phone.sticks_out() == []
 
     await use(companion, USUAL, go)
+    for _ in range(100):  # the page shows "Thinking…" before its request has reached the PC: give it that moment
+        if asked:
+            break
+        await asyncio.sleep(0.05)
     assert asked and asked[0].startswith("Remind me to call the dentist")
 
 
