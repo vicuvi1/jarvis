@@ -121,6 +121,7 @@ $("ink-actions").onclick = () => {
 
 const heroDot = document.querySelector("#hero .ink-face");
 const heroTalk = $("talk");
+const heroBox = $("hero");
 function pokeHeroDot() {
   if (!heroDot) return;
   heroDot.classList.remove("ink-poke");
@@ -130,4 +131,15 @@ function pokeHeroDot() {
 }
 if (heroTalk && heroDot) {
   heroTalk.addEventListener("pointerdown", pokeHeroDot);
+}
+if (heroBox && heroDot) {
+  document.addEventListener("pointermove", (event) => {
+    if (!document.body.classList.contains("ink") || !document.body.classList.contains("at-home")) return;
+    const rect = heroDot.getBoundingClientRect();
+    if (!rect.width) return;
+    const dx = Math.max(-1, Math.min(1, (event.clientX - (rect.left + rect.width / 2)) / 260));
+    const dy = Math.max(-1, Math.min(1, (event.clientY - (rect.top + rect.height / 2)) / 220));
+    heroDot.style.setProperty("--eye-x", (dx * 6).toFixed(1) + "%");
+    heroDot.style.setProperty("--eye-y", (dy * 5).toFixed(1) + "%");
+  }, { passive: true });
 }

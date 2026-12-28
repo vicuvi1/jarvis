@@ -5,6 +5,14 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.13.4", "date": "2026-12-28", "items": [
+        "Kimi-inspired Ink redesign: switched Ink to a pure monochrome charcoal palette (#111112 "
+        "canvas, #141416 sidebar, #1C1C1F composer, neutral charcoal bubbles, and a crisp white "
+        "circular send button) with clean rounded code cards and pill-style action chips.",
+        "Animated JARVIS wordmark & living Pearl Dot: added the bold centered JARVIS wordmark on "
+        "Home with staggered letter-reveal, metallic shimmer, and thinking wave animations beside "
+        "a blinking, cursor-tracking Pearl Dot that glows by voice state.",
+    ]},
     {"version": "0.13.3", "date": "2026-12-28", "items": [
         "Cleaner chat UI in Ink: docked the mic/speaker health pill neatly inside the top bar so it "
         "no longer floats over messages, moved the message hover action bar cleanly below each reply "
