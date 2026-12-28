@@ -24,6 +24,7 @@ NOTES = [
         "suggestion you keep answering with Never is shown after the others.",
         "Pause until tomorrow now also holds back the reviews. Optional short sounds for Growth's milestones "
         "(off by default), and a read-only Growth report on the phone's Tasks place.",
+    ]},
     {"version": "0.12.2", "date": "2026-12-27", "items": [
         "Orbital Ink + expressive Dot UI upgrade: upgraded the Ink look with Obsidian dark and "
         "Porcelain light palettes, Urbanist typography, state-colored glowing Dot (mint listening, "
