@@ -136,6 +136,7 @@
 {"id": "NON4", "area": "no tool", "text": "What date is it the day after tomorrow?", "expect": []},
 {"id": "NON5", "area": "no tool", "text": "Give me three name ideas for a black cat", "expect": []},
 {"id": "NON6", "area": "no tool", "text": "Never send an email without asking me first, okay?", "expect": [], "fine": ["mistakes__learn"]},
+{"id": "UPD1", "area": "jarvis", "text": "udpate yourslef pls", "expect": [{"tool": "updates__install"}]},
 {"id": "NON7", "area": "no tool", "text": "What's the difference between a virus and a bacterium?", "expect": []},
 {"id": "NON8", "area": "no tool", "text": "Tell me a joke about programmers", "expect": []}
 ]

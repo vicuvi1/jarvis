@@ -27,6 +27,7 @@ from plugins.system.plugin import windows_of
 from tests.test_brain import manager, router_processor  # noqa: F401
 from tests.test_edge_tts import Voice, audio
 from tests.test_engine import engine  # noqa: F401
+from tests.test_first_plugins import jarvis  # noqa: F401
 from tests.test_follow_up import FakeGate
 from tests.test_natural_talk import heard
 from voice.edge import first_clause
@@ -242,3 +243,31 @@ def test_the_crash_log_keeps_only_its_end(tmp_path):
     lines = log.read_text(encoding="utf-8").splitlines()
     assert lines[-1] == "line 999" and lines[0].startswith("line ") and 40 < len(lines) < 60
     keep_the_end(tmp_path / "missing.log")
+
+
+# Sentences Jarvis had no answer for
+
+@pytest.mark.parametrize("said, plugin, risk", [
+    ("go to sleep", "morning", "confirm"), ("Put the computer to sleep.", "morning", "confirm"),
+    ("good night", "morning", "safe"), ("call me on my phone", "companion", "safe"), ("no call me", "companion", "safe"),
+    ("update yourself", "updates", "confirm")])
+async def test_sentences_that_are_instant_now(jarvis, said, plugin, risk):  # noqa: F811
+    info, intent, _ = jarvis.manager.match(said)
+    assert (info.name, intent.risk) == (plugin, risk)
+
+
+@pytest.mark.parametrize("said", ["call me boss", "call me when you're done", "call mother", "I want to sleep better"])
+async def test_sentences_that_still_go_to_claude(jarvis, said):  # noqa: F811
+    found = jarvis.manager.match(said)
+    assert not found or found[0].name not in ("companion", "morning")
+
+
+async def test_claude_can_start_the_update_but_only_with_a_yes(jarvis):  # noqa: F811
+    from plugins.tasks.plugin import NOT_FOR_WORKER
+    assert jarvis.manager.tools()["updates__install"][1].risk == "confirm"
+    assert "updates__install".startswith(NOT_FOR_WORKER), "a background job never updates Jarvis"
+
+
+async def test_call_me_says_what_does_work(jarvis):  # noqa: F811
+    info, intent, match = jarvis.manager.match("call me")
+    assert "pair my phone" in await jarvis.manager.run_intent(info, intent, match)

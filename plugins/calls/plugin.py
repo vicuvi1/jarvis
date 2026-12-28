@@ -40,8 +40,8 @@ NO_PROVIDER = ("Real phone calls need a phone provider. Jarvis uses Telnyx: abou
                "work without all this.")
 WHICH_WAY = ("Phone calls aren't set up, but WhatsApp and Viber work (free). Ask the user which of the "
              "two, then call this again with via.")
-NO_NUMBER = ("I don't know {name}'s number yet. Ask the user for it, with the country code. I'll remember "
-             "it for the next call.")
+NO_NUMBER = ("I don't know {name}'s number yet. Ask the user for it. I'll remember it "
+             "for the next call.")
 MIC_NOT_USED = ("{app} didn't take my voice, so they couldn't hear me and I hung up. In {app}'s settings, "
                 "under audio, choose the default microphone (or \"CABLE Output\") and ask me again.")
 STILL_ON = "I couldn't end the call in {app}. Please hang up there yourself."

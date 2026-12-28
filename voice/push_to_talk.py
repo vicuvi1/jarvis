@@ -26,6 +26,9 @@ class PushToTalkGate(FrameProcessor):
     once: no waiting for silence. Pressing also interrupts Jarvis if it is speaking.
     """
 
+    raw_peak: float | None = None  # the last recording: its loudest moment before gain (dBFS)
+    secs = 0.0  # and how long it was
+
     def __init__(self, gain="auto", on_level=None):
         super().__init__()
         self.gain = gain
@@ -41,9 +44,6 @@ class PushToTalkGate(FrameProcessor):
         self.lead = 0  # samples from just before the key went down
         self.released_at: float | None = None
         self.trailing_ms = None
-        # The last recording as the microphone gave it: its loudest sample (dBFS) and its length.
-        self.raw_peak: float | None = None
-        self.secs = 0.0
         # Why the last turn ended: "key" (released), "cancelled" (Mute), and for a turn without
         # the key (voice/wake_word.py) "smart_turn", "silence", "hesitation_wait", "no_speech",
         # "limit" or "not_my_voice". Never what was said.

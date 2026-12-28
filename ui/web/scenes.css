@@ -458,6 +458,7 @@ body.ink #growth-status:not(:empty)::before, body.ink #desk .look-work .task-rin
   transition: background-color .28s ease, box-shadow .28s ease;
 }
 body.ink #growth-status:not(:empty)::before, body.ink-stage #stage-state::before { vertical-align: middle; margin-right: 9px; }
+body.ink-stage #stage-state { display: flex; align-items: center; justify-content: center; margin-top: 12px; }
 body.ink-stage #stage-state::before { width: 42px; height: 42px; box-shadow: 0 0 28px var(--dot-glow, #62e5b566); }
 body.ink #desk .look-work .task-ring svg { display: none; }
 body.ink #desk .look-work .task-ring::before { margin: 3px; }
