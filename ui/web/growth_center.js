@@ -65,6 +65,41 @@
     if (!data?.modes) return;
     revision = data.policy_revision;
     $("growth-tabs").hidden = $("growth-over").hidden = false;
+    const pulseEl = $("growth-pulse");
+    if (pulseEl && data.pulse) {
+      const p = data.pulse;
+      const card = (val, label) => {
+        const box = make("div", "growth-pulse-card");
+        box.append(make("strong", "", val), make("span", "", label));
+        return box;
+      };
+      pulseEl.replaceChildren(
+        card(p.understood_pct == null ? "—" : p.understood_pct + "%", "Understood cleanly (7d)"),
+        card(p.median_answer_ms == null ? "—" : span(p.median_answer_ms), "Median reply speed"),
+        card(p.clean_interrupts_pct == null ? "—" : p.clean_interrupts_pct + "%", "Clean interruptions"),
+        card(String(p.echo_caught || 0), "Self-echoes blocked"),
+      );
+    }
+    const learnedEl = $("growth-learned");
+    if (learnedEl) {
+      const proposals = data.proposals || [];
+      const learned = data.learned || [];
+      learnedEl.hidden = !proposals.length && !learned.length;
+      if (!learnedEl.hidden) {
+        const items = [];
+        for (const prop of proposals) {
+          items.push(row(prop.title, prop.reason, button("Apply", async () => {
+            if (await ask("apply_learning", {rule: prop}, true)) { say("Applied: " + prop.title); overview(); }
+          })));
+        }
+        for (const rule of learned) {
+          items.push(row("Learned · " + rule.title, clock(rule.applied_at), button("Undo", async () => {
+            if (await ask("undo_learning", {id: rule.id}, true)) { say("Undone: " + rule.title); overview(); }
+          })));
+        }
+        learnedEl.replaceChildren(make("h3", "", "Observe & Learn"), ...items);
+      }
+    }
     const news = data.since_seen.items;
     newest = news.length ? news[0].id : 0;
     $("growth-seen").hidden = !news.length;

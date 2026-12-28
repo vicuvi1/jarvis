@@ -120,12 +120,14 @@ $("ink-actions").onclick = () => {
 };
 
 const heroDot = document.querySelector("#hero .ink-face");
-if (heroDot) {
-  heroDot.addEventListener("click", (event) => {
-    event.stopPropagation();
-    heroDot.classList.remove("ink-poke");
-    void heroDot.offsetWidth;
-    heroDot.classList.add("ink-poke");
-    setTimeout(() => heroDot.classList.remove("ink-poke"), 600);
-  });
+const heroTalk = $("talk");
+function pokeHeroDot() {
+  if (!heroDot) return;
+  heroDot.classList.remove("ink-poke");
+  void heroDot.offsetWidth;
+  heroDot.classList.add("ink-poke");
+  setTimeout(() => heroDot.classList.remove("ink-poke"), 600);
+}
+if (heroTalk && heroDot) {
+  heroTalk.addEventListener("pointerdown", pokeHeroDot);
 }

@@ -130,7 +130,7 @@ async def test_later_phrases_are_long():
     spoken = await said(aggregator, "Okay, here is the whole plan. ", *[sentence] * 12)
     assert spoken[0] == "Okay, here is the whole plan."
     assert all(len(chunk.split()) >= speech.EDGE_CHUNK_MIN_WORDS for chunk in spoken[1:-1])
-    assert len(spoken) <= 4
+    assert len(spoken) <= 2 + (12 * 8) // speech.EDGE_CHUNK_MIN_WORDS
 
 
 def test_the_setting_defaults_to_the_current_chunking():

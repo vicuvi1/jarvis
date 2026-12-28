@@ -24,10 +24,21 @@ import aiohttp
 
 logger = logging.getLogger("jarvis.node_agent")
 
-DEFAULT_CAPABILITIES = ("info", "find_file", "lock")
+DEFAULT_CAPABILITIES = ("info", "find_file", "read_excerpt", "open_app", "media_control", "lock")
 RECONNECT_DELAYS = (2, 5, 10, 30)
 HEARTBEAT_SECS = 25
 MAX_FILE_HITS = 10
+MAX_EXCERPT_CHARS = 4000
+SAFE_ROOTS = ("Documents", "Downloads", "Desktop")
+SAFE_APPS = {
+    "notepad": ("notepad.exe", "open -a TextEdit", "gedit"),
+    "calculator": ("calc.exe", "open -a Calculator", "gnome-calculator"),
+    "chrome": ("chrome", "open -a 'Google Chrome'", "google-chrome"),
+    "edge": ("msedge", "open -a 'Microsoft Edge'", "microsoft-edge"),
+    "firefox": ("firefox", "open -a Firefox", "firefox"),
+    "spotify": ("spotify", "open -a Spotify", "spotify"),
+    "vscode": ("code", "open -a 'Visual Studio Code'", "code"),
+}
 DEFAULT_TOKEN_FILE = Path.home() / ".jarvis_node_token"
 VALID_PIN = re.compile(r"^\d{4,6}$")
 
@@ -37,6 +48,18 @@ def local_mac() -> str:
     if (node >> 40) & 1:
         return ""
     return ":".join(f"{(node >> shift) & 0xFF:02X}" for shift in range(40, -1, -8))
+
+
+def _is_in_safe_roots(target: Path) -> bool:
+    try:
+        resolved = target.expanduser().resolve()
+    except OSError:
+        return False
+    for folder_name in SAFE_ROOTS:
+        root = (Path.home() / folder_name).resolve()
+        if resolved.is_relative_to(root):
+            return True
+    return False
 
 
 def execute_action(action: str, args: dict) -> dict:
@@ -52,7 +75,7 @@ def execute_action(action: str, args: dict) -> dict:
         if not query:
             return {"ok": False, "result": "Missing query."}
         hits: list[str] = []
-        for folder_name in ("Documents", "Downloads", "Desktop"):
+        for folder_name in SAFE_ROOTS:
             root = Path.home() / folder_name
             if not root.is_dir():
                 continue
@@ -70,6 +93,43 @@ def execute_action(action: str, args: dict) -> dict:
         if not hits:
             return {"ok": True, "result": "No matching files found.", "data": []}
         return {"ok": True, "result": "\n".join(hits), "data": hits}
+    if action == "read_excerpt":
+        raw_path = str(args.get("path") or "").strip()
+        if not raw_path:
+            return {"ok": False, "result": "Missing path."}
+        target = Path(raw_path)
+        if not _is_in_safe_roots(target) or not target.is_file():
+            return {"ok": False, "result": "File is outside allowed folders (Documents/Downloads/Desktop) or not found."}
+        try:
+            text = target.read_text(encoding="utf-8", errors="replace")[:MAX_EXCERPT_CHARS]
+        except OSError as exc:
+            return {"ok": False, "result": f"Could not read file: {exc}"}
+        return {"ok": True, "result": text, "data": {"path": str(target.resolve()), "chars": len(text)}}
+    if action == "open_app":
+        app_name = str(args.get("name") or "").strip().lower()
+        if app_name not in SAFE_APPS:
+            return {"ok": False, "result": f"App '{app_name}' is not in the safe node allowlist."}
+        win_cmd, mac_cmd, lin_cmd = SAFE_APPS[app_name]
+        try:
+            if sys.platform == "win32":
+                subprocess.Popen([win_cmd], shell=False)
+            elif sys.platform == "darwin":
+                subprocess.Popen(mac_cmd.split(), shell=False)
+            else:
+                subprocess.Popen([lin_cmd], shell=False)
+        except OSError as exc:
+            return {"ok": False, "result": f"Could not open {app_name}: {exc}"}
+        return {"ok": True, "result": f"Opened {app_name}."}
+    if action == "media_control":
+        command = str(args.get("command") or "").strip().lower()
+        if command not in ("play_pause", "next", "previous"):
+            return {"ok": False, "result": "Unsupported media command. Use play_pause, next, or previous."}
+        if sys.platform == "win32":
+            import ctypes
+            vk = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1}[command]
+            ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
+            ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
+        return {"ok": True, "result": f"Sent media {command}."}
     if action == "lock":
         if sys.platform == "win32":
             import ctypes
@@ -104,11 +164,32 @@ async def pair_with_hub(hub_url: str, code: str, pin: str, name: str) -> str:
 
 
 def _save_token(path: Path, token: str):
-    path.write_text(token.strip() + "\n", encoding="utf-8")
+    clean = token.strip()
+    if path == DEFAULT_TOKEN_FILE:
+        try:
+            from core.secrets import Secrets
+            Secrets("node_agent").set("bearer_token", clean)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("OS credential vault unavailable for node token: %s", exc)
+    path.write_text(clean + "\n", encoding="utf-8")
     try:
         os.chmod(path, 0o600)
     except OSError:
         pass
+
+
+def _load_token(path: Path) -> str:
+    if path == DEFAULT_TOKEN_FILE:
+        try:
+            from core.secrets import Secrets
+            saved = Secrets("node_agent").get("bearer_token")
+            if saved:
+                return saved.strip()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("OS credential vault read failed for node token: %s", exc)
+    if path.is_file():
+        return path.read_text(encoding="utf-8").strip()
+    return ""
 
 
 async def run_node_agent(
