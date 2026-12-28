@@ -34,3 +34,39 @@ async def try_it(model: str, client=None) -> dict:
     if not said:
         return {"ok": False, "message": f"“{model}” didn't answer. Is Ollama running, and did you run “ollama pull {model}”?"}
     return {"ok": True, "message": f"It answered in {time.perf_counter() - began:.1f} s: {said[:120]}"}
+
+
+def private_answer(question: str, model: str) -> str:
+    """One typed turn, with no proxy, redirect, cloud fallback, tools, or Jarvis history."""
+    import http.client
+    import json
+    import re
+
+    refused = "No local answer. Check the saved Ollama model in Settings. No cloud fallback was used."
+    if (not isinstance(question, str) or not question.strip() or len(question) > 8000
+            or not isinstance(model, str) or not re.fullmatch(r"[\w.-]+(?:/[\w.-]+)*(?::[\w.-]+)?", model)
+            or model.lower().endswith(("-cloud", ":cloud"))):
+        return refused
+
+    def post(path, **values):
+        connection = http.client.HTTPConnection("127.0.0.1", 11434, timeout=TIMEOUT_SECS)
+        try:
+            connection.request("POST", path, json.dumps({"model": model, **values}),
+                               {"Content-Type": "application/json"})
+            response = connection.getresponse()
+            if response.status != 200:
+                return {}
+            data = json.loads(response.read(2_000_000))
+            return data if isinstance(data, dict) else {}
+        finally:
+            connection.close()
+
+    try:
+        info = post("/api/show")
+        if not info.get("model_info") or info.get("remote_host") or info.get("remote_model"):
+            return refused
+        reply = post("/api/generate", prompt=question, system=SYSTEM, stream=False,
+                     options={"num_predict": 500}).get("response")
+        return reply.strip() if isinstance(reply, str) and reply.strip() else refused
+    except (OSError, http.client.HTTPException, ValueError):
+        return refused

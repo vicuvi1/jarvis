@@ -2251,6 +2251,15 @@ $("bar-mic").addEventListener("change", (event) => {
   quickSetting("input_device", event.target.value === "" ? null : Number(event.target.value));
 });
 async function chooseBrain(brain) {
+  if (providersNow.brain && brain !== providersNow.brain) {
+    const provider = providersNow.providers.find(item => item.id === brain);
+    const destination = brain === "claude" ? "Anthropic (Claude)" :
+      provider ? [modelName(provider), provider.base_url].filter(Boolean).join(" · ") : brain;
+    if (!window.confirm(`Switch to ${destination}?\n\nFuture requests can include conversation history, file excerpts and tool results. Private chat also sends requests to the selected service.`)) {
+      renderProviders(providersNow);
+      return;
+    }
+  }
   hideBanner();
   renderProviders(await window.pywebview.api.choose_brain(brain));
 }
@@ -2415,3 +2424,30 @@ window.addEventListener("pywebviewready", async () => {
     $("claude-key").focus();
   }
 });
+
+// A separate input keeps local questions out of the normal composer, draft and history paths.
+{
+  const sheet = $("local-only"), input = $("local-only-input"), output = $("local-only-output");
+  let generation = 0;
+  $("local-only-open").onclick = () => sheet.showModal();
+  $("local-only-close").onclick = () => sheet.close();
+  sheet.addEventListener("close", () => {
+    generation++;
+    input.value = output.textContent = "";
+    $("local-only-send").disabled = false;
+  });
+  $("local-only-form").onsubmit = async event => {
+    event.preventDefault();
+    const turn = ++generation;
+    $("local-only-send").disabled = true;
+    output.textContent = "Waiting for Ollama…";
+    try {
+      const reply = await window.pywebview.api.private_local_question(input.value);
+      if (turn === generation) output.textContent = reply;
+    } catch {
+      if (turn === generation) output.textContent = "Local model unavailable. No cloud fallback.";
+    } finally {
+      if (turn === generation) $("local-only-send").disabled = false;
+    }
+  };
+}

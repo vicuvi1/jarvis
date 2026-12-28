@@ -1,6 +1,6 @@
 """Observe -> Learn closed loop for Growth 2.0.
 
-Computes the 4 user-facing Pulse metrics from local turn history and proposes
+Computes the user-facing Pulse metrics from local turn history and proposes
 safe, reversible, 1-click learning rules (custom words, voice speed, aliases)
 with exact previous-value snapshots for instant Undo.
 """
@@ -11,6 +11,7 @@ import sqlite3
 import statistics
 import time
 
+from core.latency import useful_result
 from core.settings import Settings
 
 LEARNED_SETTING = "growth_learned_rules"
@@ -33,29 +34,31 @@ def _table_columns(db: sqlite3.Connection, table: str) -> set[str]:
 
 
 def pulse_metrics(db: sqlite3.Connection, days: int = 7, now: float | None = None) -> dict:
-    """Compute 4 user-facing health metrics over the last `days` days."""
+    """Compute user-facing health metrics over the last `days` days."""
     now = time.time() if now is None else now
     since = now - days * 86400
+    empty_tail = {"p95_voice_ms": None, "p95_interrupt_ms": None, "voice_samples": 0, "interrupt_samples": 0}
     cols = _table_columns(db, "turns")
     if not cols:
         return {
             "days": days,
             "total_turns": 0,
             "understood_pct": None,
-            "median_answer_ms": None,
+            "median_answer_ms": None, **empty_tail,
             "tasks_ok_pct": None,
             "clean_interrupts_pct": None,
             "echo_caught": 0,
         }
 
     time_col = "ts" if "ts" in cols else ("created_at" if "created_at" in cols else ("at" if "at" in cols else None))
-    select_cols = [c for c in ("answered_by", "rating", "audio_ms", "llm_ms", "interrupt_ms", "actions") if c in cols]
+    select_cols = [c for c in ("answered_by", "rating", "audio_ms", "interrupt_ms", "answer_ms",
+                              "answer_output_ms", "output_ms", "endpoint_ms", "filler_ms") if c in cols]
     if not select_cols:
         return {
             "days": days,
             "total_turns": 0,
             "understood_pct": None,
-            "median_answer_ms": None,
+            "median_answer_ms": None, **empty_tail,
             "tasks_ok_pct": None,
             "clean_interrupts_pct": None,
             "echo_caught": 0,
@@ -76,6 +79,8 @@ def pulse_metrics(db: sqlite3.Connection, days: int = 7, now: float | None = Non
     total = len(rows)
     understood = 0
     answer_latencies: list[int] = []
+    voice, interruptions = [], []
+    rated = 0
     interrupts_total = 0
     interrupts_clean = 0
     echo_caught = 0
@@ -85,28 +90,34 @@ def pulse_metrics(db: sqlite3.Connection, days: int = 7, now: float | None = Non
         rating = row[idx["rating"]] if "rating" in idx else None
         if ans_by == "echo":
             echo_caught += 1
-        elif ans_by not in ("quiet", "backchannel") and rating != -1:
-            understood += 1
+        elif ans_by not in ("quiet", "backchannel", "noise") and rating in (-1, 1):
+            rated += 1
+            understood += int(rating == 1)
 
-        lat = row[idx["audio_ms"]] if "audio_ms" in idx else None
-        if lat is None and "llm_ms" in idx:
-            lat = row[idx["llm_ms"]]
-        if isinstance(lat, (int, float)) and lat > 0:
-            answer_latencies.append(int(lat))
+        timing = useful_result({"answered_by": ans_by, **dict(zip(select_cols, row, strict=True))})
+        if timing["ms"] is not None:
+            answer_latencies.append(timing["ms"])
+            if timing["start"] == "speech_end" and timing["end"] == "written":
+                voice.append(timing["ms"])
 
         ims = row[idx["interrupt_ms"]] if "interrupt_ms" in idx else None
         if isinstance(ims, (int, float)) and ims >= 0:
+            interruptions.append(ims)
             interrupts_total += 1
             if ims <= 400:
                 interrupts_clean += 1
 
-    meaningful = max(0, total - echo_caught)
+    def p95(values):
+        return sorted(values)[-1 - len(values) // 20] if len(values) >= 20 else None
+
     return {
         "days": days,
         "total_turns": total,
-        "understood_pct": round(100 * understood / meaningful) if meaningful else None,
+        "understood_pct": round(100 * understood / rated) if rated else None,
         "median_answer_ms": int(statistics.median(answer_latencies)) if answer_latencies else None,
-        "tasks_ok_pct": 100 if meaningful else None,
+        "tasks_ok_pct": None,
+        "p95_voice_ms": p95(voice), "p95_interrupt_ms": p95(interruptions),
+        "voice_samples": len(voice), "interrupt_samples": len(interruptions),
         "clean_interrupts_pct": round(100 * interrupts_clean / interrupts_total) if interrupts_total else None,
         "echo_caught": echo_caught,
     }

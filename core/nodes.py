@@ -218,10 +218,10 @@ class NodeHub:
         finally:
             self._pending.pop(req_id, None)
 
-    def resolve(self, req_id: str, payload: dict) -> bool:
+    def resolve(self, node_id: str, req_id: str, payload: dict) -> bool:
         """Complete a pending invoke() call when the device replies."""
         entry = self._pending.get(req_id)
-        if not entry:
+        if not entry or entry[0] != node_id:
             return False
         _, fut = entry
         if not fut.done():
@@ -235,8 +235,8 @@ class NodeHub:
         if kind == "ping":
             return {"type": "pong", "ts": time.time()}
         if kind == "result" and (req_id := str(data.get("id") or "")):
-            self.resolve(req_id, {
-                "ok": bool(data.get("ok", True)),
+            self.resolve(node_id, req_id, {
+                "ok": data.get("ok") is True,
                 "result": str(data.get("result") or ""),
                 "data": data.get("data"),
             })

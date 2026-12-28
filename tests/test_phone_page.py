@@ -1135,15 +1135,15 @@ def test_the_panel_on_the_pc_shows_the_steps_the_code_and_the_phones():
 async def test_design_choices_survive_reloading_the_phone(companion, app):  # noqa: F811
     def choose(phone):
         page = phone.page
-        for scene in ("orbit", "dawn", "focus"):
+        for scene in ("orbit", "dawn", "ink", "focus"):
             phone.open("settings")
             page.click(f"#scene-choice [data-scene={scene}]")
             phone.open("chat")
-            if scene == "orbit":
+            if scene in ("orbit", "ink"):
                 page.reload()
                 expect(page.locator("#connection")).to_have_text("Connected")
             assert page.get_attribute("html", "data-scene") == scene
-            assert page.locator("#voice-wave").is_visible() == (scene == "focus")
-            assert page.locator("#voice-scene").is_visible() == (scene != "focus")
+            assert page.locator("#voice-wave").is_visible() == (scene in ("focus", "ink"))
+            assert page.locator("#voice-scene").is_visible() == (scene in ("orbit", "dawn"))
             assert not phone.sticks_out()
     await use(companion, SMALLEST, choose)

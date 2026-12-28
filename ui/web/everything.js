@@ -13,6 +13,7 @@ const EVERYTHING_PLACES = [
   ["activity-button", "Activity", "Background jobs and what they did"],
   ["talk-log-button", "Talk log", "Every turn, what was heard, what went wrong"],
   ["spending-button", "Spent today", "What the AI cost, and your daily limit"],
+  ["local-only-open", "Local question", "Private typed question with Ollama on this PC"],
   ["privacy-button", "Private chat", "A chat that is not kept and uses no tools"],
   ["settings-button", "Settings", "Voice, keys, plugins and connections"],
 ];

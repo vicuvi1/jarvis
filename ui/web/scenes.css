@@ -278,8 +278,8 @@ body.focus.ink {
   }
   &:not(.at-home) #headline::before {
     content: ""; display: inline-block; width: 18px; height: 18px; flex: none; border-radius: 50%;
-    background: radial-gradient(ellipse 1.4px 2.6px at 37% 47%, var(--ink) 92%, transparent),
-                radial-gradient(ellipse 1.4px 2.6px at 63% 47%, var(--ink) 92%, transparent),
+    background: radial-gradient(ellipse 1.4px 2.6px at calc(37% + var(--eye-x,0%)) calc(47% + var(--eye-y,0%)), var(--ink) 92%, transparent),
+                radial-gradient(ellipse 1.4px 2.6px at calc(63% + var(--eye-x,0%)) calc(47% + var(--eye-y,0%)), var(--ink) 92%, transparent),
                 var(--dot-color);
     box-shadow: 0 0 12px var(--dot-glow);
     transition: background-color .25s ease, box-shadow .25s ease;
@@ -569,6 +569,22 @@ body.ink #growth-tabs [aria-selected=true] { box-shadow: inset 0 -2px var(--acce
 @keyframes ink-arrive { 0% { transform: translateY(-20px) scale(.7); } 50% { transform: scale(1.12, .83); } 75% { transform: translateY(-4px); } }
 @keyframes ink-say { from { transform: scale(calc(1.05 + var(--out-level,0)*.08), calc(.92 - var(--out-level,0)*.04)); } to { transform: scale(.94, calc(1.08 + var(--out-level,0)*.06)); } }
 @keyframes kimi-letter-in { 0% { opacity: 0; transform: translateY(14px) scale(.9); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
-@keyframes kimi-shimmer { 0%, 72%, 100% { background-position: 100% 0; } 86% { background-position: -60% 0; } }
+@keyframes kimi-shimmer { 0%, 72%, 100% { opacity: 1; } 86% { opacity: .72; } }
 @keyframes kimi-wave { 0%, 100% { transform: translateY(0); opacity: .82; } 50% { transform: translateY(-5px); opacity: 1; } }
 @keyframes kimi-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.88); } 97% { transform: scaleY(1.04); } }
+
+
+/* Keep warnings distinct even while a tool is active and motion is disabled. */
+body.focus.ink[data-state=error] { --dot-color: var(--dot-error); --dot-glow: #ff7a7a66; }
+body.focus.ink[data-state=error] #hero .ink-face { border-radius: 25%; }
+body.focus.ink[data-state=error]:not(.at-home) #headline::before { border-radius: 25%; }
+body.focus.ink:has(#confirm:not([hidden])) #headline::before,
+body.focus.ink:has(#confirm:not([hidden])) #hero .ink-face { outline: 2px solid var(--dot-need); outline-offset: 3px; }
+body.ink:is([data-motion=still],[data-graphics=minimal],[data-motion-budget=low]) :is(.kimi-wordmark span,.ink-face),
+body.ink:is([data-motion=still],[data-graphics=minimal],[data-motion-budget=low]) #headline::before {
+  animation: none !important; transform: none !important; transition: none !important;
+}
+#local-only { width: min(540px, 92vw); padding: 24px; }
+#local-only-input { width: 100%; min-height: 96px; margin-top: 14px; padding: 12px; }
+#local-only-output { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 36vh; overflow: auto; }
+#local-only footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }

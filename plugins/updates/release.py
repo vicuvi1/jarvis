@@ -69,13 +69,17 @@ def with_token(headers: dict, token: str) -> dict:
     return headers | {"Authorization": f"Bearer {token}"} if token else headers
 
 
+# Superseded releases without the corrected build/test gate, or missing merged fixes.
+WITHHELD = {(0, 12, 3), (0, 13, 0), (0, 13, 1)}
+
+
 def read_release(data: dict) -> Release | None:
     """GitHub's answer as a Release, None when its tag is not a version or it isn't for everyone
     yet. The installer fields stay empty unless the release has exactly the file we expect, with
     a size and a SHA-256."""
     tag = str(data.get("tag_name", "")).strip()
     version = version_numbers(tag)
-    if not version or data.get("draft") or data.get("prerelease"):
+    if not version or version in WITHHELD or data.get("draft") or data.get("prerelease"):
         return None
     release = Release(version, tag, notes=str(data.get("body") or "").strip()[:LONGEST_NOTES],
                       published=str(data.get("published_at") or "")[:10])
@@ -166,6 +170,8 @@ async def download(release: Release, folder: Path, token: str = "",
     """Downloads the release's installer into `folder` and returns it, checked. on_progress gets
     the bytes that are here. An installer from an earlier try is used again when it passes the
     check, and a part of one is completed."""
+    if release.version in WITHHELD:
+        raise UpdateError("This build has been withdrawn from automatic installation. Choose a newer version.")
     if not release.installer_url:
         raise UpdateError(f"Jarvis {as_text(release.version)} has no installer on GitHub yet.")
     folder.mkdir(parents=True, exist_ok=True)

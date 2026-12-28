@@ -16,6 +16,7 @@ import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -37,18 +38,30 @@ PHONE_STATE = {"device": "Invented phone", "private": False, "can_approve": Fals
                "push": False, "push_key": "", "jobs": [], "files": [], "app": "", "chat": []}
 
 
+def desktop_asset(route):
+    url = urlsplit(route.request.url)
+    root = (Path(__file__).resolve().parents[1] / "ui/web").resolve()
+    asset = (root / url.path.lstrip("/")).resolve()
+    if (url.scheme != "https" or url.netloc != "desktop.invalid" or not asset.is_relative_to(root)
+            or not asset.is_file() or asset.suffix == ".py"):
+        return route.abort()
+    return route.fulfill(path=asset)
+
+
 class Run:
     """Opens the pages a journey asks for. inject: text put into every page of that kind after it
     loaded, for showing that a journey notices a defect ("desktop": a script, "phone": a stylesheet)."""
 
     def __init__(self, playwright, pictures: Path | None = None, inject: dict | None = None, growth_answers=None, offline=False):
+        self.offline = offline
         self.browser = desktop_page.chromium(playwright, *(OFFLINE if offline else ()))
         self.pictures, self.inject, self.growth_answers = pictures, inject or {}, growth_answers
         self.taken = 0
 
     def desktop(self, width, height, reduced=False, state_settings=None, answers=None):
         state = desktop_page.initial_state(settings=state_settings) if state_settings else None
-        page, _ = desktop_page.open_page(self.browser, width=width, height=height, reduced=reduced, state=state, answers=answers)
+        page, _ = desktop_page.open_page(self.browser, width=width, height=height, reduced=reduced, state=state, answers=answers,
+                                         offline_route=desktop_asset if self.offline else None)
         page.set_default_timeout(STEP_MS)
         if self.inject.get("desktop"):
             page.add_script_tag(content=self.inject["desktop"])
@@ -58,6 +71,8 @@ class Run:
         context = self.browser.new_context(viewport={"width": width, "height": height}, has_touch=True, is_mobile=True,
                                            reduced_motion="reduce" if reduced else "no-preference", service_workers="block")
         context.route("**/*", answer)
+        if self.offline:
+            context.set_offline(True)
         page = context.new_page()
         page.add_init_script("localStorage.setItem('jarvis-token', 'invented-token-for-the-review-0000')")
         page.goto(PHONE_PAGE + "/")

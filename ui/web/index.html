@@ -83,6 +83,7 @@
       </div>
       <div class="places">
         <button id="talk-freely" type="button" class="place" aria-pressed="false" title="No key, no “Jarvis”. Just speak"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11v2m4-5v8m4-11v14m4-11v8m4-5v2"/></svg><span id="talk-freely-title">Let's talk</span></button>
+        <button type="button" class="place" id="local-only-open">Local question</button>
         <button id="privacy-button" type="button" class="place" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V8a6 6 0 0 1 12 0v2M5 10h14v10H5z"/></svg>Private chat</button>
         <button id="simple-button" type="button" class="place" title="Only your chats and the conversation (Ctrl + Shift + S)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>Simple chat window</button>
         <button id="stage-button" type="button" class="place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg>Big screen<b>F11</b></button>
@@ -120,7 +121,7 @@
       <button id="talk" class="talk-here" aria-label="Hold to talk"></button>
     </section>
     <div class="hero-words">
-    <h2 id="headline" class="now">Starting up…</h2>
+    <h2 id="headline" class="now" role="status" aria-atomic="true">Starting up…</h2>
     <p id="hint" class="hint">Loading voice models…</p>
     <span id="mic-health-pill" class="mic-health-pill ink-only" hidden></span>
     <button id="unmute" type="button" class="small" hidden>Turn the microphone on</button>
@@ -1185,6 +1186,18 @@
     </div>
   </aside>
 
+  <dialog id="local-only" class="keys-sheet" aria-labelledby="local-only-title">
+    <h2 id="local-only-title">Local question</h2>
+    <p class="note">One typed question to Ollama on this PC. No chat history, tools or cloud fallback.
+      This does not mute your microphone or change other chats. Use a trusted local Ollama installation.</p>
+    <form id="local-only-form">
+      <textarea id="local-only-input" aria-label="Local question" maxlength="8000" required autofocus
+        spellcheck="false" autocomplete="off" placeholder="Ask the local model…"></textarea>
+      <p id="local-only-output" role="status"></p>
+      <footer><button type="button" class="secondary" id="local-only-close">Clear and close</button>
+        <button type="submit" class="primary" id="local-only-send">Ask locally</button></footer>
+    </form>
+  </dialog>
   <dialog id="first-start" class="keys-sheet first-start" aria-labelledby="first-start-title">
     <div><h2 id="first-start-title">Welcome</h2><button id="first-start-close" type="button" class="icon-button" aria-label="Close the guide">×</button></div>
     <div id="first-start-body" class="first-start-body"></div>

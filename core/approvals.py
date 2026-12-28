@@ -137,6 +137,8 @@ class Approvals:
         """Close one approval and return it: the caller runs it on a yes. Any other state
         (no, expired, cancelled) calls declined."""
         action = self.get(approval_id)
+        if action and via in ("phone", "telegram") and not phone_may_answer(action.view()):
+            return None
         if action:
             self.close(action, state, via)
         return action

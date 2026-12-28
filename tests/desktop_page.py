@@ -102,7 +102,7 @@ def initial_state(**changes) -> dict:
 
 
 def open_page(browser, *, width=1280, height=820, scale=1.0, reduced=False, state=None,
-              clock=False, answers=None, classic=False):
+              clock=False, answers=None, classic=False, offline_route=None):
     """A new page with the app started (status idle). Returns (page, errors).
     clock: the page's timers only move with page.clock.run_for (to test the page resting)."""
     if classic:
@@ -112,6 +112,9 @@ def open_page(browser, *, width=1280, height=820, scale=1.0, reduced=False, stat
     context = browser.new_context(viewport={"width": width, "height": height},
                                   device_scale_factor=scale,
                                   reduced_motion="reduce" if reduced else "no-preference")
+    if offline_route:
+        context.route("**/*", offline_route)
+        context.set_offline(True)
     page = context.new_page()
     errors: list[str] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -120,7 +123,7 @@ def open_page(browser, *, width=1280, height=820, scale=1.0, reduced=False, stat
     page.add_init_script(API_STUB)
     if clock:
         page.clock.install()
-    page.goto(PAGE)
+    page.goto("https://desktop.invalid/index.html" if offline_route else PAGE)
     page.evaluate("window.dispatchEvent(new Event('pywebviewready'))")
     if clock:
         page.clock.run_for(100)

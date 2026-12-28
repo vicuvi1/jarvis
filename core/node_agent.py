@@ -4,20 +4,23 @@ over Tailscale HTTPS/WSS:
   python -m core.node_agent --hub https://mypc.tail123.ts.net:8766 --pair 123456 --pin 4829 --name "Laptop"
   python -m core.node_agent --hub https://mypc.tail123.ts.net:8766 --token ... --name "Laptop"
 
-Only executes explicitly whitelisted local capabilities (info, find_file, clipboard, lock) —
+Only executes explicitly whitelisted local capabilities (info by default, others via --allow) —
 never arbitrary shell commands.
 """
 import argparse
 import asyncio
 import getpass
+import hashlib
 import logging
 import os
 import platform
 import re
+import shlex
 import socket
 import subprocess
 import sys
 import uuid
+from collections import deque
 from pathlib import Path
 
 import aiohttp
@@ -101,7 +104,8 @@ def execute_action(action: str, args: dict) -> dict:
         if not _is_in_safe_roots(target) or not target.is_file():
             return {"ok": False, "result": "File is outside allowed folders (Documents/Downloads/Desktop) or not found."}
         try:
-            text = target.read_text(encoding="utf-8", errors="replace")[:MAX_EXCERPT_CHARS]
+            with target.open(encoding="utf-8", errors="replace") as stream:
+                text = stream.read(MAX_EXCERPT_CHARS)
         except OSError as exc:
             return {"ok": False, "result": f"Could not read file: {exc}"}
         return {"ok": True, "result": text, "data": {"path": str(target.resolve()), "chars": len(text)}}
@@ -114,7 +118,7 @@ def execute_action(action: str, args: dict) -> dict:
             if sys.platform == "win32":
                 subprocess.Popen([win_cmd], shell=False)
             elif sys.platform == "darwin":
-                subprocess.Popen(mac_cmd.split(), shell=False)
+                subprocess.Popen(shlex.split(mac_cmd), shell=False)
             else:
                 subprocess.Popen([lin_cmd], shell=False)
         except OSError as exc:
@@ -154,7 +158,7 @@ async def pair_with_hub(hub_url: str, code: str, pin: str, name: str) -> str:
     url = hub_url.rstrip("/") + "/api/pair"
     async with (
         aiohttp.ClientSession() as session,
-        session.post(url, json={"code": clean_code, "pin": clean_pin, "name": name}, timeout=aiohttp.ClientTimeout(total=15)) as resp,
+        session.post(url, allow_redirects=False, json={"code": clean_code, "pin": clean_pin, "name": name}, timeout=aiohttp.ClientTimeout(total=15)) as resp,
     ):
         data = await resp.json(content_type=None)
         if resp.status != 200 or not isinstance(data, dict) or not data.get("token"):
@@ -163,33 +167,39 @@ async def pair_with_hub(hub_url: str, code: str, pin: str, name: str) -> str:
         return str(data["token"])
 
 
-def _save_token(path: Path, token: str):
-    clean = token.strip()
+def _vault(hub: str):
+    from core.secrets import Secrets
+
+    scope = hashlib.sha256(hub.rstrip("/").encode()).hexdigest()
+    return Secrets(f"node_agent.{scope}")
+
+
+def _save_token(path: Path, token: str, hub: str):
     if path == DEFAULT_TOKEN_FILE:
-        try:
-            from core.secrets import Secrets
-            Secrets("node_agent").set("bearer_token", clean)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("OS credential vault unavailable for node token: %s", exc)
-    path.write_text(clean + "\n", encoding="utf-8")
-    try:
+        _vault(hub).set("bearer_token", token.strip())
+        return
+    # A custom token file is explicit opt-in. Restrict it before writing.
+    with open(path, "w", encoding="utf-8", opener=lambda name, flags: os.open(name, flags, 0o600)) as file:
         os.chmod(path, 0o600)
-    except OSError:
-        pass
+        file.write(token.strip() + "\n")
 
 
-def _load_token(path: Path) -> str:
+def _load_token(path: Path, hub: str) -> str:
     if path == DEFAULT_TOKEN_FILE:
-        try:
-            from core.secrets import Secrets
-            saved = Secrets("node_agent").get("bearer_token")
-            if saved:
-                return saved.strip()
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("OS credential vault read failed for node token: %s", exc)
-    if path.is_file():
-        return path.read_text(encoding="utf-8").strip()
-    return ""
+        return (_vault(hub).get("bearer_token") or "").strip()
+    return path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+
+
+async def _invoke(data, capabilities, recent, handler):
+    req_id = data.get("id")
+    action = data.get("action")
+    if not isinstance(req_id, str) or not req_id or len(req_id) > 128 or req_id in recent:
+        return {"ok": False, "result": "Missing, invalid or repeated request ID."}
+    if action not in capabilities:
+        return {"ok": False, "result": "Capability disabled on this node."}
+    recent.append(req_id)
+    args = data.get("args") if isinstance(data.get("args"), dict) else {}
+    return await asyncio.to_thread(handler, action, args)
 
 
 async def run_node_agent(
@@ -203,6 +213,7 @@ async def run_node_agent(
 ):
     """Connect outbound to the Jarvis Hub `/api/node/ws` endpoint and serve remote commands."""
     ws_url = hub_url.rstrip("/") + "/api/node/ws"
+    recent = deque(maxlen=1024)
     headers = {"Authorization": f"Bearer {token}"}
     attempt = 0
     while stop_event is None or not stop_event.is_set():
@@ -227,9 +238,7 @@ async def run_node_agent(
                     data = msg.json()
                     if data.get("type") == "invoke":
                         req_id = str(data.get("id") or "")
-                        action = str(data.get("action") or "")
-                        args = data.get("args") if isinstance(data.get("args"), dict) else {}
-                        outcome = await asyncio.to_thread(handler, action, args)
+                        outcome = await _invoke(data, capabilities, recent, handler)
                         await ws.send_json({"type": "result", "id": req_id, **outcome})
                 if ws.close_code == 4001:
                     logger.error("Hub revoked this device (code 4001). Re-pair with --pair <code>.")
@@ -259,11 +268,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Connect this device to your Jarvis Hub over Tailscale.")
     parser.add_argument("--hub", required=True, help="Jarvis Companion/Hub URL, e.g. https://mypc.tail123.ts.net:8766")
     parser.add_argument("--token", default=os.environ.get("JARVIS_NODE_TOKEN", ""), help="Paired device Bearer token")
-    parser.add_argument("--token-file", default=str(DEFAULT_TOKEN_FILE), help="File to load/save paired Bearer token")
+    parser.add_argument("--token-file", default=str(DEFAULT_TOKEN_FILE), help="Opt into a plaintext token file instead of the OS vault")
     parser.add_argument("--pair", default="", help="6-digit pairing code shown on the Jarvis PC")
     parser.add_argument("--pin", default="", help="4-6 digit PIN to set when pairing with --pair")
     parser.add_argument("--name", default=socket.gethostname(), help="Friendly name for this device")
     parser.add_argument("--kind", default="laptop", choices=("desktop", "laptop", "server", "pc"))
+    parser.add_argument("--allow", action="append", choices=DEFAULT_CAPABILITIES, default=[],
+                        help="Enable one additional capability on this node. Repeat as needed. Default is info only.")
     return parser
 
 
@@ -279,17 +290,20 @@ def main():
             pin = getpass.getpass("Choose a 4-6 digit PIN for this device: ").strip()
         try:
             token = asyncio.run(pair_with_hub(args.hub, args.pair, pin, args.name))
-            _save_token(token_path, token)
-            logger.info("Paired '%s' with Hub and saved token to %s", args.name, token_path)
+            _save_token(token_path, token, args.hub)
+            logger.info("Paired %r with Hub", args.name)
         except Exception as error:  # noqa: BLE001
             sys.exit(str(error))
-    elif not token and token_path.is_file():
-        token = token_path.read_text(encoding="utf-8").strip()
+    elif not token:
+        try:
+            token = _load_token(token_path, args.hub)
+        except Exception:  # noqa: BLE001
+            sys.exit("Credential vault unavailable. Unlock it or provide JARVIS_NODE_TOKEN.")
 
     if not token:
-        sys.exit("Pass --pair <code>, pass --token, or set JARVIS_NODE_TOKEN.")
+        sys.exit("Pair this hub with --pair <code> or set JARVIS_NODE_TOKEN. Older unscoped tokens require re-pairing.")
     try:
-        asyncio.run(run_node_agent(args.hub, token, args.name, args.kind))
+        asyncio.run(run_node_agent(args.hub, token, args.name, args.kind, tuple(dict.fromkeys(["info", *args.allow]))))
     except KeyboardInterrupt:
         pass
 

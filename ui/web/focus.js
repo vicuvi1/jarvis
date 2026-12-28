@@ -122,24 +122,61 @@ $("ink-actions").onclick = () => {
 const heroDot = document.querySelector("#hero .ink-face");
 const heroTalk = $("talk");
 const heroBox = $("hero");
+let pokeTimer;
 function pokeHeroDot() {
+  clearTimeout(pokeTimer);
   if (!heroDot) return;
   heroDot.classList.remove("ink-poke");
   void heroDot.offsetWidth;
   heroDot.classList.add("ink-poke");
-  setTimeout(() => heroDot.classList.remove("ink-poke"), 600);
+  pokeTimer = setTimeout(() => heroDot.classList.remove("ink-poke"), 600);
 }
 if (heroTalk && heroDot) {
   heroTalk.addEventListener("pointerdown", pokeHeroDot);
 }
 if (heroBox && heroDot) {
-  document.addEventListener("pointermove", (event) => {
-    if (!document.body.classList.contains("ink") || !document.body.classList.contains("at-home")) return;
-    const rect = heroDot.getBoundingClientRect();
-    if (!rect.width) return;
-    const dx = Math.max(-1, Math.min(1, (event.clientX - (rect.left + rect.width / 2)) / 260));
-    const dy = Math.max(-1, Math.min(1, (event.clientY - (rect.top + rect.height / 2)) / 220));
-    heroDot.style.setProperty("--eye-x", (dx * 6).toFixed(1) + "%");
-    heroDot.style.setProperty("--eye-y", (dy * 5).toFixed(1) + "%");
-  }, { passive: true });
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const headline = $("headline");
+  let frame, target, bounds, x, y;
+  const still = () => reducedMotion.matches ||
+    document.body.matches('[data-motion="still"],[data-graphics="minimal"],[data-motion-budget="low"]');
+  function centerEyes() {
+    cancelAnimationFrame(frame);
+    frame = bounds = null;
+    if (target) {
+      target.style.removeProperty("--eye-x");
+      target.style.removeProperty("--eye-y");
+    }
+  }
+  function gaze() {
+    frame = null;
+    if (still() || !document.body.classList.contains("ink")) return;
+    const home = document.body.classList.contains("at-home");
+    const next = home ? heroDot : headline;
+    if (next !== target) centerEyes();
+    target = next;
+    bounds ||= target.getBoundingClientRect();
+    if (!bounds.width) { bounds = null; return; }
+    const dx = (x - bounds.left - (home ? bounds.width / 2 : 9)) / 260;
+    const dy = (y - bounds.top - bounds.height / 2) / 220;
+    const offset = (n, scale) => (Math.max(-1, Math.min(1, n)) * scale).toFixed(1) + "%";
+    target.style.setProperty("--eye-x", offset(dx, 6));
+    target.style.setProperty("--eye-y", offset(dy, 5));
+  }
+  reducedMotion.addEventListener("change", () => { if (still()) centerEyes(); });
+  new MutationObserver(() => {
+    bounds = null;
+    if (still() || !document.body.classList.contains("ink")) centerEyes();
+  }).observe(document.body, {attributeFilter:["class", "data-motion", "data-graphics", "data-motion-budget"]});
+  const sizes = new ResizeObserver(() => { bounds = null; });
+  for (const item of [heroBox, heroDot, headline]) sizes.observe(item);
+  window.addEventListener("resize", () => { bounds = null; });
+  window.addEventListener("scroll", () => { bounds = null; }, true);
+  document.documentElement.addEventListener("pointerleave", centerEyes);
+  document.addEventListener("pointermove", event => {
+    if (event.pointerType === "touch" || !document.body.classList.contains("ink")) return;
+    x = event.clientX;
+    y = event.clientY;
+    frame ||= requestAnimationFrame(gaze);
+  }, {passive: true});
 }

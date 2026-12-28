@@ -1763,7 +1763,8 @@ class VoiceEngine:
                 self.turns.set(text=raw, answered_by="echo")
                 self.on_event({"type": "status", "value": "idle"})
                 return False
-            elif is_noise_filler(frame.text) and not self.approvals.open and not asked_question:
+            elif (is_noise_filler(frame.text) and not self.approvals.open and not asked_question
+                  and time.monotonic() >= getattr(self.gate, "follow_up_until", 0)):
                 self.interrupted_speech = False
                 self.turn = {}
                 self.turns.set(text=raw, answered_by="noise")
@@ -1965,7 +1966,10 @@ class VoiceEngine:
     async def _approval_from_phone(self, answer: dict):
         """Bus topic "answer_approval": the companion app or Telegram checked its PIN and the
         user's rules for remote approvals; logged with answered_via ("phone" or "telegram")."""
-        via = answer.get("via") if answer.get("via") in ("phone", "telegram") else "phone"
+        if (not isinstance(answer, dict) or not answer.get("id") or type(answer.get("yes")) is not bool
+                or answer.get("via", "phone") not in ("phone", "telegram")):
+            return
+        via = answer.get("via", "phone")
         await self._answer_approval(answer["id"], answer["yes"], via)
 
     async def _answer_approval(self, approval_id: str, yes: bool, via: str = "window"):
@@ -2218,9 +2222,7 @@ class VoiceEngine:
         self.on_event({"type": "status", "value": "thinking" if self.writing else "idle"})
         if isinstance(self.gate, WakeWordGate):
             self.gate.close_follow_up()
-            pair_lower = (getattr(self, "pair", "") or "").lower()
-            is_bt = any(w in pair_lower for w in ("buds", "airpod", "bluetooth", "hands-free", "headset", "wh-", "wf-"))
-            self.gate.guard_after_speaking(POST_SPEAK_BT_GUARD_SECS if is_bt else POST_SPEAK_GUARD_SECS)
+            self.gate.guard_after_speaking(playback_guard(getattr(self, "pair", "")))
             if self.claude_busy:
                 self._listen_while_thinking()
             self._listen_for_follow_up()
@@ -2232,6 +2234,17 @@ class VoiceEngine:
 POST_SPEAK_GUARD_SECS = 0.30
 POST_SPEAK_BT_GUARD_SECS = 0.45
 SELF_ECHO_WINDOW_SECS = 1.8
+
+
+def playback_guard(pair: str) -> float:
+    """Only shorten the acoustic tail for explicitly wired headphones."""
+    output = (pair or "").lower().split(" / ")[-1]
+    if any(w in output for w in ("buds", "airpod", "bluetooth", "hands-free", "wh-", "wf-")):
+        return POST_SPEAK_BT_GUARD_SECS
+    if ("headphones" in output or "headset" in output) and any(
+            w in output for w in ("wired", "3.5mm", "realtek")) and "wireless" not in output:
+        return 0.15
+    return POST_SPEAK_BT_GUARD_SECS if "headset" in output else POST_SPEAK_GUARD_SECS
 
 
 def is_self_echo(heard: str, spoken: str, elapsed_secs: float, speaking: bool = False) -> bool:

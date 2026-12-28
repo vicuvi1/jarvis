@@ -507,3 +507,18 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 :root[data-scene=orbit][data-theme=dark] { --accent: #8adfff; --accent-soft: #68caf51a; }
 :root[data-scene=dawn][data-theme=dark] { --accent: #ffb899; --accent-soft: #ff845719; }
 :root[data-scene=orbit][data-theme=light] { --accent: #125f9b; --accent-soft: #276dff12; }
+
+:root[data-scene=ink][data-theme=dark] {
+  --bg: #111112; --surface-1: #19191b; --surface-2: #222225; --accent: #f2f2f5;
+}
+#scene-choice { grid-template-columns: repeat(2, minmax(0,1fr)); grid-auto-flow: row; }
+:root[data-scene=ink] #call-shape i:nth-child(2),
+:root[data-scene=ink] :is(#hello, #connection)::before {
+  background: radial-gradient(ellipse 7% 15% at 37% 47%,var(--bg) 94%, transparent),
+              radial-gradient(ellipse 7% 15% at 63% 47%,var(--bg) 94%, transparent),currentColor;
+  border: none; border-radius: 50%;
+}
+:root[data-scene=ink] #call-shape i:nth-child(3) { display: none; }
+:root[data-scene=ink] :is(#hello, #connection)::before {
+  content: ""; display: inline-block; width: .94em; aspect-ratio: 1; vertical-align: -.08em; margin-right: .35em;
+}

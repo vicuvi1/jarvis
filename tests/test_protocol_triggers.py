@@ -176,3 +176,15 @@ async def test_old_routines_move_into_protocols(jarvis, monkeypatch):  # noqa: F
     assert "Set the volume to 5 percent" in asked[0]["prompt"]
     asked[0]["declined"]()
     await protocols.running
+
+
+async def test_calendar_protocol_does_not_catch_up_after_meeting(pc):  # noqa: F811
+    pc.plugin.save("meeting prep", VOLUME, extra={"triggers": [
+        {"kind": "schedule", "at": "07:30"},
+        {"kind": "event", "source": "calendar", "match": {}}]})
+    await pc.plugin.run_due(MONDAY_7)
+    await settle(pc)
+    await pc.plugin.run_due(datetime(2026, 12, 15, 8, 30))
+    await settle(pc)
+    assert len(pc.did) == 1
+    assert "skipped" in pc.jarvis.announced[-1]

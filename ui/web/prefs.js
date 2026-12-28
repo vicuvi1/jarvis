@@ -396,6 +396,19 @@ function drawGuide() {
   const [title, body] = GUIDE[guideStep];
   $("first-start-title").textContent = title;
   $("first-start-body").replaceChildren(...body());
+  if (guideStep === 0) {
+    const group = make("div", "guide-try");
+    for (const look of ["ink", "focus"]) {
+      const button = smallButton(look === "ink" ? "Ink · Pearl Dot" : "Focus · Wave", () => {
+        chooseLook(look);
+        drawGuide();
+        $("first-start-body").querySelector('[aria-pressed="true"]')?.focus();
+      });
+      button.setAttribute("aria-pressed", String(lookNow() === look));
+      group.append(button);
+    }
+    $("first-start-body").append(make("p", "note", "Choose your home screen"), group);
+  }
   $("first-start-place").textContent = `${guideStep + 1} of ${GUIDE.length}`;
   $("first-start-back").hidden = guideStep === 0;
   $("first-start-next").textContent = guideStep === GUIDE.length - 1 ? "Done" : "Next";

@@ -78,7 +78,7 @@ def test_only_what_a_walk_can_say_is_taken_from_its_answer(tmp_path):
     told = screens.walk(source(tmp_path), "setup", "b9", run=lambda *a: (0, answer))
     assert told["state"] == "walked" and told["findings"] == [] and told["rejected"] == 1
     assert told["checked"] == [{"check": "journey.find_openrouter", "what": "walked (800×720)", "reused": False, "state": "checked"}]
-    assert len(told["snapshot"]) == 12 and told["files"] == 5
+    assert len(told["snapshot"]) == 12 and told["files"] > 5  # includes the trusted harness
 
 
 def test_the_command_runs_the_copy_isolated_and_offline(tmp_path):
@@ -149,3 +149,16 @@ def test_a_seeded_defect_is_seen_before_a_stylesheet_fix_and_gone_after_it(tmp_p
     assert all(one["state"] == "checked" for one in told["base"]["checked"] + told["candidate"]["checked"])
     assert told["pictures"]["base"] and told["pictures"]["candidate"]
     assert os.listdir(tmp_path / "pictures" / "base") and os.listdir(tmp_path / "pictures" / "candidate")
+
+
+def test_untrusted_checkout_cannot_supply_the_runner_or_vault(tmp_path):
+    root = source(tmp_path)
+    (root / screens.SCRIPT).write_text("raise AssertionError('untrusted')", encoding="utf-8")
+
+    def inspect(command, tree, env, timeout, stop):
+        assert (tree / screens.SCRIPT).read_bytes() == (REPO / screens.SCRIPT).read_bytes()
+        assert not (tree / "core/one.py").exists()
+        assert "keyring" not in (tree / "core/secrets.py").read_text(encoding="utf-8")
+        return 0, json.dumps({"findings": [], "checked": [JOURNEY]})
+
+    assert screens.walk(root, "setup", run=inspect)["state"] == "walked"

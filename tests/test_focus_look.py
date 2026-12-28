@@ -196,3 +196,71 @@ def test_ink_companion_actions_and_voice(browser):
     assert page.is_hidden("#ink-actions") and page.is_hidden("#hero .ink-face")
     assert not errors
     page.context.close()
+
+
+def test_ink_eyes_respect_live_motion_preference(browser):
+    page, errors = open_page(browser, width=1280, height=820, reduced=False)
+    page.evaluate("chooseLook('ink')")
+    face = page.locator("#hero .ink-face")
+    face.wait_for(state="visible")
+    offset = "el => el.style.getPropertyValue('--eye-x')"
+    page.mouse.move(10, 100)
+    page.wait_for_function("document.querySelector('#hero .ink-face').style.getPropertyValue('--eye-x').startsWith('-')")
+    page.emulate_media(reduced_motion="reduce")
+    page.mouse.move(1200, 100)
+    page.wait_for_function("!document.querySelector('#hero .ink-face').style.getPropertyValue('--eye-x')",
+                           timeout=2000)
+    page.emulate_media(reduced_motion="no-preference")
+    page.mouse.move(1250, 100)
+    page.wait_for_function("parseFloat(document.querySelector('#hero .ink-face').style.getPropertyValue('--eye-x')) > 0")
+    page.evaluate("document.body.dataset.motion = 'still'")
+    assert not face.evaluate(offset)
+    assert not errors
+    page.context.close()
+
+
+def test_guide_offers_ink_without_changing_existing_choice(browser):
+    page, errors = open_page(browser, reduced=True)
+    page.evaluate("openGuide()")
+    page.get_by_role("button", name="Ink · Pearl Dot").click(timeout=3000)
+    assert page.is_visible("body.ink #hero .ink-face")
+    assert page.get_by_role("button", name="Ink · Pearl Dot").get_attribute("aria-pressed") == "true"
+    page.get_by_role("button", name="Focus · Wave").click(timeout=3000)
+    assert page.is_hidden("#hero .ink-face")
+    assert not errors
+    page.context.close()
+
+
+def test_local_question_is_isolated_and_cleared(browser):
+    page, errors = open_page(browser, reduced=True, answers={"private_local_question": "A local reply"})
+    page.set_default_timeout(4000)
+    page.fill("#ask-input", "Existing draft")
+    page.evaluate("document.getElementById('local-only-open').click()")
+    page.fill("#local-only-input", "Only for Ollama")
+    page.click("#local-only-send")
+    page.wait_for_function("document.getElementById('local-only-output').textContent === 'A local reply'")
+    page.click("#local-only-close")
+    page.wait_for_function("!document.getElementById('local-only-input').value")
+    assert page.input_value("#ask-input") == "Existing draft"
+    assert not errors
+    page.context.close()
+
+
+def test_ink_warning_shapes_and_provider_consent(browser):
+    page, errors = open_page(browser, reduced=True)
+    page.evaluate("chooseLook('ink')")
+    face = page.locator("#hero .ink-face")
+    page.evaluate("document.body.dataset.state='error'")
+    assert face.evaluate("el => getComputedStyle(el).borderRadius") == "25%"
+    page.evaluate("document.getElementById('confirm').hidden=false")
+    assert face.evaluate("el => getComputedStyle(el).outlineStyle") == "solid"
+    page.evaluate("""() => {
+        providersNow = {presets:{},brain:'claude', jobs_brain:'claude', accounts:[],
+            providers:[{id:'other',name:'Other',base_url:'https://example.org',model:'test'}]};
+        window.confirm = text => { window.lastConsent = text; return false; };
+        return chooseBrain('other');
+    }""")
+    assert "example.org" in page.evaluate("window.lastConsent")
+    assert not page.evaluate("window.calls.some(call => call[0] === 'choose_brain')")
+    assert not errors
+    page.context.close()

@@ -785,13 +785,13 @@ def populate_embeddings(conn: sqlite3.Connection, api_key: str, batch_size: int 
         batch = rows[start:start + batch_size]
         texts = [f"{title}\n{body}" for _, title, body in batch]
         vectors = embed_fn(texts, api_key)
-        for (doc_id, _, _), vec in zip(batch, vectors, strict=True):
-            conn.execute(
-                "UPDATE knowledge_docs SET embedding = ? WHERE doc_id = ?",
-                (_encode_vector(vec), doc_id),
-            )
-            written += 1
-    if written:
+        for (doc_id, title, body), vec in zip(batch, vectors, strict=True):
+            # A refresh may edit or remove a document while the network call is in flight.
+            written += conn.execute(
+                "UPDATE knowledge_docs SET embedding = ? WHERE doc_id = ? AND title = ? AND body = ? AND embedding IS NULL",
+                (_encode_vector(vec), doc_id, title, body),
+            ).rowcount
+    if rows:
         conn.commit()
     return written
 

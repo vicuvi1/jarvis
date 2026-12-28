@@ -77,9 +77,11 @@
         return box;
       };
       pulseEl.replaceChildren(
-        card(p.understood_pct == null ? "—" : p.understood_pct + "%", "Understood cleanly (7d)"),
+        card(p.understood_pct == null ? "—" : p.understood_pct + "%", "Positive ratings (7d)"),
         card(p.median_answer_ms == null ? "—" : span(p.median_answer_ms), "Median reply speed"),
         card(p.clean_interrupts_pct == null ? "—" : p.clean_interrupts_pct + "%", "Clean interruptions"),
+        card(p.p95_voice_ms == null ? "—" : span(p.p95_voice_ms), `Voice reply p95 · ${p.voice_samples || 0} samples (needs 20)`),
+        card(p.p95_interrupt_ms == null ? "—" : span(p.p95_interrupt_ms), `Interrupt p95 · ${p.interrupt_samples || 0} samples (needs 20)`),
         card(String(p.echo_caught || 0), "Self-echoes blocked"),
       );
     }

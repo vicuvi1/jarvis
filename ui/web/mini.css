@@ -47,3 +47,9 @@ body[data-motion=still] #open i, body.asking #open i { animation:none; }
 }
 @keyframes mini-arrive { from { transform:rotate(-125deg) scale(1.75); opacity:.2; } to { transform:rotate(0) scale(1); opacity:1; } }
 @keyframes mini-light { 0% { transform:scale(.15); } 55% { transform:scale(1.35); } 100% { transform:scale(1); } }
+#open i::after {
+  inset: 0;
+  background: radial-gradient(ellipse 8% 16% at 36% 47%,var(--surface-1) 94%,transparent),
+              radial-gradient(ellipse 8% 16% at 64% 47%,var(--surface-1) 94%,transparent), currentColor;
+}
+body[data-state=error] #open i { color:var(--danger, #ff7a7a); border-color:currentColor; border-radius:4px; }

@@ -415,9 +415,10 @@ class ProtocolsPlugin(BasePlugin):
             Tool(name="schedule",
                  description="Make a saved protocol run by itself at a time of day (\"every "
                              "weekday at 9, run work mode\"). time is 24-hour HH:MM. days: leave "
-                             "it out for every day.",
+                             "it out for every day. Set time_sensitive for meeting prep or expiring reminders.",
                  input_schema={"type": "object", "properties": {
-                     "name": {"type": "string"}, "time": {"type": "string"}, "days": DAYS_SCHEMA},
+                     "name": {"type": "string"}, "time": {"type": "string"}, "days": DAYS_SCHEMA,
+                     "time_sensitive": {"type": "boolean"}},
                      "required": ["name", "time"]},
                  handler=self.schedule_tool, risk="confirm",
                  confirm_prompt="Schedule the {name} protocol for {time}?"),
@@ -589,6 +590,8 @@ class ProtocolsPlugin(BasePlugin):
             return ToolResult(f"No protocol is called {clean_name(args['name'])!r}. Saved: "
                               f"{names}.", is_error=True)
         trigger = {"kind": "schedule", "at": args["time"].strip(), "days": args.get("days")}
+        if args.get("time_sensitive"):
+            trigger["catch_up"] = "skip_and_tell"
         return self.add_trigger(protocol, trigger, "schedule added") or ToolResult(
             f"Scheduled {protocol['name']} for "
             f"{triggers.schedule_text(self.find(protocol['name'])['triggers'][-1])}. "
@@ -845,17 +848,27 @@ class ProtocolsPlugin(BasePlugin):
                 what, moment, older = triggers.due(trigger, row[0] if row else None, now)
                 if what == "wait" or (what != "skip" and self.is_running()):
                     continue
+                # Claim the slot before any asynchronous announcement can re-enter run_due.
+                slot = moment.isoformat(timespec="minutes")
+                if not db.execute("INSERT INTO protocol_schedule_runs VALUES (?, ?) ON CONFLICT(key) "
+                                  "DO UPDATE SET last_run=excluded.last_run WHERE last_run < excluded.last_run",
+                                  (key, slot)).rowcount:
+                    continue
+                if what == "late":
+                    # Avoid replaying meeting prep after its live trigger or its meeting.
+                    recent = db.execute("SELECT 1 FROM protocol_event_runs WHERE key LIKE ? AND at >= ? AND at <= ?",
+                                        (f"{protocol['id']}|%", now.timestamp() - triggers.RATE_LIMIT_SECS,
+                                         now.timestamp())).fetchone()
+                    if recent or any(t.get("source") == "calendar" for t in protocol["triggers"]):
+                        what = "skip"
                 missed = older + ([moment] if what == "skip" else [])
                 if triggers.tells(trigger):
                     skipped += [f"{protocol['name']} at {when:%a %H:%M}" for when in missed]
+                if what != "skip":
+                    self.start(protocol["name"], "schedule", ask_first=asks_first(protocol["steps"]))
                 if what == "late":
                     await self.ctx.bus.publish("announce", "Late (Jarvis was asleep or closed): "
                                                            f"starting {protocol['name']}.")
-                if what != "skip":
-                    self.start(protocol["name"], "schedule",
-                               ask_first=asks_first(protocol["steps"]))
-                db.execute("INSERT OR REPLACE INTO protocol_schedule_runs VALUES (?, ?)",
-                           (key, moment.isoformat(timespec="minutes")))
         if skipped:
             await self.ctx.bus.publish("announce", "While Jarvis was asleep or closed I skipped: "
                                                    + ", ".join(skipped[-5:]) + ".")

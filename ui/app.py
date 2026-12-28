@@ -443,6 +443,11 @@ class Api:
         """The largest measured part of the recent answers, per route. No words, only times."""
         return explain_slow(why_slow(self._app.db))
 
+    def private_local_question(self, question: str) -> str:
+        from core.offline import private_answer
+
+        return private_answer(question, self._app.settings.get("offline_model"))
+
     def set_private(self, enabled: bool):
         if self._app.engine and type(enabled) is bool:
             self._app.engine.set_private(enabled)

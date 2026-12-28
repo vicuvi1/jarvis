@@ -291,13 +291,17 @@ class JarvisHub:
         """Execute or decline an approval answered remotely from Companion or Telegram."""
         if not isinstance(answer, dict) or not answer.get("id"):
             return
-        yes = bool(answer.get("yes"))
+        if type(answer.get("yes")) is not bool or answer.get("via", "phone") not in ("phone", "telegram"):
+            return
+        yes = answer["yes"]
         via = answer.get("via") if answer.get("via") in ("phone", "telegram") else "phone"
         action = self.manager.approvals.take(answer["id"], "yes" if yes else "no", via)
         if action and yes:
-            if action.request_id:
-                approved_request.set({"request_id": action.request_id, "channel": via})
-            result = await action.run()
+            token = approved_request.set({"request_id": action.request_id, "channel": via})
+            try:
+                result = await action.run()
+            finally:
+                approved_request.reset(token)
             await self.manager.bus.publish("announce", result)
 
     async def _on_ask(self, event):
@@ -479,7 +483,7 @@ class JarvisHub:
             approver = getattr(self, "approver", None)
             if approver is not None:
                 approved = await approver(full_name, tool.question(args), args, channel, request_id)
-                if not approved:
+                if approved is not True:
                     return "Cancelled: the user did not approve this action."
             else:
                 # Nobody could answer the question here: a yes from the phone or Telegram doesn't

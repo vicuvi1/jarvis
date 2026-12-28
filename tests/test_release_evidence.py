@@ -135,3 +135,12 @@ def test_an_engine_started_and_stopped_ten_times_leaves_no_coroutine_behind():
             voice.loop.close()
         gc.collect()
     assert [str(warning.message) for warning in caught if "never awaited" in str(warning.message)] == []
+
+
+def test_release_gate_covers_push_suite_and_screen_walks():
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    gate, installer = workflow.split("  installer:\n")
+    assert 'not slow and not needs_models and not needs_hardware and not network' in gate
+    assert "tests/test_growth_screens.py -m slow" in gate
+    assert "continue-on-error" not in gate and "contents: write" not in gate
+    assert "needs: [test-gate]" in installer and "always()" not in installer

@@ -34,7 +34,11 @@ function accountItem(account) {
   const item = make("li", "memory account");
   item.dataset.account = account.id;
   const text = make("div", "routine-text");
-  const local = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(account.base_url);
+  let local = false;
+  try {
+    const url = new URL(account.base_url);
+    local = ["http:", "https:"].includes(url.protocol) && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  } catch { /* An invalid address is never labelled local. */ }
   const key = account.has_key ? "Key saved in the Windows Credential Manager" : local ? "No key needed: it runs on this PC" : "No key saved";
   text.append(make("div", "provider-name", account.name),
     make("div", "routine-steps", `${account.base_url} · ${key} · ${when(account.tested)}`));

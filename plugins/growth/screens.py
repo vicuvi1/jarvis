@@ -9,8 +9,8 @@ the source, and reads back what it found:
     and a browser whose every request to the network ends at a dead address; the pages talk to a stand-in, never to this app;
   - nothing of the copy is imported into Jarvis. What comes back is JSON, checked field by field.
 
-This is a separate process with an empty profile, not a sandbox: what runs is the owner's own source, the same
-that the tests run. A candidate is never run this way; only its stylesheets are laid over the copy (`overlay`),
+This is a separate process with an empty profile, not a sandbox: the Python harness comes from the running
+installation. The selected checkout supplies static browser assets only. A candidate is never run this way; only its stylesheets are laid over the copy (`overlay`),
 where they run inside the browser and nowhere else.
 
 It works when Jarvis runs from source with Playwright installed. Otherwise `available` says what is missing
@@ -57,17 +57,29 @@ def browsers() -> str:
     return str(Path(home) / "ms-playwright") if home else ""
 
 
-def copy(root: Path, into: Path, overlay: Path | None = None) -> dict:
+def copy(root: Path, into: Path, overlay: Path | None = None, *, harness: Path | None = None) -> dict:
     """The source as a build would carry it, plus the pages, in `into`. {"digest", "files", "laid_over"}."""
     root, whole, count, laid = Path(root), hashlib.sha256(), 0, []
     wanted = [path for folder in source_policy.PURPOSES["manifest"]["folders"] for path in sorted((root / folder).rglob("*"))
               if path.is_file() and source_policy.allowed(root, path, "manifest")]
     pages = [path for folder in PAGES for path in sorted((root / folder).rglob("*")) if path.is_file() and not path.is_symlink()]
+    if harness is not None:
+        # Never import Python from a selected checkout, even for the baseline.
+        wanted = [path for folder in source_policy.PURPOSES["manifest"]["folders"]
+                  for path in sorted((harness / folder).rglob("*.py"))
+                  if source_policy.allowed(harness, path, "manifest")]
+        pages = [path for path in pages if path.suffix.lower() in
+                 {".js", ".css", ".html", ".svg", ".woff", ".woff2", ".ttf", ".png", ".jpg", ".webp", ".ico", ".json"}]
     for path in dict.fromkeys(wanted + pages):
-        name = path.relative_to(root).as_posix()
+        base = harness if harness and path.suffix == ".py" else root
+        if not path.resolve().is_relative_to(base.resolve()):
+            continue
+        name = path.relative_to(base).as_posix()
         source = path
         if overlay and path.suffix in LAID_OVER and name.startswith(PAGES) and (Path(overlay) / name).is_file():
             source = Path(overlay) / name
+            if source.is_symlink() or not source.resolve().is_relative_to(Path(overlay).resolve()):
+                raise ValueError("Candidate stylesheet must be inside its own tree")
             if source.read_bytes() != path.read_bytes():
                 laid.append(name)
         target = into / name
@@ -75,18 +87,24 @@ def copy(root: Path, into: Path, overlay: Path | None = None) -> dict:
         shutil.copyfile(source, target)
         whole.update(f"{name}\0{hashlib.sha256(target.read_bytes()).hexdigest()}\n".encode())
         count += 1
+    if harness is not None:
+        # The manifest deliberately excludes core/secrets.py. Keep the vault unreachable.
+        (into / "core/secrets.py").write_text(
+            "class Secrets:\n    def __init__(self, owner): pass\n    def get(self, key): return None\n", encoding="utf-8")
     return {"digest": whole.hexdigest(), "files": count, "laid_over": laid}
 
 
 def environment(profile: Path) -> dict:
     """What the walking process gets from this PC: where Windows and the browsers are, a profile of its own."""
     kept = {name: os.environ[name] for name in ENV_KEPT if name in os.environ}
+    if sys.platform == "linux":
+        kept.update(PYNPUT_BACKEND="dummy", PYSTRAY_BACKEND="dummy")
     for name in ("HOME", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
         kept[name] = str(profile / "home")
     for name in ("TEMP", "TMP"):
         kept[name] = str(profile / "temp")
-    if sys.platform == "win32" and "USERPROFILE" in os.environ:
-        kept["USERPROFILE"] = os.environ["USERPROFILE"]  # Microsoft Edge does not start to be driven without the real one
+    if sys.platform == "win32":
+        kept["USERPROFILE"] = str(profile / "home")
     for made in ("home", "temp"):
         (profile / made).mkdir(exist_ok=True)
     return kept | {"PLAYWRIGHT_BROWSERS_PATH": browsers(), "JARVIS_NO_WINDOWS_TASKS": "1", "PYTHONDONTWRITEBYTECODE": "1",
@@ -122,7 +140,7 @@ def walk(root, area: str = "all", build: str = "unknown", stop=lambda: False, pi
     with tempfile.TemporaryDirectory(prefix="jarvis-screens-") as folder:
         tree, profile = Path(folder) / "source", Path(folder) / "profile"
         profile.mkdir()
-        made = copy(Path(root), tree, overlay)
+        made = copy(Path(root), tree, overlay, harness=Path(__file__).resolve().parents[2])
         about = {"snapshot": made["digest"][:12], "files": made["files"], "laid_over": made["laid_over"]}
         command = [sys.executable, "-I", "-X", "utf8", str(tree / SCRIPT), "--area", area, "--offline"]
         if pictures:
