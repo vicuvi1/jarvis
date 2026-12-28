@@ -170,7 +170,8 @@ Anything else goes to Claude, which can use the same plugins ("what's the weathe
 this weekend?"). Small things you can easily take back happen at once: the volume, the lights,
 closing one app and locking the PC. Sending, deleting, paying, calling and shutting down ask for a
 yes, once, and only when it can really work. Settings > Voice > "Ask before small things too"
-brings the other questions back.
+brings the other questions back. When you talk while Jarvis does something, it finishes that; say
+"stop" to end it. Settings > What works shows what worked the last time and what isn't connected.
 
 **Study with flashcards.** Say "make flashcards about photosynthesis", or drop a PDF on the window and
 say "make flashcards from this". Then "quiz me on biology": Jarvis asks out loud and you answer out

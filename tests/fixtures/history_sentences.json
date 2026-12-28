@@ -23,7 +23,7 @@
     {"said": "Volume up", "goes_to": "system"},
     {"said": "Don't open it, just make a new one.", "goes_to": "claude"},
     {"said": "Make a PDF with my name in it and show it to me.", "goes_to": "claude"},
-    {"said": "Open the browser and put some music on.", "goes_to": "claude", "phase": 3},
+    {"said": "Open the browser and put some music on.", "goes_to": "claude"},
     {"said": "Close the music.", "goes_to": "media"},
     {"said": "Turn off the music", "goes_to": "media"},
     {"said": "Cancel my alarm", "goes_to": "timers"},

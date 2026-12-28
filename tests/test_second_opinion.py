@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 
 from core.db import add_history
@@ -59,9 +60,17 @@ async def test_a_question_in_the_sentence_a_refusal_and_no_question(jarvis, monk
 
     assert await say(jarvis, "Get a second opinion") == plugin_module(plugin).NO_QUESTION
     assert await say(jarvis, "Think harder") is None
+    thinking, think = asyncio.Event(), plugin.think
+
+    async def slowly(question):
+        await thinking.wait()
+        await think(question)
+
+    monkeypatch.setattr(plugin, "think", slowly)
     await say(jarvis, "Get a second opinion on whether I should rent or buy")
     assert await say(jarvis, "Ask a smarter model about taxes") == (
         "I'm still thinking about the last one. One moment.")
+    thinking.set()
     await plugin.running
     assert sent[0]["messages"][0]["content"] == "whether I should rent or buy"
     assert jarvis.announced == ["Second opinion: Rent."]

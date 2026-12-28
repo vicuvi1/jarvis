@@ -136,6 +136,15 @@ class CallsPlugin(BasePlugin):
             return None
         return NO_PROVIDER
 
+    async def test_connection(self) -> str | None:
+        """Everything a call needs, without ringing anybody."""
+        if problem := self.not_ready() or self.problem():
+            return problem
+        if self.phone_works():
+            return None
+        problems = [await asyncio.to_thread(apps.not_possible, app) for app in apps.APPS if apps.installed(app)]
+        return None if "" in problems else problems[0]
+
     # What Claude can call
 
     def tools(self) -> list[Tool]:

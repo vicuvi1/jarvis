@@ -187,6 +187,11 @@ class CompanionPlugin(BasePlugin):
         writer.close()
         return True
 
+    async def test_connection(self) -> str | None:
+        """Knocks on the phone app's own door on this PC."""
+        problem = self.not_ready() or self.problem()
+        return problem or (None if self.address and await self.answers() else "The phone app's page doesn't answer.")
+
     async def certificate(self, name: str) -> tuple[Path, Path] | None:
         """The user's own files from the settings, or the ones Tailscale makes for Jarvis."""
         own = [str(self.ctx.settings.get(key) or "").strip() for key in ("cert_file", "key_file")]

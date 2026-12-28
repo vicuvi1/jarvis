@@ -565,7 +565,7 @@
         <span class="settings-tabs-name" aria-hidden="true">What it can do</span>
         <button type="button" data-tab="ai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 14.1 9.9 21.5 12l-7.4 2.100L12 21.5l-2.1-7.400L2.5 12l7.4-2.100z"/></svg>AI</button>
         <button type="button" data-tab="models"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M14.500 3.500a5 5 0 0 0-4.700 6.700L3.500 16.500V20.500h4v-2.500h2.500v-2.500h2l1.800-1.800a5 5 0 1 0 .7-10.200zm1.500 3.500h.01"/></svg>Models &amp; API keys</button>
-        <button type="button" data-tab="connections"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></svg>Connections</button>
+        <button type="button" data-tab="connections"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></svg>What works</button>
         <button type="button" data-tab="plugins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/></svg>Plugins</button>
         <span class="settings-tabs-name" aria-hidden="true">Care</span>
         <button type="button" data-tab="data"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 7c0-4 14-4 14 0v10c0 4-14 4-14 0zM5 7c0 4 14 4 14 0M5 12c0 4 14 4 14 0"/></svg>Backup</button>
@@ -920,8 +920,9 @@
             <span class="switch"><input id="trust_wikipedia" type="checkbox"><span class="track"></span></span>
           </label>
         </section>
-        <header class="settings-head" data-tab="connections"><h3>Connections</h3><p class="note">The services Jarvis can use. Test makes one small real request; for phone notifications it sends you one.</p></header>
+        <header class="settings-head" data-tab="connections"><h3>What works</h3><p class="note">What Jarvis can do on this PC, from what really happened: the last time it was used, or the last test. A test makes one small request and changes nothing; for phone notifications it sends you one.</p></header>
         <section class="card" data-tab="connections">
+          <div class="connections-top"><p id="connections-count" class="note" role="status"></p><button id="connections-test" type="button" class="secondary small">Test everything</button></div>
           <div id="connections" class="connections"></div>
         </section>
         <header class="settings-head" data-tab="plugins"><h3>Plugins</h3><p class="note">Everything Jarvis can do. Open one to see what it does, sentences to try, and its settings.</p></header>

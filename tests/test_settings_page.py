@@ -91,10 +91,10 @@ def test_connections_say_what_is_missing(app, monkeypatch):
     ready = SimpleNamespace(not_ready=lambda: None, problem=lambda: None)
     broken = SimpleNamespace(not_ready=lambda: None, problem=lambda: "Telegram refused the token.")
     monkeypatch.setattr(app, "plugin", {"google": ready, "weather": ready, "telegram": broken}.get)
-    states = {one["key"]: (one["state"], one["note"]) for one in app.prefs.do("connections")}
-    assert states["claude"][0] == "connected" and states["weather"][0] == "connected" and states["todo"][0] == "off"
+    states = {one["key"]: (one["state"], one["text"]) for one in app.prefs.do("connections")}
+    assert states["claude"] == ("untried", "Ready, not used yet") and states["weather"][0] == "untried" and states["todo"][0] == "off"
     assert states["google"] == ("missing", "Sign in to Google")
-    assert states["telegram"] == ("missing", "Telegram refused the token.")
+    assert states["telegram"] == ("trouble", "Telegram refused the token.")
 
 
 def test_the_test_button_tells_the_truth(app, monkeypatch):
@@ -406,8 +406,14 @@ def test_plugins_are_one_line_each_until_opened(browser):
 def test_connections_modes_and_resets_ask_python(browser):
     page, errors = open_page(browser, width=1440, height=900, answers=answers())
     page.evaluate("openSettings('connections')")
-    page.locator(".connection").first.get_by_text("Test").click()
-    page.wait_for_function("document.querySelector('.connection-state').textContent === 'Claude answers.'")
+    assert page.locator(".connections-group").all_inner_texts() == [
+        "Needs attention", "Works", "Ready, not used yet", "Not connected", "Switched off"]
+    page.locator(".connection.works").first.get_by_text("Test").click()
+    page.wait_for_function("document.querySelector('.connection.works .connection-state').textContent === 'Claude answers.'")
+    page.click("#connections-test")
+    page.wait_for_function("window.calls.filter(call => call[1] === 'connections').length >= 2")
+    tested = [call[1] for call in prefs_calls(page) if call[0] == "test"]
+    assert tested == ["claude", "telegram", "calls", "claude", "weather", "media"]
     page.evaluate("showSettingsTab('modes')")
     page.locator("#mode-now").get_by_text("Night").click()
     page.evaluate("showSettingsTab('general')")

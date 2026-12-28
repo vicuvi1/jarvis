@@ -168,11 +168,12 @@ Haiku, easy to add many plugins over time.
   `voice/silence.py` takes that out before the voice and the window.
 - Noise (a turn without words): checking for words before interrupting doesn't work (the first
   second of a noise also transcribes to words), so Jarvis is cut off and then goes on:
-  `_on_nothing_heard` in `voice/engine.py` speaks the part already written but not spoken yet.
-  It never asks the model again (Phase 10: a second request could run a tool twice); if nothing
-  was written yet, or the written part was cut, the window says `NOISE_CUT_ANSWER`. A result for
+  `_on_nothing_heard` in `voice/engine.py` speaks the part already written but not spoken yet; when
+  nothing was written, Claude goes on (`NOISE_NOTE`, since 0.16.0: before, a second request could run a
+  tool twice; now a tool that began is never cancelled, see "Finish the job"). A result for
   a recording older than the newest turn is ignored (`waiting_for_words`). After two false cuts
-  in one reply it stops listening until that reply is over; the next turn resets the count.
+  in one reply it stops listening until that reply is over, and a third only shows `NOISE_CUT_ANSWER`; the
+  next turn resets the count.
 - Stop (Phase 10, states and cases in documentation/phases/phase-10-results.md): a Stop drops the
   audio of every speech request made so far (`stopped_contexts`: late network chunks, cached
   clips), forgets the replay and the noise recovery, and the router interrupts once more
@@ -1168,3 +1169,19 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
   just rang; without any, Claude gets it, because the wake-up alarm belongs to the morning plugin
 - A call asks "Call Ana on Viber?" once: `free_app` picks the app used last, and `cannot_place` checks the plan, the line, the app and the cable first
 - Tests never touch the real desktop: `this_pc_stays_as_it_is` in `tests/conftest.py` (closing and locking need no yes any more)
+
+## Finish the job and tell the truth (reliability plan phase 3, 0.16.0, tests/test_finish_the_job.py, tests/test_what_works.py)
+- Talking over Jarvis ends the answer and what it looks up, never an action (`brain/unfinished.py`, `ConfirmGate.unfinished`): every tool Claude
+  calls and every instant command runs through `Unfinished.run`, shielded from Pipecat's cancel. `is_lookup(name)` decides: `only_reads`
+  (core/work.py) or the list `LOOKUPS`. A new tool that only reads but whose name doesn't say so goes in that list; in doubt it is an action
+- `_action_over` (`voice/engine.py`) is told how it ended: the step on its own card and in the talk log (`late_result`), the result where Claude's
+  context said "CANCELLED" (`put_results`; until then `STILL_RUNNING`, so Claude never calls it again), and aloud only when it failed or has a
+  receipt, once nobody talks. "Stop" cancels it and shows "May have run", as before. In private chat nothing is told
+- After a noise the answer goes on by itself: at once, or when the actions that still run are over (`acting`, `Action.together`, one answer for all)
+- A phone question a turn at the PC cut off is asked again only when nothing was done for it yet; else the phone hears how it went (`_remote_waits`)
+- "Playing" and "Paused" are said after Windows shows it (`plays_now` in `plugins/media`); "put some music on" plays the usual music when the open
+  player doesn't start
+- Settings > What works (`core/what_works.py`, `SettingsTools.connections`): the last real use (tables `tool_calls`, `turns`) or the last Test of each
+  ability; never "works" because it is switched on. A new ability gets a line in `ABILITIES`. Only a plugin with a real `test_connection` or a line
+  in `TEST_READS` has a Test button. A failure that was the request's fault (`NOT_BROKEN`) doesn't count
+- Trying commands on the real PC: never open Notepad for it (Windows brings the user's old unsaved notes back), and never press a call button

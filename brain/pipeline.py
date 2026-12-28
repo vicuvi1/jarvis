@@ -70,6 +70,7 @@ from brain.prompts import (
 )
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
+from brain.unfinished import STILL_RUNNING, with_results
 from core import instant, providers
 from core.actions import STILL_GOING
 from core.approvals import SMALL_WORDS, approved_request, new_id
@@ -221,6 +222,8 @@ class RouterProcessor(FrameProcessor):
             if await self.handle(frame.text.strip(), local=local, typed=origin == "typed",
                                  can_approve=can_approve):
                 return
+            await self.put_results({action.call_id: STILL_RUNNING for action in self.confirm.unfinished.left
+                                    if action.call_id})
             frame.text = with_time_note(self.request or frame.text.strip())
             if unsure := frame.metadata.get("unsure"):
                 frame.text += f"\n[Low-confidence words: {', '.join(unsure[:6])}]"
@@ -299,6 +302,7 @@ class RouterProcessor(FrameProcessor):
             self.conversation.reset()
             if self.navigation:
                 self.navigation.reset()
+            self.confirm.unfinished.stop()
             self.on_handled("stop", "")
             await self.stop_playback()
             return True
@@ -614,6 +618,7 @@ class RouterProcessor(FrameProcessor):
     async def tell_outcome(self, text: str, running: asyncio.Future):
         """The user spoke again while the action they approved was running."""
         result = await running
+        self.on_handled("ran later", result)
         await self.add_to_context(f"{text}\n[The user confirmed. The action ran. Result: {result}]")
         said = result if result == STILL_GOING else (
             "Something went wrong with what you approved. Ask me for the details."
@@ -638,6 +643,12 @@ class RouterProcessor(FrameProcessor):
         self.on_say(reply)
         await self.add_to_context(user_text, reply)
         await self.push_frame(TTSSpeakFrame(reply, append_to_context=False))
+
+    async def put_results(self, results: dict[str, str]):
+        """Claude finds these results where the talking cut their tool calls off (by call id)."""
+        if results:
+            await self.push_frame(LLMMessagesTransformFrame(
+                transform=lambda messages: with_results(messages, results), run_llm=False))
 
     async def add_to_context(self, user_text: str, reply: str | None = None):
         messages = [{"role": "user", "content": user_text}]

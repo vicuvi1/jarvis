@@ -3,6 +3,7 @@ import re
 import time
 from collections.abc import Callable
 
+from brain.unfinished import Unfinished
 from core.approvals import VOICE_SECS, Approvals, PendingAction
 
 # Romanian too: "da", "sigur", "de acord", "da, trimite".
@@ -152,6 +153,7 @@ class ConfirmGate:
         self.unsure: list[str] = []
         # The "safe" tools Claude ran for this sentence, as (name, args, result) (core/instant.py)
         self.ran: list[tuple] = []
+        self.unfinished = Unfinished()  # what runs right now, and goes on when the user talks
         self.approvals.listeners.append(self.refresh)
 
     def with_doubt(self, prompt: str, details: str = "") -> str:

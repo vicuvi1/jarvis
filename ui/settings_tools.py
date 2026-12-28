@@ -17,10 +17,11 @@ from brain.intelligence import never_again
 from core import modes, offline, providers
 from core.backup import cloud_folders, last_backup
 from core.clipboard import set_clipboard_text
-from core.plugin import PluginSettings
+from core.plugin import BasePlugin, PluginSettings
 from core.secrets import Secrets
 from core.settings import CLAUDE_KEY, DEFAULTS, env_var
 from core.turns import RECORDINGS_DIR, read_samples, recording_path
+from core.what_works import ABILITIES, last_uses, verdict
 from plugins.memory.folder import JARVIS_FOLDER
 from ui.everything import catalog
 from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS
@@ -30,6 +31,11 @@ from voice.edge import EDGE_VOICES, EDGE_VOICES_RO
 from voice.my_voice import PRINT_FILE, forget, learn
 from voice.speech_plan import plan_speech
 
+# Asking for something small is the test of these; the other plugins test themselves.
+TEST_READS = {"google": "google__calendar_today", "todo": "todo__list", "weather": "weather__forecast",
+              "timers": "timers__list", "notes": "notes__list_notes", "system": "windows__list"}
+# Those of core/what_works.py that need an account or a key
+ACCOUNTS = {"google", "todo", "weather", "telegram", "phone", "companion", "money", "notion", "lights"}
 ACTIONS = {"values", "changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
            "set_voice", "modes", "save_mode", "switch_mode", "voice", "set_voice_extra", "learn_voice", "forget_voice",
            "dictated", "retype", "keep_haiku", "set_offline_model", "care", "backup_copy", "sync_folder", "sync_send",
@@ -114,28 +120,42 @@ class SettingsTools:
     # Connections
 
     def connections(self) -> list[dict]:
-        """What Jarvis can be connected to: {key, name, state ("connected", "off", "missing"), note}."""
+        """What Jarvis can do and whether it really works: {key, name, note (what it is for), state, text (why
+        we say so), test (it has a real one)}. state: "works" (it did, last time), "trouble" (it failed last
+        time, or has a problem now), "untried", "missing" (not set up) or "off" (core/what_works.py)."""
         missing = {one["plugin"]: one["text"] for one in self.app.missing_setup()}
-        found = [{"key": "claude", "name": "Claude", "note": "Answers you and does background tasks",
-                  "state": "connected" if env_var(CLAUDE_KEY) else "missing"}]
-        for key, name, note in (("google", "Google Calendar and Gmail", "Your events and email"),
-                                ("todo", "Todoist", "Your to-do list"), ("weather", "Weather", "Your city"),
-                                ("telegram", "Telegram", "Ask Jarvis from your phone"),
-                                ("phone", "Phone notifications (ntfy)", "Timers and finished tasks on your phone"),
-                                ("companion", "Phone app", "Jarvis's own page on your phone"),
-                                ("money", "Finance Helper", "Write down what you spend by voice"),
-                                ("notion", "Notion", "Save notes there"),
-                                ("lights", "Home Assistant", "Your lights and plugs")):
-            plugin = self.app.plugin(key)
-            if not plugin:
-                state = "off"
-            elif key in missing:
-                state, note = "missing", missing[key]
+        tests = self.app.settings.get("provider_tests")
+        uses = last_uses(self.app.manager.db)
+        has_key = bool(env_var(CLAUDE_KEY))
+        state, text = verdict(self.claude_answers(), tests.get("service.claude"), "Claude")
+        found = [{"key": "claude", "name": "Claude", "note": "Answers you and does background tasks", "test": has_key,
+                  "state": state if has_key else "missing", "text": text if has_key else "Paste your Claude API key"}]
+        for key, plugins, name, note in ABILITIES:
+            plugin, info = self.app.plugin(key), self.app.manager.plugins.get(key)
+            if not plugin and getattr(info, "status", "") == "failed":
+                state, text = "trouble", "It broke and is switched off until Jarvis starts again"
+            elif not plugin:
+                state, text = "off", "Switched off"
+            elif problem := missing.get(key) or plugin.not_ready():
+                state, text = "missing", problem
+            elif problem := plugin.problem():
+                state, text = "trouble", problem
             else:
-                problem = plugin.not_ready() or plugin.problem()
-                state, note = ("missing", problem) if problem else ("connected", note)
-            found.append({"key": key, "name": name, "state": state, "note": note})
+                state, text = verdict([uses[one] for one in plugins if one in uses], tests.get(f"service.{key}"), name)
+            found.append({"key": key, "name": name, "note": note, "state": state, "text": text,
+                          "test": state not in ("off", "missing") and self.has_test(key, plugin)})
         return found
+
+    def claude_answers(self) -> list[dict]:
+        """The newest answer of Claude, as a use (table turns)."""
+        db = self.app.manager.db
+        row = db and db.execute("SELECT ts, error FROM turns WHERE answered_by = 'Claude' AND reply IS NOT NULL "
+                                "ORDER BY id DESC LIMIT 1").fetchone()
+        return [{"ok": not row[1], "at": row[0], "why": ""}] if row else []
+
+    @staticmethod
+    def has_test(key: str, plugin) -> bool:
+        return key in TEST_READS or getattr(type(plugin), "test_connection", BasePlugin.test_connection) is not BasePlugin.test_connection
 
     def services(self) -> list[dict]:
         """Everything Jarvis has an account for, by what it does: [{group, rows}], each row {key, name,
@@ -189,10 +209,10 @@ class SettingsTools:
         kinds = {"google": "Sign-in with Google (OAuth)", "companion": "Pairing code on your phone", "weather": "No account"}
         links = [{"key": one["key"], "name": one["name"], "used": one["note"],
                   "kind": kinds.get(one["key"], "Key or token in the plugin's own settings"),
-                  "state": {"connected": "ready"}.get(one["state"], one["state"]),
-                  "source": "Kept by the plugin" if one["state"] == "connected" else "Set up in the plugin",
+                  "state": one["state"] if one["state"] in ("missing", "off") else "ready",
+                  "source": "Set up in the plugin" if one["state"] in ("missing", "off") else "Kept by the plugin",
                   "tested": tested.get(f"service.{one['key']}"), "go": {"plugin": one["key"]}}
-                 for one in self.connections() if one["key"] != "claude"]
+                 for one in self.connections() if one["key"] in ACCOUNTS]
         return [{"group": "Chat models", "rows": chat}, {"group": "Speech recognition", "rows": hearing},
                 {"group": "Speech output", "rows": speaking}, {"group": "Integrations", "rows": links}]
 
@@ -210,14 +230,12 @@ class SettingsTools:
         if key == "claude":
             problem = llm.key_problem(env_var(CLAUDE_KEY) or "")
             return {"ok": not problem, "text": problem or "Claude answers."}
-        reads = {"google": ("google__calendar_today", {}), "todo": ("todo__list", {}), "weather": ("weather__forecast", {})}
         plugin = self.app.plugin(key)
         if not plugin or not self.app.engine:
             return {"ok": False, "text": "That plugin is off."}
         try:
-            if key in reads:
-                name, args = reads[key]
-                result = self.app.engine.run(self.app.manager.run_tool(name, {**args, "background": True}))
+            if key in TEST_READS:
+                result = self.app.engine.run(self.app.manager.run_tool(TEST_READS[key], {"background": True}))
                 return {"ok": not result.is_error, "text": result.content.splitlines()[0][:200] if result.is_error else "It works."}
             problem = self.app.engine.run(plugin.test_connection())
         except Exception as error:  # noqa: BLE001 - the page says it in words

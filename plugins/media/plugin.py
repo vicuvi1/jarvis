@@ -25,6 +25,11 @@ from core import llm
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 NOTHING_PLAYING = "Nothing is playing right now."
+NOTHING_OPEN = "No player is open. Say “put some music on” for your usual music."
+DIDNT_START = "I pressed play, but nothing started."
+STILL_PLAYS = "I pressed pause, but it still plays."
+NO_ANSWER = "Windows' media controls don't answer right now, so I couldn't do that."
+FLIPS_WITHIN_SECS = 1.5  # a player shows that it plays or paused a moment after the button
 ACTIONS = {
     "play": ("try_play_async", "Playing."),
     "pause": ("try_pause_async", "Paused."),
@@ -100,6 +105,14 @@ class MediaPlugin(BasePlugin):
         self.media_loop.call_soon_threadsafe(self.media_loop.stop)
         await self.client.close()
 
+    async def test_connection(self) -> str | None:
+        """Only asks Windows which player is open; nothing is played."""
+        try:
+            await self.session()
+        except TimeoutError:
+            return NO_ANSWER
+        return None
+
     async def find_song(self, query: str) -> tuple[str, str] | None:
         """(video id, title) of the first YouTube video for the words. Found once, it comes
         from memory the next time."""
@@ -166,8 +179,11 @@ class MediaPlugin(BasePlugin):
 
     async def some_music(self, match: IntentMatch) -> str:
         """ "Put some music": go on with what is open, or play the user's usual music."""
-        if await self.session():
-            return await self.control("play")
+        try:
+            if await self.session() and await self.control("play") == ACTIONS["play"][1]:
+                return ACTIONS["play"][1]
+        except TimeoutError:
+            pass  # play_song says itself that it can't tell
         return (await self.play_song(self.ctx.settings.get("usual_music")))[1]
 
     async def song_intent(self, match: IntentMatch) -> str:
@@ -187,16 +203,35 @@ class MediaPlugin(BasePlugin):
 
     @on_media_thread
     async def control(self, action: str) -> str:
-        session = await self.session()
-        if session is None:
-            if action == "play":
+        """Presses the button and says what then really happened."""
+        try:
+            session = await self.session()
+            if session is None:
+                if action != "play":
+                    return NOTHING_PLAYING
                 Controller().tap(Key.media_play_pause)
-                return "Playing."
-            return NOTHING_PLAYING
-        method, reply = ACTIONS[action]
-        if await within(getattr(session, method)()) is False:
-            return "The player didn't react to that."
-        return reply
+                return ACTIONS["play"][1] if await self.plays_now(True) else NOTHING_OPEN
+            method, reply = ACTIONS[action]
+            if action == "pause" and session.get_playback_info().playback_status != Status.PLAYING:
+                return NOTHING_PLAYING
+            if await within(getattr(session, method)()) is False:
+                return "The player didn't react to that."
+            if action in ("play", "pause") and not await self.plays_now(action == "play"):
+                return DIDNT_START if action == "play" else STILL_PLAYS
+            return reply
+        except TimeoutError:
+            self.ctx.log.warning("Windows' media controls don't answer")
+            return NO_ANSWER
+
+    async def plays_now(self, wanted: bool) -> bool:
+        """Whether something plays (or nothing does), looked at until it is as wanted."""
+        for _ in range(int(FLIPS_WITHIN_SECS / 0.1)):
+            session = await self.session()
+            playing = bool(session) and session.get_playback_info().playback_status == Status.PLAYING
+            if playing == wanted:
+                return True
+            await asyncio.sleep(0.1)
+        return False
 
     @on_media_thread
     async def playing(self) -> dict | None:
@@ -278,7 +313,8 @@ class MediaPlugin(BasePlugin):
         ]
 
     async def control_tool(self, args: dict) -> ToolResult:
-        return ToolResult(await self.control(args["action"]))
+        said = await self.control(args["action"])
+        return ToolResult(said, is_error=said not in (ACTIONS[args["action"]][1], NOTHING_PLAYING))
 
     async def play_song_tool(self, args: dict) -> ToolResult:
         playing, said = await self.play_song(args["query"])

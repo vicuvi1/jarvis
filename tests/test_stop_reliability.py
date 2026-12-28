@@ -37,7 +37,7 @@ from tests.test_engine import engine  # noqa: F401
 from tests.test_follow_up import FakeGate, make_gate
 from tests.test_interrupt import Seen, Talk
 from tests.test_wake_word import FakeTurnModel, FakeVad, frame
-from voice.engine import FALSE_CUTS_ALLOWED, NOISE_CUT_ANSWER
+from voice.engine import FALSE_CUTS_ALLOWED, NOISE_CUT_ANSWER, WRITE_AGAIN_NOTE
 from voice.push_to_talk import PushToTalkGate
 from voice.speech import WARM_CONTEXT
 from voice.wake_word import WakeWordGate
@@ -232,17 +232,23 @@ async def test_a_cough_by_key_or_while_idle_says_nothing(room):
     assert room.spoken == [] and room.model_calls == 0
 
 
-async def test_a_noise_while_claude_thinks_never_asks_claude_again(room):
-    """Superseded: the engine used to send LLMRunFrame. A second model call could start a
-    tool twice, so the noise only says that the answer was cut off."""
+async def test_a_noise_while_claude_thinks_lets_claude_go_on(room):
+    """Phase 10 only said that the answer was cut off, because a second model call could start a tool
+    twice. It can't any more: a tool that began goes on (0.16.0, tests/test_finish_the_job.py)."""
+    for call in range(1, FALSE_CUTS_ALLOWED + 1):
+        room.thinking()
+        room.open_by_voice()
+        await room.nothing()
+        assert room.model_calls == call and room.spoken == []
+        assert NOISE_CUT_ANSWER not in str(room.engine.events)
     room.thinking()
     room.open_by_voice()
     await room.nothing()
-    assert room.model_calls == 0 and room.spoken == []
+    assert room.model_calls == FALSE_CUTS_ALLOWED, "a noisy room doesn't ask for ever"
     assert {"type": "error", "message": NOISE_CUT_ANSWER, "outcome": "incomplete"} in room.engine.events
 
 
-async def test_a_noise_while_the_written_part_comes_never_asks_claude_again(room):
+async def test_a_noise_while_the_written_part_comes_lets_claude_write_it_again(room):
     room.engine._on_llm(LLMFullResponseStartFrame())
     room.engine._on_llm(LLMTextFrame("Here it is.\n---\n| a | b |"))
     room.engine.writing = True
@@ -250,18 +256,17 @@ async def test_a_noise_while_the_written_part_comes_never_asks_claude_again(room
     room.engine._on_audio(BotStartedSpeakingFrame())
     room.open_by_voice()
     await room.nothing()
-    assert room.model_calls == 0
-    assert {"type": "error", "message": NOISE_CUT_ANSWER, "outcome": "incomplete"} in room.engine.events
+    assert room.model_calls == 1 and WRITE_AGAIN_NOTE in str(room.sent[-1].messages)
 
 
-async def test_a_noise_while_a_tool_runs_starts_nothing(room):
+async def test_a_noise_before_a_tool_began_lets_claude_go_on(room):
     room.engine._on_llm(LLMFullResponseStartFrame())
     room.engine._on_llm(LLMTextFrame("Let me check."))
     room.engine._on_llm(FunctionCallsStartedFrame(function_calls=[]))
     room.engine._on_audio(BotStartedSpeakingFrame())
     room.open_by_voice()
     await room.nothing()
-    assert room.model_calls == 0 and room.spoken == []
+    assert room.model_calls == 1 and room.spoken == []
 
 
 # 2. A high-impact approval is waiting. Nothing but a clear yes from the user runs it.

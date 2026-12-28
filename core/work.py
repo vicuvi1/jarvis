@@ -154,7 +154,7 @@ class Work:
     def add_step(self, call_id: str, tool: str, args: dict):
         self.steps.append({"id": call_id, "title": step_title(tool), "detail": step_detail(args),
                            "status": "running", "started": time.time(), "secs": None,
-                           "writes": not only_reads(tool)})
+                           "tool": tool, "writes": not only_reads(tool)})
 
     def add_thought(self, text: str):
         """What the worker said between two steps, shown between them in the window."""

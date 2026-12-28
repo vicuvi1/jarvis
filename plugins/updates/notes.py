@@ -5,6 +5,16 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.16.0", "date": "2026-12-28", "items": [
+        "Jarvis finishes what it began. If you talk while it starts a song, makes a document or opens an app, that "
+        "goes on; only looking things up stops. It tells you when something failed or a file is ready. \"Stop\" still stops it.",
+        "A cough or a door no longer costs you the answer: Jarvis goes on with it by itself, and nothing runs twice.",
+        "It says \"Playing\" and \"Paused\" only after checking. When nothing starts, it says so, and \"put some music "
+        "on\" then plays your usual music.",
+        "New page Settings > What works: what worked the last time, what failed and why, and what isn't connected yet, "
+        "with a test for each and one button for all.",
+        "Something you asked from the phone is never done twice when you talk at the PC meanwhile.",
+    ]},
     {"version": "0.15.0", "date": "2026-12-28", "items": [
         "Jarvis asks at most once. Closing an app or a window and locking the PC happen at once, like the "
         "volume and the lights. Sending, deleting, paying, calling and shutting down always ask. You can bring "

@@ -203,7 +203,8 @@ async def test_weather_dashboard_card_shows_errors(jarvis, monkeypatch):
 class FakeMediaSession:
     """Stands in for the Windows media session of the app that is playing."""
 
-    def __init__(self, title="Yesterday", artist="The Beatles", status="playing"):
+    def __init__(self, title="Yesterday", artist="The Beatles", status="playing", reacts=True):
+        self.reacts = reacts
         self.info = SimpleNamespace(title=title, artist=artist)
         self.status = status
         self.calls = []
@@ -211,6 +212,8 @@ class FakeMediaSession:
     def __getattr__(self, name):
         async def control():
             self.calls.append(name)
+            if self.reacts and name in ("try_play_async", "try_pause_async"):
+                self.status = "playing" if name == "try_play_async" else "paused"
         return control
 
     async def try_get_media_properties_async(self):
@@ -253,8 +256,50 @@ async def test_play_with_nothing_open_presses_the_play_key(jarvis, monkeypatch):
     pressed = []
     use_media_session(jarvis, monkeypatch, None)
     monkeypatch.setattr(module, "Controller", lambda: SimpleNamespace(tap=pressed.append))
-    assert await say(jarvis, "Play") == "Playing."
+    assert await say(jarvis, "Play") == module.NOTHING_OPEN, "nothing began, so it isn't called playing"
     assert pressed == [module.Key.media_play_pause]
+    opened = []
+
+    async def opens():
+        opened.append(1)
+        return FakeMediaSession() if pressed[1:] else None
+
+    monkeypatch.setattr(jarvis.manager.plugins["media"].plugin, "session", opens)
+    assert await say(jarvis, "Play") == "Playing."
+
+
+async def test_play_and_pause_are_checked(jarvis, monkeypatch):
+    module = sys.modules["jarvis_plugin_media"]
+    monkeypatch.setattr(module, "FLIPS_WITHIN_SECS", 0.2)
+    use_media_session(jarvis, monkeypatch, FakeMediaSession(status="paused", reacts=False))
+    assert await say(jarvis, "Resume the music") == module.DIDNT_START
+    result = await jarvis.manager.run_tool("media__control", {"action": "play"})
+    assert result.is_error and result.content == module.DIDNT_START
+    assert await say(jarvis, "Pause the music") == module.NOTHING_PLAYING
+    use_media_session(jarvis, monkeypatch, FakeMediaSession(reacts=False))
+    assert await say(jarvis, "Turn off the music") == module.STILL_PLAYS
+
+    async def stuck():
+        raise TimeoutError
+
+    monkeypatch.setattr(jarvis.manager.plugins["media"].plugin, "session", stuck)
+    assert await say(jarvis, "Pause the music") == module.NO_ANSWER
+
+
+async def test_some_music_that_does_not_go_on_plays_the_usual_music(jarvis, monkeypatch):
+    module, plugin = sys.modules["jarvis_plugin_media"], jarvis.manager.plugins["media"].plugin
+    monkeypatch.setattr(module, "FLIPS_WITHIN_SECS", 0.2)
+    use_media_session(jarvis, monkeypatch, FakeMediaSession(status="paused", reacts=False))
+    asked = []
+
+    async def play_song(query):
+        asked.append(query)
+        return True, f"Playing {query}."
+
+    monkeypatch.setattr(plugin, "play_song", play_song)
+    assert await say(jarvis, "Put some music on") == f"Playing {plugin.ctx.settings.get('usual_music')}."
+    use_media_session(jarvis, monkeypatch, FakeMediaSession(status="paused"))
+    assert await say(jarvis, "Put some music on") == "Playing." and len(asked) == 1
 
 
 async def test_other_commands_with_nothing_open_say_nothing_is_playing(jarvis, monkeypatch):

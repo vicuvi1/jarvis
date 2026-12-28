@@ -60,19 +60,20 @@ from brain.mcp_servers import McpManager
 from brain.pipeline import add_mcp_tools, build_brain, ends_with_question
 from brain.romanian import is_romanian
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
+from brain.unfinished import Action, Unfinished, is_lookup
 from core import log, offline, providers
-from core.alerts import allowed
+from core.alerts import Alert, allowed
 from core.approvals import Approvals, new_id
 from core.build import build_id
 from core.failures import code_of
 from core.latency import MARKERS, NEW_TURN_MARKERS
 from core.loops import spawn
-from core.plugin import as_data
+from core.plugin import as_data, result_text
 from core.plugin_manager import PluginManager
 from core.replies import listed_sources, spoken_part, without_next_steps
 from core.turns import TurnLog
 from core.usage import log_usage
-from core.work import Work
+from core.work import Work, step_title
 from voice.audio import (
     CHECK_SILENT_DB,
     ENDPOINT_IDENTITY,
@@ -158,8 +159,11 @@ OWN_WORK = "tasks__"
 READ_AFTER_REPLY_SECS = 0.4
 LANGUAGE_CHANGED = {"ro": "Bine, vorbim în română.", "en": "Okay, English it is."}
 FALSE_CUTS_ALLOWED = 2
-# A noise cut off an answer that was not written yet (or its written part): asking the model
-# again could run a tool twice, so the user is told instead (phase 10).
+# A noise cut off an answer that was not written yet: Claude goes on with it, because a tool that began
+# is never cancelled but finishes (brain/unfinished.py). After a third noise the user is told instead.
+NOISE_NOTE = ("[A noise cut you off; the user said nothing. Go on with their last request. Never repeat a tool "
+              "call that already has a result.]")
+QUIET_WAIT_SECS = 30  # how long the outcome of an action waits for a quiet moment
 NOISE_CUT_ANSWER = "A noise cut off my answer. Please ask again."
 NOT_HEARD = "Didn't catch that. Try again."
 STILL_STARTING = "Jarvis is still starting. Try again."
@@ -254,6 +258,9 @@ class VoiceEngine:
         self.answer_marks = 0  # one number per answer whose first write is waited for
         self.request: dict = {}
         self.work: Work | None = None
+        self.left_works: list[Work] = []  # talked over, with an action that still runs
+        self.tool_cut_off = False
+        self.acting: list[Action] = []  # what ran when the user began to talk
         self.turns = TurnLog(manager.db, lambda: manager.app_settings.get("keep_recordings"),
                              keep_text=lambda: manager.app_settings.get("keep_history") is not False)
         self.private = False
@@ -796,6 +803,7 @@ class VoiceEngine:
             self.manager, api_key, self._on_reply, language, self.mcp, self._on_confirm,
             self.provider, self._on_handled, lambda: self.conversation, both=both,
         )
+        brain.router.confirm.unfinished.on_over = self._action_over
         brain.router.change_privacy = self.set_private
         brain.router.take_rest = self.take_rest
         brain.router.interrupt_on_stop = True
@@ -1210,11 +1218,22 @@ class VoiceEngine:
 
     def _remote_waits(self):
         """The user talks or types at the PC during a phone turn: the PC goes first and the
-        phone question is asked again after it."""
+        phone question is asked again after it, unless something was already done for it: that must
+        not happen twice, so the phone is told how it went."""
         self.answering_phone = False
-        if self.remote_turn:
-            self.remote_queue.appendleft(self.remote_turn)
-            self.remote_turn = None
+        cut, self.remote_turn = self.remote_turn, None
+        if not cut:
+            return
+        going_on = self._unfinished().of_request(cut["request_id"])
+        gate = getattr(getattr(self.brain, "router", None), "confirm", None)
+        done = [step_title(name).lower() for name, _, result in getattr(gate, "ran", [])
+                if not is_lookup(name) and not result.is_error]
+        if going_on:
+            going_on[-1].tell_phone = True
+        elif done:
+            spawn(self._publish_reply(self.reply_text.strip() or f"Done: {', '.join(done)}.", cut), "phone reply")
+        else:
+            self.remote_queue.appendleft(cut)
 
     def _phone_is_quiet(self) -> bool:
         """The answer to the phone's question is written there, not spoken at the PC."""
@@ -1377,6 +1396,9 @@ class VoiceEngine:
         self.reply_text, self.words_spoken = "", 0
         self.sources = []
         self.cut_off, self.ask_again, self.write_again, self.false_cuts = "", False, False, 0
+        self.tool_cut_off, self.acting = False, []
+        for action in self._unfinished().left:
+            action.together = []
         self._forget_replay()
 
     def _on_speech_failed(self, context_id: str, text: str, category: str, replay: bool):
@@ -1453,6 +1475,8 @@ class VoiceEngine:
         self.cut_off = "" if self.claude_busy else unspoken
         self.ask_again = (self.claude_busy and self.claude_silent and not self.tools_running
                           and not unspoken)
+        self.tool_cut_off = self.claude_busy and self.tools_running
+        self.acting = [action for action in self._unfinished().actions if not action.left]
         self.go_on_writing = (self.claude_busy and not self.claude_silent and not self.tools_running
                               and self.speaking)
 
@@ -1509,15 +1533,28 @@ class VoiceEngine:
 
     def _go_on(self, said: str = ""):
         """Carry on with the answer that was cut off: after a noise (a false cut), or after
-        "mm-hmm" (said), which is real speech and doesn't count as a false cut. After a noise
-        only text that was already written is spoken: the model is never asked again (a
-        second request could run a tool twice); the user is told the answer was cut off."""
+        "mm-hmm" (said), which is real speech and doesn't count as a false cut. Text that was already
+        written is spoken; else Claude goes on, once the action that still runs is over."""
         cut_off, ask_again, write_again = self.cut_off, self.ask_again, self.write_again
-        go_on_writing = said and self.go_on_writing
+        tool_cut_off, go_on_writing = self.tool_cut_off, said and self.go_on_writing
         self.cut_off, self.ask_again, self.write_again, self.go_on_writing = "", False, False, False
-        if not said and (ask_again or write_again):
+        acting, self.acting, self.tool_cut_off = self.acting, [], False
+        for action in acting:
+            action.together = acting
+        if any(not action.running.done() for action in acting):
+            if not said:
+                self.false_cuts += 1
+            self._answer_is_over()
+            self._back_to_window()
+            self.on_event({"type": "status", "value": "idle"})
+            return  # _action_over goes on from there
+        if not said and (ask_again or write_again or tool_cut_off) and self.false_cuts >= FALSE_CUTS_ALLOWED:
             self.on_event({"type": "error", "message": NOISE_CUT_ANSWER, "outcome": "incomplete"})
-            ask_again = write_again = False
+            ask_again = write_again = tool_cut_off = False
+        ask_again = ask_again or tool_cut_off
+        if ask_again:
+            for action in acting:
+                action.left = False  # Claude tells how it went
         if not cut_off and not ask_again and not write_again and not go_on_writing:
             self._answer_is_over()
             self._back_to_window()
@@ -1530,7 +1567,10 @@ class VoiceEngine:
             self.on_event({"type": "audio_event", "kind": "false_cut"})
         self.reply_given = True
         self.rest = ""
-        frame = LLMRunFrame()
+        if ask_again or write_again:
+            self._work_goes_on()
+        frame = LLMRunFrame() if said and not tool_cut_off else LLMMessagesAppendFrame(
+            messages=[{"role": "user", "content": NOISE_NOTE}], run_llm=True)
         if go_on_writing and not write_again and not cut_off:
             frame = LLMMessagesAppendFrame(
                 messages=[{"role": "user", "content": GO_ON_NOTE.format(said=said)}], run_llm=True)
@@ -1729,7 +1769,13 @@ class VoiceEngine:
             self.turns.set(heard=frame.text.strip())
 
     def _on_handled(self, kind: str, detail: str):
-        """The router dealt with it without Claude. "ran" follows "confirmed", with the result."""
+        """The router dealt with it without Claude. "ran" follows "confirmed", with the result; "ran
+        later" the same, when the user talked while it ran."""
+        if kind == "ran later":
+            failed = detail.startswith("Error: ")
+            self._end_left_step(lambda step: step.get("asked"), "error" if failed else "ok",
+                                detail[7:307] if failed else "")
+            return
         if kind == "ran":
             failed = detail.startswith("Error: ")
             status, problem = ("error", detail[7:307]) if failed else ("ok", "")
@@ -1761,17 +1807,23 @@ class VoiceEngine:
         self.work = Work("now", text)
 
     def _stop_work(self):
-        """The user speaks or types again, which interrupts what Claude was doing. A step that
-        was already running may still finish (or have finished): it is never shown as not done."""
-        if self.work and self.work.status == "working":
-            running = [step for step in self.work.steps if step["status"] == "running"]
-            for step in running:
-                step["status"] = "unknown"
-            if running:
-                self.work.finish("uncertain", MAY_HAVE_RUN)
-            else:
-                self.work.finish("cancelled")
-            self._show_work()
+        """The user speaks or types again, which interrupts what Claude was doing. Looking something up
+        ends with that; an action goes on, and its step ends when it does (_action_over). One we can't
+        follow is never shown as not done."""
+        if not self.work or self.work.status != "working":
+            return
+        running = [step for step in self.work.steps if step["status"] == "running"]
+        going_on = [step for step in running if step.get("asked") or self._unfinished().goes_on(step["id"])]
+        for step in running:
+            if step not in going_on:
+                step["status"] = "stopped" if is_lookup(step["tool"]) else "unknown"
+        if going_on:
+            self.left_works.append(self.work)
+        elif any(step["status"] == "unknown" for step in running):
+            self.work.finish("uncertain", MAY_HAVE_RUN)
+        else:
+            self.work.finish("cancelled")
+        self._show_work()
 
     def _show_work(self):
         """The window shows the steps under the request, from the first one on."""
@@ -1801,6 +1853,7 @@ class VoiceEngine:
         if status == "ok" and frame.function_name.startswith("web__"):
             self.sources = [*self.sources, *(one for one in listed_sources(result) if one not in self.sources)][:8]
         self.turns.action_result(frame.tool_call_id, status, problem)
+        self._end_left_step(lambda step: step["id"] == frame.tool_call_id, status, problem)
         if self.work:
             self.work.end_step(frame.tool_call_id, "asking" if was_parked(result) else status, problem,
                                reason=reason)
@@ -1978,6 +2031,82 @@ class VoiceEngine:
             self._after_stop()
         else:
             self._prepare_voice(frame.text)
+
+    def _unfinished(self) -> Unfinished:
+        gate = getattr(getattr(self.brain, "router", None), "confirm", None)
+        return getattr(gate, "unfinished", None) or Unfinished()
+
+    async def _action_over(self, action: Action):
+        """An action the user talked over has ended (brain/unfinished.py): the talk log, the window and
+        Claude hear how, then the user, if it matters. After a noise the answer goes on from here."""
+        result = action.result
+        status = "unknown" if action.stopped else "error" if result.is_error else "ok"
+        self.turns.late_result(action.call_id, status)
+        self._end_left_step(lambda step: step["id"] == action.call_id, status,
+                            result.content[:300] if status == "error" else "")
+        router = getattr(self.brain, "router", None)
+        if self.private or not router:
+            return
+        if action.call_id:
+            await router.put_results({action.call_id: result_text(result)})
+        if action.stopped:
+            return
+        if action.tell_phone:
+            text = action.told() or f"Done: {step_title(action.name).lower()}."
+            await self._publish_reply(text, action.request)
+        elif await self._quiet_moment() and action.left:
+            if action.said and result.content:
+                if action.together:
+                    self.reply_given, self.played_by = True, "recovery"
+                    await router.say(action.said, result.content)
+                else:
+                    await router.add_to_context(action.said, result.content)
+                    self._on_say(result.content, append_reply=False)
+            elif action.together:
+                await self._answer_after(action.together)
+            elif told := action.told():
+                await self.manager.bus.publish("announce", Alert(told, "job_done"))
+
+    async def _answer_after(self, actions: list[Action]):
+        """A noise cut off the answer while these ran, and nobody spoke: the last one asks Claude to go on."""
+        if any(not action.running.done() for action in actions):
+            return
+        for action in actions:
+            action.left = False
+        self.reply_given, self.rest, self.played_by = True, "", "recovery"
+        self._work_goes_on()
+        await self.brain.router.push_frame(LLMMessagesAppendFrame(
+            messages=[{"role": "user", "content": NOISE_NOTE}], run_llm=True))
+
+    def _work_goes_on(self):
+        if self.work and not self.work.open:
+            self.work.status = "working"
+
+    async def _quiet_moment(self) -> bool:
+        """Waits until nobody talks. False when that takes too long, or private chat began."""
+        for _ in range(QUIET_WAIT_SECS * 2):
+            if self.private or not self.brain:
+                return False
+            if self.status == "idle" and not self.claude_busy:
+                return True
+            await asyncio.sleep(0.5)
+        return False
+
+    def _end_left_step(self, which: Callable[[dict], bool], status: str, problem: str = ""):
+        """A step of a request the user talked over ended after all."""
+        for work in list(self.left_works):
+            ended = [step for step in work.steps if step["status"] == "running" and which(step)]
+            if not ended:
+                continue
+            for step in ended:
+                work.end_step(step["id"], status, problem)
+            if not any(step["status"] == "running" for step in work.steps):
+                self.left_works.remove(work)
+                states = {step["status"] for step in work.steps}
+                work.finish("uncertain" if "unknown" in states else "failed" if "error" in states else "done",
+                            MAY_HAVE_RUN if "unknown" in states else "")
+            if not self.private:
+                self.on_event({"type": "work", "work": work.snapshot()})
 
     def _after_stop(self):
         """The user said "stop", or "okay, thanks": Jarvis is silent already; listen for what they want instead."""

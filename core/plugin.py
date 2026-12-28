@@ -262,7 +262,7 @@ class BasePlugin:
         pass
 
     async def test_connection(self) -> str | None:
-        """The "Test" button in Settings > Connections: one small real request. Returns what is
+        """The "Test" button in Settings > What works: one small real request. Returns what is
         wrong in plain words, or None."""
         return self.not_ready() or self.problem()
 

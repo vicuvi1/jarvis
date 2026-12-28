@@ -2,6 +2,7 @@
 import sys
 import time
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -452,6 +453,9 @@ async def test_a_player_that_refuses_is_not_called_paused(jarvis, monkeypatch): 
     class Player:
         async def try_pause_async(self):
             return False
+
+        def get_playback_info(self):
+            return SimpleNamespace(playback_status=module_of(media).Status.PLAYING)
 
     async def session():
         return Player()

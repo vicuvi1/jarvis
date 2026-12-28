@@ -134,6 +134,20 @@ class TurnLog:
                 action |= {"status": status, "detail": detail}
         self.save()
 
+    def late_result(self, call_id: str, status: str):
+        """An action went on after its turn (brain/unfinished.py): its own row says how it ended."""
+        if self.turn and any(action["id"] == call_id for action in self.turn["actions"]):
+            return self.action_result(call_id, status)
+        if not self.db:
+            return
+        for turn_id, saved in self.db.execute("SELECT id, actions FROM turns WHERE text_kept = 1 "
+                                              "ORDER BY id DESC LIMIT 20").fetchall():
+            actions = json.loads(saved or "[]")
+            if found := [action for action in actions if action["id"] == call_id]:
+                found[0]["status"] = status
+                self.db.execute("UPDATE turns SET actions = ? WHERE id = ?", (json.dumps(actions), turn_id))
+                return
+
     def add_reply(self, text: str):
         """Not saved yet: replies arrive word by word. Call save() when one is complete."""
         if self.turn:

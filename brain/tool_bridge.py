@@ -22,6 +22,7 @@ from brain.prompts import (
     SKIP_WHEN_NOT_READY,  # noqa: F401
     _include_in_voice,
 )
+from brain.unfinished import Unfinished
 from core.actions import action_key
 from core.approvals import new_id
 from core.db import log_tool_call
@@ -190,6 +191,21 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=
         args = dict(params.arguments or {})
         request_id = getattr(confirm, "request_id", "") or new_id()
 
+        async def run_now():
+            """Runs it and gives Claude the result. An action goes on when the user talks meanwhile."""
+            async def hand_over(result: ToolResult):
+                if tool.risk != "confirm" and hasattr(confirm, "ran"):
+                    confirm.ran.append((full_name, args, result))
+                if result.image:
+                    params.context.transform_messages(without_pictures)
+                    await params.llm.push_frame(image_frame(result.image, params.tool_call_id))
+                await params.result_callback(result_text(result))
+
+            unfinished = getattr(confirm, "unfinished", None) or Unfinished()
+            await unfinished.run(source.run_tool(full_name, args), full_name, hand_over=hand_over,
+                                 call_id=getattr(params, "tool_call_id", ""),
+                                 request=getattr(source, "current_request", None))
+
         async def resolve() -> str:
             try:
                 return await asyncio.wait_for(tool.target(args), timeout=10)
@@ -215,7 +231,7 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=
                 return
             navigation = not tool.target and routine_navigation(full_name, args)
             if is_small(full_name, args, source) or (navigation and not confirm.voice_waiting):
-                await params.result_callback(result_text(await source.run_tool(full_name, args)))
+                await run_now()
                 return
             left_undone = "" if navigation or from_away(source) else confirm.make_room(full_name)
             if confirm.voice_waiting:
@@ -252,13 +268,7 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=
             log_tool_call(source.db, *full_name.split("__", 1), args, "refused: phone without PIN")
             await params.result_callback(f"Error: {SEE_SCREEN}")
             return
-        result = await source.run_tool(full_name, args)
-        if hasattr(confirm, "ran"):
-            confirm.ran.append((full_name, args, result))
-        if result.image:
-            params.context.transform_messages(without_pictures)
-            await params.llm.push_frame(image_frame(result.image, params.tool_call_id))
-        await params.result_callback(result_text(result))
+        await run_now()
 
     return handler
 

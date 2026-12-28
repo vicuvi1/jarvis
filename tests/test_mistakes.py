@@ -161,7 +161,7 @@ async def test_a_song_is_opened_and_checked_and_found_once(jarvis, monkeypatch):
 
 
 async def test_a_song_that_does_not_start_is_not_called_playing(jarvis, monkeypatch):  # noqa: F811
-    stopped = FakeMediaSession(title="Get Lucky (Official)", status="paused")
+    stopped = FakeMediaSession(title="Get Lucky (Official)", status="paused", reacts=False)
     use_youtube(jarvis, monkeypatch, [None, stopped])
     result = await jarvis.manager.run_tool("media__play_song", {"query": "get lucky"})
     assert result.is_error and "isn't playing yet" in result.content

@@ -6,7 +6,6 @@ import pytest
 from pipecat.frames.frames import (
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
-    LLMRunFrame,
     LLMTextFrame,
     TranscriptionFrame,
     TTSTextFrame,
@@ -18,7 +17,7 @@ from tests.test_brain import manager, router_processor  # noqa: F401
 from tests.test_engine import engine  # noqa: F401
 from tests.test_follow_up import FakeGate
 from voice.ducking import QUIET, MusicDucker
-from voice.engine import NOISE_CUT_ANSWER
+from voice.engine import NOISE_CUT_ANSWER, NOISE_NOTE
 
 SAVE = 'Should I update my memory to "my birthday is eleven August 2007"? Say yes or no.'
 
@@ -140,15 +139,18 @@ def test_a_noise_after_the_answer_says_nothing(talking):
     assert talking.pushed == [] and talking.events[-1] == {"type": "status", "value": "idle"}
 
 
-def test_a_noise_while_claude_thinks_never_asks_again_nor_while_a_tool_runs(talking):
-    """Phase 10 replaced "asks Claude again" (an LLMRunFrame): a second model request after a
-    noise could run a tool twice. Now the user is told and nothing is sent."""
+def test_a_noise_while_claude_thinks_or_before_a_tool_began_lets_claude_go_on(talking):
+    """Phase 10 sent nothing, because a second model request could run a tool twice. Since 0.16.0 a
+    tool that began goes on and its result is there, so Claude finishes the request."""
     noise(talking)
-    assert talking.pushed == []
+    assert [frame.run_llm for frame in talking.pushed] == [True]
+    talking.claude_busy = talking.tools_running = True
+    noise(talking)
+    assert len(talking.pushed) == 2 and NOISE_NOTE in str(talking.pushed[1].messages)
+    talking.claude_busy = True
+    noise(talking)
+    assert len(talking.pushed) == 2, "after two false cuts the user is told instead"
     assert {"type": "error", "message": NOISE_CUT_ANSWER, "outcome": "incomplete"} in talking.events
-    talking.tools_running = True
-    noise(talking)
-    assert talking.pushed == [] and not any(isinstance(frame, LLMRunFrame) for frame in talking.pushed)
 
 
 async def test_real_words_drop_the_old_answer(talking):

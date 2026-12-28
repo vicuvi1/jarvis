@@ -51,6 +51,8 @@ WS_EX_TOOLWINDOW = 0x80
 CLOSE_WAIT_SECS = 2.0
 # "Oh my god. Okay, close yourself.": an earlier sentence and small words may come first.
 BEFORE_QUIT = r"(?:.*[.,!?] +)?(?:(?:okay|ok|just|now|please|can you|could you|uh|um) )*"
+# "Open the browser and put some music on" is two things: Claude does both.
+AND_MORE = r".* and (?:play|put|start|set|turn|close|search|look|find|tell|show|make|write|send|go)\b"
 EVERYTHING = re.compile(r"everything|all(?: of)?(?: the| my| them| these| those)?(?: open)?"
                         r"(?: apps| windows| programs)?")
 LIST_INTRO = re.compile(r"^(?:the |these |those )?(?:following )?(?:apps|programs|windows)\b[:,]?\s*")
@@ -502,7 +504,7 @@ class SystemPlugin(BasePlugin):
                 examples=["Close Notepad"],
             ),
             Intent(
-                patterns=[r"(?:open|launch) (?P<app>(?!(?:it|this|that)\b)(?!" + REPORT + r").+)"],
+                patterns=[r"(?:open|launch) (?P<app>(?!(?:it|this|that)\b)(?!" + REPORT + r")(?!" + AND_MORE + r").+)"],
                 handler=self.open_intent,
                 examples=["Open Spotify", "Launch Notepad"],
             ),

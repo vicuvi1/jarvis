@@ -172,33 +172,57 @@ function goToSetting(one) {
 
 /* Connections */
 
-const CONNECTION_STATES = { connected: "Connected", missing: "Not set up", off: "Off" };
+const CONNECTION_GROUPS = [["trouble", "Needs attention"], ["works", "Works"], ["untried", "Ready, not used yet"],
+  ["missing", "Not connected"], ["off", "Switched off"]];
 
 function renderConnections(connections) {
-  $("connections").replaceChildren(...(connections || []).map((one) => {
-    const row = make("div", `connection ${one.state}`);
-    const text = make("div");
-    text.append(make("b", "", one.name), make("small", "", one.note));
-    const answer = make("span", "connection-state", CONNECTION_STATES[one.state]);
-    row.append(text, answer);
-    if (one.state === "connected") {
-      const test = smallButton("Test", async () => {
-        test.disabled = true;
-        answer.textContent = "Trying…";
-        const result = await prefs("test", one.key);
-        answer.textContent = result?.text || "It didn't answer.";
-        row.classList.toggle("bad", !result?.ok);
-        test.disabled = false;
-      });
-      row.append(test);
-    } else row.append(smallButton(one.state === "off" ? "Turn on" : "Set up", () => setUpConnection(one)));
-    return row;
-  }));
+  const all = connections || [];
+  const count = (state) => all.filter((one) => one.state === state).length;
+  $("connections-count").textContent = [[count("works"), "work"], [count("trouble"), "need attention"], [count("untried"), "not used yet"],
+    [count("missing"), "not connected"], [count("off"), "switched off"]].filter(([many]) => many).map((part) => part.join(" ")).join(" · ");
+  $("connections").replaceChildren(...CONNECTION_GROUPS.filter(([state]) => count(state)).flatMap(([state, title]) =>
+    [make("h4", "connections-group", title), ...all.filter((one) => one.state === state).map(connectionRow)]));
 }
 
+function connectionRow(one) {
+  const row = make("div", `connection ${one.state}`);
+  const text = make("div");
+  text.append(make("b", "", one.name), make("small", "", one.note));
+  const answer = make("span", "connection-state", one.text);
+  row.append(text, answer);
+  if (one.test) row.append(smallButton("Test", (event) => testConnection(one, row, answer, event?.target)));
+  if (one.state === "trouble" || !one.test && one.state !== "works" && one.state !== "untried")
+    row.append(smallButton({ off: "Turn on", missing: "Set up" }[one.state] || "Open", () => setUpConnection(one)));
+  row.connection = one;
+  return row;
+}
+
+async function testConnection(one, row, answer, button) {
+  if (button) button.disabled = true;
+  answer.textContent = "Trying…";
+  const result = await prefs("test", one.key);
+  answer.textContent = result?.text || "It didn't answer.";
+  row.classList.toggle("good", !!result?.ok);
+  row.classList.toggle("bad", !result?.ok);
+  if (button) button.disabled = false;
+}
+
+/* One after the other. Phone notifications are left out: that test sends one. */
+async function testAllConnections() {
+  const button = $("connections-test");
+  button.disabled = true;
+  for (const row of document.querySelectorAll("#connections .connection")) {
+    const one = row.connection;
+    if (one.test && one.key !== "phone" && row.isConnected) await testConnection(one, row, row.querySelector(".connection-state"));
+  }
+  renderConnections(await prefs("connections"));
+  button.disabled = false;
+}
+$("connections-test").addEventListener("click", testAllConnections);
+
 function setUpConnection(one) {
-  if (one.key === "companion" && one.state === "missing") return openYourPhone();
-  if (["claude", "google", "todo", "weather"].includes(one.key) && one.state === "missing") return openConnect(one.key);
+  if (one.key === "companion" && one.state !== "off") return openYourPhone();
+  if (["claude", "google", "todo", "weather"].includes(one.key) && one.state !== "off") return openConnect(one.key);
   goToSetting({ plugin: one.key, title: one.name });
 }
 

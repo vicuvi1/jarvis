@@ -23,9 +23,10 @@
 .hearing-words { color: var(--faint); }
 .message.user.hearing .bubble { background: none; border: 1px dashed var(--line-strong); }
 .connection-state { max-width: 45%; color: var(--faint); font-size: var(--fs-small); text-align: right; }
-.connection.connected .connection-state { color: var(--success); }
-.connection.missing .connection-state { color: var(--warning); }
-.connection.bad .connection-state { color: var(--danger); }
+.connection:is(.works, .good) .connection-state { color: var(--success); }
+.connection:is(.trouble, .bad) .connection-state { color: var(--danger); }
+.connections-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.connections-group { margin: 18px 0 2px; color: var(--faint); font-size: var(--fs-small); font-weight: 500; }
 
 /* The sections, with a small name above each group of them */
 .settings-tabs { overflow-y: auto; padding-top: 14px; }

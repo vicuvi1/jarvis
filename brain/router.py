@@ -111,10 +111,17 @@ class Router:
         tool = command and self.manager.tools().get(command["tool"])
         if not tool or tool[1].risk != "safe":
             return None
-        result = await self.manager.run_tool(command["tool"], dict(command["args"]))
+        result = await self.go_on(self.manager.run_tool(command["tool"], dict(command["args"])), command["tool"], text)
         if not instant.speakable(result):
             return None
         return RouterReply(result.content, plugin=tool[0].name)
+
+    async def go_on(self, work, name: str, text: str):
+        """Runs an instant command. It goes on when the user talks meanwhile (brain/unfinished.py)."""
+        unfinished = getattr(self.confirm, "unfinished", None)
+        if not unfinished:
+            return await work
+        return await unfinished.run(work, name, said=text, request=getattr(self.manager, "current_request", None))
 
     def follow_up(self, text: str) -> str:
         """ "And tomorrow?" after an instant answer: the sentence before with the new day, place or
@@ -156,13 +163,18 @@ class Router:
         found = [self.safe_match(part) for part in parts]
         if len(parts) < 2 or not all(match and match[1].quick for match in found):
             return None
-        replies = []
-        for match in found:
-            reply = await self.manager.run_intent(*match)
-            if reply is None and not replies:
-                return None
-            replies.append(reply or "")
-        return RouterReply(" ".join(filter(None, replies)), plugin=found[0][0].name)
+
+        async def run_all() -> str | None:
+            replies = []
+            for match in found:
+                reply = await self.manager.run_intent(*match)
+                if reply is None and not replies:
+                    return None
+                replies.append(reply or "")
+            return " ".join(filter(None, replies))
+
+        said = await self.go_on(run_all(), self.name_of(*found[0][:2]), text)
+        return None if said is None else RouterReply(said, plugin=found[0][0].name)
 
     def find(self, text: str):
         """The intent a sentence means: as it is, or with small words or sound-alikes put right."""
@@ -226,7 +238,7 @@ class Router:
                 request_id=getattr(self.confirm, "request_id", "") or "",
             ))
             return RouterReply(left_undone + prompt, needs_confirmation=True, plugin=info.name)
-        reply = await self.manager.run_intent(info, intent, match)
+        reply = await self.go_on(self.manager.run_intent(info, intent, match), tool_key, text)
         if (reply and info.name == "weather" and "city" not in match.groups
                 and reply.startswith(("Tomorrow:", "It's "))):
             self.forecast = (time.monotonic(), match.groups.get("place", ""),

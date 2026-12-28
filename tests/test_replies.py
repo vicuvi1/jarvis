@@ -18,7 +18,7 @@ from brain.router import Router
 from core.replies import split_reply, spoken_part
 from tests.test_brain import manager  # noqa: F401
 from tests.test_engine import engine  # noqa: F401
-from voice.engine import NOISE_CUT_ANSWER
+from voice.engine import WRITE_AGAIN_NOTE
 from voice.written import WrittenPart
 
 DOWN = FrameDirection.DOWNSTREAM
@@ -98,10 +98,9 @@ def test_a_question_asked_before_the_written_part_still_counts():
     assert spoken_part("---\nonly shown").strip() == ""
 
 
-def test_a_noise_while_writing_never_asks_claude_to_write_it_again(engine):  # noqa: F811
-    """Phase 10 replaced the WRITE_AGAIN_NOTE request after a noise: a second model request
-    could run a tool twice. The user is told; what was written goes back to Claude with the
-    next question as before."""
+def test_a_noise_while_writing_lets_claude_write_that_part_again(engine):  # noqa: F811
+    """Phase 10 only told the user; since 0.16.0 no tool can run twice (brain/unfinished.py), so the
+    table a cough cut off is written again."""
     pushed = []
 
     async def push_frame(frame):
@@ -120,6 +119,5 @@ def test_a_noise_while_writing_never_asks_claude_to_write_it_again(engine):  # n
 
     engine.run(nothing_heard())
     engine.run(nothing_heard())
-    assert pushed == []
-    assert {"type": "error", "message": NOISE_CUT_ANSWER, "outcome": "incomplete"} in engine.events
-    assert engine.brain.router.written == "| a"
+    assert [WRITE_AGAIN_NOTE in str(frame.messages) for frame in pushed] == [True], "once"
+    assert engine.brain.router.written == ""
