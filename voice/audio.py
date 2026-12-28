@@ -1,4 +1,6 @@
 """Microphone gain and the list of input devices."""
+import threading
+
 import numpy as np
 import pyaudio
 
@@ -283,9 +285,18 @@ def non_bluetooth_microphone(devices: list[dict]) -> dict | None:
     return None
 
 
+# PortAudio may not be started or ended by two threads at once: it crashed Jarvis when the window
+# listed the microphones while the voice engine was starting.
+PORTAUDIO = threading.Lock()
+
+
 def input_devices() -> list[dict]:
     """Microphones from Windows' default audio API (MME), as {"index", "name"}."""
-    audio = pyaudio.PyAudio()
+    with PORTAUDIO:
+        return list_inputs(pyaudio.PyAudio())
+
+
+def list_inputs(audio: pyaudio.PyAudio) -> list[dict]:
     try:
         host_api = audio.get_default_host_api_info()["index"]
         devices = []

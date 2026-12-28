@@ -15,7 +15,9 @@ calls need Telnyx (setting `provider`); calls in an app need the app and VB-CABL
 presses the buttons. Both keep the same rules: the plan, the yes, the guard, the limits.
 """
 import asyncio
+import ctypes
 import json
+import sys
 import time
 
 from brain.calls import CallSession, PlanError, make_plan, plan_preview, status_of, summarize
@@ -59,6 +61,14 @@ MISSED_LOOKS = 3
 VOICE_WAIT_SECS = 6
 NO_VOICE = "the app didn't use my voice"
 KEEP_DAYS_DEFAULT = 30
+
+
+def home_region() -> str:
+    """The country Windows is set to ("MD"), or "" on other systems."""
+    if sys.platform != "win32":
+        return ""
+    name = ctypes.create_unicode_buffer(16)
+    return name.value if ctypes.windll.kernel32.GetUserDefaultGeoName(name, len(name)) else ""
 
 
 def plan_row(row) -> dict | None:
@@ -133,7 +143,8 @@ class CallsPlugin(BasePlugin):
             "to": {"type": "object", "properties": {
                 "name": {"type": "string"},
                 "number": {"type": "string", "description": (
-                    "With country code. Leave it out if you don't know it: numbers called before are "
+                    "As the user said it; a number from their own country needs no country code. "
+                    "Leave it out if you don't know it: numbers called before are "
                     "found by name. Never guess one.")}}},
             "via": {"type": "string", "enum": ["phone", "whatsapp", "viber"], "description": (
                 "What the user said: \"on WhatsApp\", \"on Viber\" (both free), else phone")},
@@ -189,8 +200,10 @@ class CallsPlugin(BasePlugin):
         return self.ctx.settings.get("provider") == "telnyx" and bool(self.key())
 
     def known_number(self, name: str) -> str:
-        """The number of the last call that really went to somebody with this name, or ""."""
-        rows = self.ctx.store.execute("SELECT plan FROM calls WHERE started IS NOT NULL ORDER BY started DESC")
+        """The number of the last call the user said yes to for somebody with this name, or "". One
+        that didn't get through ("failed") counts too, after those that did: the number was right."""
+        rows = self.ctx.store.execute("SELECT plan FROM calls WHERE started IS NOT NULL OR status = 'failed' "
+                                      "ORDER BY started IS NULL, started DESC, created DESC")
         for (plan,) in rows:
             to = json.loads(plan).get("to") or {}
             if name and str(to.get("name", "")).casefold() == name.casefold():
@@ -210,7 +223,7 @@ class CallsPlugin(BasePlugin):
         try:
             plan = make_plan(args, user=self.user(),
                              max_minutes=int(self.ctx.settings.get("max_minutes")),
-                             may_commit_allowed=True)
+                             may_commit_allowed=True, region=home_region())
         except PlanError as problem:
             return ToolResult(str(problem), is_error=True)
         plan_id = new_id()

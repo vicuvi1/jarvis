@@ -56,6 +56,7 @@ REASONS = {
                                  "Say which one, with its country."),
     "unknown_app": Reason("I don't know an app called {name}.",
                           "Say its name as the Start menu shows it."),
+    "not_open": Reason("{name} isn't open.", "Say its name as its window shows it."),
     "launch_failed": Reason("Windows couldn't start {name}.",
                             "Check that it is still installed, then try again."),
     "not_verified": Reason("{name} was started, but no window showed up yet.",

@@ -29,7 +29,7 @@ DEFAULTS = {
     "kokoro_voice": "bm_george_fable",
     "piper_voice": "en_US-ryan-medium",
     "tts_engine": "auto",
-    "edge_voice": "en-US-AndrewMultilingualNeural",
+    "edge_voice": "en-US-BrianMultilingualNeural",
     "edge_voice_ro": "ro-RO-EmilNeural",
     "edge_rate": "+10%",
     "edge_pitch": "+0Hz",
@@ -110,7 +110,7 @@ RAISED_LIMIT_KEY = "daily_limit_2026_12_23"
 # both now stay (the new defaults still apply where nothing was saved).
 VOICE_UPGRADE_KEY = "voice_upgrade_2026_12_26"
 VOICE_UPGRADES = {
-    "edge_voice": ("en-GB-RyanNeural", "en-US-AndrewMultilingualNeural"),
+    "edge_voice": ("en-GB-RyanNeural", "en-US-BrianMultilingualNeural"),
     "edge_rate": ("+6%", "+10%"),
 }
 SPEED_UPGRADE_KEY = "speed_upgrade_2026_12_26"

@@ -6,7 +6,11 @@ the video (YouTube doesn't allow programs to read its own search page), the brow
 and the media controls tell whether it really plays. Found videos are remembered.
 """
 import asyncio
+import ctypes
+import functools
 import re
+import sys
+import threading
 import webbrowser
 
 from pynput.keyboard import Controller, Key
@@ -56,6 +60,25 @@ async def within(operation, secs: float = WINDOWS_SECS):
     raise TimeoutError("Windows' media controls didn't answer")
 
 
+def run_media_loop(loop: asyncio.AbstractEventLoop):
+    """The thread of Windows' media calls. The voice engine's thread also works the speakers, which
+    makes it a COM "single-threaded apartment"; there every media call raises RPC_E_WRONG_THREAD
+    inside Windows, stops answering now and then and fills logs/crash.log."""
+    if sys.platform == "win32":
+        ctypes.windll.ole32.CoInitializeEx(None, 0)  # 0: the multithreaded apartment
+    loop.run_forever()
+
+
+def on_media_thread(method):
+    """Runs a method of the plugin on the thread above, and waits for its answer."""
+    @functools.wraps(method)
+    async def run(self, *args):
+        if asyncio.get_running_loop() is self.media_loop:
+            return await method(self, *args)
+        return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(method(self, *args), self.media_loop))
+    return run
+
+
 def same_title(shown: str, wanted: str) -> bool:
     """The player may shorten the title: half of the shorter one's words are enough."""
     a, b = (set(re.findall(r"\w+", title.lower())) for title in (shown, wanted))
@@ -67,10 +90,13 @@ class MediaPlugin(BasePlugin):
 
     async def setup(self):
         self.client = llm.claude_client(timeout=8, retries=0)
+        self.media_loop = asyncio.new_event_loop()
+        threading.Thread(target=run_media_loop, args=(self.media_loop,), daemon=True, name="media").start()
         self.ctx.store.execute(
             "CREATE TABLE IF NOT EXISTS songs (query TEXT PRIMARY KEY, video TEXT, title TEXT)")
 
     async def teardown(self):
+        self.media_loop.call_soon_threadsafe(self.media_loop.stop)
         await self.client.close()
 
     async def find_song(self, query: str) -> tuple[str, str] | None:
@@ -106,9 +132,7 @@ class MediaPlugin(BasePlugin):
             return False, self.ctx.pause_reason() or NOT_FOUND
         video, title = song
         try:
-            before = await self.session()
-            if before and before.get_playback_info().playback_status == Status.PLAYING:
-                await within(before.try_pause_async())
+            await self.pause_what_plays()
         except TimeoutError:
             self.ctx.log.warning("Windows' media controls don't answer; opening the song anyway")
         webbrowser.open(f"https://www.youtube.com/watch?v={video}")
@@ -119,6 +143,13 @@ class MediaPlugin(BasePlugin):
             return False, CANT_TELL
         return False, NEEDS_A_CLICK
 
+    @on_media_thread
+    async def pause_what_plays(self):
+        session = await self.session()
+        if session and session.get_playback_info().playback_status == Status.PLAYING:
+            await within(session.try_pause_async())
+
+    @on_media_thread
     async def starts_playing(self, title: str) -> bool:
         """Windows shows the video's title once it plays. If it loaded paused, press play."""
         for _ in range(int(STARTS_WITHIN_SECS / CHECK_EVERY_SECS)):
@@ -148,10 +179,12 @@ class MediaPlugin(BasePlugin):
         """ "One more" is only about music while something plays."""
         return await self.control("next") if await self.session() else None
 
+    @on_media_thread
     async def session(self):
         manager = await within(SessionManager.request_async())
         return manager.get_current_session()
 
+    @on_media_thread
     async def control(self, action: str) -> str:
         session = await self.session()
         if session is None:
@@ -164,6 +197,7 @@ class MediaPlugin(BasePlugin):
             return "The player didn't react to that."
         return reply
 
+    @on_media_thread
     async def playing(self) -> dict | None:
         """What the window's player shows: {title, artist, paused}, or None."""
         session = await self.session()

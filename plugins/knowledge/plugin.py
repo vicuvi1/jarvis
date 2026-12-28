@@ -109,6 +109,7 @@ class KnowledgePlugin(BasePlugin):
                 self.vault_folders() if scan_vaults else (),
                 include_conv,
                 include_vaults=scan_vaults,
+                include_files=scan_vaults,
             )
             if embed and self.ctx.settings.get("semantic_embeddings") and (key := self._api_key()):
                 try:

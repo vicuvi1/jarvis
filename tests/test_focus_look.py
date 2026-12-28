@@ -157,6 +157,27 @@ def test_ink_file_timeline(browser):
     page.context.close()
 
 
+def test_the_big_dot_reads_searches_and_acts_while_a_tool_runs(browser):
+    page, errors = open_page(browser, width=1154, height=820)
+    page.evaluate("chooseLook('ink')")
+    face = "getComputedStyle(document.querySelector('#headline'),'::before').animationName"
+    send(page, {"type": "user", "text": "What does the file say?"}, {"type": "status", "value": "thinking"})
+    assert page.evaluate(face) == "ink-bob"
+    for title, does in (("Read a file", "read"), ("Check your calendar", "read"), ("Search the web", "search"),
+                        ("Set a timer", "type")):
+        work = {"kind": "now", "id": 43, "status": "working", "goal": "Look", "secs": 1,
+                "steps": [{"id": "a", "status": "running", "title": title, "detail": ""}]}
+        send(page, {"type": "work", "work": work})
+        assert page.evaluate(face) == f"ink-{does}", title
+    send(page, {"type": "status", "value": "speaking"})
+    assert page.evaluate(face) == "ink-say"
+    work["steps"][0]["status"] = "ok"
+    send(page, {"type": "work", "work": dict(work, status="done")}, {"type": "status", "value": "thinking"})
+    assert page.evaluate(face) == "ink-bob" and page.evaluate("document.body.dataset.doing") == ""
+    assert not errors
+    page.context.close()
+
+
 def test_ink_companion_actions_and_voice(browser):
     page, errors = open_page(browser, width=1280, height=820, reduced=True)
     page.set_default_timeout(4000)

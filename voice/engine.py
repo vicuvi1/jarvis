@@ -10,6 +10,7 @@ with the dictation key stops at the DictationSwitch and is typed instead (voice/
 import asyncio
 import ctypes
 import os
+import re
 import sys
 import threading
 import time
@@ -73,7 +74,9 @@ from core.turns import TurnLog
 from core.usage import log_usage
 from core.work import Work
 from voice.audio import (
+    CHECK_SILENT_DB,
     ENDPOINT_IDENTITY,
+    PORTAUDIO,
     MicRecovery,
     input_devices,
     is_bluetooth_handsfree,
@@ -156,6 +159,10 @@ FALSE_CUTS_ALLOWED = 2
 # again could run a tool twice, so the user is told instead (phase 10).
 NOISE_CUT_ANSWER = "A noise cut off my answer. Please ask again."
 NOT_HEARD = "Didn't catch that. Try again."
+SHORT_PRESS_SECS = 1.0
+SHORT_PRESS = "That was very short. Hold the key until you've finished talking."
+SILENT_MICROPHONE = ("No sound came from “{mic}”. Check its mute switch, or choose another microphone "
+                     "in Settings > Voice.")
 WRONG_MICROPHONE = ("I can't hear you: I'm listening to “{mic}”, which isn't a real microphone. "
                     "Connect yours, or choose it in Settings > Voice.")
 MAY_HAVE_RUN = "Interrupted while a step was running: it may have finished. Check before asking again."
@@ -788,7 +795,7 @@ class VoiceEngine:
         ])
         self.runner = WorkerRunner(handle_sigint=False)
         await self.runner.add_workers(PipelineWorker(
-            pipeline, cancel_on_idle_timeout=False,
+            pipeline, cancel_on_idle_timeout=False, idle_timeout_secs=None,
             processor_unusable_policy=ProcessorUnusablePolicy.CANCEL,
         ))
         self.run_task = asyncio.create_task(self.runner.run())
@@ -947,7 +954,8 @@ class VoiceEngine:
                 or getattr(getattr(transport, "_output", None), "_out_stream", None)):
             return
         try:
-            audio.terminate()
+            with PORTAUDIO:
+                audio.terminate()
         except Exception:  # noqa: BLE001 - a restart must go on
             logger.warning("Couldn't close the audio devices")
 
@@ -1271,6 +1279,8 @@ class VoiceEngine:
         self._forget_replay()
         if not dictate:
             self._remote_waits()
+            # An instant answer comes right after the words: too late to connect only then.
+            self._prepare_voice()
         self.interrupted_speech = self.speaking and not dictate
         if self.speaking:
             self._clear_echo()
@@ -1403,11 +1413,17 @@ class VoiceEngine:
         self._nothing_heard()
 
     def _say_not_heard(self):
-        """Trying again doesn't help when Windows gives us a virtual cable for a microphone."""
+        """Trying again doesn't help when Windows gives us a virtual cable for a microphone, when
+        the microphone is silent or when the key was let go too soon: say which it was."""
         mic = self._microphone_name()
         event = {"type": "error", "message": NOT_HEARD, "outcome": "not_heard"}
         if mic and not is_real_microphone(mic):
             event |= {"message": WRONG_MICROPHONE.format(mic=mic), "reason": "wrong_microphone"}
+        elif self.gate and self.gate.raw_peak is not None and self.gate.raw_peak < CHECK_SILENT_DB:
+            event |= {"message": SILENT_MICROPHONE.format(mic=mic or "the microphone"),
+                      "reason": "silent_microphone"}
+        elif self.turn_opened_by == "key" and self.gate and 0 < self.gate.secs < SHORT_PRESS_SECS:
+            event["message"] = SHORT_PRESS
         self.on_event(event)
 
     def _nothing_heard(self):
@@ -1495,7 +1511,7 @@ class VoiceEngine:
         turn = self.turn
         if context_id and self._phone_is_quiet():
             self.quiet_contexts.add(context_id)
-        if not turn.get("released"):
+        if not turn.get("released") or turn.get("over"):
             return
         if context_id and context_id not in self.contexts:
             self.contexts[context_id] = turn
@@ -1724,7 +1740,8 @@ class VoiceEngine:
                 self.brain and getattr(self.brain, "context", None)
                 and ends_with_question(self.brain.context.messages)
             )
-            if (self.interrupted_speech and self.turn_opened_by == "voice" and is_backchannel(raw)
+            # "Okay" while Claude thinks (ask_again) must not throw the question away either.
+            if ((self.interrupted_speech or self.ask_again) and self.turn_opened_by == "voice" and is_backchannel(raw)
                     and not self.approvals.open and not asked_question):
                 self.interrupted_speech = False
                 self.turn = {}
@@ -1777,6 +1794,7 @@ class VoiceEngine:
     def _after_stop(self):
         """The user said "stop", or "okay, thanks": Jarvis is silent already; listen for what they want instead."""
         self.no_replay_turn = self.turn
+        self.turn["over"] = True  # a timer that rings minutes later is not this turn's answer
         self._forget_replay()
         self._answer_is_over()
         if not self.gate.held:
@@ -2099,6 +2117,7 @@ class VoiceEngine:
 
     def _on_silent(self):
         """Claude heard that the sentence wasn't meant for Jarvis."""
+        self.turn["over"] = True
         self.turns.set(answered_by="quiet")
         self.on_event({"type": "overheard"})
         self.on_event({"type": "status", "value": "idle"})
@@ -2127,7 +2146,7 @@ class VoiceEngine:
             turn = self.contexts.get(context_id, self.turn)
             if call := self.live_calls.get(turn.get("call")):
                 call.play(frame)
-            if turn is not self.turn or not ("stt" in turn or turn.get("typed")):
+            if turn is not self.turn or turn.get("over") or not ("stt" in turn or turn.get("typed")):
                 return
             now = self._ms_since_release()
             if "audio" not in turn:
@@ -2211,23 +2230,20 @@ SELF_ECHO_WINDOW_SECS = 1.8
 
 def is_self_echo(heard: str, spoken: str, elapsed_secs: float, speaking: bool = False) -> bool:
     """True when a mic transcript arriving during or right after Jarvis spoke is just
-    residual echo of Jarvis's own words (at least 2 words, >= 65% overlap with the tail
-    of what Jarvis just said)."""
-    import re
-
+    residual echo of Jarvis's own words: at least 2 words, 65 % of them one after the other in
+    the tail of what Jarvis just said. The words after a question are an answer: "Shall I take
+    the red one or the blue one?" "The blue one." """
     if not heard or not spoken:
         return False
-    if not speaking and (elapsed_secs < 0 or elapsed_secs > SELF_ECHO_WINDOW_SECS):
+    if not speaking and (elapsed_secs < 0 or elapsed_secs > SELF_ECHO_WINDOW_SECS
+                         or spoken.rstrip().endswith("?")):
         return False
     heard_words = re.findall(r"[^\W_]+", heard.lower())
     if len(heard_words) < 2:
         return False
     spoken_words = re.findall(r"[^\W_]+", spoken.lower())[-18:]
-    if not spoken_words:
-        return False
-    spoken_set = set(spoken_words)
-    overlap = sum(1 for w in heard_words if w in spoken_set)
-    return (overlap / len(heard_words)) >= 0.65
+    in_a_row = SequenceMatcher(None, heard_words, spoken_words, autojunk=False).find_longest_match().size
+    return in_a_row >= 2 and in_a_row / len(heard_words) >= 0.65
 
 
 def keep_pc_awake(until: threading.Event):

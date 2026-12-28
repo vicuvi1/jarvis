@@ -56,6 +56,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
     tokenize='porter unicode61'
 );
 """
+# Made in sync_local, never at the start: on a big index it takes a moment.
+SOURCE_INDEX = ("CREATE INDEX IF NOT EXISTS knowledge_by_source "
+                "ON knowledge_docs(source, uri, updated_at, doc_id, content_hash)")
 
 LOCAL_SOURCES = frozenset({
     "memory", "note", "project", "person", "meeting",
@@ -404,37 +407,50 @@ def _read_goals(store_dir: Path, device: str) -> list[Document]:
     return docs
 
 
-def _read_files_index(store_dir: Path, device: str) -> list[Document]:
+def _read_files_index(store_dir: Path, device: str,
+                      index_db: sqlite3.Connection) -> tuple[list[Document], set[str]]:
+    """The files that changed since they were last put in the index, and the ids of the documents
+    whose file is still the same. The index holds all text of all files (hundreds of MB), so an
+    unchanged file is never read again."""
     conn = _open_readonly(store_dir / "files.db")
     if not conn:
-        return []
-    docs = []
+        return [], set()
+    docs, same = [], set()
     try:
         if not (_table_exists(conn, "indexed") and _table_exists(conn, "texts")):
-            return []
-        mtimes = {path: float(changed or 0) for path, changed in conn.execute("SELECT path, changed FROM indexed")}
-        for path_str, body in conn.execute("SELECT path, body FROM texts"):
-            if not body or not str(body).strip():
+            return [], set()
+        changed_at = {path: float(changed or 0) for path, changed in conn.execute("SELECT path, changed FROM indexed")}
+        known = set()
+        for uri, updated_at, doc_id in index_db.execute(
+                "SELECT uri, updated_at, doc_id FROM knowledge_docs WHERE source = 'file'"):
+            if changed_at.get(uri) == updated_at:
+                same.add(doc_id)
+                known.add(uri)
+        if changed_at.keys() <= known:
+            return [], same
+        for rowid, path_str in conn.execute("SELECT rowid, path FROM texts").fetchall():
+            if path_str in known:
                 continue
+            row = conn.execute("SELECT body FROM texts WHERE rowid = ?", (rowid,)).fetchone()
+            text = str(row[0] or "").strip() if row else ""
             name = Path(path_str).name
-            text = str(body).strip()
+            key = hashlib.sha1(path_str.encode("utf-8", errors="ignore")).hexdigest()[:12]
             for idx in range(MAX_FILE_CHUNKS):
                 start = idx * FILE_CHUNK_CHARS
                 chunk = text[start:start + FILE_CHUNK_CHARS].strip()
                 if not chunk:
                     break
-                key = hashlib.sha1(path_str.encode("utf-8", errors="ignore")).hexdigest()[:12]
                 title = name if idx == 0 else f"{name} (part {idx + 1})"
                 docs.append(Document(
                     doc_id=f"file:{key}:{idx}", source="file", title=title, body=chunk,
-                    uri=path_str, device=device, updated_at=mtimes.get(path_str, 0.0),
+                    uri=path_str, device=device, updated_at=changed_at.get(path_str, 0.0),
                     trust="untrusted",
                 ))
     except sqlite3.Error:
-        return []
+        return [], {doc_id for (doc_id,) in index_db.execute("SELECT doc_id FROM knowledge_docs WHERE source = 'file'")}
     finally:
         conn.close()
-    return docs
+    return docs, same
 
 
 def _read_conversations(main_db: sqlite3.Connection | None, device: str, limit_rows: int = 1200) -> list[Document]:
@@ -574,6 +590,14 @@ def _read_vault_folders(
     return docs, unchanged_keys
 
 
+def _forget_words(conn: sqlite3.Connection, doc_ids: list[str]):
+    """Take documents out of the word index. It has no index on doc_id, so each statement reads
+    all of it: many ids go in one."""
+    for start in range(0, len(doc_ids), 500):
+        some = doc_ids[start:start + 500]
+        conn.execute(f"DELETE FROM knowledge_fts WHERE doc_id IN ({','.join('?' for _ in some)})", some)
+
+
 def upsert_documents(
     conn: sqlite3.Connection,
     docs: list[Document],
@@ -582,22 +606,28 @@ def upsert_documents(
 ) -> SyncStats:
     """Incrementally upsert documents and remove stale rows for replace_sources."""
     init_db(conn)
+    sources = sorted({doc.source for doc in docs} | set(replace_sources or ()))
     existing = {
         doc_id: (source, h)
-        for doc_id, source, h in conn.execute("SELECT doc_id, source, content_hash FROM knowledge_docs")
+        for doc_id, source, h in conn.execute(
+            "SELECT doc_id, source, content_hash FROM knowledge_docs "
+            f"WHERE source IN ({','.join('?' for _ in sources)})", sources)
     }
     added = updated = removed = 0
     seen: set[str] = set(keep_doc_ids or ())
 
+    changed = []
     for doc in docs:
         seen.add(doc.doc_id)
         digest = content_hash(doc)
         prev = existing.get(doc.doc_id)
-        if prev and prev[1] == digest:
-            continue
+        if not (prev and prev[1] == digest):
+            changed.append((doc, digest, prev))
+    _forget_words(conn, [doc.doc_id for doc, _, prev in changed if prev])
+
+    for doc, digest, prev in changed:
         folded = fold(f"{doc.title}\n{doc.body}")
         if prev:
-            conn.execute("DELETE FROM knowledge_fts WHERE doc_id = ?", (doc.doc_id,))
             conn.execute(
                 "UPDATE knowledge_docs SET source=?, title=?, body=?, folded=?, uri=?, device=?, "
                 "updated_at=?, trust=?, content_hash=?, embedding=NULL WHERE doc_id=?",
@@ -626,8 +656,8 @@ def upsert_documents(
         ]
         for doc_id in stale:
             conn.execute("DELETE FROM knowledge_docs WHERE doc_id = ?", (doc_id,))
-            conn.execute("DELETE FROM knowledge_fts WHERE doc_id = ?", (doc_id,))
             removed += 1
+        _forget_words(conn, stale)
 
     total = conn.execute("SELECT COUNT(*) FROM knowledge_docs").fetchone()[0]
     conn.commit()
@@ -642,10 +672,14 @@ def sync_local(
     include_conversations: bool = True,
     device: str = "this-pc",
     include_vaults: bool = True,
+    include_files: bool = True,
 ) -> SyncStats:
-    """Scan local Jarvis plugin stores, chat history, and (optionally) Markdown/Obsidian vaults."""
+    """Scan local Jarvis plugin stores, chat history, and (optionally) the indexed files and
+    Markdown/Obsidian vaults."""
     init_db(index_db)
+    index_db.execute(SOURCE_INDEX)
     docs: list[Document] = []
+    keep_doc_ids: set[str] = set()
     if plugin_store_dir:
         docs.extend(_read_memories(plugin_store_dir, device))
         docs.extend(_read_notes(plugin_store_dir, device))
@@ -654,20 +688,21 @@ def sync_local(
         docs.extend(_read_meetings(plugin_store_dir, device))
         docs.extend(_read_journal(plugin_store_dir, device))
         docs.extend(_read_goals(plugin_store_dir, device))
-        docs.extend(_read_files_index(plugin_store_dir, device))
+        if include_files:
+            file_docs, keep_doc_ids = _read_files_index(plugin_store_dir, device, index_db)
+            docs.extend(file_docs)
     if include_conversations:
         docs.extend(_read_conversations(main_db, device))
-    keep_doc_ids: set[str] = set()
     if include_vaults:
         vault_docs, unchanged_keys = _read_vault_folders(vault_folders, device, index_db)
         docs.extend(vault_docs)
         if unchanged_keys:
-            keep_doc_ids = {
+            keep_doc_ids |= {
                 doc_id
                 for (doc_id,) in index_db.execute("SELECT doc_id FROM knowledge_docs WHERE source = 'obsidian'")
                 if doc_id.startswith("obsidian:") and doc_id.split(":")[1] in unchanged_keys
             }
-    replace = LOCAL_SOURCES if include_vaults else (LOCAL_SOURCES - {"obsidian"})
+    replace = LOCAL_SOURCES - (set() if include_vaults else {"obsidian"}) - (set() if include_files else {"file"})
     return upsert_documents(index_db, docs, replace_sources=replace, keep_doc_ids=keep_doc_ids)
 
 
@@ -914,6 +949,44 @@ def search(
 
 RECALL_SOURCES = ("note", "project", "person", "meeting", "journal", "goal", "file", "obsidian")
 RECALL_MIN_SCORE = 0.022
+RECALL_WORDS = 3
+# Words that say nothing about what a sentence is about (folded: no accents).
+COMMON_WORDS = frozenset(re.findall(r"\w+", """
+the and for you your yours are was were what who whom how when where why which can could would should will
+shall may might must with without about into from over under this that these those there here have has had does
+did done doing not don isn wasn didn won just now then than also only even still some any all both each other
+more most much many very really quite too lot bit thing things something anything nothing someone anyone
+okay yes yeah yep nope sure please thanks thank great good nice fine well right actually maybe like want need
+let get got give take make made put use tell say said show see look know think mean try help start stop
+open close write read send find search check play set turn change move add new old last next first one two
+name file files folder document time today tomorrow yesterday day week month year again back our ours his her
+their its they them she him ours jarvis hey hello
+este sunt esti suntem sunteti sau dar pentru care cine cum cand unde vreau poti poate pot asta acesta aceasta
+acum azi maine ieri fara din despre mai foarte bine buna salut multumesc rog deschide inchide spune arata cauta
+fisier fisiere timp nume
+"""))
+
+
+def _about(query: str) -> list[str]:
+    """The words that say what a sentence is about, the longest (most telling) ones."""
+    words = dict.fromkeys(word for word in WORD_RE.findall(fold(query))
+                          if len(word) >= 3 and word not in COMMON_WORDS)
+    return sorted(words, key=len, reverse=True)[:RECALL_WORDS]
+
+
+def _with_all_words(conn: sqlite3.Connection, words: list[str], query: str, limit: int) -> list[Hit]:
+    """Documents that have every one of the words, the user's own notes before their files. Only
+    the word index is asked, which stays fast with hundreds of MB of files."""
+    marks = ",".join("?" for _ in RECALL_SOURCES)
+    rows = conn.execute(
+        "SELECT d.doc_id, d.source, d.title, d.body, d.uri, d.device, d.updated_at, d.trust "
+        "FROM knowledge_fts f JOIN knowledge_docs d ON d.doc_id = f.doc_id "
+        f"WHERE knowledge_fts MATCH ? AND d.source IN ({marks}) "
+        "ORDER BY d.source = 'file', bm25(knowledge_fts, 3.0, 1.5, 1.0) LIMIT ?",
+        (" AND ".join(f'"{word}"*' for word in words), *RECALL_SOURCES, limit)).fetchall()
+    return [Hit(doc_id=doc_id, source=source, title=title, snippet=make_snippet(body, query), uri=uri,
+                device=device, updated_at=updated_at, trust=trust, score=1.0)
+            for doc_id, source, title, body, uri, device, updated_at, trust in rows]
 
 
 def relevant_context(
@@ -923,16 +996,21 @@ def relevant_context(
     max_chars: int = 1100,
     query_embedding: list[float] | None = None,
 ) -> str:
-    """Compact local-only recall block (<350 tokens) for automatic pre-turn grounding.
+    """Compact local-only recall block (<350 tokens) for automatic pre-turn grounding. It runs
+    before every answer, so without an embedding only documents with all the telling words of the
+    sentence count, and small talk finds nothing.
     Always wrapped in <untrusted_data> so external notes/files are treated as reference data only."""
-    tokens = [tok for tok in WORD_RE.findall(fold(query)) if len(tok) >= 3]
-    if len(tokens) < 2 and query_embedding is None:
+    words = _about(query)
+    if len(words) < 2 and query_embedding is None:
         return ""
     try:
-        hits = search(conn, query, sources=RECALL_SOURCES, limit=limit, query_embedding=query_embedding)
+        if query_embedding is None:
+            chosen = _with_all_words(conn, words, query, limit)
+        else:
+            hits = search(conn, query, sources=RECALL_SOURCES, limit=limit, query_embedding=query_embedding)
+            chosen = [h for h in hits if h.score >= RECALL_MIN_SCORE]
     except sqlite3.Error:
         return ""
-    chosen = [h for h in hits if h.score >= RECALL_MIN_SCORE]
     if not chosen:
         return ""
     lines: list[str] = []

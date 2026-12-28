@@ -104,6 +104,9 @@ class Mp3Decoder:
 
 WARM_SOCKET_MAX_AGE = 18.0
 WARM_MAX_BYTES = 3000
+MISSES_BEFORE_REST = 2  # phrases in a row without any audio
+REST_SECS = 120.0
+FIRST_CLAUSE = re.compile(r"(?:\S+\s+){2,9}?\S*[,;:—]\s+")
 _ORIG_COMMUNICATE = edge_tts.Communicate
 
 
@@ -121,6 +124,8 @@ class EdgeVoice:
         self._connector: aiohttp.TCPConnector | None = None
         self._session: aiohttp.ClientSession | None = None
         self._warm_task: asyncio.Task | None = None
+        self.misses = 0
+        self.rests_until = 0.0
 
     def _get_connector(self) -> aiohttp.TCPConnector:
         if self._connector is None or self._connector.closed:
@@ -280,6 +285,20 @@ class EdgeVoice:
             await self._connector.close()
             self._connector = None
 
+    def resting(self) -> bool:
+        """This voice gave nothing several times in a row; another voice speaks for a while."""
+        return time.monotonic() < self.rests_until
+
+    def answered(self):
+        self.misses = 0
+
+    def missed(self):
+        """No audio at all. Some of Microsoft's voices do this for hours, and each time the user
+        would wait FIRST_AUDIO_TIMEOUT for nothing."""
+        self.misses += 1
+        if self.misses >= MISSES_BEFORE_REST:
+            self.rests_until = time.monotonic() + REST_SECS
+
     async def stream(self, text: str):
         """Yield PCM pieces (16-bit mono, SAMPLE_RATE) as they arrive. Raises FirstAudioTimeout
         when no audio came FIRST_AUDIO_TIMEOUT seconds after asking (word timings don't count),
@@ -337,6 +356,14 @@ class EdgeVoice:
         with sounddevice.RawOutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16") as out:
             async for pcm in self.stream(text):
                 await asyncio.to_thread(out.write, pcm)
+
+
+def first_clause(text: str) -> list[str]:
+    """The text cut after its first clause (3 to 10 words), when it is long: the local voice makes
+    a whole piece before it is heard (about 0.1 s a word), and the user has waited already."""
+    if len(text.split()) > 10 and (cut := FIRST_CLAUSE.match(text)):
+        return [cut.group().strip(), text[cut.end():].strip()]
+    return [text]
 
 
 class Online:
@@ -427,7 +454,9 @@ class EdgeFirst:
         """Why the local voice speaks a piece: "" when it is simply the chosen voice."""
         if (self.edge is None and self.second is None) or context_id == "warm-up":
             return ""
-        return "earlier_failure" if context_id in self._local_contexts() else "offline"
+        failed_before = context_id in self._local_contexts() or any(
+            voice and voice.resting() for voice in (self.edge, self.second))
+        return "earlier_failure" if failed_before else "offline"
 
     def voice_for_text(self, text: str) -> EdgeVoice | None:
         if self.second and text and self.second_for(text):
@@ -439,7 +468,7 @@ class EdgeFirst:
         voice = self.voice_for_text(text)
         if voice is None or context_id == "warm-up":
             return "local"
-        if self.edge_mode != "edge" and (context_id in self._local_contexts()
+        if self.edge_mode != "edge" and (context_id in self._local_contexts() or voice.resting()
                                          or (self.online and not self.online.reachable())):
             return "local"
         return f"edge:{voice.voice} {voice.rate} {voice.pitch}"
@@ -469,6 +498,7 @@ class EdgeFirst:
                                            context_id=context_id)
             if started:
                 self.phrase_complete = True
+                voice.answered()
                 return
             category = "no_audio"
         except StallTimeout:
@@ -478,6 +508,8 @@ class EdgeFirst:
         except Exception:  # noqa: BLE001 - any failure means: use the local voice
             category = "error"
         self.fallback = category
+        if not started:
+            voice.missed()
         if self.online:
             self.online.check()
         if self.edge_mode == "edge":
@@ -504,11 +536,12 @@ class EdgeFirst:
         self.phrase_complete = False
         spoke = failed = False
         try:
-            async with aclosing(super().run_tts(text, context_id)) as frames:
-                async for frame in frames:
-                    spoke = spoke or isinstance(frame, TTSAudioRawFrame)
-                    failed = failed or isinstance(frame, ErrorFrame)
-                    yield frame
+            for part in first_clause(text) if from_online else [text]:
+                async with aclosing(super().run_tts(part, context_id)) as frames:
+                    async for frame in frames:
+                        spoke = spoke or isinstance(frame, TTSAudioRawFrame)
+                        failed = failed or isinstance(frame, ErrorFrame)
+                        yield frame
         except Exception:  # noqa: BLE001 - a broken local voice must not stop the reply
             failed = True
         if failed and not spoke:

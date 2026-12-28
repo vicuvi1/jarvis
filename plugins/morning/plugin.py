@@ -1032,6 +1032,11 @@ class MorningPlugin(BasePlugin):
             self.sleep_pc_in(SLEEP_AFTER_SECS)
         return " ".join(parts)
 
+    async def sleep_now(self, match: IntentMatch) -> str:
+        """Only the PC, any time of day: no alarm, no wind-down."""
+        self.sleep_pc_in(TEST_SLEEP_AFTER_SECS)
+        return f"The PC goes to sleep in {TEST_SLEEP_AFTER_SECS} seconds. Move the mouse to keep it on."
+
     def sleep_pc_in(self, seconds: int):
         if self.going_to_sleep:
             self.going_to_sleep.cancel()
@@ -1169,6 +1174,10 @@ class MorningPlugin(BasePlugin):
             Intent(patterns=[r"(?:good ?night|night night)(?: jarvis)?",
                              r"i'?m going to (?:bed|sleep)(?: now)?"],
                    handler=self.good_night, examples=["Good night"]),
+            Intent(patterns=[r"(?:go to|enter) sleep(?: mode)?",
+                             r"put (?:the |my |this )?(?:pc|computer|laptop) to sleep"],
+                   handler=self.sleep_now, risk="confirm", confirm_prompt="Put the PC to sleep?",
+                   examples=["Put the PC to sleep"]),
             Intent(patterns=[r"(?:just )?(?:five|5|ten|10|a few|some) more minutes(?: please)?"],
                    handler=self.more_minutes, examples=["Five more minutes"]),
             Intent(patterns=[(rf"(?P<asked>rate|rating)(?: (?:my|last night'?s?) sleep| last night)?"

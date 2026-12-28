@@ -417,12 +417,24 @@ function workCard(work) {
   return card;
 }
 
-function stepRow(step, index) {
-  const row = make("li", "step " + step.status);
-  const label = String(step.title || "");
-  row.dataset.action = /^(read|reading|open|opened|edit|edited|write|wrote|inspect|check)\b.*\bfile\b|^(read|reading|open file|edit file|write file)\b/i.test(label) ? "file"
+function stepAction(label) {
+  return /^(read|reading|open|opened|edit|edited|write|wrote|inspect|check)\b.*\bfile\b|^(read|reading|open file|edit file|write file)\b/i.test(label) ? "file"
     : /^(run|ran|running|terminal|command)\b/i.test(label) ? "command"
     : /^(search|searching|found|find|look up|looking up)\b/i.test(label) ? "search" : "other";
+}
+
+/* What the big Dot does while a tool runs: "reading", "searching" or "acting"; "" when none runs. */
+function dotDoing(work) {
+  const step = work?.status === "working" ? work.steps.findLast((one) => one.status === "running") : null;
+  if (!step) return "";
+  const action = stepAction(step.title || "");
+  if (action === "search") return "searching";
+  return action === "file" || /^(check|look)\b/i.test(step.title || "") ? "reading" : "acting";
+}
+
+function stepRow(step, index) {
+  const row = make("li", "step " + step.status);
+  row.dataset.action = stepAction(String(step.title || ""));
   const sources = [];
   for (const source of step.sources || []) {
     let url;

@@ -108,6 +108,7 @@ IDLE_RESET_SECS = 30 * 60
 
 
 OPEN_MICROPHONE_NOTE = "[Open microphone]"
+RECALL_SECS = 0.25  # how long an answer waits for background from the user's own notes
 
 
 def words_left(words: str) -> bool:
@@ -236,7 +237,11 @@ class RouterProcessor(FrameProcessor):
                 kp_info = getattr(manager, "plugins", {}).get("knowledge")
                 kp = getattr(kp_info, "plugin", None) if kp_info and getattr(kp_info, "status", "") == "loaded" else None
                 if kp and hasattr(kp, "recall"):
-                    recalled_bg = await asyncio.to_thread(kp.recall, self.request or frame.text.strip())
+                    try:
+                        recalled_bg = await asyncio.wait_for(
+                            asyncio.to_thread(kp.recall, self.request or frame.text.strip()), RECALL_SECS)
+                    except TimeoutError:
+                        recalled_bg = ""  # the answer never waits for background; Claude can search itself
                     if recalled_bg:
                         frame.text += f"\n\n{recalled_bg}"
             if self.turn_context:

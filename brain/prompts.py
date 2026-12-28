@@ -113,6 +113,9 @@ VOICE_SYSTEM_PROMPT = (
     "Rules:\n"
     "- Before a tool that takes a few seconds (web search, email, calendar), first say a "
     "very short phrase like \"Let me check.\" in the same reply, then call the tool.\n"
+    "- A tool result CANCELLED means a voice or a noise cut the tool off, so it may not have "
+    "finished. If they still want it (\"yes\", \"try again\", the same request), call the tool "
+    "again right away. Mention the cancelling at most once.\n"
     "- Use your tools when they help. Each user message ends with the current local date "
     "and time in a [Now: ...] note from the app: use it for the date and time, don't call a "
     "tool for that, and never read the note aloud.\n"
@@ -147,8 +150,9 @@ VOLATILE_CONTEXT_PLUGINS = frozenset({
 def with_time_note(text: str, now: datetime | None = None) -> str:
     """The transcript as Claude gets it: with the local date and time at the end, so Claude
     answers time and date questions without a slow round trip to the clock tool."""
-    now = now or datetime.now()
-    return f"{text}\n[Now: {now:%A %d %B %Y, %H:%M}]"
+    now = now or datetime.now().astimezone()
+    offset = f" (UTC{now.isoformat()[-6:]})" if now.tzinfo else ""  # without it the time in Japan was two hours off
+    return f"{text}\n[Now: {now:%A %d %B %Y, %H:%M}{offset}]"
 
 
 def plugin_data_blocks(contexts: dict[str, str]) -> str:

@@ -19,7 +19,12 @@ EMERGENCY = {"112", "911", "999", "000", "110", "118", "119", "100", "101", "102
              "15", "17", "18", "08", "061", "113", "116000", "116111"}
 # Premium-rate and other numbers that cost per minute or reach services a call must never reach.
 PREMIUM = ("+1900", "+1976", "+4090", "+40900", "+44871", "+44872", "+44873", "+449", "+3389",
-           "+49900", "+49137", "+39899", "+34803", "+34806", "+34807", "+881", "+882", "+883")
+           "+49900", "+49137", "+39899", "+34803", "+34806", "+34807", "+373900", "+881", "+882", "+883")
+# Windows' region -> its calling code, for a number said the way people say it at home (069 123 456).
+CALLING_CODES = {"MD": "373", "RO": "40", "UA": "380", "BG": "359", "HU": "36", "DE": "49", "AT": "43", "CH": "41",
+                 "FR": "33", "BE": "32", "NL": "31", "IT": "39", "ES": "34", "PT": "351", "GB": "44", "IE": "353",
+                 "PL": "48", "CZ": "420", "SK": "421", "GR": "30", "SE": "46", "NO": "47", "DK": "45", "FI": "358",
+                 "US": "1", "CA": "1"}
 E164 = re.compile(r"^\+[1-9]\d{6,14}$")
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 # The languages a call can be spoken in: the keys of LANGUAGES in voice/speech.py (a test checks).
@@ -82,14 +87,22 @@ def digits(number: str) -> str:
     return re.sub(r"[^\d+]", "", number or "")
 
 
-def check_number(number: str) -> str:
-    """The number in E.164 form (+40211234567), or PlanError. Never emergency or premium-rate."""
+def check_number(number: str, region: str = "") -> str:
+    """The number in E.164 form (+40211234567), or PlanError. Never emergency or premium-rate.
+    A number without a country code gets the one of region (the user's Windows region)."""
     clean = digits(number)
     bare = clean.lstrip("+")
     if bare in EMERGENCY or (len(bare) <= 6 and not clean.startswith("+")):
         raise PlanError("I never call emergency or short service numbers. Call them yourself.")
     if clean.startswith("00"):
         clean = "+" + clean[2:]
+    elif clean and not clean.startswith("+") and (code := CALLING_CODES.get(region)):
+        if clean.startswith(("0900", "0906")):
+            raise PlanError("That looks like a premium-rate number. I won't call it.")
+        if clean.startswith(code) and len(clean) >= len(code) + 8:
+            clean = "+" + clean
+        else:
+            clean = f"+{code}{clean if region == 'IT' else clean.removeprefix('0')}"
     if not E164.match(clean):
         raise PlanError("I need the full number with its country code, like +40 21 123 4567.")
     if any(clean.startswith(prefix) for prefix in PREMIUM):
@@ -100,12 +113,12 @@ def check_number(number: str) -> str:
     return clean
 
 
-def make_plan(args: dict, *, user: str, max_minutes: int, may_commit_allowed: bool) -> dict:
+def make_plan(args: dict, *, user: str, max_minutes: int, may_commit_allowed: bool, region: str = "") -> dict:
     """The plan from Claude's draft, checked. Missing parts get safe defaults: commit nothing,
     share only the user's name, the usual forbidden facts, the minute cap."""
     to = args.get("to") or {}
     name = str(to.get("name") or args.get("name") or "").strip()[:80]
-    number = check_number(str(to.get("number") or args.get("number") or ""))
+    number = check_number(str(to.get("number") or args.get("number") or ""), region)
     objective = str(args.get("objective") or "").strip()[:400]
     if not objective:
         raise PlanError("What should I find out or arrange on the call?")

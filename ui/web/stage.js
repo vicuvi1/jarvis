@@ -241,6 +241,7 @@ function refreshStageActivity() {
   const background = live.filter(item => item.kind === "background");
   if (background.length) showTasksAround();
   const step = job?.steps.find(item => item.status === "running");
+  body.dataset.doing = !pending && ["idle", "thinking"].includes(shown) ? dotDoing(works.now) : "";
   const canShow = !pending && ["idle", "thinking"].includes(shown) && !body.classList.contains("waking");
   const result = canShow && !job && !outcome ? stageResult : null;
   const multiple = !selected && active.length > 1 && job.status !== "needs_you";

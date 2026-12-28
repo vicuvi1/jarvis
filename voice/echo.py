@@ -19,6 +19,8 @@ from pipecat.transports.local.audio import (
     LocalAudioTransportParams,
 )
 
+from voice.audio import PORTAUDIO
+
 STEPS_PER_SEC = 100
 SMOOTHING = 0.9
 MAX_BACKLOG_SECS = 4
@@ -228,7 +230,8 @@ class EchoCancellingTransport(LocalAudioTransport):
     def __init__(self, params: LocalAudioTransportParams):
         self.echo = EchoCanceller()
         params.audio_in_filter = self.echo
-        super().__init__(params)
+        with PORTAUDIO:
+            super().__init__(params)
 
     def input_latency(self) -> float:
         stream = getattr(self._input, "_in_stream", None)

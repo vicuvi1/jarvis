@@ -11,6 +11,7 @@ out, and with "Keep history" off only the place and the kind of error stay.
 """
 import faulthandler
 import logging
+import os
 import queue
 import re
 import sqlite3
@@ -28,6 +29,7 @@ from core.privacy import without_private
 
 ERROR, WARNING, ACTION = "error", "warning", "action"
 MAX_WHAT = 500
+CRASH_LOG_BYTES = 1_000_000
 TRACE_LINES = 25
 SHOWN = 25
 EVERY_SECS = 1.0
@@ -107,6 +109,15 @@ class FromLibraries(logging.Handler):
             "ERROR" if record.levelno >= logging.ERROR else "WARNING", "{}", without_private(record.getMessage()))
 
 
+def keep_the_end(path: Path, most: int = CRASH_LOG_BYTES):
+    """Cut a file that grew past most down to its last part, from a whole line on."""
+    if path.is_file() and path.stat().st_size > most:
+        with open(path, "rb") as file:
+            file.seek(-most // 2, os.SEEK_END)
+            end = file.read().partition(b"\n")[2]
+        path.write_bytes(end)
+
+
 def catch_everything(folder: Path):
     """What would otherwise vanish in the installed app, which has no console: libraries' warnings,
     errors nobody caught, and a crash of Python itself (logs/crash.log)."""
@@ -119,6 +130,7 @@ def catch_everything(folder: Path):
     sys.excepthook = uncaught
     threading.excepthook = lambda args: uncaught(args.exc_type, args.exc_value, args.exc_traceback)
     folder.mkdir(parents=True, exist_ok=True)
+    keep_the_end(folder / "crash.log")
     crash_file = open(folder / "crash.log", "a", encoding="utf-8")  # noqa: SIM115 - open as long as Jarvis runs
     faulthandler.enable(crash_file)
 

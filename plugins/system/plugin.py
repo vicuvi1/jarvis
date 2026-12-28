@@ -52,6 +52,8 @@ PROGRAM_NAMES = {"vscode": "code", "vs code": "code", "visual studio code": "cod
 BROWSERS = ("chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc")
 # "report.pdf": a document, not an app.
 DOCUMENT = re.compile(r"\.(?:pdf|docx?|xlsx?|pptx?|csv|txt|md|html?|png|jpe?g|svg)$", re.IGNORECASE)
+# The same said out loud: "report pdf", "report dot pdf file", also heard as one word.
+SAID_ENDING = re.compile(r"(?: dot)?[ .]?(?:pdf|docx?|xlsx?|pptx?|csv|txt)(?: file| document)?$", re.IGNORECASE)
 CTRL, KEY_W, KEY_UP = 0x11, 0x57, 2
 HELD_KEYS = (0x10, 0x11, 0x12, 0x5B, 0x5C)  # Shift, Ctrl, Alt and both Windows keys
 NEVER_CLOSED = ("explorer", "textinputhost", "shellexperiencehost", "searchhost",
@@ -262,9 +264,11 @@ def windows_of(app: str, windows: list[tuple[int, str, str]]) -> list[int]:
     word = re.compile(rf"(?<!\w){re.escape(wanted)}(?!\w)")
     found = [handle for handle, title, program in windows
              if program == program_wanted or word.search(title.lower())]
-    if found or not DOCUMENT.search(wanted):
+    if found:
         return found
-    return document_window(wanted, windows)
+    if DOCUMENT.search(wanted) and (found := document_window(wanted, windows)):
+        return found
+    return spoken_document(wanted, windows)
 
 
 def document_window(name: str, windows: list[tuple[int, str, str]]) -> list[int]:
@@ -275,6 +279,19 @@ def document_window(name: str, windows: list[tuple[int, str, str]]) -> list[int]
     title = re.sub(r" \(\d+\)$", "", DOCUMENT.sub("", name))
     shown = re.compile(rf"{re.escape(title)}(?: and \d+ more pages?)?(?: [-\u2013\u2014] .*)?")
     return [handle for handle, window, _ in windows if shown.fullmatch(window.lower())][:1]
+
+
+def letters_only(text: str) -> str:
+    return re.sub(r"[\W_]+", "", text.lower())
+
+
+def spoken_document(name: str, windows: list[tuple[int, str, str]]) -> list[int]:
+    """The topmost window whose document has the same letters, for a name that was said:
+    "victor pdf" or "victorpdf" is "Victor.pdf - Adobe Acrobat". The whole name has to fit."""
+    wanted = letters_only(SAID_ENDING.sub("", name))
+    return [handle for handle, title, _ in windows
+            if len(wanted) >= 3 and SAID_ENDING.search(name)
+            and wanted == letters_only(DOCUMENT.sub("", re.split(r" [-\u2013\u2014] ", title)[0]))][:1]
 
 
 def is_browser_tab(app: str, window: tuple[int, str, str], windows: list[tuple[int, str, str]]) -> bool:
@@ -887,7 +904,8 @@ class SystemPlugin(BasePlugin):
 
     async def close_app_tool(self, args: dict) -> ToolResult:
         closed, said = await self.close_apps(args["name"])
-        return ToolResult(said, is_error=not closed)
+        reason = "" if closed else "not_open" if "I don't see" in said else "not_verified"
+        return ToolResult(said, is_error=not closed, reason=reason)
 
     def taught(self, name: str) -> str:
         """The app or address the user taught for this name, or the name itself."""

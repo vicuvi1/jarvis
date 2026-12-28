@@ -94,7 +94,7 @@ class ParakeetSTTService(SegmentedSTTService):
 
     def __init__(self, multilingual: bool = False, **kwargs):
         super().__init__(settings=STTSettings(model=MULTILINGUAL if multilingual else MODEL,
-                                              language=Language.EN), **kwargs)
+                                              language=Language.EN), ttfs_p99_latency=1.0, **kwargs)
         self.model = load_multilingual() if multilingual else load_parakeet()
 
     @property

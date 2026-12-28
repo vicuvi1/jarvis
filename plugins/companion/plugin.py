@@ -288,6 +288,8 @@ class CompanionPlugin(BasePlugin):
                    handler=self.pair, examples=["Pair my phone"]),
             Intent(patterns=[r"^(?:unpair|disconnect|forget) (?:my |all )?(?:phones?|companions?)$"],
                    handler=self.unpair, examples=["Unpair my phones"]),
+            Intent(patterns=[r"^(?:no,? )?call (?:me|my phone)(?: on my (?:phone|mobile|cell))?(?: now)?$"],
+                   handler=self.call_me, examples=["Call me on my phone"]),
             Intent(patterns=[r"^(?:which|what) phones? (?:are|is) (?:paired|connected)$"],
                    handler=self.paired, examples=["Which phones are paired?"]),
             Intent(patterns=[
@@ -320,6 +322,11 @@ class CompanionPlugin(BasePlugin):
     async def paired(self, match: IntentMatch) -> str:
         names = [d["name"] for d in self.phones()]
         return ("Paired: " + ", ".join(names) + ".") if names else "No phone is paired."
+
+    async def call_me(self, match: IntentMatch) -> str:
+        if not self.phones():
+            return 'I can\'t ring your phone, but you can call me from it. Say "pair my phone" first.'
+        return "I can't ring your phone, but you can call me: open Jarvis on it and tap the call button."
 
     async def phone_status_intent(self, match: IntentMatch) -> str:
         if self.ctx.is_private():

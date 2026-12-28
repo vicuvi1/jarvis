@@ -255,6 +255,9 @@ body.focus.ink {
   &[data-state=thinking] { --dot-color: var(--dot-think); --dot-glow: #9b8cff66; }
   &[data-state=speaking] { --dot-color: var(--dot-speak); --dot-glow: #72d0ff66; }
   &[data-state=error] { --dot-color: var(--dot-error); --dot-glow: #ff7a7a66; }
+  &[data-doing=reading] { --dot-color: var(--dot-speak); --dot-glow: #72d0ff66; }
+  &[data-doing=searching] { --dot-color: var(--dot-think); --dot-glow: #9b8cff66; }
+  &[data-doing=acting] { --dot-color: var(--dot-listen); --dot-glow: #5ce6b866; }
   &:has(#confirm:not([hidden])) { --dot-color: var(--dot-need); --dot-glow: #f4bd5a66; }
 
   & .main { --column: var(--column-ink); }
@@ -493,6 +496,12 @@ body.ink #growth-tabs [aria-selected=true] { box-shadow: inset 0 -2px var(--acce
   body.focus.ink[data-state=listening] #hero .ink-face { transform: scale(calc(1 + var(--level,0)*.18)) rotate(-8deg); transition: transform .08s; }
   body.ink[data-state=speaking] #hero .ink-face, body.ink-stage[data-state=speaking] #stage-state::before { animation: ink-say .42s ease-in-out infinite alternate; }
   body.ink[data-state=error] #hero .ink-face { animation: ink-shake .45s ease-in-out; }
+  body.focus.ink:not(.at-home)[data-doing=reading] #headline::before, body.ink[data-doing=reading] #hero .ink-face,
+  body.ink-stage[data-doing=reading] #stage-state::before { animation: ink-read 1.35s ease-in-out infinite; }
+  body.focus.ink:not(.at-home)[data-doing=searching] #headline::before, body.ink[data-doing=searching] #hero .ink-face,
+  body.ink-stage[data-doing=searching] #stage-state::before { animation: ink-search 1.4s ease-in-out infinite; }
+  body.focus.ink:not(.at-home)[data-doing=acting] #headline::before, body.ink[data-doing=acting] #hero .ink-face,
+  body.ink-stage[data-doing=acting] #stage-state::before { animation: ink-type .72s ease-in-out infinite; }
   body.ink #growth-tabs button, body.ink .rail .nav { transition: background-color .16s, color .16s; }
   body.ink #growth :is(.growth-row,.growth-card), body.ink .task { animation: orbit-enter .18s ease-out; }
 }

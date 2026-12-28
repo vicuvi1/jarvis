@@ -76,7 +76,7 @@ THREAD_MESSAGES = 8
 # Tools that act on the screen in front of the user, or on this conversation: not for a worker
 # that runs while the user does something else.
 NOT_FOR_WORKER = ("tasks__", "selection__", "windows__", "protocols__", "screen__", "system__",
-                  "undo__", "memory__", "projects__")
+                  "undo__", "memory__", "projects__", "updates__")
 ASK_WAIT_SECS = 30 * 60
 # A safe tool can still write files, so the ones that only read are listed (a test checks the names).
 # One that fails for a moment is tried again, and it leaves nothing to check when a job ends.

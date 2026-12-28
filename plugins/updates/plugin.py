@@ -27,7 +27,7 @@ import aiohttp
 from core import change_lock
 from core.backup import backup_before_update
 from core.build import build_id
-from core.plugin import BasePlugin, Intent, IntentMatch
+from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from plugins.updates.changes import all_changes, read_markdown
 from plugins.updates.install import (
     WHY_IT_FAILED,
@@ -96,6 +96,18 @@ class UpdatesPlugin(BasePlugin):
         self.checking.cancel()
         if self.working:
             self.working.cancel()
+
+    def tools(self) -> list[Tool]:
+        return [Tool(
+            name="install",
+            description="Update Jarvis (yourself, this app) to the newest version: download it, install "
+                        "it and start again. For \"update yourself\", also misspelled.",
+            input_schema={"type": "object", "properties": {}},
+            handler=self.install_tool, risk="confirm",
+            confirm_prompt="Download and install the newest Jarvis? I will close and start again.")]
+
+    async def install_tool(self, args: dict) -> ToolResult:
+        return ToolResult(await self.update())
 
     def intents(self) -> list[Intent]:
         return [

@@ -11,7 +11,7 @@ from pipecat.frames.frames import (
 )
 from pipecat.processors.frame_processor import FrameProcessor
 
-from voice.audio import apply_gain, gain_db_for
+from voice.audio import apply_gain, gain_db_for, peak_dbfs
 
 MIN_SECONDS = 0.3
 PRE_ROLL_SECS = 0.2
@@ -41,6 +41,9 @@ class PushToTalkGate(FrameProcessor):
         self.lead = 0  # samples from just before the key went down
         self.released_at: float | None = None
         self.trailing_ms = None
+        # The last recording as the microphone gave it: its loudest sample (dBFS) and its length.
+        self.raw_peak: float | None = None
+        self.secs = 0.0
         # Why the last turn ended: "key" (released), "cancelled" (Mute), and for a turn without
         # the key (voice/wake_word.py) "smart_turn", "silence", "hesitation_wait", "no_speech",
         # "limit" or "not_my_voice". Never what was said.
@@ -101,6 +104,7 @@ class PushToTalkGate(FrameProcessor):
         self.on_level(round(20 * np.log10(max(rms, 1.0) / 32768), 1))
 
     def recording(self) -> InputAudioRawFrame | None:
+        self.raw_peak, self.secs = None, 0.0
         if not self.chunks:
             return None
         first = self.chunks[0]
@@ -108,6 +112,8 @@ class PushToTalkGate(FrameProcessor):
         if len(samples) - self.lead < MIN_SECONDS * first.sample_rate * first.num_channels:
             return None
         self.trailing_ms = trailing_quiet_ms(samples, first.sample_rate * first.num_channels)
+        self.raw_peak = peak_dbfs(samples)
+        self.secs = (len(samples) - self.lead) / (first.sample_rate * first.num_channels)
         samples = apply_gain(samples, gain_db_for(samples, self.gain))
         return InputAudioRawFrame(
             audio=samples.tobytes(), sample_rate=first.sample_rate, num_channels=first.num_channels

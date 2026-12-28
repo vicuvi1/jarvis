@@ -2,7 +2,9 @@
 
 A personal desktop voice assistant for Windows. Instant answers for simple commands
 (no LLM), smart answers from Claude Haiku, and a plugin system for adding skills over time.
-Runs entirely on CPU. The real-time voice engine is [Pipecat](https://github.com/pipecat-ai/pipecat).
+No graphics card needed: listening runs on this PC's processor. Answers come from Claude, and the
+default voice is Microsoft's online one, so both need the internet; a voice on this PC takes over
+when it is offline. The real-time voice engine is [Pipecat](https://github.com/pipecat-ai/pipecat).
 
 > Status: early desktop app (push-to-talk voice chat) + Pipecat spike ([spike/README.md](spike/README.md)).
 > See [PLAN.md](PLAN.md) for the build phases.
@@ -270,7 +272,8 @@ this PC. Turn it off in ⚙ under the routines plugin.
 week's email in the background". Jarvis asks for a yes, then runs the routine or starts the
 background task by itself at that time and tells you ("Scheduled: Work mode: done."). "What
 is scheduled?" lists them, "remove the work mode schedule" deletes one (asks first).
-Schedules only run while Jarvis is open; one that was due while it was closed is skipped.
+Schedules only run while Jarvis is open. A protocol or job that was due while it was closed or the PC
+slept still runs up to 3 hours late, and says so; a question that was due is skipped.
 
 **Cost.** "How much did I spend today?" (or "this week", "this month") answers instantly:
 "About 42 cents this month: 40 cents for background tasks, 2 cents for questions." Jarvis
@@ -458,8 +461,10 @@ Forgetting a fact doesn't delete the conversation where you said it.
 
 ### More things Jarvis can do
 
-None of these has been tried with a real microphone, real windows, real email or a real phone
-yet: they were tested with stand-ins.
+The automatic tests use stand-ins for the microphone, windows, email and phone. Voice, music, closing apps
+and questions from the phone have been used for real, and what went wrong there was fixed from Jarvis's own
+history (0.13.2). Most of the rest, like Google (email, calendar) and calls to a normal phone number,
+hasn't been tried for real yet.
 
 **Follow-up without the key.** After Jarvis answers, the microphone stays open for about ten
 seconds, so "and tomorrow?" needs no key and no name. It only opens after an answer
@@ -526,7 +531,7 @@ window's title and your comment become a note.
 
 **Ask your documents.** "What does the rental contract say about the notice period?" Jarvis
 reads the whole file, picks the passages that match your question and names the page. It
-matches words, not meaning.
+matches words, not meaning. (The search over everything you saved can also match meaning, with an OpenAI key.)
 
 **Travel and deliveries** (off by default, watchers settings). "Your package from DHL is out
 for delivery", "Check-in is open for your flight to Bucharest". The sender must be a known
@@ -559,7 +564,8 @@ enter the code in the app on your Home Screen (the page says so): it is separate
 
 Turn on notifications in its options (top right): timers, finished tasks and questions then reach
 the phone while the app is closed and you are away from the PC. On an iPhone this works only from the
-Home Screen. The PC must be on: the phone can put it to sleep but can't wake it.
+Home Screen. The PC must be on: the phone can put it to sleep but can't wake it. (Another
+computer with Jarvis that is always on can, with Wake-on-LAN.)
 
 You answer approvals of background jobs, protocols and schedules with the PIN. Payments, deleting and calls always wait
 for the PC. "Unpair my phones" disconnects every phone. In the chat, questions from the phone
@@ -653,9 +659,10 @@ which tool it wants to call, without running any. Use it after adding a plugin o
 description: `--json before.json` first, then `--against before.json`. It makes about 100 paid calls
 (a few cents) and sends nothing of yours.
 
-**Romanian.** The language setting works (Whisper small, a Romanian voice), but every sentence
-takes 1.6–3.1 s to recognise, and instant commands, plugin replies and the spoken "yes" stay
-English.
+**Romanian.** Choose Parakeet v3 in the voice settings: it recognises Romanian, also mixed with English,
+about as fast as English. The common instant commands and a spoken yes, no or stop work in
+Romanian; replies of the rarer plugins are still English. (Whisper small works too, but takes 1.6–3.1 s
+for each sentence.)
 
 ### Windows control (MCP tool servers)
 
@@ -741,7 +748,8 @@ so. To see what is on the screen, Claude gets pictures of it, so also of the cha
 **You call Jarvis, for free.** In Jarvis on your phone, tap Talk to Jarvis. It is a live call: the
 microphone stays open, Jarvis answers in its own voice, and you can talk over it. A cough or "mm-hmm"
 only pauses it; "stop" or a tap on the ring ends the answer. If the connection drops, the
-phone calls back by itself. Keep the app open and the screen on during a call. When no live line is
+phone calls back by itself. In the browser, keep the page open and the screen on during a call; the
+Android app goes on with the screen off. When no live line is
 possible, the call takes turns: say a sentence, then wait for the answer. The sound is encrypted and goes
 straight between your phone and your PC, so the call itself costs nothing and only your paired phone can do it. (Telegram bots can't take voice calls; send a voice
 note there instead.)
@@ -862,16 +870,16 @@ keeps Kokoro/Piper as the fallback. Each reply is cut into a short first piece a
 sentences; every piece streams from Microsoft and starts playing as its first MP3 bytes arrive,
 so you can still talk over Jarvis as before. What Jarvis says is sent to Microsoft.
 
-- **Fallback**: no audio within 3 s, an error, or no internet → the local voice speaks the rest
+- **Fallback**: no audio within 2.5 s, an error, or no internet → the local voice speaks the rest
   of that reply (written to the log as `edge-tts failed (...)`). The next reply tries edge-tts
-  again. A quick check of `speech.platform.bing.com` (≤ 0.5 s, in the background, at most every
+  again; after two failures in a row it waits two minutes first. A quick check of `speech.platform.bing.com` (≤ 0.5 s, in the background, at most every
   30 s) sends an offline PC straight to the local voice.
 - **Settings** (Settings → Jarvis's voice, saved in `data/jarvis.db`):
 
   | Setting | Values | Default |
   |---|---|---|
   | `tts_engine` | `auto` (edge-tts, local fallback), `edge` (online only, a failure is shown as an error), `kokoro` (local only, as before) | `auto` |
-  | `edge_voice` | English voice, e.g. `en-GB-RyanNeural`, `en-US-AndrewNeural` | `en-GB-RyanNeural` |
+  | `edge_voice` | English voice, e.g. `en-GB-RyanNeural`, `en-US-AndrewNeural` | `en-US-BrianMultilingualNeural` |
   | `edge_voice_ro` | `ro-RO-EmilNeural` or `ro-RO-AlinaNeural`, used when the language is Romanian ("speak Romanian") | `ro-RO-EmilNeural` |
   | `edge_rate` | speed, `+10%`, `-5%` | `+0%` |
   | `edge_pitch` | pitch, `+5Hz`, `-10Hz` | `+0Hz` |

@@ -33,9 +33,10 @@ def fix_sound_alikes(text: str) -> str:
 
 # Small words around a command: "Uh, can you open Notepad please".
 SMALL_WORDS_FIRST = re.compile(
-    r"^(?:(?:uh|um|yeah|yes|okay|ok|so|now|and|hey|jarvis|please|just|i mean|can you|could you|"
+    r"^(?:(?:uh|um|yeah|yes|okay|ok|great|cool|nice|perfect|alright|thanks|thank you|so|now|and|hey|jarvis|please|"
+    r"just|i mean|can you|could you|"
     r"would you|i want you to)\b[,.]? *)+", re.IGNORECASE)
-SMALL_WORDS_LAST = re.compile(r"(?:,? (?:please|for me|now|jarvis))+[.!?]*$", re.IGNORECASE)
+SMALL_WORDS_LAST = re.compile(r"(?:,? (?:please|for me|right now|now|jarvis))+[.!?]*$", re.IGNORECASE)
 SEVERAL = re.compile(r",? and then |,? and |,? then |, ", re.IGNORECASE)
 
 

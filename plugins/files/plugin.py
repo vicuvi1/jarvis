@@ -31,7 +31,7 @@ from core.pictures import to_jpeg
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 HOME_FOLDERS = ("Documents", "Downloads", "Desktop")
-SKIP_FOLDERS = {"node_modules", "__pycache__", "venv", "site-packages", "appdata", "$recycle.bin"}
+SKIP_FOLDERS = {"node_modules", "__pycache__", "venv", "site-packages", "appdata", "$recycle.bin", "steamapps"}
 SEARCH_SECS = 10
 MAX_RESULTS = 10
 MAX_CHARS = 8000
@@ -154,7 +154,12 @@ def file_text(path: Path, max_chars: int = MAX_CHARS,
     if kind == ".docx":
         return word_text(path)
     if kind in TEXT_TYPES:
-        with open(path, encoding="utf-8", errors="replace") as file:
+        with open(path, "rb") as file:
+            start = file.read(1024)
+        utf16 = start.startswith((b"\xff\xfe", b"\xfe\xff"))
+        if b"\0" in start and not utf16:
+            return None  # no text at all: a game's textures are called .tex too
+        with open(path, encoding="utf-16" if utf16 else "utf-8", errors="replace") as file:
             return file.read(max_chars + 1)
     return None
 
