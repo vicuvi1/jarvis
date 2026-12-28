@@ -168,7 +168,7 @@ BACKGROUND = "getComputedStyle(document.body).backgroundColor"
 def test_the_light_theme_stops_at_the_big_screen(browser):
     page, errors = open_page(browser, classic=True, width=1440, height=900, answers=answers())
     dark = page.evaluate(BACKGROUND)
-    page.evaluate("openSettings('look')")
+    page.evaluate("openSettings()")
     page.select_option("#theme", "light")
     assert page.evaluate(BACKGROUND) == "rgb(227, 235, 230)"
     assert calls(page, "save_layout") == [[{"theme": "light"}]]

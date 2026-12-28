@@ -76,7 +76,7 @@ def meetings(jarvis, monkeypatch):
     FakeRecorder.fails = False
     monkeypatch.setattr(module, "Recorder", FakeRecorder)
     monkeypatch.setattr(module, "load_model", lambda: model)
-    monkeypatch.setattr(module, "existing_input_device", lambda index: None)
+    monkeypatch.setattr(module, "input_devices", list)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     plugin.client = SimpleNamespace(
         beta=SimpleNamespace(messages=SimpleNamespace(create=create)), close=close)

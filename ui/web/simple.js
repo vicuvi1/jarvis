@@ -22,18 +22,26 @@ let simpleMarks = []; // [a mark left where a piece belongs, the piece]
 
 const simpleOn = () => document.body.classList.contains("simple");
 
+/* In the Ink look the big screen is the window made big: the same colours, menu and Dot. The older
+   looks still have the hologram there. */
 function drawSimple() {
-  const on = Boolean(layout.simple) && !stageOn;
-  document.body.classList.toggle("focus", !stageOn && !on && !layout.classic);
-  document.body.classList.toggle("ink-stage", stageOn && mainLook() === "ink" && !layout.simple);
+  const on = Boolean(layout.simple) && !stageOn, changed = on !== simpleOn();
+  const ink = mainLook() === "ink";
+  const focused = document.activeElement;
+  if ($("more-menu").matches(":popover-open")) $("more-menu").hidePopover();
+  if (changed && !on) { // before the menu of another look moves the same pieces
+    for (const [mark, piece] of simpleMarks.reverse()) mark.replaceWith(piece);
+    simpleMarks = [];
+  }
+  document.body.classList.toggle("focus", !on && !layout.classic && (!stageOn || ink));
+  document.body.classList.toggle("ink-stage", stageOn && ink);
+  document.body.classList.toggle("ink-simple", on && ink);
   setScene(document.body.classList.contains("focus") ? layout.scene : null);
   showTheme();
   showAccent();
   document.body.classList.toggle("calm", on && Boolean(layout.calm));
-  if (on === simpleOn()) return;
-  const focused = document.activeElement;
+  if (!changed) return;
   document.body.classList.toggle("simple", on);
-  if ($("more-menu").matches(":popover-open")) $("more-menu").hidePopover();
   if (on) {
     for (const [name, { into, before }] of SIMPLE_PLACES) {
       const piece = document.querySelector(name), mark = document.createComment(name);
@@ -42,9 +50,6 @@ function drawSimple() {
       if (into) document.querySelector(into).append(piece);
       else document.querySelector(before).before(piece);
     }
-  } else {
-    for (const [mark, piece] of simpleMarks.reverse()) mark.replaceWith(piece);
-    simpleMarks = [];
   }
   if (focused?.isConnected && focused !== document.body) focused.focus({ preventScroll: true });
   showHeadline();

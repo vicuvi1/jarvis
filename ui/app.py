@@ -79,7 +79,7 @@ from ui.talk_page import TalkPage
 from ui.things import Things
 from ui.toast import Toasts
 from ui.tray import Tray
-from voice.audio import input_devices, is_real_microphone
+from voice.audio import input_devices, is_real_microphone, is_sound_mapper, microphone_choice
 from voice.corrections import add_correction, learn
 from voice.custom_words import parse_words
 from voice.edge import EDGE_VOICES, EDGE_VOICES_RO, TTS_ENGINES, available_tts_engines
@@ -1312,8 +1312,8 @@ class JarvisApp:
         window still opens. Virtual cables are left out: Jarvis never listens to them."""
         chosen = self.settings.get("input_device")
         try:
-            return [device for device in input_devices()
-                    if is_real_microphone(device["name"]) or device["index"] == chosen]
+            return [device for device in input_devices() if not is_sound_mapper(device["name"])
+                    and (is_real_microphone(device["name"]) or device["index"] == chosen)]
         except OSError as error:
             logger.warning(f"Couldn't list the microphones: {error}")
             return []
@@ -1896,9 +1896,19 @@ class JarvisApp:
         allowed = {"input_device": [None, *(device["index"] for device in self.microphones())],
                    "listen_mode": list(LISTEN_MODES)}
         if value in allowed.get(key, []):
-            self.settings.set(key, value)
+            if key == "input_device":
+                self.choose_microphone(value)
+            else:
+                self.settings.set(key, value)
             self.restart_engine()
         return self.settings.all()
+
+    def choose_microphone(self, index: int | None):
+        """The user's pick in one of the lists; a number that isn't there any more changes nothing."""
+        devices = self.microphones()
+        if index is None or any(device["index"] == index for device in devices):
+            for key, value in microphone_choice(index, devices).items():
+                self.settings.set(key, value)
 
     def memories(self) -> list[dict]:
         """Saved facts, newest first."""
@@ -1928,7 +1938,9 @@ class JarvisApp:
         for key, form in (("edge_rate", EDGE_RATE), ("edge_pitch", EDGE_PITCH)):
             if isinstance(values.get(key), str) and form.fullmatch(values[key].strip()):
                 self.settings.set(key, values[key].strip())
-        for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",
+        if "input_device" in values:
+            self.choose_microphone(values["input_device"])
+        for key in ("language", "stt", "gain", "listen_mode", "tts",
                     "kokoro_voice", "piper_voice", "custom_words", "dictation_key", "dictation_cleanup",
                     "follow_up", "barge_in", "quiet_music", "confirm_simple", "explain_key", "stop_key"):
             if key in values:

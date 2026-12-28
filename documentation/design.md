@@ -1,15 +1,33 @@
 # The look of Jarvis
 
+## Ink: the one main window (0.18.0)
+
+The user's look since December 2026, called "Jarvis" in Settings → Basics → Look. It and Simple chat are
+the two looks that stay. Focus, Orbit, Dawn, Classic and Conversation stand under "Older looks" until the
+user says they may go: don't build anything new for them.
+
+- The menu has five places: Home, Tasks, Library, History, Settings. A new page goes inside one of them
+  (`MENU_PLACES` in `ui/web/places.js`), never next to them. Behind the three dots stands only what you may
+  need in the middle of a talk, and the list must fit a 768 px high window without scrolling.
+- The big screen is the window made big: the same ground, menu and Dot, no hologram. The simple chat has the same
+  colours and Dot too (`.ink-simple`). It is black and white: the accent the user picks is for Mini Jarvis and the
+  older looks. In the light theme everything is light but the morning alarm.
+- The line at the top of a conversation holds the state on the left and the timers on the right.
+- A failure is said once, by Jarvis. The step only says "Failed" and opens with a click; the button to try
+  again stands under the answer, without a box.
+- Something that is fine says nothing (the microphone's label shows only when the sound is worse).
+- Settings open with Basics: at most ten rows, the ones most people change. Everything else has its own section.
+
 ## Focus
 
-Focus is the default desktop layout. The center holds the conversation, wave and input.
+Focus was the default desktop layout before Ink. The center holds the conversation, wave and input.
 The Today button opens the daily overview. Tasks opens the existing task panel on demand.
 Keep Growth, Models & keys and Settings in the sidebar. In Growth, show ideas before the weekly
 report and cost limits. The input offers a shortcut to the active model.
 
-Use Settings → Look to choose a layout. Focus defaults to light with violet accents and respects
+Use Settings → Basics to choose a layout. Focus defaults to light with violet accents and respects
 saved theme and accent choices. Classic brings back the dashboard. Simple chat and Conversation
-retain their own layouts. Full-screen voice mode still uses the hologram.
+retain their own layouts. In these older looks full-screen voice mode still uses the hologram.
 
 Keep Focus styles in `ui/web/focus.css` under the `focus` body class. The SVG wave in
 `ui/web/wave.js` is shared with the phone. On desktop the real microphone level changes its
@@ -19,7 +37,7 @@ The phone loads this asset from the companion server and includes it in the offl
 ## Orbit and Dawn
 
 The palette button beside the Jarvis logo in Focus opens a visual picker. In Orbit and Dawn,
-use the named palette button in the top bar. Settings → Look also offers all six layouts.
+use the named palette button in the top bar. Settings → Basics also offers all layouts.
 Orbit starts with a dark blue palette and a ringed globe. Dawn starts with a light surface
 and a mountain sunrise. Explicit theme and accent preferences still apply.
 

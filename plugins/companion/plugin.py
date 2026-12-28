@@ -71,7 +71,7 @@ SERVER_SETTINGS = ("cert_file", "key_file", "host_name", "port")
 # Where the setup stands, and what the user does about it (the panel "Your phone" shows the same steps)
 STEPS = {
     "install": "Your phone reaches this PC through Tailscale, a free private network. Install it on this PC first: "
-               "tailscale.com/download. Then open Your phone under More.",
+               "tailscale.com/download. Then open Your phone in Jarvis's Settings.",
     "sign_in": "Tailscale is on this PC, but it is off or not signed in. Click its icon next to the clock and sign in.",
     "https": "Tailscale didn't give this PC a certificate yet. Open the DNS page of your Tailscale account and turn "
              "on MagicDNS and HTTPS Certificates, then check again under Your phone.",
@@ -80,7 +80,7 @@ STEPS = {
     "ready": "",
 }
 PAIR_TEXT = ("On your phone (with Tailscale on) open {url} and enter the code {code}. It works "
-             "once, for 5 minutes. There is a QR code under More, Your phone.")
+             "once, for 5 minutes. There is a QR code in Jarvis's Settings, Your phone.")
 HAVE_PHOTO = "I have your photo. What would you like to know about it?"
 WRONG_PIN = "Wrong PIN."
 EVENTS_WAITING = 100  # for one open page

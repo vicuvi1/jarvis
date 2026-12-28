@@ -21,7 +21,7 @@ from core import llm
 from core.loops import spawn
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult, result_text
 from core.settings import env_var
-from voice.audio import existing_input_device
+from voice.audio import input_devices, microphone_to_use
 
 MODEL = "nemo-parakeet-tdt-0.6b-v2"
 SAMPLE_RATE = 16000
@@ -301,12 +301,20 @@ class MeetingsPlugin(BasePlugin):
             text += f"\n\nWhat was said:\n{transcript}"
         return ToolResult(text, untrusted=True)
 
+    def microphone(self) -> int | None:
+        """The one the user picked in the settings; None is Windows' default."""
+        chosen = self.ctx.settings.app_settings
+        try:
+            devices = input_devices()
+        except OSError:
+            return None
+        return microphone_to_use(chosen.get("input_device"), chosen.get("favourite_mic") or "", devices)
+
     async def start(self) -> str:
         if self.recorder:
             return ALREADY_RECORDING
         self.folder().mkdir(parents=True, exist_ok=True)
-        device = existing_input_device(self.ctx.settings.app_settings.get("input_device"))
-        recorder = Recorder(self.folder() / f"meeting-{int(time.time())}.pcm", device)
+        recorder = Recorder(self.folder() / f"meeting-{int(time.time())}.pcm", self.microphone())
         loop = asyncio.get_running_loop()
         recorder.on_lost = lambda: loop.call_soon_threadsafe(
             lambda: spawn(self.microphone_lost(recorder), "meeting microphone lost"))

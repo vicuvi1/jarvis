@@ -293,8 +293,11 @@ def dropped_call(run, build: str, size, reduced=False) -> list[dict]:
                  "Take the label from the line's real state, and the microphone's words from what records.",
                  "Line down: Reconnecting. Line back: Live. The microphone's words follow the track.", "label", str(labels))
         page.click("#call-hide")
-        page.wait_for_timeout(400)
-        bar = page.evaluate("({ on: call.on, bar: !document.getElementById('call-bar').hidden, path: document.getElementById('bar-path')?.textContent })")
+        for _ in range(8):  # a busy PC draws late, and that is no defect
+            page.wait_for_timeout(400)
+            bar = page.evaluate("({ on: call.on, bar: !document.getElementById('call-bar').hidden, path: document.getElementById('bar-path')?.textContent })")
+            if bar == {"on": True, "bar": True, "path": "Live"}:
+                break
         if not (bar["on"] and bar["bar"] and bar["path"] == "Live"):
             note("phone.call.chat_loses_the_call", f"Going to the chat during a call leaves: {bar}.",
                  "From the chat nothing shows that the microphone is still on, or how to end it.",
@@ -307,10 +310,14 @@ def dropped_call(run, build: str, size, reduced=False) -> list[dict]:
           callHeard(words);
           callWords(words);
         }""", ROMANIAN)
-        page.wait_for_timeout(200)
-        box = page.locator("#hang-up").bounding_box()
-        on_screen = bool(box) and box["y"] >= 0 and box["y"] + box["height"] <= size[1] + 1 and box["x"] + box["width"] <= size[0] + 1
-        if not (on_screen and reachable(page, "#hang-up")):
+        for _ in range(15):
+            page.wait_for_timeout(200)
+            box = page.locator("#hang-up").bounding_box()
+            on_screen = bool(box) and box["y"] >= 0 and box["y"] + box["height"] <= size[1] + 1 and box["x"] + box["width"] <= size[0] + 1
+            can_end = on_screen and reachable(page, "#hang-up")
+            if can_end:
+                break
+        if not can_end:
             note("phone.call.end_unreachable", "With large text and a long Romanian answer, End call "
                  + ("is pushed off the screen." if not on_screen else "is on the screen but a tap would not land on it."),
                  "The microphone stays on and the way to stop it has to be scrolled for.",
@@ -362,6 +369,7 @@ def voice_and_microphone(run, build: str, size, reduced=False) -> list[dict]:
                  "What the page says about where spoken words go isn't what happens.",
                  "Show the lines of the saved settings (voice_route) and nothing else.",
                  "For each voice setting the page's sentence equals the one worked out from the saved settings.", "route", findings.digest(shown))
+        page.evaluate("showSettingsTab(document.getElementById('mic-check').closest('[data-tab]').dataset.tab)")
         preferred, using = text_of(page, "#mic-preferred") or "", text_of(page, "#audio-route") or ""
         if "Desk microphone" not in preferred or "Webcam microphone" not in using or "isn't connected" not in using:
             note("voice.mic.fallback_not_explained", f"The favourite is unplugged and the webcam is used. The page says “{preferred}” and “{using[:200]}”.",

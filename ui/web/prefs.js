@@ -36,7 +36,6 @@ function renderVoice(data) {
     select.addEventListener("change", () => save(key)(select.value));
     return select;
   };
-  const microphones = [...new Set([...data.microphones, ...(values.favourite_mic ? [values.favourite_mic] : [])])];
   const mine = make("span", "setting-actions");
   if (data.knows_me) mine.append(switchInput(values.only_my_voice, save("only_my_voice")), smallButton("Forget my voice", async () => renderVoice(await prefs("forget_voice"))));
   else {
@@ -50,7 +49,6 @@ function renderVoice(data) {
   const learned = data.error || (data.learned ? `Learned from ${data.learned.used} recordings. One check takes ${data.learned.ms} ms on this PC. Turn it on to use it.` : "");
   $("voice-extras").replaceChildren(
     extraRow("Show my words while I speak", "Grey words appear as you talk, made on this PC. Only with Parakeet.", switchInput(values.live_words, save("live_words"))),
-    extraRow("Favourite microphone", "Used whenever it is connected, like your Buds. Without it, the microphone above.", pick("favourite_mic", [["", "None"], ...microphones.map((name) => [name, name])])),
     extraRow("English and Romanian together", data.other_language ? "Only when the language is English or Romanian." : "Jarvis notices the language of each sentence and answers in it. Downloads another Parakeet once (about 650 MB); English is a little less exact with it.", switchInput(values.both_languages, save("both_languages"))),
     extraRow("Only my voice", learned || "Without the talk key, Jarvis reacts only to you. It learns from sentences you said with the key; the voice print stays on this PC. The key still works for everybody.", mine));
   $("key-extras").replaceChildren(
@@ -340,7 +338,7 @@ const GUIDE = [
   }],
   ["Can Jarvis hear you?", () => {
     const pick = make("select");
-    fillSelect(pick, [["", "System default"], ...state.devices.map((device) => [device.index, device.name])], state.settings.input_device ?? "");
+    fillMicrophones(pick);
     pick.setAttribute("aria-label", "Microphone");
     pick.addEventListener("change", () => quickSetting("input_device", pick.value === "" ? null : Number(pick.value)));
     const meter = make("div", "guide-meter");
@@ -422,8 +420,8 @@ function drawGuide() {
   $("first-start-body").replaceChildren(...body());
   if (guideStep === 0) {
     const group = make("div", "guide-try");
-    for (const look of ["ink", "focus"]) {
-      const button = smallButton(look === "ink" ? "Ink · Pearl Dot" : "Focus · Wave", () => {
+    for (const look of ["ink", "simple"]) {
+      const button = smallButton(look === "ink" ? "The whole window" : "Only the chat", () => {
         chooseLook(look);
         drawGuide();
         $("first-start-body").querySelector('[aria-pressed="true"]')?.focus();
@@ -431,7 +429,7 @@ function drawGuide() {
       button.setAttribute("aria-pressed", String(lookNow() === look));
       group.append(button);
     }
-    $("first-start-body").append(make("p", "note", "Choose your home screen"), group);
+    $("first-start-body").append(make("p", "note", "Choose your window. You can change it later in Settings, Basics."), group);
   }
   $("first-start-place").textContent = `${guideStep + 1} of ${GUIDE.length}`;
   $("first-start-back").hidden = guideStep === 0;

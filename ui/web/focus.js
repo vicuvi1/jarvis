@@ -58,6 +58,7 @@ const projectMenu = $("collection-list");
 const projectPlaces = [];
 function setScene(scene) {
   document.body.classList.toggle("ink", scene === "ink");
+  arrangeMenu(scene === "ink");
   const active = scene === "orbit" || scene === "dawn";
   if (projectMenu.matches(":popover-open")) projectMenu.hidePopover();
   if (active) {
@@ -98,26 +99,10 @@ $("orbit-add").addEventListener("click", () => {
     startTyping("/");
     showSlash();
   }]);
-  items.push(["Search everything", () => document.querySelector(".rail [data-commands]").click()],
-    ["Talk history", () => openTalkLog()], null, ["Models & keys", () => openModels()]);
+  items.push(["Make something…", () => { showMakes(true); $("makes").firstElementChild.focus({ preventScroll: true }); }],
+    ["Search everything", () => document.querySelector(".rail [data-commands]").click()]);
   showMenu($("orbit-add"), items);
 });
-
-$("ink-history").onclick = () => openTalkLog();
-$("ink-voice").onclick = () => $("voice-mode").click();
-$("ink-actions").onclick = () => {
-  showMenu($("ink-actions"), [
-    ["Type a message", () => {
-      if (!$("ask-input").getClientRects().length) $("home-button").click();
-      $("ask-input").focus();
-    }],
-    ["Voice mode", () => $("ink-voice").click()],
-    ["Search everything", () => document.querySelector(".rail [data-commands]").click()],
-    ["Open tasks", () => { if ($("desk").hidden) $("tasks-button").click(); }],
-    ["Review Growth", () => $("focus-growth").click()],
-    ["Models & keys", () => openModels()]
-  ]);
-};
 
 const heroDot = document.querySelector("#hero .ink-face");
 const heroTalk = $("talk");

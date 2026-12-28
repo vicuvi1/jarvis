@@ -74,7 +74,7 @@ def test_the_copy_button_has_a_neutral_name_and_shows_what_it_copies(browser):
 @pytest.mark.parametrize("event, said", [
     ({"pair": "Webcam mic / Speakers", "reason": "default"}, "Listening with Webcam mic, speaking through Speakers. Why this microphone: Windows' default microphone."),
     ({"pair": "Laptop array / Buds", "reason": "avoided_handsfree"}, "the earbuds' call microphone was left alone"),
-    ({"pair": "USB mic #2 / Speakers", "reason": "favourite"}, "your favourite microphone"),
+    ({"pair": "USB mic #2 / Speakers", "reason": "favourite"}, "the microphone you picked"),
     ({"pair": "Webcam mic / Speakers", "reason": "favourite_ambiguous"}, "pick one here"),
     ({"pair": "Webcam mic / Speakers", "reason": "chosen_missing"}, "isn't connected"),
     ({"pair": "", "reason": "default"}, "No microphone is in use right now."),
@@ -83,7 +83,7 @@ def test_the_settings_say_which_microphone_is_really_used_and_why(browser, event
     """Before: the list showed "System default" also when another microphone was used."""
     page, errors = open_page(browser, width=1280, height=820, reduced=True)
     send(page, {"type": "audio_profile", "speakers": True, "bluetooth_hfp": False, "pc_mic": "", **event})
-    page.evaluate("openSettings('voice')")
+    page.evaluate("openSettings()")
     assert said in page.inner_text("#audio-route")
     assert page.input_value("#input-device") == ""
     assert not errors
@@ -99,8 +99,8 @@ def test_check_my_microphone_shows_preferred_and_used_a_level_in_words_and_one_n
     page, errors = open_page(browser, width=1024, height=768, reduced=True, answers={"microphone_check": result})
     send(page, {"type": "audio_profile", "speakers": True, "bluetooth_hfp": False, "pc_mic": "",
                 "pair": "Webcam mic / Speakers", "reason": "default"})
-    page.evaluate("openSettings('voice')")
-    assert page.inner_text("#mic-preferred") == "Preferred: Windows' default microphone."
+    page.evaluate("openSettings()")
+    assert page.locator("#mic-preferred").is_hidden(), "the list says Windows' default already"
     assert page.inner_text("#audio-route").startswith("Using now. Listening with Webcam mic")
     assert ["microphone_check"] not in page.evaluate("window.calls")
     assert page.locator("#mic-level").is_hidden() and page.locator("#mic-check-cancel").is_hidden()

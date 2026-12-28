@@ -322,7 +322,7 @@ def test_a_failed_turn_says_what_failed_and_offers_one_way_on(page):
     assert outcome.locator("button").all_text_contents() == ["Ask again"]
     card = page.locator("#chat .outcome-card")
     assert card.count() == 1 and card.locator("button").all_text_contents() == ["Ask again"]
-    assert "Action failed" in card.text_content()
+    assert card.get_attribute("aria-label") == "Action failed"
     outcome.locator("button").click()
     assert calls(page, "send_text")[-1] == ["send_text", "What's on my calendar tomorrow?"]
     assert calls(page, "replay_speech") == []

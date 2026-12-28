@@ -33,14 +33,27 @@ function showKokoroVoice() {
   $("voice-row").hidden = piper && $("language").value !== "en";
 }
 
+/* The one microphone choice, in every place that shows it. The one you picked is used whenever it
+   is connected; until then it is Windows' default. */
+function fillMicrophones(select) {
+  const { favourite_mic: name, input_device: index } = state.settings;
+  const same = (device) => device.name === name || device.name.startsWith(name) || name.startsWith(device.name);
+  const here = state.devices.filter((device) => (name ? same(device) : device.index === index));
+  const now = here.find((device) => device.index === index) || here[0];
+  fillSelect(select, [["", "Windows' default"], ...state.devices.map((device) => [device.index, device.name]),
+    ...(name && !now ? [["away", `${name} (not connected)`]] : [])], now ? now.index : name ? "away" : "");
+  const away = select.querySelector('[value="away"]');
+  if (away) away.disabled = true;
+}
+
 /* Which microphone and speakers Jarvis really uses now, and why that microphone: from the
    engine's own "audio_profile" event, so it is true also when the choice above says "System default". */
 const MIC_REASONS = {
-  favourite: "your favourite microphone",
-  chosen: "the microphone picked here",
+  favourite: "the microphone you picked",
+  chosen: "the microphone you picked",
   default: "Windows' default microphone",
-  chosen_missing: "the microphone picked here isn't connected, so Windows' default is used",
-  favourite_ambiguous: "more than one microphone has your favourite's name, so it wasn't used: pick one here",
+  chosen_missing: "the microphone you picked isn't connected, so Windows' default is used",
+  favourite_ambiguous: "more than one microphone has the name you picked, so it wasn't used: pick one here",
   avoided_handsfree: "the earbuds' call microphone was left alone so that they keep their full sound",
   avoided_virtual: "Windows' choice is a virtual cable, which never carries your voice, so a real microphone is used",
   only_virtual: "it isn't a real microphone, but it is the only one connected: plug yours in",
@@ -49,9 +62,9 @@ const MIC_REASONS = {
 function showPreferredMic() {
   const settings = state.settings || {};
   const picked = (state.devices || []).find((device) => device.index === settings.input_device);
-  const wanted = settings.favourite_mic ? `${settings.favourite_mic} (your favourite)`
-    : picked ? picked.name : "Windows' default microphone";
+  const wanted = settings.favourite_mic || (picked ? picked.name : "Windows' default microphone");
   $("mic-preferred").textContent = `Preferred: ${wanted}.`;
+  $("mic-preferred").hidden = !settings.favourite_mic && !picked; // the list says it already
 }
 
 const MIC_GAVE_UP = "The audio devices kept changing, so Jarvis stopped following them. Check your devices, then press Check or restart the voice.";
@@ -177,8 +190,7 @@ function fillSettings() {
   showNeverUpgrade(state.settings.never_upgrade || []);
   $("pronunciations").value = state.settings.pronunciations || "";
   $("graphics").value = document.body.dataset.graphics = state.settings.graphics || "balanced";
-  const devices = [["", "System default"], ...state.devices.map((d) => [d.index, d.name])];
-  fillSelect($("input-device"), devices, state.settings.input_device ?? "");
+  fillMicrophones($("input-device"));
   showPreferredMic();
   fillSelect($("language"), Object.entries(state.languages), state.settings.language);
   fillSttOptions(state.settings.language, state.settings.stt);
@@ -195,6 +207,7 @@ function fillSettings() {
   $("edge-pitch").value = parseInt(state.settings.edge_pitch) || 0;
   showVoiceSliders();
   showEdgeVoice();
+  showBasicVoice();
   fillSelect($("gain"), Object.entries(state.gain_options), state.settings.gain);
   $("custom-words").value = state.settings.custom_words;
   fillSelect($("dictation-key"), Object.entries(state.dictation_keys), state.settings.dictation_key);
@@ -209,6 +222,13 @@ function fillSettings() {
   fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
   $("start-with-windows").checked = state.start_with_windows;
   fillBarPicks();
+}
+
+/* Basics names the voice; choosing another one has its own page, where you can hear it. */
+function showBasicVoice() {
+  const list = state.settings.language === "ro" ? $("edge-voice-ro") : $("edge-voice");
+  $("basic-voice-now").textContent = $("edge-voice-row").hidden ? $("tts-engine").selectedOptions[0]?.textContent || ""
+    : list.selectedOptions[0]?.textContent || "";
 }
 
 const signed = (number, unit) => `${number < 0 ? "-" : "+"}${Math.abs(number)}${unit}`;
@@ -261,9 +281,12 @@ async function saveSettings() {
   }
   document.body.dataset.graphics = state.settings.graphics;
   fillBarPicks();
+  fillMicrophones($("input-device"));
+  showPreferredMic();
   setStatus(lastStatus);
   settingsSaved();
   showVoiceRoute();
+  showBasicVoice();
 }
 
 /* The line at the bottom of the settings. voiceRestarts: true while the voice engine starts again. */
@@ -404,7 +427,7 @@ function showSettingsTab(tab) {
   $("settings-body").scrollTop = 0;
 }
 
-async function openSettings(tab = "general") {
+async function openSettings(tab = "basics") {
   openPanel("settings");
   showSettingsTab(tab);
   $("settings-find").focus({ preventScroll: true });
@@ -413,6 +436,7 @@ async function openSettings(tab = "general") {
   // A voice command or the phone may have changed something since the page was filled
   const now = await prefs("values");
   if (now) state.settings = now;
+  state.devices = await prefs("microphones") || state.devices; // earbuds may have come or gone
   fillSettings();
   showProfile();
   refreshPerformance();

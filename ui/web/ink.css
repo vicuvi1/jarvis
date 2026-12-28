@@ -1,0 +1,87 @@
+/* The main window: its short menu, the pages behind it, the line at the top of a conversation, and
+   the big screen in the same look (scenes.css has the colours and the Dot). places.js moves the
+   buttons. */
+
+/* The menu: Home, Tasks, Library, History, Settings, then your own projects and protocols */
+body.focus.ink .rail > :is(#make-button, #focus-growth, #focus-ai, #look-switch) { display: none; }
+body.focus.ink #more-button { position: absolute; top: 10px; right: 9px; width: 34px; min-height: 34px; margin: 0; padding: 0; justify-content: center; }
+body.focus.ink #more-button > span { display: none; }
+body.focus.ink #more-news:not(:empty) { position: absolute; top: 3px; right: 2px; min-width: 8px; width: 8px; height: 8px; padding: 0; font-size: 0; background: var(--warning); }
+body.focus.ink #rail-update { margin-top: auto; }
+@media (max-width: 760px) {
+  body.focus.ink #more-button { position: static; order: 2; margin-top: auto !important; }
+}
+
+/* "…": what you may need in the middle of a talk, in one short list */
+body.focus.ink .more-menu { inset: 50px auto auto 10px; width: 244px; height: auto; max-height: calc(100vh - 62px); padding: 6px; border-radius: 14px; }
+body.focus.ink .more-menu:popover-open { display: block; overflow-y: auto; transform-origin: 80% 0; animation-duration: 0.18s; }
+body.focus.ink .more-menu .more-places { padding: 0; overflow: visible; mask-image: none; }
+body.focus.ink .more-menu .places { padding: 0; margin: 0; border: 0; }
+body.focus.ink .more-menu :is(.more-now, .more-picks, #settings-button, #alerts-button, #signal-options) { display: none; }
+@media (max-width: 760px) { body.focus.ink .more-menu { inset: auto auto 12px 72px; } }
+
+/* A page's own places, next to each other under its title */
+.page-places:empty, .settings-tabs-name:has(+ .settings-places:empty) { display: none; }
+.page-places { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.page-places .place { width: auto; min-height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-1); }
+.page-places .place b:empty { display: none; }
+.page-places .place b { margin-left: 4px; color: var(--warning); }
+
+.at-history #history { display: flex; }
+.history-chats .more-chats { padding: 0; border: 0; }
+.history-chats .find-row { padding: 0; }
+.history-chats .find-row [data-commands] { display: none; }
+.history-chats .runs { min-height: 0; margin-top: 12px; padding: 0; overflow: visible; }
+.history-chats .run { min-height: 44px; font-size: var(--fs-message); }
+.history-chats .runs-label { margin: 20px 10px 6px; font-size: var(--fs-small); }
+
+/* Settings: Jarvis's own pages stand under the sections, like the sections themselves */
+.settings-places { display: contents; }
+.settings-tabs .settings-places .place { flex: none; }
+.settings-tabs .settings-places b { display: none; }
+body.focus.ink .settings-tabs { gap: 1px; }
+body.focus.ink .settings-tabs button { min-height: 31px; padding-block: 0; }
+body.focus.ink .settings-tabs .settings-tabs-name { padding: 11px 12px 3px; }
+body.focus.ink .settings-tabs .settings-tabs-name:first-child { padding-top: 0; }
+body.focus.ink:not(.light) .scrim { background: #000000a8; }
+
+/* The line at the top of a conversation holds the timers too */
+body.focus.ink:not(.at-home, .at-things) #timers { top: 0; right: 14px; max-width: 56%; height: 43px; flex-flow: row nowrap; align-items: center; }
+body.focus.ink:not(.at-home) #timers .glance-chip { height: 30px; padding: 0 4px 0 12px; border-radius: 10px; }
+body.focus.ink.at-things #timers { position: absolute; inset: 14px 24px auto auto; width: auto; max-width: 30%; margin: 0; }
+body.focus.ink.at-things .things { padding-top: 22px; }
+body.focus.ink:not(.at-home, .at-things) #headline { padding-right: 24px; }
+body.focus.ink:not(.at-home, .at-things):has(#timers:not(:empty)) #headline { padding-right: 58%; }
+body.focus.ink.stage-on:not(.at-home, .at-things) #timers { right: 60px; }
+
+/* The big screen: the same Dot, made big, on the same plain ground */
+body.ink-stage .stage-orb { display: grid; place-items: center; }
+body.ink-stage #stage-orb::before { width: clamp(110px, 25vh, 230px); height: clamp(110px, 25vh, 230px); box-shadow: 0 0 90px var(--dot-glow), inset 0 2px 14px #ffffff33; }
+body.ink-stage:has(#broken:not([hidden])) .stage-orb { margin-top: 270px; }
+body.ink-stage .stage-words { font-family: var(--display-font); }
+body.ink-stage :is(.stage-said, .stage-state) { letter-spacing: -0.01em; }
+body.ink-stage .stage-talk { min-height: 46px; border-radius: 999px; background: var(--accent); color: var(--ink); font-size: var(--fs-body); }
+body.ink-stage #stage-chat { border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-1); }
+body.ink-stage .stage-exit { border-radius: 10px; color: var(--soft); }
+body.ink-stage.waking #stage-orb::before { background-color: var(--dot-need); }
+body.ink-stage.board-open .board-orb { display: none; }
+body.focus.ink-stage[data-state=error] #stage-orb::before { border-radius: 25%; }
+body.focus.ink-stage[data-state=muted] #stage-orb::before { opacity: .42; box-shadow: none; }
+body.focus.ink-stage:has(#confirm:not([hidden])) #stage-orb::before { outline: 3px solid var(--dot-need); outline-offset: 6px; }
+@media (prefers-reduced-motion: no-preference) {
+  body.focus.ink-stage[data-state=listening] #stage-orb::before { transform: scale(calc(1 + var(--level, 0) * .14)); }
+}
+
+/* The simple chat of this look: the same colours and Dot, only the chats and the conversation */
+body.ink-simple {
+  --gap: 0px; --r-window: 0px; --r-lg: 12px; --r-xl: 16px;
+  --font: var(--body-font); --display: var(--display-font);
+  --panel: var(--surface-1); --well: var(--surface-2); --glass-edge: var(--line);
+  --accent-fill: var(--accent); --accent-line: var(--line-strong);
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+body.ink-simple :is(.room, .holo-light, .holo-sparks) { display: none; }
+body.ink-simple .rail { background: var(--rail); border-right: 1px solid var(--line); }
+body.ink-simple .rail .pill { background: var(--accent-soft); }
+body.ink-simple .rail .on-pill { color: var(--text) !important; }
+body.ink-simple .hero::before { position: absolute; inset: 4px; width: auto; height: auto; animation: none !important; }

@@ -176,23 +176,9 @@ const jarvis = {
     else if (event.type === "audio_profile") {
       showAudioRoute(event);
       if (event.avoided) sayOtherMicrophone(event);
-      const pill = $("mic-health-pill");
-      if (pill) {
-        if (event.bluetooth_hfp) {
-          pill.dataset.health = "warn";
-          pill.textContent = "Bluetooth HFP · Lower accuracy";
-        } else if (event.reason === "avoided_handsfree") {
-          pill.dataset.health = "ok";
-          pill.textContent = "Headset · Stereo Safe";
-        } else if (event.speakers) {
-          pill.dataset.health = "neutral";
-          pill.textContent = "Speakers · Echo Guard";
-        } else {
-          pill.dataset.health = "ok";
-          pill.textContent = "Mic · Clear";
-        }
-        pill.hidden = false;
-      }
+      // Only when it needs you: a microphone that is fine says nothing
+      $("mic-health-pill").textContent = "Earbuds in call mode: harder to understand";
+      $("mic-health-pill").hidden = !event.bluetooth_hfp;
       if (event.bluetooth_hfp) {
         const tip = event.pc_mic
           ? `Bluetooth earbud mic lowers Windows audio quality. Switch Mic to “${event.pc_mic}” for clear stereo voice.`
@@ -450,7 +436,7 @@ function stepRow(step, index) {
     link.onclick = () => window.pywebview.api.open_link(url.href);
     sources.push(link);
   }
-  const detail = [STEP_STATE[step.status], step.detail].filter(Boolean).join(" · ");
+  const detail = [step.status !== "error" && STEP_STATE[step.status], step.detail].filter(Boolean).join(" · ");
   const expandable = detail || sources.length;
   const head = make(expandable ? "summary" : "div", "step-head");
   const caption = make("b", "", step.title);
@@ -460,6 +446,8 @@ function stepRow(step, index) {
     if (/^[\w .()-]{1,90}\.[a-z0-9]{1,8}$/i.test(name)) caption.append(make("span", "ink-file", name));
   }
   head.append(caption);
+  // What went wrong is what Jarvis says about it; the step only keeps the details for a click
+  if (step.status === "error") head.append(make("span", "step-failed", STEP_STATE.error));
   if (sources.length) head.append(make("span", "source-total", some(sources.length, "source", "sources")));
   if (step.secs >= 0.1) head.append(make("span", "step-time", step.secs.toFixed(1) + " s"));
   if (!expandable) {
@@ -468,7 +456,7 @@ function stepRow(step, index) {
   }
   const details = make("details");
   details.dataset.step = step.id ?? index;
-  details.open = ["asking", "error", "running", "stopped", "unknown"].includes(step.status);
+  details.open = ["asking", "running", "stopped", "unknown"].includes(step.status);
   details.append(head);
   if (detail) details.append(make("p", "step-detail", detail));
   details.append(...sources);
@@ -661,7 +649,7 @@ function showHome(on) {
   usedAt = Date.now();
   if (atHome() === on && !atThings()) return;
   stayAwake();
-  document.body.classList.remove("at-things", "at-protocols", "at-everything", "at-growth");
+  document.body.classList.remove("at-things", "at-protocols", "at-everything", "at-growth", "at-history");
   document.body.classList.toggle("at-home", on);
   showHeadline();
   showAskBox();
@@ -674,7 +662,7 @@ function showPage(...names) {
   closePanels();
   stayAwake();
   usedAt = Date.now();
-  document.body.classList.remove("at-home", "at-protocols", "at-everything", "at-growth");
+  document.body.classList.remove("at-home", "at-protocols", "at-everything", "at-growth", "at-history");
   document.body.classList.add("at-things", ...names);
   showMakes(false);
   renderRuns();
@@ -690,7 +678,7 @@ function leaveOldConversation() {
 
 function setLevel(dbfs) {
   const level = dbfs === null ? 0 : Math.min(1, Math.max(0, (dbfs + 60) / 35));
-  if (document.body.classList.contains("focus")) $("hero").style.setProperty("--level", level);
+  if (document.body.classList.contains("focus")) $(stageOn ? "stage-orb" : "hero").style.setProperty("--level", level);
   if (dbfs !== null || lastStatus !== "speaking") holo.level(level);
 }
 
@@ -1171,12 +1159,11 @@ function renderOutcome() {
   };
   if (!sameAsBanner) box.append(make("span", "outcome-text", outcome.text));
   if (outcome.action) box.append(button());
-  // The failed step is already in the chat with its reason: a card only when there is something to do.
+  // The failed step says that it failed and Jarvis says why: here only the button, when there is one.
   if (outcome.kind !== "uncertain" && !(outcome.kind === "failed" && outcome.action)) return;
   const card = make("section", `outcome-card ${outcome.kind}`);
-  card.setAttribute("aria-label", "What happened");
-  card.append(make("b", "", outcome.label));
-  if (outcome.kind === "uncertain") card.append(make("p", "", outcome.text));
+  card.setAttribute("aria-label", outcome.label);
+  if (outcome.kind === "uncertain") card.append(make("b", "", outcome.label), make("p", "", outcome.text));
   if (outcome.action) card.append(button());
   addToChat(card, false);
 }
@@ -2091,8 +2078,7 @@ const SHORT_MODES = { push_to_talk: "Hold Ctrl+1", wake_word: "Say “Jarvis”"
 function fillBarPicks() {
   const modes = Object.keys(state.listen_modes).map((mode) => [mode, SHORT_MODES[mode] || mode]);
   fillSelect($("bar-mode"), modes, state.settings.listen_mode);
-  fillSelect($("bar-mic"), [["", "Default mic"], ...state.devices.map((d) => [d.index, d.name])],
-    state.settings.input_device ?? "");
+  fillMicrophones($("bar-mic"));
 }
 
 async function quickSetting(key, value) {
@@ -2371,6 +2357,7 @@ $("stop-check").addEventListener("click", () => window.pywebview.api.stop_sound_
 $("mic-check").addEventListener("click", checkMicrophone);
 $("mic-check-cancel").addEventListener("click", () => window.pywebview.api.stop_sound_check());
 $("mic-check-other").addEventListener("click", () => $("input-device").focus());
+$("basic-voice").addEventListener("click", () => showSettingsTab("voice"));
 document.addEventListener("keydown", (event) => {
   if (event.key === "F11") {
     event.preventDefault();

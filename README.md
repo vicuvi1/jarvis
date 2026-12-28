@@ -125,14 +125,16 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 - **Mini Jarvis:** while you work in another app, a small Jarvis in the corner of the screen shows
   what it heard, its answer and its yes/no questions. It never takes the keyboard, and stays away
   from full-screen games and videos. Turn it off in ⚙ → General.
-- **Two looks.** *Full*: the hologram, your chats, and your tasks with their steps and files on the right.
-  *Simple chat*: only your chats and the conversation. Change it with **Ctrl+Shift+S**, in **More**, or in
-  ⚙ → General → Look. F11 is full screen; the round button in the typing box is voice mode.
+- **Two looks.** *Jarvis*: the whole window. Its menu has five places: Home, Tasks, Library (your things, protocols, what
+  Jarvis can do), History (earlier chats and the talk log) and Settings. What you need in the middle of a talk is behind
+  the three dots at the top. *Simple chat*: only your chats and the conversation. **Ctrl+Shift+S** goes from one to the
+  other. F11 is the same window as a big screen. The older looks are in Settings → Basics → Look for now.
 - **Work on a file together.** Open a task and click its Word or text file. Click a line to change it, or press
   "Tell Jarvis about it". What Jarvis wants to change stands there as old and new words, and the file changes only
   when you press **Keep**; **Undo** takes it back. Tables and other files are only shown.
 - While you talk, the light through the hologram follows your voice, so you can see it hears you.
-- ⚙ Settings: start with Windows, listening mode, microphone, language, speech recognition
+- ⚙ Settings open with **Basics**: how you talk to Jarvis, the microphone (one choice, remembered by its name), language,
+  voice, theme and look. The other sections: start with Windows, listening mode, microphone, language, speech recognition
   (Parakeet by default: fast and accurate, English only; also Whisper / Moonshine / Deepgram
   if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins. What you change is saved by itself, and the
   line at the bottom says so when the voice has to start again.
@@ -169,7 +171,7 @@ What you can ask (instant answers, no Claude needed):
 Anything else goes to Claude, which can use the same plugins ("what's the weather in Paris
 this weekend?"). Small things you can easily take back happen at once: the volume, the lights,
 closing one app and locking the PC. Sending, deleting, paying, calling and shutting down ask for a
-yes, once, and only when it can really work. Settings > Voice > "Ask before small things too"
+yes, once, and only when it can really work. Settings > Basics > "Ask before small things too"
 brings the other questions back. When you talk while Jarvis does something, it finishes that; say
 "stop" to end it. Settings > What works shows what worked the last time and what isn't connected.
 

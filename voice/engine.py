@@ -173,9 +173,9 @@ TELL_PLAYING_EVERY_SECS = 60
 SHORT_PRESS_SECS = 1.0
 SHORT_PRESS = "That was very short. Hold the key until you've finished talking."
 SILENT_MICROPHONE = ("No sound came from “{mic}”. Check its mute switch, or choose another microphone "
-                     "in Settings > Voice.")
+                     "in Settings > Basics.")
 WRONG_MICROPHONE = ("I can't hear you: I'm listening to “{mic}”, which isn't a real microphone. "
-                    "Connect yours, or choose it in Settings > Voice.")
+                    "Connect yours, or choose it in Settings > Basics.")
 MAY_HAVE_RUN = "Interrupted while a step was running: it may have finished. Check before asking again."
 SAME_CLICK_SECS = 10
 CONVERSATION_ENDS_AFTER_SECS = 180

@@ -1147,3 +1147,32 @@ async def test_design_choices_survive_reloading_the_phone(companion, app):  # no
             assert page.locator("#voice-scene").is_visible() == (scene in ("orbit", "dawn"))
             assert not phone.sticks_out()
     await use(companion, SMALLEST, choose)
+
+
+async def test_a_page_that_lost_a_file_on_the_way_opens_again(companion, app):  # noqa: F811
+    """The network changed while the page came in: it stayed empty until somebody loaded it again."""
+    def look(phone):
+        lost = []
+
+        def lose(times):
+            def answer(route):
+                if len(lost) >= times:
+                    return route.continue_()
+                lost.append(route.request.url)
+                route.abort("internetdisconnected")
+            phone.page.unroute("**/phone.js")
+            phone.page.route("**/phone.js", answer)
+
+        lose(2)
+        phone.page.goto(f"{phone.url}/#code=123456")
+        expect(phone.page.locator("#pin")).to_be_visible()
+        assert len(lost) == 2 and phone.page.input_value("#code") == "123456", "the code from the QR code is still there"
+        assert phone.page.evaluate("sessionStorage.getItem('jarvis-again')") is None
+        lost.clear()
+        lose(99)
+        phone.page.goto(f"{phone.url}/?again")
+        phone.page.wait_for_timeout(6000)
+        assert len(lost) == 4, "three more tries, then it stops"
+        phone.errors.clear()  # the scripts after the lost one complain, of course
+
+    await use(companion, USUAL, look, pair=False, service_workers="block")

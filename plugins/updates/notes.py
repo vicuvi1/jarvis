@@ -5,6 +5,22 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.18.0", "date": "2026-12-28", "items": [
+        "One clean window. The menu has five places: Home, Tasks, Library, History and Settings. What you need in the "
+        "middle of a talk (private chat, mute, the big screen, Mini Jarvis) is one short list behind the three dots.",
+        "New History page: your earlier chats, a search in them (Ctrl+F) and the talk log. Protocols and \"What I can do\" "
+        "are in Library; About you, Activity, Spent today, Your phone and Growth are in Settings.",
+        "Settings open with Basics: the nine things most people change, on one page.",
+        "One microphone choice in place of two. Jarvis remembers it by name, uses it whenever it is connected and shows "
+        "when it isn't. Meetings are recorded with it too.",
+        "The big screen (F11) and the simple chat (Ctrl+Shift+S) are the same Jarvis now, with the same face and colours, "
+        "dark or light.",
+        "The phone page opens by itself again when the phone changed from Wi-Fi to mobile data while it was loading. "
+        "Before, it stayed empty.",
+        "An error is said once, with the button to try again right under it. Timers stand in the top line, and the small "
+        "wave sits inside your message.",
+        "The older looks are still in Settings, Basics, Look.",
+    ]},
     {"version": "0.17.0", "date": "2026-12-28", "items": [
         "Quick commands answer sooner. When Microsoft's voice is slow, the voice on this PC says the sentence after "
         "about half a second; before, you waited up to 2.5 seconds. You may hear the other voice now and then.",

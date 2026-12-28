@@ -61,7 +61,12 @@ const PLACES_KEYS = [
   ["Ctrl+E", () => $("everything-button").click(), "Everything I can do"],
   ["Ctrl+,", () => openSettings(), "Settings"],
   ["Ctrl+H", () => goHome(), "Start page"],
-  ["Ctrl+F", () => { openDrawer("chat"); if (!simpleOn()) $("more-menu").showPopover(); $("find").focus(); }, "Find something you asked"],
+  ["Ctrl+F", () => {
+    openDrawer("chat");
+    if (document.body.classList.contains("ink")) openHistoryPage();
+    else if (!simpleOn()) $("more-menu").showPopover();
+    $("find").focus();
+  }, "Find something you asked"],
 ];
 
 function showKeys() {

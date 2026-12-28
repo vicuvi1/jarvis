@@ -8,6 +8,7 @@ from voice.audio import (
     apply_gain,
     capture_report,
     gain_db_for,
+    microphone_choice,
     microphone_to_use,
     resolve_microphone,
 )
@@ -44,13 +45,22 @@ def test_two_that_fit_are_never_guessed_between(order):
 
 
 def test_default_fixed_and_missing_choices_say_why():
-    """B02. A number that now belongs to nothing is never used; the favourite that isn't
-    connected leaves the chosen one."""
+    """B02. A number that now belongs to nothing is never used; a microphone that was picked and
+    isn't connected leaves Windows' default, and says so."""
     assert resolve_microphone(None, "", USB) == (None, "default")
     assert resolve_microphone(8, "", USB) == (8, "chosen")
     assert resolve_microphone(9, "", USB) == (None, "chosen_missing")
     assert resolve_microphone(8, "Headset (Buds)", USB) == (8, "chosen")
-    assert resolve_microphone(None, "Headset (Buds)", []) == (None, "default")
+    assert resolve_microphone(None, "Headset (Buds)", []) == (None, "chosen_missing")
+
+
+def test_picking_a_microphone_remembers_its_name():
+    """One choice (phase 5): the name finds the earbuds again after they were away, on any number."""
+    assert microphone_choice(8, USB) == {"favourite_mic": "Microphone (USB) #2", "input_device": None}
+    twins = [{"index": 2, "name": "USB mic"}, {"index": 5, "name": "USB mic"}]
+    assert microphone_choice(5, twins) == {"favourite_mic": "USB mic", "input_device": 5}
+    assert microphone_choice(None, USB) == microphone_choice(99, USB) == {"favourite_mic": "", "input_device": None}
+    assert microphone_choice(0, [{"index": 0, "name": "Microsoft Sound Mapper - Input"}]) == {"favourite_mic": "", "input_device": None}
 
 
 # Gain

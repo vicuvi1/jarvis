@@ -101,3 +101,21 @@ if (inApp) {
   window.jarvisApp.onmessage = (event) => fromApp(JSON.parse(event.data));
   addEventListener("DOMContentLoaded", offerTailscale);
 }
+
+/* A file of this page got lost on the way (the phone went from Wi-Fi to mobile data). Without it the page
+   stays empty, so it is opened again as it was, at most three times in a row. */
+{
+  const openedAs = location.href;
+  let missing = false;
+  addEventListener("error", (event) => { missing ||= event.target.tagName === "SCRIPT"; }, true);
+  addEventListener("load", () => {
+    const tries = Number(sessionStorage.getItem("jarvis-again"));
+    if (!missing) sessionStorage.removeItem("jarvis-again");
+    if (!missing || tries >= 3) return;
+    sessionStorage.setItem("jarvis-again", tries + 1);
+    setTimeout(() => {
+      history.replaceState(null, "", openedAs);
+      location.reload();
+    }, 1000);
+  });
+}

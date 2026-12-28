@@ -382,14 +382,15 @@ def screens(send):
         "protocols": (False, False, click("#protocols-button")), "protocol-edit": (False, False, edit_protocol),
         "everything": (False, False, click("#everything-button")),
         "about": (False, False, click("#about-button")), "activity": (False, False, click("#activity-button")),
-        "talk-log": (False, False, click("#talk-log-button")),
+        "talk-log": (False, False, run("openTalkLog()")),
         "talk-detail": (False, False, run("openTalkLog().then(() => { chooseTurn(998); pickTurn(998); pickTurn(996) })")),
         "talk-grouped": (False, False, run("openTalkLog().then(() => document.getElementById('talk-group').click())")),
         "talk-words": (False, False, run("openTalkLog().then(() => showTalkTab('words'))")),
         "talk-insights": (False, False, run("openTalkLog().then(() => showTalkTab('insights'))")),
         "talk-mistakes": (False, False, run("openTalkLog().then(() => showTalkTab('mistakes'))")),
         "talk-kept": (False, False, run("openTalkLog().then(() => showTalkTab('kept'))")),
-        "spending": (False, False, click("#spending-button")),
+        "spending": (False, False, run("openSpending()")),
+        "history": (False, False, run("openHistoryPage()")),
         "connect": (False, False, run("renderSetup(['weather','todo','google'].map(plugin=>({plugin}))); openConnect()")),
         "commands": (False, False, click("[data-commands]")),
         "stage-idle": (True, False, nothing), "stage-listening": (True, False, listening),
@@ -397,7 +398,7 @@ def screens(send):
         "stage-approval": (True, False, approval), "stage-working": (True, False, working),
         "tasks": (False, False, conversation), "task-steps": (False, False, thread), "task-file": (False, False, file),
         "stage-tasks": (True, False, conversation), "stage-file": (True, False, file),
-        "more": (False, False, click("#more-button")), "make": (False, False, click("#make-button")),
+        "more": (False, False, click("#more-button")), "make": (False, False, run("showMakes(true)")),
         "stage-appearance": (True, False, run("document.getElementById('signal-panel').showPopover()")),
         "stage-ambient": (True, False, run("document.querySelector('[data-view=ambient]').click()")),
         "board": (True, False, lambda page: page.evaluate("board => showBoard(board)", BOARD)),
@@ -406,7 +407,7 @@ def screens(send):
             "message": "I'm offline. Timers, volume, protocols and other instant commands still work."},
             {"type": "status", "value": "idle"})),
     }
-    light = "layout = {theme: 'light'}; showTheme();"
+    light = "layout = {...layout, theme: 'light'}; showTheme();"
     found |= {
         "light-home": (False, False, run(light)), "light-chat": (False, False, lambda page: (page.evaluate(light), answer(page))),
         "light-approval": (False, False, lambda page: (page.evaluate(light), approval(page))),
@@ -451,7 +452,7 @@ def screens(send):
     found["broken-stage"] = (True, False, found["broken"][2])
     found["first-start"] = (False, True, run("openGuide()"))
     found["settings-find"] = (False, False, run("openSettings('voice').then(() => { document.getElementById('settings-find').value = 'micro'; findSettings(); })"))
-    for tab in ("general", "look", "keys", "voice", "alerts", "modes", "ai", "models", "connections", "plugins", "data", "speed"):
+    for tab in ("basics", "general", "look", "keys", "voice", "alerts", "modes", "ai", "models", "connections", "plugins", "data", "speed"):
         found[f"settings-{tab}"] = (False, False, run(f"openSettings('{tab}')"))
     found["settings-plugin-open"] = (False, False, run("openPlugins.add('morning'); openSettings('plugins').then(() => document.getElementById('plugin-morning').scrollIntoView())"))
     found["settings-fine-tuning"] = (False, False, run("openSettings('voice').then(() => { for (const part of document.querySelectorAll('.settings-more')) part.open = true; document.querySelector('.settings-more').scrollIntoView(); })"))
@@ -469,7 +470,7 @@ CUT_OFF = """() => [...document.querySelectorAll('button, h1, h2, h3, p, b, smal
 }).slice(0, 5).map(node => node.id || node.className + ': ' + node.textContent.trim().slice(0, 40))"""
 
 
-def shoot(folder, size, names):
+def shoot(folder, size, names, look):
     from desktop_page import chromium, initial_state, open_page, send
     from playwright.sync_api import sync_playwright
 
@@ -481,7 +482,7 @@ def shoot(folder, size, names):
             if name not in names:
                 continue
             page, errors = open_page(browser, width=width, height=height, reduced=not stage, answers=answers(empty),
-                                     state=initial_state())
+                                     state=initial_state(settings={"layout": {"scene": look} if look != "focus" else {}}))
             if stage:
                 page.evaluate("setStage(true)")
                 page.wait_for_timeout(1300)
@@ -497,12 +498,13 @@ def shoot(folder, size, names):
 def main():
     words = sys.argv[1:]
     only = words[words.index("--only") + 1].split(",") if "--only" in words else None
+    look = words[words.index("--look") + 1] if "--look" in words else "ink"
     sizes = [word for word in words[1:] if word[0].isdigit()] or SIZES
     Path(words[0]).mkdir(parents=True, exist_ok=True)
     names = [name for name in screens(None) if not only or any(one in name for one in only)]
     parts = [(size, names[start::2]) for size in sizes for start in range(2)]
     with ProcessPoolExecutor(4) as pool:
-        for problems in pool.map(shoot, [words[0]] * len(parts), *zip(*parts)):
+        for problems in pool.map(shoot, [words[0]] * len(parts), *zip(*parts), [look] * len(parts)):
             for problem in problems:
                 print(problem)
 

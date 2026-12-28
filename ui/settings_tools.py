@@ -39,8 +39,8 @@ ACCOUNTS = {"google", "todo", "weather", "telegram", "phone", "companion", "mone
 ACTIONS = {"values", "changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
            "set_voice", "modes", "save_mode", "switch_mode", "voice", "set_voice_extra", "learn_voice", "forget_voice",
            "dictated", "retype", "keep_haiku", "set_offline_model", "care", "backup_copy", "sync_folder", "sync_send",
-           "sync_take", "voice_route", "listen", "services", "choose_vault"}
-VOICE_EXTRAS = ("live_words", "favourite_mic", "talk_button", "read_key", "box_key", "only_my_voice", "both_languages")
+           "sync_take", "voice_route", "listen", "services", "choose_vault", "microphones"}
+VOICE_EXTRAS = ("live_words", "talk_button", "read_key", "box_key", "only_my_voice", "both_languages")
 # Kept by Jarvis itself, about this PC, or not a choice made on the settings page
 NOT_CHOICES = {"audio_profiles", "input_device", "mini_place", "layout", "talk_look", "alerts_until", "corrections",
                "recordings_asked", "guide_done", "mode", "mode_before", "providers", "provider_tests", "keep_recordings", "custom_words",
@@ -393,8 +393,12 @@ class SettingsTools:
     def voice(self) -> dict:
         settings = self.app.settings
         return {"values": {key: settings.get(key) for key in VOICE_EXTRAS}, "buttons": TALK_BUTTONS, "keys": DICTATION_KEYS,
-                "microphones": [device["name"] for device in self.app.microphones()], "knows_me": PRINT_FILE.exists(),
+                "knows_me": PRINT_FILE.exists(),
                 "other_language": settings.get("language") not in ("en", "ro"), "dictated": self.dictated()}
+
+    def microphones(self) -> list[dict]:
+        """What is connected now: earbuds come and go while the window is open."""
+        return self.app.microphones()
 
     def set_voice_extra(self, key: str, value) -> dict:
         allowed = {"talk_button": TALK_BUTTONS, "read_key": DICTATION_KEYS, "box_key": DICTATION_KEYS}

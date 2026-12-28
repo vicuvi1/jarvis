@@ -90,12 +90,12 @@ app may do it by itself.
 
 ## Install
 
-1. At the PC open More, Your phone, scan the code with the phone's camera and tap "Get the Jarvis app".
+1. At the PC open Settings, Your phone, scan the code with the phone's camera and tap "Get the Jarvis app".
    Or copy `app-release.apk` to the phone.
 2. Open it on the phone. Android asks once whether it may install apps from that source: allow it.
 3. With USB debugging on, `adb install -r app-release.apk` does the same.
 
-Then, with Tailscale on: at the PC open More, Your phone and show the code; in the app tap
+Then, with Tailscale on: at the PC open Settings, Your phone and show the code; in the app tap
 "Scan the code", choose a PIN, and tap "Listen for “Jarvis”". Android asks for the microphone, for
 notifications, and once whether Jarvis may run without battery limits (say yes, or Samsung stops it
 after a while).

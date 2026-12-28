@@ -574,7 +574,7 @@ Each plugin = folder `plugins/<name>/` with:
 - Voice extras: live words while the user speaks (`voice/live_words.py`, event `"hearing"`, only shown); "only my voice"
   (`voice/my_voice.py`, a voice print in `data/my_voice.npy`; the talk key is never checked; it isn't a lock); English and
   Romanian together (`both_languages`, Parakeet v3 in `voice/parakeet.py`); unsure words (frame metadata `"unsure"`) are
-  added to a yes-question (`ConfirmGate.with_doubt`); a favourite microphone (`microphone_to_use`); dictation edits by
+  added to a yes-question (`ConfirmGate.with_doubt`); the microphone by its name (`microphone_to_use`); dictation edits by
   voice (`edit_command`), its history (`ui/dictated.py`, in memory only) and bubble (`ui/bubble.py`); another talk button
   (`HoldButton`) and "read this to me" (Ctrl+5, bus topic `"read_aloud"`); names learned from email and calendar with a yes
   (`plugins/mistakes/names.py`, bus topic `"learn_words"`)
@@ -1199,3 +1199,17 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
   speakers and an empty profile. `--online-voice slow|dead` and `--no-race` compare; `--claude` is paid. Run it before and after a change of speed
 - `fix_swapped_letters` (`brain/router.py`, last try): the same first letter and the same letters as a word of the instant commands' examples,
   5 letters or more ("udpate yourslef"). Never make it a "nearly the same" guess
+
+## One clean design (reliability plan phase 5, 0.18.0, tests/test_one_design.py)
+- Two looks stay: Ink ("Jarvis", layout `scene: "ink"`) and the simple chat. The others are "Older looks" in Settings > Basics until the user
+  says they may go; build nothing new for them. Rules of the look: `documentation/design.md`, "Ink"
+- `ui/web/places.js` moves the existing buttons (`MENU_PLACES`, with a mark left where each belongs) into Library, History and the Settings menu
+  while Ink is on, and puts them back for another look: never a second copy. `drawSimple` puts the simple window's pieces back before that
+- The History page is `#history` (`openHistoryPage`, body class `at-history`); a new page's class goes into `showPage`, `showHome`, `chosenIn` (glass.js) and
+  the two `.at-things:not(...)` rules in `style.css`. `ink.css` holds the menu, these pages, the top line and the big screen (`body.ink-stage`, which
+  keeps `focus` and `ink` on while `stageOn`). The colours stand once, in `scenes.css`, for `.focus.ink` and the simple chat (`.ink-simple`)
+- Settings open with the tab `basics`; a row stands in one place only, so move it, never copy it
+- The phone page opens again by itself (at most three times) when one of its scripts didn't arrive (`jarvis-again`, `in-app.js`): a network change drops
+  every request, which also made page tests fail now and then (Windows: event 4004 in the log Microsoft-Windows-NetworkProfile/Operational)
+- One microphone choice: `microphone_choice` (`voice/audio.py`) saves the name in `favourite_mic`, and `input_device` only when two devices share it.
+  `JarvisApp.choose_microphone` is the only writer, `fillMicrophones` (settings.js) fills every list, and `resolve_microphone` says "chosen_missing" when the picked one is away

@@ -86,9 +86,14 @@ def test_designs_share_navigation_and_keep_the_draft(browser, width):
     page.set_default_timeout(4000)
     page.fill("#ask-input", "Still working on it")
     for look in ("Ink", "Orbit", "Dawn", "Focus"):
-        page.click("#look-switch")
-        assert page.locator("#context-menu .scene-sample").count() == 4
-        page.locator("#context-menu").get_by_text(look).click()
+        if page.locator("#look-switch").is_visible():
+            page.click("#look-switch")
+            assert page.locator("#context-menu .scene-sample").count() == 4
+            page.locator("#context-menu").get_by_text(look).click()
+        else:  # Ink has no button for it: Settings, Basics, Look
+            page.click("#focus-settings")
+            page.select_option("#window-look", look.lower())
+            page.keyboard.press("Escape")
         assert page.input_value("#window-look") == look.lower()
         assert page.input_value("#ask-input") == "Still working on it"
         assert page.locator(".rail").evaluate("node => node.scrollWidth <= node.clientWidth")
@@ -178,26 +183,6 @@ def test_the_big_dot_reads_searches_and_acts_while_a_tool_runs(browser):
     page.context.close()
 
 
-def test_ink_companion_actions_and_voice(browser):
-    page, errors = open_page(browser, width=1280, height=820, reduced=True)
-    page.set_default_timeout(4000)
-    page.evaluate("chooseLook('ink')")
-    assert page.is_visible("#hero .ink-face")
-    page.click("#ink-actions")
-    page.get_by_role("menuitem", name="Type a message").click()
-    assert page.is_visible("#ask-input:focus")
-    page.click("#ink-voice")
-    assert page.is_visible("body.ink-stage #stage-state")
-    page.keyboard.press("F11")
-    page.click("#focus-growth")
-    assert page.is_visible("#growth")
-    page.click("#home-button")
-    page.evaluate("chooseLook('focus')")
-    assert page.is_hidden("#ink-actions") and page.is_hidden("#hero .ink-face")
-    assert not errors
-    page.context.close()
-
-
 def test_ink_eyes_respect_live_motion_preference(browser):
     page, errors = open_page(browser, width=1280, height=820, reduced=False)
     page.evaluate("chooseLook('ink')")
@@ -222,11 +207,11 @@ def test_ink_eyes_respect_live_motion_preference(browser):
 def test_guide_offers_ink_without_changing_existing_choice(browser):
     page, errors = open_page(browser, reduced=True)
     page.evaluate("openGuide()")
-    page.get_by_role("button", name="Ink · Pearl Dot").click(timeout=3000)
+    page.get_by_role("button", name="The whole window").click(timeout=3000)
     assert page.is_visible("body.ink #hero .ink-face")
-    assert page.get_by_role("button", name="Ink · Pearl Dot").get_attribute("aria-pressed") == "true"
-    page.get_by_role("button", name="Focus · Wave").click(timeout=3000)
-    assert page.is_hidden("#hero .ink-face")
+    assert page.get_by_role("button", name="The whole window").get_attribute("aria-pressed") == "true"
+    page.get_by_role("button", name="Only the chat").click(timeout=3000)
+    assert page.is_visible("body.simple")
     assert not errors
     page.context.close()
 

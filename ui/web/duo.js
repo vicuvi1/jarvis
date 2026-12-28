@@ -62,11 +62,15 @@ function nameChannel() {
   $("channel-name").focus();
 }
 
-/* The number at "More": what waits behind it (something to connect, questions in the talk log) */
+/* The number at "More": what waits behind it (something to connect, questions in the talk log). In
+   the main window the talk log stands in History, so its questions are counted there. */
 function countMore() {
-  const waiting = ["bar-setup", "bar-questions"].reduce((sum, id) => sum + (parseInt($(id).textContent, 10) || 0), 0);
+  const [connect, questions] = ["bar-setup", "bar-questions"].map((id) => parseInt($(id).textContent, 10) || 0);
+  const waiting = connect + (document.body.classList.contains("ink") ? 0 : questions);
   $("more-news").textContent = waiting || "";
   $("more-news").title = waiting ? "Waiting for you: something to connect, or a question in the talk log" : "";
+  $("history-news").textContent = questions || "";
+  $("history-news").title = questions ? "Questions waiting in the talk log" : "";
 }
 
 /* "Make": the first words of what you want, ready to finish */

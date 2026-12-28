@@ -91,8 +91,8 @@
   --bubble-mine: color-mix(in oklab, var(--accent) 30%, var(--surface-1));
 }
 
-/* The light theme (look.js). The big screen, the report board and the sunrise stay dark. */
-body.light:not(.stage-on) {
+/* The light theme (look.js). The older looks' big screen and the sunrise stay dark. */
+body.light:is(:not(.stage-on), .ink-stage:not(.waking)) {
   --bg: #e3ebe6;
   --surface-1: #fbfdfb;
   --surface-2: #f0f5f2;

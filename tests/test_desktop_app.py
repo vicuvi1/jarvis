@@ -222,12 +222,12 @@ def test_the_bar_changes_the_microphone_and_listening_mode(tmp_path, monkeypatch
     started = []
     monkeypatch.setattr("ui.app.input_devices", lambda: [{"index": 3, "name": "Buds"}])
     app.engine = SimpleNamespace(start=lambda settings, key: started.append(settings))
-    assert app.quick_setting("input_device", 3)["input_device"] == 3
+    assert app.quick_setting("input_device", 3)["favourite_mic"] == "Buds"
     assert app.quick_setting("listen_mode", "wake_word")["listen_mode"] == "wake_word"
     assert len(started) == 2
     app.quick_setting("input_device", 99)
     app.quick_setting("providers", [])
-    assert len(started) == 2 and app.settings.get("input_device") == 3
+    assert len(started) == 2 and app.settings.get("favourite_mic") == "Buds", "an unknown number changes nothing"
 
 
 def test_the_window_still_opens_when_the_sound_system_is_down(tmp_path, monkeypatch):
@@ -638,6 +638,7 @@ def test_saving_settings_restarts_the_engine_only_when_needed():
                                apply_live=lambda settings: live.append(settings)),
         api_key="k", claude_knows=1, set_dictate_hotkey=lambda: None,
         set_explain_hotkey=lambda: None)
+    app.choose_microphone = lambda index: None
     app.settings_changed = app_module.JarvisApp.settings_changed.__get__(app)
     save = app_module.JarvisApp.save_settings.__get__(app)
     save(values | {"dictation_key": "4", "graphics": "minimal"})

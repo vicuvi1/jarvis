@@ -222,7 +222,9 @@ body.focus[data-scene=orbit] {
   background: radial-gradient(circle at 26% 50%, #ffffff22, transparent 58%), #111112;
   color: #f4f4f6; font-size: 13px; letter-spacing: .12em; font-weight: 700;
 }
-body.focus.ink {
+/* The colours are the same in the simple chat (.ink-simple) and on the big screen (.ink-stage); the
+   morning alarm is always dark. ":root &" outranks the older looks' light colours. */
+body:is(.focus.ink, .simple.ink-simple) {
   --column-ink: min(740px, calc(100% - 48px));
   --body-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display-font: "Urbanist", "Inter", sans-serif;
@@ -234,18 +236,19 @@ body.focus.ink {
   --dot-error: #ff7a7a;
   --dot-color: var(--dot-idle);
   --dot-glow: #ffffff26;
-  &:not(.light) {
+  &:is(:not(.light), .waking) {
     --bg: #111112; --rail: #141416; --surface-1: #161618; --surface-2: #1e1e22; --surface-3: #28282d;
     --line: #ffffff10; --line-strong: #ffffff1d; --hairline: #ffffff0e; --edge: #27272c; --edge-strong: #393941;
     --soft: #c4c4cc; --text: #f1f1f4; --muted: #8a8a94; --faint: #64646e;
     --accent: #f4f4f6; --accent-hover: #ffffff; --ink: #111112;
     --bubble-mine: #222227; --fill: #ffffff08; --fill-strong: #ffffff12;
   }
-  &.light {
+  :root &.light:not(.waking) {
     --bg: #fafafa; --rail: #f3f3f5; --surface-1: #ffffff; --surface-2: #f4f4f6; --surface-3: #e9e9ee;
     --line: #11111214; --line-strong: #11111224; --hairline: #11111210;
     --text: #141416; --soft: #44444c; --muted: #666670; --faint: #84848f;
     --accent: #141416; --accent-hover: #2a2a30; --ink: #ffffff;
+    --success: #117054; --bubble: #ffffff; --raised: #ffffff; --edge: #dcdce2; --edge-strong: #c4c4cc;
     --bubble-mine: #ededf1; --fill: #11111208; --fill-strong: #11111212;
     --dot-idle: #141416; --dot-listen: #16986d; --dot-think: #6e5ce6;
     --dot-speak: #1d80be; --dot-need: #9a6400; --dot-error: #c83e3e;
@@ -260,7 +263,8 @@ body.focus.ink {
   &[data-doing=searching] { --dot-color: var(--dot-think); --dot-glow: #a594ff66; }
   &[data-doing=acting] { --dot-color: var(--dot-listen); --dot-glow: #5ce6b866; }
   &:has(#confirm:not([hidden])) { --dot-color: var(--dot-need); --dot-glow: #f4bd5a66; }
-
+}
+body.focus.ink {
   & .main { --column: var(--column-ink); font-family: var(--body-font); }
   & .rail { width: clamp(196px, 15.5vw, 220px); padding: 12px 8px; border-right: 1px solid var(--line); font-family: var(--body-font); }
   & .rail .nav { font-size: 13px; font-weight: 500; min-height: 32px; padding: 0 10px; gap: 9px; border-radius: 8px; color: var(--soft); }
@@ -271,10 +275,9 @@ body.focus.ink {
   & .logo { width: 24px; height: 24px; border-radius: 50%; color: var(--ink); }
   & .rail .cap { font-size: 11.5px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--faint); }
   & .rail .search { margin-bottom: 6px; min-height: 32px; font-size: 12.5px; background: var(--surface-1); border-color: var(--line); }
-  & #look-switch { top: 10px; right: 12px; }
   &:not(.at-home) #headline {
     display: flex; align-items: center; gap: 9px;
-    margin: 0; max-width: none; width: 100%; min-height: 44px; padding: 0 180px 0 22px;
+    margin: 0; max-width: none; width: 100%; min-height: 44px; padding: 0 24px 0 22px;
     border-bottom: 1px solid var(--line); font-size: 13.5px; font-weight: 500; color: var(--soft);
   }
   &:not(.at-home) #headline::before {
@@ -308,7 +311,9 @@ body.focus.ink {
     position: static; margin-top: 6px; width: fit-content;
     background: transparent; border: 0; padding: 0; gap: 2px;
   }
-  & .message.user { border-radius: 16px 16px 4px 16px; background: var(--bubble-mine); border: 1px solid var(--line); padding: 9px 15px 9px 36px; }
+  & .message.user .bubble { border: 1px solid var(--line); border-radius: 16px 16px 4px 16px; padding: 9px 15px; font: inherit; }
+  & .message.user.said .bubble { padding-left: 38px; }
+  & .message.user > .say-wave { left: 15px; top: 10px; transform: scale(.8); transform-origin: 0 50%; }
   & .offers .offer, & .ideas .idea {
     border-radius: 999px; background: var(--surface-1); border: 1px solid var(--line-strong);
     color: var(--soft); font-size: 12.5px; padding: 6px 13px; transition: background .16s, border-color .16s, transform .16s;
@@ -496,7 +501,7 @@ body.focus.ink .message.jarvis.ink-land::before {
 /* Dot belongs to Ink. Keep the other layouts' controls in their original order. */
 body:not(.ink) .rail .ink-only, .ink-only { display: none; }
 body.focus.ink .rail .ink-only { display: flex; }
-body.ink .ink-face, body.ink-stage #stage-state::before,
+body.ink .ink-face, body.ink-stage #stage-orb::before, body.ink-simple .hero::before,
 body.ink #growth-status:not(:empty)::before, body.ink #desk .look-work .task-ring::before {
   content: ""; display: inline-block; width: 18px; height: 18px; flex: none; border-radius: 50%;
   background: radial-gradient(ellipse 7% 14% at 37% 47%, var(--ink) 94%, transparent),
@@ -506,9 +511,7 @@ body.ink #growth-status:not(:empty)::before, body.ink #desk .look-work .task-rin
   transform-origin: 50% 85%;
   transition: background-color .28s ease, box-shadow .28s ease;
 }
-body.ink #growth-status:not(:empty)::before, body.ink-stage #stage-state::before { vertical-align: middle; margin-right: 9px; }
-body.ink-stage #stage-state { display: flex; align-items: center; justify-content: center; margin-top: 12px; }
-body.ink-stage #stage-state::before { width: 42px; height: 42px; box-shadow: 0 0 28px var(--dot-glow, #62e5b566); }
+body.ink #growth-status:not(:empty)::before { vertical-align: middle; margin-right: 9px; }
 body.ink #desk .look-work .task-ring svg { display: none; }
 body.ink #desk .look-work .task-ring::before { margin: 3px; }
 body.focus.ink #hero .ink-face {
@@ -544,15 +547,10 @@ body.focus.ink.light.at-home .kimi-wordmark span {
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 body.focus.ink .mic-health-pill {
-  position: absolute; top: 11px; right: 56px; margin-top: 0; z-index: 3;
-  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
-  border-radius: 999px; font-size: 11.5px; font-weight: 500; letter-spacing: .01em;
-  border: 1px solid var(--line-strong); background: var(--surface-1); color: var(--soft);
+  display: block; position: absolute; z-index: 3; left: 50%; top: 52px; transform: translateX(-50%); padding: 3px 12px;
+  border: 1px solid var(--dot-need); border-radius: 999px; background: var(--surface-1); color: var(--dot-need); font-size: 12px; font-weight: 500;
 }
-body.focus.ink.at-home .mic-health-pill { right: 138px; top: 16px; }
 body.focus.ink .mic-health-pill[hidden] { display: none; }
-body.focus.ink .mic-health-pill[data-health=ok] { border-color: #5ce6b855; color: var(--dot-listen); }
-body.focus.ink .mic-health-pill[data-health=warn] { border-color: #f4bd5a88; color: var(--dot-need); background: #f4bd5a14; }
 .growth-pulse { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0 16px; }
 .growth-pulse-card {
   padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line-strong);
@@ -563,8 +561,6 @@ body.focus.ink .mic-health-pill[data-health=warn] { border-color: #f4bd5a88; col
 body.focus.ink #voice-wave { opacity: 0; pointer-events: none; }
 body.focus.ink[data-state=listening] #voice-wave { opacity: .28; }
 body.focus.ink[data-state=muted] #hero .ink-face { opacity: .42; box-shadow: none; }
-body.focus.ink #ink-actions { background: var(--surface-1); margin-bottom: 6px; border: 1px solid var(--line); }
-body.focus.ink #ink-actions .ink-face { background: radial-gradient(ellipse 7% 14% at 37% 47%, var(--ink) 94%, transparent), radial-gradient(ellipse 7% 14% at 63% 47%, var(--ink) 94%, transparent), var(--accent); }
 body.ink #growth-tabs [aria-selected=true] { box-shadow: inset 0 -2px var(--accent); }
 @media(prefers-reduced-motion:no-preference) {
   body.focus.ink.at-home .kimi-wordmark span {
@@ -581,20 +577,20 @@ body.ink #growth-tabs [aria-selected=true] { box-shadow: inset 0 -2px var(--acce
   body.focus.ink.at-home[data-state=thinking] .kimi-wordmark span:nth-child(4) { animation-delay: .24s; }
   body.focus.ink.at-home[data-state=thinking] .kimi-wordmark span:nth-child(5) { animation-delay: .32s; }
   body.focus.ink.at-home[data-state=thinking] .kimi-wordmark span:nth-child(6) { animation-delay: .40s; }
-  body.ink #ink-actions:hover .ink-face, body.ink[data-state=thinking] #hero .ink-face,
-  body.ink #growth-status.ink-reviewing::before, body.ink-stage[data-state=thinking] #stage-state::before { animation: ink-bob 1.15s ease-in-out infinite; }
-  body.ink #desk .look-work .task-ring::before, body.ink-stage[data-state=listening] #stage-state::before { animation: ink-peek 1.6s ease-in-out infinite; }
+  body.ink[data-state=thinking] #hero .ink-face,
+  body.ink #growth-status.ink-reviewing::before, body.ink-stage[data-state=thinking] #stage-orb::before { animation: ink-bob 1.15s ease-in-out infinite; }
+  body.ink #desk .look-work .task-ring::before { animation: ink-peek 1.6s ease-in-out infinite; }
   body.ink[data-state=idle] #hero .ink-face { animation: ink-arrive .62s ease-out both, kimi-blink 4.8s 1.4s ease-in-out infinite; }
   body.ink #hero .ink-face.ink-poke { animation: ink-poke .55s ease-out !important; }
   body.focus.ink[data-state=listening] #hero .ink-face { transform: scale(calc(1 + var(--level,0)*.18)) rotate(-8deg); transition: transform .08s; }
-  body.ink[data-state=speaking] #hero .ink-face, body.ink-stage[data-state=speaking] #stage-state::before { animation: ink-say .42s ease-in-out infinite alternate; }
+  body.ink[data-state=speaking] #hero .ink-face, body.ink-stage[data-state=speaking] #stage-orb::before { animation: ink-say .42s ease-in-out infinite alternate; }
   body.ink[data-state=error] #hero .ink-face { animation: ink-shake .45s ease-in-out; }
   body.focus.ink:not(.at-home)[data-doing=reading] #headline::before, body.ink[data-doing=reading] #hero .ink-face,
-  body.ink-stage[data-doing=reading] #stage-state::before { animation: ink-read 1.35s ease-in-out infinite; }
+  body.ink-stage[data-doing=reading] #stage-orb::before { animation: ink-read 1.35s ease-in-out infinite; }
   body.focus.ink:not(.at-home)[data-doing=searching] #headline::before, body.ink[data-doing=searching] #hero .ink-face,
-  body.ink-stage[data-doing=searching] #stage-state::before { animation: ink-search 1.4s ease-in-out infinite; }
+  body.ink-stage[data-doing=searching] #stage-orb::before { animation: ink-search 1.4s ease-in-out infinite; }
   body.focus.ink:not(.at-home)[data-doing=acting] #headline::before, body.ink[data-doing=acting] #hero .ink-face,
-  body.ink-stage[data-doing=acting] #stage-state::before { animation: ink-type .72s ease-in-out infinite; }
+  body.ink-stage[data-doing=acting] #stage-orb::before { animation: ink-type .72s ease-in-out infinite; }
   body.ink #growth-tabs button, body.ink .rail .nav { transition: background-color .16s, color .16s; }
   body.ink #growth :is(.growth-row,.growth-card), body.ink .task { animation: orbit-enter .18s ease-out; }
 }

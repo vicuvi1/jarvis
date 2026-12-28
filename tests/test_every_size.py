@@ -24,7 +24,7 @@ def test_short_settings_start_at_the_top(browser, width, height):
     page, errors = open_page(browser, width=width, height=height)
     page.evaluate("openSettings('connections')")
     page.wait_for_timeout(300)
-    assert page.locator('.settings-tabs [data-tab="general"]').bounding_box()["y"] < 200
+    assert page.locator('.settings-tabs [data-tab="basics"]').bounding_box()["y"] < 200
     assert not errors
     page.context.close()
 

@@ -223,13 +223,6 @@ class MicRecovery:
         self.tries, self.gave_up = [], False
 
 
-def existing_input_device(index: int | None) -> int | None:
-    """The saved microphone if it is still plugged in, else None (Windows' default mic)."""
-    if index is None:
-        return None
-    return index if any(device["index"] == index for device in input_devices()) else None
-
-
 def resolve_microphone(chosen: int | None, favourite: str, devices: list[dict]) -> tuple[int | None, str]:
     """(device index or None for Windows' default, why). The favourite (setting favourite_mic, a
     name) whenever it is connected: the one device with exactly that name, else the one whose
@@ -253,7 +246,17 @@ def resolve_microphone(chosen: int | None, favourite: str, devices: list[dict]) 
             return (chosen, "favourite_ambiguous") if by_number(chosen) else (None, "favourite_ambiguous")
     if by_number(chosen):
         return chosen, "chosen"
-    return None, "default" if chosen is None else "chosen_missing"
+    return None, "chosen_missing" if favourite or chosen is not None else "default"
+
+
+def microphone_choice(index: int | None, devices: list[dict]) -> dict:
+    """The settings for the one microphone the user picked. Its name is kept, because Windows numbers
+    the devices anew whenever one comes or goes; the number only decides between two of the same name."""
+    name = next((device["name"] for device in devices if device["index"] == index), "")
+    if not name or is_sound_mapper(name):
+        return {"favourite_mic": "", "input_device": None}
+    twins = [device for device in devices if device["name"] == name]
+    return {"favourite_mic": name, "input_device": index if len(twins) > 1 else None}
 
 
 def microphone_to_use(chosen: int | None, favourite: str, devices: list[dict]) -> int | None:
