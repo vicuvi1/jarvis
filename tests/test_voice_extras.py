@@ -117,6 +117,12 @@ async def test_the_other_voice_speaks_the_other_language():
             spoken.append((self.voice, text))
             yield b"\0\0"
 
+        def resting(self):
+            return False
+
+        def answered(self):
+            pass
+
     class Service(EdgeFirst):
         async def stop_ttfb_metrics(self):
             pass

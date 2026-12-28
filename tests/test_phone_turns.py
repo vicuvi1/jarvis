@@ -24,7 +24,7 @@ class Tap:
 
 def ready(voice):
     voice.transcript_tap = Tap()
-    voice.gate = SimpleNamespace(held=False, open_while_thinking=lambda: None)
+    voice.gate = SimpleNamespace(held=False, open_while_thinking=lambda: None, raw_peak=None, secs=0.0)
     voice.output = SimpleNamespace()
     voice.replies = []
 
