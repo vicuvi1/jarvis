@@ -121,6 +121,7 @@
     <div class="hero-words">
     <h2 id="headline" class="now">Starting up…</h2>
     <p id="hint" class="hint">Loading voice models…</p>
+    <span id="mic-health-pill" class="mic-health-pill ink-only" hidden></span>
     <button id="unmute" type="button" class="small" hidden>Turn the microphone on</button>
     </div>
     </div>
@@ -241,6 +242,8 @@
         <button type="button" class="idea" role="tab" data-growth-tab="connections" aria-selected="false">Connections</button>
       </div>
       <section id="growth-over" class="thing-card" aria-label="Since you left" hidden>
+        <div id="growth-pulse" class="growth-pulse" aria-label="7-day Pulse"></div>
+        <div id="growth-learned" hidden></div>
         <div class="growth-head"><h3 id="growth-since-heading" tabindex="-1">Since you left</h3><button id="growth-seen" type="button" class="idea" hidden>Mark as seen</button></div>
         <div id="growth-since"></div>
         <div id="growth-since-actions" class="setting-actions" hidden></div>

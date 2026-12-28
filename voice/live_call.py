@@ -155,7 +155,7 @@ class LiveCall:
         self.over = asyncio.Event()
 
     async def start(self, offer: dict, stt, turn_model, hear=None, fix_words: FrameProcessor | None = None,
-                    address: str = "") -> dict:
+                    address: str = "", is_me=None) -> dict:
         """Takes the phone's offer and gives the answer for it.
         stt: a Pipecat speech recognition service; turn_model: its own Smart Turn model;
         hear: for noticing hesitations (WakeWordGate); fix_words: the user's own words;
@@ -168,6 +168,8 @@ class LiveCall:
             self.connection.add_event_handler(ending, self.line_ended)
         self.connection.add_event_handler("app-message", self.phone_says)
         self.gate = WakeWordGate("auto", self.by_name, turn_model, self.user_talks, self.user_stopped, hear=hear)
+        if is_me is not None:
+            self.gate.is_me = is_me
         self.gate.always_open = not self.by_name
         self.gate.on_speakers = True
         if hasattr(stt, "on_nothing_heard"):
@@ -276,10 +278,12 @@ class LiveCall:
         speaker doesn't. In an open conversation the gate only needs the right VAD settings."""
         if self.voice.sound:
             self.gate.open_while_speaking()
-        elif self.by_name:
-            self.follow_up()
         else:
-            self.gate.listen(0, NORMAL_VAD)
+            self.gate.guard_after_speaking(0.35)
+            if self.by_name:
+                self.follow_up()
+            else:
+                self.gate.listen(0, NORMAL_VAD)
         self.show()
 
     def follow_up(self):

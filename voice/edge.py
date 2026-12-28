@@ -343,6 +343,7 @@ class EdgeVoice:
             if ws is None:
                 reason = "not_ready"
             else:
+                self.prepare()  # the next phrase's connection opens while this one speaks
                 got_audio = False
                 try:
                     async with aclosing(self._stream_on_ws(ws, text, deadline)) as pieces:

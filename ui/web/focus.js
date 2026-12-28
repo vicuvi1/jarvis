@@ -164,11 +164,14 @@ function dotBlinks() {
   setTimeout(() => heroDot.classList.remove("ink-poke"), 600);
 }
 const dotHeld = on => heroDot.classList.toggle("ink-held", on);
-$("talk").addEventListener("pointerdown", event => {
-  if (event.button || $("talk").disabled) return;  // a muted Dot is not pressed
+const heroTalk = $("talk");
+/* The owner pokes Dot, that is: presses the talk button it lies under. Dot leans in; the blink comes on a quick release. */
+function pokeHeroDot(event) {
+  if (event.button || heroTalk.disabled) return;  // a muted Dot is not pressed
   dotDownAt = Date.now();
   dotHeld(true);
-});
+}
+heroTalk.addEventListener("pointerdown", pokeHeroDot);
 $("talk").addEventListener("pointerup", () => {
   if (heroDot.classList.contains("ink-held") && Date.now() - dotDownAt <= TOO_SHORT_MS) dotBlinks();
   dotHeld(false);

@@ -268,7 +268,7 @@ body.focus.ink {
   & #look-switch { top: 12px; right: 12px; }
   &:not(.at-home) #headline {
     display: flex; align-items: center; gap: 10px;
-    margin: 0; max-width: none; width: 100%; min-height: 48px; padding: 0 24px;
+    margin: 0; max-width: none; width: 100%; min-height: 48px; padding: 0 168px 0 24px;
     border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 500;
   }
   &:not(.at-home) #headline::before {
@@ -282,7 +282,7 @@ body.focus.ink {
   &.rail-hidden #headline { padding-left: 60px; }
   & .chat { padding: 24px max(20px, calc((100% - 720px)/2)); }
   & .chat .message { font: 400 15px/1.65 var(--body-font); }
-  & .message.jarvis { display: block; padding: 3px 0; margin-bottom: 8px; }
+  & .message.jarvis { position: relative; display: block; padding: 3px 0; margin-bottom: 8px; }
   & .message.jarvis>.say-wave, & #thinking i { display: none; }
   & .chat .work-card.now { border: 0; background: none; padding: 0; margin: 6px 0 16px; width: 100%; max-width: none; gap: 5px; }
   & .work-card.now .steps { gap: 2px; }
@@ -476,6 +476,21 @@ body.focus.ink[data-state=error] #hero .ink-face { box-shadow: 0 0 0 2px var(--d
 .recent-card #recent-title { font-weight: 600; }
 .recent-card time { display: block; margin-bottom: 4px; font-size: var(--fs-small); color: var(--muted); }
 .recent-card .setting-actions { margin-top: 10px; }
+body.focus.ink .mic-health-pill {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 3px 10px;
+  border-radius: 999px; font-size: 12px; font-weight: 500; letter-spacing: .01em;
+  border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--soft);
+}
+body.focus.ink .mic-health-pill[hidden] { display: none; }
+body.focus.ink .mic-health-pill[data-health=ok] { border-color: #5ce6b855; color: var(--dot-listen); }
+body.focus.ink .mic-health-pill[data-health=warn] { border-color: #f4bd5a88; color: var(--dot-need); background: #f4bd5a14; }
+.growth-pulse { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0 16px; }
+.growth-pulse-card {
+  padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line-strong);
+  background: var(--surface-1); display: flex; flex-direction: column; gap: 4px;
+}
+.growth-pulse-card strong { font-size: 22px; font-weight: 600; color: var(--text); line-height: 1.15; }
+.growth-pulse-card span { font-size: 12px; color: var(--muted); }
 body.focus.ink #voice-wave { opacity: 0; pointer-events: none; }
 body.focus.ink[data-state=listening] #voice-wave { opacity: .28; }
 body.focus.ink[data-state=muted] #hero .ink-face { opacity: .42; box-shadow: none; }

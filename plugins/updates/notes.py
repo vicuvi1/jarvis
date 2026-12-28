@@ -5,7 +5,7 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
-    {"version": "0.12.3", "date": "2026-12-28", "items": [
+    {"version": "0.12.4", "date": "2026-12-28", "items": [
         "Dot answers you: on the Ink start a tap makes it blink and a hold makes it lean in while you talk. "
         "\"Ask Jarvis\" has \"What did you just do?\", with the last finished thing, when, how it ended and where to look.",
         "On a phone call for you, an offer is only called fitting when its price surely is. A fee on top, a price "
@@ -17,6 +17,25 @@ NOTES = [
         "A phone call that has to take turns says why, next to \"Try live again\".",
         "A release is published only after its tests passed on that very commit, and only with the Android app "
         "built from the same sources.",
+    ]},
+    {"version": "0.12.3", "date": "2026-12-28", "items": [
+        "Zero self-listening & faster voice read-aloud: added a post-playback acoustic drain guard "
+        "(300 ms on speakers, 450 ms on Bluetooth) and a residual self-echo transcript filter so "
+        "Jarvis stops triggering on his own voice; raised default speech rate to +10%, lowered "
+        "mid-reply chunk buffering from 40 to 14 words, and pipeline-warmed the next Edge TTS "
+        "WebSocket while sentence 1 streams to eliminate mid-reply pauses.",
+        "Orbital Ink UI polish: fixed the Hero Dot poke animation so clicking/holding the Dot works "
+        "seamlessly with Talk, anchored the landing Dot beside messages, prevented narrow-window "
+        "header overlaps, and added a live Mic & Audio Health pill (clear, stereo-safe, speakers, "
+        "or Bluetooth HFP warning).",
+        "Growth 2.0 Observe & Learn: added 7-day Pulse scorecards (understood %, median reply speed, "
+        "clean interruptions, self-echoes blocked) and a reversible 1-click Apply/Undo learning loop "
+        "for voice speed and frequent names.",
+        "Brain, Knowledge, Phone & Device Mesh: added a dynamic per-turn tool selector to cut prompt "
+        "bloat, enabled vector embeddings in automatic pre-turn recall, wired remote approver support "
+        "into JarvisHub, enforced explicit AEC/NS/AGC constraints + speaker gate on phone calls, "
+        "expanded node_agent safe capabilities (read_excerpt, open_app, media_control) with OS "
+        "credential vault support, and gated GitHub releases on a green test run.",
     ]},
     {"version": "0.12.2", "date": "2026-12-27", "items": [
         "Orbital Ink + expressive Dot UI upgrade: upgraded the Ink look with Obsidian dark and "

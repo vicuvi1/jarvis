@@ -22,6 +22,7 @@ from plugins.growth import (
     evaluate,
     grants,
     ideas,
+    learn,
     ledger,
     models,
     modes,
@@ -41,7 +42,7 @@ DETECT_SECS = 600  # a look at the installed tools is shown this long before it 
 READS = ("overview", "runs", "receipt", "spend", "export", "connections", "versions", "schedule", "pack_active", "route_preview")
 COMMANDS = ("seen", "detect", "agent_check", "assign", "profile", "source_add", "source_revoke", "source_share", "watch_toggle", "watch_add",
             "watch_remove", "watch_check", "mode", "stop", "go_on", "rules", "pause_until_tomorrow", "resume", "pack_try",
-            "pack_undo", "pack_running", "settle_attempt", "unfreeze", "adapter_enable")
+            "pack_undo", "pack_running", "settle_attempt", "unfreeze", "adapter_enable", "apply_learning", "undo_learning")
 ACTIONS = (*READS, *COMMANDS)
 LOCAL = "This PC"
 
@@ -201,7 +202,10 @@ def overview(watcher, now: float) -> dict:
         "since_seen": news, "morning": modes.morning(store, since_when, now),
         "since": away.since_left(store, now, lambda key: ideas.is_hidden(store, key, now)),
         "totals": month["total"] | {"legacy": ledger.legacy(watcher.ctx.main_db, month["since"], month["until"])},
-        "paid_frozen": purse.frozen(store), "unsettled": purse.open_holds(store)}
+        "paid_frozen": purse.frozen(store), "unsettled": purse.open_holds(store),
+        "pulse": learn.pulse_metrics(watcher.ctx.main_db, now=now),
+        "proposals": learn.propose_rules(watcher.ctx.main_db, watcher.settings()),
+        "learned": learn.learned_rules(watcher.settings())}
 
 
 def connections(watcher, now: float) -> dict:
@@ -395,6 +399,12 @@ def _do(watcher, action, value, now, store, db) -> dict:
         return {"verified": ok}
     if action == "pack_try":
         return try_pack(watcher, now, value) | {"versions": versions_page(watcher, now)}
+    if action == "apply_learning":
+        res = learn.apply_rule(settings, value.get("rule") or value, now=now)
+        return res | {"overview": overview(watcher, now)}
+    if action == "undo_learning":
+        res = learn.undo_rule(settings, str(value.get("id") or ""))
+        return res | {"overview": overview(watcher, now)}
     if action == "pack_undo":
         versions.rollback(store, now, folder, "You chose Undo.")
         modes.rollback_shown(store, now)
