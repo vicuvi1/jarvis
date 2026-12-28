@@ -171,11 +171,31 @@ const jarvis = {
     else if (event.type === "files") carry({ files: event.files });
     else if (event.type === "project") carry({ project: event.name });
     else if (event.type === "conversations") refreshConversations();
-    else if (event.type === "audio_profile" && (showAudioRoute(event), event.bluetooth_hfp)) {
-      const tip = event.pc_mic
-        ? `Bluetooth earbud mic lowers Windows audio quality. Switch Mic to “${event.pc_mic}” for clear stereo voice.`
-        : "Bluetooth earbud mic lowers Windows audio quality (Hands-Free call mode). Use a PC or webcam mic for clear stereo voice.";
-      showBanner(tip, 14);
+    else if (event.type === "audio_profile") {
+      showAudioRoute(event);
+      const pill = $("mic-health-pill");
+      if (pill) {
+        if (event.bluetooth_hfp) {
+          pill.dataset.health = "warn";
+          pill.textContent = "Bluetooth HFP · Lower accuracy";
+        } else if (event.reason === "avoided_handsfree") {
+          pill.dataset.health = "ok";
+          pill.textContent = "Headset · Stereo Safe";
+        } else if (event.speakers) {
+          pill.dataset.health = "neutral";
+          pill.textContent = "Speakers · Echo Guard";
+        } else {
+          pill.dataset.health = "ok";
+          pill.textContent = "Mic · Clear";
+        }
+        pill.hidden = false;
+      }
+      if (event.bluetooth_hfp) {
+        const tip = event.pc_mic
+          ? `Bluetooth earbud mic lowers Windows audio quality. Switch Mic to “${event.pc_mic}” for clear stereo voice.`
+          : "Bluetooth earbud mic lowers Windows audio quality (Hands-Free call mode). Use a PC or webcam mic for clear stereo voice.";
+        showBanner(tip, 14);
+      }
     }
   },
 };

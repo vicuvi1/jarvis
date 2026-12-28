@@ -291,6 +291,7 @@ class EdgeVoice:
                 and len(text.encode("utf-8")) <= WARM_MAX_BYTES):
             ws = await self._take_warm_ws(deadline - loop.time())
             if ws is not None:
+                self.prepare()
                 got_audio = False
                 try:
                     async with aclosing(self._stream_on_ws(ws, text, deadline)) as pieces:

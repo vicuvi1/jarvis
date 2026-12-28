@@ -24,6 +24,7 @@ from plugins.growth import (
     coordinator,
     evaluate,
     grants,
+    learn,
     ledger,
     matrix,
     models,
@@ -49,7 +50,7 @@ READS = ("overview", "runs", "receipt", "spend", "export", "connections", "versi
 COMMANDS = ("seen", "detect", "assign", "profile", "source_add", "source_revoke", "source_share", "watch_toggle", "watch_add",
             "watch_remove", "watch_check", "mode", "stop", "go_on", "rules", "pause_until_tomorrow", "resume", "pack_try",
             "pack_undo", "pack_running", "settle_attempt", "unfreeze", "adapter_enable", "candidate_export", "candidate_decline",
-            "workshop_image")
+            "workshop_image", "apply_learning", "undo_learning")
 ACTIONS = (*READS, *COMMANDS)
 LOCAL = "This PC"
 PICTURE, RUN = re.compile(r"journey-\d{2}\.png"), re.compile(r"g[0-9a-f]{12}")
@@ -161,7 +162,10 @@ def overview(watcher, now: float) -> dict:
         "matrix": {"words": matrix.words(store, now), "rows": matrix.table(store, now), "noisy": matrix.rules_table(store)[:5]},
         "tested": screens.tested(last["checked"] if last else []), "heartbeat": watcher.heartbeat, "source": source_watch.shown(store), "next_job": planner.next_due(store, now, watcher.pc_facts(now)),
         "totals": month["total"] | {"legacy": ledger.legacy(watcher.ctx.main_db, month["since"], month["until"])},
-        "paid_frozen": purse.frozen(store), "unsettled": purse.open_holds(store)}
+        "paid_frozen": purse.frozen(store), "unsettled": purse.open_holds(store),
+        "pulse": learn.pulse_metrics(watcher.ctx.main_db, now=now),
+        "proposals": learn.propose_rules(watcher.ctx.main_db, watcher.settings()),
+        "learned": learn.learned_rules(watcher.settings())}
 
 
 def connections(watcher, now: float) -> dict:
@@ -372,6 +376,12 @@ def _do(watcher, action, value, now, store, db) -> dict:
         return {"verified": ok}
     if action == "pack_try":
         return try_pack(watcher, now, value) | {"versions": versions_page(watcher, now)}
+    if action == "apply_learning":
+        res = learn.apply_rule(settings, value.get("rule") or value, now=now)
+        return res | {"overview": overview(watcher, now)}
+    if action == "undo_learning":
+        res = learn.undo_rule(settings, str(value.get("id") or ""))
+        return res | {"overview": overview(watcher, now)}
     if action == "pack_undo":
         versions.rollback(store, now, folder, "You chose Undo.")
         modes.rollback_shown(store, now)

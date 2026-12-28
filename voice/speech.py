@@ -97,7 +97,7 @@ CUT_BEFORE = {"and", "but", "so", "or", "the", "because", "which", "that", "when
 KOKORO_FIRST_CHUNK_CAP = 10
 WARM_UP_TEXT = "Done."
 FIRST_CHUNK_BREAKS = ",;:.!?—"
-EDGE_CHUNK_MIN_WORDS = 40
+EDGE_CHUNK_MIN_WORDS = 14
 # Phase 09: how replies are cut for the voice (setting speech_chunking). "current" is the
 # behaviour before the phase and stays the default until real measurements favour the other.
 SPEECH_CHUNKING = {

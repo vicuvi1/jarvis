@@ -25,6 +25,25 @@ NOTES = [
         "Pause until tomorrow now also holds back the reviews. Optional short sounds for Growth's milestones "
         "(off by default), and a read-only Growth report on the phone's Tasks place.",
     ]},
+    {"version": "0.12.3", "date": "2026-12-28", "items": [
+        "Zero self-listening & faster voice read-aloud: added a post-playback acoustic drain guard "
+        "(300 ms on speakers, 450 ms on Bluetooth) and a residual self-echo transcript filter so "
+        "Jarvis stops triggering on his own voice; raised default speech rate to +10%, lowered "
+        "mid-reply chunk buffering from 40 to 14 words, and pipeline-warmed the next Edge TTS "
+        "WebSocket while sentence 1 streams to eliminate mid-reply pauses.",
+        "Orbital Ink UI polish: fixed the Hero Dot poke animation so clicking/holding the Dot works "
+        "seamlessly with Talk, anchored the landing Dot beside messages, prevented narrow-window "
+        "header overlaps, and added a live Mic & Audio Health pill (clear, stereo-safe, speakers, "
+        "or Bluetooth HFP warning).",
+        "Growth 2.0 Observe & Learn: added 7-day Pulse scorecards (understood %, median reply speed, "
+        "clean interruptions, self-echoes blocked) and a reversible 1-click Apply/Undo learning loop "
+        "for voice speed and frequent names.",
+        "Brain, Knowledge, Phone & Device Mesh: added a dynamic per-turn tool selector to cut prompt "
+        "bloat, enabled vector embeddings in automatic pre-turn recall, wired remote approver support "
+        "into JarvisHub, enforced explicit AEC/NS/AGC constraints + speaker gate on phone calls, "
+        "expanded node_agent safe capabilities (read_excerpt, open_app, media_control) with OS "
+        "credential vault support, and gated GitHub releases on a green test run.",
+    ]},
     {"version": "0.12.2", "date": "2026-12-27", "items": [
         "Orbital Ink + expressive Dot UI upgrade: upgraded the Ink look with Obsidian dark and "
         "Porcelain light palettes, Urbanist typography, state-colored glowing Dot (mint listening, "
