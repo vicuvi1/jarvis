@@ -336,6 +336,16 @@ class GooglePlugin(BasePlugin):
     def problem(self) -> str | None:
         return SIGN_IN_AGAIN if self.needs_sign_in else None
 
+    async def before_asking(self, args: dict) -> str | None:
+        """Not signed in: the sign-in opens now, not after a yes to an email that can't be sent."""
+        if not self.not_ready():
+            return None
+        try:
+            await self.service("gmail", "v1", sign_in=not args.get("background"))
+        except GoogleFailure as failed:
+            return failure(failed.code, service="Google").content
+        return None
+
     def credentials(self) -> Credentials | None:
         """The saved login, renewed when it expired. A refused renewal raises RefreshError and
         leaves the saved login as it is: only the user's own sign-in replaces it."""

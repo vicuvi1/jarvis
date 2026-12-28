@@ -19,7 +19,15 @@ from pycaw.pycaw import AudioUtilities
 
 from core.failures import explain, failure
 from core.numbers import NUMBER_WORDS, spoken_number
-from core.plugin import UNDO_WITHIN_SECS, BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.plugin import (
+    LET_CLAUDE,
+    UNDO_WITHIN_SECS,
+    BasePlugin,
+    Intent,
+    IntentMatch,
+    Tool,
+    ToolResult,
+)
 from core.resources import hold
 
 LIST_APPS = ["powershell.exe", "-NoProfile", "-Command", "Get-StartApps | ConvertTo-Json -Compress"]
@@ -488,7 +496,7 @@ class SystemPlugin(BasePlugin):
             ),
             Intent(
                 patterns=[r"(?:close|quit|exit) (?P<app>(?!this|that|it\b|the window)(?!" + REPORT + r").+)"],
-                handler=self.close_intent,
+                handler=self.close_intent, prepare=self.what_to_close,
                 risk="confirm",
                 confirm_prompt="Close {app}?",
                 examples=["Close Notepad"],
@@ -515,8 +523,7 @@ class SystemPlugin(BasePlugin):
             ),
             Tool(
                 name="set_volume",
-                description="Set the speaker volume (0-100). Also unmutes. The app asks the "
-                            "user for a yes first.",
+                description="Set the speaker volume (0-100). Also unmutes.",
                 input_schema={
                     "type": "object",
                     "properties": {"level": {"type": "integer", "minimum": 0, "maximum": 100}},
@@ -531,7 +538,7 @@ class SystemPlugin(BasePlugin):
             ),
             Tool(
                 name="set_mute",
-                description="Mute or unmute the speakers. The app asks the user for a yes first.",
+                description="Mute or unmute the speakers.",
                 input_schema={
                     "type": "object",
                     "properties": {"muted": {"type": "boolean"}},
@@ -586,7 +593,8 @@ class SystemPlugin(BasePlugin):
                     "required": ["name", "target"],
                 },
                 handler=self.remember_name_tool,
-                risk="confirm",
+                risk="confirm", check_first=lambda args: None if self.target_named(args["target"]) else
+                    f"{args['target']!r} is no installed app or web address.",
                 confirm_prompt="Remember that {name} means {target}?",
             ),
             Tool(
@@ -606,7 +614,7 @@ class SystemPlugin(BasePlugin):
                     "required": ["name"],
                 },
                 handler=self.close_app_tool,
-                risk="confirm",
+                risk="confirm", check_first=self.not_open,
                 confirm_prompt="Close {name}?",
             ),
             Tool(
@@ -852,6 +860,24 @@ class SystemPlugin(BasePlugin):
         return ["everything" if EVERYTHING.fullmatch(part.lower())
                 else part if DOCUMENT.search(part) else part.lower().title() for part in parts]
 
+    def any_open(self, names: list[str]) -> bool:
+        windows = open_windows()
+        return any(windows_of(name, windows) for name in names)
+
+    def what_to_close(self, match: IntentMatch) -> str | None:
+        """Before anything is asked or closed: is it open? An app of this PC that isn't is said at
+        once; other words ("the thing from yesterday") are for Claude, who sees the windows' names."""
+        names = self.names_to_close(match.groups["app"])
+        if self.any_open(names):
+            return None
+        if names and all(find_app(name, self.apps) for name in names):
+            return f"{' and '.join(names)} {'isn' if len(names) == 1 else 'aren'}'t open."
+        return LET_CLAUDE
+
+    def not_open(self, args: dict) -> str | None:
+        names = self.names_to_close(args["name"])
+        return None if self.any_open(names) else f"I don't see {' or '.join(names)} open."
+
     async def close_apps(self, names: str) -> tuple[bool, str]:
         """Ask the windows of each named app ("Obsidian, Notion", or "everything") to close,
         then look again: an app is only called closed when its windows are really gone (one
@@ -913,15 +939,20 @@ class SystemPlugin(BasePlugin):
                                      (spoken_name(name),)).fetchone()
         return row[0] if row else name
 
-    def teach(self, name: str, target: str) -> str | None:
-        """Save the user's name for an app or website. None when the target is neither."""
+    def target_named(self, target: str) -> str | None:
+        """The app or address these words mean. None when they mean neither."""
         target = target.strip().rstrip(".!")
         app = find_app(target, self.apps)
         if app:
-            target = app[0]
-        elif WEB_ADDRESS.fullmatch(target):
-            target = target if target.startswith("https://") else f"https://{target}"
-        elif not is_site(target):
+            return app[0]
+        if WEB_ADDRESS.fullmatch(target):
+            return target if target.startswith("https://") else f"https://{target}"
+        return target if is_site(target) else None
+
+    def teach(self, name: str, target: str) -> str | None:
+        """Save the user's name for an app or website. None when the target is neither."""
+        target = self.target_named(target)
+        if not target:
             return None
         self.ctx.store.execute("INSERT OR REPLACE INTO names VALUES (?, ?)",
                                (spoken_name(name), target))

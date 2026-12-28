@@ -281,6 +281,8 @@ class PluginManager:
             await info.plugin.setup()
             info.intents = self._checked_intents(info.plugin.intents())
             info.tools = self._checked_tools(info.name, info.plugin.tools())
+            for tool in info.tools:
+                tool.plugin = info.plugin
         except Exception as error:  # noqa: BLE001
             logger.exception(f"Plugin {info.name} failed to load")
             await self._unload(info, "failed", f"failed to load: {error}")

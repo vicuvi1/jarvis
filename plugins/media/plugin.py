@@ -41,6 +41,7 @@ CANT_TELL = "I opened it on YouTube, but Windows isn't telling me if it plays."
 NEEDS_A_CLICK = "I opened it on YouTube, but it isn't playing yet. It may need a click on play."
 ANY_MUSIC = r"(?:(?:some|any|the|my) )?(?:music|songs?|tunes)|something"
 MEDIA = r"(?:the |my |this )?(?:music|song|track|video|podcast|audio|spotify|youtube)"
+SOUND = r"(?:the |my |this )?(?:music|song|track|podcast|audio)"  # "close Spotify" closes the app
 
 
 WINDOWS_SECS = 3
@@ -221,7 +222,8 @@ class MediaPlugin(BasePlugin):
             return handler
 
         return [
-            Intent(patterns=[rf"pause(?: {MEDIA})?", rf"stop {MEDIA}"],
+            Intent(patterns=[rf"pause(?: {MEDIA})?", rf"stop {MEDIA}",
+                             rf"(?:close|end) {SOUND}", rf"(?:turn|switch|shut) (?:off {SOUND}|{SOUND} off)"],
                    handler=run("pause"), quick=True, examples=["Pause the music"]),
             Intent(patterns=[rf"(?:resume|unpause)(?: {MEDIA})?", rf"continue {MEDIA}", rf"play(?: {MEDIA})?(?: again)?"],
                    handler=run("play"), quick=True, examples=["Resume the music", "Play"]),

@@ -155,6 +155,7 @@ class HabitsPlugin(BasePlugin):
                      **one, "day": {"type": "string", "default": ""}, "done": {"type": "boolean", "default": True}}},
                  handler=self.tick_tool),
             Tool(name="delete", description="Stop tracking a habit and delete its days.", risk="confirm",
+                 check_first=lambda args: None if self.habit(args.get("id")) else "There is no such habit.",
                  confirm_prompt=lambda args: f"Delete the habit {(self.habit(args.get('id')) or {}).get('name', '')} and its days?",
                  input_schema={"type": "object", "required": ["id"], "properties": one}, handler=self.delete_tool),
         ]

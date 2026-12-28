@@ -22,7 +22,7 @@ class DevicesPlugin(BasePlugin):
             ),
             Tool(
                 name="run",
-                risk="confirm",
+                risk="confirm", check_first=self.not_connected,
                 confirm_prompt="Run {action} on {device}?",
                 description=(
                     "Run a supported action on another connected device node (for example: info, "
@@ -71,6 +71,14 @@ class DevicesPlugin(BasePlugin):
             mac = f", MAC {node['mac']}" if node.get("mac") else ""
             lines.append(f"- {node['name']} ({node['kind']}, {status}, capabilities: {caps}{mac}, last seen {seen})")
         return ToolResult("\n".join(lines))
+
+    async def not_connected(self, args: dict) -> str | None:
+        """Before the question: is there such a device, and is it on?"""
+        request = {"op": "find", "device": args["device"], "node": None}
+        await self._ask_hub(request)
+        if not request["node"]:
+            return f"No connected device named '{args['device']}'."
+        return None if request["node"].get("online", True) else f"{request['node']['name']} is offline right now."
 
     async def run_on_device(self, args: dict) -> ToolResult:
         if self.ctx.is_private():

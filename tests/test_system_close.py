@@ -32,6 +32,7 @@ async def test_close_only_says_closed_when_the_window_is_gone(jarvis, monkeypatc
     monkeypatch.setattr(module, "ask_to_close", obey)
     monkeypatch.setattr(module, "CLOSE_WAIT_SECS", 0.3)
 
+    jarvis.manager.app_settings.set("confirm_simple", True)
     assert await say(jarvis, "Close Notepad") == "Close Notepad? Say yes or no."
     assert asked == []
     assert await confirm(jarvis) == "Closed Notepad."

@@ -206,11 +206,13 @@ class ProjectsPlugin(BasePlugin):
                  input_schema=item_id, handler=self.finish_tool),
             Tool(name="delete_item", description="Take one thing out of a project for good.",
                  input_schema=item_id, handler=self.delete_item_tool, risk="confirm",
+                 check_first=lambda args: None if self.text_of(args) else "Nothing has that id.",
                  confirm_prompt="Take that out of the project?", preview=self.text_of),
             Tool(name="delete", description="Delete a whole project with its notes, answers and tasks.",
                  input_schema={"type": "object", "properties": {"name": {"type": "string"}},
                                "required": ["name"]},
                  handler=self.delete_tool, risk="confirm",
+                 check_first=lambda args: None if self.find(args["name"]) else "No project has that name.",
                  confirm_prompt="Delete the project {name} and everything in it?"),
         ]
 

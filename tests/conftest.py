@@ -91,6 +91,18 @@ def nothing_opens_on_the_desktop(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def this_pc_stays_as_it_is(request, monkeypatch):
+    """Closing a window and locking the PC need no yes, so a test that says "Close Notepad" would do
+    it to the real desktop: here no window is open, nothing can be closed and nothing locks."""
+    if sys.platform != "win32" or "needs_hardware" in request.keywords:
+        return
+    import ctypes
+
+    for name in ("EnumWindows", "PostMessageW", "LockWorkStation"):
+        monkeypatch.setattr(ctypes.windll.user32, name, lambda *args: 1)
+
+
+@pytest.fixture(autouse=True)
 def growth_changes_stay_in_the_test(tmp_path, monkeypatch):
     """Growth's versions folder, the lock it shares with the updater and what the start-up check found
     are the test's own, never this PC's."""

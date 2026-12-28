@@ -193,18 +193,17 @@ def test_node_agent_safe_read_excerpt_and_allowlists(tmp_path, monkeypatch):
 
 
 def test_v0136_stop_listening_simple_confirm_and_compact_mini():
-    from brain.confirm import is_stop
-    from brain.tool_bridge import routine_simple_action
+    from brain.confirm import is_small, is_stop
     from ui.mini import HEIGHT, WIDTH
 
     assert is_stop("Stop listening.") is True
     assert is_stop("Okay, stop reading") is True
-    assert routine_simple_action("lights__switch", SimpleNamespace()) is True
-    assert routine_simple_action("system__set_volume", SimpleNamespace()) is True
-    assert routine_simple_action("system__set_mute", SimpleNamespace()) is True
-    assert routine_simple_action("google__gmail_send", SimpleNamespace()) is False
+    assert is_small("lights__switch", {}, SimpleNamespace()) is True
+    assert is_small("system__set_volume", {}, SimpleNamespace()) is True
+    assert is_small("system__set_mute", {}, SimpleNamespace()) is True
+    assert is_small("google__gmail_send", {}, SimpleNamespace()) is False
     strict = SimpleNamespace(app_settings=SimpleNamespace(get=lambda k: k == "confirm_simple"))
-    assert routine_simple_action("lights__switch", strict) is False
+    assert is_small("lights__switch", {}, strict) is False
     assert (WIDTH, HEIGHT) == (304, 112)
     answer_js = (Path(__file__).resolve().parent.parent / "ui/web/answer.js").read_text(encoding="utf-8")
     assert "function copyButton(" in answer_js

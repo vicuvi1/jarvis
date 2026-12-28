@@ -339,7 +339,7 @@ class TelegramPlugin(BasePlugin):
                                "properties": {"to": {"type": "string"},
                                               "text": {"type": "string"}},
                                "required": ["to", "text"]},
-                 handler=self.send, risk="confirm",
+                 handler=self.send, risk="confirm", check_first=self.cannot_send,
                  confirm_prompt="Send this to {to} on Telegram: {text}?"),
             Tool(name="read",
                  description="Read the Telegram messages people sent to the user's bot since "
@@ -359,7 +359,7 @@ class TelegramPlugin(BasePlugin):
                                    "caption": {"type": "string",
                                                "description": "Optional short note"}},
                                "required": ["path"]},
-                 handler=self.send_file_to_me, risk="confirm",
+                 handler=self.send_file_to_me, risk="confirm", check_first=self.cannot_send_file,
                  confirm_prompt=lambda args: f"Send {PureWindowsPath(args['path']).name} to your Telegram?",
                  preview=file_preview),
         ]
@@ -405,41 +405,48 @@ class TelegramPlugin(BasePlugin):
                 raise httpx.TransportError(type(error).__name__) from None
         return checked(response)
 
-    async def send(self, args: dict) -> ToolResult:
+    def cannot_send(self, args: dict) -> str | None:
+        """Before the question and again before sending: the bot, the contact and the text."""
         if not self.token():
-            return ToolResult(NO_TOKEN, is_error=True)
+            return NO_TOKEN
         contacts = self.contacts()
-        chat_id = contacts.get(args["to"].strip().lower())
-        if chat_id is None:
+        if contacts.get(args["to"].strip().lower()) is None:
             known = ", ".join(contacts) or "none yet"
-            return ToolResult(f"Not sent: {args['to']!r} is not in the Telegram contacts in "
-                              f"Jarvis settings. Contacts: {known}.", is_error=True)
+            return (f"Not sent: {args['to']!r} is not in the Telegram contacts in "
+                    f"Jarvis settings. Contacts: {known}.")
+        if not 0 < len(args["text"].strip()) <= MAX_TEXT:
+            return f"Not sent: the text must be 1 to {MAX_TEXT} characters."
+        return None
+
+    async def send(self, args: dict) -> ToolResult:
+        if problem := self.cannot_send(args):
+            return ToolResult(problem, is_error=True)
+        chat_id = self.contacts()[args["to"].strip().lower()]
         text = args["text"].strip()
-        if not text or len(text) > MAX_TEXT:
-            return ToolResult(f"Not sent: the text must be 1 to {MAX_TEXT} characters.",
-                              is_error=True)
         try:
             await self.call("sendMessage", {"chat_id": chat_id, "text": text})
         except RuntimeError as error:
             return ToolResult(f"Not sent. {error}", is_error=True)
         return ToolResult(f"Telegram accepted the message to {args['to']}.")
 
+    def cannot_send_file(self, args: dict) -> str | None:
+        """Before the question and again before sending: the bot, whose chat, and the file."""
+        if not self.token():
+            return NO_TOKEN
+        if self.owner() is None:
+            return NO_OWNER
+        if self.ctx.is_private():
+            return PRIVATE_CHAT
+        if not allowed_owner_file(args.get("path") or ""):
+            return ("File not sent: only non-hidden documents and media inside Documents, "
+                    "Downloads, or Desktop can be sent to your Telegram.")
+        return None
+
     async def send_file_to_me(self, args: dict) -> ToolResult:
         """Send an allowed PC document/media file directly to the owner's own Telegram chat."""
-        if not self.token():
-            return ToolResult(NO_TOKEN, is_error=True)
-        owner = self.owner()
-        if owner is None:
-            return ToolResult(NO_OWNER, is_error=True)
-        if self.ctx.is_private():
-            return ToolResult(PRIVATE_CHAT, is_error=True)
-        path = allowed_owner_file(args.get("path") or "")
-        if not path:
-            return ToolResult(
-                "File not sent: only non-hidden documents and media inside Documents, "
-                "Downloads, or Desktop can be sent to your Telegram.",
-                is_error=True,
-            )
+        if problem := self.cannot_send_file(args):
+            return ToolResult(problem, is_error=True)
+        owner, path = self.owner(), allowed_owner_file(args["path"])
         size = path.stat().st_size
         if size > UPLOAD_LIMIT:
             return ToolResult(

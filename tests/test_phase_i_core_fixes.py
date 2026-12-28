@@ -27,7 +27,7 @@ from brain.romanian import translate as translate_ro
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, register_tools
 from core.actions import STILL_GOING
 from core.alerts import Alert
-from core.plugin import ToolResult
+from core.plugin import Tool, ToolResult
 from plugins.calls import apps
 from plugins.watchers.plugin import TRAVEL_NEWS
 from tests.test_app_calls import NUMBER, PAGE, desk, line_on  # noqa: F401
@@ -137,13 +137,7 @@ async def test_another_action_waiting_suppresses_extra_llm_turn(manager):  # noq
         def register_function(self, name, handler):
             registered[name] = handler
 
-    confirm_tool = SimpleNamespace(
-        name="demo__send",
-        risk="confirm",
-        confirm_prompt="Send the message?",
-        parameters={},
-        description="send",
-    )
+    confirm_tool = Tool("send", "send", {}, None, risk="confirm", confirm_prompt="Send the message?")
     manager.tools = lambda: {"demo__send": (SimpleNamespace(name="demo"), confirm_tool)}
     register_tools(FakeLLM(), manager, gate, lambda text: None)
 

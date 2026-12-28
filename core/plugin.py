@@ -7,11 +7,15 @@ plugin.py holds one class extending BasePlugin. It can offer:
 
 Plugins never import Pipecat; the brain/ bridge adapts them.
 """
+import asyncio
+import inspect
 import re
 import sqlite3
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
+
+from loguru import logger
 
 from core.bus import EventBus
 from core.continuity import Continuity
@@ -21,6 +25,7 @@ Risk = Literal["safe", "confirm"]
 RISKS = ("safe", "confirm")
 # How long "undo that" keeps the newest undo step (plugins/undo, and the speakers' snapshot).
 UNDO_WITHIN_SECS = 300
+CHECK_SECS = 5  # the longest a question waits for the check whether the action can work
 
 
 @dataclass
@@ -32,11 +37,16 @@ class IntentMatch:
     targets: tuple = ()
 
 
+# What an intent's prepare returns when the sentence is not for this plugin after all: Claude takes it.
+LET_CLAUDE = "(Claude)"
+
+
 @dataclass
 class Intent:
     """Regex patterns (matched against the whole sentence, case-insensitive) and the handler
     that returns the spoken reply, or None to pass the sentence on to Claude. risk "confirm" makes Jarvis ask before running it, with
     confirm_prompt (it may use the pattern's named groups, like "Set the volume to {level}?").
+    prepare(match): before the question; a text is said in its place (there is nothing to close).
     preview(match): for a "confirm" intent, what exactly will happen, shown on the yes card.
     quick: may be one of several in a sentence ("next song and volume down")."""
 
@@ -113,9 +123,29 @@ class Tool:
     preview: Callable[[dict], str] | None = None
     # Resolve the actual item before asking and check it again before acting.
     target: Callable[[dict], Awaitable[str]] | None = None
+    # For a "confirm" tool: why it can't work ("No protocol has that name."), or None. Said in
+    # place of the question: nobody should say yes to something that then turns out not to exist.
+    # A function or a coroutine function.
+    check_first: Callable[[dict], str | None | Awaitable[str | None]] | None = None
     # For a "confirm" tool: look the action up at the provider (the sent email) when we can't
     # tell whether it ran. Returns its receipt (core/receipts.py), or None (core/actions.py).
     check: Callable[[dict], Awaitable[dict | None]] | None = None
+    # The plugin it belongs to; the plugin manager fills it in.
+    plugin: "BasePlugin | None" = None
+
+    async def cannot(self, args: dict) -> str:
+        """Why this "confirm" tool can't work now, asked before the question; "" when it can. A
+        check that fails itself never stops anything: then the question is asked as always."""
+        try:
+            if self.plugin and (reason := await asyncio.wait_for(self.plugin.before_asking(args), CHECK_SECS)):
+                return reason
+            found = self.check_first(args) if self.check_first else ""
+            if inspect.isawaitable(found):
+                found = await asyncio.wait_for(found, CHECK_SECS)
+            return found or ""
+        except Exception as error:  # noqa: BLE001
+            logger.warning(f"Could not check {self.name} before asking: {type(error).__name__}")
+            return ""
 
     def question(self, args: dict) -> str:
         """The question asked before this tool runs, filled with its arguments (those left out
@@ -245,6 +275,10 @@ class BasePlugin:
         """Why this plugin can't work yet (not signed in, no city set). While it returns a
         reason, checks in the background (args with "background": true) skip it."""
         return None
+
+    async def before_asking(self, args: dict) -> str | None:
+        """Why none of this plugin's "confirm" tools can work now: said in place of the question."""
+        return self.not_ready()
 
     async def on_settings_changed(self, key: str, value):
         pass

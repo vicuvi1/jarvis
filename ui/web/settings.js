@@ -205,6 +205,7 @@ function fillSettings() {
   $("barge-in").checked = state.settings.barge_in;
   fillAlerts();
   $("quiet-music").checked = state.settings.quiet_music;
+  $("confirm-simple").checked = Boolean(state.settings.confirm_simple);
   fillSelect($("listen-mode"), Object.entries(state.listen_modes), state.settings.listen_mode);
   $("start-with-windows").checked = state.start_with_windows;
   fillBarPicks();
@@ -232,6 +233,7 @@ const SAVED_BY_ITSELF = {
   dictation_key: ["dictation-key", picked], dictation_cleanup: ["dictation-cleanup", ticked],
   explain_key: ["explain-key", picked], stop_key: ["stop-key", picked],
   follow_up: ["follow-up", ticked], barge_in: ["barge-in", ticked], quiet_music: ["quiet-music", ticked],
+  confirm_simple: ["confirm-simple", ticked],
 };
 const SAVE_AFTER_MS = 700; // a few changes in a row restart the voice once
 let waitingToSave = {};

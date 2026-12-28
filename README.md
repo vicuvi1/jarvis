@@ -163,12 +163,14 @@ What you can ask (instant answers, no Claude needed):
 | notes | "Note: buy milk", "What are my notes?", "Delete the last note" |
 | projects | "This is for the Rome project", "Start a project called Kitchen", "Close the project" |
 | weather | "What's the weather?", "Will it rain tomorrow?" ("My city is Chisinau" once) |
-| system | "Open Spotify", "Open Notepad and YouTube", "When I say my money app, I mean Excel", "Close Notepad" (asks first), "Volume up", "Set the volume to 30", "Take a screenshot", "Lock the computer" |
+| system | "Open Spotify", "Open Notepad and YouTube", "When I say my money app, I mean Excel", "Close Notepad", "Volume up", "Set the volume to 30", "Take a screenshot", "Lock the computer" |
 | memory | "Remember that my sister is Ana", "What do you remember about me?", "Forget everything about me" |
 
 Anything else goes to Claude, which can use the same plugins ("what's the weather in Paris
-this weekend?"). Locking the PC, cancelling timers and deleting notes ask for a spoken yes
-first. Volume and mute don't: they're instantly reversible.
+this weekend?"). Small things you can easily take back happen at once: the volume, the lights,
+closing one app and locking the PC. Sending, deleting, paying, calling and shutting down ask for a
+yes, once, and only when it can really work. Settings > Voice > "Ask before small things too"
+brings the other questions back.
 
 **Study with flashcards.** Say "make flashcards about photosynthesis", or drop a PDF on the window and
 say "make flashcards from this". Then "quiz me on biology": Jarvis asks out loud and you answer out

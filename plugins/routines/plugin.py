@@ -361,7 +361,7 @@ class RoutinesPlugin(BasePlugin):
                  input_schema={"type": "object", "properties": {"id": {"type": "integer"}},
                                "required": ["id"]},
                  handler=self.unschedule_tool,
-                 risk="confirm",
+                 risk="confirm", check_first=self.no_such_schedule,
                  confirm_prompt="Remove schedule number {id}?"),
             Tool(name="list",
                  description="All scheduled background jobs and questions (protocols have "
@@ -407,6 +407,10 @@ class RoutinesPlugin(BasePlugin):
             (kind, what, minutes, json.dumps(days)))
         return ToolResult(f"Scheduled for {clock[0]} {days_text(days)}. It only runs while "
                           "Jarvis is open.")
+
+    def no_such_schedule(self, args: dict) -> str | None:
+        found = self.ctx.store.execute("SELECT 1 FROM schedules WHERE id = ?", (args["id"],)).fetchone()
+        return None if found else "No schedule has that number."
 
     async def unschedule_tool(self, args: dict) -> ToolResult:
         self.ctx.store.execute("DELETE FROM due_jobs WHERE schedule IN "

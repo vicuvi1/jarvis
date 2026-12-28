@@ -8,12 +8,13 @@ import ctypes
 import re
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timedelta
 
 from core.alerts import TimerAlert
 from core.loops import keep_running
 from core.numbers import spoken_number
-from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
+from core.plugin import LET_CLAUDE, BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from core.receipts import receipt
 
 UNIT_SECONDS = {"second": 1, "minute": 60, "hour": 3600}
@@ -41,6 +42,8 @@ RING_AFTER_SECS = 4
 RING_MAX_SECS = 90
 SNOOZE_MINUTES = 10
 SNOOZE_WITHIN_SECS = 30 * 60
+RANG_JUST_NOW_SECS = 5 * 60
+NO_SUCH_ID = "No timer or reminder has that id."
 
 
 def duration_seconds(amount: str, unit: str) -> int | None:
@@ -63,6 +66,15 @@ def say_duration(seconds: int) -> str:
 def first_capital(text: str) -> str:
     """Only the first letter: str.capitalize would make "Ana" and "NASA" lowercase."""
     return text[:1].upper() + text[1:]
+
+
+def called(rows: list[tuple]) -> str:
+    """ "the pasta timer", "the reminder to call Ana", "your 2 timers and 1 reminder"."""
+    if len(rows) == 1:
+        _, _, kind, label = rows[0]
+        return f"the reminder to {label}" if kind == "reminder" else f"the {label}"
+    counts = Counter(row[2] for row in rows)
+    return "your " + " and ".join(f"{count} {kind}{'s' if count > 1 else ''}" for kind, count in counts.items())
 
 
 def clock_time(text: str, day: str | None, now: datetime,
@@ -300,7 +312,7 @@ class TimersPlugin(BasePlugin):
                 examples=["Snooze", "Snooze for 5 minutes"],
             ),
             Intent(
-                patterns=[r"(?:stop|turn off|dismiss) (?:the |my |that )?alarm"],
+                patterns=[r"(?:stop|dismiss) (?:the |my |that )?alarm"],
                 handler=self.stop_alarm_intent,
                 examples=["Stop the alarm"],
             ),
@@ -321,12 +333,14 @@ class TimersPlugin(BasePlugin):
             ),
             Intent(
                 patterns=[
-                    r"(?:cancel|stop|delete) (?:the |a |all |all of )?(?:my )?(?:timers?|reminders?)",
+                    r"(?:cancel|stop|delete|remove|clear) (?:all (?:of )?)?(?:the |a |my )?(?P<kind>timer|reminder|alarm)s?"
+                    r"(?: and (?:the |my )?(?P<other>timer|reminder|alarm)s?)?",
+                    r"(?:turn|switch) (?:off (?:the |my |that )?(?P<kind>alarm)s?|(?:the |my |that )?(?P<which_kind>alarm)s? off)",
                 ],
-                handler=self.cancel_all_intent,
+                handler=self.cancel_all_intent, prepare=self.what_to_cancel,
                 risk="confirm",
-                confirm_prompt="Cancel all your timers and reminders?",
-                examples=["Cancel the timer"],
+                confirm_prompt="Cancel {which}?",
+                examples=["Cancel the timer", "Cancel my alarm"],
             ),
         ]
 
@@ -391,8 +405,8 @@ class TimersPlugin(BasePlugin):
                     "required": ["id"],
                 },
                 handler=self.cancel_tool,
-                risk="confirm",
-                confirm_prompt="Cancel that timer or reminder?",
+                risk="confirm", check_first=lambda args: None if self.row(args["id"]) else NO_SUCH_ID,
+                confirm_prompt=lambda args: f"Cancel {called([self.row(args['id'])])}?",
                 preview=lambda args: next(
                     (label for alarm_id, _, _, label in self.alarms() if alarm_id == args["id"]), ""),
             ),
@@ -562,10 +576,29 @@ class TimersPlugin(BasePlugin):
             return self.reminders_set()
         return self.timers_left()
 
+    def row(self, alarm_id: int) -> tuple | None:
+        return next((row for row in self.alarms() if row[0] == alarm_id), None)
+
+    def what_to_cancel(self, match: IntentMatch) -> str | None:
+        """Before the question: exactly the ones the user named, so "cancel the timer" never takes a
+        reminder along. "Turn off my alarm" while one rings (any words stop it) needs no question."""
+        kinds = {match.groups.get(name) for name in ("kind", "which_kind", "other")}
+        fired = self.last_fired
+        if "alarm" in kinds and fired and fired[1] == "alarm" and time.time() - fired[0] < RANG_JUST_NOW_SECS:
+            self.stop_ringing()
+            return "Alarm off."
+        rows = [row for row in self.alarms() if row[2] in kinds]
+        if not rows and "alarm" in kinds:
+            return LET_CLAUDE  # the wake-up alarm is the morning plugin's
+        if not rows:
+            return "You have no reminders." if "reminder" in kinds else "You have no running timers."
+        match.targets = tuple(row[0] for row in rows)
+        match.groups["which"] = called(rows)
+        return None
+
     async def cancel_all_intent(self, match: IntentMatch) -> str:
-        count = self.ctx.store.execute(
-            "DELETE FROM alarms WHERE kind IN ('timer', 'reminder')").rowcount
-        return f"Cancelled {count}." if count else "There was nothing to cancel."
+        gone = [self.cancel(alarm_id) for alarm_id in match.targets]
+        return f"Cancelled {match.groups['which']}." if any(gone) else "There was nothing to cancel."
 
     async def set_timer_tool(self, args: dict) -> ToolResult:
         said = self.start_timer(int(args["seconds"]), args.get("label", ""))
@@ -618,5 +651,5 @@ class TimersPlugin(BasePlugin):
 
     async def cancel_tool(self, args: dict) -> ToolResult:
         cancelled = self.cancel(args["id"])
-        return ToolResult("Cancelled." if cancelled else "No timer or reminder has that id.",
+        return ToolResult("Cancelled." if cancelled else NO_SUCH_ID,
                           is_error=not cancelled)

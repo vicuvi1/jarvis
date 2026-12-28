@@ -149,7 +149,7 @@ NO_RESTART = {"quiet_full_screen", "box_key", "sync_folder", "live_words", "talk
               "alerts_voice", "alerts_desktop", "short_answers", "modes", "mode", "mode_before", "layout", "talk_look",
               "mini_mode", "mini_corner", "mini_seconds", "mini_window", "guide_done", "daily_limit", "pause_paid_jobs",
               "corrections", "keep_history", "providers", "provider_tests", "brain", "jobs_brain", "instant_commands", "never_upgrade",
-              "offline_model", "listen_choice"}
+              "offline_model", "listen_choice", "confirm_simple"}
 PHONE_WAIT_SECS = 120  # the first certificate from Tailscale can take over a minute
 LIVE = {"follow_up", "barge_in", "quiet_music", "voice_volume"}
 
@@ -1929,7 +1929,7 @@ class JarvisApp:
                 self.settings.set(key, values[key].strip())
         for key in ("input_device", "language", "stt", "gain", "listen_mode", "tts",
                     "kokoro_voice", "piper_voice", "custom_words", "dictation_key", "dictation_cleanup",
-                    "follow_up", "barge_in", "quiet_music", "explain_key", "stop_key"):
+                    "follow_up", "barge_in", "quiet_music", "confirm_simple", "explain_key", "stop_key"):
             if key in values:
                 self.settings.set(key, values[key])
         if values.get("listen_mode") in LISTEN_MODES:

@@ -346,6 +346,8 @@ class Run:
             if self.test:
                 self.would_do.append(f"{step_title(name)}: {short(question)} (asks you first)")
                 return "test run"
+            if problem := await tool.cannot(args | {"background": True}):
+                raise CantDo(short(problem))
             target = await self.target_of(tool, args)
             await self.yes_or_stop(f"{self.name}, step {label}: {question}", label,
                                    preview_for(tool, args), name)

@@ -259,6 +259,7 @@ class VoiceEngine:
         self.private = False
         self.switching_privacy = False
         self.turn_opened_by = "key"
+        self.headphones = False  # what I say can't come back through the microphone
         self.provider: dict | None = None
         self.plugins_loaded = False
         self.stages: dict[str, float] = {}  # seconds after the start began, for Settings > Speed
@@ -726,7 +727,8 @@ class VoiceEngine:
             self.gate.on_stranger = lambda: self.on_event({"type": "stranger"})
         self.gate.apply_profile(self.manager.app_settings.get("audio_profiles").get(self.pair, {}))
         self.gate.on_speakers = is_speaker_output(self.pair)
-        transport.echo.set_headset_mode(not self.gate.on_speakers and bool(self.pair))
+        self.headphones = not self.gate.on_speakers and bool(self.pair)
+        transport.echo.set_headset_mode(self.headphones)
         self.on_event({
             "type": "audio_profile",
             "speakers": self.gate.on_speakers,
@@ -1838,8 +1840,8 @@ class VoiceEngine:
                 return self._ignore(raw, "echo")
             elif is_noise_filler(frame.text) and not self.approvals.open and not asked_question:
                 return self._ignore(raw, "noise")
-            if self.interrupted_speech and self.turn_opened_by == "voice":
-                frame.metadata["over_speech"] = True
+            if self.interrupted_speech and self.turn_opened_by == "voice" and not self.headphones:
+                frame.metadata["over_speech"] = True  # may be my own voice from the speakers
             if self._done_by_phone(frame.text):
                 return self._ignore(raw, "phone")
             if self.turn_opened_by == "voice" and not frame.metadata.get("named") and not (

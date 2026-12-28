@@ -133,6 +133,7 @@ async def test_close_this_window_asks_and_reports_what_really_happened(jarvis, d
     assert {tools[f"windows__{name}"][1].risk for name in ("arrange", "switch_to", "list")} == {
         "safe"}
 
+    jarvis.manager.app_settings.set("confirm_simple", True)
     assert await say(jarvis, "Close this window") == "Close the window in front? Say yes or no."
     assert desk.asked == []
     assert await confirm(jarvis) == "Closed Notepad."
@@ -145,6 +146,8 @@ async def test_close_this_window_asks_and_reports_what_really_happened(jarvis, d
     assert desk.asked == [NOTEPAD, WORD]
     stuck = await jarvis.manager.run_tool("windows__close_front", {})
     assert stuck.is_error
+    jarvis.manager.app_settings.set("confirm_simple", False)
+    assert await say(jarvis, "Close this") == "It didn't close; it may be asking to save your work."
 
 
 def test_close_by_name_still_belongs_to_the_system_plugin(jarvis):  # noqa: F811

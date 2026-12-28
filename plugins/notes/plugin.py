@@ -69,7 +69,7 @@ class NotesPlugin(BasePlugin):
             ),
             Intent(
                 patterns=[r"(?:delete|remove) (?:the |my )?last note"],
-                handler=self.delete_last_intent, preview=self.last_preview,
+                handler=self.delete_last_intent, preview=self.last_preview, prepare=self.no_notes,
                 risk="confirm",
                 confirm_prompt="Delete your last note?",
                 examples=["Delete the last note"],
@@ -79,7 +79,7 @@ class NotesPlugin(BasePlugin):
                     r"(?:delete|clear|remove) (?:all )?(?:of )?my notes",
                     r"(?:delete|clear|remove) all notes",
                 ],
-                handler=self.delete_all_intent, preview=self.all_preview,
+                handler=self.delete_all_intent, preview=self.all_preview, prepare=self.no_notes,
                 risk="confirm",
                 confirm_prompt="Delete all your notes?",
                 examples=["Delete all my notes"],
@@ -118,6 +118,9 @@ class NotesPlugin(BasePlugin):
                 preview=lambda args: self.note_text(args["id"]),
             ),
         ]
+
+    def no_notes(self, match: IntentMatch) -> str | None:
+        return None if self.count() else "You have no notes."
 
     async def add_intent(self, match: IntentMatch) -> str | None:
         """ "Add that to my notes": None, because only Claude knows what "that" is."""

@@ -5,6 +5,20 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.15.0", "date": "2026-12-28", "items": [
+        "Jarvis asks at most once. Closing an app or a window and locking the PC happen at once, like the "
+        "volume and the lights. Sending, deleting, paying, calling and shutting down always ask. You can bring "
+        "the other questions back with \"Ask before small things too\" in Settings.",
+        "It checks first and asks second: no more \"Close Spotify?\", yes, \"Spotify isn't open\". The same goes for "
+        "timers, notes, projects, protocols, Telegram contacts, calls and Google's sign-in.",
+        "\"Just close it\" or \"send the email\" counts as a yes, and with headphones you can say yes while "
+        "Jarvis is still talking.",
+        "A new request replaces a question you didn't answer, and Jarvis says what it left undone.",
+        "\"Cancel the timer\" cancels only timers, not your reminders too. \"Turn off my alarm\" now means the alarm that is "
+        "set; before, Jarvis said \"Alarm off\" and it still rang.",
+        "A call is one question with the name and the app: \"Call Ana on Viber?\". \"Turn off the music\" pauses it "
+        "without Claude.",
+    ]},
     {"version": "0.14.0", "date": "2026-12-28", "items": [
         "Jarvis hears only you, part 1: while music, a video or a call plays in another app, a "
         "follow-up needs \"Jarvis\" or the talk key, so it no longer answers a song. \"Let's talk\" "

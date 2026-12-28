@@ -186,7 +186,7 @@ class MistakesPlugin(BasePlugin):
                 input_schema={"type": "object", "properties": {"id": {"type": "integer"}},
                               "required": ["id"]},
                 handler=self.forget_lesson,
-                risk="confirm",
+                risk="confirm", check_first=self.no_such_lesson,
                 confirm_prompt="Should I forget that lesson?",
             ),
         ]
@@ -258,6 +258,10 @@ class MistakesPlugin(BasePlugin):
     def forget(self, lesson_id: int) -> bool:
         return self.ctx.store.execute(
             "DELETE FROM lessons WHERE id = ?", (lesson_id,)).rowcount > 0
+
+    def no_such_lesson(self, args: dict) -> str | None:
+        found = self.ctx.store.execute("SELECT 1 FROM lessons WHERE id = ?", (args["id"],)).fetchone()
+        return None if found else "There is no such lesson."
 
     async def forget_lesson(self, args: dict) -> ToolResult:
         gone = self.forget(args["id"])

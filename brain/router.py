@@ -3,12 +3,12 @@ import re
 import time
 from dataclasses import dataclass
 
-from brain.confirm import ConfirmGate, PendingAction
+from brain.confirm import ConfirmGate, PendingAction, from_away, is_small
 from core import instant
+from core.plugin import LET_CLAUDE
 from core.plugin_manager import PluginManager
 
 CONFIRM_INTENT_PROMPT = "Should I do that? Say yes or no."
-SIMPLE_CONFIRM_INTENTS = frozenset({"system__apply_volume", "system__apply_mute"})
 
 # Words speech recognition heard instead of the real one, taken from the user's recordings.
 # Only tried when the sentence as heard matches no intent, and the fixed sentence must then
@@ -177,9 +177,18 @@ class Router:
         if not found and self.own_command(text):
             return "instant"
         if found:
-            return "asks" if found[1].risk == "confirm" else "instant"
+            return "asks" if self.asks(found) else "instant"
         parts = [self.safe_match(without_small_words(part)) for part in SEVERAL.split(text)]
         return "instant" if len(parts) > 1 and all(part and part[1].quick for part in parts) else "ai"
+
+    @staticmethod
+    def name_of(info, intent) -> str:
+        return f"{info.name}__{getattr(intent.handler, '__name__', 'intent')}"
+
+    def asks(self, found) -> bool:
+        """Whether this command asks for a yes (small things don't, brain/confirm.py)."""
+        info, intent, match = found
+        return intent.risk == "confirm" and not is_small(self.name_of(info, intent), match.groups, self.manager)
 
     async def answer(self, text: str) -> RouterReply | None:
         """The reply for a matching intent, or None when Claude should answer (no intent
@@ -189,23 +198,22 @@ class Router:
         if not found:
             return await self.run_own_command(text) or await self.answer_several(without_small_words(text))
         info, intent, match = found
-        tool_key = f"{info.name}__{getattr(intent.handler, '__name__', 'intent')}"
-        settings = getattr(self.manager, "app_settings", None)
-        skip_simple = (
-            tool_key in SIMPLE_CONFIRM_INTENTS
-            and settings is not None
-            and not settings.get("confirm_simple")
-        )
-        if intent.risk == "confirm" and not skip_simple:
-            if intent.prepare:
-                clarification = intent.prepare(match)
-                if clarification:
-                    return RouterReply(clarification, plugin=info.name)
+        tool_key, asks = self.name_of(info, intent), self.asks(found)
+        if intent.risk == "confirm" and (problem := info.plugin.not_ready()):
+            return RouterReply(problem, plugin=info.name)
+        if intent.risk == "confirm" and intent.prepare:
+            clarification = intent.prepare(match)
+            if clarification == LET_CLAUDE:
+                return None
+            if clarification:
+                return RouterReply(clarification, plugin=info.name)
+        if asks:
             prompt = CONFIRM_INTENT_PROMPT
             if intent.confirm_prompt:
                 groups = {key: value or "" for key, value in match.groups.items()}
                 prompt = f"{intent.confirm_prompt.format(**groups)} Say yes or no."
             prompt = self.confirm.with_doubt(prompt, intent.preview(match) if intent.preview else "")
+            left_undone = "" if from_away(self.manager) else self.confirm.make_room(tool_key)
             if self.confirm.voice_waiting:
                 return RouterReply("Another action is waiting for your answer.", plugin=info.name)
             self.confirm.ask(PendingAction(
@@ -217,11 +225,7 @@ class Router:
                 target=match.groups.get("device", "") or "",
                 request_id=getattr(self.confirm, "request_id", "") or "",
             ))
-            return RouterReply(prompt, needs_confirmation=True, plugin=info.name)
-        if skip_simple and intent.prepare:
-            clarification = intent.prepare(match)
-            if clarification:
-                return RouterReply(clarification, plugin=info.name)
+            return RouterReply(left_undone + prompt, needs_confirmation=True, plugin=info.name)
         reply = await self.manager.run_intent(info, intent, match)
         if (reply and info.name == "weather" and "city" not in match.groups
                 and reply.startswith(("Tomorrow:", "It's "))):

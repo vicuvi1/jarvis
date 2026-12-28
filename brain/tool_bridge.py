@@ -15,7 +15,7 @@ from pipecat.frames.frames import (
 )
 from pipecat.services.llm_service import FunctionCallParams, LLMService
 
-from brain.confirm import ConfirmGate, PendingAction
+from brain.confirm import ConfirmGate, PendingAction, from_away, is_small
 from brain.prompts import (
     NOT_FOR_VOICE,  # noqa: F401
     SHOWS_THE_SCREEN,
@@ -173,26 +173,6 @@ def routine_navigation(name: str, args: dict) -> bool:
     return False
 
 
-SIMPLE_REVERSIBLE_TOOLS = frozenset({
-    "system__set_volume",
-    "system__set_mute",
-    "lights__switch",
-    "money__log",
-    "timers__move_reminder",
-    "notion__save",
-    "clipboard__copy",
-})
-
-
-def routine_simple_action(name: str, source) -> bool:
-    """Low-risk, easily reversible everyday actions that run without nagging yes/no
-    unless the user explicitly turns on strict confirmations (confirm_simple=True)."""
-    if name not in SIMPLE_REVERSIBLE_TOOLS:
-        return False
-    settings = getattr(source, "app_settings", None)
-    return not bool(settings and settings.get("confirm_simple"))
-
-
 def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=None):
     """actions: the journal (core/actions.py); every "confirm" tool runs through run_once.
     locked: whether this turn came from a phone without its PIN (core/phone_pin.py)."""
@@ -224,21 +204,20 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=
 
         if tool.risk == "confirm":
             source_name, tool_name = full_name.split("__", 1)
-            if confirm.voice_waiting:
-                log_tool_call(source.db, source_name, tool_name, args, "refused: another waits")
-                await params.result_callback(
-                    ANOTHER_ACTION_WAITING,
-                    properties=FunctionCallResultProperties(run_llm=False),
-                )
-                return
-            if not tool.target and (routine_navigation(full_name, args) or routine_simple_action(full_name, source)):
-                await params.result_callback(result_text(await source.run_tool(full_name, args)))
+            if problem := await tool.cannot(args):
+                log_tool_call(source.db, source_name, tool_name, args, "refused: it can't work")
+                await params.result_callback(f"Error: {problem}")
                 return
             target = await resolve() if tool.target else ""
             if tool.target and not target:
                 log_tool_call(source.db, source_name, tool_name, args, "refused: unverified item")
                 await params.result_callback("Error: I couldn't verify that item. Nothing was done.")
                 return
+            navigation = not tool.target and routine_navigation(full_name, args)
+            if is_small(full_name, args, source) or (navigation and not confirm.voice_waiting):
+                await params.result_callback(result_text(await source.run_tool(full_name, args)))
+                return
+            left_undone = "" if navigation or from_away(source) else confirm.make_room(full_name)
             if confirm.voice_waiting:
                 log_tool_call(source.db, source_name, tool_name, args, "refused: another waits")
                 await params.result_callback(
@@ -266,8 +245,8 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=
                 WAITING_FOR_CONFIRMATION.format(prompt=prompt),
                 properties=FunctionCallResultProperties(run_llm=False),
             )
-            on_say(prompt)
-            await params.llm.push_frame(TTSSpeakFrame(prompt, append_to_context=False))
+            on_say(left_undone + prompt)
+            await params.llm.push_frame(TTSSpeakFrame(left_undone + prompt, append_to_context=False))
             return
         if full_name in SHOWS_THE_SCREEN and locked and await locked():
             log_tool_call(source.db, *full_name.split("__", 1), args, "refused: phone without PIN")

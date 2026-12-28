@@ -164,6 +164,7 @@ class GoalsPlugin(BasePlugin):
             Tool(name="finish", description="The user reached a goal: it leaves the list, its sessions are kept.",
                  input_schema={"type": "object", "required": ["id"], "properties": one}, handler=self.finish_tool),
             Tool(name="delete", description="Delete a goal and its sessions.", risk="confirm",
+                 check_first=lambda args: None if self.goal(args.get("id")) else "There is no such goal.",
                  confirm_prompt=lambda args: f"Delete the goal {(self.goal(args.get('id')) or {}).get('text', '')} and its sessions?",
                  input_schema={"type": "object", "required": ["id"], "properties": one}, handler=self.delete_tool),
         ]

@@ -49,6 +49,7 @@ async def test_verified_deletes_recheck_before_running(jarvis, monkeypatch, name
 
     if name == "todo__delete":
         monkeypatch.setattr(info.plugin, "call", todo)
+        monkeypatch.setattr(info.plugin, "not_ready", lambda: None)
         args = {"id": "123", "name": "Wrong name"}
     else:
         monkeypatch.setattr(info.plugin, "service", service)

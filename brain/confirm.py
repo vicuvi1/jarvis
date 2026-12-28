@@ -26,7 +26,49 @@ SAME_ACTION = [
     {"close", "quit"},
     {"delete", "remove", "forget", "clear"},
     {"open", "start", "run", "launch"},
+    {"call", "make", "place", "ring", "phone"},
 ]
+# "Just close it", "please send the email", "I said delete it": the words of the question itself
+# are a yes. What may stand around them, and what may stand for the thing it is about.
+LEAD = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "just", "please", "then", "go", "on", "ahead",
+        "and", "i", "said", "so", "well", "jarvis", "can", "could", "you", "da", "sigur"}
+TRAIL = {"now", "please", "then", "already", "anyway", "thanks", "jarvis"}
+STANDS_FOR_IT = {"it", "that", "this", "them", "those", "these", "all", "both", "of", "her", "him", "the", "a", "an", "my"}
+NEEDS_A_PLAIN_YES = {"cancel", "stop", "forget", "drop", "decline"}  # "cancel it" alone more often means no
+
+# Small things that are easy to take back: the user's own words are the yes, so no question. The
+# setting confirm_simple ("Ask before small things too") brings the question back. Everything that
+# sends, deletes, pays, calls or shuts down always asks; tests/test_ask_once.py keeps this list.
+SMALL_THINGS = frozenset({
+    "system__set_volume", "system__set_mute", "system__apply_volume", "system__apply_mute",
+    "lights__switch", "money__log", "notion__save",
+})
+# These too, but only for words said or typed at the PC, and never for "everything" at once.
+SMALL_AT_THE_PC = frozenset({
+    "system__close_app", "system__close_intent", "windows__close_front", "windows__close_intent",
+    "system__lock_pc", "system__lock",
+})
+EVERYTHING = re.compile(r"\b(?:everything|every|all)\b", re.IGNORECASE)
+AWAY = ("phone", "telegram")
+
+
+def from_away(manager) -> bool:
+    """Whether what is being answered now was asked from the phone or Telegram, not at the PC."""
+    return (getattr(manager, "current_request", None) or {}).get("channel") in AWAY
+
+
+def is_small(name: str, about: dict, manager) -> bool:
+    """Whether this action (a tool or an intent, by full name) runs without a question. about: its
+    arguments, or what the user's sentence named."""
+    settings = getattr(manager, "app_settings", None)
+    if settings and settings.get("confirm_simple"):
+        return False
+    if name in SMALL_THINGS:
+        return True
+    return (name in SMALL_AT_THE_PC and not from_away(manager)
+            and not any(EVERYTHING.search(str(value)) for value in about.values()))
+
+
 # "Okay, don't send it" is a no; "don't forget to add milk" and "No problem, ..." are new requests.
 NO = re.compile(
     r"^(no|nope|nah|cancel|stop|not now|decline|reject|refuse|"
@@ -122,6 +164,19 @@ class ConfirmGate:
         words = " and ".join(f"“{word}”" for word in doubtful[:3])
         return f"I'm not sure I heard {words} right. {prompt}"
 
+    def make_room(self, tool: str) -> str:
+        """A new request has a question too: the one still open from an earlier sentence is dropped,
+        never run. Returns what to say about it before the new question; nothing when it is the
+        same action, asked again or in other words. Two questions of the same request never
+        replace each other."""
+        waiting = self.voice_waiting
+        if not waiting or not self.request_id or waiting.request_id == self.request_id:
+            return ""
+        self.take(waiting, "cancelled")
+        if waiting.tool == tool:
+            return ""
+        return f"I left this undone: {waiting.summary.rstrip('?.')}. "
+
     def detach(self):
         """This gate's pipeline is gone: stop telling the window."""
         if self.refresh in self.approvals.listeners:
@@ -194,15 +249,35 @@ def is_yes(text: str, question: str = "") -> bool:
     if YES.fullmatch(text):
         return True
     match = YES_AND_VERB.fullmatch(text)
-    if not match:
-        return False
-    verb = match["verb"].lower()
+    if match:
+        return same_action(match["verb"].lower(), question)
+    return says_the_question(text, question)
+
+
+def same_action(verb: str, question: str) -> bool:
+    """Whether the verb means what the question asked about."""
     same = next((group for group in SAME_ACTION if verb in group), {verb})
     asked_verb = next((word for word in re.findall(r"\w+", DOUBT.sub("", question).lower())
                        if word not in QUESTION_START), "")
     if verb == "forget" and asked_verb != "forget":  # "okay, forget it" means no
         return False
     return asked_verb in same
+
+
+def says_the_question(text: str, question: str) -> bool:
+    """ "Just close it", "yes, send the email", or the command once more: a yes in the words of the
+    question. One word that isn't in the question ("send it tomorrow") makes it something else."""
+    words = words_only(text).split()
+    if not question or text.endswith("?") or NOT_QUITE_YES.search(" ".join(words)):
+        return False
+    while words and words[0] in LEAD:
+        words.pop(0)
+    while words and words[-1] in TRAIL:
+        words.pop()
+    if len(words) < 2 or words[0] in NEEDS_A_PLAIN_YES:
+        return False
+    asked = set(words_only(DOUBT.sub("", question)).split()) | STANDS_FOR_IT
+    return same_action(words[0], question) and all(word in asked for word in words[1:])
 
 
 def named_yes(text: str) -> re.Match | None:

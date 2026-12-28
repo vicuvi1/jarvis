@@ -72,6 +72,7 @@ STEPS_SCHEMA = {
         "required": ["tool"]}}
 NAME_SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
 NEVER_MATCHES = r"(?!)"
+NO_DRAFT = "There is no draft: make one with protocols__draft first."
 VERB = r"(?:run|start|activate|begin|launch|do)"
 
 
@@ -94,8 +95,6 @@ def name_patterns(names: list[str], phrases: list[str] = ()) -> list[str]:
             rf"{VERB} (?:(?:the|my) )?(?P<name>{any_name})(?: please)?",
             rf"(?P<name>{long_name})",
             rf"(?P<name>{'|'.join(re.escape(phrase) for phrase in phrases) or NEVER_MATCHES})"]
-
-
 class ProtocolsPlugin(BasePlugin):
     """Keeps the protocols, their versions and runs, and runs one at a time."""
 
@@ -391,7 +390,7 @@ class ProtocolsPlugin(BasePlugin):
             Tool(name="run",
                  description="Start one of the user's saved protocols by name. Use it when they "
                              "ask for one in other words than its exact name.",
-                 input_schema=NAME_SCHEMA, handler=self.run_tool, risk="confirm",
+                 input_schema=NAME_SCHEMA, handler=self.run_tool, risk="confirm", check_first=self.not_saved,
                  confirm_prompt="Start the {name} protocol?",
                  preview=lambda args: self.steps_text(args.get("name", ""))),
             Tool(name="save",
@@ -405,10 +404,10 @@ class ProtocolsPlugin(BasePlugin):
                  input_schema={"type": "object", "properties": {
                      "name": {"type": "string"}, "steps": STEPS_SCHEMA},
                      "required": ["name", "steps"]},
-                 handler=self.save_tool, risk="confirm",
+                 handler=self.save_tool, risk="confirm", check_first=self.cannot_save,
                  confirm_prompt="Save the protocol {name}?"),
             Tool(name="delete", description="Delete a saved protocol by name.",
-                 input_schema=NAME_SCHEMA, handler=self.delete_tool, risk="confirm",
+                 input_schema=NAME_SCHEMA, handler=self.delete_tool, risk="confirm", check_first=self.not_saved,
                  confirm_prompt="Delete the protocol {name}?"),
             Tool(name="list", description="All saved protocols with their steps and schedules.",
                  input_schema={"type": "object", "properties": {}}, handler=self.list_tool),
@@ -420,7 +419,7 @@ class ProtocolsPlugin(BasePlugin):
                      "name": {"type": "string"}, "time": {"type": "string"}, "days": DAYS_SCHEMA,
                      "time_sensitive": {"type": "boolean"}},
                      "required": ["name", "time"]},
-                 handler=self.schedule_tool, risk="confirm",
+                 handler=self.schedule_tool, risk="confirm", check_first=self.not_saved,
                  confirm_prompt="Schedule the {name} protocol for {time}?"),
             Tool(name="draft",
                  description="Make a protocol from the user's own sentence (\"make a protocol: "
@@ -436,6 +435,7 @@ class ProtocolsPlugin(BasePlugin):
                              "name: leave it out to keep the draft's name.",
                  input_schema={"type": "object", "properties": {"name": {"type": "string"}}},
                  handler=self.save_draft_tool, risk="confirm",
+                 check_first=lambda args: None if self.draft else NO_DRAFT,
                  confirm_prompt="Save this protocol?", preview=self.draft_preview),
             Tool(name="templates",
                  description="The ready-made protocols the user can add: Morning, End of day, "
@@ -451,7 +451,7 @@ class ProtocolsPlugin(BasePlugin):
                      "template": {"type": "string"}, "name": {"type": "string"},
                      "from_domain": {"type": "string"}},
                      "required": ["template"]},
-                 handler=self.add_template_tool, risk="confirm",
+                 handler=self.add_template_tool, risk="confirm", check_first=self.no_such_template,
                  confirm_prompt="Add the {template} protocol?",
                  preview=self.template_preview),
             Tool(name="react",
@@ -471,7 +471,7 @@ class ProtocolsPlugin(BasePlugin):
                      "source": {"type": "string", "enum": list(triggers.SOURCES)},
                      "match": {"type": "object"}},
                      "required": ["name", "source"]},
-                 handler=self.react_tool, risk="confirm",
+                 handler=self.react_tool, risk="confirm", check_first=self.not_saved,
                  confirm_prompt="Start the {name} protocol by itself on {source} events?",
                  preview=lambda args: triggers.event_text(
                      {"source": args.get("source"), "match": args.get("match") or {}})),
@@ -483,7 +483,7 @@ class ProtocolsPlugin(BasePlugin):
                      "name": {"type": "string"}, "time": {"type": "string"},
                      "events": {"type": "boolean"}},
                      "required": ["name"]},
-                 handler=self.unschedule_tool, risk="confirm",
+                 handler=self.unschedule_tool, risk="confirm", check_first=self.not_saved,
                  confirm_prompt="Stop the {name} protocol's schedule?"),
         ]
 
@@ -521,16 +521,34 @@ class ProtocolsPlugin(BasePlugin):
                         "confirmation each time.")
         return None
 
+    def not_saved(self, args: dict) -> str | None:
+        """Before the question: is there a protocol with this name?"""
+        if self.find(args["name"]):
+            return None
+        names = ", ".join(one["name"] for one in self.all()) or "none"
+        return f"No protocol is called {clean_name(args['name'])!r}. Saved: {names}."
+
+    def no_such_template(self, args: dict) -> str | None:
+        if templates.find(args["template"]):
+            return None
+        names = ", ".join(one["title"] for one in templates.all_templates().values())
+        return f"There is no such template. There are: {names}."
+
+    def cannot_save(self, args: dict) -> str | None:
+        name = clean_name(args["name"])
+        if problem := self.problem_with(args.get("steps") or []):
+            return problem
+        before = self.find(name)
+        if before and self.tool_steps(before) is None:
+            return (f"The {name} protocol was made on the Protocols page; change it "
+                    "there, or choose another name.")
+        return None
+
     async def save_tool(self, args: dict) -> ToolResult:
         name, steps = clean_name(args["name"]), args.get("steps") or []
-        problem = self.problem_with(steps)
-        if problem:
+        if problem := self.cannot_save(args):
             return ToolResult(problem, is_error=True)
         before = self.find(name)
-        old_steps = self.tool_steps(before) if before else None
-        if before and old_steps is None:
-            return ToolResult(f"The {name} protocol was made on the Protocols page; change it "
-                              "there, or choose another name.", is_error=True)
         whole = [{"do": "tool", "tool": step["tool"], "args": step.get("args") or {}}
                  for step in steps]
         extra = {"on_error": "skip"}
@@ -586,9 +604,7 @@ class ProtocolsPlugin(BasePlugin):
     async def schedule_tool(self, args: dict) -> ToolResult:
         protocol = self.find(args["name"])
         if not protocol:
-            names = ", ".join(one["name"] for one in self.all()) or "none"
-            return ToolResult(f"No protocol is called {clean_name(args['name'])!r}. Saved: "
-                              f"{names}.", is_error=True)
+            return ToolResult(self.not_saved(args), is_error=True)
         trigger = {"kind": "schedule", "at": args["time"].strip(), "days": args.get("days")}
         if args.get("time_sensitive"):
             trigger["catch_up"] = "skip_and_tell"
@@ -651,8 +667,7 @@ class ProtocolsPlugin(BasePlugin):
     async def save_draft_tool(self, args: dict) -> ToolResult:
         draft = self.draft
         if not draft:
-            return ToolResult("There is no draft: make one with protocols__draft first.",
-                              is_error=True)
+            return ToolResult(NO_DRAFT, is_error=True)
         name = args.get("name") or draft["name"]
         try:
             self.save(name, draft["steps"], extra={"triggers": [
@@ -677,11 +692,9 @@ class ProtocolsPlugin(BasePlugin):
 
     async def add_template_tool(self, args: dict) -> ToolResult:
         """Saved as the user's own protocol; steps whose plugin is off are left out and said."""
-        found = templates.find(args["template"])
-        if not found:
-            names = ", ".join(one["title"] for one in templates.all_templates().values())
-            return ToolResult(f"There is no such template. There are: {names}.", is_error=True)
-        _, template = found
+        if problem := self.no_such_template(args):
+            return ToolResult(problem, is_error=True)
+        _, template = templates.find(args["template"])
         left_out: list[str] = []
         tools = set(self.ctx.agent_tools() if self.ctx.agent_tools else {})
         steps = templates.fit(template["steps"], tools, left_out)

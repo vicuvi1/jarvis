@@ -811,7 +811,7 @@ class MemoryPlugin(BasePlugin):
                     "required": ["id", "fact"],
                 },
                 handler=self.update_tool,
-                risk="confirm",
+                risk="confirm", check_first=self.cannot_update,
                 confirm_prompt='Should I update my memory to "{fact}"?',
             ),
             Tool(
@@ -823,7 +823,7 @@ class MemoryPlugin(BasePlugin):
                     "required": ["id"],
                 },
                 handler=self.forget_tool,
-                risk="confirm",
+                risk="confirm", check_first=self.no_such_fact,
                 confirm_prompt="Should I forget that?",
                 preview=lambda args: next(
                     (text for fact_id, _, text in self.facts() if fact_id == args["id"]), ""),
@@ -1087,16 +1087,22 @@ class MemoryPlugin(BasePlugin):
         return ("Not saved: the user didn't say it. It waits for their yes; tell them they can "
                 "say: review memories.")
 
-    async def update_tool(self, args: dict) -> ToolResult:
+    def no_such_fact(self, args: dict) -> str | None:
+        return None if any(fact_id == args["id"] for fact_id, _, _ in self.facts()) else "No fact has that id."
+
+    def cannot_update(self, args: dict) -> str | None:
         fact = args["fact"].strip()
         if not fact or len(fact) > MAX_FACT_LENGTH:
-            return ToolResult(f"A fact must be 1 to {MAX_FACT_LENGTH} characters.", is_error=True)
+            return f"A fact must be 1 to {MAX_FACT_LENGTH} characters."
         if folder.looks_secret(fact):
-            return ToolResult("Not saved: passwords, codes and card numbers are never kept.",
-                              is_error=True)
-        if self.update(args["id"], fact):
-            return ToolResult("Updated.")
-        return ToolResult("No fact has that id.", is_error=True)
+            return "Not saved: passwords, codes and card numbers are never kept."
+        return self.no_such_fact(args)
+
+    async def update_tool(self, args: dict) -> ToolResult:
+        if problem := self.cannot_update(args):
+            return ToolResult(problem, is_error=True)
+        self.update(args["id"], args["fact"].strip())
+        return ToolResult("Updated.")
 
     async def forget_tool(self, args: dict) -> ToolResult:
         if self.forget(args["id"]):

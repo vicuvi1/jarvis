@@ -1060,14 +1060,15 @@ PluginManager:
   pastes into the window in front and Ctrl+Z undoes it. Our code allows it once per
   `selection__read`, in the same window, within two minutes.
   `selection__undo_replace` (Ctrl+Z, same guards as replace) is `"safe"` too.
-  Speaker volume and mute are `"confirm"` again (Phase 02, 2026-12-15, replaces the user's
-  2026-12-11 exception): voice intents and `system__set_volume`/`set_mute` ask "Set the volume to N
-  percent?" (and say when it also turns the sound on), bound to the speaker device and, for up/down,
-  to the level it was when asked; a changed device or level means nothing is done. Never in a
-  compound command (`answer_several` runs safe intents only). Reading the volume and the window's
-  slider (a direct gesture) don't ask. The one volume change without a spoken yes is the morning
-  plugin's alarm and wind-down volume, via bus topic `"alarm_volume"` (only `plugins/morning`
-  publishes it; `tests/test_approval_paths.py` checks). "Test the alarm" asks too (it sleeps the PC).
+  Small things run without a question since 0.15.0 (the user's reliability plan, phase 2), though their risk stays
+  `"confirm"` for jobs, protocols and everything else that reads it: `SMALL_THINGS` and `SMALL_AT_THE_PC` in
+  `brain/confirm.py`, asked through `is_small`. That is volume and mute, lights, a line in the user's own Notion or Finance
+  Helper, and, only for words said or typed at the PC, closing one app or window and locking. "Close everything" still asks, and
+  setting `confirm_simple` ("Ask before small things too") brings every question back. Never add a name that sends, deletes,
+  pays, calls or shuts down; `tests/test_ask_once.py` holds the list. When volume and mute do ask, the question is bound to
+  the speaker device and, for up/down, to the level it was when asked: a changed one means nothing is done. The morning
+  plugin's alarm and wind-down volume goes via bus topic `"alarm_volume"` (only `plugins/morning`
+  publishes it; `tests/test_approval_paths.py` checks). "Test the alarm" asks (it sleeps the PC).
   `tests/test_approval_paths.py` also lists every reviewed "safe" tool that sounds like a change.
 - Undoing a speaker change (Phase 03): `change_speakers` in `plugins/system/plugin.py` snapshots
   device, exact level and mute from one endpoint right before writing, writes only what differs
@@ -1153,3 +1154,17 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
 - Metadata `"overheard"`: nobody said the name, so Claude gets the `[Open microphone]` note and may answer `(silent)`; that closes the time for a follow-up
 - Turns that were no request: `answered_by` "joined", "echo", "noise", "phone" (`NOT_AN_ANSWER` in `core/latency.py`; their words are in `NOBODY`, `core/talk_log.py`, and `WHO`, `talk.js`)
 - The window's scripts share one set of global names and ids: look for a name in all of `ui/web/` before you add it (`quietTimer` and `#quiet-note` were taken)
+
+## Ask once, then do it (reliability plan phase 2, 0.15.0, tests/test_ask_once.py)
+- Before a question our code checks that the action can work: `await tool.cannot(args)` (bridge, background jobs, protocol runs) asks
+  `BasePlugin.before_asking` (default `not_ready()`; Google opens its sign-in there) and then the tool's own `check_first(args)` → a
+  reason or None. A new "confirm" tool that names something (an id, a contact, a file) needs one. A check that breaks or takes over
+  `CHECK_SECS` never stops the question. For intents the same is `prepare`: the sentence to say instead, or `LET_CLAUDE` when Claude should take it
+- One question at a time: `ConfirmGate.make_room` drops an older open voice question when another request brings one ("I left this undone: ..."),
+  never within the same request, and the dropped action can't be run by the next yes
+- The words of the question are a yes too (`says_the_question`: "just close it", "send the email"); one word that wasn't in it ("send it
+  tomorrow") is not. A yes over Jarvis's own voice counts only with headphones (`VoiceEngine.headphones`)
+- "Cancel the timer" cancels only the kinds that were named (`what_to_cancel` in `plugins/timers`). "Turn off my alarm" is the set one, or the one that
+  just rang; without any, Claude gets it, because the wake-up alarm belongs to the morning plugin
+- A call asks "Call Ana on Viber?" once: `free_app` picks the app used last, and `cannot_place` checks the plan, the line, the app and the cable first
+- Tests never touch the real desktop: `this_pc_stays_as_it_is` in `tests/conftest.py` (closing and locking need no yes any more)

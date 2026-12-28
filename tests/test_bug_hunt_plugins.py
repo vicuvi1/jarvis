@@ -29,7 +29,8 @@ async def test_cancel_the_timer_keeps_the_alarms(jarvis):  # noqa: F811
     timers.add(time.time() + 60, "timer", "t", "t")
     timers.add(time.time() + 60, "reminder", "r", "r")
     timers.add(time.time() + 60, "alarm", "a", "a", "weekdays")
-    assert await timers.cancel_all_intent(None) == "Cancelled 2."
+    await say(jarvis, "Cancel the timer and the reminders")
+    assert await jarvis.router.confirm.take().run() == "Cancelled your 1 timer and 1 reminder."
     assert kinds(timers) == ["alarm"]
 
 
@@ -407,6 +408,7 @@ async def test_the_window_asked_about_is_closed_not_the_newest(jarvis, monkeypat
     monkeypatch.setattr(module, "open_windows", lambda: [(1, "A - Notepad", "n"), (2, "B - Word", "w")][len(closed):])
     monkeypatch.setattr(module, "ask_to_close", closed.append)
     monkeypatch.setattr(module, "window_in_front", lambda: (1, "A - Notepad"))
+    jarvis.manager.app_settings.set("confirm_simple", True)
     await say(jarvis, "Close this window")
     monkeypatch.setattr(module, "window_in_front", lambda: (2, "B - Word"))
     action = jarvis.router.confirm.approvals.open[-1]

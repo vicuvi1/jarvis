@@ -171,7 +171,7 @@ class CallsPlugin(BasePlugin):
                  input_schema={"type": "object", "properties": {"plan_id": {"type": "string"}},
                                "required": ["plan_id"]},
                  handler=self.place_tool, risk="confirm",
-                 confirm_prompt="Shall I make this call?", preview=self.preview,
+                 check_first=self.cannot_place, confirm_prompt=self.question, preview=self.preview,
                  check=self.check_placed),
             Tool(name="hang_up", description="End the call Jarvis is on now.",
                  input_schema={"type": "object", "properties": {}}, handler=self.hang_up_tool),
@@ -199,20 +199,35 @@ class CallsPlugin(BasePlugin):
     def phone_works(self) -> bool:
         return self.ctx.settings.get("provider") == "telnyx" and bool(self.key())
 
-    def known_number(self, name: str) -> str:
-        """The number of the last call the user said yes to for somebody with this name, or "". One
-        that didn't get through ("failed") counts too, after those that did: the number was right."""
+    def earlier_plans(self) -> list[dict]:
+        """The plans the user said yes to, the last one first. One that didn't get through ("failed")
+        counts too, after those that did: the number was right."""
         rows = self.ctx.store.execute("SELECT plan FROM calls WHERE started IS NOT NULL OR status = 'failed' "
                                       "ORDER BY started IS NULL, started DESC, created DESC")
-        for (plan,) in rows:
-            to = json.loads(plan).get("to") or {}
-            if name and str(to.get("name", "")).casefold() == name.casefold():
-                return to.get("number", "")
-        return ""
+        return [json.loads(plan) for (plan,) in rows]
+
+    def plans_for(self, name: str) -> list[dict]:
+        return [plan for plan in self.earlier_plans()
+                if name and str((plan.get("to") or {}).get("name", "")).casefold() == name.casefold()]
+
+    def known_number(self, name: str) -> str:
+        """The number of the last call to somebody with this name, or ""."""
+        return next((plan["to"].get("number", "") for plan in self.plans_for(name)), "")
+
+    def free_app(self, name: str) -> str:
+        """Without a phone provider a call goes through WhatsApp or Viber: the one used last for this
+        person, else the one used last at all, else the only one on this PC. "" when the user has to
+        say which. The question names it, so a no is enough to change it."""
+        here = [app for app in apps.APPS if apps.installed(app)]
+        used = [plan.get("via") for plan in [*self.plans_for(name), *self.earlier_plans()] if plan.get("via") in here]
+        return used[0] if used else here[0] if len(here) == 1 else ""
 
     async def plan_tool(self, args: dict) -> ToolResult:
         if str(args.get("via") or "phone") == "phone" and not self.phone_works():
-            return ToolResult(WHICH_WAY, is_error=True, reason="not_set_up")
+            app = self.free_app(str((args.get("to") or {}).get("name") or "").strip())
+            if not app:
+                return ToolResult(WHICH_WAY, is_error=True, reason="not_set_up")
+            args = args | {"via": app}
         to = dict(args.get("to") or {})
         if not to.get("number"):
             name = str(to.get("name") or "").strip()
@@ -239,6 +254,14 @@ class CallsPlugin(BasePlugin):
 
     def plan(self, plan_id: str) -> dict | None:
         return plan_row(self.ctx.store.execute("SELECT plan FROM calls WHERE id=?", (plan_id,)).fetchone())
+
+    def question(self, args: dict) -> str:
+        """ "Call Ana on Viber?": who and which way; the card shows the whole plan."""
+        plan = self.plan(str(args.get("plan_id") or ""))
+        if not plan:
+            return "Shall I make this call?"
+        app = apps.APPS.get(plan.get("via", ""))
+        return f"Call {plan['to']['name']}{f' on {app}' if app else ''}?"
 
     def preview(self, args: dict) -> str:
         plan = self.plan(str(args.get("plan_id") or ""))
@@ -278,34 +301,42 @@ class CallsPlugin(BasePlugin):
 
     # Dialling
 
-    async def place_tool(self, args: dict) -> ToolResult:
+    async def cannot_place(self, args: dict) -> str | None:
+        """Everything that can be known before the phone rings, so the user is only asked about a
+        call that can happen: the plan, the line, the limits, and the app with the cable for my voice."""
         plan_id = str(args.get("plan_id") or "")
         plan = self.plan(plan_id)
         if not plan:
-            return ToolResult("There's no such call plan. Make one with calls__plan.", is_error=True)
+            return "There's no such call plan. Make one with calls__plan."
         status = self.ctx.store.execute("SELECT status FROM calls WHERE id=?", (plan_id,)).fetchone()[0]
         if status == "dialling":
-            return ToolResult("That call is already connecting — wait a moment for it to finish.",
-                              is_error=True)
+            return "That call is already connecting — wait a moment for it to finish."
         if status != "planned":
-            return ToolResult(f"That call was already made ({status}).", is_error=True)
+            return f"That call was already made ({status})."
         if self.session or busy("phone_line"):
-            return ToolResult(BUSY, is_error=True)
+            return BUSY
+        app = plan.get("via", "phone")
+        if app in apps.LINES:
+            return self.over_limit(free=True) or await asyncio.to_thread(apps.not_possible, app)
+        if not self.phone_works():
+            return NO_PROVIDER
+        if not str(self.ctx.settings.get("funnel_host") or "").strip():
+            return NO_FUNNEL.format(port=int(self.ctx.settings.get("port")))
+        return self.over_limit(free=False)
+
+    async def place_tool(self, args: dict) -> ToolResult:
+        if problem := await self.cannot_place(args):
+            return ToolResult(problem, is_error=True)
+        plan_id = str(args["plan_id"])
+        plan = self.plan(plan_id)
         app = plan.get("via", "phone")
         in_app = app in apps.LINES
-        problem = self.over_limit(free=in_app)
-        if problem:
-            return ToolResult(problem, is_error=True)
         call = {"stt": self.ctx.settings.get("stt"), "tts": "piper", "language": plan["language"]}
         if in_app:
             call |= {"app": app, "answered": asyncio.Event(), "gone": asyncio.Event()}
         else:
-            if not self.phone_works():
-                return ToolResult(NO_PROVIDER, is_error=True)
             host = str(self.ctx.settings.get("funnel_host") or "").strip()
             port = int(self.ctx.settings.get("port"))
-            if not host:
-                return ToolResult(NO_FUNNEL.format(port=port), is_error=True)
             call |= {"host": "127.0.0.1", "port": port, "public_url": f"wss://{host}:8443/", "check_id": True}
         dialled: asyncio.Future = asyncio.get_running_loop().create_future()
         spawn(self.run(plan_id, plan, call, dialled), "phone call")

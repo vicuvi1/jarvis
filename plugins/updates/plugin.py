@@ -103,7 +103,7 @@ class UpdatesPlugin(BasePlugin):
             description="Update Jarvis (yourself, this app) to the newest version: download it, install "
                         "it and start again. For \"update yourself\", also misspelled.",
             input_schema={"type": "object", "properties": {}},
-            handler=self.install_tool, risk="confirm",
+            handler=self.install_tool, risk="confirm", check_first=lambda args: why_not(),
             confirm_prompt="Download and install the newest Jarvis? I will close and start again.")]
 
     async def install_tool(self, args: dict) -> ToolResult:
@@ -117,20 +117,20 @@ class UpdatesPlugin(BasePlugin):
                    examples=["Check for updates", "Is there a new version?"]),
             Intent(patterns=[r"update (?:jarvis|yourself)(?: now)?",
                              r"install the (?:new |latest |newest )?(?:update|version)(?: now)?"],
-                   handler=self.update_intent, risk="confirm",
+                   handler=self.update_intent, risk="confirm", prepare=lambda match: why_not(),
                    confirm_prompt="Download and install the newest Jarvis? I will close and "
                                   "start again.",
                    examples=["Update Jarvis", "Install the update"]),
             Intent(patterns=[r"(?:reinstall|re-install) (?:jarvis|yourself)",
                              r"force (?:the |an? )?update",
                              r"update (?:jarvis|yourself) anyway"],
-                   handler=self.reinstall_intent, risk="confirm",
+                   handler=self.reinstall_intent, risk="confirm", prepare=lambda match: why_not(),
                    confirm_prompt="Install the newest Jarvis release over this one, even if it "
                                   "isn't newer? I will close and start again.",
                    examples=["Reinstall Jarvis", "Force the update"]),
             Intent(patterns=[r"go back to the (?:previous|last|old|earlier) version(?: of jarvis)?",
                              r"(?:undo|roll back|take back) the (?:last )?(?:jarvis )?update"],
-                   handler=self.go_back_intent, risk="confirm",
+                   handler=self.go_back_intent, risk="confirm", prepare=lambda match: why_not(),
                    confirm_prompt="Put the version of Jarvis you had before this one back? I will close "
                                   "and start again. Your data stays.",
                    examples=["Go back to the previous version"]),

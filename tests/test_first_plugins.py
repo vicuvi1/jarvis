@@ -182,8 +182,8 @@ async def test_reminders_and_cancel_needs_a_yes(jarvis):
     assert (await say(jarvis, "remind me tomorrow at 9 to call mom")).startswith(
         "Okay, I'll remind you at")
     assert await say(jarvis, "Cancel all my reminders") == (
-        "Cancel all your timers and reminders? Say yes or no.")
-    assert await confirm(jarvis) == "Cancelled 2."
+        "Cancel your 2 reminders? Say yes or no.")
+    assert await confirm(jarvis) == "Cancelled your 2 reminders."
 
 
 async def test_notes(jarvis):
@@ -351,7 +351,8 @@ async def test_screenshot_is_saved(jarvis, monkeypatch, tmp_path):
     assert not result.is_error and result.content.startswith("Saved ")
 
 
-async def test_lock_asks_first(jarvis, monkeypatch):
+async def test_lock_asks_first_when_the_user_wants_that(jarvis, monkeypatch):
+    jarvis.manager.app_settings.set("confirm_simple", True)
     locked = []
     monkeypatch.setattr(sys.modules["jarvis_plugin_system"], "lock_pc", lambda: locked.append(1))
     assert await say(jarvis, "Lock the computer") == "Lock the computer? Say yes or no."
@@ -377,7 +378,7 @@ async def test_jarvis_quits_itself_after_a_yes(jarvis, text):
 
 
 async def test_closing_another_app_is_not_quitting(jarvis):
-    assert await say(jarvis, "Close Notepad") == "Close Notepad? Say yes or no."
+    assert await say(jarvis, "Close Zebra") is None and jarvis.gate.pending is None
 
 
 async def test_phone_gets_announcements_only_when_away_and_set_up(jarvis, monkeypatch):

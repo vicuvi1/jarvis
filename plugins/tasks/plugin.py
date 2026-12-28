@@ -2278,6 +2278,8 @@ class Worker:
 
     async def run_after_yes(self, action, tool, args):
         with self.as_this_job():
+            if problem := await tool.cannot(args):
+                return ToolResult(problem, is_error=True)
             target = await tool.target(args) if tool.target else ""
             preview = preview_for(tool, args)
         if tool.target and not target:

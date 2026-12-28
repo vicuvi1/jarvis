@@ -96,6 +96,13 @@ def window_in_front() -> int:
     return ctypes.windll.user32.GetForegroundWindow()
 
 
+def not_possible(app: str) -> str:
+    """Why no call can go through this app on this PC, in words for the user; "" when it can."""
+    if not installed(app):
+        return f"{APPS[app]} isn't installed on this PC."
+    return "" if cable_microphone() else NO_CABLE
+
+
 def installed(app: str) -> bool:
     """Whether Windows has an app that opens this kind of link ("whatsapp", "viber")."""
     if sys.platform != "win32":

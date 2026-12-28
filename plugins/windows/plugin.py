@@ -212,6 +212,8 @@ class WindowsPlugin(BasePlugin):
                  input_schema={"type": "object", "properties": {"name": {"type": "string", "default": ""}}},
                  handler=self.restore_layout_tool),
             Tool(name="delete_layout", description="Forget a saved window layout.", risk="confirm",
+                 check_first=lambda args: None if args["name"].strip().lower() in self.layouts.names()
+                 else "There is no layout with that name.",
                  confirm_prompt="Forget the window layout {name}?",
                  input_schema={"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
                  handler=self.delete_layout_tool),
