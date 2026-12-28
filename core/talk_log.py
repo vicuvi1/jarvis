@@ -118,10 +118,16 @@ class AllTurns:
         self.turns, self.known = turns, known
 
 
+# Turns that were no request of their own, in plain words (WHO in ui/web/talk.js: the same ones)
+NOBODY = {"joined": "part of the next sentence", "echo": "ignored: my own voice",
+          "noise": "ignored: only a noise", "phone": "done by your phone"}
+NOT_REQUESTS = ("stop", "quiet", *NOBODY)
+
+
 def who(turn: dict) -> str:
     """Who answered, as the column shows it: every instant command is one group."""
     by = turn["answered_by"] or "nobody"
-    return "Instant command" if by.startswith("instant") else by
+    return "Instant command" if by.startswith("instant") else NOBODY.get(by, by)
 
 
 def plugins(turn: dict) -> set[str]:
@@ -506,7 +512,7 @@ def asked_most(turns: list[dict], most: int = 12) -> list[dict]:
     groups: dict[str, list[dict]] = {}
     for turn in turns:
         text = turn["text"] or ""
-        if turn["how"] == "jarvis" or SHORT_ANSWER.fullmatch(text) or turn["answered_by"] in ("stop", "quiet"):
+        if turn["how"] == "jarvis" or SHORT_ANSWER.fullmatch(text) or turn["answered_by"] in NOT_REQUESTS:
             continue
         key = " ".join(re.findall(r"[\w']+", text.lower()))
         if key:

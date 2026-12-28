@@ -470,6 +470,8 @@ hasn't been tried for real yet.
 seconds, so "and tomorrow?" needs no key and no name. It only opens after an answer
 (not after a timer or an error). ⚙ → Voice →
 "Listen for a follow-up" turns it off.
+While another app plays music, a video or a call, a follow-up does need "Jarvis" or the key, so
+that Jarvis doesn't answer a song. When it leaves something alone, a short line above the typing box says why.
 
 **Interrupt.** Just start talking while Jarvis thinks or speaks: it goes quiet and listens (the
 talk key does the same). "Stop" only silences it. An echo canceller removes

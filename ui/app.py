@@ -28,6 +28,7 @@ from core.db import (
     connect,
     find_requests,
     recent_tool_calls,
+    replace_last_question,
 )
 from core.failures import ACCOUNT_REASONS, REASONS
 from core.latency import (
@@ -77,7 +78,7 @@ from ui.talk_page import TalkPage
 from ui.things import Things
 from ui.toast import Toasts
 from ui.tray import Tray
-from voice.audio import input_devices
+from voice.audio import input_devices, is_real_microphone
 from voice.corrections import add_correction, learn
 from voice.custom_words import parse_words
 from voice.edge import EDGE_VOICES, EDGE_VOICES_RO, TTS_ENGINES, available_tts_engines
@@ -1307,9 +1308,11 @@ class JarvisApp:
 
     def microphones(self) -> list[dict]:
         """The list for the window; empty when Windows' sound system doesn't answer, so the
-        window still opens."""
+        window still opens. Virtual cables are left out: Jarvis never listens to them."""
+        chosen = self.settings.get("input_device")
         try:
-            return input_devices()
+            return [device for device in input_devices()
+                    if is_real_microphone(device["name"]) or device["index"] == chosen]
         except OSError as error:
             logger.warning(f"Couldn't list the microphones: {error}")
             return []
@@ -1432,8 +1435,11 @@ class JarvisApp:
         if event["type"] == "user" and event["text"]:
             self.begin_conversation()
             self.last_channel = event.get("channel", "")
-            add_history(self.db, "user", event["text"], self.conversations.current,
-                        self.last_channel)
+            if event.get("went_on"):
+                replace_last_question(self.db, event["text"], self.conversations.current)
+            else:
+                add_history(self.db, "user", event["text"], self.conversations.current,
+                            self.last_channel)
         elif event["type"] == "assistant" and not event.get("private"):
             if not self.reply:
                 self.begin_conversation()

@@ -20,7 +20,14 @@ from pathlib import Path
 import numpy as np
 
 from core import instant
-from core.latency import NEW_TURN_MARKERS, ROUTE_TARGETS, STARTS, breakdown, useful_result
+from core.latency import (
+    NEW_TURN_MARKERS,
+    NOT_AN_ANSWER,
+    ROUTE_TARGETS,
+    STARTS,
+    breakdown,
+    useful_result,
+)
 from core.loops import spawn
 from core.paths import DATA_DIR
 from core.privacy import logged_args
@@ -100,6 +107,12 @@ class TurnLog:
         if self.turn:
             self.turn.update(values)
             self.save()
+
+    def went_on(self, turn_id: int | None, text: str):
+        """That turn was only the first half of a sentence; the next one has all of it."""
+        if self.db and turn_id is not None:
+            self.db.execute("UPDATE turns SET answered_by = 'joined', "
+                            "text = CASE WHEN text_kept = 1 THEN ? END WHERE id = ?", (text, turn_id))
 
     def answered_by(self, who: str):
         """Who handled it. The first one counts: Claude may add words after a confirmed action."""
@@ -272,7 +285,7 @@ def find_problems(turn: dict, newer: dict | None, now: float) -> list[dict]:
     if not text and over:
         add("Nothing understood",
             f"Speech recognition got no words out of {turn['secs'] or 0:.1f} s of sound.")
-    elif not turn["reply"] and not turn["error"] and turn["answered_by"] not in ("stop", "quiet", "backchannel") and over:
+    elif not turn["reply"] and not turn["error"] and turn["answered_by"] not in NOT_AN_ANSWER and over:
         if SHORT_ANSWER.fullmatch(text):
             pass
         elif said_next:

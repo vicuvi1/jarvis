@@ -269,6 +269,11 @@ def is_real_microphone(name: str) -> bool:
     return not any(word in name.lower() for word in NOT_A_MICROPHONE)
 
 
+def is_sound_mapper(name: str) -> bool:
+    """ "Microsoft Sound Mapper" isn't a microphone of its own: it is whichever one is Windows' default."""
+    return "soundmapper" in (name or "").lower().replace(" ", "")
+
+
 def is_bluetooth_handsfree(name: str) -> bool:
     """True for Windows Bluetooth Hands-Free Profile (HFP) headset mics, which force earbuds out
     of high-quality A2DP stereo into low-bandwidth mono call audio while the mic is open."""
@@ -280,9 +285,20 @@ def non_bluetooth_microphone(devices: list[dict]) -> dict | None:
     """First real, non-Bluetooth-Hands-Free microphone (e.g. laptop array, webcam, USB mic)."""
     for device in devices:
         name = str(device.get("name") or "")
-        if name and is_real_microphone(name) and not is_bluetooth_handsfree(name):
+        if name and is_real_microphone(name) and not is_bluetooth_handsfree(name) and not is_sound_mapper(name):
             return device
     return None
+
+
+def real_microphone(devices: list[dict], default: str = "") -> dict | None:
+    """What to listen with instead of a virtual cable: Windows' default microphone (its name)
+    when that is a real one, else the first real one, the earbuds' call microphone last."""
+    real = [device for device in devices
+            if is_real_microphone(device["name"]) and not is_sound_mapper(device["name"])]
+    usual = [device for device in real if default
+             and (default.startswith(device["name"]) or device["name"].startswith(default))
+             and not is_bluetooth_handsfree(device["name"])]
+    return next(iter(usual), None) or non_bluetooth_microphone(real) or next(iter(real), None)
 
 
 # PortAudio may not be started or ended by two threads at once: it crashed Jarvis when the window

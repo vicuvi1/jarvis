@@ -42,6 +42,8 @@ const MIC_REASONS = {
   chosen_missing: "the microphone picked here isn't connected, so Windows' default is used",
   favourite_ambiguous: "more than one microphone has your favourite's name, so it wasn't used: pick one here",
   avoided_handsfree: "the earbuds' call microphone was left alone so that they keep their full sound",
+  avoided_virtual: "Windows' choice is a virtual cable, which never carries your voice, so a real microphone is used",
+  only_virtual: "it isn't a real microphone, but it is the only one connected: plug yours in",
 };
 /* The microphone the user asked for, which may not be the one in use (unplugged, two of a name) */
 function showPreferredMic() {

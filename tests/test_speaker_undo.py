@@ -162,6 +162,7 @@ async def test_every_start_and_change_is_put_back_exactly_once(
 
 
 async def test_spoken_changes_are_put_back_too(jarvis, speakers):  # noqa: F811
+    jarvis.manager.app_settings.set("confirm_simple", True)
     speakers.level, speakers.muted = 0.35, 1
     assert await say(jarvis, "Set the volume to 80") == (
         "Set the volume to 80 percent and turn the sound on? Say yes or no.")

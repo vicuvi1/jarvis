@@ -83,6 +83,7 @@ from voice.audio import (
     is_real_microphone,
     microphone_by_endpoint,
     non_bluetooth_microphone,
+    real_microphone,
     resolve_microphone,
 )
 from voice.corrections import apply_corrections
@@ -95,7 +96,7 @@ from voice.edge import EdgeVoice, LocalReplayFrame, Online, plan_speech
 from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
 from voice.live_words import show_words
 from voice.my_voice import MyVoice
-from voice.name import without_name
+from voice.name import says_name, without_name
 from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe, transcribe_any
 from voice.profiles import (
     device_pair,
@@ -120,8 +121,10 @@ from voice.wake_word import (
     BARGE_IN_VAD,
     SPEAKER_BARGE_IN_VAD,
     WakeWordGate,
+    join_sentences,
     load_ears,
     load_turn_model,
+    unfinished,
 )
 from voice.written import WrittenPart
 
@@ -159,6 +162,10 @@ FALSE_CUTS_ALLOWED = 2
 # again could run a tool twice, so the user is told instead (phase 10).
 NOISE_CUT_ANSWER = "A noise cut off my answer. Please ask again."
 NOT_HEARD = "Didn't catch that. Try again."
+STILL_STARTING = "Jarvis is still starting. Try again."
+JOIN_SECS = 2.5  # talking again this soon, before the answer began, goes on with the same sentence
+WAIT_FOR_REST_SECS = 1.5  # how long "So don't" waits for its other half
+TELL_PLAYING_EVERY_SECS = 60
 SHORT_PRESS_SECS = 1.0
 SHORT_PRESS = "That was very short. Hold the key until you've finished talking."
 SILENT_MICROPHONE = ("No sound came from “{mic}”. Check its mute switch, or choose another microphone "
@@ -260,6 +267,14 @@ class VoiceEngine:
         self.device_index = None
         self.captures: deque[dict] = deque(maxlen=50)  # see _note_capture
         self.mic_reason = "default"
+        self.default_mic = ""  # Windows' default microphone when the engine started
+        # The last sentence that went to the router, and one the next words go on with (_join). Both:
+        # {"text", "raw", "turn", "turn_id", "ended", "metadata", "held"}; held: it waits here.
+        self.sent: dict | None = None
+        self.went_on: dict | None = None
+        self.rest_timer: asyncio.TimerHandle | None = None
+        self.told_playing_at = float("-inf")
+        self.starting = False  # the voice pipeline is being built: nothing can be heard yet
         self.mic_recovery = MicRecovery()  # see _recover
         self.mics_at_give_up: list[str] | None = None
         self.pair = ""
@@ -425,6 +440,9 @@ class VoiceEngine:
         acted on, and dictation whose words are not back yet is not typed. A question that was
         already sent (the key was released) goes on; Stop is what ends an answer."""
         self._cancel_live_words()
+        if self._drop_held():
+            self._answer_is_over()
+            self.on_event({"type": "status", "value": "idle"})
         self.cancelled_dictation = self.inputs
         dictated = self.gate.dictated
         if not await self.gate.cancel():
@@ -536,6 +554,7 @@ class VoiceEngine:
             self.started_with = (settings, api_key)
             self.on_event({"type": "status", "value": "loading"})
             began = time.perf_counter()
+            self.starting = True
             try:
                 await self._start(settings, api_key)
             except Exception as error:  # noqa: BLE001
@@ -546,6 +565,8 @@ class VoiceEngine:
                     self.on_event({"type": "broken", "error": f"{type(error).__name__}: {error}"})
                 self.watch_task = asyncio.create_task(self._heal(RETRY_AFTER_FAILURE_SECS))
                 return
+            finally:
+                self.starting = False
             self.stages["ready"] = round(time.perf_counter() - began, 1)
             logger.info(f"Startup: voice engine ready in {self.stages['ready']:.1f} s ({self.stages})")
             self.on_event({"type": "status", "value": "idle"})
@@ -648,7 +669,19 @@ class VoiceEngine:
         self.session = aiohttp.ClientSession()
         self.device_index = await asyncio.to_thread(self._microphone, settings)
         self.pair = await asyncio.to_thread(device_pair, self.device_index)
+        self.default_mic = (await asyncio.to_thread(device_pair, None) or "").split(" / ")[0]
         mic_name = self._microphone_name()
+        avoided = ""
+        if mic_name and not is_real_microphone(mic_name):
+            if real := real_microphone(devices, self.default_mic):
+                logger.info(f"Audio: '{mic_name}' isn't a real microphone; using '{real['name']}'")
+                self.device_index, self.mic_reason, avoided = real["index"], "avoided_virtual", mic_name
+                self.pair = await asyncio.to_thread(device_pair, self.device_index)
+                mic_name = self._microphone_name()
+            else:
+                self.mic_reason = "only_virtual"
+                self.on_event({"type": "error", "message": WRONG_MICROPHONE.format(mic=mic_name),
+                               "reason": "wrong_microphone"})
         bt_hfp = is_bluetooth_handsfree(mic_name)
         pc_mic = non_bluetooth_microphone(devices) if bt_hfp else None
         if bt_hfp and pc_mic and settings["input_device"] is None and not (settings.get("favourite_mic") or ""):
@@ -686,6 +719,8 @@ class VoiceEngine:
                                  self._on_wake, self._after_turn, on_level=self._on_level,
                                  echo_lost_db=transport.echo.lost_db,
                                  hear=self.hear)
+        self.gate.something_plays = self.ducker.plays
+        self.gate.on_ignored = self._on_playing
         if settings.get("only_my_voice"):
             self.gate.is_me = (await asyncio.to_thread(MyVoice)).is_me
             self.gate.on_stranger = lambda: self.on_event({"type": "stranger"})
@@ -698,8 +733,10 @@ class VoiceEngine:
             "pair": self.pair,
             "bluetooth_hfp": bt_hfp,
             "pc_mic": pc_mic["name"] if pc_mic else "",
-            # Why this microphone (voice/audio.py resolve_microphone, or "avoided_handsfree")
+            # Why this microphone (voice/audio.py resolve_microphone, "avoided_handsfree",
+            # "avoided_virtual" or "only_virtual"), and the virtual one that was left alone
             "reason": self.mic_reason,
+            "avoided": avoided,
         })
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
@@ -815,7 +852,8 @@ class VoiceEngine:
             await asyncio.sleep(WATCH_EVERY_SECS)
             if self.status == "idle" and not self.checking:
                 pair = await asyncio.to_thread(device_pair, self.device_index)
-                changed = await asyncio.to_thread(self._favourite_came) or (
+                changed = await asyncio.to_thread(self._favourite_came) or await asyncio.to_thread(
+                    self._real_default_came) or (
                     pair and pair != self.pair and self.started_with and self.status == "idle"
                     and not self.checking and not self.conversation)
                 if changed and await self._recover("changed"):
@@ -876,6 +914,15 @@ class VoiceEngine:
         return not same_microphone(now, favourite) and any(
             same_microphone(name, favourite) for name in microphones_connected())
 
+    def _real_default_came(self) -> bool:
+        """Jarvis picked a microphone itself because Windows' default was a virtual cable; now
+        the default is another one, a real one. Only a change counts, so this can't repeat itself."""
+        if self.mic_reason != "avoided_virtual" or self.conversation or not self.started_with:
+            return False
+        now = (device_pair(None) or "").split(" / ")[0]
+        return (bool(now) and now != self.default_mic and is_real_microphone(now)
+                and not is_bluetooth_handsfree(now))
+
     async def _heal(self, delay: float = RESTART_DELAY_SECS):
         """Restart after a delay; slower after several quick restarts with nothing heard between."""
         self.restarts_in_a_row += 1
@@ -900,6 +947,8 @@ class VoiceEngine:
     async def _stop(self):
         self._cancel_transcript_timeout()
         self._cancel_live_words()
+        self._stop_waiting_for_rest()
+        self.sent = self.went_on = None
         self.waiting_for_words.clear()
         if self.warming:
             self.warming.cancel()
@@ -960,7 +1009,9 @@ class VoiceEngine:
             logger.warning("Couldn't close the audio devices")
 
     async def _press(self, dictate: bool = False):
-        if self.gate and not self.checking and not self.switching_privacy:
+        if self.starting:
+            self.on_event({"type": "error", "message": STILL_STARTING})
+        elif self.gate and not self.checking and not self.switching_privacy:
             self._begin_input(dictate)
             self.reply_given = False
             self._new_reply()
@@ -1178,7 +1229,7 @@ class VoiceEngine:
         if self.switching_privacy or (self.private and how not in ("typed", "button")):
             return
         if not self.transcript_tap:
-            self.on_event({"type": "error", "message": "Jarvis is still starting. Try again."})
+            self.on_event({"type": "error", "message": STILL_STARTING})
             return
         now = time.monotonic()
         if (how != "phone" and (how, text) == self.last_sent and not self.reply_given
@@ -1193,6 +1244,7 @@ class VoiceEngine:
             request = {"request_id": new_id(), "channel": CHANNEL_OF.get(how, how)}
         self._set_request(request)
         self._cancel_transcript_timeout()
+        self._drop_held()
         self.last_sent, self.last_sent_at = (how, text), now
         self.turn = self._new_turn(released=time.perf_counter(), typed=True)
         if request.get("call"):
@@ -1215,6 +1267,11 @@ class VoiceEngine:
         frame.metadata["origin"] = how
         frame.metadata["request_id"] = request["request_id"]
         frame.metadata["channel"] = request["channel"]
+        self.sent = None
+        await self._push_turn(frame)
+
+    async def _push_turn(self, frame: TranscriptionFrame):
+        """Words that don't come out of speech recognition right now, as a turn of their own."""
         await self.transcript_tap.broadcast_interruption()
         await self.transcript_tap.push_frame(ProposedUserStartedSpeakingFrame())
         await self.transcript_tap.push_frame(frame)
@@ -1242,12 +1299,15 @@ class VoiceEngine:
         self._note_capture(had_speech)
         self._cancel_live_words()
         if not had_speech:
+            if self._send_held():
+                return
             # A noise can be too short even to reach recognition. Resume only
             # already generated speech, never start a new tool or model request.
             if self.turn_opened_by == "voice" and self.cut_off and not self.muted and not self.write_again:
                 self._nothing_heard()
                 return
             self._answer_is_over()
+            self._back_to_window()
             self.on_event({"type": "status", "value": "idle"})
             return
         self.waiting_for_words.append((self.inputs, False))
@@ -1272,6 +1332,9 @@ class VoiceEngine:
 
     def _begin_input(self, dictate: bool, lead_secs: float = 0.0):
         """lead_secs: how long the user had been talking before the gate noticed it."""
+        self._stop_waiting_for_rest()
+        if dictate:
+            self._send_held()  # dictated words are never the other half of a question
         self.inputs += 1
         self._cancel_live_words()
         self._cancel_transcript_timeout()
@@ -1296,6 +1359,9 @@ class VoiceEngine:
         lead = (SPEAKER_BARGE_IN_VAD if getattr(self.gate, "on_speakers", False) else BARGE_IN_VAD).start_secs
         self._begin_input(False, lead)
         self._remember_cut_off()
+        sent = self.sent
+        if sent and self.ask_again and time.perf_counter() - lead - sent["ended"] < JOIN_SECS:
+            self.went_on = sent
         self.reply_given = False
         self.turn_opened_by = "voice"
         self.gate.dictated = False
@@ -1429,9 +1495,14 @@ class VoiceEngine:
     def _nothing_heard(self):
         """The sound had no words in it."""
         self._cancel_transcript_timeout()
+        if self._send_held():
+            return
+        self.went_on = None
         self.turn = {}
         if self.turn_opened_by == "key":
             self._say_not_heard()
+        elif not self.cut_off:
+            self.on_event({"type": "ignored", "why": "no_words"})
         self._go_on()
 
     def _go_on(self, said: str = ""):
@@ -1447,6 +1518,7 @@ class VoiceEngine:
             ask_again = write_again = False
         if not cut_off and not ask_again and not write_again and not go_on_writing:
             self._answer_is_over()
+            self._back_to_window()
             self.on_event({"type": "status", "value": "idle"})
             return
         if said:
@@ -1480,6 +1552,8 @@ class VoiceEngine:
         self.waiting_for_words.clear()
         self.words_dictated = False
         if self.turn is turn and "stt" not in turn:
+            if self._send_held():
+                return
             self._answer_is_over()
             self.on_event({"type": "status", "value": "idle"})
             self._say_not_heard()
@@ -1646,7 +1720,8 @@ class VoiceEngine:
         frame.metadata["dictated"] = self.words_dictated
         if not self.words_dictated:
             frame.finalized = True
-            frame.metadata.update(origin="mic", raw=without_name(frame.text.strip()))
+            frame.metadata.update(origin="mic", raw=without_name(frame.text.strip()),
+                                  named=says_name(frame.text.strip()) or getattr(self.gate, "by_name", False))
             if gate := getattr(getattr(self.brain, "router", None), "confirm", None):
                 gate.unsure = frame.metadata.get("unsure", [])
             self.turns.set(heard=frame.text.strip())
@@ -1733,6 +1808,7 @@ class VoiceEngine:
         """False: the words were only "mm-hmm" while Jarvis spoke, or a phone next to the PC heard them
         too and does it; they go no further."""
         self._cancel_transcript_timeout()
+        self._stop_waiting_for_rest()
         frame.text = without_name(frame.text.strip())
         if frame.metadata.get("origin") == "mic":
             raw = frame.metadata["raw"]
@@ -1746,6 +1822,7 @@ class VoiceEngine:
                 self.interrupted_speech = False
                 self.turn = {}
                 self.turns.set(text=raw, answered_by="backchannel")
+                self.went_on = None
                 self._go_on(raw)
                 return False
             if is_stop(raw):
@@ -1758,26 +1835,124 @@ class VoiceEngine:
                 time.monotonic() - getattr(self, "_last_spoke_ended", 0.0),
                 speaking=getattr(self, "speaking", False),
             ):
-                self.interrupted_speech = False
-                self.turn = {}
-                self.turns.set(text=raw, answered_by="echo")
-                self.on_event({"type": "status", "value": "idle"})
-                return False
-            elif (is_noise_filler(frame.text) and not self.approvals.open and not asked_question
-                  and time.monotonic() >= getattr(self.gate, "follow_up_until", 0)):
-                self.interrupted_speech = False
-                self.turn = {}
-                self.turns.set(text=raw, answered_by="noise")
-                self.on_event({"type": "status", "value": "idle"})
-                return False
+                return self._ignore(raw, "echo")
+            elif is_noise_filler(frame.text) and not self.approvals.open and not asked_question:
+                return self._ignore(raw, "noise")
             if self.interrupted_speech and self.turn_opened_by == "voice":
                 frame.metadata["over_speech"] = True
             if self._done_by_phone(frame.text):
-                self.interrupted_speech = False
-                self.turn = {}
-                self.turns.set(text=raw, answered_by="phone")
-                self.on_event({"type": "status", "value": "idle"})
+                return self._ignore(raw, "phone")
+            if self.turn_opened_by == "voice" and not frame.metadata.get("named") and not (
+                    asked_question or self.approvals.open):
+                frame.metadata["overheard"] = True  # nobody said the name: Claude may stay quiet
+            if self._half_a_sentence(frame, asked_question):
                 return False
+        self._take(frame)
+        return True
+
+    def _ignore(self, raw: str, why: str) -> bool:
+        """Words that aren't a request ("echo", "noise", "phone"): they go no further, the window
+        says why, and they never make the time for a follow-up longer."""
+        self.interrupted_speech = False
+        self.turns.set(text=raw, answered_by=why)
+        self.on_event({"type": "ignored", "why": why})
+        if self._send_held():
+            return False
+        self.went_on = None
+        self.turn = {}
+        self._back_to_window()
+        self.on_event({"type": "status", "value": "idle"})
+        return False
+
+    def _back_to_window(self):
+        if isinstance(self.gate, WakeWordGate) and not self.gate.held and not self.speaking:
+            self.gate.back_to_window()
+
+    def _on_playing(self, why: str):
+        """Another app plays and the sentence had no name in it. Said once a minute at most."""
+        if time.monotonic() - self.told_playing_at >= TELL_PLAYING_EVERY_SECS:
+            self.told_playing_at = time.monotonic()
+            self.on_event({"type": "ignored", "why": why})
+
+    def _half_a_sentence(self, frame: TranscriptionFrame, asked_question: bool) -> bool:
+        """Puts the half that came before in front of these words. True: these are only a half
+        themselves, because the user talks on already or stopped after a word like "just". They
+        wait here for the rest. An instant command never waits, and neither does "I don't" after
+        Jarvis asked something."""
+        before, self.went_on = self.went_on, None
+        if is_stop(frame.text):
+            if before:
+                self.turns.went_on(before["turn_id"], before["text"])
+            return False
+        if self.approvals.open or not self.gate:  # these words may be the yes or the no
+            return False
+        if before:
+            self._join(before, frame)
+        talks_on = (self.gate.held and self.words_input != self.inputs
+                    and not getattr(self.gate, "dictated", False))
+        stopped = (not talks_on and not asked_question and self.turn_opened_by == "voice" and self.barge_in
+                   and not self.answering_phone and unfinished(frame.text))
+        router = getattr(getattr(self.brain, "router", None), "router", None)
+        if not (talks_on or stopped) or (router and router.route(frame.text) != "ai"):
+            return False
+        self.went_on = self._sentence(frame, held=True)
+        if stopped:
+            self.rest_timer = self.loop.call_later(WAIT_FOR_REST_SECS, self._send_held)
+        return True
+
+    def _sentence(self, frame: TranscriptionFrame, held: bool) -> dict:
+        ended = self.turn.get("released", float("-inf")) - (self.turn.get("endpoint") or 0) / 1000
+        return {"text": frame.text, "raw": frame.metadata.get("raw", frame.text), "turn": self.turn,
+                "turn_id": self.turns.current_id(), "ended": ended, "metadata": dict(frame.metadata),
+                "held": held}
+
+    def _join(self, before: dict, frame: TranscriptionFrame):
+        """One sentence out of two halves. When Claude has the first half already (it hadn't begun
+        to answer), the router takes that message out: "instead_of"."""
+        first = before["metadata"]
+        frame.text = join_sentences(before["text"], frame.text)
+        frame.metadata["raw"] = join_sentences(before["raw"], frame.metadata.get("raw", ""))
+        frame.metadata["unsure"] = [*first.get("unsure", []), *frame.metadata.get("unsure", [])]
+        instead_of = first.get("instead_of") if before["held"] else before["text"]
+        if instead_of:
+            frame.metadata["instead_of"] = instead_of
+        if not first.get("overheard"):
+            frame.metadata.pop("overheard", None)
+        self.turns.went_on(before["turn_id"], before["text"])
+
+    def _send_held(self) -> bool:
+        """No other half came after the words that wait: they are the whole request."""
+        self._stop_waiting_for_rest()
+        if not self.went_on or not self.went_on["held"]:
+            return False
+        before, self.went_on = self.went_on, None
+        if self.turns.current_id() != before["turn_id"]:
+            self.turns.went_on(before["turn_id"], before["text"])
+        self.turn = before["turn"]
+        frame = TranscriptionFrame(text=before["text"], user_id="", timestamp=str(time.time()), finalized=True)
+        frame.metadata.update(before["metadata"])
+        self._take(frame)
+        self.on_event({"type": "status", "value": "thinking"})
+        self._listen_while_thinking()
+        spawn(self._push_turn(frame), "the held words")
+        return True
+
+    def _drop_held(self) -> bool:
+        """Stop, mute or another question: the half that waits for the rest is never sent."""
+        self._stop_waiting_for_rest()
+        held, self.went_on = self.went_on, None
+        if not held or not held["held"]:
+            return False
+        self.turns.set(text=held["text"], answered_by="stop")
+        return True
+
+    def _stop_waiting_for_rest(self):
+        if self.rest_timer:
+            self.rest_timer.cancel()
+            self.rest_timer = None
+
+    def _take(self, frame: TranscriptionFrame):
+        """These words are a request: the window, the talk log and Jarvis's own state know it."""
         self.interrupted_speech = False
         self.restarts_in_a_row = 0
         if frame.metadata.get("origin") == "mic":
@@ -1791,7 +1966,11 @@ class VoiceEngine:
             self.turns.set(stt_ms=self.turn["stt"])
         self.turns.set(text=frame.text)
         self._begin_work(frame.text)
-        self.on_event({"type": "user", "text": frame.text, "spoken": True})
+        user = {"type": "user", "text": frame.text, "spoken": True}
+        if frame.metadata.get("instead_of"):
+            user["went_on"] = True  # the message before it was the first half of this one
+        self.on_event(user)
+        self.sent = None if is_stop(frame.text) else self._sentence(frame, held=False)
         if is_stop(frame.text):
             self._drop_stopped_speech()
             self._after_stop()
@@ -2130,6 +2309,8 @@ class VoiceEngine:
         self.turn["over"] = True
         self.turns.set(answered_by="quiet")
         self.on_event({"type": "overheard"})
+        if not self.conversation and isinstance(self.gate, WakeWordGate):
+            self.gate.close_follow_up()  # somebody else is talking: from here on it takes the name
         self.on_event({"type": "status", "value": "idle"})
 
     def _listen_while_thinking(self):

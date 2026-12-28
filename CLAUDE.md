@@ -1138,3 +1138,18 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
 - `brain/calls.py` `check_number(number, region)`: a number without a country code gets the one of the user's Windows region; the whole
   number is on the yes card. The `[Now: ...]` note carries the UTC offset
 - Dot: `body.dataset.doing` ("reading", "searching", "acting", or empty) comes from the running step (`dotDoing` in `app.js`), only while idle or thinking
+
+## Hearing only the user (reliability plan phases 0 and 1, 0.14.0, tests/test_hear_only_you.py)
+- `tests/fixtures/history_sentences.json`: the sentences that went wrong in the talk log, in other words, with where each must go. Fix one from a
+  later phase of the plan and the test asks to take its `"phase"` away. A new failed sentence gets a line there (never the user's own words or names)
+- Virtual cables (`voice/audio.py` `real_microphone`): never listened to, also when chosen. "Microsoft Sound Mapper" is only Windows' default
+  under another name (`is_sound_mapper`): `device_pair` gives the real one. Reasons `avoided_virtual`, `only_virtual`; `_real_default_came` goes back
+- Something plays (`MusicDucker.plays`: the loudness of the other apps, on its own COM thread, 0.15 s at most when an app has its sound open): `WakeWordGate.needs_name`
+  makes that sentence need the name, also in a follow-up and with earbuds. Not in "Let's talk". Said once a minute (event `"ignored"`, `why` "playing")
+- A turn that was nothing gives back only the time that was left (`back_to_window`); it never starts the time for a follow-up again
+- Two halves of a sentence (`_half_a_sentence`, `_join`, `_send_held` in `voice/engine.py`): words that come while the user talks on already, or that
+  end in "just", "don't", "and"... (`unfinished`) wait up to 1.5 s for the rest. Talking again within 2.5 s, before Claude said anything or ran a tool, goes on
+  with the same sentence: metadata `"instead_of"` takes the first half out of Claude's context, event `"user"` has `went_on`. Never while a yes is waited for
+- Metadata `"overheard"`: nobody said the name, so Claude gets the `[Open microphone]` note and may answer `(silent)`; that closes the time for a follow-up
+- Turns that were no request: `answered_by` "joined", "echo", "noise", "phone" (`NOT_AN_ANSWER` in `core/latency.py`; their words are in `NOBODY`, `core/talk_log.py`, and `WHO`, `talk.js`)
+- The window's scripts share one set of global names and ids: look for a name in all of `ui/web/` before you add it (`quietTimer` and `#quiet-note` were taken)

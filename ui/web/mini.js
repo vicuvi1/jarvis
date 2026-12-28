@@ -43,6 +43,7 @@ const mini = {
     }
     else if (event.type === "assistant_end") answer += " ";
     else if (["overheard", "stranger"].includes(event.type) && !asking) say("Not for me, I think.");
+    else if (event.type === "ignored" && event.why === "playing") $("heard").textContent = "Something is playing: say “Jarvis” first.";
     else if (event.type === "confirm") ask(event.prompt, event.preview, event.id);
     else if (event.type === "work" && event.work.kind === "now") showStep(event.work);
   },

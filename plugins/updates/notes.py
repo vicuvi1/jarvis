@@ -5,6 +5,20 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.14.0", "date": "2026-12-28", "items": [
+        "Jarvis hears only you, part 1: while music, a video or a call plays in another app, a "
+        "follow-up needs \"Jarvis\" or the talk key, so it no longer answers a song. \"Let's talk\" "
+        "still listens to everything, because you ask for that yourself.",
+        "It never listens to a virtual cable any more: it takes a real microphone and tells you "
+        "which one. The list in the settings leaves the cables out too.",
+        "A sentence you cut in the middle (\"So don't... open it\") is one question now, in the "
+        "chat, the history and for Claude.",
+        "When Jarvis stays quiet, one short line says why: something is playing, it was only an "
+        "\"um\", it was Jarvis's own voice, or there were no words. A noise no longer keeps the "
+        "microphone open longer.",
+        "The talk key says \"still starting\" while Jarvis loads, and Growth can look at Jarvis's "
+        "screens again with the newest Microsoft Edge.",
+    ]},
     {"version": "0.13.7", "date": "2026-12-28", "items": [
         "Fixed code-block rendering crash: defined the missing copyButton() helper in the chat "
         "renderer so replies containing code blocks never fail, and styled code headers and Copy "

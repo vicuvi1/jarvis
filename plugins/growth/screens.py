@@ -107,6 +107,8 @@ def environment(profile: Path) -> dict:
         kept["USERPROFILE"] = str(profile / "home")
     for made in ("home", "temp"):
         (profile / made).mkdir(exist_ok=True)
+    if sys.platform == "win32":  # without it Edge can't tell its own profile folder and won't be controlled
+        (profile / "home" / "AppData" / "Local").mkdir(parents=True, exist_ok=True)
     return kept | {"PLAYWRIGHT_BROWSERS_PATH": browsers(), "JARVIS_NO_WINDOWS_TASKS": "1", "PYTHONDONTWRITEBYTECODE": "1",
                    "PYTHONIOENCODING": "utf-8"}
 

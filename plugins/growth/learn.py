@@ -90,7 +90,7 @@ def pulse_metrics(db: sqlite3.Connection, days: int = 7, now: float | None = Non
         rating = row[idx["rating"]] if "rating" in idx else None
         if ans_by == "echo":
             echo_caught += 1
-        elif ans_by not in ("quiet", "backchannel", "noise") and rating in (-1, 1):
+        elif ans_by not in ("quiet", "backchannel", "noise", "joined", "phone") and rating in (-1, 1):
             rated += 1
             understood += int(rating == 1)
 

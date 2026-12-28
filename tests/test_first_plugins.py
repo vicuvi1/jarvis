@@ -217,6 +217,7 @@ async def test_weather_without_city_and_with_city(jarvis, monkeypatch):
 
 
 async def test_volume_changes_only_after_a_yes(jarvis):
+    jarvis.manager.app_settings.set("confirm_simple", True)
     FakeSpeakers.level, FakeSpeakers.muted = 0.5, 0
     assert await say(jarvis, "Volume up") == "Set the volume to 60 percent? Say yes or no."
     assert round(FakeSpeakers.level * 100) == 50

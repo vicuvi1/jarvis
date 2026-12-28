@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from pipecat.frames.frames import (
     LLMMessagesAppendFrame,
+    LLMMessagesTransformFrame,
     LLMMessagesUpdateFrame,
     LLMUpdateSettingsFrame,
     TranscriptionFrame,
@@ -214,13 +215,16 @@ class RouterProcessor(FrameProcessor):
                 self.change_privacy(True)
                 return
             self.incoming_request_id = frame.metadata.get("request_id", "")
+            if earlier := frame.metadata.get("instead_of"):
+                await self.push_frame(LLMMessagesTransformFrame(
+                    transform=lambda messages: without_last_question(messages, earlier), run_llm=False))
             if await self.handle(frame.text.strip(), local=local, typed=origin == "typed",
                                  can_approve=can_approve):
                 return
             frame.text = with_time_note(self.request or frame.text.strip())
             if unsure := frame.metadata.get("unsure"):
                 frame.text += f"\n[Low-confidence words: {', '.join(unsure[:6])}]"
-            if self.open_microphone():
+            if self.open_microphone() or frame.metadata.get("overheard"):
                 frame.text += f"\n{OPEN_MICROPHONE_NOTE}"
             manager = getattr(self.router, "manager", None)
             if (not self.private and manager is not None and getattr(manager, "db", None) is not None
@@ -640,6 +644,16 @@ class RouterProcessor(FrameProcessor):
         if reply:
             messages.append({"role": "assistant", "content": reply})
         await self.push_frame(LLMMessagesAppendFrame(messages=messages, run_llm=False))
+
+
+def without_last_question(messages: list, said: str) -> list:
+    """The user went on with their sentence before Claude answered its first half: that message
+    goes, the whole sentence comes instead."""
+    last = messages[-1] if messages else None
+    if (isinstance(last, dict) and last.get("role") == "user" and isinstance(last.get("content"), str)
+            and last["content"].startswith(said)):
+        return messages[:-1]
+    return messages
 
 
 def ends_with_question(messages: list) -> bool:

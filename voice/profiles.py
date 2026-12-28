@@ -12,6 +12,7 @@ from voice.audio import (
     CHECK_QUIET_SECS,
     CHECK_SPEECH_SECS,
     input_devices,
+    is_sound_mapper,
     judge_microphone,
     peak_dbfs,
 )
@@ -77,7 +78,7 @@ def device_pair(index):
         mic = None
         if index is not None:
             mic = next((d["name"] for d in input_devices() if d["index"] == index), None)
-        if not mic:
+        if not mic or is_sound_mapper(mic):
             mic = AudioUtilities.CreateDevice(AudioUtilities.GetMicrophone()).FriendlyName
         return f"{mic} / {AudioUtilities.GetSpeakers().FriendlyName}"
     except (OSError, comtypes.COMError, AttributeError):

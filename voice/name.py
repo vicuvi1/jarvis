@@ -39,6 +39,11 @@ def after_name(text: str) -> str | None:
     return None
 
 
+def says_name(text: str) -> bool:
+    """ "Jarvis, stop." and "Stop, Jarvis." were said to Jarvis."""
+    return after_name(text) is not None or bool(NAME_AT_THE_END.search(text))
+
+
 def without_name(text: str) -> str:
     """The request itself. Just "Jarvis" stays as it is, so it still gets an answer."""
     rest = after_name(text) or NAME_AT_THE_END.sub(r"\1", text)

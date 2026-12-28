@@ -20,6 +20,7 @@ async def route(jarvis, item: dict) -> str:  # noqa: F811
 
 async def test_every_corpus_prompt_takes_its_expected_route(jarvis):  # noqa: F811
     corpus = baseline.load_corpus()
+    jarvis.manager.app_settings.set("confirm_simple", True)  # else the volume changes at once
     level, muted = FakeSpeakers.level, FakeSpeakers.muted
     observed = {item["id"]: await route(jarvis, item) for item in corpus["items"]}
     score = baseline.score_routes(corpus, observed)

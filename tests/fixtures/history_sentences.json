@@ -1,0 +1,32 @@
+{
+  "about": "Sentences that went wrong between 23 and 28 December 2026, from the user's talk log, in other words and with made-up names. goes_to: what must happen with it: a plugin's instant command, claude, stop, nothing (only a sound), or waits (half a sentence). phase: the phase of the reliability plan that will make it true; the test tells when it already is.",
+  "sentences": [
+    {"said": "Um", "goes_to": "nothing"},
+    {"said": "Uh.", "goes_to": "nothing"},
+    {"said": "Mm.", "goes_to": "nothing"},
+    {"said": "Okay, just", "goes_to": "waits"},
+    {"said": "So don't", "goes_to": "waits"},
+    {"said": "I'd like to open the garage and", "goes_to": "waits"},
+    {"said": "Okay, stop.", "goes_to": "stop"},
+    {"said": "Hold on a second.", "goes_to": "stop"},
+    {"said": "Stop listening.", "goes_to": "stop"},
+    {"said": "What time is it?", "goes_to": "clock"},
+    {"said": "Okay, great, so what time is it in Norway right now?", "goes_to": "clock"},
+    {"said": "Do I have classes tomorrow?", "goes_to": "timetable"},
+    {"said": "What did I do today?", "goes_to": "journal"},
+    {"said": "Can you call my phone?", "goes_to": "companion"},
+    {"said": "Call me on my phone", "goes_to": "companion"},
+    {"said": "Update yourself", "goes_to": "updates"},
+    {"said": "Pause the music", "goes_to": "media"},
+    {"said": "Stop the music", "goes_to": "media"},
+    {"said": "Turn off my alarm", "goes_to": "timers"},
+    {"said": "Volume up", "goes_to": "system"},
+    {"said": "Don't open it, just make a new one.", "goes_to": "claude"},
+    {"said": "Make a PDF with my name in it and show it to me.", "goes_to": "claude"},
+    {"said": "Open the browser and put some music on.", "goes_to": "claude", "phase": 3},
+    {"said": "Close the music.", "goes_to": "media", "phase": 3},
+    {"said": "Turn off the music", "goes_to": "media", "phase": 4},
+    {"said": "Cancel my alarm", "goes_to": "timers", "phase": 4},
+    {"said": "How many tasks do I have?", "goes_to": "todo", "phase": 4}
+  ]
+}

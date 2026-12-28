@@ -46,6 +46,8 @@ const shownColumns = () => (talkLook.columns || Object.keys(TALK_COLUMNS).filter
   .filter((key) => TALK_COLUMNS[key]);
 const talkTurn = (id) => talkRows.find((turn) => turn.id === id);
 const saidIn = (turn) => (turn.text_kept === 0 ? "(words not kept)" : turn.text || "(no words understood)");
+/* Turns that were no request of their own (NOBODY in core/talk_log.py: the same words) */
+const WHO = { joined: "part of the next sentence", echo: "ignored: my own voice", noise: "ignored: only a noise", phone: "done by your phone" };
 const isInstant = (turn) => (turn.answered_by || "").startsWith("instant") || ["stop", "quiet", "backchannel"].includes(turn.answered_by);
 const costOf = (turn) => (turn.dollars != null ? `$${turn.dollars.toFixed(turn.dollars < 0.01 ? 4 : 3)}` : isInstant(turn) ? "free" : "–");
 const dayOf = (ts) => {
@@ -505,7 +507,7 @@ const TALK_CELLS = {
     return cell;
   },
   jarvis: (turn) => marked(turn.reply ? turn.reply.split(/\n\s*---\s*\n/)[0] : turn.text_kept === 0 ? "" : "(no answer)", "jarvis"),
-  by: (turn) => make("span", "", isInstant(turn) && turn.answered_by.startsWith("instant") ? "Instant command" : turn.answered_by || "nobody"),
+  by: (turn) => make("span", "", isInstant(turn) && turn.answered_by.startsWith("instant") ? "Instant command" : WHO[turn.answered_by] || turn.answered_by || "nobody"),
   speed: speedCell,
   cost: (turn) => make("span", "number", costOf(turn)),
   problem: (turn) => {

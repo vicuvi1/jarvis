@@ -19,7 +19,7 @@ WIDTH, HEIGHT = 304, 112
 MARGIN = 16
 STAYS_SECS = 6
 SHOWN_FOR = {"listening", "thinking", "speaking"}
-FOR_THE_PAGE = {"status", "user", "assistant", "assistant_end", "confirm", "work", "overheard", "stranger", "privacy"}
+FOR_THE_PAGE = {"status", "user", "assistant", "assistant_end", "confirm", "work", "overheard", "stranger", "ignored", "privacy"}
 PLACE = "mini_place"  # setting: where the user dragged it, as [left, top]
 
 SW_HIDE, SW_SHOWNOACTIVATE = 0, 4

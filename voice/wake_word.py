@@ -21,6 +21,10 @@ speaks, and the new turn silences it. voice/echo.py has already removed Jarvis's
 from the mic audio. What is left of it is far quieter than what the mic heard, and the user's
 voice is not, so sound that lost more than MAX_LOST_DB is not trusted.
 
+While another app plays a song, a video or a call (something_plays), the microphone hears that
+too: then a sentence needs the name also in a follow-up and while Jarvis speaks. A turn that turned
+out to be nothing never makes the time for a follow-up longer (window_ends).
+
 In an open conversation (always_open, "Let's talk") every sentence opens a turn, until it ends.
 
 Push-to-talk mode uses the same gate without listening for the name: the key opens a turn as
@@ -30,7 +34,7 @@ import asyncio
 import re
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import numpy as np
 from pipecat.audio.turn.base_turn_analyzer import EndOfTurnState
@@ -56,17 +60,36 @@ HESITATION_MIN_SECS = 0.5
 # Said while thinking of the rest; Romanian "stai să mă gândesc" ("let me think") too.
 HESITATION = re.compile(r".*\b(hmm+|um+|uh+|erm|let me think|let me see|let me check|i'm thinking|"
                         r"how do i say|what's the word|stai s[aă] m[aă] g[aâ]ndesc|stai putin|stai puțin)")
+# "Okay, just", "So don't": the turn model calls it finished, the words don't. Only words that
+# hardly ever end a sentence; Romanian "și", "sau", "dar", "că", "să", "pentru" too.
+UNFINISHED = re.compile(r"(?:.* )?(and|or|but|because|if|the|a|my|your|of|just|don't|dont|"
+                        r"și|sau|dar|că|să|pentru)")
 RECENT_SECS = 4
 CHECK_NAME_AFTER_SECS = (0.8, 1.8)
 FIRST_GAIN_DB = 20.0
 FOLLOW_UP_SECS = 10
 FOLLOW_UP_LEAD_SECS = 0.6
 WAKE_LEAD_SECS = 0.9
+NAME_AGAIN_EVERY_SECS = 1.5
 THINKING_SECS = 20
 MAX_LOST_DB = 14
 NORMAL_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.45, start_secs=0.12, min_volume=0.35)
 BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.5, start_secs=0.16, min_volume=0.4)
 SPEAKER_BARGE_IN_VAD = VADParams(stop_secs=SHORT_PAUSE_SECS, confidence=0.7, start_secs=0.18, min_volume=0.55)
+
+
+def unfinished(said: str) -> bool:
+    """The sentence stops in the middle: "So don't", "Search for a hotel and"."""
+    words = words_only(said)
+    return bool(UNFINISHED.fullmatch(words) or CUT_SHORT.fullmatch(words))
+
+
+def join_sentences(first: str, second: str) -> str:
+    """Two halves of one sentence, without the full stop that speech recognition puts after the
+    first: "So don't." and "Don't open it." Two whole sentences keep it."""
+    if second[:1].islower() or unfinished(first):
+        first = first.rstrip(" .…")
+    return f"{first} {second}"
 
 
 def load_turn_model():
@@ -93,6 +116,13 @@ class WakeWordGate(PushToTalkGate):
     on_wake() is called just before a turn opens without the key, on_end(had_speech) when the turn
     ends without the talk key: had_speech False means nothing was said after the name.
     """
+
+    # something_plays(): can another app be heard right now? (voice/ducking.py; None: never)
+    something_plays: Callable[[], Awaitable[bool]] | None = None
+    on_ignored: Callable[[str], None] | None = None  # why a sentence opened no turn ("playing")
+    by_name = False  # the newest turn began with the name
+    name_only = False  # this sentence began while something played: it needs the name
+    window_ends = 0.0  # the time for a follow-up that the open turn interrupted
 
     def __init__(self, gain, transcribe: Callable[[np.ndarray], str] | None, turn_model, on_wake: Callable,
                  on_end: Callable[[bool], None], on_level=None,
@@ -156,6 +186,12 @@ class WakeWordGate(PushToTalkGate):
         """Jarvis is speaking, for as long as it takes: the user may talk over it."""
         self.listen(float("inf"), SPEAKER_BARGE_IN_VAD if self.on_speakers else BARGE_IN_VAD)
 
+    def back_to_window(self):
+        """The turn was nothing (a noise, Jarvis's own voice): the time that was left for a
+        follow-up goes on. It doesn't start again, or one noise would lead to the next."""
+        self.follow_up_until = self.window_ends if self.window_ends != float("inf") else 0.0
+        self.window_ends = 0.0
+
     def close_follow_up(self):
         self.follow_up_until = 0.0
         if self.vad.params is not None and self.vad.params != NORMAL_VAD:
@@ -175,7 +211,8 @@ class WakeWordGate(PushToTalkGate):
         """The talk key while a turn is already open by itself: from now on the key decides when
         it ends. What was said so far stays. The time to speak without the key is over: the
         engine opens it again when this turn allows it."""
-        self.follow_up_until = 0.0
+        self.follow_up_until = self.window_ends = 0.0
+        self.name_only = False
         if not self.by_wake:
             before = self._recent_tail(int(PRE_ROLL_SECS * SAMPLE_RATE))
             if len(before) and not self.held:
@@ -246,10 +283,11 @@ class WakeWordGate(PushToTalkGate):
     async def listen_for_name(self, frame: InputAudioRawFrame):
         """Someone starts talking: look at their first words, after each time in
         CHECK_NAME_AFTER_SECS or when they pause, whichever comes first."""
-        if self.vad.params is not None and self.vad.params != NORMAL_VAD:
+        if self.vad.params is not None and self.vad.params != NORMAL_VAD and not self.name_only:
             self.vad.set_params(NORMAL_VAD)
         if self._in_echo_guard():
             self.talking_secs = None
+            self.name_only = False
             return
         audio = self._vad_audio(frame.audio)
         state = await self.vad.analyze_audio(audio.tobytes())
@@ -265,12 +303,34 @@ class WakeWordGate(PushToTalkGate):
             await self.check_name(paused)
         if paused:
             self.talking_secs = None
+        if self.name_only and (paused or not self.checks_left) and not self.held:
+            self.not_named(paused)
+
+    def needs_name(self):
+        """The user (or the song) began to talk while another app plays: from here on this
+        sentence is treated like one outside the time for a follow-up."""
+        self.name_only = True
+        self.talking_secs = FOLLOW_UP_LEAD_SECS
+        self.checks_left = list(CHECK_NAME_AFTER_SECS)
+
+    def not_named(self, paused: bool):
+        """No name in it. A song can go on without a pause: listen for the name again."""
+        if self.on_ignored:
+            self.on_ignored("playing")
+        if paused:
+            self.name_only = False
+        else:
+            self.talking_secs = 0.0
+            self.checks_left = [NAME_AGAIN_EVERY_SECS]
 
     async def check_name(self, paused: bool):
         """Open a turn if the words so far start with the name."""
         said = self._recent_tail(int((self.talking_secs + WAKE_LEAD_SECS) * SAMPLE_RATE))
         gain_db = gain_db_for(said, self.gain)
-        rest = after_name(await asyncio.to_thread(self.transcribe, apply_gain(said, gain_db)))
+        hear = self.transcribe or self.hear
+        if not hear:
+            return
+        rest = after_name(await asyncio.to_thread(hear, apply_gain(said, gain_db)))
         if self.muted or self.held or rest is None:
             return
         if self.is_me and not await asyncio.to_thread(self.is_me, said):
@@ -279,6 +339,7 @@ class WakeWordGate(PushToTalkGate):
                 self.on_stranger()
             return
         self.talking_secs = None
+        self.by_name = True
         self.turn_gain_db = gain_db
         if rest or not paused:
             await self.start_turn_with(said)
@@ -312,7 +373,8 @@ class WakeWordGate(PushToTalkGate):
         self.ended_by = ""
         self.extended = False
         self.extra_left = 0.0
-        self.follow_up_until = 0.0
+        window_ends, self.follow_up_until = self.follow_up_until, 0.0
+        self.name_only = False
         self._recent_chunks.clear()
         self._recent_samples = 0
         self.heard_speech = False
@@ -321,6 +383,7 @@ class WakeWordGate(PushToTalkGate):
         self.on_wake()
         self.pre_roll.clear()
         await self.press()
+        self.window_ends = window_ends
         self.by_wake = True
         self.turn_task = asyncio.create_task(self.limit_turn())
 
@@ -353,8 +416,8 @@ class WakeWordGate(PushToTalkGate):
         self.turn_model.clear()
         if self.turn_task and self.turn_task is not asyncio.current_task():
             self.turn_task.cancel()
-        self.heard_speech = self.speaking = self.extended = False
-        self.follow_up_until = 0.0
+        self.heard_speech = self.speaking = self.extended = self.name_only = False
+        self.follow_up_until = self.window_ends = 0.0
         self.talking_secs = None
         self.recent = np.zeros(0, dtype=np.int16)
         return await super().cancel()
@@ -409,7 +472,7 @@ class WakeWordGate(PushToTalkGate):
         return over
 
     async def hesitated(self) -> bool:
-        """Once per turn, at the long silence: did the last words trail off ("hmm", "and")?"""
+        """Once per turn, at the long silence: did the last words trail off ("hmm", "and", "just")?"""
         if self.extended or not self.hear or not self.chunks:
             return False
         samples = np.frombuffer(b"".join(chunk.audio for chunk in self.chunks), dtype=np.int16)
@@ -418,7 +481,7 @@ class WakeWordGate(PushToTalkGate):
         self.extended = True
         said = await asyncio.to_thread(self.hear, samples[-HESITATION_HEARD_SECS * SAMPLE_RATE:])
         words = words_only(said)
-        return bool(words and (HESITATION.fullmatch(words) or CUT_SHORT.fullmatch(words)))
+        return bool(words and (HESITATION.fullmatch(words) or unfinished(said)))
 
     async def process_frame(self, frame, direction):
         if isinstance(frame, InputAudioRawFrame):
@@ -438,9 +501,15 @@ class WakeWordGate(PushToTalkGate):
             await super().process_frame(frame, direction)
             return
         self.remember(frame)
-        if self.always_open or time.monotonic() <= self.follow_up_until:
+        if self.name_only:
+            await self.listen_for_name(frame)
+        elif self.always_open or time.monotonic() <= self.follow_up_until:
             self.talking_secs = None
             if await self.user_started_talking(frame):
+                if not self.always_open and self.something_plays and await self.something_plays():
+                    self.needs_name()
+                    return
+                self.by_name = False
                 await self.start_turn_with(self._recent_tail(int(FOLLOW_UP_LEAD_SECS * SAMPLE_RATE)))
         elif self.transcribe:
             await self.listen_for_name(frame)

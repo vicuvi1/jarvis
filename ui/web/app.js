@@ -83,11 +83,13 @@ const jarvis = {
     else if (event.type === "privacy") showPrivacy(event.enabled);
     else if (event.type === "update") onUpdateEvent(event);
     else if (event.type === "hearing") { if (!event.dictate && lastStatus === "listening") showHearing(event.text); }
-    else if (event.type === "stranger") $("announcer").textContent = "That didn't sound like you, so I left it.";
+    else if (event.type === "stranger") showQuietly(IGNORED.stranger);
+    else if (event.type === "ignored") showQuietly(IGNORED[event.why]);
     else if (event.type === "dictated") { if (!$("settings").hidden) prefs("dictated").then(renderDictated); }
     else if (event.type === "user") {
       endHearing();
       document.body.classList.remove("understanding");
+      if (event.went_on) lastMessage("user")?.remove();  // it was only the first half of this sentence
       addUserMessage(event.text, event.spoken, event.channel);
       heardWords(event);
       guideHeard(event.text);
@@ -173,6 +175,7 @@ const jarvis = {
     else if (event.type === "conversations") refreshConversations();
     else if (event.type === "audio_profile") {
       showAudioRoute(event);
+      if (event.avoided) sayOtherMicrophone(event);
       const pill = $("mic-health-pill");
       if (pill) {
         if (event.bluetooth_hfp) {
@@ -1185,6 +1188,37 @@ function refreshAttention() {
 }
 
 /* In an open conversation: the last sentence was for somebody else. */
+/* Sound that opened no request, and why: one quiet line for a few seconds, in every look. It says
+   the reason only, never the words. */
+const IGNORED = {
+  playing: "Something is playing, so I only listen for “Jarvis” or the talk key.",
+  echo: "That was my own voice, so I left it.",
+  noise: "That was only an “um”, so I left it.",
+  phone: "Your phone heard that too and took care of it.",
+  no_words: "I heard a sound but no words, so I left it.",
+  stranger: "That didn't sound like you, so I left it.",
+};
+const QUIET_NOTE_SECS = 7;
+let whyQuietTimer = 0;
+
+function showQuietly(text, forSecs = QUIET_NOTE_SECS) {
+  if (!text) return;
+  clearTimeout(whyQuietTimer);
+  $("ignored-note").textContent = $("announcer").textContent = text;
+  $("ignored-note").hidden = false;
+  whyQuietTimer = setTimeout(() => { $("ignored-note").hidden = true; }, forSecs * 1000);
+}
+
+/* Windows' choice was a virtual cable: said once, not at every start of the voice */
+let otherMicrophoneSaid = "";
+
+function sayOtherMicrophone(event) {
+  const mic = (event.pair || "").split(" / ")[0];
+  if (otherMicrophoneSaid === mic) return;
+  otherMicrophoneSaid = mic;
+  showQuietly(`“${event.avoided}” isn't a real microphone, so I'm listening with “${mic}”.`, 15);
+}
+
 function markOverheard() {
   const message = lastMessage("user");
   if (!message) return;

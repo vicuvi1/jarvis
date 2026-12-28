@@ -205,6 +205,19 @@ def add_history(db: sqlite3.Connection, role: str, text: str, conversation: int 
                (time.time(), role, text, conversation, channel or ""))
 
 
+def replace_last_question(db: sqlite3.Connection, text: str, conversation: int | None):
+    """The user went on with their sentence before Jarvis answered: the last message was only its
+    first half, so it becomes the whole one, in the search index too."""
+    last = db.execute("SELECT id, role, text FROM history WHERE conversation IS ? "
+                      "ORDER BY id DESC LIMIT 1", (conversation,)).fetchone()
+    if not last or last[1] != "user":
+        return add_history(db, "user", text, conversation)
+    db.execute("INSERT INTO history_index (history_index, rowid, text) VALUES ('delete', ?, ?)",
+               (last[0], last[2]))
+    db.execute("UPDATE history SET text = ?, ts = ? WHERE id = ?", (text, time.time(), last[0]))
+    db.execute("INSERT INTO history_index (rowid, text) VALUES (?, ?)", (last[0], text))
+
+
 CHANNEL_LABELS = {
     "pc": "PC",
     "phone": "Phone",

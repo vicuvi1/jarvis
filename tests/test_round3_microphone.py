@@ -258,6 +258,7 @@ def watched(monkeypatch, **changes):
     me = SimpleNamespace(status="idle", checking=False, device_index=None, conversation=False, muted=False,
                          pair="Webcam / Speakers", started_with=({"tts": "natural"}, "fake"),
                          _restart=restart, _heal=heal, gate=None, _favourite_came=lambda: False,
+                         _real_default_came=lambda: False,
                          mic_recovery=MicRecovery(), mics_at_give_up=None, switching_privacy=False,
                          live_calls={}, on_event=events.append)
     me._recover = lambda why: engine_module.VoiceEngine._recover(me, why)

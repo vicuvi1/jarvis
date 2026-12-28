@@ -150,7 +150,7 @@ def reliability(db, now=None):
 # when it is known (a hands-free turn without it is counted from the gate's release and shown
 # in "release_only"). All values are milliseconds.
 SPOKEN = ("key", "voice")
-NOT_AN_ANSWER = ("stop", "quiet", "backchannel", "confirmed", "declined")
+NOT_AN_ANSWER = ("stop", "quiet", "backchannel", "confirmed", "declined", "joined", "echo", "noise", "phone")
 REPORT = [
     # name, target p50 ms, target p90 ms, which turns, the time in ms
     ("Window shows it heard you", 150, None,
