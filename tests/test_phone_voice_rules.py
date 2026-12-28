@@ -128,7 +128,7 @@ async def test_a_saved_voice_that_is_none_of_ours_and_the_users_speed(providers)
     calls, _ = providers
     await phone_tts.speak_for_phone(ENGLISH, settings("ro", True, edge_voice="xx-Nobody", edge_rate="+10%", edge_pitch="-5Hz"))
     await phone_tts.speak_for_phone(ROMANIAN, settings("en", True, edge_voice_ro="", edge_rate="fast", edge_pitch="+0Hz"))
-    assert calls == [("edge", "en-US-AndrewMultilingualNeural", {"rate": "+10%", "pitch": "-5Hz"}), ("edge", EMIL, {})]
+    assert calls == [("edge", "en-US-BrianMultilingualNeural", {"rate": "+10%", "pitch": "-5Hz"}), ("edge", EMIL, {})]
     assert await phone_tts.speak_mp3("Hello there.\n---\n| a | table |", settings("en", False)) == b"edge-mp3"
     assert await phone_tts.speak_mp3("", settings("en", False)) == b""
     assert phone_tts.silent_mp3()[:3] in (b"ID3", b"\xff\xfb\x90", b"\xff\xf3\x84") or phone_tts.silent_mp3()[0] == 0xFF

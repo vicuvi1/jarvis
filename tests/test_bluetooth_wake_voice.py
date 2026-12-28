@@ -112,7 +112,7 @@ def test_settings_upgrade_old_voice_and_wake_word_defaults_once(tmp_path):
     s.set("edge_rate", "+6%")
     s.set("listen_mode", "push_to_talk")
     s.update_old_defaults()
-    assert s.get("edge_voice") == "en-US-AndrewMultilingualNeural"
+    assert s.get("edge_voice") == "en-US-BrianMultilingualNeural"
     assert s.get("edge_rate") == "+10%"
     # A saved way of listening stays (voice settings 02): it can't be told from an old default,
     # and "wake_word" would turn on listening without the key.
@@ -127,5 +127,5 @@ def test_settings_upgrade_old_voice_and_wake_word_defaults_once(tmp_path):
 
     # Fresh profile defaults
     assert DEFAULTS["listen_mode"] == "wake_word"
-    assert DEFAULTS["edge_voice"] == "en-US-AndrewMultilingualNeural"
+    assert DEFAULTS["edge_voice"] == "en-US-BrianMultilingualNeural"
     assert DEFAULTS["edge_rate"] == "+10%"

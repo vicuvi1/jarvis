@@ -113,7 +113,7 @@ def test_the_online_voice_first_setting_still_gets_both_online_voices(started):
     running = started(tts_engine="auto", both_languages=True, language="en", stt="parakeet-multi")
     running.engine._prepare_voice(ROMANIAN)
     built = [entry[1] for entry in running.ledger if entry[0] == "built"]
-    assert built == ["en-US-AndrewMultilingualNeural", "ro-RO-EmilNeural"]
+    assert built == ["en-US-BrianMultilingualNeural", "ro-RO-EmilNeural"]
     assert ("prepared", "ro-RO-EmilNeural") in running.ledger
 
 

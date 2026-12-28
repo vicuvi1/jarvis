@@ -1124,3 +1124,17 @@ desk.js, duo.js, files.js and simple.js come later. The order is in index.html.
 These are shared scripts. Keep event bindings that use app.js helpers in app.js.
 Voice error mapping lives in voice/errors.py. Use the tests for privacy, follow-ups
 and navigation in tests/test_final_phases.py when modifying the bridge.
+
+## Rules from the history of 23-28 December 2026 (0.13.2, tests/test_from_history.py)
+- `core/knowledge.py`: the index holds all text of all files (hundreds of MB). A file is read again only when its `changed` time differs, the
+  sync after a reply skips files (`include_files=False`), and nothing may load the whole index. `relevant_context` runs before every answer: only
+  documents with all of up to three telling words count (`_about`, `COMMON_WORDS`), and `RECALL_SECS` is the most an answer waits for it
+- `voice/edge.py`: a voice without audio twice in a row rests for two minutes (`resting`) and the local voice speaks at once. The connection opens
+  when the user starts to talk (`_prepare_voice` in `_begin_input`). Default voice Brian: Andrew often gave no audio
+- Windows' media calls run on the media plugin's own thread (`on_media_thread`), never on the engine's: that one is a COM single-threaded
+  apartment, where each call crashes quietly into logs/crash.log. PortAudio is started and ended under `voice.audio.PORTAUDIO`
+- "Okay" while Claude thinks is a backchannel too (`ask_again`): the question is asked again only when no tool ran. After Jarvis asked
+  something, `is_self_echo` never takes the words for an echo. A turn that is `"over"` (stop, not for Jarvis) times no later announcement
+- `brain/calls.py` `check_number(number, region)`: a number without a country code gets the one of the user's Windows region; the whole
+  number is on the yes card. The `[Now: ...]` note carries the UTC offset
+- Dot: `body.dataset.doing` ("reading", "searching", "acting", or empty) comes from the running step (`dotDoing` in `app.js`), only while idle or thinking

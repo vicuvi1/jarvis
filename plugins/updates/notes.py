@@ -5,6 +5,26 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.13.2", "date": "2026-12-28", "items": [
+        "Faster answers: after each reply Jarvis went through all your files again (28 seconds of work on this PC) "
+        "and searched them before each answer (up to a second). Now only changed files are read, and the search "
+        "takes a few thousandths of a second.",
+        "The voice starts sooner: the connection opens when you start to talk, an online voice that stays silent "
+        "twice rests for two minutes, and the new default voice is Brian, because Andrew often didn't answer. A "
+        "voice you picked yourself stays.",
+        "\"Okay\" while Jarvis is still thinking no longer throws your question away, a short answer that repeats "
+        "Jarvis's words is no longer taken for an echo, and after a cancelled song \"yes, try again\" tries again.",
+        "When nothing was understood, the window says why: a silent microphone, or a key let go too soon.",
+        "Phone numbers work the way you say them at home, without a country code. \"Update yourself\" also works with "
+        "typing mistakes, \"put the PC to sleep\" works (asks first), and \"close report pdf\" finds the document.",
+        "The time in other countries is right again when Claude answers, and song controls no longer fill the crash "
+        "log or stop answering.",
+        "Dot reads, searches and works along on the start page, in the headline and in voice mode while a tool runs.",
+    ]},
+    {"version": "0.13.1", "date": "2026-12-28", "items": [
+        "0.13.0 and 0.12.3 together: Growth's new parts (below) with the voice, look and Growth changes of 0.12.3. "
+        "Install this one rather than 0.13.0, which was built without 0.12.3.",
+    ]},
     {"version": "0.13.0", "date": "2026-12-27", "items": [
         "Growth notices when the source it runs from changed, from the files themselves: a second edit, a new file "
         "Git doesn't know yet, a removed file or a stylesheet all count, and the review waits until they stayed the "
