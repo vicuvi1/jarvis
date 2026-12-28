@@ -20,12 +20,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y portaudio19-dev libgl1 xvfb
       - name: Run fast test gate
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
           .venv/bin/pip install -e ".[dev]"
-          .venv/bin/pytest -q --ignore=tests/test_live_call.py --ignore=tests/test_phone_listens.py tests/test_v0123_fixes.py tests/test_bluetooth_wake_voice.py tests/test_voice_latency_fixes.py tests/test_speech_chunking.py tests/test_growth_center.py tests/test_phase_m_worker_hub.py
+          .venv/bin/python -m playwright install --with-deps chromium
+          xvfb-run -a .venv/bin/pytest -q -p no:cacheprovider --ignore=tests/test_live_call.py --ignore=tests/test_phone_listens.py tests/test_v0123_fixes.py tests/test_bluetooth_wake_voice.py tests/test_voice_latency_fixes.py tests/test_speech_chunking.py tests/test_growth_center.py tests/test_phase_m_worker_hub.py
 
   installer:
     needs: [test-gate]
