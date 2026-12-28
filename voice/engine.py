@@ -1763,6 +1763,12 @@ class VoiceEngine:
                 self.turns.set(text=raw, answered_by="echo")
                 self.on_event({"type": "status", "value": "idle"})
                 return False
+            elif is_noise_filler(frame.text) and not self.approvals.open and not asked_question:
+                self.interrupted_speech = False
+                self.turn = {}
+                self.turns.set(text=raw, answered_by="noise")
+                self.on_event({"type": "status", "value": "idle"})
+                return False
             if self.interrupted_speech and self.turn_opened_by == "voice":
                 frame.metadata["over_speech"] = True
             if self._done_by_phone(frame.text):
@@ -2244,6 +2250,15 @@ def is_self_echo(heard: str, spoken: str, elapsed_secs: float, speaking: bool = 
     spoken_words = re.findall(r"[^\W_]+", spoken.lower())[-18:]
     in_a_row = SequenceMatcher(None, heard_words, spoken_words, autojunk=False).find_longest_match().size
     return in_a_row >= 2 and in_a_row / len(heard_words) >= 0.65
+
+
+NOISE_FILLERS = frozenset({"uh", "um", "mm", "hmm", "hm", "er", "ah", "mhm", "uhh", "umm", "oh"})
+
+
+def is_noise_filler(text: str) -> bool:
+    """True when the entire transcript is a single hesitation sound ("Uh", "Um", "Mm.")."""
+    words = re.findall(r"[^\W_]+", (text or "").lower())
+    return len(words) == 1 and words[0] in NOISE_FILLERS
 
 
 def keep_pc_awake(until: threading.Event):

@@ -18,7 +18,7 @@ from core.plugin import Tool
 from core.settings import DEFAULTS, Settings
 from plugins.growth import learn
 from tests.test_wake_word import FakeTurnModel, FakeVad, frame, make_gate
-from voice.engine import is_self_echo
+from voice.engine import is_noise_filler, is_self_echo
 from voice.speech import EDGE_CHUNK_MIN_WORDS
 
 # --- Phase 1: Voice Echo & Speed ---
@@ -35,6 +35,15 @@ def test_is_self_echo_blocks_residual_playback_but_allows_real_user_replies():
     assert is_self_echo("actually make it four o'clock instead", spoken, elapsed_secs=0.3) is False
     # After the echo window expires, even similar words pass through
     assert is_self_echo("dentist appointment at three", spoken, elapsed_secs=3.0) is False
+
+
+def test_is_noise_filler_drops_single_hesitation_sounds_only():
+    assert is_noise_filler("Uh") is True
+    assert is_noise_filler("Um.") is True
+    assert is_noise_filler("Mm.") is True
+    assert is_noise_filler("Hmm...") is True
+    assert is_noise_filler("Yes") is False
+    assert is_noise_filler("Um open Spotify") is False
 
 
 async def test_wake_word_gate_post_speak_drain_guard_blocks_echo_trigger():
@@ -63,6 +72,8 @@ def test_ui_fixes_present_in_assets():
 
     assert "pointer-events: none;" in scenes
     assert "position: relative;" in scenes
+    assert "body.focus.ink:not(.at-home) .mic-health-pill" in scenes
+    assert ".message.jarvis > .answer-bar" in scenes
     assert "mic-health-pill" in html
     assert "growth-pulse" in html
     assert 'heroTalk.addEventListener("pointerdown", pokeHeroDot)' in focus_js

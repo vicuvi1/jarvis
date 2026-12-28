@@ -283,9 +283,14 @@ body.focus.ink {
     transition: background-color .25s ease, box-shadow .25s ease;
   }
   &.rail-hidden #headline { padding-left: 60px; }
-  & .chat { padding: 24px max(20px, calc((100% - 720px)/2)); }
-  & .chat .message { font: 400 15px/1.65 var(--body-font); }
-  & .message.jarvis { position: relative; display: block; padding: 3px 0; margin-bottom: 8px; }
+  & .chat { padding: 24px max(20px, calc((100% - 720px)/2)); gap: 6px; }
+  & .chat .message { font: 400 15px/1.68 var(--body-font); }
+  & .message.jarvis { position: relative; display: block; padding: 6px 0 4px; margin-bottom: 14px; }
+  & .message.jarvis > .answer-bar {
+    position: static; margin-top: 8px; width: fit-content;
+    background: var(--surface-2); border-color: var(--line-strong);
+  }
+  & .message.user { border-radius: 18px 18px 4px 18px; }
   & .message.jarvis>.say-wave, & #thinking i { display: none; }
   & .chat .work-card.now { border: 0; background: none; padding: 0; margin: 6px 0 16px; width: 100%; max-width: none; gap: 5px; }
   & .work-card.now .steps { gap: 2px; }
@@ -471,6 +476,9 @@ body.focus.ink .mic-health-pill {
   display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 3px 10px;
   border-radius: 999px; font-size: 12px; font-weight: 500; letter-spacing: .01em;
   border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--soft);
+}
+body.focus.ink:not(.at-home) .mic-health-pill {
+  position: absolute; top: 11px; right: 56px; margin-top: 0; z-index: 3;
 }
 body.focus.ink .mic-health-pill[hidden] { display: none; }
 body.focus.ink .mic-health-pill[data-health=ok] { border-color: #5ce6b855; color: var(--dot-listen); }

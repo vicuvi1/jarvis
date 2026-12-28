@@ -5,6 +5,15 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.13.3", "date": "2026-12-28", "items": [
+        "Cleaner chat UI in Ink: docked the mic/speaker health pill neatly inside the top bar so it "
+        "no longer floats over messages, moved the message hover action bar cleanly below each reply "
+        "so it never covers text, and improved message spacing and bubble corners.",
+        "Smarter voice filtering: single-syllable hesitation sounds like \"Uh\", \"Um\", and \"Mm.\" "
+        "no longer create empty chat bubbles or trigger unnecessary replies.",
+        "No leaked internal reasoning: Jarvis no longer narrates its own thinking in the third person "
+        "before calling tools.",
+    ]},
     {"version": "0.13.2", "date": "2026-12-28", "items": [
         "Faster answers: after each reply Jarvis went through all your files again (28 seconds of work on this PC) "
         "and searched them before each answer (up to a second). Now only changed files are read, and the search "
