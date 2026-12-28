@@ -93,6 +93,21 @@ function showVoice(voice, language) {
 /* Trying the live line again is offered between two sentences only. */
 function showRetry() {
   $("call-retry").hidden = !(call.path === "Taking turns" && call.state === "listening");
+  showWhy();
+}
+
+/* Why this call takes turns, in words, for as long as it does (openLine's error.reason). */
+const LINE_FAILED = {
+  pc_unreachable: "your PC didn't answer",
+  pc_busy: "Jarvis on your PC can't take a live call right now",
+  pc_refused: "your PC refused the live line",
+  no_route: "your phone and your PC found no direct way to each other",
+  no_route_in_time: "the live line didn't come up in time",
+};
+function showWhy() {
+  const turns = call.path === "Taking turns" || call.path === "Sending a voice message";
+  $("call-why").textContent = turns && call.why ? `No live line: ${LINE_FAILED[call.why] || "it couldn't be opened"}.` : "";
+  $("call-why").hidden = !$("call-why").textContent;
 }
 
 /* call.timeout, for the call that set it: a call that ended meanwhile is never woken by it. */
@@ -126,6 +141,7 @@ async function goLive(mine) {
     }, call.byName, call.abort?.signal);
   } catch (error) {
     if (!current()) return true;
+    call.why = error.reason || (error.status ? "pc_busy" : "pc_unreachable");
     call.away = !error.status; // no answer at all: the PC is off, asleep or out of reach
     if (call.byName) callState("calling", error.status ? error.message : "I can't reach your PC. I keep trying…");
     if (call.byName || error.status !== 403) return false;
@@ -138,6 +154,7 @@ async function goLive(mine) {
     call.live = line;
     call.mode = "live";
     call.away = false;
+    call.why = "";
     showPath("Live");
     if (call.byName) setTimeout(() => call.live === line && line.muted() && toast("Tap the screen once, so you can hear Jarvis."), 1000);
   }
@@ -455,6 +472,7 @@ async function startCall(byName = false) {
   call.on = true;
   call.byName = byName;
   call.told = call.away = false;
+  call.why = "";
   call.abort = new AbortController();
   $("call-settings").hidden = true;
   callHeard("");

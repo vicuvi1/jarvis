@@ -113,21 +113,70 @@ $("ink-actions").onclick = () => {
     }],
     ["Voice mode", () => $("ink-voice").click()],
     ["Search everything", () => document.querySelector(".rail [data-commands]").click()],
+    ["What did you just do?", () => showRecent()],
     ["Open tasks", () => { if ($("desk").hidden) $("tasks-button").click(); }],
     ["Review Growth", () => $("focus-growth").click()],
     ["Models & keys", () => openModels()]
   ]);
 };
 
+/* "What did you just do?": the last thing Jarvis finished, as the PC recorded it (ui/recent.py). */
+async function showRecent() {
+  const card = $("recent-card");
+  const found = state?.private ? null : await window.pywebview.api.recent().catch(() => null);
+  const none = !found || found.none;
+  $("recent-title").textContent = none ? "No recorded activity" : found.title;
+  $("recent-when").hidden = $("recent-result").hidden = none;
+  if (!none) {
+    const date = new Date(found.when * 1000);
+    const day = date.toDateString() === new Date().toDateString() ? "Today" : date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+    $("recent-when").textContent = `${day}, ${date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    $("recent-when").dateTime = date.toISOString();
+    $("recent-result").textContent = found.result;
+  }
+  const open = none ? null : found.open;
+  $("recent-open").hidden = !open;
+  if (open) {
+    $("recent-open").textContent = open.kind === "task" ? "Open the task" : "See it in Growth";
+    $("recent-open").onclick = () => {
+      card.hidePopover();
+      if (open.kind === "growth") return document.dispatchEvent(new CustomEvent("growth-receipt", { detail: open.id }));
+      openTask(String(open.id), true);
+    };
+  }
+  card.showPopover();
+  const box = $("ink-actions").getBoundingClientRect();
+  card.style.left = Math.max(8, Math.min(box.left, innerWidth - card.offsetWidth - 8)) + "px";
+  card.style.top = Math.max(8, Math.min(box.bottom + 5, innerHeight - card.offsetHeight - 8)) + "px";
+  (open ? $("recent-open") : $("recent-close")).focus();
+}
+$("recent-close").onclick = () => $("recent-card").hidePopover();
+$("recent-card").addEventListener("toggle", event => { if (event.newState === "closed") $("ink-actions").focus(); });
+
+/* Dot answers the talk button's own gesture. It is a picture: it never takes the pointer and
+   never starts or ends a recording. A quick tap or the keyboard: a blink. A hold: it leans in. */
 const heroDot = document.querySelector("#hero .ink-face");
-const heroTalk = $("talk");
-function pokeHeroDot() {
-  if (!heroDot) return;
+let dotDownAt = 0;
+function dotBlinks() {
   heroDot.classList.remove("ink-poke");
   void heroDot.offsetWidth;
   heroDot.classList.add("ink-poke");
   setTimeout(() => heroDot.classList.remove("ink-poke"), 600);
 }
-if (heroTalk && heroDot) {
-  heroTalk.addEventListener("pointerdown", pokeHeroDot);
+const dotHeld = on => heroDot.classList.toggle("ink-held", on);
+const heroTalk = $("talk");
+/* The owner pokes Dot, that is: presses the talk button it lies under. Dot leans in; the blink comes on a quick release. */
+function pokeHeroDot(event) {
+  if (event.button || heroTalk.disabled) return;  // a muted Dot is not pressed
+  dotDownAt = Date.now();
+  dotHeld(true);
 }
+heroTalk.addEventListener("pointerdown", pokeHeroDot);
+$("talk").addEventListener("pointerup", () => {
+  if (heroDot.classList.contains("ink-held") && Date.now() - dotDownAt <= TOO_SHORT_MS) dotBlinks();
+  dotHeld(false);
+});
+for (const gone of ["pointercancel", "lostpointercapture", "blur"]) $("talk").addEventListener(gone, () => dotHeld(false));
+$("talk").addEventListener("click", event => { if (event.detail === 0 && !$("talk").disabled) dotBlinks(); });
+window.addEventListener("blur", () => dotHeld(false));
+document.addEventListener("keydown", event => { if (event.key === "Escape") dotHeld(false); });

@@ -67,6 +67,9 @@ FACTS = {
     "on_ac": None, "mic": False, "call": False, "locked": False, "online": False, "cpu": 0, "free_memory_mb": 0,
     "free_disk_mb": 0, "new_evidence": False, "coverage": {}, "private": False, "paused_until": None,
     "stopped": False, "active_ms_today": 0,
+    # source_watch.py: the fingerprint whose review got to its end ("" = none yet) and which time round the
+    # source has this fingerprint (A -> B -> A is the third), so a source that comes back is looked at again
+    "reviewed_digest": "", "source_generation": "",
 }
 JOB = ("id", "key", "type", "project", "source", "evidence", "policy", "period", "target", "why", "status",
        "created", "next_due_utc", "owner", "fence", "claimed", "lease_until", "attempt", "reason", "forced",
@@ -179,7 +182,8 @@ def _candidates(state: dict, now: float, facts: dict) -> list[dict]:
     rule = state["rules"]
     asked = {}
     since = facts["digest_since"]
-    if facts["source_digest"] and since is not None and now - since >= rule["digest_stable_mins"] * 60:
+    if (facts["source_digest"] and facts["source_digest"] != facts["reviewed_digest"] and since is not None
+            and now - since >= rule["digest_stable_mins"] * 60):
         asked["changed_files"] = (f"The changed files stayed the same for {rule['digest_stable_mins']} minutes", "")
     if facts["idle_secs"] >= rule["idle_mins"] * 60:
         asked["quick_check"] = (f"The PC has been idle for {rule['idle_mins']} minutes", "")
@@ -198,7 +202,8 @@ def _candidates(state: dict, now: float, facts: dict) -> list[dict]:
     for kind in ORDER:
         if kind in asked:
             job = {"type": kind, "why": asked[kind][0], "project": facts["project"], "source": facts["source_digest"],
-                   "evidence": facts["evidence_digest"] if kind in USES_EVIDENCE else "", "policy": state["revision"], "period": _period(kind, now),
+                   "evidence": facts["evidence_digest"] if kind in USES_EVIDENCE else "", "policy": state["revision"],
+                   "period": str(facts["source_generation"]) if kind == "changed_files" else _period(kind, now),
                    "target": asked[kind][1]}
             found.append(job | {"key": _key(job)})
     return found
@@ -253,9 +258,9 @@ def _blocked(state: dict, now: float, facts: dict, kind: str) -> str:
     if quiet(rule, now, "review"):
         return f"Quiet hours until {rule['review_quiet_until']:02d}:00"
     if kind in ONLINE and not facts["online"]:
-        return "Waiting for the internet"
-    if kind in VISIBLE and facts["locked"]:
-        return "Waiting for the PC to be unlocked"
+        return "Waiting for the internet" if facts["online"] is False else "Can't tell whether the PC is online"
+    if kind in VISIBLE and facts["locked"] is not False:
+        return "Waiting for the PC to be unlocked" if facts["locked"] else "Can't tell whether the PC is unlocked"
     if kind not in HEAVY:
         return ""
     if facts["call"]:
@@ -391,6 +396,15 @@ def enqueue(store, now: float, job: dict, force: bool = False) -> dict:
          new["target"], new["why"], now, now, int(bool(force)), int(bool(force)), key))
     found = _jobs(store, "key=? AND status != 'cancelled' ORDER BY id DESC LIMIT 1", (key,))[0]
     return found | {"reused": added.rowcount == 0}
+
+
+def drop_stale_source(store, now: float, digest: str) -> int:
+    """The source changed: a "changed_files" job still waiting for another source is about files that are
+    gone. Returns how many were taken out of the queue."""
+    gone = store.execute("UPDATE jobs SET status='cancelled', outcome='cancelled', ended=?, reason=? "
+                         "WHERE status='queued' AND type='changed_files' AND source != ?",
+                         (now, "The source changed before this started.", digest))
+    return gone.rowcount
 
 
 def catch_up(store, now: float, facts: dict | None = None) -> list[dict]:

@@ -9,7 +9,7 @@
   const span = ms => ms < 1000 ? ms + " ms" : ms < 90000 ? Math.round(ms / 1000) + " s" : Math.round(ms / 60000) + " min";
   const many = (n, one, more) => n + " " + (n === 1 ? one : more);
   const word = text => String(text || "").replaceAll("_", " ");
-  let tab = "overview", revision = null, cursor = "", newest = 0;
+  let tab = "overview", revision = null, cursor = "", newest = 0, seenUpto = 0;
 
   function row(title, ...lines) {
     const box = make("div", "growth-row");
@@ -55,7 +55,7 @@
     room.dataset.tab = name;
     for (const one of $("growth-tabs").children) one.setAttribute("aria-selected", String(one.dataset.growthTab === name));
     for (const pane of ["activity", "versions", "connections"]) $("growth-" + pane).hidden = pane !== name;
-    ({overview, activity, versions, connections})[name]();
+    return ({overview, activity, versions, connections})[name]();
   }
 
   /* Overview */
@@ -102,11 +102,26 @@
     }
     const news = data.since_seen.items;
     newest = news.length ? news[0].id : 0;
-    $("growth-seen").hidden = !news.length;
+    const since = data.since;  // what happened since the owner last chose "Mark as seen" (plugins/growth/since.py)
+    seenUpto = since.upto;
+    $("growth-seen").hidden = !news.length && since.nothing;
     const quiet = "Nothing new since you last looked." + (data.last ? " Last review " + clock(data.last.ended) + "." : " No review has finished yet.") +
-      (data.next_due ? " Next check " + clock(data.next_due) + "." : "") + (data.blocks.length ? " Waiting: " + data.blocks.join(" ") : "");
-    $("growth-news").replaceChildren(...(news.length ? news.map(one => row(word(one.kind), one.words, clock(one.utc))) : [make("p", "", quiet)]),
-      ...(news.length ? [make("p", "", data.morning.words)] : []));
+      (since.next_check ? " Next eligible check " + clock(since.next_check) + "." : " No check is scheduled.") + (data.blocks.length ? " Waiting: " + data.blocks.join(" ") : "");
+    const receipt = runId => document.dispatchEvent(new CustomEvent("growth-run", {detail: runId}));
+    $("growth-since").replaceChildren(...(since.nothing ? [] : [
+      ...since.lines.map((line, place) => make("p", "", line.text + (place === 2 ? (since.next_check ? " Next eligible check " + clock(since.next_check) + "." : " No check is scheduled.") : ""))),
+      ...since.outcomes.filter(one => !["done", "no_change", "verified"].includes(one.outcome)).map(one =>
+        make("p", "growth-since-note", word(one.kind) + " · " + word(one.outcome) + (one.why ? " · " + one.why : ""))),
+      make("p", "growth-since-decision", since.primary ? since.primary.why : "Nothing needs a decision from you.")]));
+    const first = since.primary;
+    $("growth-since-actions").hidden = since.nothing;
+    $("growth-since-actions").replaceChildren(...[
+      first ? Object.assign(button(first.label, () => first.open === "receipt" ? receipt(first.run_id) : first.open === "activity" ? show("activity") :
+        document.querySelector("#growth .growth-card, #growth-ideas")?.scrollIntoView({block: "center"})), {className: "primary small"}) : null,
+      since.last_run ? button("Open the receipt", () => receipt(since.last_run)) : null,
+      since.compare ? button("Compare", () => show("versions")) : null,
+      since.nothing ? null : button("Later", () => { $("growth-since-actions").hidden = true; say("Kept for later. Nothing was marked as seen."); })].filter(Boolean));
+    $("growth-news").replaceChildren(...(since.nothing && !news.length ? [make("p", "", quiet)] : news.map(one => row(word(one.kind), one.words, clock(one.utc)))));
     const alerts = [data.paid_frozen, data.frozen, data.unsettled.length ? many(data.unsettled.length, "request has", "requests have") +
       " an unknown cost. Paid work waits until you say what it cost, in Activity." : "", data.stopped ? "Growth is stopped. Nothing new starts until you choose Go on." : ""];
     $("growth-alert").textContent = alerts.filter(Boolean).join(" ");
@@ -177,6 +192,7 @@
         (item.unknown_ms ? " · " + span(item.unknown_ms) + " unknown" : "") + " · " + (item.cost.attempts ? many(item.cost.attempts, "request", "requests") + ", " +
         dollars(item.cost.cash_microusd) + (item.cost.unresolved_microusd ? " + " + dollars(item.cost.unresolved_microusd) + " unknown" : "") : "no model")));
     const box = make("div", "growth-row");
+    box.dataset.run = item.run_id;
     box.append(head);
     head.onclick = async () => {
       const open = box.querySelector(".growth-receipt");
@@ -259,10 +275,23 @@
       ". Only version and help text were asked for; no prompt was sent." : "Detect only asks each tool for its version and help text. No prompt is sent.";
     $("growth-tools").replaceChildren(...(data.tools.length ? data.tools.map(tool => row(tool.title + " · " + word(tool.state) + (tool.version ? " · " + tool.version : ""),
       tool.state === "missing" ? "Not found on this PC." : tool.wording, tool.state === "missing" ? "" : "Hand-off only: " + tool.why_handoff,
-      ...(tool.blockers || []).map(String), tool.disabled ? button("Allow again", async () => { const made = await ask("adapter_enable", {name: tool.name}, true); if (made) drawConnections(made); }) : null)) :
+      ...(tool.blockers || []).map(String), tool.disabled ? button("Allow again", async () => { const made = await ask("adapter_enable", {name: tool.name}, true); if (made) drawConnections(made); }) : null,
+      button("Could it review?", async () => { const made = await ask("agent_check", {name: tool.name}, true); if (made) drawConnections(made); }))) :
       [make("p", "", "Not looked for yet.")]),
       ...(data.backend.why !== undefined ? [make("p", "", data.backend.verified ? "A closed-off place to run code was found (" + data.backend.kind + ")." :
         "No closed-off place to run code: " + data.backend.why)] : []));
+    const agent = data.agent;  // the answer to "Could it review?": every condition in words, and the brief to paste by hand
+    $("growth-agent").hidden = !agent;
+    if (agent) {
+      const copy = button("Copy the brief", async () => {
+        $("growth-agent-said").textContent = await window.pywebview.api.copy_text(agent.handoff) ? "Copied. Paste it into " + agent.title + " yourself." : "Windows didn’t let Jarvis use the clipboard.";
+      });
+      $("growth-agent").replaceChildren(make("strong", "", agent.would_start ? agent.title + " could review now. It still asks you first." :
+        agent.title + " can’t review by itself yet. Nothing was started."),
+        ...agent.gates.map(one => make("p", "", (one.ok ? "Yes · " : "Missing · ") + one.gate + ": " + one.why)),
+        copy, Object.assign(make("span", "", ""), {id: "growth-agent-said"}));
+      $("growth-agent-said").setAttribute("role", "status");
+    }
     const profile = data.assignments.profile;
     $("growth-profile").textContent = profile.title + " · at most " + dollars(profile.limits.run) + " a run, " + dollars(profile.limits.day) + " a day, " + dollars(profile.limits.month) + " a month";
     $("growth-who").replaceChildren(...data.assignments.roles.map(role => {
@@ -300,7 +329,7 @@
     const all = [...$("growth-tabs").children], at = all.indexOf(document.activeElement);
     all[(at + (event.key === "ArrowRight" ? 1 : all.length - 1)) % all.length].focus();
   };
-  $("growth-seen").onclick = async () => { if (await ask("seen", {upto: newest}, true)) overview(); };
+  $("growth-seen").onclick = async () => { if (await ask("seen", {upto: newest, events: seenUpto}, true)) overview(); };
   $("growth-line-open").onclick = () => show("activity");
   $("growth-schedule").ontoggle = () => { if ($("growth-schedule").open) day(); };
   $("growth-tomorrow").onclick = async () => { if (await ask("pause_until_tomorrow", null, true)) { say("Paused until tomorrow."); day(); } };
@@ -343,6 +372,21 @@
     show("overview");
   });
   document.addEventListener("privacy-changed", () => { $("growth-tabs").hidden = $("growth-over").hidden = true; });
+  /* One run's receipt, opened in Activity ("Open the receipt" and the decision in "Since you left"). */
+  document.addEventListener("growth-run", async event => {
+    await show("activity");
+    $("growth-tabs").hidden = false;
+    const head = [...$("growth-runs").children].find(box => box.dataset.run === event.detail)?.querySelector(".growth-open");
+    if (head?.getAttribute("aria-expanded") === "false") head.click();
+    (head || $("growth-tabs").querySelector("[aria-selected=true]"))?.focus();
+  });
+  /* "What did you just do?" (focus.js) leads here when the last thing was a review: "Since you left". */
+  document.addEventListener("growth-receipt", async () => {
+    $("growth-button").click();
+    await show("overview");
+    $("growth-since-heading").scrollIntoView({block: "start"});
+    $("growth-since-heading").focus({preventScroll: true});
+  });
   /* At every start: wear the spacing change that is switched on, and tell the PC that the room shows it. */
   window.addEventListener("pywebviewready", async () => {
     const data = await ask("pack_active");

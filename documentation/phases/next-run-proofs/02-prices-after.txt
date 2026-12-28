@@ -1,0 +1,5 @@
+fits({'price': '€100 + €25 fee'}, {'max_price': 110}) -> False   judge -> ('outside', '125 in total is over your limit of 110')
+fits({'price': '2 people at 65 each'}, {'max_price': 100}) -> False   judge -> ('outside', '130 in total is over your limit of 100')
+fits({'price': 'unknown'}, {'max_price': 100}) -> False   judge -> ('unverified', "the price isn't definite (“unknown”)")
+fits({'price': '50'}, {'max_price': 0}) -> False   judge -> ('outside', '50 in total is over your limit of 0')
+fits({'price': '€90–110'}, {'max_price': 100}) -> False   judge -> ('outside', '110 in total is over your limit of 100')

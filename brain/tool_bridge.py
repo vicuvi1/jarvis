@@ -188,7 +188,8 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=
 
     async def handler(params: FunctionCallParams):
         args = dict(params.arguments or {})
-        request_id = getattr(confirm, "request_id", "") or new_id()
+        asked_in = getattr(confirm, "request_id", "")
+        request_id = asked_in or new_id()
 
         async def resolve() -> str:
             try:
@@ -254,7 +255,8 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=
             await params.result_callback(f"Error: {SEE_SCREEN}")
             return
         result = await source.run_tool(full_name, args)
-        if hasattr(confirm, "ran"):
+        if hasattr(confirm, "ran") and getattr(confirm, "request_id", "") == asked_in:
+            # A result that comes back after the next question began is not that question's.
             confirm.ran.append((full_name, args, result))
         if result.image:
             params.context.transform_messages(without_pictures)

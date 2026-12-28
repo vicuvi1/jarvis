@@ -112,7 +112,8 @@ const jarvis = {
       stageWho = "";
       keepStageLine();
       finishAnswer(currentReply);
-      if (currentReply && document.body.classList.contains("ink") && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      if (currentReply && endedWell() && document.body.classList.contains("ink") && !document.hidden
+          && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         const reply = currentReply;
         reply.classList.add("ink-land");
         setTimeout(() => reply.classList.remove("ink-land"), 850);
@@ -392,9 +393,10 @@ function workCard(work) {
   if (work.kind === "background") return taskChip(work);
   const card = make("section", `work-card ${work.kind} ${work.status}`);
   const steps = make("ol", "steps");
-  steps.append(...work.steps.map(stepRow));
+  steps.append(...work.steps.map((step, index) => stepRow(step, index, work)));
+  if (!isOpen(work)) stepsOver(work);
   if (work.status === "working" && !work.steps.some((step) => step.status === "running")) {
-    steps.append(stepRow({ title: work.steps.length ? "Working out what's next" : "Planning the job", detail: "", status: "running" }));
+    steps.append(stepRow({ title: work.steps.length ? "Working out what's next" : "Planning the job", detail: "", status: "running" }, "next" + work.steps.length, work));
   }
   card.append(steps);
   if (work.result && work.status !== "working") {
@@ -414,8 +416,29 @@ function workCard(work) {
   return card;
 }
 
-function stepRow(step, index) {
+/* Dot hops onto a step once, when that step begins. A later picture of the same step (its seconds
+   moved on) keeps Dot where it is: the key is the task and the step, never the text or the time. */
+const stepsBegun = new Map();
+function stepBegins(row, key) {
+  const since = stepsBegun.get(key);
+  if (since === undefined) return stepsBegun.set(key, performance.now());
+  row.classList.add("arrived");
+  row.style.setProperty("--since", ((performance.now() - since) / 1000).toFixed(2) + "s");
+}
+function stepsOver(work) {
+  for (const key of [...stepsBegun.keys()]) if (key.startsWith(work.id + ":")) stepsBegun.delete(key);
+}
+
+/* Whether the answer that just ended is one to be glad about: not cut off, failed or unsure. */
+function endedWell() {
+  const work = works.now;
+  return !outcome && document.body.dataset.state !== "error"
+    && !(work && ["failed", "cancelled", "uncertain", "partial"].includes(work.status));
+}
+
+function stepRow(step, index, work) {
   const row = make("li", "step " + step.status);
+  if (work && step.status === "running") stepBegins(row, `${work.id}:${step.id ?? index}`);
   const label = String(step.title || "");
   row.dataset.action = /^(read|reading|open|opened|edit|edited|write|wrote|inspect|check)\b.*\bfile\b|^(read|reading|open file|edit file|write file)\b/i.test(label) ? "file"
     : /^(run|ran|running|terminal|command)\b/i.test(label) ? "command"

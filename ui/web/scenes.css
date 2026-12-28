@@ -376,13 +376,18 @@ body.focus.ink .message.jarvis.ink-land::before {
   body.focus.ink .work-card.now .step.running[data-action=search]::before {
     animation: ink-hop .38s ease-out, ink-search 1.4s .38s ease-in-out infinite;
   }
+  /* The same step drawn again (stepBegins in app.js): no second hop, and the loop goes on where it was. */
+  body.focus.ink .work-card.now .step.running.arrived::before { animation: ink-peek 1.5s calc(.38s - var(--since)) ease-in-out infinite; }
+  body.focus.ink .work-card.now .step.running.arrived[data-action=file]::before { animation: ink-read 1.35s calc(.38s - var(--since)) ease-in-out infinite; }
+  body.focus.ink .work-card.now .step.running.arrived[data-action=command]::before { animation: ink-type .72s calc(.38s - var(--since)) ease-in-out infinite; }
+  body.focus.ink .work-card.now .step.running.arrived[data-action=search]::before { animation: ink-search 1.4s calc(.38s - var(--since)) ease-in-out infinite; }
   body.focus.ink .work-card.now .step.running .ink-file {
     background: linear-gradient(100deg, var(--surface-2) 30%, #72d0ff2b 50%, var(--surface-2) 70%) 100% 0 / 240% 100%;
-    animation: ink-scan 1.6s ease-in-out infinite;
+    animation: ink-scan 1.6s calc(0s - var(--since, 0s)) ease-in-out infinite;
   }
   body.focus.ink #orbit-writing::before { animation: ink-peek .85s infinite ease-in-out; }
   body.focus.ink .message.jarvis.ink-land::before { animation: ink-done .8s ease-out both; }
-  body.ink .step.running .step-head b { animation: ink-breathe 1.8s ease-in-out infinite; }
+  body.ink .step.running .step-head b { animation: ink-breathe 1.8s calc(0s - var(--since, 0s)) ease-in-out infinite; }
   body.focus.ink:not(.at-home)[data-state=thinking] #headline::before { animation: ink-bob 1.15s ease-in-out infinite; }
   body.focus.ink:not(.at-home)[data-state=speaking] #headline::before { animation: ink-say .42s ease-in-out infinite alternate; }
   body.focus.ink:not(.at-home)[data-state=listening] #headline::before { transform: scale(calc(1 + var(--level,0)*.22)); transition: transform .08s; }
@@ -460,9 +465,17 @@ body.ink #desk .look-work .task-ring svg { display: none; }
 body.ink #desk .look-work .task-ring::before { margin: 3px; }
 body.focus.ink #hero .ink-face {
   width: clamp(58px, 10vh, 96px); height: auto; aspect-ratio: 1; position: absolute;
-  pointer-events: none;
+  pointer-events: none; /* a picture: the talk button over it takes the pointer */
   box-shadow: 0 0 36px var(--dot-glow), inset 0 1px 6px #ffffff33;
 }
+body.focus.ink #hero .ink-face.ink-held { transform: scale(.88, .82); box-shadow: 0 0 0 7px var(--dot-glow), inset 0 1px 6px #ffffff33; }
+body.focus.ink[data-state=error] #hero .ink-face { box-shadow: 0 0 0 2px var(--dot-error), 0 0 36px var(--dot-glow); }
+.recent-card { position: fixed; inset: auto; box-sizing: border-box; margin: 0; width: min(340px, calc(100vw - 16px)); padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-float); }
+.recent-card h3 { margin: 0 0 6px; font-size: var(--fs-small); color: var(--muted); font-weight: 600; }
+.recent-card p { margin: 0 0 4px; overflow-wrap: anywhere; }
+.recent-card #recent-title { font-weight: 600; }
+.recent-card time { display: block; margin-bottom: 4px; font-size: var(--fs-small); color: var(--muted); }
+.recent-card .setting-actions { margin-top: 10px; }
 body.focus.ink .mic-health-pill {
   display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 3px 10px;
   border-radius: 999px; font-size: 12px; font-weight: 500; letter-spacing: .01em;
@@ -490,6 +503,7 @@ body.ink #growth-tabs [aria-selected=true] { box-shadow: inset 0 -2px var(--acce
   body.ink #desk .look-work .task-ring::before, body.ink-stage[data-state=listening] #stage-state::before { animation: ink-peek 1.6s ease-in-out infinite; }
   body.ink[data-state=idle] #hero .ink-face { animation: ink-arrive .62s ease-out both; }
   body.ink #hero .ink-face.ink-poke { animation: ink-poke .55s ease-out !important; }
+  body.focus.ink #hero .ink-face.ink-held { animation: none; transition: transform .08s; }
   body.focus.ink[data-state=listening] #hero .ink-face { transform: scale(calc(1 + var(--level,0)*.18)) rotate(-8deg); transition: transform .08s; }
   body.ink[data-state=speaking] #hero .ink-face, body.ink-stage[data-state=speaking] #stage-state::before { animation: ink-say .42s ease-in-out infinite alternate; }
   body.ink[data-state=error] #hero .ink-face { animation: ink-shake .45s ease-in-out; }

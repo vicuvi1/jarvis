@@ -14,10 +14,25 @@ This file has no browser in it. Whoever runs the journeys hands in `run`, which 
 
 The installed app has no browser to drive, so there review(scope) says what it could not check;
 the journeys' results of the build come in through scope["journeys"] (the review manifest).
+Run from source, the review walks them itself, in another process (walk_apart): the script that
+this very checkout ships, with an invented profile, no keys in its environment and a time limit.
+Only for the checkout Jarvis runs from: a folder the owner chose is read, never run. A walk is
+kept by the content of the pages it showed, so the same pages are not walked twice, and a walk
+that can't happen says which journeys were skipped and when this content was last walked.
 
 A design idea ("design", an opinion) is kept apart from what failed, and names how it would be
 measured instead of claiming a gain.
 """
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
 from plugins.growth import findings
 
 DESKTOP = ((800, 720), (1440, 900))
@@ -386,6 +401,49 @@ def voice_and_microphone(run, build: str, size, reduced=False) -> list[dict]:
     return found
 
 
+# Journey 5: Dot, the Ink look's face on the start. It lies under the talk button, so it can only answer the
+# owner through that button's own gesture. Pressed where it is drawn: does the press reach the talk
+# button, and does Dot show that it noticed?
+DOT_SIZES = ((800, 800), (1154, 800), (1440, 800))
+
+
+def ink_dot(run, build: str, size, reduced=False) -> list[dict]:
+    page = run.desktop(*size, reduced=reduced)
+    found = []
+    try:
+        page.evaluate("chooseLook('ink')")
+        page.wait_for_timeout(50 if reduced else 750)  # Dot has arrived
+        box = page.locator("#hero .ink-face").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        under = page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.id || 'nothing with an id'", [x, y])
+        page.evaluate("window.calls.length = 0")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.wait_for_timeout(60)
+        noticed = page.evaluate("document.querySelector('#hero .ink-face').classList.contains('ink-held')")
+        page.mouse.up()
+        noticed = noticed or page.evaluate("document.querySelector('#hero .ink-face').classList.contains('ink-poke')")
+        pressed = page.evaluate("window.calls.some(call => call[0] === 'press')")
+        if not pressed:
+            found.append(findings.make(
+                "ink.dot.blocks_talk", "Ink start", build, "ui", "ui/web/focus.js",
+                f"A press in the middle of Dot didn't start the talk button (under the pointer: {under}).",
+                "The largest thing on the start looks like the place to press, and talking doesn't start there.",
+                "verified", "Let Dot take no pointer, so that the talk button under it is pressed.",
+                "A mouse press at Dot's centre calls press once.", scenario="press", evidence=[f"pressed at {at(size)}"]))
+        if not noticed:
+            found.append(findings.make(
+                "ink.dot.no_reaction", "Ink start", build, "ui", "ui/web/focus.js",
+                f"A press in the middle of Dot changed nothing about Dot (under the pointer: {under}).",
+                "Dot looks alive but doesn't answer its owner's touch.",
+                "verified", "Let Dot follow the talk button's own gesture: lean in while held, blink after a tap.",
+                "A mouse press at Dot's centre gives Dot the class ink-held or ink-poke.", scenario="reaction",
+                evidence=[f"pressed at {at(size)}"]))
+    finally:
+        run.close(page)
+    return found
+
+
 JOURNEYS = [
     {"id": "journey.find_openrouter", "area": "setup", "sizes": DESKTOP, "walk": find_openrouter,
      "what": "find OpenRouter from an empty profile by search and keyboard, reach Save, see a mistake"},
@@ -395,6 +453,8 @@ JOURNEYS = [
      "what": "a narrow phone: a call drops and comes back, the chat and back, End call with large text and long Romanian words"},
     {"id": "journey.voice_and_microphone", "area": "voice", "sizes": DESKTOP, "walk": voice_and_microphone,
      "what": "which microphone is used and why, what a dead one says, where a spoken answer goes"},
+    {"id": "journey.ink_dot", "area": "voice", "sizes": DOT_SIZES, "walk": ink_dot,
+     "what": "press Dot on the Ink start with a real mouse: the talk button starts and Dot shows it noticed"},
 ]
 
 
@@ -447,7 +507,130 @@ def review(scope: dict) -> dict:
         return {"findings": [one for one in handed.get("findings", []) if not findings.problems(one)],
                 "checked": [dict(one, reused=True, state="build") for one in handed.get("checked", []) if one.get("check") in mine],
                 "evidence": "build"}
+    why, last = "this app has no browser to drive", ""
+    if scope.get("root") and not running_checkout(scope["root"]):
+        why = "a folder you chose is read, never run; only the checkout Jarvis runs from is walked"
+    if running_checkout(scope.get("root")):
+        root, cache = Path(scope["root"]), scope.get("cache")
+        mark = content_mark(root)
+        kept = cache.get(f"journeys:{area}:{mark}") if cache is not None else None
+        if kept:  # the same pages as at that walk: nothing new to see
+            when = f"{datetime.fromtimestamp(kept['at']):%Y-%m-%d %H:%M}"
+            return {"findings": kept["findings"], "evidence": "runtime", "journeys": 0,
+                    "checked": [dict(one, reused=True, state="reused", what=f"{one['what']} (walked {when}, the pages are the same)")
+                                for one in kept["checked"]]}
+        try:
+            walked = walk_apart(root, area, scope)
+        except NotWalked as problem:
+            why = str(problem)
+            before = cache.get("journeys:last") if cache is not None else None
+            last = (f" These pages were never walked as they are now; the last walk was {datetime.fromtimestamp(before['at']):%Y-%m-%d %H:%M}, "
+                    "of other content." if before else " These pages were never walked.")
+        else:
+            if cache is not None and not any(state_of(one) != "checked" for one in walked["checked"]):
+                cache[f"journeys:{area}:{mark}"] = {"at": time.time(), "findings": walked["findings"], "checked": walked["checked"]}
+                cache["journeys:last"] = {"at": time.time(), "mark": mark}
+            return walked | {"evidence": "runtime"}
     return {"findings": [], "evidence": "runtime",
-            "checked": [{"check": journey["id"], "what": f"not walked: this app has no browser to drive ({journey['what']})", "reused": False,
+            "checked": [{"check": journey["id"], "what": f"not walked: {why} ({journey['what']}).{last}", "reused": False,
                          "state": "skipped"}
                         for journey in JOURNEYS if area in ("all", journey["area"])]}
+
+
+# Walking in another process
+
+WALK_SECS = 100  # the whole walk; a review's source has two minutes (reviews.SOURCE_SECS)
+SCRIPT = ("scripts", "review_journeys.py")
+SHOWN = ("ui/web", "plugins/companion/web")  # the pages a walk shows
+WALKERS = ("plugins/growth/ui_review.py", "scripts/review_journeys.py", "tests/desktop_page.py")
+SECRET_NAME = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL")
+PROFILE = ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME")
+
+
+class NotWalked(Exception):
+    """Why the journeys couldn't be walked now, in a few words for the room."""
+
+
+def running_checkout(root) -> bool:
+    """Is this the checkout Jarvis itself runs from? Only its own code is ever run for a walk."""
+    from plugins.growth import manifest
+
+    try:
+        return bool(root and manifest.RUNNING_FROM) and Path(root).resolve() == Path(manifest.RUNNING_FROM).resolve()
+    except OSError:
+        return False
+
+
+def content_mark(root: Path) -> str:
+    """A mark of everything a walk shows and is walked with: the same mark, the same walk."""
+    mark = hashlib.sha256()
+    files = [file for folder in SHOWN for file in sorted((root / folder).rglob("*")) if file.is_file()]
+    for file in files + [root / name for name in WALKERS]:
+        try:
+            mark.update(file.relative_to(root).as_posix().encode() + b"\0" + file.read_bytes())
+        except OSError:
+            continue
+    return mark.hexdigest()[:16]
+
+
+def walk_environment(profile: str) -> dict:
+    """What the walking process is given: no name that looks like a key or a login, and an empty,
+    invented profile in place of the owner's folders."""
+    kept = {name: value for name, value in os.environ.items() if not any(word in name.upper() for word in SECRET_NAME)}
+    return kept | dict.fromkeys(PROFILE, profile) | {"PYTHONDONTWRITEBYTECODE": "1"}
+
+
+def end_process(process):
+    """Ends the walk with every browser it started, and waits for them, so nothing is left behind."""
+    import psutil
+
+    try:
+        family = [*psutil.Process(process.pid).children(recursive=True), psutil.Process(process.pid)]
+    except psutil.Error:
+        family = []
+    for one in family:
+        try:
+            one.kill()
+        except psutil.Error:
+            pass
+    psutil.wait_procs(family, timeout=5)
+    process.wait(timeout=5)
+
+
+def walk_apart(root: Path, area: str, scope: dict) -> dict:
+    """The journeys, walked by this checkout's own script in a process of its own. Returns its answer
+    after checking its shape; raises NotWalked with the reason."""
+    script = root.joinpath(*SCRIPT)
+    if not script.is_file():
+        raise NotWalked("this checkout has no script that walks them")
+    stop = scope.get("stop") or (lambda: False)
+    until = min(time.monotonic() + WALK_SECS, scope.get("deadline") or float("inf"))
+    with tempfile.TemporaryDirectory(prefix="jarvis-walk-") as profile:
+        answer = Path(profile) / "answer.json"
+        process = subprocess.Popen([sys.executable, str(script), "--area", area, "--out", str(answer)], cwd=str(root),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                                   env=walk_environment(profile))
+        try:
+            while process.poll() is None:
+                if stop():
+                    raise NotWalked("the review had to stop")
+                if time.monotonic() >= until:
+                    raise NotWalked("the walk took too long")
+                time.sleep(0.2)
+        finally:
+            if process.poll() is None:
+                end_process(process)
+        if process.returncode:
+            raise NotWalked("no browser could be started here")
+        try:
+            walked = json.loads(answer.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise NotWalked("the walk gave no answer that can be read") from None
+    mine = {journey["id"] for journey in JOURNEYS if area in ("all", journey["area"])}
+    checked = [one for one in walked.get("checked", []) if isinstance(one, dict) and one.get("check") in mine
+               and isinstance(one.get("what"), str)] if isinstance(walked, dict) else []
+    if {one["check"] for one in checked} != mine:
+        raise NotWalked("the walk's answer doesn't cover the journeys")
+    return {"findings": [one for one in walked.get("findings", []) if not findings.problems(one)],
+            "checked": [{"check": one["check"], "what": one["what"][:400], "reused": False, "state": state_of(one)} for one in checked],
+            "journeys": sum(state_of(one) == "checked" for one in checked)}

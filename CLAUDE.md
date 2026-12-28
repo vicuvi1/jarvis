@@ -198,12 +198,17 @@ Haiku, easy to add many plugins over time.
 - Hub and phones (2026-12-26): a picture shared from a phone or Telegram carries `"session"` (the device id, "telegram") and the hub
   (`_shared_pictures`) gives it only to that session's next question. `scripts/restore.py` unpairs every phone in restored data
   (`core/backup.py` `unpair_restored_phones`): an older backup would pair an unpaired phone again. Tests: `tests/test_hub_devices.py`
+- A release is published only after its tests (`release.yml`: jobs `tests` = `tests.yml` as a reusable workflow on the tagged commit,
+  `installer`, `publish`): `scripts/release_gate.py` says yes only for a version tag whose tests ended "success" with tests, tag and
+  installer of one commit. "Run workflow" on a branch builds without publishing. Tests: `tests/test_release_gate.py`
 - Before a release (`scripts/check_phone_app.py`, used by `.github/workflows/release.yml`): exactly one `phone/Jarvis-<x.y.z>.apk`, not
-  newer than the release, its SHA-256 printed. `tests/test_release_evidence.py` also checks the inner parts of edge-tts that
+  newer than the release, its SHA-256 printed. The app must be built from the `android/` being released: `scripts/phone_app.py`
+  writes `Jarvis-<x.y.z>.json` beside it (source commit, tree of `android/`, tree of the phone page, SHA-256) and `built_from` compares;
+  an app without a record is judged by dates (`--app-commit`), never by its name. A changed phone page alone needs no rebuild. `tests/test_release_evidence.py` also checks the inner parts of edge-tts that
   `voice/edge.py` uses and that the installed package says the checkout's version. The `engine` test fixture ends what is
   scheduled (`settle`) before it closes the loop
 - A phone call's mode (`call.mode` in `plugins/companion/web/call.js`): "live" (the WebRTC line) or "turns"; when it has to take turns
-  the page says so once. The live page test asserts "live" before it waits for words, so a fallback fails at once
+  the page says so once. A failed try has `error.reason` (`live.js`) and `#call-why` says it in words (`LINE_FAILED`) beside "Try live again". The live page test asserts "live" before it waits for words, so a fallback fails at once
 - The yes card names the decision (`YES_KINDS` in `ui/web/activity.js`: heading and button per tool, else "Before I do this" /
   "Yes, do it"); a card that is gone never answers again (`answerConfirm`). `email_preview` ends with "No files attached…" when
   the email's words mention an attachment: `google__gmail_send` sends text only. Tests: `tests/test_decisions.py`
@@ -253,6 +258,10 @@ Haiku, easy to add many plugins over time.
   in `voice/speech.py` for offline bypass, timeout/error failover to a lazy local voice, and `LocalReplayFrame`
   replays (with `ReplyCache` and mood-aware instructions on OpenAI). Local phonetic delivery (`spoken_english`)
   runs only for local English voices, never for online or bilingual Romanian voices. The spoken text goes to the chosen cloud provider (documentation/privacy.md).
+  The ready-made connection (`EdgeVoice.prepare`, `_stream_on_ws`) uses inner parts of edge-tts (`WARM_NEEDS`), looked for once at
+  import (`WARM_MISSING`: then no socket is opened and every reply takes `_stream_plain`); the service's frames are read by our own
+  `binary_frame` / `text_frame`. Both ways share one first-audio deadline, and `last_path` says which was used and why not the warm
+  one (`SKIPPED`, the error's class name, ms lost; never words). Tests on a stand-in socket: `tests/test_edge_warm.py`
   Speech that breaks off (Phase 05): first audio must come within `FIRST_AUDIO_TIMEOUT` (2.5 s; metadata
   doesn't count), then gaps of at most `GAP_TIMEOUT` (3.0 s). Before any audio the local voice says the phrase
   once; after audio nothing is repeated by itself: the rest of that context stays local and the window
@@ -589,6 +598,9 @@ Each plugin = folder `plugins/<name>/` with:
 - Your own instant commands (`core/instant.py`, setting `instant_commands`, table `instant_ideas`): a sentence that led to one
   safe tool call with the same arguments three times is offered as instant in the talk log; the router then runs that tool without
   Claude, after every plugin's intents. Follow-ups ("and tomorrow?") reuse the last clock, weather or timer intent (`follow_up`)
+  Only the end of the very answer Claude gave counts: `RouterProcessor.model_turn` is (request id, sentence), set when a sentence
+  is left to Claude and cleared by every new turn and Stop; the engine calls `answered(request_id)`, and the bridge keeps a
+  tool's result in `confirm.ran` only while its own request is still the open one. Tests: `tests/test_instant_offer.py`
 - Why this AI: `assistant_end` carries `why` (`why()` in `brain/pipeline.py`); "not for questions like this" saves the kind in
   setting `never_upgrade`, which `choose` respects. Bus topic `"memories_used"`: which memories share words with the answer
 - Reviews: `briefing__evening` and `briefing__week` gather everything in one call; the settings `evening_review` and
@@ -715,6 +727,11 @@ Each plugin = folder `plugins/<name>/` with:
   dtmf, ask_user and end, wraps the other side as `<other_side>` data, and `guard` replaces
   commitments (and forbidden values, when given) before TTS; a forbidden fact never gets into the plan. Voicemail by its words (hang up, no message), 20 s silence, the
   minute cap. The summary's times must be recorded options (`only_recorded`). No audio is kept;
+  An offer is "fits", "outside" or "unverified" (`judge` in `brain/calls.py`, prices by `brain/prices.py`: Decimal, upper end of a
+  range, fees and tax added, "about", "from", a fee without an amount, another currency or "each" for unknown people are
+  unverified, never the cheaper reading). `option["fits"]` is True only for "fits"; the limit has `max_price` (0 is a limit),
+  `currency`, `price_for` (total | person) and `people`. An unverified option makes our own `plain_summary` the summary, and a
+  plan that may commit agrees to nothing until an option surely fits (`guard`). Tests: `tests/test_call_prices.py`
   transcripts 30 days. Real calls need Telnyx (setting `provider`, off by default); tests use
   `tests/calls/fake_business.py`. Calling Jarvis yourself is free: the companion's live call
 - Calls on WhatsApp and Viber (2026-12-25; plan field `via`, free, no Telnyx): same plan, yes, `CallSession`, guard and limits,
@@ -872,6 +889,12 @@ Each plugin = folder `plugins/<name>/` with:
   conversation. A question waiting for a yes stays visible in voice mode (`#confirm` in `duo.css`): keep that
   `holo.js` draws the hologram on one canvas (`#holo-light`) at the `.orb-place` that is shown, no WebGL; time stands still
   while the page rests. Channels are projects. What isn't needed all day is in `#more-menu`
+- Dot (the Ink look, `ui/web/focus.js`, `scenes.css`): the hero's `.ink-face` is a picture (`pointer-events: none`, aria-hidden); the
+  one talk target stays `#talk`. Dot only watches that button's own events (`ink-held` while held, `ink-poke` after a tap or the
+  keyboard) and never calls press or release. A running step hops once: `stepBegins` in `app.js` keys it by task and step id and
+  later pictures of the same step get `arrived` and `--since`. `endedWell()` decides whether an answer lands with a flourish.
+  "What did you just do?" (`showRecent`, API method `recent`, `ui/recent.py`): the last finished task, Growth run or tool call,
+  never thoughts, arguments or paths; `growth-receipt` (a document event) opens Activity at that run. Tests: `tests/test_dot.py`
 - A page in the place of the conversation (My things, Protocols, What I can do) opens through `showPage` (`app.js`), which closes
   the Make row; `holo.js` clears its canvas when its place isn't shown. "Didn't catch that" goes away after 8 s, other errors stay
   until the next turn. Tests: `tests/test_pages.py`
@@ -1006,6 +1029,25 @@ Each plugin = folder `plugins/<name>/` with:
 - The Growth room's four places (`ui/web/growth_center.js`, `plugins/growth/center.py`, actions in `center.ACTIONS`): Overview,
   Activity, Versions, Connections. A command may carry `operation_id` (repeat = first answer) and `expected_revision` (of
   `modes`); a folder only ever comes from Windows' picker (`ui/growth.py`). Tests: `tests/test_growth_center.py`
+- Which source Growth looks at (`plugins/growth/source_watch.py`, table `source_watch`): a fingerprint by content of the files a review may
+  read (`source_policy` purpose "rules"; untracked, deleted and renamed files count, git doesn't), taken once a minute by
+  `Watcher.scan_source` outside the room's lock (only changed files are hashed again). Seen, since when, generation (A -> B -> A is the
+  third) and the fingerprint whose review ended "done" are kept apart and outlive a restart. `pc_facts` only reads that state; what the
+  PC can't tell is None (`locked` off Windows, `new_evidence`), which the planner takes as the careful answer. A change takes back the
+  nudge and the queued job of the source before; a review of a source that moved meanwhile is not called reviewed. The schedule shows
+  only `center.DISPATCHED`. Tests through the real `GrowthPlugin.tick`: `tests/test_growth_source_watch.py`
+- A review from source walks the journeys itself (`ui_review.walk_apart`): this checkout's own `scripts/review_journeys.py` in another
+  process, no key-like names in its environment, an invented profile, 100 s, ended with its browsers on Stop. Only for the checkout
+  Jarvis runs from (`running_checkout`): a chosen folder is read, never run. A walk is kept by `content_mark` (the pages and the
+  walkers), so the same pages aren't walked twice; one that can't happen lists the skipped journeys and the last walk.
+  `journey.ink_dot` presses Dot with a real mouse (`ink.dot.no_reaction`, `ink.dot.blocks_talk`)
+- "Since you left" (the top of Growth's Overview; `plugins/growth/since.py`, `center.overview()["since"]`): three lines from the receipts
+  since the owner last chose "Mark as seen" (checks done of expected and what could not run; what changed, waits or was installed, with
+  findings that came and went and a verdict's numbers; the model's reported tokens, cash, unresolved, active and waiting time, the next
+  check), what didn't finish, and one decision (`decision`: a change that waits, an unknown cost, a new verified finding, a review that
+  could not finish). The cursor is the last acknowledged row of `run_events` (`seen.event`); looking never moves it. Each line names its
+  runs. A review after which a finding is gone ends "done" with `gone` in its payload, not "no_change". In `center.py` the module is
+  imported as `away`. Dot's "What did you just do?" leads here for a review. Tests: `tests/test_growth_since.py`
 - Modes (`plugins/growth/modes.py`): Off, Observe, Prepare, Review, Auto. Only Off and Observe can be chosen; the others say what
   they wait for (`missing`: a verified place to run untrusted code, a tool allowed to work unattended, a start-up check outside
   Growth). "Review Jarvis automatically" is Observe, never more. `may_go` is asked before every dispatch; `eligible` is the first
@@ -1018,6 +1060,15 @@ Each plugin = folder `plugins/<name>/` with:
   profile, `decide`/`simulate`; it never loosens `models.REMOTE_ENABLED`), `planner.py` (durable jobs with fences; the live tick
   only runs "watchlist" and "changed_files", `center.tick`), `grants.py` (read-only folders, copied snapshots), `watchlist.py`
   (GitHub releases with ETags, off by default)
+- "Could it review?" (Connections, `center.agent_check`, action `agent_check`): for one coding tool, every condition of a read-only
+  review with its own sentence (the tool as Detect found it in the last ten minutes, a closed-off place, a cost held at $0, a confined
+  launcher, the owner's go-ahead) and the brief to paste by hand. It starts and sends nothing; `mode_facts` keeps `connector` and
+  `launcher` False until they really exist. `runtimes.cancel` also says how many started processes go on (`left`); a zombie has ended
+- `scripts/growth_cycle.py` (by hand, never from the app): one whole workshop cycle on a made-up project with the real modules: the
+  frozen experiment, 30 baseline runs in the container, one request to a model on this PC only (any other address is refused; the
+  attempt and its tokens go into the ledger at 0), the returned file made into a patch, `candidates.submit`, 30 candidate runs,
+  `evaluate.verdict`, and nothing applied (`awaiting_approval`). It needs a Docker image named by digest and a local model server,
+  and fetches or starts neither. A run of it: `documentation/phases/next-run-06/cycle.jsonl`
 - Spacing packs (`versions.py`, folder `data/growth/versions`): the only thing Growth can switch on. A pack is numbers from
   `versions.TOKENS` (CSS variables `--growth-…` in `growth.css`) for one exact build; staged, approved for that digest, activated
   by pointer swap with `journal.json`, verified only when the page says it shows it (`pack_running`), reverted by `center.start`

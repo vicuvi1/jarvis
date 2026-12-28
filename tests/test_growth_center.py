@@ -1,13 +1,24 @@
 """The Growth room's four places on the real watcher (packets 01 to 04, 10, 11, 13): receipts for every review,
 coverage that says what it could not look at, the mode, the schedule, a spacing change with its undo, and the
 real page in a browser. A temporary profile, a pretend clock, no model and no network."""
+import json
 import time
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
-from plugins.growth import center, code_review, ledger, modes, planner, reviews, versions, watchlist
+from plugins.growth import (
+    center,
+    code_review,
+    handoff,
+    ledger,
+    modes,
+    planner,
+    reviews,
+    versions,
+    watchlist,
+)
 from tests.desktop_page import chromium, open_page, press
 from tests.test_growth_reviews import FOUND, room, view  # noqa: F401
 
@@ -217,7 +228,13 @@ def test_the_four_places_on_the_real_page(desk):
             page.set_default_timeout(4000)
             press(page, "#growth-button")
             expect(page.locator("#growth-modes [aria-checked='true']")).to_have_text("Observe")
-            expect(page.locator("#growth-news")).to_contain_text("Nothing new since you last looked")
+            # A review finished and found something since the owner last said "seen": that is told, with its numbers
+            expect(page.locator("#growth-since")).to_contain_text("Checked 2 of 2 checks in 1 review.")
+            expect(page.locator("#growth-since")).to_contain_text("1 new finding.")
+            expect(page.locator("#growth-since")).to_contain_text("No model was asked.")
+            expect(page.locator("#growth-since-actions button").first).to_have_text("Look at the new finding")
+            expect(page.locator("#growth-seen")).to_be_visible()
+            assert "Nothing new" not in page.inner_text("#growth-over")
             expect(page.locator("#growth-line-text")).to_contain_text("no request to a model")
             assert page.locator("#growth-cards > .growth-card").count() == 1, "what was here before is still on Overview"
             page.hover("#growth-modes button:has-text('Auto')")
@@ -259,3 +276,75 @@ def test_the_four_places_on_the_real_page(desk):
             assert errors == [], errors
             page.close()
         browser.close()
+
+
+# Could a coding tool review by itself? (ticket 06)
+
+def tools_found(store, now, state, backend=None, **more):
+    """What Detect would have noted: one tool in this state, and the place to run code."""
+    row = {"name": "opencode", "title": "OpenCode", "state": state, "version": more.get("version"), "blockers": more.get("blockers", [])}
+    store.execute("UPDATE detected SET at=?, tools=?, backend=?",
+                  (now, json.dumps([row]), json.dumps(backend or {"verified": False, "kind": "", "why": "Docker isn't running."})))
+
+
+def gate(answer, name):
+    return next(one for one in answer["gates"] if one["gate"] == name)
+
+
+def test_a_tool_that_is_not_there_is_named_as_missing_and_never_called_connected(room):  # noqa: F811
+    store, now = room.store, room.clock.now
+    answer = center.agent_check(store, now, "opencode")
+    assert answer["would_start"] is False and "choose Detect first" in gate(answer, "The tool")["why"]
+    tools_found(store, now, "missing")
+    answer = center.agent_check(store, now, "opencode")
+    assert gate(answer, "The tool") == {"gate": "The tool", "ok": False,
+                                       "why": "OpenCode isn't installed on this PC (no program named opencode was found)."}
+    assert gate(answer, "A closed-off place to run it")["why"] == "Docker isn't running."
+    assert answer["would_start"] is False and all(isinstance(one["why"], str) and one["why"] for one in answer["gates"])
+
+
+@pytest.mark.parametrize("state, more, said", [
+    ("needs_sign_in", {"version": "1.4.2"}, "nobody is signed in"),
+    ("policy_blocked", {"version": "1.4.2", "blockers": ["This version shows no --agent option."]}, "no --agent option"),
+    ("installed", {}, "its version is unknown"),
+])
+def test_each_reason_a_tool_cannot_be_used_has_its_own_sentence(room, state, more, said):  # noqa: F811
+    tools_found(room.store, room.clock.now, state, **more)
+    answer = center.agent_check(room.store, room.clock.now, "opencode")
+    assert said in gate(answer, "The tool")["why"] and answer["would_start"] is False
+
+
+def test_a_found_tool_with_a_closed_off_place_still_does_not_start_without_a_launcher_and_a_held_cost(room):  # noqa: F811
+    store, now = room.store, room.clock.now
+    tools_found(store, now, "untested", {"verified": True, "kind": "docker", "why": ""}, version="1.4.2")
+    answer = center.agent_check(store, now, "opencode")
+    assert gate(answer, "The tool")["ok"] and "never given a job" in gate(answer, "The tool")["why"]
+    assert gate(answer, "A closed-off place to run it") == {"gate": "A closed-off place to run it", "ok": True, "why": "Found (docker)."}
+    assert gate(answer, "A cost Jarvis can hold at $0")["ok"] is False
+    assert gate(answer, "A confined launcher in this build")["ok"] is False
+    assert answer["would_start"] is False, "found and sandboxed is not the same as allowed to run"
+    assert center.mode_facts(store)["connector"] is False and center.mode_facts(store)["launcher"] is False
+    assert store.execute("SELECT COUNT(*) FROM runtime_permits").fetchone()[0] == 0, "asking issues no permit"
+    assert store.execute("SELECT COUNT(*) FROM model_attempts").fetchone()[0] == 0, "and sends nothing"
+
+    tools_found(store, now - center.DETECT_SECS - 1, "untested", {"verified": True, "kind": "docker", "why": ""}, version="1.4.2")
+    stale = center.agent_check(store, now, "opencode")  # an old look is not trusted
+    assert not gate(stale, "The tool")["ok"] and not gate(stale, "A closed-off place to run it")["ok"]
+
+
+def test_the_brief_can_be_pasted_by_hand_and_holds_nothing_of_the_owner(room):  # noqa: F811
+    answer = center.agent_check(room.store, room.clock.now, "opencode")
+    brief = answer["handoff"]
+    assert brief.startswith("Brief for OpenCode (review)") and "Jarvis did not run this" in brief
+    assert "def average(numbers):" in brief and "Change nothing, run nothing" in brief
+    assert not handoff.SECRET.search(brief) and not handoff.MACHINE_PATH.search(brief)
+    with pytest.raises(ValueError):
+        center.agent_check(room.store, room.clock.now, "some-other-tool")
+
+
+def test_the_room_answers_could_it_review_through_its_own_action(room):  # noqa: F811
+    tools_found(room.store, room.clock.now, "missing")
+    page = room.watcher.page("agent_check", {"name": "opencode", "operation_id": "op-agent-1"})
+    assert page["agent"]["title"] == "OpenCode" and page["agent"]["would_start"] is False
+    assert [tool["name"] for tool in page["tools"]] == ["opencode"], "the Connections place is drawn along"
+    assert "agent_check" in center.COMMANDS

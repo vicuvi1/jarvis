@@ -1,0 +1,5 @@
+fits({'price': '€100 + €25 fee'}, {'max_price': 110}) -> True
+fits({'price': '2 people at 65 each'}, {'max_price': 100}) -> True
+fits({'price': 'unknown'}, {'max_price': 100}) -> True
+fits({'price': '50'}, {'max_price': 0}) -> True
+fits({'price': '€90–110'}, {'max_price': 100}) -> False

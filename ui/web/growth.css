@@ -98,3 +98,8 @@ body.at-growth:not(.simple, .desk-open) #growth > .growth-head { padding-right: 
 #growth .growth-pane .things-tools { flex-wrap: wrap; align-items: center; }
 @media (prefers-reduced-motion: reduce) { #growth .growth-receipt { transition: none; } }
 #growth .growth-row > button.idea { justify-self: start; }
+/* Since you left: three lines from the receipts, what didn't finish, and the one decision */
+#growth-since p { margin: 0 0 6px; overflow-wrap: anywhere; }
+#growth-since .growth-since-note { color: var(--muted); font-size: var(--fs-small); }
+#growth-since .growth-since-decision { margin-top: 10px; font-weight: 600; }
+#growth-since-actions { margin: 4px 0 12px; }
