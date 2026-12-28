@@ -5,6 +5,21 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.13.5", "date": "2026-12-28", "items": [
+        "Hardened Growth, approvals, and releases: Growth candidate screen checks now run through "
+        "a trusted Python harness with only candidate CSS overlaid; remote phone/Telegram approvals "
+        "require strict boolean answers and channel binding; Hub-side node invokes deduplicate by "
+        "request ID; and the GitHub updater skips withdrawn releases via metadata as well as withheld "
+        "build numbers.",
+        "Mesh-node migration note: remote device nodes now default to info-only capabilities and "
+        "store bearer tokens scoped per hub. Re-pair existing nodes once and pass --allow (for "
+        "example --allow find_file,lock) for any extra capabilities you want enabled on that device.",
+        "Ink & voice polish: Dot error state changes shape (color-blind-safe) and open approvals "
+        "show an amber outline ring; cursor gaze now tracks both the Home Dot and the chat-header "
+        "Dot accurately even at 200% text scale while respecting reduced-motion settings; added a "
+        "strictly local Ollama \"Local question\" dialog; and refined wired-headphone playback "
+        "drain timing plus Romanian Da/Nu safety in noise-filler filtering.",
+    ]},
     {"version": "0.13.4", "date": "2026-12-28", "items": [
         "Kimi-inspired Ink redesign: switched Ink to a pure monochrome charcoal palette (#111112 "
         "canvas, #141416 sidebar, #1C1C1F composer, neutral charcoal bubbles, and a crisp white "

@@ -2242,7 +2242,8 @@ def playback_guard(pair: str) -> float:
     if any(w in output for w in ("buds", "airpod", "bluetooth", "hands-free", "wh-", "wf-")):
         return POST_SPEAK_BT_GUARD_SECS
     if ("headphones" in output or "headset" in output) and any(
-            w in output for w in ("wired", "3.5mm", "realtek")) and "wireless" not in output:
+            w in output for w in ("wired", "3.5mm", "realtek", "high definition audio", "usb audio", "analog")
+    ) and "wireless" not in output:
         return 0.15
     return POST_SPEAK_BT_GUARD_SECS if "headset" in output else POST_SPEAK_GUARD_SECS
 

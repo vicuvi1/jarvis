@@ -164,3 +164,46 @@ async def test_node_response_must_come_from_the_requested_device():
 
     hub.register("owner", "PC", "pc", ["info"], send)
     assert (await hub.invoke("owner", "info", timeout=1))["result"] == "right"
+
+
+async def test_node_hub_deduplicates_retried_invoke_req_id():
+    from core.nodes import NodeHub
+
+    hub = NodeHub()
+    sent = []
+
+    async def send(request):
+        sent.append(request["id"])
+        hub.handle_message("owner", {"id": request["id"], "type": "result", "ok": True, "result": "once"})
+
+    hub.register("owner", "PC", "pc", ["info"], send)
+    first = await hub.invoke("owner", "info", timeout=1, req_id="req-fixed-1")
+    second = await hub.invoke("owner", "info", timeout=1, req_id="req-fixed-1")
+    assert first == second == {"ok": True, "result": "once", "data": None}
+    assert sent == ["req-fixed-1"]
+
+
+def test_release_metadata_withdrawn_marker_skips_bad_build():
+    from plugins.updates.release import read_release
+
+    assert read_release({"tag_name": "v0.13.9", "body": "Notes\n<!-- withdrawn -->"}) is None
+    assert read_release({"tag_name": "v0.13.9", "name": "v0.13.9 [withdrawn]", "body": "Notes"}) is None
+    assert read_release({"tag_name": "v0.13.9", "name": "v0.13.9", "body": "Clean release"}) is not None
+
+
+def test_playback_guard_wired_headphones_and_romanian_filler_safety():
+    from voice.engine import (
+        POST_SPEAK_BT_GUARD_SECS,
+        POST_SPEAK_GUARD_SECS,
+        is_noise_filler,
+        playback_guard,
+    )
+
+    assert playback_guard("Mic / Headphones (High Definition Audio)") == 0.15
+    assert playback_guard("Mic / Headphones (USB Audio Device)") == 0.15
+    assert playback_guard("Mic / Galaxy Buds3 Pro") == POST_SPEAK_BT_GUARD_SECS
+    assert playback_guard("Mic / Speakers (Realtek Audio)") == POST_SPEAK_GUARD_SECS
+    assert is_noise_filler("Da") is False
+    assert is_noise_filler("Nu") is False
+    assert is_noise_filler("Uh") is True
+

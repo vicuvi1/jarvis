@@ -203,20 +203,35 @@ class NodeHub:
         return None
 
     async def invoke(self, node_id: str, action: str, args: dict | None = None,
-                     timeout: float = DEFAULT_TIMEOUT_SECS) -> dict:
+                     timeout: float = DEFAULT_TIMEOUT_SECS, *, req_id: str | None = None) -> dict:
         """Send one authorized command to an online device node and await its reply."""
         sender = self._senders.get(node_id)
         if not sender:
             raise ConnectionError(f"Device {node_id} is offline.")
-        req_id = f"cmd-{secrets.token_hex(8)}"
+        seen = getattr(self, "_seen_invokes", None)
+        if seen is None:
+            seen = self._seen_invokes = {}
+        rid = req_id or f"cmd-{secrets.token_hex(8)}"
+        if req_id and rid in seen:
+            return seen[rid]
+        if req_id and rid in self._pending:
+            owner, existing = self._pending[rid]
+            if owner == node_id:
+                return await asyncio.wait_for(asyncio.shield(existing), timeout=timeout)
+            raise ValueError("Request ID already bound to another device.")
         loop = asyncio.get_running_loop()
         future: asyncio.Future = loop.create_future()
-        self._pending[req_id] = (node_id, future)
+        self._pending[rid] = (node_id, future)
         try:
-            await sender({"type": "invoke", "id": req_id, "action": action, "args": args or {}})
-            return await asyncio.wait_for(future, timeout=timeout)
+            await sender({"type": "invoke", "id": rid, "action": action, "args": args or {}})
+            result = await asyncio.wait_for(future, timeout=timeout)
+            if req_id:
+                seen[rid] = result
+                while len(seen) > 1024:
+                    seen.pop(next(iter(seen)))
+            return result
         finally:
-            self._pending.pop(req_id, None)
+            self._pending.pop(rid, None)
 
     def resolve(self, node_id: str, req_id: str, payload: dict) -> bool:
         """Complete a pending invoke() call when the device replies."""

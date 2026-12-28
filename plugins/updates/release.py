@@ -71,6 +71,13 @@ def with_token(headers: dict, token: str) -> dict:
 
 # Superseded releases without the corrected build/test gate, or missing merged fixes.
 WITHHELD = {(0, 12, 3), (0, 13, 0), (0, 13, 1)}
+WITHDRAWN_MARKERS = ("<!-- withdrawn -->", "[withdrawn]")
+
+
+def is_withdrawn(data: dict) -> bool:
+    """True when GitHub release metadata marks a release as withdrawn without needing a code change."""
+    hay = f"{data.get('name') or ''}\n{data.get('body') or ''}".lower()
+    return any(marker in hay for marker in WITHDRAWN_MARKERS)
 
 
 def read_release(data: dict) -> Release | None:
@@ -79,7 +86,7 @@ def read_release(data: dict) -> Release | None:
     a size and a SHA-256."""
     tag = str(data.get("tag_name", "")).strip()
     version = version_numbers(tag)
-    if not version or version in WITHHELD or data.get("draft") or data.get("prerelease"):
+    if not version or version in WITHHELD or data.get("draft") or data.get("prerelease") or is_withdrawn(data):
         return None
     release = Release(version, tag, notes=str(data.get("body") or "").strip()[:LONGEST_NOTES],
                       published=str(data.get("published_at") or "")[:10])

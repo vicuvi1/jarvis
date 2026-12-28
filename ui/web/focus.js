@@ -157,7 +157,11 @@ if (heroBox && heroDot) {
     target = next;
     bounds ||= target.getBoundingClientRect();
     if (!bounds.width) { bounds = null; return; }
-    const dx = (x - bounds.left - (home ? bounds.width / 2 : 9)) / 260;
+    const dotCenter = home
+      ? bounds.width / 2
+      : (parseFloat(getComputedStyle(headline).paddingLeft) || 0) +
+        (parseFloat(getComputedStyle(headline, "::before").width) || 18) / 2;
+    const dx = (x - bounds.left - dotCenter) / 260;
     const dy = (y - bounds.top - bounds.height / 2) / 220;
     const offset = (n, scale) => (Math.max(-1, Math.min(1, n)) * scale).toFixed(1) + "%";
     target.style.setProperty("--eye-x", offset(dx, 6));
