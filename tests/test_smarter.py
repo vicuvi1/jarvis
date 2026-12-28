@@ -105,6 +105,7 @@ async def test_jarvis_offers_and_makes_it_instant_by_voice(jarvis):  # noqa: F81
     manager.db.execute("INSERT INTO instant_ideas VALUES ('is it fine', 'quick__calculate', '{}', 2, ?, 0)",
                        (json.dumps(["2026-12-01"]),))
     processor.last_question = "Is it fine?"
+    processor._pending_instant_check = True  # as after a question that went to Claude (0.12.2)
     processor.confirm.ran = [("quick__calculate", {}, SimpleNamespace(
         content="Yes", is_error=False, untrusted=False, image=None))]
     await processor.answered()
