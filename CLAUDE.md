@@ -1022,6 +1022,29 @@ Each plugin = folder `plugins/<name>/` with:
   `versions.TOKENS` (CSS variables `--growth-…` in `growth.css`) for one exact build; staged, approved for that digest, activated
   by pointer swap with `journal.json`, verified only when the page says it shows it (`pack_running`), reverted by `center.start`
   at the second start without that. Never accept text, CSS, HTML or a URL in a pack
+- Growth sees a change of the source by its files (0.13.0, `plugins/growth/source_watch.py`): a fingerprint of every file the code check
+  would read (path + content hash; untracked, removed, renamed, CSS and Kotlin count; Git is not asked). Only the minute timer moves it
+  (`Watcher.look_at_source`); a preview never does. "observed" and "reviewed" are kept apart; an unfinished look is "unknown" and changes
+  nothing. `GrowthPlugin.pc_facts` reports only what was observed (locked, online, today's active time): never put a guess there
+- The minute timer's own jobs (`center.plan` with the lock, `carry_out` without it, `finished`): watchlist, changed files, candidate. A job
+  queued before a crash or whose lease ran out is claimed like any other. Between two requests `Watcher.halted(revision)` is asked
+- Growth's eyes (`plugins/growth/screens.py`): the journeys run in a browser process of its own on a copy of the source (`scripts/
+  review_journeys.py --offline`: every request ends at a dead proxy), with its own empty settings folders and no keys. Only from source with
+  Playwright; else `available` says what is missing and the review says "0 of 4 screens tested" (`screens.tested`, always shown). A walk that
+  broke is "failed" and clears nothing. A candidate is never run: only its `.css` files of the two page folders are laid over the copy
+- From a finding to a candidate (`coordinator.py`, `prepare.py`): started only by the planner job "candidate", from mode Prepare on. The
+  worker is the reviewer the owner chose, only if it runs on this PC, and gets text and gives text (`reviewer.transmit`, one receipt per
+  request); coding tools stay hand-off only. A stylesheet candidate is judged by walking the same journeys before and after
+  (`screens.compare`); a Python one by pytest in Docker with the owner's exact image. Ready means "read it and export it as a patch"
+  (`coordinator.decide`, Documents › Jarvis › Growth patches): Jarvis never applies a candidate. One finding is prepared once
+- What a higher mode needs is worked out (`coordinator.facts`), never a constant: a place to try a candidate, a worker that has already
+  answered here, the start-up check, and for Auto three ready candidates over a week, an undo the owner saw and no unknown cost
+- `core/change_lock.py` is the one lock of the updater and Growth; `core/growth_start.py` runs in `main()` before any plugin and undoes a
+  change that never reported from the files alone (`--no-growth-changes`, the tray's undo); `versions.adopt` writes it down later.
+  `plugins/growth/promotion.py` is the only caller of `versions.activate` (a test checks): keep it that way
+- `matrix.py`: the eleven areas with last run, last pass and why skipped (six have no check yet and say so); every second idle review
+  takes the area that waited longest (`Watcher.idle_area`). Rule events (shown, adopted, dismissed, fixed) make a rule the owner keeps
+  dismissing rank last, never vanish. `cues.py`: opt-in sounds through winsound. The phone's read-only report: `GET /api/growth`
 - Plugins never import Pipecat. The bridge in `brain/` adapts them.
 
 PluginManager:

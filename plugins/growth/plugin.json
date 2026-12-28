@@ -22,6 +22,49 @@
       "default": 0,
       "min": 0,
       "max": 23
+    },
+    "cues": {
+      "type": "boolean",
+      "title": "Sounds for Growth's milestones",
+      "description": "A soft tick when a review you asked for starts, a short warm sound when a change was verified, a low tap when one was undone, two ticks when something waits for you. Never while you or Jarvis talk, during a call, in private chat or while the PC is locked.",
+      "default": false
+    },
+    "cue_volume": {
+      "type": "integer",
+      "title": "How loud the sounds are (percent)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    "cue_quiet_from": {
+      "type": "integer",
+      "title": "No sounds from (hour)",
+      "description": "No sound between this hour and the one below. The same hour twice: no such time.",
+      "default": 22,
+      "min": 0,
+      "max": 23
+    },
+    "cue_quiet_until": {
+      "type": "integer",
+      "title": "No sounds until (hour)",
+      "default": 8,
+      "min": 0,
+      "max": 23
+    },
+    "cue_requests": {
+      "type": "boolean",
+      "title": "A sound when a review you asked for starts",
+      "default": true
+    },
+    "cue_changes": {
+      "type": "boolean",
+      "title": "A sound when a change was verified or undone",
+      "default": true
+    },
+    "cue_needs_you": {
+      "type": "boolean",
+      "title": "A sound when something waits for you",
+      "default": true
     }
   }
 }

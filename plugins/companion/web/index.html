@@ -138,6 +138,15 @@
       <div id="approvals" class="needs"></div>
       <h2>Background tasks</h2>
       <ul id="jobs" class="rows"></ul>
+      <h2 id="growth-title" hidden>Growth</h2>
+      <div id="growth" class="growth" hidden>
+        <b id="growth-mode"></b>
+        <p id="growth-words"></p>
+        <p id="growth-coverage"></p>
+        <p id="growth-waiting"></p>
+        <small id="growth-synced"></small>
+        <button type="button" id="growth-pause">Pause until tomorrow</button>
+      </div>
     </section>
 
     <section id="tab-control" class="place page" hidden>
@@ -203,7 +212,7 @@
         <button type="button" id="copy-token">Copy token</button></div>
       <div class="option"><div><b>Automation template</b><small>Ready-made URL, header &amp; JSON body for iOS Shortcuts / MacroDroid.</small></div>
         <button type="button" id="copy-bridge">Copy setup</button></div>
-      <p class="hint">Your PIN is asked before sleep, switches, protocols, seeing the screen and every yes or no. To change it, disconnect and connect again.</p>
+      <p class="hint">Your PIN is asked before sleep, switches, protocols, seeing the screen, pausing Growth and every yes or no. To change it, disconnect and connect again.</p>
       <button type="button" id="disconnect" class="danger wide">Disconnect this phone</button>
     </section>
   </main>

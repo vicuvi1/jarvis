@@ -58,7 +58,7 @@ def cards(findings: list[dict], groups: list[dict]) -> list[dict]:
 
 def top(made: list[dict], most: int = 3) -> tuple[list[dict], list[dict], list[dict]]:
     """(the first ones, the rest of what is a problem, the opinions)."""
-    problems = sorted((card for card in made if card["sure"]), key=lambda card: (-card["sure"], not card["new"], -card["weight"]))
+    problems = sorted((card for card in made if card["sure"]), key=lambda card: (card.get("penalty", 0), -card["sure"], not card["new"], -card["weight"]))
     seen, single = set(), []
     for card in problems:  # one cause once: the surest one of it
         if card["cause"] not in seen:

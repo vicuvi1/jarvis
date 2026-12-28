@@ -5,6 +5,26 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.13.0", "date": "2026-12-27", "items": [
+        "Growth notices when the source it runs from changed, from the files themselves: a second edit, a new file "
+        "Git doesn't know yet, a removed file or a stylesheet all count, and the review waits until they stayed the "
+        "same for ten minutes.",
+        "Growth can look at its own screens: when Jarvis runs from its source with a browser driver, the four "
+        "journeys are walked in a separate browser that reaches nothing. Overview always says how many screens were "
+        "tested, also when it is none, and why.",
+        "From the mode Prepare on, one verified finding becomes one candidate: a model on this PC drafts a small "
+        "change as text, Jarvis rebuilds it apart from your source, walks the same screens before and after, and "
+        "shows both. You can export it as a patch file or say no; Jarvis never applies it.",
+        "Prepare, Review and Auto now say what each really waits for, worked out from what is on this PC. Auto "
+        "stays unavailable until a week of ready candidates and an undo you have seen.",
+        "A start-up check outside Growth undoes a spacing change that never showed it works, also when Growth "
+        "cannot open. The tray has Growth's status, Pause until tomorrow, Stop now and that undo. An update of "
+        "Jarvis and a change of Growth's never run at the same time.",
+        "Overview shows eleven areas with when each was last checked; six have no check yet and say so. A kind of "
+        "suggestion you keep answering with Never is shown after the others.",
+        "Pause until tomorrow now also holds back the reviews. Optional short sounds for Growth's milestones "
+        "(off by default), and a read-only Growth report on the phone's Tasks place.",
+    ]},
     {"version": "0.12.0", "date": "2026-12-27", "items": [
         "The Growth room has four places: Overview, Activity, Versions and Connections. Overview shows what is new "
         "since you last looked, the mode Growth is in, what the last review could and could not look at, and the "

@@ -16,7 +16,7 @@ from core.clipboard import set_clipboard_text
 from core.db import log_tool_call
 
 ACTIONS = {"home", "look", "player", "volume", "mute", "play", "mode", "lock", "sleep", "light", "switch",
-           "protocol", "screen", "clipboard", "open"}
+           "protocol", "screen", "clipboard", "open", "growth_pause"}
 ONLY_LOOKS = {"home", "look"}
 PLAYER_ACTIONS = ("play", "pause", "next", "previous")
 SLEEP_IN_SECS = 10
@@ -159,6 +159,15 @@ class PhoneControl:
 
     async def open(self, url: str) -> str:
         return await self.tool("system__open_website", {"url": str(url)})
+
+    async def growth_pause(self) -> str:
+        """Growth starts nothing new until tomorrow, like the same button in its room. It can't be undone from the phone."""
+        watcher = self.plugin("growth").watcher
+        if not watcher.enabled():
+            raise CantDo("Growth is off.")
+        if (await asyncio.to_thread(watcher.page, "pause_until_tomorrow")).get("private"):
+            raise CantDo("Private chat is on at the PC.")
+        return "Growth is paused until tomorrow."
 
     async def tool(self, name: str, args: dict) -> str:
         """Another plugin's "safe" tool."""

@@ -307,6 +307,12 @@ a.button { display: flex; align-items: center; justify-content: center; backgrou
 .page { overflow-y: auto; overscroll-behavior: contain; display: block; padding: 6px var(--edge) calc(28px + var(--safe-bottom)); }
 .page h2 { margin: 30px 0 8px; color: var(--muted); font-size: var(--fs-small); font-weight: 600; }
 .page > h2:first-child, .page > .needs:empty + h2 { margin-top: 10px; }
+.growth { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--hairline); border-radius: var(--r-lg); background: var(--surface-1); }
+.growth b { font-weight: 600; }
+.growth p { overflow-wrap: anywhere; }
+.growth small { color: var(--muted); font-size: var(--fs-small); }
+.growth.old small { color: var(--warning); }
+.growth button { justify-self: start; }
 .rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 56px; padding: 8px 0; border-top: 1px solid var(--hairline); }
 .rows li:first-child { border-top: 0; }
 .rows .empty { display: block; min-height: 0; padding: 6px 0; }

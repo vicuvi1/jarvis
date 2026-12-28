@@ -1,9 +1,10 @@
 """A pretend coding tool for tests/test_growth_runtimes.py. It talks to nobody.
 
     fake_cli.py --version | --help | --env | auth status
-    fake_cli.py run <case>     prints transcripts/<case>.jsonl, or plays one of: stuck, huge, exit3
+    fake_cli.py run <case>     prints transcripts/<case>.jsonl, or plays one of: stuck, polite, huge, exit3
 """
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -38,11 +39,22 @@ def main(args):
 
 def play(case):
     out = sys.stdout.buffer
-    if case == "stuck":
+    if case in ("stuck", "polite"):
+        # "stuck" hears nothing: it ignores the request to end and a closed stdin. "polite" ends itself and
+        # what it started when asked. Both say they are ready only after that is set up.
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+
+        def leave(*_):
+            child.terminate()
+            child.wait(10)
+            sys.exit(0)
+
+        signal.signal(signal.SIGTERM, signal.SIG_IGN if case == "stuck" else leave)
         out.write(f"{os.getpid()} {child.pid}\n".encode())
         out.flush()
         sys.stdin.readline()
+        if case == "polite":
+            leave()
         time.sleep(120)
     elif case == "huge":
         out.write(b'{"type":"start","id":"e1","session":"s1"}\n')

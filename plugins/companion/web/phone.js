@@ -133,6 +133,7 @@ function forget() {
   token = "";
   tellApp({ do: "forget" });
   localStorage.removeItem("jarvis-token");
+  localStorage.removeItem("jarvis-growth");
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   $("app").hidden = true;
   $("pair").hidden = false;

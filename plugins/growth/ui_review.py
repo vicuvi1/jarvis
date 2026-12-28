@@ -435,12 +435,22 @@ def state_of(entry: dict) -> str:
 
 
 def review(scope: dict) -> dict:
-    """The journeys' results for the review queue. With scope["run"] they are walked now; with
+    """The journeys' results for the review queue. With scope["run"] they are walked now, with scope["walk"]
+    in a separate process on a copy of the source; with
     scope["journeys"] (what a build walked, from its manifest) those are handed on as the
     build's evidence; with neither, nothing is claimed."""
     area, build = scope.get("area") or "all", scope.get("build") or "unknown"
     if scope.get("run"):
         return journeys(scope["run"], build, area, scope.get("stop") or (lambda: False)) | {"evidence": "runtime"}
+    walked = scope["walk"](area) if scope.get("walk") else None  # in a process of its own (screens.py)
+    if walked and walked["state"] == "walked":
+        return {"findings": walked["findings"], "checked": walked["checked"], "evidence": "runtime",
+                "journeys": sum(state_of(one) == "checked" for one in walked["checked"])}
+    if walked and walked["state"] == "failed":  # a walk that broke proves nothing: no pass, and nothing found before is cleared
+        return {"findings": [], "evidence": "runtime",
+                "checked": [{"check": journey["id"], "what": f"{walked['why']} ({journey['what']})", "reused": False, "state": "failed"}
+                            for journey in JOURNEYS if area in ("all", journey["area"])]}
+    missing = walked["why"] if walked else "this app has no browser to drive"
     handed = scope.get("journeys")
     if handed:
         mine = {journey["id"] for journey in JOURNEYS if area in ("all", journey["area"])}
@@ -448,6 +458,6 @@ def review(scope: dict) -> dict:
                 "checked": [dict(one, reused=True, state="build") for one in handed.get("checked", []) if one.get("check") in mine],
                 "evidence": "build"}
     return {"findings": [], "evidence": "runtime",
-            "checked": [{"check": journey["id"], "what": f"not walked: this app has no browser to drive ({journey['what']})", "reused": False,
+            "checked": [{"check": journey["id"], "what": f"not walked: {missing} ({journey['what']})", "reused": False,
                          "state": "skipped"}
                         for journey in JOURNEYS if area in ("all", journey["area"])]}

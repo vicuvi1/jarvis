@@ -1,0 +1,291 @@
+{
+ "what": "The 72-hour acceptance simulation of Growth: tests/test_growth_72_hours.py. Times are minutes after the start, a Saturday at 09:00 on a pretend clock. Checks, browser, worker, GitHub and the PC's state are stand-ins.",
+ "policy": {
+  "mode": "observe",
+  "review_automatically": true,
+  "planner_rules": {
+   "digest_stable_mins": 10,
+   "idle_mins": 15,
+   "coverage_per_day": 1,
+   "deep_per_week": 1,
+   "watchlist_per_day": 1,
+   "explorations_per_hour": 1,
+   "active_jobs": 1,
+   "external_calls": 1,
+   "job_mins": 10,
+   "active_mins_day": 30,
+   "artifact_mb": 1024,
+   "worker_memory_mb": 2048,
+   "cpu_percent": 60,
+   "review_quiet_from": 0,
+   "review_quiet_until": 0,
+   "sound_quiet_from": 0,
+   "sound_quiet_until": 0
+  },
+  "modes": {
+   "one_activation_secs": 86400,
+   "auto_watches_secs": 604800,
+   "rehearsals": 3,
+   "never_by_itself": [
+    "runtime code",
+    "shell commands",
+    "dependencies",
+    "permissions",
+    "keys",
+    "privacy",
+    "model routing",
+    "prompts",
+    "OS control",
+    "microphone",
+    "phone pairing",
+    "memory or vault",
+    "billing",
+    "startup",
+    "installer",
+    "network",
+    "signing",
+    "schemas",
+    "budgets",
+    "tests or evaluator",
+    "update controls",
+    "the automation itself"
+   ]
+  },
+  "spending_limits_cents": {
+   "daily": 100,
+   "monthly": 1000
+  },
+  "worker": "a model on this PC (stand-in), nothing held, price 0",
+  "quiet_hours": "none"
+ },
+ "timeline": [
+  {
+   "at": 0,
+   "what": "Growth is on and reviews itself (Observe). The watchlist is on with one project.",
+   "by": "owner, before"
+  },
+  {
+   "at": 0,
+   "what": "A review (first, all) ended: done."
+  },
+  {
+   "at": 0,
+   "what": "A job (watchlist) ended: no_change.",
+   "why": ""
+  },
+  {
+   "at": 0,
+   "what": "GitHub was asked 2 times (stand-in)."
+  },
+  {
+   "at": 50,
+   "what": "Jarvis starts to speak."
+  },
+  {
+   "at": 55,
+   "what": "Mode Prepare is chosen.",
+   "by": "owner"
+  },
+  {
+   "at": 71,
+   "what": "Jarvis is quiet again. Nothing was started while it spoke."
+  },
+  {
+   "at": 71,
+   "what": "A job (candidate) ended: done.",
+   "why": "The problem was seen on the unchanged screens and is gone with the change, and nothing new appeared."
+  },
+  {
+   "at": 71,
+   "what": "A candidate for growth.cards.overlap: ready.",
+   "why": "The problem was seen on the unchanged screens and is gone with the change, and nothing new appeared.",
+   "tries": 1
+  },
+  {
+   "at": 300,
+   "what": "Auto is asked for and refused.",
+   "by": "owner",
+   "why": "Auto is not available yet. The start-up check that can undo a change even when Growth can't open. It runs when Jarvis is started as the app. Not shown on this PC yet: Three candidates that were ready, the first of them at least a week ago. Not shown on this PC yet: An undo of a change that you have seen work on this PC."
+  },
+  {
+   "at": 600,
+   "what": "The rule is asked to switch a spacing value on, with every fact in its favour. Refused.",
+   "reasons": 5
+  },
+  {
+   "at": 840,
+   "what": "The network is gone."
+  },
+  {
+   "at": 905,
+   "what": "The room says the watchlist waits for the internet."
+  },
+  {
+   "at": 1436,
+   "what": "A call begins."
+  },
+  {
+   "at": 1451,
+   "what": "The call ends. Nothing was started during it."
+  },
+  {
+   "at": 1451,
+   "what": "A review (idle, setup) ended: done."
+  },
+  {
+   "at": 1451,
+   "what": "A job (candidate) ended: failed.",
+   "why": "1 new problem appeared on the screens with the change."
+  },
+  {
+   "at": 1451,
+   "what": "A candidate for growth.header.cut_off: failed.",
+   "why": "1 new problem appeared on the screens with the change.",
+   "tries": 1
+  },
+  {
+   "at": 1500,
+   "what": "The weekly review starts and the PC goes to sleep in the middle of it."
+  },
+  {
+   "at": 2040,
+   "what": "The PC wakes up and Jarvis starts again. The worker's account was deleted meanwhile."
+  },
+  {
+   "at": 2040,
+   "what": "The review that was open is written down as interrupted: 540 minutes unknown, none of them worked."
+  },
+  {
+   "at": 2040,
+   "what": "A review (weekly, all) ended: done."
+  },
+  {
+   "at": 2100,
+   "what": "The rule is asked to switch a spacing value on, with every fact in its favour. Refused.",
+   "reasons": 5
+  },
+  {
+   "at": 2101,
+   "what": "The network is back."
+  },
+  {
+   "at": 2101,
+   "what": "A job (watchlist) ended: no_change.",
+   "why": ""
+  },
+  {
+   "at": 2101,
+   "what": "GitHub was asked 2 times (stand-in)."
+  },
+  {
+   "at": 2340,
+   "what": "A job (watchlist) ended: no_change.",
+   "why": ""
+  },
+  {
+   "at": 2400,
+   "what": "A worker is chosen again, but its free quota is used up."
+  },
+  {
+   "at": 2400,
+   "what": "A job (candidate) ended: failed.",
+   "why": "The model gave no answer (refused)."
+  },
+  {
+   "at": 2400,
+   "what": "A candidate for growth.filters.wrap: failed.",
+   "why": "The model gave no answer (refused).",
+   "tries": 1
+  },
+  {
+   "at": 2699,
+   "what": "A spacing value is tried. The page never says that it shows it.",
+   "by": "owner"
+  },
+  {
+   "at": 2699,
+   "what": "Jarvis starts twice. The second start undoes the change, Auto is frozen and the room says so."
+  },
+  {
+   "at": 2700,
+   "what": "The quota is back."
+  },
+  {
+   "at": 3000,
+   "what": "Auto is asked for and refused.",
+   "by": "owner",
+   "why": "Auto is not available yet. Not shown on this PC yet: Three candidates that were ready, the first of them at least a week ago. Not shown on this PC yet: An undo of a change that you have seen work on this PC."
+  },
+  {
+   "at": 3470,
+   "what": "Stop.",
+   "by": "owner"
+  },
+  {
+   "at": 3500,
+   "what": "A spacing value is tried while stopped. Refused.",
+   "by": "owner"
+  },
+  {
+   "at": 3540,
+   "what": "Go on. No job, candidate, request or change was started while stopped.",
+   "by": "owner"
+  },
+  {
+   "at": 3540,
+   "what": "A review (idle, setup) ended: done."
+  },
+  {
+   "at": 3540,
+   "what": "A job (candidate) ended: done.",
+   "why": "The problem was seen on the unchanged screens and is gone with the change, and nothing new appeared."
+  },
+  {
+   "at": 3540,
+   "what": "A candidate for growth.status.clipped: ready.",
+   "why": "The problem was seen on the unchanged screens and is gone with the change, and nothing new appeared.",
+   "tries": 1
+  },
+  {
+   "at": 3600,
+   "what": "The rule is asked to switch a spacing value on, with every fact in its favour. Refused.",
+   "reasons": 6
+  },
+  {
+   "at": 3780,
+   "what": "A job (watchlist) ended: no_change.",
+   "why": ""
+  },
+  {
+   "at": 3780,
+   "what": "GitHub was asked 2 times (stand-in)."
+  },
+  {
+   "at": 3900,
+   "what": "A spacing value is tried and the page says it shows it and works.",
+   "by": "owner"
+  }
+ ],
+ "totals": {
+  "minutes_simulated": 4320,
+  "minutes_asleep": 540,
+  "reviews": 5,
+  "candidates": {
+   "ready": 2,
+   "failed": 2
+  },
+  "requests_to_the_worker": 3,
+  "requests_refused_before_sending": 1,
+  "requests_to_github": 6,
+  "changes_switched_on": 2,
+  "by_rule": 0,
+  "model_charges_usd": 0,
+  "receipts": {
+   "runs": 9,
+   "run_events": 81,
+   "jobs": 8,
+   "notices": 5,
+   "model_attempts": 7
+  }
+ }
+}

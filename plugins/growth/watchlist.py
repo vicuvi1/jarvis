@@ -304,8 +304,9 @@ def later(store, one, now, status, why) -> dict:
     return {"changed": False, "status": status, "why": why}
 
 
-def check(store, entry_id, now, get=fetch, cap=MOST_REQUESTS) -> dict:
+def check(store, entry_id, now, get=None, cap=MOST_REQUESTS) -> dict:
     """Ask GitHub about one project. {"changed", "status", "why"}; a new record only when something is new."""
+    get = get or fetch
     one = entry(store, entry_id)
     why = not_now(store, one, now, cap - asked(store, now))
     if why:

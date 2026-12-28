@@ -144,7 +144,10 @@ const jarvis = {
     else if (event.type === "board") showBoard(event.board);
     else if (event.type === "media") showMedia(event);
     else if (event.type === "board_focus") focusCard(event.index);
-    else if (event.type === "open_growth" && !state?.private) $("growth-button").click();
+    else if (event.type === "open_growth" && !state?.private) {
+      $("growth-button").click();
+      if (event.place) document.dispatchEvent(new CustomEvent("growth-place", {detail: event.place}));
+    } else if (event.type === "growth_pack" || event.type === "growth_changed") document.dispatchEvent(new Event(event.type.replace("_", "-")));
     else if (event.type === "growth_stopped") document.dispatchEvent(new Event("growth-stopped"));
     else if (event.type === "stage") setStage(event.on);
     else if (event.type === "open_mini_chat") {

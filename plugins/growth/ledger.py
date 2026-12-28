@@ -33,7 +33,7 @@ NEXT = {
     "proposed": ("preparing", "rejected"),
     "preparing": ("evaluating", "rejected"),
     "evaluating": ("awaiting_approval", "policy_eligible", "rejected", "no_change"),
-    "awaiting_approval": ("staged", "rejected"),
+    "awaiting_approval": ("staged", "rejected", "done"),  # done: the owner took it as a patch to apply by hand
     "policy_eligible": ("staged", "rejected"),
     "staged": ("active_pending_health",),
     "active_pending_health": ("verified", "reverted"),
@@ -407,6 +407,11 @@ def receipt(store, run_id: str, after_seq: int = 0) -> dict | None:
     rows = attempts(store, "WHERE a.run_id = ?", (run_id,))
     return {"snapshot": snapshot, "events": events, "attempts": [row | {"known_tokens": known_tokens(row)} for row in rows],
             "cost": add_up(rows), "missing_ranges": [seq for seq in range(1, snapshot["seq"] + 1) if seq not in have]}
+
+
+def notice(store, now: float, kind: str, words: str):
+    """Something the owner should see that is not a step of a run (a change undone at start, a candidate ready)."""
+    store.execute("INSERT INTO notices (run_id, seq, kind, utc, words) VALUES ('', 0, ?, ?, ?)", (kind, now, str(words)[:200]))
 
 
 def since_seen(store) -> dict:

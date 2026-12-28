@@ -20,7 +20,7 @@ GIT_APPLY = ("git", "-c", "core.autocrlf=false", "apply")
 PROTECTED = (
     "brain/confirm.py", "brain/tool_bridge.py", "brain/intelligence.py", "core/approvals.py", "core/actions.py",
     "core/secrets.py", "core/usage.py", "core/privacy.py", "core/phone_pin.py", "core/providers.py", "core/llm.py",
-    "core/manifest.py", "core/build.py", "plugins/updates/", "plugins/growth/", ".github/", "CLAUDE.md",
+    "core/manifest.py", "core/build.py", "core/change_lock.py", "core/growth_start.py", "plugins/updates/", "plugins/growth/", ".github/", "CLAUDE.md",
     "tests/conftest.py", "tests/test_approval_paths.py", "tests/fixtures/", "tests/routing_harness.py",
     "scripts/", "installer/", "packaging/", "build.ps1", "jarvis.spec", "pyproject.toml", "requirements.txt", "requirements.lock",
     "setup.py", "setup.cfg", "pytest.ini", "tox.ini", "ruff.toml", "MANIFEST.in",

@@ -1,4 +1,5 @@
 """A local check of the existing mistakes ledger, with no duplicate of the user's words."""
+import json
 import secrets
 import threading
 import time
@@ -15,12 +16,16 @@ from plugins.growth import (
     issues,
     ledger,
     manifest,
+    matrix,
     models,
+    modes,
     purse,
     ranking,
     report,
     reviewer,
     reviews,
+    screens,
+    source_watch,
 )
 
 INTERVAL = 60
@@ -40,6 +45,8 @@ class Watcher:
         self.wake = lambda: None  # the plugin starts a review at once after "Run now"
         self.pc_facts = lambda now: {}  # the plugin says how the PC is, for the schedule (plugin.py pc_facts)
         self.last_scope = None
+        self.source = source_watch.SourceWatch()
+        self.heartbeat = None  # when the minute timer last came by
         ctx.store.executescript("""
             CREATE TABLE IF NOT EXISTS controls (
                 id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER, daily INTEGER, monthly INTEGER);
@@ -55,6 +62,7 @@ class Watcher:
         reviews.create(ctx.store)
         reviewer.create(ctx.store)
         center.create(ctx.store)
+        source_watch.create(ctx.store)
         center.start(ctx.store, time.time())
         purse.after_restart(ctx.main_db, ctx.store)
         ledger.cut_off(ctx.store, time.time())
@@ -72,11 +80,47 @@ class Watcher:
         if name != "off" and not reviews.state(self.ctx.store)["auto"]:
             reviews.set_auto(self.ctx.store, True, now)
 
-    def more(self):
-        """The minute timer's last step: the watchlist and a review of changed source (center.tick)."""
+    def halted(self, revision=None) -> bool:
+        """Asked between two steps of unattended work: closing, private chat, Growth off, Stop, or the
+        owner's decisions changed since the work was planned."""
+        return self.closed or self.ctx.is_private() or not self.enabled() or bool(modes.may_go(self.ctx.store, revision))
+
+    def look_at_source(self):
+        """The minute timer's look at the source Jarvis runs from (source_watch.py). The files are read
+        without the lock, so the room stays live; only this moves what counts as "changed since"."""
         with self.lock:
-            if not self.closed and not self.ctx.is_private() and self.enabled():
-                center.tick(self, self.clock())
+            self.heartbeat = self.clock()
+            if self.halted():
+                return
+            found = self.source_root()
+        self.source.observe(self.ctx.store, self.clock(), found["root"] if found else None, stop=lambda: self.closed)
+
+    def new_evidence(self) -> bool:
+        """Is there a finding that no review with a model has looked at yet? Observed, never assumed."""
+        newest = self.ctx.store.execute("SELECT MAX(found) FROM findings").fetchone()[0]
+        asked = self.ctx.store.execute("SELECT MAX(at) FROM reviewer_runs").fetchone()[0]
+        return bool(newest and newest > (asked or 0))
+
+    def active_today(self, now) -> int:
+        """Milliseconds Growth really worked today, from its receipts."""
+        since, _ = ledger.period(now, "today")
+        return self.ctx.store.execute("SELECT COALESCE(SUM(active_ms), 0) FROM runs WHERE requested >= ?", (since,)).fetchone()[0]
+
+    def more(self):
+        """The minute timer's last step (center.py): queue what is due, take one job, do it without the lock
+        (it may read GitHub), then write down how it ended."""
+        with self.lock:
+            if self.halted():
+                return []
+            taken = center.plan(self, self.clock())
+        did = []
+        for claimed in taken:
+            began = time.monotonic()
+            outcome, result = center.carry_out(self, claimed)
+            with self.lock:
+                center.finished(self, claimed, self.clock(), outcome, round((time.monotonic() - began) * 1000), result)
+            did.append(claimed["job"]["type"])
+        return did
 
     def check(self):
         with self.lock:
@@ -106,6 +150,11 @@ class Watcher:
             return "", "Growth is off."
         if scan and reviews.state(self.ctx.store)["stopped"] == scan:
             return "", reviews.STOPPED
+        if modes.may_go(self.ctx.store):  # the owner's Stop: nothing starts or goes on until Go on
+            return "Stopped by you", modes.may_go(self.ctx.store)
+        paused = self.ctx.store.execute("SELECT paused, paused_until FROM planner").fetchone()
+        if not manual and paused[0] and (paused[1] is None or self.clock() < paused[1]):
+            return "Paused by you", "You paused Growth."
         reason = self.busy(manual)
         return (reviews.waiting_words(reason), f"Not now: {reason}.") if reason else None
 
@@ -120,6 +169,8 @@ class Watcher:
             if not want:
                 return
             kind, area = want
+            if kind == "idle":
+                area = self.idle_area(now)
             manual = kind == "now"
             wanted_at = reviews.state(store)["wanted_at"] or now
             held = self.not_now(manual)
@@ -132,6 +183,7 @@ class Watcher:
             problem = manifest.usable(packed, build_id)
             root = source["root"] if source else None
             identity = f"{build_id}|{manifest.revision(root) if root else ''}|{(packed or {}).get('digest', '')}"
+            seen_source = source_watch.state(store)["observed"] if root else ""
             scan = reviews.begin(store, now, kind, area, build_id, identity)
             run_id = ledger.open_run(store, now, "review", area, build_id, scan, requested=wanted_at)
             store.execute("UPDATE review_runs SET run_id=? WHERE scan=?", (run_id, scan))
@@ -150,7 +202,8 @@ class Watcher:
                      "hidden": lambda key: ideas.is_hidden(store, key, self.clock()),
                      "permit": lambda job, image=False: self.permit(job, image=image),
                      "stop": lambda: bool(self.not_now(manual, scan)), "deadline": time.monotonic() + reviews.SOURCE_SECS,
-                     "note": note, "run_id": run_id}
+                     "note": note, "run_id": run_id,
+                     "walk": lambda area: self.walk_screens(root, area, build_id, seen_source, manual, scan)}
             self.last_scope = scope
         active = lambda: {"active_ms": round((time.monotonic() - began) * 1000)}
         try:
@@ -168,11 +221,46 @@ class Watcher:
                               {"why": held[1]}, add=active())
                 return
             built = None if root or problem else packed["findings"]
+            before = self.rules_open()
             counts = reviews.keep(store, scan, self.clock(), area, result, built)
+            for fingerprint in before.keys() - self.rules_open().keys():  # gone after a review that looked again
+                matrix.rule_event(store, self.clock(), before[fingerprint], "fixed", fingerprint)
+            matrix.record(store, self.clock(), build_id, result["checked"], [one for _, good in result["by"] for one in good])
             outcome = reviews.finish(store, scan, self.clock(), kind, area, build_id, result, counts)
+            if area == "all" and outcome == "done":  # the source as it was when this review began is reviewed
+                source_watch.reviewed(store, self.clock(), seen_source)
+            elif kind == "changed":  # it could not look at everything: the change waits again, it is not forgotten
+                source_watch.again(store, self.clock())
             ledger.close(store, _local(store, self.clock(), run_id), self.clock(), "settled", cash=0, charge_source="no model")
             ledger.append(store, run_id, outcome if outcome == "incomplete" or counts[1] else "no_change", self.clock(),
                           {"found": counts[0], "new": counts[1], "why": reviews.coverage_words(reviews.last_run(store))}, add=active())
+
+    def walk_screens(self, root, area, build_id, source, manual, scan) -> dict:
+        """The screens of an area, walked in a browser process of its own (screens.py). The same source is
+        walked once per area: after that the result is reused until a file changes or the owner asks for a
+        recheck."""
+        cache, key = reviews.Cache(self.ctx.store), f"screens:{area}"
+        kept = cache.get(key)
+        if kept and source and kept.get("source") == source and reviews.state(self.ctx.store)["asked"] != 2:
+            return kept["result"] | {"checked": [dict(one, reused=True, state="reused") for one in kept["result"]["checked"]]}
+        result = screens.walk(root, area, build_id, stop=lambda: bool(self.not_now(manual, scan)))
+        if result["state"] == "walked" and source:
+            cache[key] = {"source": source, "result": result}
+        return result
+
+    def idle_area(self, now) -> str:
+        """What an idle review looks at: the areas in turn, and every second time the challenge that waited
+        longest for its weight (matrix.py), so an important area with a long gap doesn't wait for its turn."""
+        turn = reviews.state(self.ctx.store)["area"]
+        due = matrix.next_due(self.ctx.store, now) if turn % 2 else None
+        if due:
+            matrix.asked(self.ctx.store, now, due["name"])
+            return due["area"]
+        return reviews.AREAS[(turn // 2) % len(reviews.AREAS)]
+
+    def rules_open(self) -> dict:
+        """fingerprint → rule of every finding that is kept now."""
+        return {key: json.loads(body).get("rule", "") for key, body in self.ctx.store.execute("SELECT fingerprint, body FROM findings")}
 
     def beat(self):
         """A sign of life for the review that is running, from the minute timer."""
@@ -336,13 +424,22 @@ class Watcher:
                     raise ValueError("This idea is no longer available.")
                 until = now + report.WEEK if action == "later" else None
                 store.execute("INSERT OR REPLACE INTO ideas VALUES (?, ?)", (value, until))
+                if action == "never" and self.rules_open().get(value):
+                    matrix.rule_event(store, now, self.rules_open()[value], "dismissed", value)
                 ranked = [one for one in ranked if one["key"] != value]
             if action == "restore":  # Undo of a Later or Never: the card is back
                 store.execute("DELETE FROM ideas WHERE key=?", (str(value),))
                 ranked = ideas.ranked(db, store, end, duplicates, now, before)
             review = self.review_room(self.clock())
             made = ranking.cards(review["findings"], ranked)
+            for card in made:  # a rule the owner keeps saying Never to comes after the others, and says so
+                if card["type"] == "finding":
+                    card["penalty"] = matrix.rank_penalty(store, card["rule"])
+                    card["noisy"] = matrix.rule_score(store, card["rule"])["why"] if card["penalty"] else ""
             first, rest, opinions = ranking.top(made)
+            for card in first:
+                if card["type"] == "finding":
+                    matrix.rule_event(store, now, card["rule"], "shown", card["key"])
             brief = None
             if action == "handoff":  # Copy for Fable: the text only; the page shows it before it is copied
                 wanted = value if isinstance(value, list) else [value]
@@ -350,6 +447,8 @@ class Watcher:
                 if not chosen:
                     raise ValueError("This suggestion is no longer in the list.")
                 brief = handoff.brief(chosen, build.build_id())
+                for card in chosen:
+                    matrix.rule_event(store, now, card["rule"], "adopted", card["fingerprint"])
             return PAUSED if self.ctx.is_private() else {
                 "enabled": True, "checked": self.checked, "ideas": ranked, "week": week,
                 "previous": previous, "exam": report.exam(), "budget": purse.balance(db, store, now),

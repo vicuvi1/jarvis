@@ -62,8 +62,8 @@ def current(store, enabled: bool, auto: bool) -> str:
 
 def missing(name: str, facts: dict) -> list[str]:
     """What a mode still needs before it can be chosen, in the owner's words; empty when it can.
-    facts: {"backend": candidates.backend(), "connector": a tool that may work unattended, "launcher": the
-    start code that can undo a change without Growth}."""
+    facts (coordinator.facts): {"backend": where a candidate can be tried, "connector": a worker that has answered
+    on this PC, "connector_why", "launcher": the start-up check ran, "auto": what Auto still has to see}."""
     if name not in MODES:
         raise ValueError("Choose Off, Observe, Prepare, Review or Auto.")
     needs = []
@@ -72,9 +72,11 @@ def missing(name: str, facts: dict) -> list[str]:
         if not backend.get("verified"):
             needs.append("A place to run code Jarvis doesn't trust: " + (backend.get("why") or "none was found on this PC."))
         if not facts.get("connector"):
-            needs.append("A coding tool that is allowed to work unattended. Every connected tool is hand-off only for now.")
+            needs.append("A worker: " + (facts.get("connector_why") or "a model on this PC that may draft a change. Coding tools stay hand-off only."))
     if ORDER.index(name) >= ORDER.index("review") and not facts.get("launcher"):
-        needs.append("A start-up check that can undo a change even when Growth can't open.")
+        needs.append("The start-up check that can undo a change even when Growth can't open. It runs when Jarvis is started as the app.")
+    if name == "auto":
+        needs.extend(f"Not shown on this PC yet: {need}." for need in facts.get("auto", ["a week of prepared candidates and an undo you have seen"]))
     return needs
 
 

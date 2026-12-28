@@ -4,6 +4,7 @@ browser and prints what they found as JSON: the build's evidence for the review 
     python scripts/review_journeys.py                 every journey, JSON on stdout
     python scripts/review_journeys.py --area setup    one area (setup, phone calls, voice, growth)
     python scripts/review_journeys.py --pictures documentation/phases/round4-03
+    python scripts/review_journeys.py --offline       as Growth runs it (plugins/growth/screens.py)
 
 Needs Playwright (a development package). The window is the real ui/web page with a stand-in for the
 app behind it (tests/desktop_page.py); the phone page is the real plugins/companion/web with every
@@ -28,6 +29,9 @@ from plugins.growth.watcher import Watcher
 from tests import desktop_page
 
 PHONE_PAGE = "http://localhost:9"  # nothing listens there: every request is answered below
+# With these the browser reaches nothing: every request that is not answered here ends at a dead address
+OFFLINE = ("--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>", "--disable-background-networking",
+           "--disable-component-update", "--no-first-run")
 STEP_MS = 6000  # one step of a walk: a page that doesn't get there is "not finished", never a wait for ever
 PHONE_STATE = {"device": "Invented phone", "private": False, "can_approve": False, "approvals": [], "language": "en",
                "push": False, "push_key": "", "jobs": [], "files": [], "app": "", "chat": []}
@@ -37,8 +41,8 @@ class Run:
     """Opens the pages a journey asks for. inject: text put into every page of that kind after it
     loaded, for showing that a journey notices a defect ("desktop": a script, "phone": a stylesheet)."""
 
-    def __init__(self, playwright, pictures: Path | None = None, inject: dict | None = None, growth_answers=None):
-        self.browser = desktop_page.chromium(playwright)
+    def __init__(self, playwright, pictures: Path | None = None, inject: dict | None = None, growth_answers=None, offline=False):
+        self.browser = desktop_page.chromium(playwright, *(OFFLINE if offline else ()))
         self.pictures, self.inject, self.growth_answers = pictures, inject or {}, growth_answers
         self.taken = 0
 
@@ -117,9 +121,9 @@ def sample_room() -> dict:
             db.close()
 
 
-def walk(area: str = "all", pictures: Path | None = None, inject: dict | None = None, growth_answers=None) -> dict:
+def walk(area: str = "all", pictures: Path | None = None, inject: dict | None = None, growth_answers=None, offline=False) -> dict:
     with sync_playwright() as playwright:
-        run = Run(playwright, pictures, inject, growth_answers or sample_room())
+        run = Run(playwright, pictures, inject, growth_answers or sample_room(), offline)
         try:
             return ui_review.journeys(run, build_id(), area)
         finally:
@@ -130,5 +134,6 @@ if __name__ == "__main__":
     asked = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     asked.add_argument("--area", default="all")
     asked.add_argument("--pictures", type=Path)
+    asked.add_argument("--offline", action="store_true", help="the browser can reach nothing but the pages themselves")
     wanted = asked.parse_args()
-    json.dump(walk(wanted.area, wanted.pictures), sys.stdout, indent=1, ensure_ascii=False)
+    json.dump(walk(wanted.area, wanted.pictures, offline=wanted.offline), sys.stdout, indent=1, ensure_ascii=False)

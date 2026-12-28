@@ -27,7 +27,7 @@ def one_line(text: str) -> str:
 class Tray:
     """The tray icon and its menu. Clicking the icon shows or hides the window.
     facts() is asked each time the menu is drawn: {"private", "answer" (the last one, spoken
-    part), "protocols" (names)}."""
+    part), "protocols" (names), "growth": {"line", "change" (one is switched on)}}."""
 
     def __init__(
         self,
@@ -39,7 +39,11 @@ class Tray:
         facts: Callable[[], dict] = dict,
         on_private: Callable = lambda: None,
         on_protocol: Callable[[str], None] = lambda name: None,
+        on_growth: Callable[[str], None] = lambda action: None,
     ):
+        def growth():
+            return facts().get("growth") or {}
+
         def protocols():
             return [pystray.MenuItem(name, lambda icon, item: on_protocol(item.text))
                     for name in facts().get("protocols", [])]
@@ -53,6 +57,15 @@ class Tray:
             pystray.MenuItem(
                 "Mute microphone", lambda: on_toggle_mute(), checked=lambda item: is_muted()
             ),
+            pystray.MenuItem("Growth", pystray.Menu(
+                pystray.MenuItem(lambda item: one_line(growth().get("line") or "Growth"), lambda: on_growth("open"),
+                                 enabled=False),
+                pystray.MenuItem("Open the last run", lambda: on_growth("open")),
+                pystray.MenuItem("Pause until tomorrow", lambda: on_growth("pause_until_tomorrow")),
+                pystray.MenuItem("Stop now", lambda: on_growth("stop")),
+                pystray.MenuItem("Undo Growth's last change", lambda: on_growth("undo"),
+                                 visible=lambda item: bool(growth().get("change")))),
+                visible=lambda item: bool(growth().get("line") or growth().get("change"))),
             pystray.MenuItem("Private chat", lambda: on_private(),
                              checked=lambda item: bool(facts().get("private"))),
             pystray.MenuItem("Quit Jarvis", lambda: on_quit()),

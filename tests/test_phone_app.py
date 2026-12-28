@@ -125,6 +125,51 @@ async def test_private_chat_closes_control_and_files(companion, app):  # noqa: F
     assert await companion.notify("secret", always=True) == 0
 
 
+# Growth: read-only, and one pause behind the PIN
+
+
+async def test_growth_on_the_phone_is_a_report_to_read(companion, app):  # noqa: F811
+    assert (await companion.client.get("/api/growth")).status == 401
+    assert (await companion.client.get("/api/growth", headers={"Authorization": "Bearer not-a-real-token"})).status == 401
+    assert (await companion.client.post("/api/growth", json={"mode": "auto"}, headers=await paired(companion))).status == 405
+    headers = await paired(companion)
+    answer = await companion.client.get("/api/growth", headers=headers)
+    report = await answer.json()
+    assert answer.status == 200 and answer.headers["Cache-Control"] == "no-store"
+    assert report["mode"] == "Observe" and report["words"].startswith("While you were away") and report["waiting"] == 0
+    assert set(report) == {"mode", "stopped", "words", "since", "until", "coverage", "waiting", "last_review", "next_due",
+                           "paused_until", "synced"}, "nothing else leaves the PC"
+    companion.manager.private = True
+    assert await (await companion.client.get("/api/growth", headers=headers)).json() == {"private": True}
+    companion.manager.private = False
+    app.plugin("growth").watcher.page("toggle", False)
+    assert await (await companion.client.get("/api/growth", headers=headers)).json() == {"off": True}
+    app.plugin("growth").unsubscribe()
+    assert await (await companion.client.get("/api/growth", headers=headers)).json() == {"off": True}, "nobody there to answer"
+
+
+async def test_pausing_growth_from_the_phone_needs_the_pin_and_is_all_it_can_do(companion, app):  # noqa: F811
+    headers = await paired(companion, "2468")
+
+    async def paused():
+        return (await (await companion.client.get("/api/growth", headers=headers)).json())["paused_until"]
+
+    status, answer = await tap(companion, headers, "growth_pause")
+    assert status == 403 and answer["need_pin"] and await paused() is None
+    assert (await tap(companion, headers, "growth_pause", pin="0000"))[0] == 403 and await paused() is None
+    status, answer = await tap(companion, headers, "growth_pause", pin="2468")
+    assert (status, answer["said"]) == (200, "Growth is paused until tomorrow.") and await paused() > time.time()
+    assert logged(app) == [("growth_pause", "{}", "ok")]
+    for other in ("growth_resume", "growth_mode", "growth_approve", "growth"):
+        assert (await tap(companion, headers, other, pin="2468"))[0] == 404
+    companion.manager.private = True
+    assert (await tap(companion, headers, "growth_pause", pin="2468"))[0] == 403
+    companion.manager.private = False
+    app.plugin("growth").watcher.page("toggle", False)
+    status, answer = await tap(companion, headers, "growth_pause", pin="2468")
+    assert (status, answer["error"]) == (422, "Growth is off.")
+
+
 async def test_without_the_window_the_phone_hears_that_nothing_happened(companion):  # noqa: F811
     status, answer = await tap(companion, await paired(companion), "lock")
     assert status == 422 and answer["error"]

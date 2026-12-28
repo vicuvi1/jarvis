@@ -9,6 +9,8 @@
   const span = ms => ms < 1000 ? ms + " ms" : ms < 90000 ? Math.round(ms / 1000) + " s" : Math.round(ms / 60000) + " min";
   const many = (n, one, more) => n + " " + (n === 1 ? one : more);
   const word = text => String(text || "").replaceAll("_", " ");
+  const QUOTAS = ["tokens_day", "requests_day", "busy_secs", "retries"];
+  const PLACES = ["overview", "activity", "versions", "connections"];
   let tab = "overview", revision = null, cursor = "", newest = 0;
 
   function row(title, ...lines) {
@@ -29,6 +31,7 @@
   }
 
   const say = text => { $("growth-said").textContent = text; };
+  const lines = (...texts) => texts.filter(Boolean).map(text => make("p", "", text));
 
   /* One request; an answer that is an error is said, never drawn. Commands carry their own id, so a
      double click does it once, and the revision they were made under. */
@@ -87,6 +90,13 @@
       made.onfocus = made.onmouseenter = () => { $("growth-mode-why").textContent = mode.about + (mode.missing.length ? " Not available yet: " + mode.missing.join(" ") : ""); };
       return made;
     }));
+    const next = data.modes.find(mode => mode.missing.length);
+    $("growth-mode-waits").replaceChildren(...(next ? lines(next.title + " waits for:", ...next.missing) : []));
+    $("growth-tested").textContent = data.tested.words + ".";
+    $("growth-tested-why").textContent = data.tested.screens < data.tested.screens_all ? "Screens not tested: " +
+      (data.tested.why || "the last review gave no reason.") : "";
+    drawAreas(data.matrix);
+    drawAlive(data);
     const parts = data.coverage.sources.map(part => part.source + ": " + ["checked", "reused", "build", "skipped", "incomplete", "failed"]
       .filter(kind => part[kind]).map(kind => part[kind] + " " + ({checked: "checked now", reused: "reused", build: "from the build", skipped: "skipped",
         incomplete: "not finished", failed: "failed"})[kind]).join(", "));
@@ -97,6 +107,27 @@
       total.reported + " of " + total.attempts + " (" + total.tokens.toLocaleString() + ")" : "no request to a model") + " · " + dollars(total.cash_microusd) +
       " charged" + (total.unresolved_microusd ? " · " + dollars(total.unresolved_microusd) + " unknown" : "") +
       (total.legacy.rows ? " · " + many(total.legacy.rows, "older row", "older rows") + " without token counts" : "") + ".";
+  }
+
+  /* A state is always said in words (row.words), never by a colour alone. */
+  function drawAreas(matrix) {
+    $("growth-areas-words").textContent = "Areas: " + matrix.words;
+    $("growth-areas-rows").replaceChildren(...matrix.rows.map(area => row(area.title, area.words +
+      (area.last_run ? " · last looked " + clock(area.last_run) : "") + (area.overdue ? " · due now" : area.next ? " · next " + clock(area.next) : ""))));
+    $("growth-noisy").replaceChildren(...lines(...matrix.noisy.filter(rule => rule.noisy).map(rule => "Noisy rule " + rule.rule + ": " + rule.why)));
+  }
+
+  /* Is the minute timer alive, which source is watched, and what really starts next. */
+  function drawAlive(data) {
+    const source = data.source, next = data.next_job;
+    const watched = !source.files ? "No source folder: the installed app." : many(source.files, "file", "files") +
+      (source.unknown ? ", could not be read whole." : ", fingerprint " + source.observed + "…; " +
+        (source.waiting ? "changed since " + clock(source.since) + ", waiting to be reviewed." : "as last reviewed."));
+    $("growth-alive").replaceChildren(make("strong", "", "Running"), ...lines(
+      "Last sign of life of the minute timer: " + (data.heartbeat ? clock(data.heartbeat) : "not yet") + ".",
+      "Source watched: " + watched,
+      next.at ? "Next: " + word(next.type) + " at " + clock(next.at) + (next.why ? " · " + next.why : "") + "." :
+        "Nothing is planned to start. " + (next.why ? "Reason: " + next.why + "." : "")));
   }
 
   async function day() {
@@ -189,9 +220,32 @@
       one.summary || one.revert_reason || "", one.reason || "", (one.verified_at ? "Verified " + clock(one.verified_at) : one.reverted_at ? "Undone " + clock(one.reverted_at) :
         one.activated_at ? "Switched on " + clock(one.activated_at) + ", not verified" : one.staged_at ? "Staged " + clock(one.staged_at) : ""))) :
       [make("p", "", "Nothing has been changed by Growth. Updates of Jarvis itself are in the Updates panel.")]));
-    $("growth-candidates").replaceChildren(...(data.candidates.length ? data.candidates.map(one => row(one.status + " · " + one.decision, one.why || "",
-      one.files.map(file => file.path + " +" + file.added + " −" + file.removed).join(", "))) :
-      [make("p", "", "No candidates. Jarvis makes none by itself until Prepare is available: see the mode on Overview for what it waits for.")]));
+    const seen = new Set();  /* every step of a change is a row of its own: the newest row stands for the change */
+    drawDiff(data.records.filter(one => one.kind === "pack" && !seen.has(one.artifact_digest) && seen.add(one.artifact_digest)));
+    window.growthRoom.candidates(data);
+  }
+
+  /* Any two spacing changes side by side. The history keeps each one's summary, not its numbers. */
+  function drawDiff(packs) {
+    $("growth-diff").hidden = packs.length < 2;
+    if (packs.length < 2) return;
+    const first = $("growth-diff-a"), second = $("growth-diff-b"), kept = [first.value, second.value];
+    for (const select of [first, second]) {
+      select.replaceChildren(...packs.map(one => {
+        const option = make("option", "", clock(one.ts) + " · " + (one.summary || "a spacing change"));
+        option.value = one.id;
+        return option;
+      }));
+    }
+    first.value = packs.some(one => String(one.id) === kept[0]) ? kept[0] : packs[1].id;
+    second.value = packs.some(one => String(one.id) === kept[1]) ? kept[1] : packs[0].id;
+    const sides = () => {
+      const chosen = [first, second].map(select => packs.find(one => String(one.id) === select.value)).sort((a, b) => a.ts - b.ts);
+      $("growth-diff-sides").replaceChildren(...chosen.map((one, at) => row(at ? "Later" : "Earlier", clock(one.ts),
+        ...(one.summary || "No summary was kept.").split("; "))));
+    };
+    first.onchange = second.onchange = sides;
+    sides();
   }
 
   async function versions() {
@@ -225,20 +279,11 @@
     $("growth-tools").replaceChildren(...(data.tools.length ? data.tools.map(tool => row(tool.title + " · " + word(tool.state) + (tool.version ? " · " + tool.version : ""),
       tool.state === "missing" ? "Not found on this PC." : tool.wording, tool.state === "missing" ? "" : "Hand-off only: " + tool.why_handoff,
       ...(tool.blockers || []).map(String), tool.disabled ? button("Allow again", async () => { const made = await ask("adapter_enable", {name: tool.name}, true); if (made) drawConnections(made); }) : null)) :
-      [make("p", "", "Not looked for yet.")]),
-      ...(data.backend.why !== undefined ? [make("p", "", data.backend.verified ? "A closed-off place to run code was found (" + data.backend.kind + ")." :
-        "No closed-off place to run code: " + data.backend.why)] : []));
-    const profile = data.assignments.profile;
-    $("growth-profile").textContent = profile.title + " · at most " + dollars(profile.limits.run) + " a run, " + dollars(profile.limits.day) + " a day, " + dollars(profile.limits.month) + " a month";
-    $("growth-who").replaceChildren(...data.assignments.roles.map(role => {
-      const out = make("span", "");
-      const why = button("Why this route?", async () => {
-        const made = await ask("route_preview", {role: role.role});
-        if (made) out.textContent = "Would use: " + (made.chosen === "rules" ? "the local checks" : made.chosen === "handoff" ? "a hand-off for you" : made.chosen) +
-          (made.fallback_reason ? " (" + made.fallback_reason + ")" : "") + ". " + made.decisions.map(one => one.route.split("|").slice(0, 2).join(" ") + ": " + one.why).join(" ") + " Nothing was sent.";
-      });
-      return row(role.title, role.about, role.routes.length ? role.routes.map(one => one.title || one.id).join(", ") : "Local checks only", why, out);
-    }));
+      [make("p", "", "Not looked for yet.")]));
+    drawNeeds(data);
+    drawProfile(data.assignments.profile);
+    $("growth-notes").replaceChildren(...lines(...data.assignments.notes));
+    $("growth-who").replaceChildren(...data.assignments.roles.map(role => drawRole(role, data.accounts)));
     $("growth-folders").replaceChildren(...(data.sources.length ? data.sources.filter(one => one.state !== "revoked").map(one => row(one.alias + " · " + one.state,
       one.path, many(one.included, "file", "files") + " read at the last look" + (Object.keys(one.excluded).length ? " · left out: " +
         Object.entries(one.excluded).map(([why, count]) => count + " " + word(why)).join(", ") : ""),
@@ -252,6 +297,80 @@
       one.checked ? "Checked " + clock(one.checked) : "", button("Check now", async () => { const made = await ask("watch_check", {id: one.id}, true); if (made) drawConnections(made); },
         data.watchlist.on ? "" : "The watchlist is off. Switch it on first."),
       button("Remove", async () => { const made = await ask("watch_remove", {id: one.id}, true); if (made) drawConnections(made); }))));
+  }
+
+  /* What a candidate needs before one can be made: a closed-off place to try it, and a worker. */
+  function drawNeeds(data) {
+    const place = data.backend, worker = data.worker;
+    $("growth-needs").replaceChildren(
+      row("A place to try a change", !place.verified ? "Not found: " + (place.why || "no reason given.") :
+        place.kind === "browser" ? "A browser on this PC, for stylesheets only." : "Docker on this PC, without network (" + place.kind + ")."),
+      row("A worker", worker.ready ? "Ready: " + worker.model + "." : (worker.model ? worker.model + ": " : "") + (worker.why || "None is chosen.")),
+      row("Image for Python candidates", data.workshop_image || "None is set."));
+    if (document.activeElement !== $("growth-image-name")) $("growth-image-name").value = data.workshop_image;
+  }
+
+  function drawProfile(profile) {
+    $("growth-profile").textContent = profile.title + " · at most " + dollars(profile.limits.run) + " a run, " + dollars(profile.limits.day) + " a day, " + dollars(profile.limits.month) + " a month";
+    $("growth-profile-name").value = profile.name;
+    $("growth-profile-subscription").checked = profile.subscription;
+    $("growth-profile-zero").checked = profile.zero_price;
+    $("growth-economy").hidden = profile.name !== "economy";
+    for (const period of ["run", "day", "month"]) $("growth-limit-" + period).value = profile.limits[period] / 1e6;
+    for (const name of QUOTAS) $("growth-limit-" + name).value = profile.quotas[name] ?? "";
+  }
+
+  /* One role: its routes in the order they are tried. Every change sends the whole choice again, with what
+     was saved for the fields this page doesn't edit, and each route's mark from the moment it was chosen. */
+  function drawRole(role, accounts) {
+    const out = make("span", "");
+    const why = button("Why this route?", async () => {
+      const made = await ask("route_preview", {role: role.role});
+      if (made) out.textContent = "Would use: " + (made.chosen === "rules" ? "the local checks" : made.chosen === "handoff" ? "a hand-off for you" : made.chosen) +
+        (made.fallback_reason ? " (" + made.fallback_reason + ")" : "") + ". " + made.decisions.map(one => one.route.split("|").slice(0, 2).join(" ") + ": " + one.why).join(" ") + " Nothing was sent.";
+    });
+    const marks = {};
+    for (const route of role.routes) marks[route.id] = route.mark || role.marks?.[route.id];
+    const unmarked = role.routes.find(route => route.id !== "rules" && !marks[route.id]);
+    const blocked = unmarked ? "This list can’t be changed here: the PC did not send the saved mark of " + unmarked.title + "." : "";
+    const save = async (order, told) => {
+      const value = {routes: order, marks: Object.fromEntries(order.filter(id => id !== "rules").map(id => [id, marks[id]])),
+        max_context: role.max_context, data_classes: role.data_classes, budget: role.budget, quotas: role.quotas};
+      const made = await ask("assign", {role: role.role, value}, true);
+      if (made) { say(told); drawConnections(made); }
+    };
+    const order = role.routes.map(route => route.id);
+    const moved = (at, to) => { const next = [...order]; next.splice(to, 0, ...next.splice(at, 1)); return next; };
+    const list = make("ol", "growth-routes");
+    role.routes.forEach((route, at) => {
+      const item = make("li", "", (at + 1) + ". " + route.title + (route.where === "this_pc" ? " · on this PC" : route.where ? " · " + word(route.where) : "") +
+        (route.missing ? " · no longer there" : "") + (route.paused ? " · waiting: " + route.paused : "") +
+        (route.changed.length ? " · changed since you chose it: " + route.changed.join(", ") : ""));
+      const up = button("Up", () => save(moved(at, at - 1), route.title + " is tried earlier for " + role.title + "."), blocked || (at ? "" : "It is already first."));
+      const down = button("Down", () => save(moved(at, at + 1), route.title + " is tried later for " + role.title + "."), blocked || (at < order.length - 1 ? "" : "It is already last."));
+      const remove = button("Remove", () => save(order.filter(id => id !== route.id), route.title + " is no longer used for " + role.title + "."),
+        blocked || (order.length === 1 && route.id === "rules" ? "The local checks are what is used when the list is empty." : ""));
+      for (const [made, verb] of [[up, "Move up"], [down, "Move down"], [remove, "Remove"]]) made.setAttribute("aria-label", verb + ": " + route.title + ", " + role.title);
+      const tools = make("span", "growth-choices");
+      tools.append(up, down, remove);
+      item.append(tools);
+      list.append(item);
+    });
+    const free = accounts.filter(one => !order.includes(one.id));
+    const pick = make("select");
+    pick.setAttribute("aria-label", "A model to add to " + role.title);
+    pick.append(...free.map(one => { const option = make("option", "", one.title); option.value = one.id; return option; }));
+    const chosen = () => free.find(one => one.id === pick.value);
+    const add = button("Add", () => {
+      const one = chosen();
+      if (!one.mark) return say("This model can’t be added here: the PC did not send its mark.");
+      marks[one.id] = one.mark;
+      save([...order, one.id], one.title + " was added to " + role.title + ". It is tried last.");
+    }, blocked || (free.length ? "" : "Every saved model is already in this list. Add another in Models & API keys."));
+    add.setAttribute("aria-label", "Add to " + role.title);
+    const adding = make("span", "growth-choices");
+    adding.append(...(free.length ? [pick] : []), add);
+    return row(role.title, role.about, list, adding, why, out);
   }
 
   async function connections() {
@@ -303,14 +422,43 @@
     const data = await ask("watch_add", {repo: $("growth-repo").value, feature: $("growth-feature").value}, true);
     if (data) { $("growth-repo").value = $("growth-feature").value = ""; drawConnections(data); }
   };
+  $("growth-image").onsubmit = async event => {
+    event.preventDefault();
+    const image = $("growth-image-name").value.trim();
+    const data = await ask("workshop_image", {image}, true);
+    if (data) { say(image ? "The image is saved. Nothing was downloaded." : "The image was cleared."); drawConnections(data); }
+  };
+  $("growth-profile-name").onchange = () => { $("growth-economy").hidden = $("growth-profile-name").value !== "economy"; };
+  $("growth-profile-form").onsubmit = async event => {
+    event.preventDefault();
+    const name = $("growth-profile-name").value;
+    const limits = {subscription: $("growth-profile-subscription").checked, zero_price: $("growth-profile-zero").checked};
+    for (const one of name === "economy" ? ["run", "day", "month", ...QUOTAS] : []) {
+      if ($("growth-limit-" + one).value === "") return say("Economy has no numbers of its own. Fill in every limit first.");
+      limits[one] = $("growth-limit-" + one).valueAsNumber;
+    }
+    const data = await ask("profile", {name, limits}, true);
+    if (data) { say("The profile is saved."); drawConnections(data); }
+  };
   $("growth-button").addEventListener("click", () => {
     $("growth-tabs").hidden = $("growth-over").hidden = true;
     show("overview");
   });
   document.addEventListener("privacy-changed", () => { $("growth-tabs").hidden = $("growth-over").hidden = true; });
-  /* At every start: wear the spacing change that is switched on, and tell the PC that the room shows it. */
-  window.addEventListener("pywebviewready", async () => {
+  /* At every start, and when the tray says a change was switched on or taken back: wear the spacing change
+     that is switched on, and tell the PC that the room shows it. */
+  async function readPack() {
     const data = await ask("pack_active");
-    if (data?.pack) confirmPack(data.pack);
-  });
+    if (data) await confirmPack(data.pack);
+  }
+  window.addEventListener("pywebviewready", readPack);
+  document.addEventListener("growth-place", event => { if (PLACES.includes(event.detail)) show(event.detail); });
+  for (const name of ["growth-pack", "growth-changed"]) {
+    document.addEventListener(name, async () => {
+      await readPack();
+      if (document.body.classList.contains("at-growth") && !$("growth-tabs").hidden) show(tab);
+    });
+  }
+  /* What the candidates' part of the room (growth_candidates.js) uses from here. */
+  window.growthRoom = {ask, row, button, say, lines, clock, drawVersions};
 })();

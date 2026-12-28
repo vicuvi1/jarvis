@@ -24,6 +24,7 @@ from pathlib import Path
 
 import aiohttp
 
+from core import change_lock
 from core.backup import backup_before_update
 from core.build import build_id
 from core.plugin import BasePlugin, Intent, IntentMatch
@@ -145,6 +146,7 @@ class UpdatesPlugin(BasePlugin):
     def settle(self) -> str:
         """At start: writes down an update that happened since the last run. Returns what to
         tell the user when an update we started did not finish, else ""."""
+        change_lock.give_back(change_lock.UPDATE)  # whatever the installer did, it is over now
         own = as_text(own_version())
         if not own:
             return ""
@@ -357,10 +359,13 @@ class UpdatesPlugin(BasePlugin):
             await self.save_data()
             self.stage = "waiting"
             await self.wait_until_free()
+            if not change_lock.take(change_lock.UPDATE, time.time()):
+                raise UpdateError("Growth is switching a change on right now. Try the update again in a moment.")
             self.stage = "installing"
             self.save("pending", json.dumps({"version": version, "from": own}))
             await asyncio.to_thread(start_installer, installer, release.version >= own_version())
         except (UpdateError, OSError) as error:
+            change_lock.give_back(change_lock.UPDATE)
             self.save("pending", "")
             self.stage = "failed"
             self.message = str(error) if isinstance(error, UpdateError) else (
@@ -399,6 +404,8 @@ class UpdatesPlugin(BasePlugin):
         await self.ctx.bus.publish("may_close", question)
         if question["busy"]:
             return question["busy"][0]
+        if change_lock.holder(time.time()) == change_lock.GROWTH:
+            return "a change Growth is switching on"
         talking = self.voice in ("listening", "thinking", "speaking")
         just_talked = self.voice_since and time.monotonic() - self.voice_since < QUIET_SECS
         return "our conversation" if talking or just_talked else ""

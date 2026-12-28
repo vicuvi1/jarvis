@@ -1,0 +1,224 @@
+{
+ "build": "9339c25",
+ "screens_possible": true,
+ "receipts": [
+  {
+   "kind": "review",
+   "outcome": "done",
+   "active_ms": 57462,
+   "files_inspected": 703,
+   "journeys": 4,
+   "model_requests": 0,
+   "charged_microusd": 0,
+   "tested": "5 code checks \u00b7 4 of 4 screens tested",
+   "coverage": "9 checked now",
+   "areas": "5 of 11 areas checked in the last week; 6 have no check yet.",
+   "steps": [
+    {
+     "seq": 1,
+     "kind": "queued",
+     "elapsed_ms": 0
+    },
+    {
+     "seq": 2,
+     "kind": "claimed",
+     "elapsed_ms": 0
+    },
+    {
+     "seq": 3,
+     "kind": "inspecting",
+     "elapsed_ms": 0
+    },
+    {
+     "seq": 4,
+     "kind": "source_started",
+     "elapsed_ms": 51
+    },
+    {
+     "seq": 5,
+     "kind": "source_finished",
+     "elapsed_ms": 7276
+    },
+    {
+     "seq": 6,
+     "kind": "source_started",
+     "elapsed_ms": 7277
+    },
+    {
+     "seq": 7,
+     "kind": "source_finished",
+     "elapsed_ms": 57448
+    },
+    {
+     "seq": 8,
+     "kind": "source_started",
+     "elapsed_ms": 57449
+    },
+    {
+     "seq": 9,
+     "kind": "source_finished",
+     "elapsed_ms": 57450
+    },
+    {
+     "seq": 10,
+     "kind": "done",
+     "elapsed_ms": 0
+    }
+   ],
+   "checks": [
+    {
+     "check": "settings.search.misses_action",
+     "state": "checked"
+    },
+    {
+     "check": "providers.remove.changes_destination",
+     "state": "checked"
+    },
+    {
+     "check": "calls.callback.without_owner",
+     "state": "checked"
+    },
+    {
+     "check": "timing.first_sound_as_answer",
+     "state": "checked"
+    },
+    {
+     "check": "models.capability.not_declared",
+     "state": "checked"
+    },
+    {
+     "check": "journey.find_openrouter",
+     "state": "checked"
+    },
+    {
+     "check": "journey.growth_after_a_week",
+     "state": "checked"
+    },
+    {
+     "check": "journey.dropped_call",
+     "state": "checked"
+    },
+    {
+     "check": "journey.voice_and_microphone",
+     "state": "checked"
+    }
+   ],
+   "findings": [
+    {
+     "rule": "models.capability.not_declared",
+     "confidence": "needs_verification"
+    }
+   ],
+   "clock": "+0 days"
+  },
+  {
+   "kind": "review",
+   "outcome": "no_change",
+   "active_ms": 1774,
+   "files_inspected": 703,
+   "journeys": 0,
+   "model_requests": 0,
+   "charged_microusd": 0,
+   "tested": "5 code checks \u00b7 4 of 4 screens tested",
+   "coverage": "9 unchanged, reused",
+   "areas": "5 of 11 areas checked in the last week; 6 have no check yet.",
+   "steps": [
+    {
+     "seq": 1,
+     "kind": "queued",
+     "elapsed_ms": 0
+    },
+    {
+     "seq": 2,
+     "kind": "claimed",
+     "elapsed_ms": 0
+    },
+    {
+     "seq": 3,
+     "kind": "inspecting",
+     "elapsed_ms": 0
+    },
+    {
+     "seq": 4,
+     "kind": "source_started",
+     "elapsed_ms": 1
+    },
+    {
+     "seq": 5,
+     "kind": "source_finished",
+     "elapsed_ms": 1757
+    },
+    {
+     "seq": 6,
+     "kind": "source_started",
+     "elapsed_ms": 1759
+    },
+    {
+     "seq": 7,
+     "kind": "source_finished",
+     "elapsed_ms": 1760
+    },
+    {
+     "seq": 8,
+     "kind": "source_started",
+     "elapsed_ms": 1761
+    },
+    {
+     "seq": 9,
+     "kind": "source_finished",
+     "elapsed_ms": 1762
+    },
+    {
+     "seq": 10,
+     "kind": "no_change",
+     "elapsed_ms": 0
+    }
+   ],
+   "checks": [
+    {
+     "check": "settings.search.misses_action",
+     "state": "reused"
+    },
+    {
+     "check": "providers.remove.changes_destination",
+     "state": "reused"
+    },
+    {
+     "check": "calls.callback.without_owner",
+     "state": "reused"
+    },
+    {
+     "check": "timing.first_sound_as_answer",
+     "state": "reused"
+    },
+    {
+     "check": "models.capability.not_declared",
+     "state": "reused"
+    },
+    {
+     "check": "journey.find_openrouter",
+     "state": "reused"
+    },
+    {
+     "check": "journey.growth_after_a_week",
+     "state": "reused"
+    },
+    {
+     "check": "journey.dropped_call",
+     "state": "reused"
+    },
+    {
+     "check": "journey.voice_and_microphone",
+     "state": "reused"
+    }
+   ],
+   "findings": [
+    {
+     "rule": "models.capability.not_declared",
+     "confidence": "needs_verification"
+    }
+   ],
+   "clock": "+8 days"
+  }
+ ]
+}

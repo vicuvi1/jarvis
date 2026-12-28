@@ -601,7 +601,7 @@ def overview(store, now: float, candidates: list[dict], facts: dict) -> dict:
             listed.append({"id": route_id, "title": "Local rules" if route_id == RULES else route.get("title") or route_id,
                            "where": "this_pc" if route_id == RULES else where(route)[0] if route else "",
                            "missing": route_id != RULES and not route, "paused": waiting.get(route_id, ""),
-                           "changed": differs})
+                           "changed": differs, "mark": saved["marks"].get(route_id, "")})
         limits = _limits(saved, active)
         roles.append({"role": role, "title": words["title"], "about": words["about"],
                       "routes": listed or [{"id": RULES, "title": "Local rules", "where": "this_pc", "missing": False,

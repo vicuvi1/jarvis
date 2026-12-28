@@ -52,7 +52,7 @@ from voice.voice_note import words
 
 # What a tap on a paired phone does at once, and what needs the PIN first. Nothing else gets through.
 TAPS = {"home", "look", "player", "volume", "mute", "play", "mode", "lock", "light", "clipboard", "open"}
-NEEDS_PIN = {"sleep", "switch", "protocol", "screen"}
+NEEDS_PIN = {"sleep", "switch", "protocol", "screen", "growth_pause"}
 UNLOCKED_SECS = 5 * 60
 TAILSCALE_APP = "https://tailscale.com/download"  # sends each phone to its own app store
 CHAT_KEPT = 50
@@ -511,6 +511,15 @@ class CompanionPlugin(BasePlugin):
                 "jobs": await self.jobs(), "files": self.files(),
                 "app": (phone_app() or ("",))[0],  # the version of the Android app that came with this Jarvis
                 "chat": [dict(zip(("ts", "role", "text"), row, strict=True)) for row in rows]}
+
+    async def growth_report(self) -> dict:
+        """Growth's read-only report for the phone (plugins/growth/phone_report.py fills it in on bus topic
+        "growth_report"). Nothing in private chat; "off" when Growth isn't there to answer."""
+        if self.ctx.is_private():
+            return {"private": True}
+        report = {}
+        await self.ctx.bus.publish("growth_report", report)
+        return report or {"off": True}
 
     def folder(self) -> Path:
         return documents_folder() / "Jarvis"

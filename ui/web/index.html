@@ -243,7 +243,16 @@
         <div class="growth-head"><h3>Mode</h3><button id="growth-stop" type="button" class="idea">Stop now</button></div>
         <div id="growth-modes" class="growth-choices" role="radiogroup" aria-label="How far Growth may go by itself"></div>
         <p id="growth-mode-why" role="status"></p>
+        <div id="growth-mode-waits"></div>
+        <p id="growth-tested"></p>
+        <p id="growth-tested-why"></p>
         <p id="growth-covered"></p>
+        <div id="growth-areas">
+          <p id="growth-areas-words"></p>
+          <details><summary>Areas, one by one</summary><div id="growth-areas-rows"></div></details>
+          <div id="growth-noisy"></div>
+        </div>
+        <div id="growth-alive" role="group" aria-label="Running"></div>
         <p id="growth-line"><span id="growth-line-text"></span> <button id="growth-line-open" type="button" class="idea">Open Activity</button></p>
         <details id="growth-schedule"><summary>What would run in the next 24 hours</summary>
           <div id="growth-day"></div>
@@ -335,9 +344,19 @@
         <div class="thing-card">
           <div class="growth-head"><h3>History</h3></div>
           <div id="growth-records"></div>
+          <div id="growth-diff" hidden>
+            <p>Compare two spacing changes</p>
+            <div class="things-tools">
+              <label>First <select id="growth-diff-a"></select></label>
+              <label>Second <select id="growth-diff-b"></select></label>
+            </div>
+            <div id="growth-diff-sides" class="growth-sides"></div>
+            <p>Only each change’s own summary is kept in the history, so that is what is compared.</p>
+          </div>
         </div>
         <div class="thing-card">
-          <div class="growth-head"><h3>Candidates</h3></div>
+          <div class="growth-head"><h3>Candidates</h3><span>Jarvis never applies one</span></div>
+          <p id="growth-prepare-why"></p>
           <div id="growth-candidates"></div>
         </div>
       </section>
@@ -353,8 +372,35 @@
           <div id="growth-tools"></div>
         </div>
         <div class="thing-card">
+          <div class="growth-head"><h3>Candidates need</h3></div>
+          <div id="growth-needs"></div>
+          <form id="growth-image" class="things-tools">
+            <label>Docker image for Python candidates <input id="growth-image-name" maxlength="200" placeholder="name@sha256:…" autocomplete="off" spellcheck="false"></label>
+            <button class="idea">Save</button>
+          </form>
+          <p>Give the exact image you already have, with its sha256. Jarvis never downloads an image. An empty field clears it.</p>
+        </div>
+        <div class="thing-card">
           <div class="growth-head"><h3>Who may do what</h3><span id="growth-profile"></span></div>
+          <div id="growth-notes"></div>
           <div id="growth-who"></div>
+          <details id="growth-limits-box"><summary>Profile and limits</summary>
+            <form id="growth-profile-form" class="things-tools">
+              <label>Profile <select id="growth-profile-name"><option value="starter">Starter</option><option value="economy">Economy</option></select></label>
+              <label><input id="growth-profile-subscription" type="checkbox"> Usage included in a subscription may be used</label>
+              <label><input id="growth-profile-zero" type="checkbox"> Online routes with a verified price of zero may be used</label>
+              <div id="growth-economy" class="things-tools" hidden>
+                <label>Most per run ($) <input id="growth-limit-run" type="number" min="0" max="999999" step="0.01"></label>
+                <label>Most per day ($) <input id="growth-limit-day" type="number" min="0" max="999999" step="0.01"></label>
+                <label>Most per month ($) <input id="growth-limit-month" type="number" min="0" max="999999" step="0.01"></label>
+                <label>Tokens a day <input id="growth-limit-tokens_day" type="number" min="0" step="1"></label>
+                <label>Requests a day <input id="growth-limit-requests_day" type="number" min="0" step="1"></label>
+                <label>Busy seconds a day <input id="growth-limit-busy_secs" type="number" min="0" step="1"></label>
+                <label>Retries <input id="growth-limit-retries" type="number" min="0" step="1"></label>
+              </div>
+              <button class="idea">Save profile</button>
+            </form>
+          </details>
         </div>
         <div class="thing-card">
           <div class="growth-head"><h3>Folders Growth may read</h3><button id="growth-add-folder" type="button" class="idea">Add folder</button></div>
@@ -1593,6 +1639,7 @@
   <script src="protocols.js"></script>
   <script src="growth.js"></script>
   <script src="growth_center.js"></script>
+  <script src="growth_candidates.js"></script>
   <script src="everything.js"></script>
   <script src="appearance.js"></script>
   <script src="commands.js"></script>

@@ -1,6 +1,8 @@
 """The Growth room's four places on the real watcher (packets 01 to 04, 10, 11, 13): receipts for every review,
 coverage that says what it could not look at, the mode, the schedule, a spacing change with its undo, and the
 real page in a browser. A temporary profile, a pretend clock, no model and no network."""
+import base64
+import io
 import time
 from pathlib import Path
 
@@ -238,7 +240,7 @@ def test_the_four_places_on_the_real_page(desk):
 
             page.click("#growth-tabs [data-growth-tab='versions']")
             expect(page.locator("#growth-running")).to_contain_text("Running now: build b1")
-            expect(page.locator("#growth-candidates")).to_contain_text("No candidates")
+            expect(page.locator("#growth-candidates")).to_have_text(answers["growth.versions"]["prepare_why"])
             assert page.locator("#growth-token option").count() == len(versions.TOKENS)
             page.screenshot(path=str(PICTURES / f"versions-{width}.png"), full_page=True)
 
@@ -249,13 +251,243 @@ def test_the_four_places_on_the_real_page(desk):
             page.click("#growth-watched button:has-text('Check now')", force=True)
             expect(page.locator("#growth-said")).to_contain_text("The watchlist is off")
             page.keyboard.press("Tab")
-            page.screenshot(path=str(PICTURES / f"connections-{width}.png"), full_page=True)
+            if width != 800:  # at 800 the picture is the fuller one of the test below
+                page.screenshot(path=str(PICTURES / f"connections-{width}.png"), full_page=True)
 
             page.click("#growth-tabs [data-growth-tab='overview']")
             expect(page.locator("#growth-content")).to_be_visible()
-            page.screenshot(path=str(PICTURES / f"overview-{width}.png"), full_page=True)
+            if width != 800:
+                page.screenshot(path=str(PICTURES / f"overview-{width}.png"), full_page=True)
             wide = page.evaluate("document.querySelector('#growth').scrollWidth - document.querySelector('#growth').clientWidth")
             assert wide <= 1, f"nothing sticks out sideways at {width}"
             assert errors == [], errors
             page.close()
         browser.close()
+
+
+def picture(colour, sticks_out):
+    """A made-up screen as a PNG data URL: a card, and a block that sticks out of it or not."""
+    from PIL import Image, ImageDraw
+
+    made = Image.new("RGB", (480, 270), (24, 26, 32))
+    draw = ImageDraw.Draw(made)
+    draw.rectangle((40, 40, 440, 230), outline=(120, 124, 135), width=2)
+    draw.rectangle((60, 110, 470 if sticks_out else 420, 160), fill=colour)
+    kept = io.BytesIO()
+    made.save(kept, "PNG")
+    return "data:image/png;base64," + base64.b64encode(kept.getvalue()).decode()
+
+
+CANDIDATE = {"id": 1, "kind": "screen", "candidate": "c-7f3a", "fingerprint": "ui.sticks_out|growth|800", "rule": "ui.sticks_out",
+             "title": "The model chooser sticks out of its card at 800 pixels", "where": "ui/web/growth.css", "stage": "ready", "outcome": "improved",
+             "why": "The problem is gone on the screens.", "files": ["ui/web/growth.css"], "added": 2, "removed": 1, "tests": {"checked": 4, "problems": 0},
+             "asked": 1, "made": 1, "changed": 1, "exported": None, "declined": None}
+CARD = {"candidate": "c-7f3a", "stage": "ready", "title": CANDIDATE["title"], "where": "ui/web/growth.css",
+        "what": ["ui/web/growth.css: 2 lines added, 1 removed.", "The chooser may shrink to the width of its card."],
+        "why": CANDIDATE["title"] + ". It is 38 pixels wider than the card.",
+        "evidence": ["Ready for you to read: the problem is gone on the screens.", "On the unchanged screens: 4 checks done, 1 problems seen.",
+                     "With the change: 4 checks done, 0 problems seen."],
+        "risks": ["A model wrote this change. Read it before you use it."], "undo": "Nothing was changed, so there is nothing to undo.",
+        "diff": "--- a/ui/web/growth.css\n+++ b/ui/web/growth.css\n@@ -1,2 +1,3 @@\n-#growth select { width: 420px; }\n"
+                "+#growth select { max-width: 100%; }\n+#growth label { min-width: 0; }\n",
+        "kind": "screen", "pictures": {"base": ["journey-01.png", "journey-02.png"], "candidate": ["journey-01.png"]}, "run_id": "g0123456789ab"}
+# The stand-in answers the same for every value, so the two pictures of a walk are told apart here.
+TWO_PICTURES = """([before, after]) => {
+  const real = window.pywebview.api;
+  window.pywebview = {api: new Proxy({}, {get: (_, name) => name !== "growth" ? real[name] : (action, value) => {
+    if (action !== "evidence") return real.growth(action, value);
+    window.calls.push(["growth", action, value]);
+    return Promise.resolve({image: value.side === "base" ? before : after});
+  }})};
+}"""
+
+
+def sent(page, action):
+    """What the page sent for one action, without the command's own id and revision."""
+    found = [call[2] for call in page.evaluate("window.calls") if call[0] == "growth" and call[1] == action]
+    return [{key: value for key, value in (one or {}).items() if key not in ("operation_id", "expected_revision")} for one in found]
+
+
+def sideways(page):
+    return page.evaluate("document.querySelector('#growth').scrollWidth - document.querySelector('#growth').clientWidth")
+
+
+def widest(page):
+    """For the message of a failed check: what reaches furthest past the room's right edge."""
+    return page.evaluate("""() => {
+        const edge = document.querySelector('#growth').getBoundingClientRect().right;
+        return [...document.querySelectorAll('#growth *')].filter(one => one.getBoundingClientRect().right > edge + 1).slice(0, 6)
+            .map(one => one.tagName + '#' + one.id + '.' + one.className + ' ' + Math.round(one.getBoundingClientRect().right - edge));
+    }""")
+
+
+def test_what_was_tested_a_candidate_and_the_routes_on_the_real_page(desk):
+    """The made-up parts: the candidate (none can be made in a test), the two pack records' walk pictures, and
+    `mark` on accounts and on a role's saved route, which plugins/growth/center.py does not send yet."""
+    desk.code.findings = [FOUND]
+    desk.watcher.review()
+    now = desk.clock.now
+    marks = {one["id"]: one["mark"] for one in center.route_list(desk.store, desk.watcher.settings(), now)}
+    haiku, sonnet, opus = list(marks)[:3]
+    view(desk, "assign", {"role": "code_review", "value": {"routes": ["rules", haiku], "marks": {haiku: marks[haiku]}}})
+    for token, px in (("growth-card-pad", 18), ("growth-card-gap", 10)):
+        made = view(desk, "pack_try", {"token": token, "px": px})
+        view(desk, "pack_running", {"digest": made["pack"]["digest"], "rendered": True, "health": True, "recovery": True})
+        desk.clock.now += 3600
+    overview = view(desk, "overview")
+    overview |= {"tested": {"code": 5, "screens": 0, "screens_all": 4, "from_build": False, "why": "No browser for the screens was found on this PC.",
+                            "words": "5 code checks · 0 of 4 screens tested"}, "heartbeat": now,
+                 "source": {"observed": "3fa9c2d17b4e", "since": now - 600, "files": 681, "looked": now, "unknown": False, "reviewed": "77aa01bc93de",
+                            "reviewed_at": now - 86400, "waiting": True}}
+    overview["matrix"]["rows"][1] |= {"state": "skipped", "skipped_why": "no browser", "words": "Could not be checked: no browser", "last_run": now}
+    overview["matrix"]["noisy"] = [{"rule": "ui.contrast.low", "shown": 9, "adopted": 0, "dismissed": 7, "fixed": 0, "noisy": True,
+                                    "why": "Turned down 7 of 9 times.", "last": now}]
+    pages = view(desk, "versions")
+    packs = {one["artifact_digest"]: one["summary"] for one in pages["records"] if one["kind"] == "pack"}
+    assert len(packs) == 2 and all(packs.values())
+    pages |= {"prepared": [CANDIDATE, CANDIDATE | {"id": 2, "candidate": None, "stage": "stopped", "title": "A second one", "why": "Stopped by you."}]}
+    links = view(desk, "connections")
+    for one in links["accounts"]:
+        one["mark"] = marks[one["id"]] if one["id"] != opus else ""
+    code_review = next(role for role in links["assignments"]["roles"] if role["role"] == "code_review")
+    assert [one["id"] for one in code_review["routes"]] == ["rules", haiku]
+    code_review["routes"][1]["mark"] = marks[haiku]
+    links |= {"backend": {"verified": True, "kind": "browser", "why": "", "only": "stylesheets"},
+              "worker": {"ready": False, "model": "", "why": "No model on this PC is chosen as the reviewer."}}
+    answers = {"growth": view(desk), "growth.pack_active": {"pack": None}, "growth.overview": overview, "growth.versions": pages,
+               "growth.connections": links, "growth.candidate": CARD, "growth.runs": view(desk, "runs"),
+               "growth.candidate_export": pages | {"prepared": [CANDIDATE | {"exported": now}],
+                                                   "decided": {"folder": "Documents › Jarvis › Growth patches", "patch": "c-7f3a.patch", "notes": "c-7f3a.txt"}},
+               **{f"growth.{name}": links for name in ("assign", "workshop_image", "profile")}}
+    image = "python@sha256:" + "a" * 64
+    with sync_playwright() as pw:
+        browser = chromium(pw)
+        for width, height in ((800, 720), (520, 600)):
+            page, errors = open_page(browser, width=width, height=height, answers=answers)
+            page.set_default_timeout(4000)
+            page.evaluate(TWO_PICTURES, [picture((200, 70, 70), True), picture((70, 170, 110), False)])
+            press(page, "#growth-button")
+            expect(page.locator("#growth-tested")).to_have_text("5 code checks · 0 of 4 screens tested.")
+            expect(page.locator("#growth-tested-why")).to_contain_text("No browser for the screens was found")
+            expect(page.locator("#growth-mode-waits p").first).to_have_text("Prepare waits for:")
+            assert page.locator("#growth-mode-waits p").count() == 1 + len(overview["modes"][2]["missing"])
+            expect(page.locator("#growth-areas-words")).to_contain_text("areas checked in the last week")
+            expect(page.locator("#growth-areas-rows")).to_be_hidden()
+            page.focus("#growth-areas summary")
+            page.keyboard.press("Enter")
+            expect(page.locator("#growth-areas-rows .growth-row")).to_have_count(len(overview["matrix"]["rows"]))
+            expect(page.locator("#growth-areas-rows .growth-row").nth(1)).to_contain_text("Could not be checked: no browser")
+            expect(page.locator("#growth-noisy")).to_have_text("Noisy rule ui.contrast.low: Turned down 7 of 9 times.")
+            expect(page.locator("#growth-alive")).to_contain_text("681 files, fingerprint 3fa9c2d17b4e…; changed since")
+            expect(page.locator("#growth-alive")).to_contain_text("waiting to be reviewed")
+            expect(page.locator("#growth-alive")).to_contain_text("Nothing is planned to start. Reason: " + overview["next_job"]["why"])
+            assert sideways(page) <= 1, f"Overview sticks out sideways at {width}: {widest(page)}"
+            if width == 800:
+                page.screenshot(path=str(PICTURES / "overview-800.png"), full_page=True)
+
+            page.click("#growth-tabs [data-growth-tab='versions']")
+            expect(page.locator("#growth-diff-sides .growth-row")).to_have_count(2)
+            expect(page.locator("#growth-diff-sides .growth-row").first).to_contain_text("Earlier")
+            expect(page.locator("#growth-diff-sides .growth-row").first).to_contain_text("growth-card-pad")
+            expect(page.locator("#growth-diff-sides .growth-row").last).to_contain_text("growth-card-gap")
+            rows = page.locator("#growth-candidates > .growth-row")
+            expect(rows).to_have_count(2)
+            expect(rows.first).to_contain_text("Ready for you to read")
+            expect(rows.first).to_contain_text("+2 −1 in ui/web/growth.css")
+            page.click("#growth-candidates button[aria-label='Open: A second one']", force=True)
+            expect(page.locator("#growth-said")).to_contain_text("Nothing was made for this one")
+            assert sent(page, "candidate") == [], "a row without a candidate asks nothing"
+            page.focus("#growth-candidates button[data-candidate='c-7f3a']")
+            page.keyboard.press("Enter")
+            inspect = page.locator("#growth-candidates .growth-inspect")
+            expect(inspect).to_be_focused()
+            assert inspect.locator("[role='heading']").all_text_contents() == ["What changes", "Why", "Evidence", "Risks", "Undo", "Before and after", "The change"]
+            expect(inspect).to_contain_text("Jarvis never applies a candidate")
+            expect(inspect.locator(".growth-added")).to_have_count(2)
+            expect(inspect.locator(".growth-removed")).to_have_count(1)
+            assert inspect.locator("button", has_text="Apply").count() == 0
+            expect(inspect.locator(".growth-compare")).to_have_count(1)  # only the screen with a picture on both sides
+            expect(inspect.locator(".growth-wipe img")).to_have_count(2)
+            assert [one["side"] for one in sent(page, "evidence")] == ["base", "candidate"]
+            slider = inspect.locator("input[type='range']")
+            wipe = "getComputedStyle(document.querySelector('#growth .growth-wipe')).getPropertyValue('--growth-wipe')"
+            slider.focus()
+            page.keyboard.press("ArrowLeft")
+            assert slider.input_value() == "99" and page.evaluate(wipe) == "99%"
+            page.keyboard.press("Home")
+            expect(inspect.locator("button", has_text="Before")).to_have_attribute("aria-pressed", "true")
+            assert page.evaluate("getComputedStyle(document.querySelector('#growth .growth-after')).clipPath") == "inset(0px 100% 0px 0px)"
+            inspect.locator("button", has_text="After").focus()
+            page.keyboard.press("Enter")
+            assert slider.input_value() == "100" and page.evaluate(wipe) == "100%"
+            expect(inspect.locator("button", has_text="After")).to_have_attribute("aria-pressed", "true")
+            assert sideways(page) <= 1, f"the open candidate sticks out sideways at {width}: {widest(page)}"
+            if width == 800:
+                slider.fill("55")
+                page.screenshot(path=str(PICTURES / "versions-candidate-800.png"), full_page=True)
+            page.keyboard.press("Escape")
+            expect(inspect).to_have_count(0)
+            expect(page.locator("#growth-candidates button[data-candidate='c-7f3a']")).to_be_focused()
+            page.keyboard.press("Enter")
+            inspect.locator("button", has_text="Export as a patch").click()
+            expect(page.locator("#growth-said")).to_have_text("Saved as c-7f3a.patch in Documents › Jarvis › Growth patches. Nothing in Jarvis was changed.")
+            assert sent(page, "candidate_export") == [{"id": "c-7f3a"}]
+            expect(page.locator("#growth-candidates > .growth-row").first).to_contain_text("exported")
+            page.keyboard.press("Enter")  # the focus is back on its Open button
+            inspect.locator("button", has_text="Export as a patch").click(force=True)
+            expect(page.locator("#growth-said")).to_have_text("It was already exported.")
+            assert len(sent(page, "candidate_export")) == 1
+
+            page.click("#growth-tabs [data-growth-tab='connections']")
+            expect(page.locator("#growth-needs")).to_contain_text("A browser on this PC, for stylesheets only.")
+            expect(page.locator("#growth-needs")).to_contain_text("No model on this PC is chosen as the reviewer.")
+            page.fill("#growth-image-name", image)
+            page.keyboard.press("Enter")
+            expect(page.locator("#growth-said")).to_have_text("The image is saved. Nothing was downloaded.")
+            page.focus("#growth-who button[aria-label='Move up: Claude · claude-haiku-5-5, Code review']")
+            page.keyboard.press("Enter")
+            expect(page.locator("#growth-said")).to_contain_text("is tried earlier for Code review")
+            page.click("#growth-who button[aria-label='Remove: Claude · claude-haiku-5-5, Code review']")
+            expect(page.locator("#growth-said")).to_contain_text("is no longer used for Code review")
+            page.click("#growth-who button[aria-label='Remove: Local rules, Triage']", force=True)
+            expect(page.locator("#growth-said")).to_contain_text("The local checks are what is used")
+            page.select_option("#growth-who select[aria-label='A model to add to Triage']", opus)
+            page.click("#growth-who button[aria-label='Add to Triage']")
+            expect(page.locator("#growth-said")).to_contain_text("the PC did not send its mark")
+            page.select_option("#growth-who select[aria-label='A model to add to Triage']", sonnet)
+            page.click("#growth-who button[aria-label='Add to Triage']")
+            expect(page.locator("#growth-said")).to_contain_text("was added to Triage")
+            page.click("#growth-limits-box summary")
+            page.select_option("#growth-profile-name", "economy")
+            page.click("#growth-profile-form button")
+            expect(page.locator("#growth-said")).to_contain_text("Fill in every limit first")
+            for name, typed in (("run", "0.05"), ("day", "0.5"), ("month", "5"), ("tokens_day", "50000"), ("requests_day", "10"), ("busy_secs", "600"), ("retries", "1")):
+                page.fill(f"#growth-limit-{name}", typed)
+            page.click("#growth-profile-form button")
+            expect(page.locator("#growth-said")).to_have_text("The profile is saved.")
+            assert sideways(page) <= 1, f"Connections sticks out sideways at {width}: {widest(page)}"
+            if width == 800:
+                page.screenshot(path=str(PICTURES / "connections-800.png"), full_page=True)
+
+            page.evaluate("document.dispatchEvent(new CustomEvent('growth-place', {detail: 'activity'}))")
+            expect(page.locator("#growth-activity")).to_be_visible()
+            asked = len(sent(page, "runs"))
+            page.evaluate("document.dispatchEvent(new Event('growth-changed'))")
+            page.wait_for_function(f"window.calls.filter(call => call[0] === 'growth' && call[1] === 'runs').length > {asked}")
+            assert len(sent(page, "pack_active")) == 2, "at the start and when the tray said something changed"
+            assert errors == [], errors
+            assigned, images, profiles = sent(page, "assign"), sent(page, "workshop_image"), sent(page, "profile")
+            page.close()
+        browser.close()
+    kept = {"max_context": 9000, "data_classes": [], "budget": {"run": 0, "day": 0, "month": 0},
+            "quotas": {"attempts_day": 0, "tokens_day": 0, "tokens_in": 8000, "tokens_out": 1000, "retries": 1, "active_runs": 1}}
+    assert assigned == [{"role": "code_review", "value": {"routes": [haiku, "rules"], "marks": {haiku: marks[haiku]}} | kept},
+                        {"role": "code_review", "value": {"routes": ["rules"], "marks": {}} | kept},
+                        {"role": "triage", "value": {"routes": ["rules", sonnet], "marks": {sonnet: marks[sonnet]}} | kept}]
+    assert images == [{"image": image}]
+    assert profiles == [{"name": "economy", "limits": {"subscription": False, "zero_price": False, "run": 0.05, "day": 0.5, "month": 5,
+                                                       "tokens_day": 50000, "requests_day": 10, "busy_secs": 600, "retries": 1}}]
+    for one in assigned:  # the PC takes exactly what the page sent
+        view(desk, "assign", one)
+    assert center.coordinator.image(desk.watcher) == "" and view(desk, "workshop_image", images[0])["workshop_image"] == image
+    assert view(desk, "profile", profiles[0])["assignments"]["profile"]["limits"] == {"run": 50000, "day": 500000, "month": 5000000}

@@ -7,7 +7,7 @@ import psutil
 
 from core.loops import keep_running
 from core.plugin import BasePlugin, Intent
-from plugins.growth import center, manifest
+from plugins.growth import center, cues, phone_report, source_watch
 from plugins.growth.watcher import INTERVAL, Watcher
 
 # What the voice engine says it is doing (bus topic "engine"), as a reason to leave a review for later
@@ -48,11 +48,19 @@ def pc_state() -> str:
         return ""
 
 
+def online() -> bool:
+    """Is any network adapter connected? Nothing is sent to find out; no adapter, or no answer, is "no"."""
+    try:
+        return any(state.isup for name, state in psutil.net_if_stats().items() if not name.lower().startswith(("lo", "loopback")))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class GrowthPlugin(BasePlugin):
     async def setup(self):
         self.watcher = Watcher(self.ctx)
         self.engine, self.call_until, self.cut_off, self.pc = "idle", 0.0, "", ""
-        self.source_digest, self.digest_since = "", None
+        self.cues, self.cue_seen, self.play_cue = cues.Cues(), None, cues.play
         loop = asyncio.get_running_loop()
         self.watcher.busy = self.busy_with
         self.watcher.pc_facts = self.pc_facts
@@ -61,7 +69,13 @@ class GrowthPlugin(BasePlugin):
         self.heard = [self.ctx.bus.subscribe("phone_feedback", self.on_phone_feedback),
                       self.ctx.bus.subscribe("engine", self.on_engine),
                       self.ctx.bus.subscribe("live_call", self.on_live_call),
-                      self.ctx.bus.subscribe("live_call_end", self.on_live_call_end)]
+                      self.ctx.bus.subscribe("live_call_end", self.on_live_call_end),
+                      self.ctx.bus.subscribe("growth_report", self.on_growth_report)]
+
+    async def on_growth_report(self, event):
+        """The phone app asks for the read-only report (phone_report.py) and gets it in its own dict."""
+        if isinstance(event, dict):
+            event.update(await asyncio.to_thread(phone_report.report, self.watcher, time.time()))
 
     async def on_phone_feedback(self, event):
         if isinstance(event, dict):
@@ -108,25 +122,43 @@ class GrowthPlugin(BasePlugin):
         await asyncio.to_thread(self.watcher.check)
         await self.look_around()
         await asyncio.to_thread(self.watcher.beat)
+        await asyncio.to_thread(self.watcher.look_at_source)
         await asyncio.to_thread(self.watcher.review)
         await asyncio.to_thread(self.watcher.more)
+        await self.cue()
+
+    async def cue(self):
+        """At most one small sound for what Growth just reached (cues.py), only when the owner switched them on.
+        Whatever goes wrong here stays here: a sound must never stop the minute timer."""
+        try:
+            settings = {name: self.ctx.settings.get(name) for name in cues.SETTINGS}
+            if not settings["cues"]:
+                self.cue_seen = None
+                return
+            events, self.cue_seen = await asyncio.to_thread(cues.new_events, self.ctx.store, self.cue_seen)
+            facts = {"engine": self.engine, "call": time.time() < self.call_until or bool(self.cut_off),
+                     "private": self.ctx.is_private(), "locked": cues.locked(), "route": cues.route()}
+            name = self.cues.due(events, time.time(), facts, settings, datetime.now().hour) if events else None
+            if name:
+                await asyncio.to_thread(self.play_cue, cues.tone(name, settings["cue_volume"]), cues.RATE)
+        except Exception as error:  # noqa: BLE001
+            self.ctx.log.warning("Growth could not play a cue (%s).", type(error).__name__)
 
     def pc_facts(self, now) -> dict:
-        """How the PC is, for the schedule (planner.py): only what is known; the rest stays the careful answer."""
+        """How the PC is, for the schedule (planner.py). Only what was observed: what can't be known is None
+        or the careful answer, never a guess that would let more happen. Reads the store; changes nothing."""
         try:
             battery, known = psutil.sensors_battery(), True
         except Exception:  # noqa: BLE001
             battery, known = None, False
         memory, disk = psutil.virtual_memory(), psutil.disk_usage(str(center.FOLDER.anchor or "/"))
-        root = self.watcher.source_root()
-        digest = manifest.revision(root["root"]) + ("+" if manifest.is_dirty(root["root"]) else "") if root and root["root"] else ""
-        if digest != self.source_digest:
-            self.source_digest, self.digest_since = digest, now
-        return {"source_digest": digest, "digest_since": self.digest_since, "idle_secs": idle_secs(),
+        digest, since = source_watch.pending(self.ctx.store)
+        return {"source_digest": digest, "digest_since": since, "idle_secs": idle_secs(),
                 "on_ac": (battery.power_plugged if battery is not None else True) if known else None,
-                "mic": self.engine in SPEECH, "call": time.time() < self.call_until, "locked": False, "online": True,
-                "cpu": psutil.cpu_percent(None), "free_memory_mb": memory.available // 2**20, "free_disk_mb": disk.free // 2**20,
-                "new_evidence": False, "private": self.ctx.is_private(), "active_ms_today": 0}
+                "mic": self.engine in SPEECH, "call": time.time() < self.call_until, "locked": cues.locked(),
+                "online": online(), "cpu": psutil.cpu_percent(None), "free_memory_mb": memory.available // 2**20,
+                "free_disk_mb": disk.free // 2**20, "new_evidence": self.watcher.new_evidence(),
+                "private": self.ctx.is_private(), "active_ms_today": self.watcher.active_today(now)}
 
     def unsubscribe(self):
         """Growth no longer hears the bus (it was switched off or is closing)."""

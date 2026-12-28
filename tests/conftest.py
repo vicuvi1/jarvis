@@ -91,6 +91,20 @@ def nothing_opens_on_the_desktop(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def growth_changes_stay_in_the_test(tmp_path, monkeypatch):
+    """Growth's versions folder, the lock it shares with the updater and what the start-up check found
+    are the test's own, never this PC's."""
+    from core import change_lock, growth_start
+    from plugins.growth import center
+
+    monkeypatch.setattr(center, "FOLDER", tmp_path / "growth-data")
+    monkeypatch.setattr(change_lock, "folder", lambda: tmp_path / "growth-data" / "versions")
+    growth_start.forget()
+    yield
+    growth_start.forget()
+
+
+@pytest.fixture(autouse=True)
 def nothing_is_full_screen(monkeypatch):
     """What fills this PC's real screen (a game, a video) never decides a test."""
     monkeypatch.setattr("core.alerts.full_screen", lambda: False)

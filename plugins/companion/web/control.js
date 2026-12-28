@@ -276,6 +276,55 @@ $("to-pc").onsubmit = async (event) => {
   }
 };
 
+/* Growth on Tasks: what it did while you were away, only to read (plugins/growth/phone_report.py). The last
+   answer is kept on this phone, so it still shows when the PC can't be reached, marked as old. What waits
+   for a yes there is answered at the PC, never here. */
+
+const GROWTH_KEPT = "jarvis-growth";
+
+function growthTime(seconds) {
+  const at = new Date(seconds * 1000);
+  const today = at.toDateString() === new Date().toDateString();
+  return at.toLocaleString([], today ? { hour: "2-digit", minute: "2-digit" } : { dateStyle: "medium", timeStyle: "short" });
+}
+
+function showGrowth(report, old) {
+  const shown = Boolean(report?.mode);
+  $("growth-title").hidden = $("growth").hidden = !shown;
+  if (!shown) return;
+  const how = report.stopped ? " · stopped" : report.paused_until ? " · paused until tomorrow" : "";
+  $("growth").classList.toggle("old", old);
+  $("growth-mode").textContent = report.mode + how;
+  const lines = { words: report.words, coverage: report.coverage,
+    waiting: report.waiting ? `${report.waiting} waiting for you on the PC` : "" };
+  for (const [name, text] of Object.entries(lines)) {
+    $(`growth-${name}`).textContent = text || "";
+    $(`growth-${name}`).hidden = !text;
+  }
+  $("growth-synced").textContent = old ? `Old report. I can't reach your PC now. Last synced ${growthTime(report.synced)}`
+    : `Last synced ${growthTime(report.synced)}`;
+  $("growth-pause").hidden = old || report.stopped || Boolean(report.paused_until);
+}
+
+async function loadGrowth() {
+  let report;
+  try {
+    report = await api("/api/growth");
+  } catch {
+    return showGrowth(JSON.parse(localStorage.getItem(GROWTH_KEPT) || "null"), true);
+  }
+  if (report.mode) localStorage.setItem(GROWTH_KEPT, JSON.stringify(report));
+  else if (report.off) localStorage.removeItem(GROWTH_KEPT);
+  showGrowth(report, false);
+}
+
+$("growth-pause").onclick = async () => {
+  $("growth-pause").disabled = true;
+  said(await control("growth_pause", {}, "Pause Growth until tomorrow: enter your PIN"));
+  $("growth-pause").disabled = false;
+  loadGrowth();
+};
+
 $("chips").replaceChildren(...CHIPS.map((text) => button(text, () => ask(text))));
 
 let ticks = 0;

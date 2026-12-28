@@ -98,3 +98,43 @@ body.at-growth:not(.simple, .desk-open) #growth > .growth-head { padding-right: 
 #growth .growth-pane .things-tools { flex-wrap: wrap; align-items: center; }
 @media (prefers-reduced-motion: reduce) { #growth .growth-receipt { transition: none; } }
 #growth .growth-row > button.idea { justify-self: start; }
+
+/* What the PC returns beyond the four lists: what was tested, the areas, the timer, candidates, routes. */
+#growth-tested { color: var(--text); font-weight: 600; }
+#growth :is(#growth-tested-why, #growth-prepare-why, #growth-mode-waits, #growth-noisy, #growth-notes):empty { display: none; }
+#growth-mode-waits, #growth-areas, #growth-alive, #growth-needs { display: grid; gap: 4px; }
+#growth-mode-waits p:first-child, #growth-alive strong { color: var(--text); font-weight: 600; }
+#growth-alive { padding: 10px 12px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); overflow-wrap: anywhere; }
+#growth .growth-sides { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+#growth .growth-inspect { display: grid; gap: 6px; min-width: 0; padding: 12px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); }
+#growth .growth-inspect:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#growth .growth-inspect-head { color: var(--text); font-weight: 600; margin-top: 6px; }
+#growth .growth-inspect ul, #growth .growth-routes { margin: 0; padding-left: 20px; color: var(--muted); line-height: 1.5; }
+#growth .growth-diff-text { max-height: 320px; margin: 0; padding: 10px; overflow: auto; border: 1px solid var(--edge); border-radius: var(--r-sm); font: var(--fs-caption)/1.5 var(--mono); }
+#growth .growth-diff-text span { color: var(--muted); }
+#growth .growth-diff-text .growth-added { color: var(--success); }
+#growth .growth-diff-text .growth-removed { color: var(--danger); }
+#growth .growth-compare { display: grid; gap: 6px; min-width: 0; }
+#growth .growth-compare .growth-choices { align-items: center; }
+#growth .growth-compare button[aria-pressed="true"] { background: var(--fill-strong); border-color: var(--accent-line); }
+#growth .growth-compare input[type="range"] { flex: 1 1 160px; min-height: 38px; accent-color: var(--accent); }
+#growth .growth-wipe { position: relative; overflow: hidden; border: 1px solid var(--edge); border-radius: var(--r-sm); }
+#growth .growth-wipe:empty { display: none; }
+#growth .growth-wipe img { display: block; width: 100%; height: auto; }
+#growth .growth-wipe .growth-after { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--growth-wipe, 100%)) 0 0); }
+#growth .growth-routes { list-style: none; padding-left: 0; display: grid; gap: 6px; }
+#growth .growth-routes li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+#growth .growth-row .growth-choices { flex: initial; align-items: center; }
+#growth :is(.growth-routes, .growth-inspect, .growth-compare) button[aria-disabled="true"] { opacity: 0.6; }
+#growth :is(#growth-profile-form, #growth-economy, #growth-image, #growth-diff, .growth-row) label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+#growth #growth-economy input { width: 105px; }
+#growth #growth-image-name { width: 320px; }
+#growth :is(input[type="range"], input[type="checkbox"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#growth :is(.growth-row, .growth-inspect, .growth-compare, .thing-card) { grid-template-columns: minmax(0, 1fr); }
+#growth-diff { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); padding-top: 10px; border-top: 1px solid var(--edge); }
+#growth #growth-profile-form input[type="checkbox"] { flex: none; width: 18px; height: 18px; min-height: 0; padding: 0; accent-color: var(--accent); }
+#growth #growth-profile-form label:has(input[type="checkbox"]) { flex-wrap: nowrap; flex: 1 1 100%; color: var(--muted); }
+#growth :is(#growth-economy, #growth-image) input { flex: 0 1 auto; }
+#growth #growth-economy { flex: 1 1 100%; }
+#growth :is(#growth-profile-form, #growth-economy, #growth-image, #growth-diff) label { flex-direction: row; justify-content: flex-start; text-align: left; }
+#growth .growth-row .growth-choices select { flex: 1 1 200px; width: auto; }

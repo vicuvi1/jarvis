@@ -671,6 +671,7 @@ async function refresh() {
 function refreshTab() {
   if (tab === "chat" && !$("start").hidden) showHome();
   if (tab === "control") look();
+  if (tab === "tasks") loadGrowth();
   refresh().catch(() => {});
 }
 

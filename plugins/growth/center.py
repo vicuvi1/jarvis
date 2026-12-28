@@ -11,41 +11,53 @@ Nothing in this file starts a coding tool or sends anything to a model. Detectin
 version and help commands only, on the owner's click. The watchlist asks GitHub only when the owner switched
 it on.
 """
+import base64
 import json
+import re
 import shutil
 import time
 
-from core import build, paths
+from core import build, growth_start, paths
 from plugins.growth import (
     candidates,
     catalog,
+    coordinator,
     evaluate,
     grants,
     ledger,
+    matrix,
     models,
     modes,
     planner,
+    prepare,
+    promotion,
     purse,
     reviewer,
     reviews,
     routes,
+    runner,
     runtimes,
+    screens,
+    source_watch,
     versions,
     watchlist,
 )
 
 FOLDER = paths.DATA_DIR / "growth"
 DETECT_SECS = 600  # a look at the installed tools is shown this long before it is called old
-READS = ("overview", "runs", "receipt", "spend", "export", "connections", "versions", "schedule", "pack_active", "route_preview")
+READS = ("overview", "runs", "receipt", "spend", "export", "connections", "versions", "schedule", "pack_active", "route_preview", "candidate", "evidence")
 COMMANDS = ("seen", "detect", "assign", "profile", "source_add", "source_revoke", "source_share", "watch_toggle", "watch_add",
             "watch_remove", "watch_check", "mode", "stop", "go_on", "rules", "pause_until_tomorrow", "resume", "pack_try",
-            "pack_undo", "pack_running", "settle_attempt", "unfreeze", "adapter_enable")
+            "pack_undo", "pack_running", "settle_attempt", "unfreeze", "adapter_enable", "candidate_export", "candidate_decline",
+            "workshop_image")
 ACTIONS = (*READS, *COMMANDS)
 LOCAL = "This PC"
+PICTURE, RUN = re.compile(r"journey-\d{2}\.png"), re.compile(r"g[0-9a-f]{12}")
+UNDONE_AT_START = "A change was undone at start because it never showed it was healthy. Auto waits until you have looked."
 
 
 def create(store):
-    for module in (ledger, modes, planner, routes, runtimes, versions, watchlist, grants, candidates, evaluate):
+    for module in (ledger, modes, planner, routes, runtimes, versions, watchlist, grants, candidates, evaluate, matrix, coordinator):
         module.create(store)
     store.execute("CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, action TEXT, result TEXT, at REAL)")
     store.execute("CREATE TABLE IF NOT EXISTS detected (id INTEGER PRIMARY KEY CHECK(id=1), at REAL, tools TEXT, backend TEXT)")
@@ -57,9 +69,12 @@ def start(store, now: float) -> dict:
     closed ends as exactly the old or the new version, and one that never showed it is healthy is undone."""
     folder = FOLDER / "versions"
     folder.mkdir(parents=True, exist_ok=True)
-    back = versions.recover(store, now, folder)
-    if back.get("reverted"):
-        modes.freeze(store, now, "A change was undone at start because it never showed it was healthy. Auto waits until you have looked.")
+    checked = growth_start.result()  # the real app looked at the files before any plugin was loaded
+    back = checked if checked is not None else versions.recover(store, now, folder)
+    left = versions.adopt(store, now, folder)
+    if back.get("reverted") or back.get("disable_auto") or left:
+        modes.freeze(store, now, UNDONE_AT_START)
+        ledger.notice(store, now, "reverted", UNDONE_AT_START)
     candidates.recover(store, now)
     return back
 
@@ -69,11 +84,9 @@ def detected(store) -> dict:
     return {"at": at, "tools": json.loads(tools), "backend": json.loads(backend)}
 
 
-def mode_facts(store) -> dict:
-    """What the modes above Observe need, as far as it was looked for. No tool may work unattended yet and no
-    start-up check outside Growth exists, so those two are said plainly, never assumed."""
-    return {"backend": detected(store)["backend"] or {"verified": False, "why": "Not looked for yet: open Connections and choose Detect."},
-            "connector": False, "launcher": False}
+def mode_facts(watcher, now: float) -> dict:
+    """What the modes above Observe need, as it is now (coordinator.facts): nothing is assumed."""
+    return coordinator.facts(watcher, now)
 
 
 def route_list(store, settings: dict, now: float) -> list[dict]:
@@ -137,7 +150,7 @@ def overview(watcher, now: float) -> dict:
     month = ledger.report(store, now, "month")
     held = watcher.not_now()
     return {
-        "lane": modes.current(store, watcher.enabled(), bool(at["auto"])), "modes": modes.picker(store, watcher.enabled(), bool(at["auto"]), mode_facts(store)),
+        "lane": modes.current(store, watcher.enabled(), bool(at["auto"])), "modes": modes.picker(store, watcher.enabled(), bool(at["auto"]), mode_facts(watcher, now)),
         "stopped": bool(modes.state(store)["stopped"]), "frozen": modes.state(store)["frozen"], "policy_revision": modes.state(store)["revision"],
         "next_due": at["retry"] or at["due"], "blocks": [held[1]] if held and held[1] else [],
         "paused_until": planner.rules(store) and store.execute("SELECT paused_until FROM planner").fetchone()[0],
@@ -145,6 +158,8 @@ def overview(watcher, now: float) -> dict:
                      "whole": bool(last and last["complete"] and last["outcome"] == "done")},
         "last": last and {"ended": last["ended"], "outcome": last["outcome"], "run_id": last["run_id"], "build": last["build"]},
         "since_seen": news, "morning": modes.morning(store, since, now),
+        "matrix": {"words": matrix.words(store, now), "rows": matrix.table(store, now), "noisy": matrix.rules_table(store)[:5]},
+        "tested": screens.tested(last["checked"] if last else []), "heartbeat": watcher.heartbeat, "source": source_watch.shown(store), "next_job": planner.next_due(store, now, watcher.pc_facts(now)),
         "totals": month["total"] | {"legacy": ledger.legacy(watcher.ctx.main_db, month["since"], month["until"])},
         "paid_frozen": purse.frozen(store), "unsettled": purse.open_holds(store)}
 
@@ -156,9 +171,10 @@ def connections(watcher, now: float) -> dict:
     return {
         "accounts": [{"id": one["id"], "title": one["title"], "inference": one["inference"], "runner": one["runner"],
                       "signed_in": one["signed_in"], "price_class": one["quota_class"], "price_fetched": one["price_fetched"],
-                      "handoff_only": one["handoff_only"]} for one in listed],
+                      "handoff_only": one["handoff_only"], "mark": one["mark"]} for one in listed],
         "tools": found["tools"], "detected_at": found["at"], "detect_old": bool(found["at"] and now - found["at"] > DETECT_SECS),
-        "backend": found["backend"],
+        "backend": coordinator.place(watcher), "workshop_image": coordinator.image(watcher),
+        "worker": coordinator.worker_words(watcher),
         "assignments": routes.overview(store, now, listed, route_facts(watcher, now)),
         "sources": grants.listing(store, now),
         "watchlist": {"on": watchlist.enabled(store), "entries": watchlist.listing(store, now)},
@@ -176,7 +192,8 @@ def versions_page(watcher, now: float) -> dict:
                                                               "high": versions.TOKENS[name.removeprefix("--")][1],
                                                               "default": versions.TOKENS[name.removeprefix("--")][2],
                                                               "now": int(value.removesuffix("px"))} for name, value in active["css"].items()}),
-        "candidates": candidates.listing(store)[:20], "evaluations": evaluate.records(store)[:20]}
+        "candidates": candidates.listing(store)[:20], "evaluations": evaluate.records(store)[:20],
+        "prepared": prepare.listing(store)[:20], "prepare_why": coordinator.may_prepare(watcher, now)}
 
 
 def schedule(watcher, now: float) -> dict:
@@ -202,21 +219,23 @@ def try_pack(watcher, now: float, value: dict) -> dict:
     tokens[value["token"]] = value["px"]
     pack = versions.validate({"schema": versions.SCHEMA, "parent": running, "tokens": tokens, "strings": {}})
     digest = versions.digest(pack)
-    busy = [watcher.busy(True)] if watcher.busy(True) else []
-    free = shutil.disk_usage(folder).free
-    versions.approve(store, now, digest, digest, running, "owner-preview", str(modes.state(store)["revision"]), "desktop")
-    wrong = versions.preflight(store, now, folder, pack, running, running, busy, free, approved=True)
-    if wrong:
-        raise ValueError(" ".join(wrong))
-    if not versions.lock(folder, "growth", now):
-        raise ValueError("Another change or an update is in progress. Try again in a moment.")
+    versions.approve(store, now, digest, digest, running, digest, str(modes.state(store)["revision"]), versions.OWNER)
+    story = {"summary": "; ".join(versions.changes(pack)), "reason": "You tried a spacing value.",
+             "decisions": [{"who": "owner", "what": "approved this exact pack", "at": now}]}
     try:
-        versions.stage(store, now, folder, pack, {"summary": "; ".join(versions.changes(pack)), "reason": "You tried a spacing value.",
-                                                    "decisions": [{"who": "owner", "what": "approved this exact pack", "at": now}]})
-        made = versions.activate(store, now, folder, digest)
-    finally:
-        versions.unlock(folder, "growth")
-    return {"pack": versions.active(folder, running), "pending": made}
+        made = promotion.promote(store, now, folder, pack, "owner", promotion_facts(watcher, now), story)
+    except promotion.Refused as refused:
+        raise ValueError(" ".join(refused.reasons)) from refused
+    return {"pack": versions.active(folder, running), "pending": made["pending"]}
+
+
+def promotion_facts(watcher, now: float) -> dict:
+    """What the promotion controller is told about this moment. It checks the rest itself."""
+    folder = FOLDER / "versions"
+    folder.mkdir(parents=True, exist_ok=True)
+    busy = watcher.busy(True)
+    return {"running_build": build.build_id(), "busy": [busy] if busy else [], "free_bytes": shutil.disk_usage(folder).free,
+            "revision": modes.state(watcher.ctx.store)["revision"]}
 
 
 def act(watcher, action: str, value, now: float) -> dict:
@@ -296,7 +315,7 @@ def _do(watcher, action, value, now, store, db) -> dict:
         return routes.simulate(store, now, value["role"], packet, route_list(store, settings, now), route_facts(watcher, now))
     if action == "mode":
         name = value.get("name")
-        modes.set_mode(store, now, name, mode_facts(store), bool(value.get("confirmed")))
+        modes.set_mode(store, now, name, mode_facts(watcher, now), bool(value.get("confirmed")))
         watcher.apply_mode(name, now)
     if action == "stop":
         modes.stop(store, now)
@@ -323,6 +342,27 @@ def _do(watcher, action, value, now, store, db) -> dict:
         planner.resume(store)
     if action in ("rules", "pause_until_tomorrow", "resume", "schedule"):
         return schedule(watcher, now)
+    if action == "candidate":
+        run = store.execute("SELECT run FROM prepared WHERE candidate=?", (str(value.get("id")),)).fetchone()
+        return prepare.card(store, str(value.get("id")), FOLDER / "work") | {"run_id": run[0] if run else ""}
+    if action == "evidence":  # one picture of a walk, by the run, the side and the picture's own name
+        run, side, name = str(value.get("run_id")), str(value.get("side")), str(value.get("name"))
+        if not PICTURE.fullmatch(name) or side not in ("base", "candidate") or not RUN.fullmatch(run):
+            raise ValueError("That picture is not kept.")
+        try:
+            raw = (FOLDER / "evidence" / run / side / name).read_bytes()
+        except OSError as error:
+            raise ValueError("That picture is not kept.") from error
+        return {"image": "data:image/png;base64," + base64.b64encode(raw).decode()}
+    if action in ("candidate_export", "candidate_decline"):
+        made = coordinator.decide(watcher, now, str(value.get("id")), action.removeprefix("candidate_"))
+        return versions_page(watcher, now) | {"decided": made}
+    if action == "workshop_image":  # the exact Docker image for Python candidates; Jarvis never downloads one
+        chosen = str(value.get("image") or "").strip()
+        if chosen and not runner.PINNED.match(chosen):
+            raise ValueError("Give the exact image: name@sha256: and its 64 characters.")
+        store.execute("UPDATE workshop SET image=?", (chosen,))
+        return connections(watcher, now)
     if action == "pack_active":
         return {"pack": versions.active(folder, build.build_id())}
     if action == "pack_running":  # the page says it shows this exact pack and still works
@@ -338,29 +378,65 @@ def _do(watcher, action, value, now, store, db) -> dict:
     return versions_page(watcher, now)
 
 
-def tick(watcher, now: float) -> list[str]:
-    """Once a minute, after the review queue: the watchlist when the owner switched it on, and a review of
-    what changed in the source Jarvis runs from. Returns what it did, in words, for the log."""
-    store, did = watcher.ctx.store, []
+RUNS = ("watchlist", "changed_files", "candidate")  # the job kinds the minute timer carries out itself
+
+
+def plan(watcher, now: float) -> list[dict]:
+    """With the watcher's lock: jobs whose time ran out go back to the queue, what is due is queued, and one
+    waiting job is taken. A job that was queued before a crash, or whose lease ran out, is taken like any
+    other: it needs no new reason to exist. Returns what was claimed, with the decisions it was planned under."""
+    store = watcher.ctx.store
     if modes.may_go(store) or watcher.not_now():
-        return did
+        return []
     facts = watcher.pc_facts(now)
+    planner.expire(store, now)
     for job in planner.due(store, now, facts):
-        if job["type"] not in ("watchlist", "changed_files"):
-            continue  # the other kinds are the review queue's own (first, weekly, a new build, one area a day)
-        made = planner.enqueue(store, now, job)
-        if made["reused"]:
-            continue
-        claimed = planner.claim(store, watcher.owner, now, only=[job["type"]])
-        if not claimed:
-            continue
+        # the other kinds are the review queue's own (first, weekly, a new build, one area a day)
+        if job["type"] == "changed_files" or (job["type"] == "watchlist" and watchlist.enabled(store)):
+            planner.enqueue(store, now, job)
+    if not coordinator.may_prepare(watcher, now) and not planner.blocked(store, now, facts, "candidate"):
+        finding = coordinator.next_finding(watcher, now)
+        if finding:  # one finding is one job, whatever else changes: its fingerprint is the job's period
+            planner.enqueue(store, now, {"type": "candidate", "target": finding["fingerprint"], "period": finding["fingerprint"][:24],
+                                         "source": facts["source_digest"], "why": "A verified finding can be tried as a candidate"})
+    free = [kind for kind in RUNS if not planner.blocked(store, now, facts, kind)]
+    claimed = planner.claim(store, watcher.owner, now, lease=coordinator.LEASE, only=free)
+    return [claimed | {"revision": modes.state(store)["revision"]}] if claimed else []
+
+
+def carry_out(watcher, claimed: dict) -> tuple[str, dict]:
+    """Without the lock. Between two requests it asks again whether it may go on: Stop, private chat and a
+    changed decision all end it before the next one."""
+    store, job = watcher.ctx.store, claimed["job"]
+    if job["type"] == "watchlist":
+        checked = []
+        for entry in watchlist.due(store, watcher.clock()) if watchlist.enabled(store) else []:
+            if watcher.halted(claimed["revision"]):
+                return "cancelled", {"checked": len(checked), "why": "Stopped before the next request."}
+            checked.append(watchlist.check(store, entry, watcher.clock()))
+        return ("done" if any(one["changed"] for one in checked) else "no_change"), {"checked": len(checked)}
+    if job["type"] == "candidate":
+        return coordinator.run(watcher, claimed)
+    found = watcher.source_root()
+    seen = watcher.source.observe(store, watcher.clock(), found["root"] if found else None, verify=True, stop=lambda: watcher.closed)
+    if not seen["complete"]:
+        return "no_change", {"why": "The source could not be read whole. It is looked at again in a minute."}
+    if seen["changed"] or seen["observed"] != job["source"]:
+        return "no_change", {"why": "The source changed again. The review waits until it stays the same."}
+    reviews.change(store, nudge=1)
+    return "done", {"asked": "a review of what changed", "source": seen["observed"][:12]}
+
+
+def finished(watcher, claimed: dict, now: float, outcome: str, active_ms: int, result: dict):
+    planner.finish(watcher.ctx.store, claimed["job"]["id"], claimed["fence"], now, outcome, active_ms, result)
+
+
+def tick(watcher, now: float) -> list[str]:
+    """plan, carry_out and finished in one go, for callers that hold no lock of their own."""
+    did = []
+    for claimed in plan(watcher, now):
         began = time.monotonic()
-        if job["type"] == "watchlist":
-            checked = [watchlist.check(store, entry, now) for entry in watchlist.due(store, now)] if watchlist.enabled(store) else []
-            outcome, result = ("done" if any(one["changed"] for one in checked) else "no_change"), {"checked": len(checked)}
-        else:
-            reviews.change(store, nudge=1)
-            outcome, result = "done", {"asked": "a review of what changed"}
-        planner.finish(store, claimed["job"]["id"], claimed["fence"], now, outcome, round((time.monotonic() - began) * 1000), result)
-        did.append(job["type"])
+        outcome, result = carry_out(watcher, claimed)
+        finished(watcher, claimed, now, outcome, round((time.monotonic() - began) * 1000), result)
+        did.append(claimed["job"]["type"])
     return did

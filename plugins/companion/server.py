@@ -152,6 +152,9 @@ def make_app(companion) -> web.Application:
     async def state(request: web.Request):
         return web.json_response(await companion.state(request["device"]))
 
+    async def growth(request: web.Request):
+        return web.json_response(await companion.growth_report())
+
     async def ask(request: web.Request):
         text = str((await body(request)).get("text", "")).strip()
         if not text or len(text) > MAX_TEXT:
@@ -497,6 +500,7 @@ def make_app(companion) -> web.Application:
     app.router.add_get("/Jarvis.apk", android_app)
     app.router.add_post("/api/pair", pair)
     app.router.add_get("/api/state", state)
+    app.router.add_get("/api/growth", growth)
     app.router.add_post("/api/ask", ask)
     app.router.add_post("/api/voice", voice)
     app.router.add_post("/api/speak", speak)

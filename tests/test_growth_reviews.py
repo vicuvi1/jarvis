@@ -122,7 +122,8 @@ def test_a_week_and_a_month_without_use_never_repeat_the_work(room):
     assert kinds.count("first") == 1 and kinds.count("weekly") == 5
     assert (room.code.worked, room.ui.worked) == (1, 1), "unchanged inputs are never worked on again"
     idle = [area for kind, _, area in runs(room) if kind == "idle"]
-    assert idle[:5] == list(reviews.AREAS), "while idle it goes round the areas"
+    assert idle[0:10:2] == list(reviews.AREAS), "while idle it goes round the areas, every second time"
+    assert set(idle[1:10:2]) <= {"voice", "setup", "phone calls", "all"}, "and in between the area that waited longest"
     last = view(room)["review"]["last"]
     assert all(one["reused"] for one in last["checked"])
 

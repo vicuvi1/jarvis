@@ -33,6 +33,8 @@ import re
 import unicodedata
 from pathlib import Path
 
+from core import change_lock
+
 SCHEMA = 1
 MAX_BYTES = 4096
 MAX_CHANGES = 8
@@ -63,7 +65,8 @@ MAX_STARTS = 2
 LOCK_SECS = 600
 MIN_FREE = 1_000_000
 
-JOURNAL, ACTIVE, GOOD, LOCK, STAGED = "journal.json", "active.json", "last_good.json", "change.lock", "staged"
+JOURNAL, ACTIVE, GOOD, LOCK, STAGED = "journal.json", "active.json", "last_good.json", change_lock.NAME, "staged"
+LEFT = "recovered.json"  # what the start-up check undid before Growth could write it down
 
 NO_DATA = "No data is changed."
 CANNOT_WRITE = ("Jarvis could not write to its versions folder. The old version stays, "
@@ -401,36 +404,13 @@ def active(folder: Path, build_id) -> dict | None:
 
 
 def lock(folder: Path, owner, now) -> bool:
-    """One lock for an official update and a Growth change, as a file with its owner and time.
-    One that is older than ten minutes was left by something that crashed."""
-    if type(owner) is not str or not owner:
-        raise ValueError("A lock needs an owner.")
-    path = folder / LOCK
-    held = _read(path)
-    if held and held.get("owner") == owner:
-        return True
-    if path.exists():
-        ts = held.get("ts") if held else None
-        if type(ts) in (int, float) and now - LOCK_SECS <= ts <= now + LOCK_SECS:
-            return False
-        with contextlib.suppress(OSError):
-            path.unlink()
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-        with open(path, "x", encoding="utf-8") as file:
-            file.write(json.dumps({"owner": owner, "ts": now}))
-    except OSError:
-        return False
-    return True
+    """One lock for an official update and a Growth change (core/change_lock.py): a file with its owner
+    and time. One that is older than ten minutes was left by something that crashed."""
+    return change_lock.take(owner, now, folder)
 
 
 def unlock(folder: Path, owner) -> bool:
-    path = folder / LOCK
-    if (_read(path) or {}).get("owner") != owner:
-        return False
-    with contextlib.suppress(OSError):
-        path.unlink()
-    return not path.exists()
+    return change_lock.give_back(owner, folder)
 
 
 # D. The steps
@@ -563,7 +543,9 @@ def running(store, now, folder: Path, name, checks) -> bool:
 
 def recover(store, now, folder: Path) -> dict:
     """At every start, before the pack is used. Finishes or undoes what was cut, and undoes a pack that
-    didn't report in time or in two starts. `disable_auto` asks the caller to stop trying changes by itself."""
+    didn't report in time or in two starts. `disable_auto` asks the caller to stop trying changes by itself.
+    Without a store (the start-up check, core/growth_start.py) only the files are put right; `adopt` writes
+    it down later."""
     try:
         return _recover(store, now, folder)
     except OSError:
@@ -626,15 +608,39 @@ def _revert(store, now, folder: Path, name, previous, reason, auto) -> dict:
             _write(folder / GOOD, json.dumps({"digest": back, "ts": now}).encode("utf-8"))
         else:
             (folder / GOOD).unlink(missing_ok=True)
-    story = {**_story(store, name), "kind": "rollback", "back_to": back, "reverted_at": now,
-             "revert_reason": reason, "health": "reverted", "restart": 0}
-    _add(store, now, story)
+    if store is None:
+        _leave(folder, {"digest": name, "back_to": back, "reason": reason, "ts": now})
+    else:
+        _add(store, now, {**_story(store, name), "kind": "rollback", "back_to": back, "reverted_at": now,
+                          "revert_reason": reason, "health": "reverted", "restart": 0})
     return {"state": state, "reverted": True, "disable_auto": auto, "reason": reason, "back_to": back}
+
+
+def _leave(folder: Path, undone: dict):
+    """The start-up check has no story to write in: it leaves a note that `adopt` turns into rows."""
+    waiting = (_read(folder / LEFT) or {}).get("undone") or []
+    _write(folder / LEFT, json.dumps({"undone": [*waiting, undone][-20:]}).encode("utf-8"))
+
+
+def adopt(store, now, folder: Path) -> list[dict]:
+    """Writes down what the start-up check undid while Growth was not open yet. Each note once."""
+    waiting = (_read(folder / LEFT) or {}).get("undone") or []
+    kept = []
+    for one in waiting:
+        if type(one) is not dict or type(one.get("digest")) is not str:
+            continue
+        _add(store, now, {**_story(store, one["digest"]), "kind": "rollback", "back_to": str(one.get("back_to") or ""),
+                          "reverted_at": one.get("ts") if type(one.get("ts")) in (int, float) else now,
+                          "revert_reason": str(one.get("reason") or "")[:300], "health": "reverted", "restart": 0})
+        kept.append(one)
+    with contextlib.suppress(OSError):
+        (folder / LEFT).unlink(missing_ok=True)
+    return kept
 
 
 def rollback(store, now, folder: Path, reason) -> dict:
     """The owner's undo: the pointer goes back to the pack before, or to none. Only the look goes back;
-    no settings, conversations or other data are restored for it."""
+    no settings, conversations or other data are restored for it. Works without a store too (the tray)."""
     if type(reason) is not str or not reason.strip():
         raise ValueError("Say why the change is undone.")
     if not (folder / ACTIVE).exists():

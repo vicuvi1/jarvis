@@ -198,7 +198,9 @@ def _candidates(state: dict, now: float, facts: dict) -> list[dict]:
     for kind in ORDER:
         if kind in asked:
             job = {"type": kind, "why": asked[kind][0], "project": facts["project"], "source": facts["source_digest"],
-                   "evidence": facts["evidence_digest"] if kind in USES_EVIDENCE else "", "policy": state["revision"], "period": _period(kind, now),
+                   "evidence": facts["evidence_digest"] if kind in USES_EVIDENCE else "", "policy": state["revision"],
+                   # a change is one stretch of the source staying the same: going back to an earlier state is a new one
+                   "period": f"since-{int(since)}" if kind == "changed_files" else _period(kind, now),
                    "target": asked[kind][1]}
             found.append(job | {"key": _key(job)})
     return found

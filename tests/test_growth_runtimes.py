@@ -532,20 +532,50 @@ def alive(pid) -> bool:
     return waiting
 
 
-def test_cancel_ends_a_stuck_tool_and_what_it_started():
-    process = subprocess.Popen([sys.executable, str(FAKE), "run", "stuck"], stdout=subprocess.PIPE,
+def started(case):
+    """The pretend tool, playing `case`, once it said it is ready: (process, its own pid, its child's pid)."""
+    process = subprocess.Popen([sys.executable, str(FAKE), "run", case], stdout=subprocess.PIPE,
                                **{**runtimes.quiet_kwargs(), "stdin": subprocess.PIPE})
     own, child = (int(pid) for pid in process.stdout.readline().split())
     assert alive(own) and alive(child)  # in a venv on Windows `own` is itself started by the launcher
+    return process, own, child
+
+
+def gone(process, own, child):
+    """Waits up to five seconds for the tool and what it started to be over, then cleans up whatever is left."""
+    try:
+        deadline = time.monotonic() + 5
+        while (alive(child) or alive(own)) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return not alive(child) and not alive(own) and process.poll() is not None
+    finally:
+        runtimes.kill_tree(process, runtimes.own_group(process))
+        process.stdout.close()
+
+
+def test_cancel_ends_a_tool_that_does_not_listen_and_what_it_started():
+    process, own, child = started("stuck")
     began = time.monotonic()
-    answer = runtimes.cancel(process, grace=0.5)
+    try:
+        answer = runtimes.cancel(process, grace=0.5)
+        took = time.monotonic() - began
+    finally:
+        over = gone(process, own, child)
     assert answer["stopped"] is True and answer["how"] == "killed"
-    assert time.monotonic() - began < 0.5 + 2 * runtimes.KILL_WAIT
-    deadline = time.monotonic() + 5
-    while (alive(child) or alive(own)) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not alive(child) and not alive(own) and process.poll() is not None
-    process.stdout.close()
+    assert 0.5 <= took < 0.5 + 2 * runtimes.KILL_WAIT, "it was given its grace, and no more than the bound"
+    assert over, "neither the tool nor what it started is left"
+
+
+def test_cancel_lets_a_tool_that_listens_end_by_itself():
+    process, own, child = started("polite")
+    began = time.monotonic()
+    try:
+        answer = runtimes.cancel(process, grace=5.0)
+        took = time.monotonic() - began
+    finally:
+        over = gone(process, own, child)
+    assert answer["stopped"] is True and answer["how"] == "asked" and took < 5.0
+    assert over
 
 
 def test_cancelling_what_is_over_does_nothing():

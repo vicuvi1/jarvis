@@ -19,7 +19,7 @@ from webview.dom import DOMEventHandler
 
 from brain.mcp_servers import START_TIMEOUT_SECS, McpManager
 from brain.pipeline import IDLE_RESET_SECS
-from core import alerts, backup, llm, mistakes, modes, problems, providers, retention
+from core import alerts, backup, growth_start, llm, mistakes, modes, problems, providers, retention
 from core.clipboard import set_clipboard_text
 from core.continuity import pin, pinned
 from core.conversations import Conversations, write_titles
@@ -783,7 +783,7 @@ class JarvisApp:
         self.bubble = Bubble()
         self.stop_hotkey: HoldHotkey | None = None
         self.tray = Tray(ICON, self.toggle_window, self.toggle_mute, lambda: self.muted, self.quit,
-                         self.tray_facts, self.toggle_private, self.run_protocol_from_tray)
+                         self.tray_facts, self.toggle_private, self.run_protocol_from_tray, self.growth_from_tray)
         self.toasts = Toasts(ICON, self.answer_approval, self.show_window)
         self.last_answer = ""
 
@@ -961,7 +961,33 @@ class JarvisApp:
         protocols = self.plugin("protocols")
         return {"private": self.manager.private,
                 "answer": "" if self.manager.private else self.last_answer,
-                "protocols": [one["name"] for one in protocols.overview()] if protocols else []}
+                "protocols": [one["name"] for one in protocols.overview()] if protocols else [],
+                "growth": self.growth_for_tray()}
+
+    def growth_for_tray(self) -> dict:
+        """Growth's line in the tray menu. The undo is offered from the files alone, so it is there even
+        when Growth itself could not open."""
+        from plugins.growth import tray_words
+
+        watcher = getattr(self.plugin("growth"), "watcher", None)
+        return {"line": "" if self.manager.private else tray_words.line(watcher, time.time()), "change": growth_start.active()}
+
+    def growth_from_tray(self, action: str):
+        """Pause until tomorrow, Stop now, the last run, and the undo that works without Growth."""
+        if action == "undo":
+            answer = growth(self, "pack_undo")
+            told = "Growth's last change is undone." if "error" not in answer and not answer.get("private") else growth_start.undo(time.time())
+            self.send({"type": "growth_pack"})
+            self.tray.notify(told)
+        elif action == "open":
+            self.show_window()
+            self.send({"type": "open_growth", "place": "activity"})
+        elif action in ("pause_until_tomorrow", "stop"):
+            answer = growth(self, action)
+            self.tray.notify(answer.get("error") or ("Private chat is on." if answer.get("private") else
+                             "Growth is stopped." if action == "stop" else "Growth is paused until tomorrow."))
+            self.send({"type": "growth_changed"})
+        self.tray.refresh()
 
     def toggle_private(self):
         if self.engine:
@@ -2214,6 +2240,7 @@ def main():
     if not single_instance.claim():
         single_instance.show_running_window()
         return
+    growth_start.check(time.time(), sys.argv[1:])  # before any plugin: a change of Growth's that didn't work is undone
     JarvisApp().run()
 
 

@@ -1,6 +1,7 @@
 """The phone app's page in a real browser at phone size, against the real companion server and control layer."""
 import asyncio
 import re
+import time
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -173,6 +174,55 @@ async def test_control_from_the_page(companion, app, monkeypatch):  # noqa: F811
     await use(companion, USUAL, touch)
     assert FakeSpeakers.level == 0.2
     assert did == [("light.hall", True, None), {"id": "switch.kettle", "on": True}]
+
+
+async def test_growth_is_a_card_to_read_that_stays_when_the_pc_is_gone(companion, app):  # noqa: F811
+    from plugins.growth import ledger
+
+    store = app.plugin("growth").ctx.store
+    waits = ledger.open_run(store, time.time(), "candidate")
+    store.execute("UPDATE runs SET state='awaiting_approval' WHERE run_id=?", (waits,))
+
+    def read(phone):
+        page = phone.page
+        phone.open("tasks")
+        expect(page.locator("#growth-mode")).to_have_text("Observe")
+        expect(page.locator("#growth-words")).to_contain_text("While you were away")
+        expect(page.locator("#growth-waiting")).to_have_text("1 waiting for you on the PC")
+        expect(page.locator("#growth-synced")).to_have_text(re.compile(r"^Last synced \d"))
+        assert page.locator("#growth button").count() == 1, "only the pause: what waits is answered at the PC"
+        for size in (USUAL, SMALLEST):
+            page.set_viewport_size({"width": size[0], "height": size[1]})
+            assert phone.sticks_out() == [], size
+
+        page.route("**/api/growth", lambda route: route.abort())
+        page.evaluate("void loadGrowth()")
+        expect(page.locator("#growth-synced")).to_have_text(re.compile(r"^Old report\. I can't reach your PC now\. Last synced \d"))
+        expect(page.locator("#growth.old #growth-words")).to_contain_text("While you were away")
+        expect(page.locator("#growth-pause")).to_be_hidden()
+        page.reload()  # a page opened without the PC still has it
+        expect(page.locator("#connection")).to_have_text("Connected")
+        page.route("**/api/growth", lambda route: route.abort())
+        phone.open("tasks")
+        expect(page.locator("#growth-synced")).to_contain_text("Old report.")
+        page.unroute("**/api/growth")
+
+        page.evaluate("void loadGrowth()")
+        expect(page.locator("#growth-synced")).to_have_text(re.compile(r"^Last synced"))
+        page.click("#growth-pause")
+        expect(page.locator("#pin-question")).to_have_text("Pause Growth until tomorrow: enter your PIN")
+        page.fill("#pin-answer", "2468")
+        page.click("#pin-ok")
+        expect(page.locator("#growth-mode")).to_have_text("Observe · paused until tomorrow")
+        expect(page.locator("#growth-pause")).to_be_hidden()
+
+        companion.manager.private = True
+        page.evaluate("void loadGrowth()")
+        expect(page.locator("#growth")).to_be_hidden()
+        companion.manager.private = False
+
+    await use(companion, USUAL, read)
+    assert store.execute("SELECT state FROM runs WHERE run_id=?", (waits,)).fetchone()[0] == "awaiting_approval"
 
 
 async def test_the_screen_shows_after_the_pin_and_is_let_go(companion, app, monkeypatch):  # noqa: F811
