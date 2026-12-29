@@ -5,6 +5,13 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.20.1", "date": "2026-12-29", "items": [
+        "Jarvis comes back by itself when your PC runs out of memory. Before, the part that listens and runs commands could "
+        "stop for good while the window still looked ready. Now it starts again, and the window says so meanwhile.",
+        "You can change from the Orbit or Dawn look to Ink again. Before, that stopped halfway and left the menu broken until "
+        "the next start.",
+        "The Updates page shows the real size of a new version. It said 0 MB.",
+    ]},
     {"version": "0.20.0", "date": "2026-12-29", "items": [
         "Updating is much faster from the next update on. Jarvis downloads, unpacks and tries the new version while you go on "
         "using it. Then it only closes, swaps the two versions and starts again.",

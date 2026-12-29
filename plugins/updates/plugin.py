@@ -527,7 +527,8 @@ class UpdatesPlugin(BasePlugin):
         return [known[numbers] for numbers in sorted(known, reverse=True)]
 
     def progress(self) -> dict:
-        size = self.target.size if self.target else 0
+        release = self.target if self.busy() else self.latest
+        size = release.size if release else 0
         (first, before), (last, now) = (self.arrived[0], self.arrived[-1]) if self.arrived else ((0, 0), (0, 0))
         speed = (now - before) / (last - first) if last > first else 0
         return {"done_mb": round(self.done / MB), "size_mb": round(size / MB),
@@ -542,7 +543,6 @@ class UpdatesPlugin(BasePlugin):
             "checked": float(self.saved("checked") or 0),
             "latest": as_text(latest.version) if latest else "", "newer": self.newer(),
             "has_installer": bool(latest and latest.installer_url),
-            "size_mb": round(latest.size / MB) if latest else 0,
             "stage": self.stage, "busy": self.updating(), "getting_ready": self.busy() and not self.and_install,
             "ready": self.ready(), "quick": bool(self.target and self.target.version >= UNPACKS_SINCE), "message": self.message, **self.progress(),
             "target": as_text(self.target.version) if self.target else "",

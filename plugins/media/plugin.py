@@ -22,6 +22,7 @@ from winrt.windows.media.control import (
 )
 
 from core import llm
+from core.loops import run_loop
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 
 NOTHING_PLAYING = "Nothing is playing right now."
@@ -72,7 +73,7 @@ def run_media_loop(loop: asyncio.AbstractEventLoop):
     inside Windows, stops answering now and then and fills logs/crash.log."""
     if sys.platform == "win32":
         ctypes.windll.ole32.CoInitializeEx(None, 0)  # 0: the multithreaded apartment
-    loop.run_forever()
+    run_loop(loop, "the media controls")
 
 
 def on_media_thread(method):

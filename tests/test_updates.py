@@ -11,6 +11,7 @@ import time
 import tomllib
 import zipfile
 from contextlib import closing
+from dataclasses import replace
 from importlib import metadata
 from pathlib import Path
 from types import SimpleNamespace
@@ -434,6 +435,25 @@ async def test_check_now_from_the_window_clears_an_old_failure(updates, installe
     assert updates.versions()[0]["items"][0] == "Faster answers." and state["size_mb"] == 0
     FakeGitHub.error = aiohttp.ClientError()
     assert await updates.check_now() == "I couldn't reach GitHub to check."
+
+
+async def test_the_window_shows_the_size_of_the_version_it_offers(updates, installed):
+    """It said "Jarvis 0.20.0 is out (0 MB)": the size of the version being installed, and there was none."""
+    offered = FakeGitHub.reply["assets"][0]
+    offered["size"] = 232 * 1024 ** 2
+    await updates.check_now()
+    state = updates.state()
+    assert (state["stage"], state["size_mb"], state["done_mb"], state["percent"]) == ("idle", 232, 0, 0)
+
+    updates.working = asyncio.ensure_future(asyncio.sleep(60))  # going back to a smaller one
+    updates.target = replace(updates.latest, version=(1, 1, 0), size=100 * 1024 ** 2)
+    updates.stage, updates.done = "downloading", 50 * 1024 ** 2
+    state = updates.state()
+    assert (state["size_mb"], state["done_mb"], state["percent"]) == (100, 50, 50)
+    updates.working.cancel()
+    await asyncio.sleep(0)
+    updates.stage = "failed"
+    assert updates.state()["size_mb"] == 232, "it offers the newest one again"
 
 
 async def test_only_the_built_app_installs_and_a_release_needs_its_installer(updates, installed, monkeypatch):

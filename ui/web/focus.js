@@ -57,10 +57,14 @@ $("look-switch").addEventListener("click", () => {
 const projectMenu = $("collection-list");
 const projectPlaces = [];
 function setScene(scene) {
-  document.body.classList.toggle("ink", scene === "ink");
-  arrangeMenu(scene === "ink");
   const active = scene === "orbit" || scene === "dawn";
   if (projectMenu.matches(":popover-open")) projectMenu.hidePopover();
+  if (!active) { // before Ink's menu puts its pieces next to these
+    for (const [mark, item] of projectPlaces) mark.replaceWith(item);
+    projectPlaces.length = 0;
+  }
+  document.body.classList.toggle("ink", scene === "ink");
+  arrangeMenu(scene === "ink");
   if (active) {
     document.body.dataset.scene = scene;
     drawScene($("voice-scene"), scene);
@@ -74,8 +78,6 @@ function setScene(scene) {
     }
   } else {
     delete document.body.dataset.scene;
-    for (const [mark, item] of projectPlaces) mark.replaceWith(item);
-    projectPlaces.length = 0;
   }
   $("look-switch").querySelector("span").textContent = active || scene === "ink" ? sceneNames[scene] : "Switch design";
   $("home-button").title = "Home (Ctrl + H)";

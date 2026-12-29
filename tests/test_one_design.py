@@ -87,6 +87,27 @@ def test_another_look_gets_every_button_back_where_it_was(browser):
     page.context.close()
 
 
+def test_every_look_can_be_chosen_from_every_other_one(browser):
+    """From Orbit or Dawn to Ink stopped halfway: they keep the projects in a menu of their own, and Ink
+    looked for them where they usually are. The menu then stayed broken until the next start."""
+    page, errors = open_page(browser, reduced=True, width=1440, height=900)
+    looks = ["focus", "orbit", "dawn", "ink", "full", "simple", "conversation"]
+    where = """() => [...document.querySelectorAll('[id]')].map(node => node.id + ' in ' + (node.parentElement.id || node.parentElement.localName)).sort().join('\\n')"""
+    first = {}
+    for look in looks:
+        page.evaluate("look => chooseLook(look)", look)
+        first[look] = page.evaluate(where)
+        page.evaluate("chooseLook('focus')")
+    for before in looks:
+        for after in looks:
+            page.evaluate("look => chooseLook(look)", before)
+            page.evaluate("look => chooseLook(look)", after)
+            assert page.evaluate("lookNow()") == after
+            assert page.evaluate(where) == first[after], f"{before} -> {after}: every piece stands where this look has it"
+    assert not errors
+    page.context.close()
+
+
 def test_history_finds_a_chat_and_opens_it(browser):
     page, errors = open_ink(browser, answers={"conversations": CHATS, "questions": [{"key": "q", "kind": "misheard", "heard": "chimer", "meant": "timer"}]})
     page.keyboard.press("Control+f")

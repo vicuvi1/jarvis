@@ -67,7 +67,7 @@ from core.approvals import Approvals, new_id
 from core.build import build_id
 from core.failures import code_of
 from core.latency import MARKERS, NEW_TURN_MARKERS
-from core.loops import spawn
+from core.loops import run_loop, spawn
 from core.plugin import as_data, result_text
 from core.plugin_manager import PluginManager
 from core.replies import listed_sources, spoken_part, without_next_steps
@@ -288,8 +288,9 @@ class VoiceEngine:
         self.pair = ""
         self.muted = False
         self.brain = None
+        self.coming_back = False  # see _loop_broke
         self.loop = asyncio.new_event_loop()
-        threading.Thread(target=self.loop.run_forever, daemon=True).start()
+        threading.Thread(target=run_loop, args=(self.loop, "the voice engine", self._loop_broke), daemon=True).start()
         self.runner: WorkerRunner | None = None
         self.run_task: asyncio.Task | None = None
         self.session: aiohttp.ClientSession | None = None
@@ -848,6 +849,22 @@ class VoiceEngine:
         self.run_task = asyncio.create_task(self.runner.run())
         self.run_task.add_done_callback(self._pipeline_ended)
         self.watch_task = asyncio.create_task(self._watch_mic())
+
+    def _loop_broke(self):
+        """The thread everything here runs on stopped for a moment (core/loops.py run_loop) and is about
+        to go on. The microphone's and the speakers' streams may not have survived it, so the voice
+        part starts again, once. The window says "loading" at once: it must not look ready while it
+        can't hear."""
+        if self.started_with and not self.coming_back:
+            self.coming_back = True
+            self.on_event({"type": "status", "value": "loading"})
+            self.loop.call_soon(lambda: spawn(self._come_back(), "starting the voice part again"))
+
+    async def _come_back(self):
+        try:
+            await self._heal()
+        finally:
+            self.coming_back = False
 
     def _pipeline_ended(self, task: asyncio.Task):
         """The pipeline stopped without us asking (a part broke): start it again."""

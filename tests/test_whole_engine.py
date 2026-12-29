@@ -99,7 +99,9 @@ def whole_engine(tmp_path, monkeypatch):
     db.close()
 
 
-def test_a_spoken_question_is_heard_corrected_answered_and_logged(whole_engine):
+def ask_aloud(whole_engine) -> str:
+    """Hold the key, say what the pretend speech recognition turns into "What lime is it?", and
+    let go. What Jarvis said."""
     engine = whole_engine.engine
     whole_engine.settings.set("corrections", [
         {"heard": "What lime is", "meant": "What time is", "whole": False}])
@@ -112,6 +114,11 @@ def test_a_spoken_question_is_heard_corrected_answered_and_logged(whole_engine):
         if whole_engine.speaker.said:
             break
         time.sleep(0.05)
+    return (whole_engine.speaker.said or [""])[0]
+
+
+def test_a_spoken_question_is_heard_corrected_answered_and_logged(whole_engine):
+    ask_aloud(whole_engine)
 
     assert [event for event in whole_engine.events if event["type"] == "error"] == []
     assert whole_engine.speaker.said and "It's" in whole_engine.speaker.said[0]

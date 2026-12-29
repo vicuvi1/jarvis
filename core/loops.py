@@ -1,4 +1,4 @@
-"""Background loops that never die quietly, and fire-and-forget tasks whose errors are logged."""
+"""Background loops and threads that never die quietly, and fire-and-forget tasks whose errors are logged."""
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
@@ -6,9 +6,31 @@ from collections.abc import Awaitable, Callable
 from loguru import logger
 
 BACKOFF_SECS = (5, 30, 120)
+LOOP_WAITS = (1, 2, 5, 15, 30)  # before a broken event loop goes on: the first time, the second...
+CALM_SECS = 60  # so long without an error: the next one counts as the first again
 running: set[asyncio.Task] = set()
 # Each loop's last sign of life, for the health page: name → at, every, errors, last_error.
 ticks: dict[str, dict] = {}
+
+
+def run_loop(loop: asyncio.AbstractEventLoop, name: str, broke: Callable[[], None] | None = None):
+    """What a thread with an event loop of its own runs, until loop.stop(). When Windows has no memory
+    left, asyncio's wait for the next event itself fails, and the thread would end with everything that
+    lives on it. Everything is still there, so the loop goes on after a short wait; broke() is told."""
+    error, tries, began = None, 0, 0.0
+    while not loop.is_closed():
+        try:
+            if error is not None:
+                time.sleep(LOOP_WAITS[min(tries, len(LOOP_WAITS)) - 1])
+                logger.opt(exception=error).error(f"The loop of {name} broke ({tries} in a row); it goes on")
+                if broke:
+                    broke()
+            error, began = None, time.monotonic()
+            loop.run_forever()
+            return
+        except BaseException as caught:  # noqa: BLE001 - also writing the error down needs memory
+            error = caught
+            tries = 1 if began and time.monotonic() - began > CALM_SECS else tries + 1
 
 
 async def keep_running(name: str, step: Callable[[], Awaitable], every: float):

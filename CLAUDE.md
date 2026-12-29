@@ -1240,6 +1240,15 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
   `plugins/files`), or put many ids in one statement (`_forget_words` in `core/knowledge.py`)
 - Measure on the user's PC only while nothing else of ours runs there: a folder that something reads can't be renamed, and tests slow everything down
 
+## Coming back after a crash (0.20.1, tests/test_comes_back.py)
+- A thread with an event loop of its own runs `run_loop` (`core/loops.py`), never `loop.run_forever` directly: without memory asyncio's own wait fails with
+  a MemoryError, and the thread ended with everything on it (the voice engine and all plugins, for four hours, while the window looked ready). The loop
+  goes on after a short wait; the engine's `_loop_broke` says "loading" at once and starts the voice part again, once (`_come_back`)
+- Looks move the same pieces of the menu: in `setScene` (`focus.js`) what one look borrowed goes back before another one places its own.
+  `test_every_look_can_be_chosen_from_every_other_one` tries all 49 changes; a new look goes into its list
+- `size_mb` in the updater's state is the version being installed while it works, else the newest one (`progress`)
+- Tests can use up the PC's memory and break the Jarvis the user is talking to: run the full suite in few parts and stop it when memory gets short
+
 ## From the talk log again (0.19.1, tests/test_log_of_december_29.py)
 - Never set `argtypes` on `ctypes.windll.user32` for a function a library calls too: `windll` is one object for the whole program, and pywebview's
   drag passes None for the size. Take an own copy, `ctypes.WinDLL("user32")` (`windows()` in `ui/mini.py`)
