@@ -138,13 +138,17 @@ function answerApproval(id, yes) {
 }
 
 async function refreshAutomation() {
-  if (!$("activity").hidden) renderAutomation(await window.pywebview.api.automation());
+  if ($("activity").hidden) return;
+  renderAutomation(await window.pywebview.api.automation().catch(console.warn) || { quiet: {} });
 }
 
 async function openActivity() {
   openPanel("activity");
-  renderAutomation(await window.pywebview.api.automation());
-  const data = await window.pywebview.api.activity();
+  await loadSection($("activity-body"), () => Promise.all([window.pywebview.api.automation(), window.pywebview.api.activity()]), renderActivity);
+}
+
+function renderActivity([automation, data]) {
+  renderAutomation(automation);
   const avg = data.average;
   $("avg-stt").textContent = ms(avg.stt);
   $("avg-llm").textContent = ms(avg.llm);

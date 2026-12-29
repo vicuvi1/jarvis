@@ -114,7 +114,7 @@
       ...(card.kind === "screen" ? [heading("Before and after"), ...(both.length ? both.map((name, at) => compare(card, name, at + 1)) :
         lines("No screen has a picture on both sides, so there is nothing to compare."))] : []),
       heading("The change"), card.diff ? diff(card.diff) : make("p", "", "No patch is kept for this candidate."), tools);
-    box.onkeydown = event => { if (event.key === "Escape") close(); };
+    box.onkeydown = event => { if (event.key === "Escape") { event.preventDefault(); close(); } };
     return box;
   }
 

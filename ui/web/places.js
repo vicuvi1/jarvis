@@ -38,7 +38,7 @@ function arrangeMenu(on) {
 /* Earlier chats, and the talk log with every sentence and what went wrong with it */
 function openHistoryPage() {
   showPage("at-history");
-  refreshConversations().catch(console.warn);
+  refreshConversations();
   $("history").scrollTop = 0;
 }
 

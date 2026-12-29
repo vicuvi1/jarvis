@@ -6,7 +6,7 @@ let layout = {};
 
 function saveLayout(changes) {
   layout = Object.fromEntries(Object.entries({ ...layout, ...changes }).filter(([, value]) => value != null));
-  return window.pywebview?.api.save_layout(changes);
+  return window.pywebview?.api.save_layout(changes).catch(console.warn);
 }
 
 /* side: which edge of the box the handle is on. most: a function, because the window changes size */

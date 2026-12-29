@@ -66,7 +66,7 @@ async function openTalkLog(find = null) {
   talkNote("");
   openPanel("talk-log");
   showTalkTab("turns");
-  window.pywebview.api.talk_log().then((data) => data && showTalkLog(data));
+  window.pywebview.api.talk_log().then((data) => data && showTalkLog(data)).catch(console.warn);
   const id = find?.text ? await talk("find", find.text, find.ts) : null;
   if (find?.text && !id) talkNote("That message isn't in the talk log any more.");
   if (id) {
@@ -74,8 +74,8 @@ async function openTalkLog(find = null) {
     $("talk-find").value = "";
   }
   await loadTalk();
-  window.pywebview.api.questions().then((questions) => renderQuestions(questions || [])); // the table comes first
-  while (id && !talkTurn(id) && talkMore) await loadMoreTalk();
+  loadSection($("questions-body"), () => window.pywebview.api.questions(), (questions) => renderQuestions(questions || [])); // the table comes first
+  while (id && !talkTurn(id) && talkMore && await loadMoreTalk());
   if (id && talkTurn(id)) chooseTurn(id);
   $("turns").focus({ preventScroll: true });
 }
@@ -83,8 +83,8 @@ async function openTalkLog(find = null) {
 function showTalkTab(name) {
   for (const tab of document.querySelectorAll("[data-talk]")) tab.setAttribute("aria-selected", tab.dataset.talk === name);
   for (const view of document.querySelectorAll("[data-talk-view]")) view.hidden = view.dataset.talkView !== name;
-  if (name === "words") talk("words").then(renderWrongWords);
-  if (name === "insights") talk("insights").then(renderInsights);
+  if (name === "words") loadSection($("talk-words-body"), () => talk("words"), renderWrongWords);
+  if (name === "insights") loadSection($("talk-insights-body"), () => talk("insights"), renderInsights);
 }
 
 function countOnTab(name, count) {
@@ -95,9 +95,12 @@ function countOnTab(name, count) {
 
 /* keep: the same rows again, in the same place, with fresh counts (after changing many of them) */
 async function loadTalk(keep = false) {
-  const asked = ++talkAsked;
-  const answer = await talk("page", keep ? { ...talkQuery, size: talkRows.length } : talkQuery);
-  if (asked !== talkAsked || !answer) return;
+  talkAsked += 1;
+  const query = keep ? { ...talkQuery, size: talkRows.length } : talkQuery;
+  await loadSection($("talk-split"), () => talk("page", query), (answer) => showTalkPage(answer, keep), { what: "The talk log" });
+}
+
+function showTalkPage(answer, keep) {
   talkRows = answer.turns;
   talkMore = answer.more;
   talkInfo = answer;
@@ -116,20 +119,30 @@ async function loadTalk(keep = false) {
   else if (keep && !$("talk-detail").hidden) renderTalkDetail(talkTurn(talkChosen));
 }
 
+/* True once older turns are in the table */
 async function loadMoreTalk() {
-  if (!talkMore || !talkRows.length) return;
+  if (!talkMore || !talkRows.length) return false;
   const asked = talkAsked;
   talkMore = false;
   // A change can move a row of a sorted list, so that one is read again from the top.
   const sorted = Boolean(talkQuery.sort);
-  const answer = await talk("page", { ...talkQuery, ...(sorted ? { size: talkRows.length + TALK_PAGE } : { after: talkRows.at(-1).id }) });
-  if (asked !== talkAsked) return;
+  let answer;
+  try {
+    answer = await talk("page", { ...talkQuery, ...(sorted ? { size: talkRows.length + TALK_PAGE } : { after: talkRows.at(-1).id }) });
+  } catch (error) {
+    console.warn(error);
+    talkMore = asked === talkAsked;
+    talkNote("Older turns didn't load.", smallButton("Try again", loadMoreTalk));
+    return false;
+  }
+  if (asked !== talkAsked) return false;
   talkRows = sorted ? answer.turns : [...talkRows, ...answer.turns];
   talkMore = answer.more;
   Object.assign(talkTitles, answer.titles);
   talkLines = linesOfTable();
   drawLines();
   if (talkChosen && !talkTurn(talkChosen)) chooseTurn(null);
+  return true;
 }
 
 /* A turn just ended: show it, unless the user is reading further down or typing. */

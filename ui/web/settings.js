@@ -349,8 +349,11 @@ function filterButton(text, pressed, onClick) {
   return button;
 }
 
-async function refreshPerformance() {
-  const { rows, cuts, gaps, weeks, start, endings } = await window.pywebview.api.performance();
+const refreshPerformance = () => loadSection($("speed-cards"), () => window.pywebview.api.performance(), renderPerformance,
+  { what: "The measurements" });
+
+function renderPerformance({ rows, cuts, gaps, weeks, start, endings }) {
+  $("reliability-card").hidden = !weeks.some((week) => week.turns); // a table of "n/a" tells nothing
   const measures = [
     ["turns", "Requests"], ["ms", "Average to audio", " ms"], ["instant", "Instant replies", "%"],
     ["missed", "Missed speech"], ["cuts", "False interruptions"], ["success", "Tool success", "%"],
@@ -399,14 +402,8 @@ function endingsLine(endings) {
 
 
 /* The largest measured part of the recent answers, one line per kind of reply */
-async function showWhySlow() {
-  const lines = await window.pywebview.api.why_slow();
-  $("why-slow-answer").replaceChildren(...lines.map((line) => {
-    const row = document.createElement("p");
-    row.textContent = line;
-    return row;
-  }));
-}
+const showWhySlow = () => loadSection($("why-slow-answer"), () => window.pywebview.api.why_slow(),
+  (lines) => $("why-slow-answer").replaceChildren(...lines.map((line) => make("p", "", line))), { what: "The answer" });
 
 
 /* How long the last start took, from opening Jarvis and from the window being there */
@@ -433,22 +430,43 @@ async function openSettings(tab = "basics") {
   $("settings-find").focus({ preventScroll: true });
   voiceRestarts = false;
   settingsSaved("Settings save automatically unless a Save button is shown.");
-  // A voice command or the phone may have changed something since the page was filled
-  const now = await prefs("values");
-  if (now) state.settings = now;
-  state.devices = await prefs("microphones") || state.devices; // earbuds may have come or gone
-  fillSettings();
-  showProfile();
-  refreshPerformance();
-  refreshUpdates();
-  renderCorrections(await window.pywebview.api.corrections());
-  renderProviders(await window.pywebview.api.providers());
-  renderModelExtras();
-  pluginSentences = await prefs("sentences") || {};
-  renderPlugins(await window.pywebview.api.plugins());
-  renderPrefs();
-  renderMcpServers(await window.pywebview.api.mcp_servers());
+  showProfile().catch(console.warn);
+  refreshUpdates().catch(console.warn);
+  // Side by side, each with its own word when it is late: one part that fails never empties the others
+  const { corrections, providers, mcp_servers } = window.pywebview.api;
+  await Promise.all([
+    loadSettingValues(), loadMicrophones(), refreshPerformance(), loadPlugins(), renderPrefs(), renderModelExtras(),
+    loadSection($("corrections"), () => corrections(), renderCorrections, { what: "What you taught Jarvis" }),
+    loadSection($("providers"), () => providers(), renderProviders, { what: "Your services" }),
+    loadSection($("mcp-servers"), () => mcp_servers(), renderMcpServers, { what: "The tool servers" }),
+  ]);
 }
+
+/* A voice command or the phone may have changed something since the page was filled */
+async function loadSettingValues() {
+  try {
+    state.settings = await prefs("values") || state.settings;
+  } catch (error) {
+    console.warn(error);
+    settingsSaved("Your newest settings didn't load. Close this page and open it again.", true);
+  }
+  fillSettings();
+}
+
+/* Earbuds may have come or gone */
+async function loadMicrophones() {
+  state.devices = await prefs("microphones").catch(console.warn) || state.devices;
+  fillMicrophones($("input-device"));
+  showPreferredMic();
+  fillBarPicks();
+}
+
+/* The sentences to try are only extra: without them the list still shows */
+const loadPlugins = () => loadSection($("plugins"), async () => {
+  const [plugins, sentences] = await Promise.all([window.pywebview.api.plugins(), prefs("sentences").catch(console.warn)]);
+  pluginSentences = sentences || {};
+  return plugins;
+}, renderPlugins, { what: "The plugins" });
 
 function renderMcpServers(servers) {
   $("mcp-servers").innerHTML = "";
@@ -495,6 +513,21 @@ const PLUGIN_GROUPS = {
   "Jarvis itself": ["conversation", "growth", "housekeeping", "interpreter", "modes", "personality", "selfcheck", "stage", "undo", "updates", "watchers"],
 };
 
+/* These work without being asked, so nothing is written down about their use */
+const WORKS_BY_ITSELF = [...PLUGIN_GROUPS["Jarvis itself"], "companion", "knowledge", "morning", "phone", "protocols", "routines", "telegram"];
+const notUsedYet = (plugin) => plugin.used === 0 && !plugin.error && (Boolean(plugin.needs) || !WORKS_BY_ITSELF.includes(plugin.name));
+let unusedOpen = false;
+
+function unusedPlugins(plugins, rows) {
+  const fold = make("details", "plugins-unused");
+  fold.id = "plugins-unused";
+  fold.open = unusedOpen;
+  fold.addEventListener("toggle", () => { unusedOpen = fold.open; });
+  fold.append(make("summary", "", `Not used lately (${plugins.length})`),
+    make("p", "note", "Nothing was switched off: the ones that are on work as soon as you ask."), ...rows);
+  return fold;
+}
+
 function pluginGroups(plugins) {
   const rest = new Set(plugins);
   const groups = Object.entries(PLUGIN_GROUPS).map(([title, names]) => {
@@ -513,7 +546,11 @@ function renderPlugins(plugins = pluginList) {
       renderPlugins();
     })));
   const sorted = plugins.filter(PLUGIN_KINDS[pluginsShown][1]).sort((a, b) => a.name.localeCompare(b.name));
-  $("plugins").replaceChildren(...pluginGroups(sorted).flatMap(([title, inside]) => [make("h4", "plugins-group", title), ...inside.map(pluginCard)]));
+  // The long list folds what you never used, once there is something you did use
+  const unused = pluginsShown === "all" && plugins.some((plugin) => plugin.used) ? sorted.filter(notUsedYet) : [];
+  const rows = (some) => pluginGroups(some).flatMap(([title, inside]) => [make("h4", "plugins-group", title), ...inside.map(pluginCard)]);
+  $("plugins").replaceChildren(...rows(sorted.filter((plugin) => !unused.includes(plugin))));
+  if (unused.length) $("plugins").append(unusedPlugins(unused, rows(unused)));
   if (!sorted.length) $("plugins").append(make("p", "note", pluginsShown === "needs" ? "Nothing needs you. Every plugin that is on is ready." : "None."));
 }
 

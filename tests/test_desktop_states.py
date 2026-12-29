@@ -547,8 +547,8 @@ def test_the_chat_stays_at_its_end_when_the_view_changes(page):
     page.wait_for_timeout(300)
     assert page.locator("#chat").evaluate(left) < 2
     page.locator("#chat").hover()
-    page.mouse.wheel(0, -900)
-    page.wait_for_timeout(100)
+    page.mouse.wheel(0, -900)  # a smooth scroll: on a busy machine it takes a while to get there
+    page.wait_for_function("(() => { const chat = document.querySelector('#chat'); return chat.scrollHeight - chat.scrollTop - chat.clientHeight > 400; })()")
     page.set_viewport_size({"width": 1100, "height": 560})
     page.wait_for_timeout(300)
     assert page.locator("#chat").evaluate(left) > 400, "reading older messages"

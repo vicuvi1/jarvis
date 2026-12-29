@@ -5,6 +5,19 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.19.0", "date": "2026-12-29", "items": [
+        "No page is just empty any more. While something loads, Jarvis says so; when it doesn't load, it says that too, with "
+        "\"Try again\" next to it. One part that fails no longer empties the rest of the page.",
+        "When a button leads to nothing, a short line says that it didn't work.",
+        "Escape leads back from every page: from a task to the list, from a page to your conversation. The keyboard keeps its "
+        "place, and every button has a name for a screen reader.",
+        "The × on a running timer always takes your click. Before, the timer was drawn again each second and a click could get lost.",
+        "Settings > Plugins folds away the ones you haven't used lately. They stay on.",
+        "What works no longer says that Telegram is ready when it has no bot token.",
+        "On the phone, each list says \"One moment\" until your PC answers, and a search that failed says why.",
+        "In the talk log, looking for an old answer no longer goes on for ever when older turns don't load.",
+        "The card \"Jarvis can't listen or speak right now\" no longer covers your timers.",
+    ]},
     {"version": "0.18.0", "date": "2026-12-28", "items": [
         "One clean window. The menu has five places: Home, Tasks, Library, History and Settings. What you need in the "
         "middle of a talk (private chat, mute, the big screen, Mini Jarvis) is one short list behind the three dots.",

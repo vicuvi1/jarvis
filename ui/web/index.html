@@ -143,6 +143,7 @@
     <section class="start" aria-label="What Jarvis can do for you now">
       <div class="say"><h2 id="hello" class="hello"></h2><p class="hello-note">What should we do?</p></div>
       <button id="brief-button" type="button" class="brief-button" aria-expanded="false" aria-controls="since offers pins"><svg width="20" height="20" viewBox="0 0 24 24" stroke-width="1.75" aria-hidden="true"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M8 3v4m8-4v4M3 10h18"/></svg><span>Today</span></button>
+      <div id="home-data"></div>
       <div id="since" class="since" hidden></div>
       <div id="offers" class="offers"></div>
       <div id="ideas" class="ideas"></div>
@@ -164,7 +165,7 @@
         <input id="things-find" type="search" placeholder="Search library" aria-label="Search library">
         <select id="things-sort" aria-label="Order"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">By name</option></select>
       </div>
-      <div class="things-cards">
+      <div id="things-cards" class="things-cards">
         <div id="notes-card" class="thing-card">
           <h3>Notes</h3>
           <form id="note-form" class="inline-form" autocomplete="off">
@@ -447,7 +448,7 @@
           <button id="new-protocol" type="button" class="primary">New protocol</button>
           <button id="protocol-example" type="button" class="secondary">Start from an example</button>
         </div>
-        <p class="note">Or add a ready-made one, and change it as you like:</p>
+        <p id="protocol-ready" class="note">Or add a ready-made one, and change it as you like:</p>
         <div id="protocol-templates" class="protocol-templates" aria-label="Ready-made protocols"></div>
       </div>
       <div id="protocol-editor" class="protocol-editor" hidden>
@@ -511,6 +512,7 @@
 
     <div id="announcer" class="only-read-aloud" aria-live="polite"></div>
     <p id="ignored-note" class="ignored-note" hidden></p>
+    <p id="action-note" class="action-note" role="alert" hidden></p>
     <section id="player" class="player" aria-label="Now playing" hidden>
       <div class="player-song"><b id="player-title"></b><small id="player-artist"></small></div>
       <button type="button" data-play="previous" aria-label="Previous" title="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM19 5v14L9.5 12z"/></svg></button>
@@ -971,22 +973,24 @@
           <p id="prefs-note" class="note" role="status"></p>
         </section>
         <header class="settings-head" data-tab="speed"><h3>Speed</h3><p class="note">How fast and how reliable Jarvis has been lately.</p></header>
-        <section class="card" data-tab="speed">
-          <h3>Voice performance</h3>
-          <p class="note" id="performance-summary" aria-live="polite"></p>
-          <div class="bars" id="performance-bars"></div>
-          <p class="note" id="performance-health"></p>
-          <p class="note">Speech end is estimated from quiet audio. Output is when the first sound is sent to the speakers. Bluetooth and speaker delay can add time.</p>
-          <div class="setting-actions"><button type="button" class="secondary small" id="performance-refresh">Refresh measurements</button><button type="button" class="secondary small" id="why-slow">Why was this slow?</button></div>
-          <div class="note" id="why-slow-answer" role="status"></div>
-        </section>
-        <section class="card" data-tab="speed">
-          <h3>Reliability</h3>
-          <table><thead><tr><th>Measure</th><th>Last 7 days</th><th>Previous 7 days</th></tr></thead>
-            <tbody id="reliability"></tbody>
-          </table>
-          <p class="note">Rates use logged turns and completed tool calls. Private chat is excluded. Missed speech counts empty voice transcripts.</p>
-        </section>
+        <div id="speed-cards" class="settings-group" data-tab="speed">
+          <section class="card">
+            <h3>Voice performance</h3>
+            <p class="note" id="performance-summary" aria-live="polite"></p>
+            <div class="bars" id="performance-bars"></div>
+            <p class="note" id="performance-health"></p>
+            <p class="note">Speech end is estimated from quiet audio. Output is when the first sound is sent to the speakers. Bluetooth and speaker delay can add time.</p>
+            <div class="setting-actions"><button type="button" class="secondary small" id="performance-refresh">Refresh measurements</button><button type="button" class="secondary small" id="why-slow">Why was this slow?</button></div>
+            <div class="note" id="why-slow-answer" role="status"></div>
+          </section>
+          <section id="reliability-card" class="card">
+            <h3>Reliability</h3>
+            <table><thead><tr><th>Measure</th><th>Last 7 days</th><th>Previous 7 days</th></tr></thead>
+              <tbody id="reliability"></tbody>
+            </table>
+            <p class="note">Rates use logged turns and completed tool calls. Private chat is excluded. Missed speech counts empty voice transcripts.</p>
+          </section>
+        </div>
       </div>
     </div>
     <footer class="settings-footer">
@@ -1001,7 +1005,7 @@
         <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
       </button>
     </div>
-    <div class="panel-body">
+    <div id="project-body" class="panel-body">
       <div id="project-buttons" class="filters"></div>
       <section class="card">
         <h3>To do</h3>
@@ -1052,7 +1056,7 @@
         <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
       </button>
     </div>
-    <div class="panel-body">
+    <div id="whats-new-body" class="panel-body">
       <section class="card" aria-label="This update">
         <div class="update-versions"><span id="update-from"></span><svg id="update-arrow" viewBox="0 0 20 20" role="img" aria-label="to" hidden><path d="M4 10h12M11 5l5 5-5 5"/></svg><span id="update-to" hidden></span></div>
         <p id="update-line" class="note" role="status"></p>
@@ -1097,7 +1101,7 @@
         <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
       </button>
     </div>
-    <div class="panel-body">
+    <div id="your-phone-body" class="panel-body">
       <section class="card">
         <h3>Connect a phone</h3>
         <p class="hint">Talk to Jarvis and control this PC, your music and your lights from anywhere. Only your own devices can reach it.</p>
@@ -1120,7 +1124,7 @@
         <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
       </button>
     </div>
-    <div class="panel-body">
+    <div id="about-body" class="panel-body">
       <section id="noticed-card" class="card" hidden>
         <h3>I noticed this. Is it right?</h3>
         <ul id="noticed" class="memories"></ul>
@@ -1275,7 +1279,7 @@
       </div>
       <p id="talk-instead" class="talk-note" role="status"></p>
       <p id="talk-note" class="talk-note" role="status"></p>
-      <div class="talk-split">
+      <div id="talk-split" class="talk-split">
         <div id="turns" class="talk-table" tabindex="0" role="grid" aria-label="Turns" aria-describedby="talk-keys"><div id="talk-lines" class="talk-lines" role="rowgroup"></div></div>
         <section id="talk-detail" class="talk-detail" aria-label="The chosen turn" hidden></section>
       </div>
@@ -1315,7 +1319,7 @@
       </div>
     </div>
 
-    <div class="talk-view panel-body" data-talk-view="questions" hidden>
+    <div id="questions-body" class="talk-view panel-body" data-talk-view="questions" hidden>
       <section id="questions-card" class="card">
         <h3>Only you can answer these</h3>
         <ul id="questions" class="memories"></ul>
@@ -1343,7 +1347,7 @@
       </section>
     </div>
 
-    <div class="talk-view panel-body" data-talk-view="words" hidden>
+    <div id="talk-words-body" class="talk-view panel-body" data-talk-view="words" hidden>
       <section class="card">
         <h3>Words Jarvis keeps getting wrong</h3>
         <p class="note">“Teach it” puts this mistake right from now on. “Add to my words” also catches words that sound nearly the same.</p>
@@ -1352,7 +1356,7 @@
       </section>
     </div>
 
-    <div class="talk-view panel-body talk-insights" data-talk-view="insights" hidden>
+    <div id="talk-insights-body" class="talk-view panel-body talk-insights" data-talk-view="insights" hidden>
       <section class="card"><h3>What you ask most, last 30 days</h3><ul id="talk-asked" class="memories"></ul></section>
       <section id="instant-card" class="card" hidden>
         <h3>Your own instant commands</h3>
@@ -1407,6 +1411,7 @@
     </div>
     <div class="panel-body">
       <div id="spend-periods" class="filters" data-slide="row"></div>
+      <div id="spend-body" class="no-box">
       <section class="stats">
         <div class="stat"><span class="stat-label">Spent</span><span id="spend-total" class="stat-value">–</span></div>
         <div class="stat"><span class="stat-label">AI calls</span><span id="spend-calls" class="stat-value">–</span></div>
@@ -1432,6 +1437,7 @@
           <tbody id="spend-rows"></tbody>
         </table>
       </section>
+      </div>
     </div>
   </aside>
 
@@ -1442,7 +1448,7 @@
         <svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
       </button>
     </div>
-    <div class="panel-body">
+    <div id="activity-body" class="panel-body">
       <section class="card">
         <div id="approvals" class="approvals" hidden></div>
         <div class="row">
@@ -1456,7 +1462,7 @@
             <div class="row-title">Do not disturb</div>
             <div id="quiet-note" class="note"></div>
           </div>
-          <span class="switch"><input id="quiet-switch" type="checkbox"><span class="track"></span></span>
+          <span class="switch"><input id="quiet-switch" type="checkbox" aria-label="Do not disturb"><span class="track"></span></span>
         </div>
       </section>
       <h3 class="section-title">Speed</h3>
@@ -1674,6 +1680,7 @@
   <script src="errors.js"></script>
   <script src="answer.js"></script>
   <script src="stage.js"></script>
+  <script src="sections.js"></script>
   <script src="settings.js"></script>
   <script src="glass.js"></script>
   <script src="activity.js"></script>

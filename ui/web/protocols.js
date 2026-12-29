@@ -42,12 +42,15 @@ const atProtocols = () => document.body.classList.contains("at-protocols");
 
 async function openProtocols() {
   showPage("at-protocols");
-  if (!editing) showProtocols(await window.pywebview.api.protocols());
+  await refreshProtocols();
 }
 
 /* After Jarvis said something, a protocol may have ended. */
 async function refreshProtocols() {
-  if (atProtocols() && !editing) showProtocols(await window.pywebview.api.protocols());
+  if (!atProtocols() || editing) return;
+  await loadSection($("protocol-home"), () => window.pywebview.api.protocols(), (answer) => {
+    if (!editing) showProtocols(answer);
+  }, { what: "Your protocols" });
 }
 
 function tellProtocols(text, wrong = false) {
@@ -79,7 +82,11 @@ function protocolCard(protocol) {
   run.type = "button";
   run.addEventListener("click", async () => {
     run.disabled = true;
-    showProtocols(await window.pywebview.api.run_protocol(protocol.name));
+    try {
+      showProtocols(await window.pywebview.api.run_protocol(protocol.name));
+    } finally {
+      run.disabled = false;
+    }
   });
   const copy = async () => showProtocols(await window.pywebview.api.copy_protocol(protocol.id));
   menuOn(card, () => [["Run", () => run.click()], ["Edit", () => editProtocol(protocol)], ["Copy", copy]]);
@@ -120,6 +127,8 @@ function editProtocol(protocol) {
   tellProtocols("");
   showNotes([]);
   showSayIt();
+  forgetSection($("protocol-history"));
+  forgetSection($("protocol-versions"));
   protocolTab("steps");
   drawTriggers();
   renderSteps();

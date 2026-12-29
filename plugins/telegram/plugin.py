@@ -288,7 +288,7 @@ class TelegramPlugin(BasePlugin):
         self._voice_tasks.clear()
 
     def not_ready(self) -> str | None:
-        return self.refused or None
+        return self.refused or (None if self.token() else NO_TOKEN)
 
     def problem(self) -> str | None:
         return self.refused or None

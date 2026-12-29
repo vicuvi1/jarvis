@@ -61,7 +61,11 @@ body.light:not(.stage-on) .right { background: rgb(255 255 255 / 0.4); }
 .last .step-words small, .last .step-words a { display: none; }
 .last .think { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabs { flex: none; display: flex; gap: 4px; padding: 0 16px 8px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--hairline); }
-.tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+/* Every file of a task stays in sight: the tabs go on in a second row, and a very long name is shortened */
+#desk-tabs { flex-wrap: wrap; }
+#desk-tabs .tab { max-width: 100%; }
+#desk-tabs .tab span { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.tab-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
 .tab-dot.busy { background: var(--speaking); }
 .tab-dot.file-dot { background: var(--success); }
 .right .steps { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 18px 24px; overflow-y: auto; scrollbar-width: none; user-select: text; }

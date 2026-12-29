@@ -226,9 +226,13 @@ async function openModels(service = "", form = false) {
 /* Under the two selectors: Growth's own jobs, each with its own model. And the list of every service. */
 
 async function renderModelExtras() {
-  const [growth, services] = await Promise.all([window.pywebview.api.growth("view"), prefs("services")]);
-  if ($("settings").hidden) return;
-  growthRoles(growth);
+  await Promise.all([
+    loadSection($("growth-roles"), () => window.pywebview.api.growth("view"), growthRoles, { what: "Growth's models" }),
+    loadSection($("services"), () => prefs("services"), renderServices, { what: "The list" }),
+  ]);
+}
+
+function renderServices(services) {
   $("services").replaceChildren(...(services || []).flatMap((group) => [make("h4", "", group.group), ...group.rows.map(serviceRow)]));
 }
 

@@ -3,13 +3,13 @@
 
 const prefs = (action, ...args) => window.pywebview.api.prefs(action, ...args);
 
-async function renderPrefs() {
-  renderConnections(await prefs("connections"));
-  renderChanged(await prefs("changed"));
-  renderModes(await prefs("modes"));
-  renderVoice(await prefs("voice"));
-  renderCare(await prefs("care"));
-}
+const renderPrefs = () => Promise.all([
+  loadSection($("connections"), () => prefs("connections"), renderConnections, { what: "The list" }),
+  loadSection($("changed"), () => prefs("changed"), renderChanged, { what: "Your changes" }),
+  loadSection($("modes"), () => prefs("modes"), renderModes, { what: "The modes" }),
+  loadSection($("voice-extras"), () => prefs("voice"), renderVoice, { what: "The voice settings" }),
+  loadSection($("care-rows"), () => prefs("care"), renderCare, { what: "Your backups" }),
+]);
 
 /* Voice extras: each one is saved at once */
 
@@ -42,7 +42,7 @@ function renderVoice(data) {
     const learnIt = smallButton("Learn my voice", async () => {
       learnIt.disabled = true;
       learnIt.textContent = "Learning…";
-      renderVoice(await prefs("learn_voice"));
+      renderVoice(await prefs("learn_voice").catch(async () => ({ ...await prefs("voice"), error: "That didn't work. Try again." })));
     });
     mine.append(learnIt);
   }
@@ -160,7 +160,7 @@ function goToSetting(one) {
     node = $(`plugin-${one.plugin}`);
     if (one.field) node = [...node.querySelectorAll(".plugin-fields label")].find((label) => label.dataset.key === one.field) || node;
   } else showSettingsTab(node.closest("[data-tab]").dataset.tab);
-  if (node.closest("details")) node.closest("details").open = true;
+  for (let fold = node.closest("details"); fold; fold = fold.parentElement.closest("details")) fold.open = true;
   node.scrollIntoView({ block: "center" });
   node.classList.remove("setting-hit");
   void node.offsetWidth;
@@ -198,7 +198,7 @@ function connectionRow(one) {
 async function testConnection(one, row, answer, button) {
   if (button) button.disabled = true;
   answer.textContent = "Trying…";
-  const result = await prefs("test", one.key);
+  const result = await prefs("test", one.key).catch(console.warn);
   answer.textContent = result?.text || "It didn't answer.";
   row.classList.toggle("good", !!result?.ok);
   row.classList.toggle("bad", !result?.ok);
@@ -213,8 +213,8 @@ async function testAllConnections() {
     const one = row.connection;
     if (one.test && one.key !== "phone" && row.isConnected) await testConnection(one, row, row.querySelector(".connection-state"));
   }
-  renderConnections(await prefs("connections"));
   button.disabled = false;
+  await loadSection($("connections"), () => prefs("connections"), renderConnections, { what: "The list" });
 }
 $("connections-test").addEventListener("click", testAllConnections);
 

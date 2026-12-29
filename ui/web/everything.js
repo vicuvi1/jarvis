@@ -23,8 +23,10 @@ let everythingData = [];
 async function openEverything() {
   showPage("at-everything");
   renderEverythingPlaces();
-  everythingData = await window.pywebview.api.everything();
-  renderEverything();
+  await loadSection($("everything-list"), () => window.pywebview.api.everything(), (plugins) => {
+    everythingData = plugins;
+    renderEverything();
+  }, { what: "The list of commands" });
 }
 
 function everythingTile(title, note, action) {

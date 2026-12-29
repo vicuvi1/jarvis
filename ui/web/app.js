@@ -520,8 +520,8 @@ let openId = null;
 
 async function refreshConversations() {
   if (!window.pywebview?.api) return;
-  conversations = await window.pywebview.api.conversations();
-  renderRuns();
+  if ($("find").value.trim()) return findRequests();
+  await loadSection($("runs"), () => window.pywebview.api.conversations(), showConversations, { what: "Your chats" });
 }
 
 function renderRuns() {
@@ -537,8 +537,8 @@ function renderRuns() {
   let day = null;
   for (const item of ordered) {
     const group = item.project_id && item.project_id === activeProject
-      ? `Channel: ${activeProject}`
-      : item.pinned ? "Pinned" : item.project_id ? `Channel: ${item.project_id}` : dayLabel(new Date(item.ts * 1000));
+      ? `Project: ${activeProject}`
+      : item.pinned ? "Pinned" : item.project_id ? `Project: ${item.project_id}` : dayLabel(new Date(item.ts * 1000));
     if (group !== day) {
       day = group;
       rows.push(make("p", "runs-label", day));
@@ -555,11 +555,12 @@ function renderRuns() {
 /* The search box looks through everything you ever asked. */
 async function findRequests() {
   const query = $("find").value.trim();
-  if (!query) return renderRuns();
-  const found = await chatTool("find", query) || [];
-  if (query !== $("find").value.trim()) return;
-  $("runs").replaceChildren(...found.map((item) => foundRow(item, query)));
-  if (!found.length) $("runs").append(make("p", "runs-label", "Nothing found."));
+  if (!query) return refreshConversations();
+  await loadSection($("runs"), () => chatTool("find", query), (found) => {
+    if (query !== $("find").value.trim()) return;
+    $("runs").replaceChildren(...(found || []).map((item) => foundRow(item, query)));
+    if (!found?.length) $("runs").append(make("p", "runs-label", `No question or answer has “${query}”.`));
+  }, { what: "The search" });
 }
 
 function runRow(text, status, note, open) {
@@ -666,6 +667,28 @@ function showPage(...names) {
   document.body.classList.add("at-things", ...names);
   showMakes(false);
   renderRuns();
+  const active = document.activeElement;
+  if (active !== document.body && active.checkVisibility()) return;
+  // The button that led here went away with its page: the keyboard goes on from the new title
+  const title = [...document.querySelectorAll(".things > h2, .things-head h2")].find((one) => one.checkVisibility());
+  if (!title) return;
+  title.tabIndex = -1;
+  title.focus({ preventScroll: true });
+}
+
+/* Escape with nothing open in front: a task leads back to the list, the list and a page back to the
+   chat. Words that are being typed and a protocol that is being changed stay. */
+function stepBack(from) {
+  closePanels();
+  if (document.body.classList.contains("places-shown") || (from.matches?.("textarea, input") && from.type !== "checkbox" && from.value)) return;
+  if ($("desk").contains(from)) {
+    if (deskTask) return openTask(null, true);
+    chooseDesk(false);
+    return $($("tasks-button").checkVisibility() ? "tasks-button" : "ask-input").focus();
+  }
+  if (!atThings() || !$("protocol-editor").hidden) return;
+  showHome(!$("chat").querySelector(".message"));
+  $("ask-input").focus();
 }
 
 const atHome = () => document.body.classList.contains("at-home");
@@ -1432,7 +1455,7 @@ function showStageTalk() {
 }
 
 let timers = [];
-let timerLengths = {};
+let timerChips = new Map(); // what is drawn: the timer, its chip, the big screen's small one, and how long it was
 
 function formatLeft(seconds) {
   const s = Math.max(0, Math.round(seconds));
@@ -1451,36 +1474,43 @@ function glanceChip(icon, text) {
   return chip;
 }
 
+/* Every second. A chip stays the same one while its timer runs: drawn again, the × would lose the
+   keyboard, or a click that was just on its way. */
 function renderTimers() {
   const now = Date.now() / 1000;
   timers = timers.filter((timer) => timer.due > now - 2);
-  $("timers").replaceChildren();
-  $("stage-timers").replaceChildren();
-  const lengths = {};
-  for (const timer of timers) {
+  const before = timerChips;
+  timerChips = new Map(timers.map((timer) => {
+    const key = `${timer.id}@${timer.due}@${timer.label}`;
+    return [key, before.get(key) || timerChip(timer, timer.due - now)];
+  }));
+  const chips = [...timerChips.values()];
+  for (const { timer, row, small, length } of chips) {
     const left = timer.due - now;
-    const row = glanceChip(timer.kind === "timer" ? "timer" : "reminder", timer.label);
-    row.classList.add(timer.kind);
+    const when = timer.kind === "timer" || left < 3600 ? formatLeft(left) : shortTimeLabel(new Date(timer.due * 1000));
     row.classList.toggle("soon", timer.kind === "timer" && left < 60);
-    const key = `${timer.id}@${timer.due}`;
-    if (key in timerLengths) row.style.animation = "none";
-    lengths[key] = timerLengths[key] ?? Math.max(left, 1);
-    row.style.setProperty("--left", Math.max(0, left / lengths[key]).toFixed(3));
-    const when = timer.kind === "timer" || left < 3600
-      ? formatLeft(left) : shortTimeLabel(new Date(timer.due * 1000));
-    row.append(make("span", "glance-time", when));
-    const cancel = make("button", "", "×");
-    cancel.title = "Cancel";
-    cancel.setAttribute("aria-label", `Cancel ${timer.label}`);
-    cancel.addEventListener("click", async () => {
-      timers = await window.pywebview.api.cancel_timer(timer.id);
-      renderTimers();
-    });
-    row.append(cancel);
-    $("timers").append(row);
-    if ($("stage-timers").childElementCount < 2) $("stage-timers").append(glanceChip(timer.kind === "timer" ? "timer" : "reminder", `${timer.label} ${when}`));
+    row.style.setProperty("--left", Math.max(0, left / length).toFixed(3));
+    row.querySelector(".glance-time").textContent = when;
+    small.title = small.querySelector(".glance-text").textContent = `${timer.label} ${when}`;
   }
-  timerLengths = lengths;
+  if (timerChips.size === before.size && [...timerChips.keys()].every((key) => before.has(key))) return;
+  $("timers").replaceChildren(...chips.map(({ row }) => row));
+  $("stage-timers").replaceChildren(...chips.slice(0, 2).map(({ small }) => small));
+}
+
+function timerChip(timer, left) {
+  const icon = timer.kind === "timer" ? "timer" : "reminder";
+  const row = glanceChip(icon, timer.label);
+  row.classList.add(timer.kind);
+  const cancel = make("button", "", "×");
+  cancel.title = "Cancel";
+  cancel.setAttribute("aria-label", `Cancel ${timer.label}`);
+  cancel.addEventListener("click", async () => {
+    timers = await window.pywebview.api.cancel_timer(timer.id);
+    renderTimers();
+  });
+  row.append(make("span", "glance-time"), cancel);
+  return { timer, row, small: glanceChip(icon, timer.label), length: Math.max(left, 1) };
 }
 
 function renderWeather(weather) {
@@ -1504,7 +1534,11 @@ function tickClock() {
 
 async function refreshDashboard() {
   if (!window.pywebview?.api) return;
-  const data = await window.pywebview.api.dashboard();
+  await loadSection($("home-data"), () => window.pywebview.api.dashboard(), showDashboard,
+    { what: "Your timers and suggestions", waits: false });
+}
+
+function showDashboard(data) {
   timers = data.timers;
   renderTimers();
   renderWeather(data.weather);
@@ -1675,7 +1709,7 @@ function startTyping(text) {
 
 async function openAbout() {
   openPanel("about");
-  renderAbout(await window.pywebview.api.about_you());
+  await loadSection($("about-body"), () => window.pywebview.api.about_you(), renderAbout);
 }
 
 async function changeAbout(action, id, text = "") {
@@ -1802,8 +1836,7 @@ function deleteButton(label, action, text = "×") {
 async function openThings() {
   showPage();
   $("things-message").textContent = "";
-  renderThings(await window.pywebview.api.things());
-  loadTodos();
+  if (await loadSection($("things-cards"), () => window.pywebview.api.things(), renderThings, { what: "Your library" })) loadTodos();
 }
 
 async function changeThing(kind, action, id = null, text = "") {
@@ -1812,7 +1845,7 @@ async function changeThing(kind, action, id = null, text = "") {
   refreshDashboard();
 }
 
-const THING_KINDS = { all: "All", notes: "Notes", todos: "To-dos", goals: "Goals", habits: "Habits", projects: "Channels", pins: "Pinned", files: "Files", clips: "Copied", timers: "Timers", routines: "Protocols" };
+const THING_KINDS = { all: "All", notes: "Notes", todos: "To-dos", goals: "Goals", habits: "Habits", projects: "Projects", pins: "Pinned", files: "Files", clips: "Copied", timers: "Timers", routines: "Protocols" };
 let thingKind = "all";
 let thingsShown = null;
 
@@ -1923,11 +1956,14 @@ const THING_CARDS = { notes: "notes-card", todos: "todos-card", goals: "goals-ca
 let shownProject = null;
 
 async function openProject(name) {
-  const things = await window.pywebview.api.things();
-  const project = things.projects.find((item) => item.name === name);
-  if (!project) return;
+  $("project-title").textContent = name;
+  forgetSection($("project-body"));
   openPanel("project");
-  renderProject(project);
+  await loadSection($("project-body"), () => window.pywebview.api.things(), (things) => {
+    const project = things.projects.find((item) => item.name === name);
+    if (project) renderProject(project);
+    else closePanels(); // deleted in the meantime
+  });
 }
 
 async function changeProject(action, item, text = "") {
@@ -1977,8 +2013,10 @@ function renderProject(project) {
 
 async function loadTodos() {
   if ($("todos-card").hidden) return;
-  if (!$("todo-list").children.length) $("todo-list").append(make("li", "note", "Asking Todoist…"));
-  const { tasks, error } = await window.pywebview.api.todo_list();
+  await loadSection($("todo-list"), () => window.pywebview.api.todo_list(), showTodos, { what: "Your to-dos" });
+}
+
+function showTodos({ tasks, error }) {
   fillList($("todo-list"), tasks, error || ["All done.", "Add call the bank tomorrow to my to-do list"], (task) => [
     smallButton("Done", () => changeThing("todo", "finish", task.id, task.text)),
     make("span", "memory-text", task.text),
@@ -2370,7 +2408,8 @@ document.addEventListener("keydown", (event) => {
   else if ($("scrim").hidden && document.body.matches(".focus.at-home.brief-shown")) {
     showBrief(false);
     $("brief-button").focus();
-  } else if (!$("scrim").hidden || !stageOn) closePanels();
+  } else if (!$("scrim").hidden) closePanels();
+  else if (!stageOn) stepBack(event.target);
   else if (document.body.classList.contains("chat-open")) openDrawer(null, true);
   else setStage(false);
 });
@@ -2433,7 +2472,7 @@ window.addEventListener("pywebviewready", async () => {
   fillSettings();
   showApprovals(state.approvals);
   for (const job of state.jobs || []) showWork(job);
-  refreshConversations().catch(console.warn);
+  refreshConversations();
   window.pywebview.api.providers().then(renderProviders).catch(console.warn);
   refreshDashboard();
   setInterval(() => { if (!document.hidden) refreshDashboard(); }, 30000);

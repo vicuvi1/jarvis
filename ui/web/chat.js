@@ -25,7 +25,7 @@ function answerMenu(message) {
     ["Edit result", () => openResult(message, message.raw)],
     null,
     ["Pin to the start page", said("pin", "add", "Pinned to the start page.")],
-    ...(document.body.classList.contains("in-project") ? [["Keep in this channel", said("project_item", "keep", "Kept in this channel.")]] : []),
+    ...(document.body.classList.contains("in-project") ? [["Keep in this project", said("project_item", "keep", "Kept in this project.")]] : []),
     ["Save as a note", async () => {
       await window.pywebview.api.change_thing("note", "add", null, plainReply(message.raw));
       showBanner("Saved in your notes.");

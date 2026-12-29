@@ -110,7 +110,7 @@ function thingRow(thing) {
 }
 
 function showHouse(house) {
-  if (!house.ready) return rows($("house"), [], null, "No smart home yet. Connect Home Assistant at the PC: Settings, Connections.");
+  if (!house.ready) return rows($("house"), [], null, "No smart home yet. Connect Home Assistant at the PC: Settings, What works.");
   rows($("house"), house.things, thingRow, house.problem || "Home Assistant has no lights or plugs yet.");
 }
 
@@ -177,7 +177,9 @@ async function loadDevices() {
   try {
     const { nodes } = await api("/api/nodes");
     rows($("devices"), nodes || [], deviceRow, "No other devices connected yet. A second PC or laptop shows here once it runs Jarvis.");
-  } catch { /* offline or private */ }
+  } catch (error) {
+    if (!$("devices").querySelector(":not(.empty)")) rows($("devices"), [], null, error.message); // else the ones from before stay
+  }
 }
 
 /* Asks the PC how things are. One question at a time; one that comes meanwhile (a tap just changed

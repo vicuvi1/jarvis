@@ -13,7 +13,7 @@ let phoneTimer = 0;
 const CODE_MS = 5 * 60000;
 let phoneCodeUntil = 0;
 
-const askPhone = (...args) => window.pywebview?.api?.phone ? window.pywebview.api.phone(...args).catch(() => null) : Promise.resolve(null);
+const askPhone = async (...args) => window.pywebview?.api?.phone ? window.pywebview.api.phone(...args) : null;
 
 function phoneButton(text, className, action) {
   const button = make("button", className, text);
@@ -82,22 +82,30 @@ function showPhone(panel) {
     $("phone-code").hidden = true;
     $("phone-status").textContent = "That code is over. Show a new one when your phone is ready.";
   }
-  if (!$("your-phone").hidden && !$("phone-code").hidden) phoneTimer = setTimeout(async () => showPhone(await askPhone()), 3000);
+  if (!$("your-phone").hidden && !$("phone-code").hidden) phoneTimer = setTimeout(refreshPhone, 3000);
 }
+
+const refreshPhone = () => loadSection($("your-phone-body"), () => askPhone(), showPhone);
 
 async function phoneDo(words, action, id = null) {
   clearTimeout(phoneTimer);
   if (words) $("phone-status").textContent = words;
   for (const button of $("your-phone").querySelectorAll(".panel-body button")) button.disabled = true;
   $("phone-test").disabled = false;
-  showPhone(await askPhone(action, id));
+  try {
+    showPhone(await askPhone(action, id));
+  } catch (error) {
+    console.warn(error);
+    await refreshPhone(); // the buttons work again
+    $("phone-status").textContent = "That didn't work. Try again.";
+  }
 }
 
 async function openYourPhone() {
   $("phone-code").hidden = true;
   $("phone-list").replaceChildren();
   openPanel("your-phone");
-  showPhone(await askPhone());
+  await refreshPhone();
 }
 
 $("your-phone-button").addEventListener("click", openYourPhone);

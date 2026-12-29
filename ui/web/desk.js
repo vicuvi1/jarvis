@@ -11,7 +11,6 @@ let deskThread = null;
 let deskTab = "steps";
 let deskTimer = 0;
 let deskOpener = null;
-let deskAsked = 0;
 
 function toggleDesk(open, focus = false) {
   document.body.classList.toggle("desk-open", open);
@@ -42,14 +41,16 @@ function chooseDesk(open) {
 
 function deskChanged() {
   clearTimeout(deskTimer);
-  deskTimer = setTimeout(() => refreshDesk().catch(console.warn), 120);
+  deskTimer = setTimeout(refreshDesk, 120);
 }
 
 async function refreshDesk() {
   if (!window.pywebview?.api) return;
-  const asked = ++deskAsked;
-  const jobs = state?.private ? [] : (await window.pywebview.api.tasks_list()) || [];
-  if (asked !== deskAsked) return; // a newer look is already on its way
+  const load = async () => (state?.private ? [] : (await window.pywebview.api.tasks_list()) || []);
+  await loadSection($("desk-list"), load, showDesk, { what: "Your tasks" });
+}
+
+async function showDesk(jobs) {
   deskJobs = jobs;
   const waiting = deskJobs.filter((job) => job.status === "needs_you").length;
   $("tasks-waiting").textContent = $("desk-count").textContent = waiting || "";
@@ -344,13 +345,16 @@ async function openTask(id, focus = false) {
   aboutLine(null);
   $("desk-messages").replaceChildren();
   $("desk-tabs").replaceChildren();
+  $("desk-actions").replaceChildren();
+  $("desk-state").replaceChildren();
+  forgetSection($("desk-messages"));
   closeFile();
   if (id) {
     if ($("desk").hidden) toggleDesk(true);
     $("desk-title").textContent = (deskJobs.find((one) => one.id === id)?.goal || "").split("\n")[0];
+    if (focus) $("desk-back").focus({ preventScroll: true }); // the row that had it is gone now
     await renderThread(true);
     $("desk-messages").scrollTop = $("desk-messages").scrollHeight;
-    if (focus && deskTask === id) $("desk-back").focus({ preventScroll: true });
   } else {
     renderDesk();
     if (focus) $("desk-list").querySelector(`[data-task="${before}"]`)?.focus({ preventScroll: true });
@@ -359,7 +363,10 @@ async function openTask(id, focus = false) {
 
 async function renderThread(first = false) {
   const id = deskTask;
-  const thread = await window.pywebview.api.task_thread(id);
+  await loadSection($("desk-messages"), () => window.pywebview.api.task_thread(id), (thread) => showThread(id, thread, first), { what: "This task" });
+}
+
+function showThread(id, thread, first) {
   if (id !== deskTask) return;
   if (!thread) return openTask(null);
   deskThread = thread;
@@ -438,7 +445,8 @@ function renderDeskTabs(job, files) {
     const button = make("button", "tab");
     button.type = "button";
     button.setAttribute("aria-pressed", tab.id === deskTab);
-    button.append(make("i", tab.busy ? "tab-dot busy" : tab.id === "steps" ? "tab-dot" : "tab-dot file-dot"), tab.name);
+    button.append(make("i", tab.busy ? "tab-dot busy" : tab.id === "steps" ? "tab-dot" : "tab-dot file-dot"), make("span", "", tab.name));
+    button.title = tab.name;
     button.addEventListener("click", () => {
       deskTab = tab.id;
       renderThread();
@@ -582,4 +590,4 @@ document.addEventListener("privacy-changed", () => {
 document.addEventListener("approvals-changed", () => {
   if (!$("desk").hidden) deskChanged();
 });
-window.addEventListener("pywebviewready", () => refreshDesk().catch(console.warn));
+window.addEventListener("pywebviewready", refreshDesk);

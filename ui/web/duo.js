@@ -1,8 +1,8 @@
-/* What stands around the conversation: the menu on the left with your channels and protocols, the
+/* What stands around the conversation: the menu on the left with your projects and protocols, the
    "Make" row, answering one message of Jarvis, the views, and in voice mode the tasks around the
    hologram. The tasks on the right are in desk.js. */
 
-/* Channels are your projects: Jarvis keeps the chats, files and tasks of the open one together. */
+/* Your projects: Jarvis keeps the chats, files and tasks of the open one together. */
 const CHANNEL_COLOURS = 5;
 const RAIL_PROTOCOLS = 5;
 
@@ -45,7 +45,7 @@ function renderChannels(projects) {
     row.title = open ? "Close this project" : `Work in ${project.name}`;
     menuOn(row, () => [
       [open ? "Close it" : "Open it", () => row.click()],
-      ["See what is in it", () => { openPanel("project"); renderProject(project); }],
+      ["See what is in it", () => openProject(project.name)],
     ]);
     return row;
   }));

@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 
 from core.db import connect, log_tool_call
-from core.what_works import ABILITIES, last_uses, verdict, when
+from core.what_works import ABILITIES, last_uses, newest_use, verdict, when
 from tests.test_first_plugins import jarvis  # noqa: F401
 from ui.settings_tools import ACCOUNTS, TEST_READS, SettingsTools
 
@@ -39,6 +39,18 @@ def test_an_instant_answer_counts_unless_it_is_an_apology(db):
     db.execute(add, (NOON, "instant: media", "I pressed play, but nothing started.", None))
     db.execute(add, (NOON, "instant: weather", "", "It broke"))
     assert last_uses(db, now=NOON + 60) == {"timers": {"ok": True, "at": NOON, "why": ""}}
+
+
+def test_a_plugin_is_used_when_it_was_asked_even_if_it_failed(db):
+    """Settings > Plugins folds the ones away that nobody asked for anything."""
+    add = "INSERT INTO turns (ts, how, answered_by, reply) VALUES (?, 'voice', ?, 'Done.')"
+    db.execute(add, (NOON, "instant: timers"))
+    db.execute(add, (NOON - 60, "instant: timers"))
+    db.execute(add, (NOON, "Claude"))
+    log_tool_call(db, "calls", "place", {}, "error", "timeout")
+    uses = newest_use(db)
+    assert set(uses) == {"timers", "calls"} and uses["timers"] == NOON and uses["calls"] > NOON
+    assert newest_use(None) == {}
 
 
 def test_the_sentence_says_when_and_why():

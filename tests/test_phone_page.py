@@ -1176,3 +1176,29 @@ async def test_a_page_that_lost_a_file_on_the_way_opens_again(companion, app):  
         phone.errors.clear()  # the scripts after the lost one complain, of course
 
     await use(companion, USUAL, look, pair=False, service_workers="block")
+
+
+async def test_a_place_says_what_is_going_on_before_the_pc_answers(companion, app):  # noqa: F811
+    """No empty headings: a list waits with a word, and a search that failed says so where its answer would be."""
+    def go(phone):
+        page = phone.page
+        page.evaluate("navigator.serviceWorker.ready.then(() => 1)")
+        page.reload()
+        expect(page.locator("#connection")).to_have_text("Connected")
+        page.context.route("**/api/**", lambda route: None)  # the PC never answers
+        page.reload()
+        for tab, place in (("tasks", "#jobs"), ("files", "#files"), ("control", "#protocols")):
+            phone.open(tab)
+            expect(page.locator(place)).to_have_text("One moment…")
+        page.context.unroute("**/api/**")
+        page.context.route("**/api/knowledge**", lambda route: route.abort())
+        expect(page.locator("#connection")).to_have_text("Connected", timeout=20000)
+        phone.open("tasks")
+        expect(page.locator("#jobs")).to_contain_text("No background tasks")
+        phone.open("search")
+        page.fill("#knowledge-q", "exam")
+        page.click("#knowledge-go")
+        expect(page.locator("#knowledge-results")).to_contain_text("The search didn't work.")
+        expect(page.locator("#knowledge-go")).to_be_enabled()
+
+    await use(companion, USUAL, go)

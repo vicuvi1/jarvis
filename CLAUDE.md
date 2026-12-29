@@ -1213,3 +1213,17 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
   every request, which also made page tests fail now and then (Windows: event 4004 in the log Microsoft-Windows-NetworkProfile/Operational)
 - One microphone choice: `microphone_choice` (`voice/audio.py`) saves the name in `favourite_mic`, and `input_device` only when two devices share it.
   `JarvisApp.choose_microphone` is the only writer, `fillMicrophones` (settings.js) fills every list, and `resolve_microphone` says "chosen_missing" when the picked one is away
+
+## Every section really good (reliability plan phase 6, 0.19.0, tests/test_every_section.py)
+- Every section of the window loads through `loadSection(box, load, show, { what })` (`ui/web/sections.js`): "One moment…" after 0.4 s, "This takes longer
+  than usual." after 8 s, "`what` didn't load." with "Try again"; an older answer never replaces a newer one, and what was drawn before stays. Never write an
+  `await window.pywebview.api...` that draws a section without it. `forgetSection(box)` when the box is about to show something else
+- A click whose promise nobody catches shows `#action-note` ("That didn't work. Try again."). A call that runs beside a click (a refresh, a saved
+  width) gets `.catch(console.warn)`, or that line shows for something the user didn't ask for
+- The checklist: a new section gets a line in `SECTIONS` (its way there, box, calls, words with and without data). It is checked with late, missing, no and
+  real data, by keyboard and at three sizes; "no data" comes from the real `JarvisApp` with an empty profile (`first_day`)
+- Escape leads back one step (`stepBack` in `app.js`); `showPage` gives the keyboard to the new page's title when the button that led there is gone
+- `renderTimers` runs every second and keeps each chip (`timerChips`): never draw again what can be clicked or focused
+- Settings > Plugins folds what nobody asked for (`newest_use` in `core/what_works.py`, `notUsedYet` in `settings.js`); a plugin that works without
+  being asked goes into `WORKS_BY_ITSELF`. Folding never switches anything off
+- Phone page: its lists start with "One moment…" in `index.html`, and a failed search says so in the place of its answer

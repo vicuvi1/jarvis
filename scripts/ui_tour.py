@@ -219,6 +219,28 @@ def plugins():
     return found
 
 
+def measured(turns, ms):
+    return {"turns": turns, "ms": ms, "instant": 41, "missed": 3, "cuts": 1, "errors": 2, "background": 1, "success": 94}
+
+
+PERFORMANCE = {"rows": [{"endpoint": 210, "stt": 96 + n * 4, "model": 640 + n * 30, "tts": 380, "output": 45, "total": 1370 + n * 34,
+                         "cpu": 9.5, "basis": "speech_end_to_write"} for n in range(6)], "cuts": 1, "gaps": 0,
+               "weeks": [measured(181, 1420), measured(96, 1810)], "endings": {"key": 6, "smart_turn": 31, "silence": 4},
+               "start": {"window": 1.4, "ready": 6.2, "plugins": 1.9, "ears": 2.8, "voice": 2.1}}
+PHONE = {"step": "ready", "text": "", "url": "https://desk.example.ts.net:8443", "phones": [
+    {"id": 1, "name": "Galaxy", "seen": NOW - 5000, "push": True}]}
+
+
+def providers():
+    from core.providers import PRESETS
+
+    model = {"id": "m1", "name": "OpenRouter", "base_url": "https://openrouter.ai/api/v1", "model": "vendor/text-model",
+             "price_in": 0.1, "price_out": 0.4}
+    return {"providers": [model], "presets": PRESETS, "brain": "claude", "jobs_brain": "m1", "accounts": [
+        {"id": "m1", "name": "OpenRouter", "base_url": model["base_url"], "has_key": True, "tested": None,
+         "models": [model | {"used_for": ["does background jobs"]}]}]}
+
+
 def answers(empty=False):
     given = {"plugins": plugins()}
     if empty:
@@ -236,6 +258,7 @@ def answers(empty=False):
         "spending": SPENDING, "activity": ACTIVITY, "about_you": ABOUT, "everything": everything,
         "automation": {"jobs": JOBS, "quiet": {"available": True, "on": False, "until": None}},
         "player": {"title": "Weightless", "artist": "Marconi Union", "paused": False, "volume": 40},
+        "performance": PERFORMANCE, "phone": PHONE, "providers": providers(),
         **talk_answers(), **prefs_answers(), "talk.teach": {"learned": {"heard": "a chimer", "meant": "a timer", "whole": False}, "error": None},
         "corrections": [{"heard": "chimer", "meant": "timer", "whole": False}],
     }

@@ -56,9 +56,10 @@ async function openSpending() {
   showLimit(dailyLimit);
   $("spend-periods").replaceChildren(...Object.entries(PERIODS).map(([name, label]) =>
     filterButton(label, name === period, () => { period = name; openSpending(); })));
-  const asked = period;
-  const data = await window.pywebview.api.spending(periodStart(period));
-  if (asked !== period) return;
+  await loadSection($("spend-body"), () => window.pywebview.api.spending(periodStart(period)), renderSpending);
+}
+
+function renderSpending(data) {
   const total = data.total || { dollars: 0, calls: 0, tokens_in: 0, tokens_out: 0, unpriced: 0 };
   countTo($("spend-total"), total.calls ? groupCost(total) : "$0");
   countTo($("spend-calls"), String(total.calls));

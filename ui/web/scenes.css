@@ -311,6 +311,8 @@ body.focus.ink {
     position: static; margin-top: 6px; width: fit-content;
     background: transparent; border: 0; padding: 0; gap: 2px;
   }
+  & #chat:has(> .outcome-card) .message.newest > .answer-bar { opacity: 1; } /* else a hole over "Ask again" */
+  & #chat:has(> .outcome-card) .message.newest > .meta { display: none; }
   & .message.user .bubble { border: 1px solid var(--line); border-radius: 16px 16px 4px 16px; padding: 9px 15px; font: inherit; }
   & .message.user.said .bubble { padding-left: 38px; }
   & .message.user > .say-wave { left: 15px; top: 10px; transform: scale(.8); transform-origin: 0 50%; }
@@ -325,7 +327,7 @@ body.focus.ink {
     max-width: 820px; margin-inline: auto; font-family: var(--body-font);
   }
   & :is(#things, #growth) { padding-bottom: 110px; }
-  & :is(#things, #growth, #desk) h2 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; color: var(--text); }
+  & #desk h2 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; color: var(--text); }
   & :is(#things, #growth, #desk) h3 { font-size: 14px; font-weight: 600; letter-spacing: -.01em; color: var(--text); }
   & :is(.thing-card, .growth-card, .growth-row, .task) {
     background: var(--surface-1); border: 1px solid var(--line); border-radius: 14px;
@@ -347,6 +349,7 @@ body.focus.ink {
   & .step:not(:last-child)::after { content: ""; position: absolute; left: 8px; top: 26px; bottom: -6px; border-left: 1px dashed var(--line-strong); opacity: .65; }
   & .work-card.now .step:is(.ok,.running)::before { content: ""; width: 16px; height: 16px; top: 8px; left: 1px; border: none; background: currentColor; mask: radial-gradient(circle, black 20%, transparent 23%); animation: none; }
   & .work-card.now .step.ok::before { color: var(--muted); }
+  & .work-card.now .step.error::before { top: 7px; }
   & .step-head { align-items: baseline; gap: 10px; }
   & .step-head b { font-size: 14px; font-weight: 500; }
   & .step-head:hover b { color: var(--text); }
@@ -364,6 +367,7 @@ body.focus.ink {
   }
   & #ask:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--dot-glow); }
   & #ask-input { font: 15px/1.55 var(--body-font); padding: 5px 4px; min-height: 46px; }
+  &.at-things #ask-input { padding-block: 11px; }
   & #ask #pick-file { display: none; }
   & #orbit-add { display: block; background: none; color: var(--soft); font-size: 23px; border: 0; cursor: pointer; margin-right: auto; }
   & #focus-model { order: 1; height: 36px; font-weight: 500; color: var(--muted); }

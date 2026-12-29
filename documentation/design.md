@@ -16,6 +16,9 @@ user says they may go: don't build anything new for them.
 - A failure is said once, by Jarvis. The step only says "Failed" and opens with a click; the button to try
   again stands under the answer, without a box.
 - Something that is fine says nothing (the microphone's label shows only when the sound is worse).
+- A section is never just empty (0.19.0): it says "One moment…" while it waits, "… didn't load." with "Try again" when it
+  failed, and one plain sentence with what to do when there is nothing yet. What was there before stays while it loads again.
+- Everything works with the keyboard: each button has a name, Escape leads back one step, and the focus is never lost.
 - Settings open with Basics: at most ten rows, the ones most people change. Everything else has its own section.
 
 ## Focus
@@ -106,6 +109,13 @@ python scripts/ui_tour.py pictures
 
 It opens every screen with made-up data at 1440x900 and 1024x768, saves a picture of each and prints page
 errors and text that is cut off. `--only home,board` takes just those.
+
+```bash
+python -m pytest tests/test_every_section.py
+```
+
+goes through every section with late, missing, no and real data, by keyboard, at three window sizes. A new section gets
+a line in `SECTIONS` there.
 
 ## Decided for the 2026-12 redesign
 

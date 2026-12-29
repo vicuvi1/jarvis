@@ -89,7 +89,15 @@ function showUpdates(update) {
   $("update-log").hidden = !update.log;
   $("update-log-text").textContent = update.log;
   showUpdateSteps(update);
-  if (busy) updateTimer = setTimeout(refreshUpdates, 1000);
+  if (busy) lookAgainAtUpdate(1000);
+}
+
+/* While a download runs. One look that fails must not leave the bar standing still. */
+function lookAgainAtUpdate(ms) {
+  updateTimer = setTimeout(() => refreshUpdates().catch((error) => {
+    console.warn(error);
+    lookAgainAtUpdate(3000);
+  }), ms);
 }
 
 async function refreshUpdates(action = "") {
@@ -170,8 +178,12 @@ function drawUpdateVersions() {
 }
 
 async function openUpdates() {
-  const update = await refreshUpdates("all");
-  if (!update) return;
+  openPanel("whats-new");
+  $("whats-new-title").textContent = "Updates";
+  await loadSection($("whats-new-body"), () => refreshUpdates("all"), showAllUpdates);
+}
+
+function showAllUpdates(update) {
   versionList = update.versions;
   $("whats-new-title").textContent = update.unseen.length ? `Jarvis was updated to ${update.version}` : "Updates";
   $("update-find").value = "";
@@ -183,7 +195,6 @@ async function openUpdates() {
     return row;
   }));
   $("update-history-card").hidden = !update.history.length;
-  openPanel("whats-new");
   if (update.unseen.length) window.pywebview.api.update_notes_seen();
 }
 
@@ -204,7 +215,15 @@ for (const button of document.querySelectorAll("[data-update]")) {
     const action = button.dataset.update;
     if (["check", "install", "reinstall", "back"].includes(action)) $("update-status").textContent = $("update-line").textContent = "Asking GitHub…";
     button.disabled = true;
-    const update = await refreshUpdates(action);
+    let update;
+    try {
+      update = await refreshUpdates(action);
+    } catch (error) {
+      console.warn(error);
+      button.disabled = false;
+      $("update-status").textContent = $("update-line").textContent = "That didn't work. Try again.";
+      return;
+    }
     if (update && $("whats-new").hidden && update.busy) openUpdates();
     else if (update && action === "check" && !$("whats-new").hidden) {
       versionList = (await window.pywebview.api.updates("all")).versions;

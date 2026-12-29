@@ -54,6 +54,7 @@ from core.settings import CLAUDE_KEY, Settings, env_var
 from core.turns import RECORDINGS_DIR, load_recording
 from core.usage import log_usage, spend_report
 from core.usual import usually_now
+from core.what_works import newest_use
 from core.work import ACTIVE
 from plugins.memory.plugin import MAX_FACT_LENGTH
 from plugins.selection.plugin import front_window
@@ -1997,9 +1998,9 @@ class JarvisApp:
 
     def plugin_list(self) -> list[dict]:
         """Every plugin with its state and its settings form (secret values are never sent)."""
-        plugins = []
+        plugins, used = [], newest_use(self.db)
         for info in self.manager.plugins.values():
-            entry = {"name": info.name, "status": info.status, "error": info.error}
+            entry = {"name": info.name, "status": info.status, "error": info.error, "used": used.get(info.name, 0)}
             if info.manifest:
                 schema = info.manifest["settings"]
                 values = PluginSettings(info.name, schema, self.settings).all()

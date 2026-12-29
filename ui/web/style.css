@@ -138,6 +138,7 @@ h3 { margin: 0; font: 600 var(--fs-ui)/1.35 var(--display); color: var(--text); 
 .at-things:not(.at-protocols, .at-everything, .at-growth, .at-history) #things, .at-protocols #protocols, .at-everything #everything { display: flex; }
 .things { mask-image: linear-gradient(#000 calc(100% - 48px), transparent); }
 .things > * { width: var(--column); flex: none; }
+.things h2:focus { outline: none; }
 .things h2 { margin: 0 0 14px; font: 500 clamp(28px, 4.4vh, var(--fs-display))/1.16 var(--display); letter-spacing: -0.012em; }
 .things-message { margin: 0 0 12px; color: var(--muted); }
 .things-message:empty { display: none; }
@@ -584,6 +585,17 @@ select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px c
 .card > .note:empty { margin-top: -14px; }
 .settings-body .card > .note:empty { margin: 0; }
 
+/* What a section says while its data is late or didn't come (sections.js), above the box it goes into */
+.not-loaded, .load-line[hidden], .load-line:has(+ [hidden]) { display: none !important; }
+.no-box { display: contents; }
+.load-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 12px; color: var(--soft); font-size: var(--fs-ui); line-height: 1.5; }
+.panel > .load-line { padding: 22px 26px; }
+.right .load-line { padding: 10px 20px; }
+
+/* A click that led to nothing: said over whatever is open */
+.action-note { position: fixed; z-index: 46; left: 50%; bottom: 28px; transform: translateX(-50%); max-width: min(520px, 100vw - 32px); margin: 0; padding: 11px 18px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface-3); color: var(--text); font-size: var(--fs-ui); box-shadow: var(--shadow-float); }
+.action-note[hidden] { display: none; }
+
 .memories { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .memories .note { padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); }
 .memory {
@@ -873,11 +885,14 @@ button.board-picture:hover .board-play { background: var(--accent); color: var(-
 .hud-button:hover { border-color: var(--accent); background: var(--accent-soft); }
 .hud-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hud-button.on { border-color: var(--danger); color: var(--danger); }
-.broken { width: 100%; max-width: 780px; margin: 0 auto 16px; padding: 20px 22px; border: 1px solid var(--danger); border-radius: var(--r-lg); background: var(--surface-2); }
+/* On the start page the timers stand in the line right above */
+.focus.at-home .main > :is(.banner, .broken) { margin-top: 18px; }
+.broken { width: min(780px, calc(100% - 48px)); margin: 0 auto 16px; padding: 20px 22px; border: 1px solid var(--danger); border-radius: var(--r-lg); background: var(--surface-2); }
 .broken[hidden] { display: none; }
 .broken h2 { margin: 0 0 8px; font-size: var(--fs-title); }
 .broken p { margin: 0 0 8px; }
 .broken .setting-actions { justify-content: flex-start; margin: 14px 0 10px; }
+.broken .setting-actions .primary { font-size: var(--fs-ui); }
 .broken summary { color: var(--muted); font-size: var(--fs-caption); cursor: pointer; }
 .broken pre { max-height: 220px; margin: 10px 0 0; overflow: auto; font-size: var(--fs-caption); white-space: pre-wrap; user-select: text; }
 body.stage-on:not(.chat-open) :is(.banner, .broken) { position: fixed; z-index: 9; top: 64px; left: 50%; width: min(720px, calc(100% - 48px)); max-height: 70vh; overflow-y: auto; transform: translateX(-50%); visibility: visible; pointer-events: auto; }

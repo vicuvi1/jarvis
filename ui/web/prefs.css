@@ -105,6 +105,10 @@
 
 .plugins-group { margin: 14px 2px 2px; color: var(--muted); font-size: var(--fs-small); font-weight: 600; }
 .plugins-group:first-child { margin-top: 0; }
+.plugins-unused { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.plugins-unused > summary { padding: 8px 2px; color: var(--soft); font-size: var(--fs-ui); font-weight: 600; cursor: pointer; }
+.plugins-unused > .note { margin: 0 2px 4px; }
+.plugins-unused > .plugin { margin-top: 8px; }
 .settings-body .plugin-line .plugin-fields { gap: 0; padding: 0; }
 .plugin-line .plugin-fields .setting { margin: 0; }
 .setting-text .field-error:empty { display: none; }

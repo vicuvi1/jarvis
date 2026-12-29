@@ -647,9 +647,9 @@ $("knowledge-form").onsubmit = async (event) => {
       box.append(make("b", "", hit.title), make("small", "", hit.snippet));
       item.append(box);
       return item;
-    }, "Nothing found in your personal knowledge.");
+    }, `Nothing found for “${q}”.`);
   } catch (error) {
-    toast(error.message, true);
+    rows($("knowledge-results"), [], null, `The search didn't work. ${error.message}`);
   }
   $("knowledge-go").disabled = false;
   $("knowledge-go").textContent = "Search";

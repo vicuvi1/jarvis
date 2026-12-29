@@ -176,8 +176,12 @@ function protocolTab(which) {
 const RUN_WORDS = { done: "Done", partial: "Partly done", failed: "Failed", cancelled: "Stopped", working: "Running" };
 
 async function drawHistory() {
+  const number = editing.id;
+  await loadSection($("protocol-history"), () => window.pywebview.api.protocol_history(number), showHistory);
+}
+
+function showHistory({ runs, error }) {
   const box = $("protocol-history");
-  const { runs, error } = await window.pywebview.api.protocol_history(editing.id);
   const again = smallButton("Look again", drawHistory);
   if (error || !runs.length) {
     box.replaceChildren(make("p", "note", error || "It hasn't run yet."), again);
@@ -205,8 +209,12 @@ async function drawHistory() {
 }
 
 async function drawVersions() {
+  const number = editing.id;
+  await loadSection($("protocol-versions"), () => window.pywebview.api.protocol_versions(number), showVersions);
+}
+
+function showVersions({ versions, error }) {
   const box = $("protocol-versions");
-  const { versions, error } = await window.pywebview.api.protocol_versions(editing.id);
   if (error) return box.replaceChildren(make("p", "note", error));
   box.replaceChildren(...versions.map((one, index) => {
     const card = make("details", "protocol-run");
@@ -238,13 +246,18 @@ function rememberProtocolInfo({ tools, sources, templates }) {
 }
 
 function drawTemplates() {
+  $("protocol-ready").hidden = !protocolInfo.templates.length;
   $("protocol-templates").replaceChildren(...protocolInfo.templates.map((template) => {
     const button = make("button", "idea", template.title);
     button.type = "button";
     button.title = template.description;
     button.addEventListener("click", async () => {
       button.disabled = true;
-      showProtocols(await window.pywebview.api.add_protocol_template(template.key));
+      try {
+        showProtocols(await window.pywebview.api.add_protocol_template(template.key));
+      } finally {
+        button.disabled = false;
+      }
     });
     return button;
   }));

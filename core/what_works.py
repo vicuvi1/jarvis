@@ -65,6 +65,17 @@ def last_uses(db: sqlite3.Connection | None, now: float | None = None) -> dict[s
     return found
 
 
+def newest_use(db: sqlite3.Connection | None) -> dict[str, float]:
+    """When each plugin was last asked for something, worked or not, as far back as the logs go (90 days)."""
+    if db is None:
+        return {}
+    tools = dict(db.execute("SELECT plugin, MAX(ts) FROM tool_calls GROUP BY plugin"))
+    for who, at in db.execute("SELECT answered_by, MAX(ts) FROM turns WHERE answered_by LIKE 'instant: %' GROUP BY answered_by"):
+        plugin = who.removeprefix("instant: ")
+        tools[plugin] = max(at, tools.get(plugin, 0))
+    return tools
+
+
 def verdict(uses: list[dict], test: dict | None, name: str, now: float | None = None) -> tuple[str, str]:
     """("works" | "trouble" | "untried", the sentence) from the last uses and the last Test."""
     seen = [*uses, *([test | {"why": "", "test": True}] if test else [])]
