@@ -37,8 +37,9 @@ class MonitorInfo(ctypes.Structure):
 
 
 def windows():
-    """Windows' window functions, with 64-bit window handles."""
-    user32 = ctypes.windll.user32
+    """Windows' window functions, with 64-bit window handles. Our own copy of them: ctypes.windll is shared,
+    and pywebview's own move (dragging this window) fails once SetWindowPos has these types."""
+    user32 = ctypes.WinDLL("user32")
     user32.GetForegroundWindow.restype = wintypes.HWND
     user32.MonitorFromWindow.restype = wintypes.HMONITOR
     user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]

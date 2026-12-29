@@ -124,7 +124,8 @@ class DocumentsPlugin(BasePlugin):
         return [
             Tool(name="make_pdf",
                  description="Make a PDF document (a list, a report, a letter, a summary). "
-                             "Write the whole content yourself.",
+                             "Write the whole content yourself. Also for \"open a PDF and write my name in "
+                             "it\": when no file that exists is named, make a new one and don't ask which.",
                  input_schema={"type": "object",
                                "properties": {"title": title,
                                               "content": {"type": "string",

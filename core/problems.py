@@ -33,6 +33,8 @@ CRASH_LOG_BYTES = 1_000_000
 TRACE_LINES = 25
 SHOWN = 25
 EVERY_SECS = 1.0
+# What libraries say about a font or a word they read a little differently: nothing went wrong.
+HARMLESS = re.compile(r"phonemizer:_resume\|words count mismatch|fontTools\S*\|.* NOT subset; don't know how")
 NUMBERS = re.compile(r"0x[0-9a-f]+|\d+", re.IGNORECASE)
 
 SAVE = """
@@ -81,7 +83,9 @@ class ProblemLog:
         threading.Thread(target=self.save_all, daemon=True).start()
 
     def take(self, message):
-        self.waiting.put(of_record(message.record, self.settings.get("keep_history")))
+        record = message.record
+        if not HARMLESS.match(f"{record['name']}:{record['function']}|{record['message']}"):
+            self.waiting.put(of_record(record, self.settings.get("keep_history")))
 
     def save_all(self):
         while (problem := self.waiting.get()) is not None:

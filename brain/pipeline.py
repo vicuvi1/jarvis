@@ -43,6 +43,7 @@ from brain.confirm import (
     is_yes,
     named_yes,
     needs_no_answer,
+    stops_listening,
     waiting_list,
     wants_the_rest,
 )
@@ -283,7 +284,7 @@ class RouterProcessor(FrameProcessor):
             self.recalled = ""
         if self.private:
             if is_stop(text):
-                self.on_handled("stop", "")
+                self.on_handled("stop", "listening" if stops_listening(text) else "")
                 await self.stop_playback()
                 return True
             return False
@@ -303,7 +304,7 @@ class RouterProcessor(FrameProcessor):
             if self.navigation:
                 self.navigation.reset()
             self.confirm.unfinished.stop()
-            self.on_handled("stop", "")
+            self.on_handled("stop", "listening" if stops_listening(text) else "")
             await self.stop_playback()
             return True
         if (local or typed) and await self.steered(text):

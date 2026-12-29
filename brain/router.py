@@ -8,6 +8,7 @@ from brain.confirm import ConfirmGate, PendingAction, from_away, is_small
 from core import instant
 from core.plugin import LET_CLAUDE
 from core.plugin_manager import PluginManager
+from voice.name import without_name
 
 CONFIRM_INTENT_PROMPT = "Should I do that? Say yes or no."
 
@@ -68,7 +69,7 @@ COURTESY_LAST = re.compile(r"(?:,? (?:please|for me|jarvis))+[.!?]*$", re.IGNORE
 
 
 def without_courtesy(text: str) -> str:
-    return COURTESY_LAST.sub("", COURTESY_FIRST.sub("", text.strip()))
+    return COURTESY_LAST.sub("", COURTESY_FIRST.sub("", without_name(text.strip())))
 
 
 FOLLOW_UP_SECS = 120
@@ -192,7 +193,9 @@ class Router:
 
     def find(self, text: str):
         """The intent a sentence means: as it is, or with small words or sound-alikes put right."""
-        return (self.manager.match(text) or self.safe_match(without_small_words(text))
+        nameless = without_name(text)  # "Jervis, can you hear me?": the name, also a little misheard
+        return (self.manager.match(text) or (nameless != text and self.manager.match(nameless))
+                or self.safe_match(without_small_words(text))
                 or self.manager.match(without_courtesy(text))
                 or self.manager.match(fix_sound_alikes(text))
                 or self.manager.match(fix_swapped_letters(text, self.manager.command_words())))

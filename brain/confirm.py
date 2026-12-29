@@ -93,6 +93,9 @@ STOP_PHRASE = (r"(stop(ped|s| it| that)?( talking| speaking| listening| reading)
                r"(wait|hold on|hang on)( a (second|sec|minute|moment))?|((be|go|keep|stay) )?quiet|silence|shush|"
                r"shut( up)?|never ?mind|cancel|(that's )?enough|"
                r"gata|opre[sș]te( te)?|taci|stai|destul|ajunge)")
+# More than being quiet: nothing is said to Jarvis any more until the key or the name.
+STOP_LISTENING = re.compile(r"(?:(?:okay|ok|please|now|jarvis) )*(?:stop|don't|do not|nu mai) "
+                            r"(?:listen|listening|asculta)(?: to me)?(?: (?:now|please|jarvis|anymore|any more))*")
 PROTOCOL_STOP = re.compile(r"(?:abort|halt|stop|cancel)(?: (?:the )?protocol)?")
 STOP = re.compile(rf"{STOP_PHRASE}( {STOP_PHRASE})*")
 NO_NO_NO = re.compile(r"no( no){2,}")
@@ -316,7 +319,12 @@ def is_stop(text: str) -> bool:
     words = words_only(text)
     command = " ".join(FILLER.sub(" ", words).split())
     return bool(STOP.fullmatch(command) or PROTOCOL_STOP.fullmatch(command)
-                or NO_NO_NO.fullmatch(words))
+                or NO_NO_NO.fullmatch(words) or STOP_LISTENING.fullmatch(words))
+
+
+def stops_listening(text: str) -> bool:
+    """ "Stop listening": quiet, and the microphone waits for the key or the name again."""
+    return bool(STOP_LISTENING.fullmatch(words_only(text)))
 
 
 def interruption_stop(text: str) -> bool:

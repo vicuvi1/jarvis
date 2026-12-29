@@ -1227,3 +1227,12 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
 - Settings > Plugins folds what nobody asked for (`newest_use` in `core/what_works.py`, `notUsedYet` in `settings.js`); a plugin that works without
   being asked goes into `WORKS_BY_ITSELF`. Folding never switches anything off
 - Phone page: its lists start with "One moment…" in `index.html`, and a failed search says so in the place of its answer
+
+## From the talk log again (0.19.1, tests/test_log_of_december_29.py)
+- Never set `argtypes` on `ctypes.windll.user32` for a function a library calls too: `windll` is one object for the whole program, and pywebview's
+  drag passes None for the size. Take an own copy, `ctypes.WinDLL("user32")` (`windows()` in `ui/mini.py`)
+- "Stop listening" (`stops_listening` in `brain/confirm.py`) is more than a stop: `on_handled("stop", "listening")` → `_stop_listening` closes the time
+  for a follow-up and ends "Let's talk". A plain "stop" still listens for what the user wants instead
+- `Router.find` tries the sentence without the name too, also a misheard one (`without_name`, `voice/name.py`): typed and phone questions keep the name
+- `HARMLESS` in `core/problems.py`: library messages that are no problem of Jarvis. Only what surely means nothing goes there
+- To judge a new version, play the user's own log through it: a copy of `jarvis.db` outside the project, `goes_to` from `tests/test_history_sentences.py`

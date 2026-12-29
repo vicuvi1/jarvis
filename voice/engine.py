@@ -1787,6 +1787,8 @@ class VoiceEngine:
         self.turns.answered_by(f"instant: {detail}" if kind == "instant" else kind)
         if kind == "stop":
             self._drop_stopped_speech()
+            if detail == "listening":
+                self._stop_listening()
         if kind == "quiet":
             self._after_stop()
         if kind == "confirmed":
@@ -2118,6 +2120,14 @@ class VoiceEngine:
             self.on_event({"type": "status", "value": "idle"})
             if self.follow_up and not self.answering_phone:
                 self.gate.open_follow_up()
+
+    def _stop_listening(self):
+        """ "Stop listening": no time for a follow-up, and an open conversation is over. The key and the name still work."""
+        self.reply_given = False
+        if self.gate and self.follow_up:
+            self.gate.close_follow_up()
+        if self.conversation:
+            spawn(self.manager.bus.publish("conversation", False), "the end of the conversation")
 
     def _answer_is_over(self):
         """The new turn ended the answer, with its tools, and no other comes: Jarvis is free for

@@ -5,6 +5,16 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.19.1", "date": "2026-12-29", "items": [
+        "Your talk log was played through the new version. These are the things that still went wrong.",
+        "The mini window can be dragged again. Once it had been shown, moving it failed.",
+        "\"Stop listening\" really closes the microphone, and ends \"Let's talk\" too. Before, Jarvis went quiet and then "
+        "listened for ten more seconds.",
+        "\"Can you hear me?\" is answered at once however you ask it: \"So, can you hear me well?\", \"Can you hear me, my friend?\"",
+        "\"Open a PDF and write my name in it\" makes a new one instead of asking which. \"Close the PDF file\" closes the open PDF.",
+        "Commands you type work when Jarvis's name has a typing mistake in it.",
+        "The list of problems no longer shows messages about fonts and word counts, where nothing went wrong.",
+    ]},
     {"version": "0.19.0", "date": "2026-12-29", "items": [
         "No page is just empty any more. While something loads, Jarvis says so; when it doesn't load, it says that too, with "
         "\"Try again\" next to it. One part that fails no longer empties the rest of the page.",

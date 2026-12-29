@@ -3,7 +3,10 @@ engine does the listening: it and this plugin tell each other on the bus topic "
 from core.plugin import BasePlugin, Intent, IntentMatch
 
 THANKS = r"(?:,? (?:thanks|thank you|jarvis|for now))*"
-NAME = r"(?:,? jarvis)?"
+NAME = r"(?:,? (?:jarvis|my friend|friend|buddy|bro|man))?"
+# "Okay, wait, can you hear me well?", also asked twice in one breath.
+FIRST = r"(?:(?:hello|hi|hey|okay|ok|well|so|and|but|now|wait)[,.!]? )*"
+HEAR_ME = r"(?:can|do) you (?:still )?hear me(?: (?:well|now|okay|clearly|properly))?" + NAME
 # Both are kept as sound (COMMON in voice/reply_cache.py), so they are heard at once.
 HELLO = "Hey, what can I do for you?"
 I_HEAR_YOU = "Yes, I can hear you."
@@ -27,12 +30,12 @@ class ConversationPlugin(BasePlugin):
                    handler=self.start, examples=["Let's talk"]),
             Intent(patterns=[r"(?:okay )?(?:that's (?:all|it)|we're done|i'm done|"
                              r"(?:good)?bye|talk to you later|see you(?: later)?)" + THANKS,
-                             r"(?:stop listening|(?:end|stop) (?:the |this |our )?conversation)"],
+                             r"(?:end|stop) (?:the |this |our )?conversation"],
                    handler=self.end, examples=["That's all"]),
             Intent(patterns=[rf"(?:hi|hello|hey|hey there|hi there|hello there){NAME}"],
                    handler=self.greet, examples=["Hi"]),
-            Intent(patterns=[(r"(?:can|do) you (?:still )?hear me(?: (?:well|now|okay|clearly|properly))?" + NAME),
-                             rf"are you (?:still )?(?:there|listening|awake){NAME}"],
+            Intent(patterns=[rf"{FIRST}{HEAR_ME}(?:[?.!,]* {HEAR_ME})*",
+                             rf"{FIRST}are you (?:still )?(?:there|listening|awake){NAME}"],
                    handler=self.hear, examples=["Can you hear me?", "Are you there?"]),
         ]
 

@@ -61,6 +61,7 @@ PROGRAM_NAMES = {"vscode": "code", "vs code": "code", "visual studio code": "cod
                  "terminal": "windowsterminal", "calculator": "calculatorapp"}
 BROWSERS = ("chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc")
 # "report.pdf": a document, not an app.
+KIND_LAST = re.compile(r"(?<=\w) (?:file|document|window)$")  # "the PDF file"
 DOCUMENT = re.compile(r"\.(?:pdf|docx?|xlsx?|pptx?|csv|txt|md|html?|png|jpe?g|svg)$", re.IGNORECASE)
 # The same said out loud: "report pdf", "report dot pdf file", also heard as one word.
 SAID_ENDING = re.compile(r"(?: dot)?[ .]?(?:pdf|docx?|xlsx?|pptx?|csv|txt)(?: file| document)?$", re.IGNORECASE)
@@ -278,7 +279,10 @@ def windows_of(app: str, windows: list[tuple[int, str, str]]) -> list[int]:
         return found
     if DOCUMENT.search(wanted) and (found := document_window(wanted, windows)):
         return found
-    return spoken_document(wanted, windows)
+    if found := spoken_document(wanted, windows):
+        return found
+    shorter = KIND_LAST.sub("", wanted)
+    return windows_of(shorter, windows) if shorter != wanted else []
 
 
 def document_window(name: str, windows: list[tuple[int, str, str]]) -> list[int]:
