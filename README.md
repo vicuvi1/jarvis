@@ -599,11 +599,13 @@ numbers. The tool names were taken from the server's documentation and never run
 **Installer and updates.** `packaging\build_installer.ps1` builds a setup program (needs Inno
 Setup; steps in `packaging/README.md`). Every four hours Jarvis asks GitHub whether a newer release
 is out, shows "Update to ..." in the menu and says it at most once a day. "Check for updates" asks at
-once. Nothing is downloaded by itself: "Update Jarvis" (asks for a yes) or "Update now" downloads the
-installer (a broken download goes on where it stopped), checks its size and SHA-256 against what
-GitHub lists, saves a copy of your data, waits until no call, protocol or sentence would be cut off,
-installs it and starts Jarvis again. If the installer fails or the new version doesn't show its window,
-the old version is put back by itself. "Go back to the previous version" does that later too, and
+once. "Update Jarvis" (asks for a yes) or "Update now" downloads the installer (a broken download goes
+on where it stopped), checks its size and SHA-256 against what GitHub lists, unpacks the new version
+beside the old one and starts it once to see that it works. You go on using Jarvis meanwhile. Then it
+saves a copy of your data, waits until no call, protocol or sentence would be cut off, closes, swaps
+the two versions and starts again. If the new version doesn't show its window, the old version is put
+back by itself. Nothing is downloaded by itself, unless you switch on "Get updates ready by itself"
+(Settings → Plugins → updates); it still installs only when you say so. "Go back to the previous version" does that later too, and
 "Reinstall Jarvis" / "Install again" installs the newest release even when it isn't newer.
 The Updates panel (the button in the menu, or Settings → General → Updates → "Show") lists every
 version with what's new (`plugins/updates/notes.py`) and, under "Every change", each commit with the

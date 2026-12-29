@@ -147,7 +147,8 @@ async def test_the_page_listens_until_it_is_switched_off(companion, app, tmp_pat
         assert page.evaluate("getComputedStyle($('call-screen')).backgroundColor") == "rgb(12, 11, 10)", "hardly any light"
         page.keyboard.press("Escape")  # it goes on, and the chat says so
         expect(page.locator("#call-screen")).to_be_hidden()
-        assert page.evaluate("call.on") and page.is_visible("#call-bar") and phone.sticks_out() == []
+        expect(page.locator("#call-bar")).to_be_visible()
+        assert page.evaluate("call.on") and phone.sticks_out() == []
         page.click("#call-back")
         calls[0].hang_up()
         expect(page.locator("#call-state")).to_have_text("Jarvis can't take a live call now.", timeout=20000)

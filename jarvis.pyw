@@ -15,6 +15,7 @@ from pathlib import Path
 import piper_tts
 import piper_tts.download_voices
 
+TRYING = "--try" in sys.argv[1:]  # the updater tries a new version before it installs it
 sys.modules["piper"] = piper_tts
 sys.modules["piper.download_voices"] = piper_tts.download_voices
 
@@ -23,6 +24,8 @@ try:
 
     main()
 except Exception:
+    if TRYING:
+        os._exit(1)
     crash_file = Path(os.environ["LOCALAPPDATA"]) / "Jarvis" / "crash.txt"
     crash_file.parent.mkdir(parents=True, exist_ok=True)
     crash_file.write_text(traceback.format_exc(), encoding="utf-8")

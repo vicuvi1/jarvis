@@ -103,7 +103,8 @@ def installed(updates, monkeypatch):
     module = sys.modules[type(updates).__module__]
     started = []
     monkeypatch.setattr(module, "why_not", lambda: "")
-    monkeypatch.setattr(module, "start_installer", lambda installer, check_start: started.append(installer))
+    monkeypatch.setattr(module, "start_installer", lambda installer, check_start, unpacked: started.append(installer))
+    monkeypatch.setattr(module, "UNPACKS_SINCE", (9,))  # what is unpacked beforehand has its own tests
     FakeGitHub.reply, FakeGitHub.installer = release_with_installer(), INSTALLER
     return started
 
@@ -586,7 +587,7 @@ def test_the_helper_gets_its_paths_safely():
 
 
 async def test_jarvis_stays_open_when_the_helper_does_not_start(jarvis, updates, installed, monkeypatch):
-    def broken(installer, check_start):
+    def broken(installer, check_start, unpacked):
         raise OSError("the update helper stopped with code 0")
 
     quits = []
@@ -613,7 +614,7 @@ def run_the_real_helper(folder: Path, then: str) -> subprocess.Popen:
     installer = folder / "JarvisSetup-1.10.0.exe"
     shutil.copy(WHOAMI, installer)
     code = ("import sys, time; from pathlib import Path; from plugins.updates import install; "
-            f"sys.executable = {str(WHOAMI)!r}; install.WAIT_FOR_JARVIS_SECS = 2; "
+            f"sys.executable = {str(WHOAMI)!r}; install.WAIT_FOR_JARVIS_SECS = 2; install.REST_BEFORE_DELETING_SECS = 0; "
             f"install.start_installer(Path({str(installer)!r})); {then}")
     return subprocess.Popen([sys.executable, "-c", code], cwd=Path(__file__).parent.parent)
 
@@ -668,9 +669,9 @@ def test_the_old_version_comes_back_unless_the_new_one_runs(tmp_path, installer_
     jarvis_exe, installer = pretend_app(tmp_path, installer_code, new_one_runs)
     code = ("import sys; from pathlib import Path; from plugins.updates import install; "
             f"sys.executable = {str(jarvis_exe)!r}; install.WAIT_AFTER_IT_ENDED_SECS = 2; "
-            f"install.start_installer(Path({str(installer)!r}))")
+            f"install.REST_BEFORE_DELETING_SECS = 0; install.start_installer(Path({str(installer)!r}))")
     subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parent.parent, timeout=40, check=True)
-    until = time.monotonic() + 40
+    until = time.monotonic() + 120  # a busy virus scanner took 24 s before it let one of them start
     started = tmp_path / "starts.txt"
     while time.monotonic() < until and not (started.exists() and started.read_text() == starts
                                             and not (jarvis_exe.parent / "previous").exists()):

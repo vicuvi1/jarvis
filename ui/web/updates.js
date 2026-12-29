@@ -4,7 +4,7 @@
    itself comes from GitHub: it is only ever put in as plain text. */
 
 const UPDATE_HOW = { updated: "Updated", reinstalled: "Installed again", "installed by hand": "Installed with the setup file", first: "First recorded", "went back": "Went back", failed: "Didn't finish", "put back": "Didn't start, old one put back" };
-const UPDATE_STEPS = [["downloading", "Download"], ["checking", "Check the file"], ["saving", "Save a copy of your data"], ["waiting", "Wait for a quiet moment"], ["installing", "Install and start again"]];
+const UPDATE_STEPS = [["downloading", "Download"], ["checking", "Check the file"], ["unpacking", "Unpack it"], ["trying", "Try the new version"], ["saving", "Save a copy of your data"], ["waiting", "Wait for a quiet moment"], ["installing", "Install and start again"]];
 let updateTimer = 0;
 let updateNow = null;
 let versionList = [];
@@ -20,12 +20,15 @@ function updateLine(update) {
     return `${update.done_mb} of ${update.size_mb} MB${update.speed_mb ? ` · ${update.speed_mb} MB/s · ${left}` : ""}`;
   }
   if (update.stage === "checking") return "Checking that the file is the one GitHub lists…";
+  if (update.stage === "unpacking") return "Unpacking the new version. You can go on using Jarvis.";
+  if (update.stage === "trying") return "Trying whether the new version starts on this PC…";
   if (update.stage === "saving") return "Saving a copy of your data first…";
   if (update.stage === "waiting") return update.in_the_way ? `Ready. Waiting for ${update.in_the_way} to end.` : "Ready. Waiting for a quiet moment.";
-  if (update.stage === "installing") return `Installing Jarvis ${update.target}. Jarvis closes and starts again in about a minute.`;
+  if (update.stage === "installing") return `Installing Jarvis ${update.target}. Jarvis closes and starts again in ${update.quick ? "a few seconds" : "about a minute"}.`;
   if (update.stage === "failed") return update.message;
   if (update.reply) return update.reply;
   if (update.newer && !update.has_installer) return `Jarvis ${update.latest} is out, but its installer isn't on GitHub yet.`;
+  if (update.newer && update.ready) return `Jarvis ${update.latest} is ready. Installing it takes a few seconds.`;
   if (update.newer) return `Jarvis ${update.latest} is out (${update.size_mb} MB).`;
   if (update.latest) return `You have the newest version. Last checked ${updateTime(update.checked)}.`;
   return update.checked ? `Last checked ${updateTime(update.checked)}.` : "Not checked yet.";
@@ -89,7 +92,7 @@ function showUpdates(update) {
   $("update-log").hidden = !update.log;
   $("update-log-text").textContent = update.log;
   showUpdateSteps(update);
-  if (busy) lookAgainAtUpdate(1000);
+  if (busy || update.getting_ready) lookAgainAtUpdate(1000);
 }
 
 /* While a download runs. One look that fails must not leave the bar standing still. */

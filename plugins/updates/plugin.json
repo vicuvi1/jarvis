@@ -1,11 +1,17 @@
 {
   "name": "updates",
-  "version": "3.0.0",
-  "description": "Updates: every four hours Jarvis asks GitHub whether a newer Jarvis is out, shows it in the menu and says it at most once a day. It installs one only when you say \"update Jarvis\" or click Update now: it downloads the installer from the Jarvis repository, checks it, saves a copy of your data, installs it and starts Jarvis again. If the new version doesn't start, the old one comes back. It sends nothing about you. Turn this plugin off to stop the check.",
+  "version": "4.0.0",
+  "description": "Updates: every four hours Jarvis asks GitHub whether a newer Jarvis is out, shows it in the menu and says it at most once a day. It installs one only when you say \"update Jarvis\" or click Update now: it downloads the installer from the Jarvis repository, checks it, unpacks and tries the new version while you go on, saves a copy of your data and starts again as the new version. If the new version doesn't start, the old one comes back. It sends nothing about you. Turn this plugin off to stop the check.",
   "class": "UpdatesPlugin",
   "enabled": true,
   "permissions": ["network", "secrets", "system"],
   "settings": {
+    "get_ready": {
+      "type": "boolean",
+      "title": "Get updates ready by itself",
+      "description": "Downloads and unpacks a newer Jarvis (about 230 MB) as soon as it is out, so that \"Update now\" takes seconds. It still installs only when you say so.",
+      "default": false
+    },
     "github_token": {
       "type": "string",
       "title": "GitHub token",

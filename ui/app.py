@@ -3,6 +3,8 @@
 Run with:  .venv\\Scripts\\pythonw -m ui.app   (or the "Jarvis" shortcut)
 """
 import asyncio
+import contextlib
+import importlib
 import json
 import os
 import queue
@@ -44,7 +46,7 @@ from core.latency import (
 )
 from core.log import setup_logging
 from core.loops import spawn
-from core.paths import LOG_DIR, PROJECT_DIR
+from core.paths import LOG_DIR, PLUGINS_DIR, PROJECT_DIR
 from core.plugin import PluginSettings
 from core.plugin_manager import PluginManager
 from core.questions import open_questions, settle
@@ -113,6 +115,7 @@ QUESTIONS_EVERY_SECS = 300
 MAX_NAME_LENGTH = 30
 LIMIT_WARNINGS = (100, 80)
 GOODBYE_SECS = 2.5
+CLOSE_WITHIN_SECS = 4  # the window; Windows sometimes needs a minute or more to close its browser
 HELD_CHECK_SECS = 5  # alerts that wait while something is full screen
 HELD_SAID = 5
 NOTHING_SELECTED = "Select some text first, then press the read key."
@@ -768,6 +771,8 @@ class JarvisApp:
         self.visible = True
         self.big_screen = False
         self.quitting = False
+        self.window_closed: threading.Event | None = None  # there while run() runs
+        self.stopping, self.stopped = threading.Lock(), False
         self.told_about_tray = False
         self.weather_cache: tuple[float, dict | None] = (0.0, None)
         self.google_cache: tuple[float, dict | None] = (0.0, None)
@@ -796,7 +801,8 @@ class JarvisApp:
         self.last_answer = ""
 
     def run(self):
-        problem_log = problems.ProblemLog(self.db, self.settings)
+        self.problem_log = problems.ProblemLog(self.db, self.settings)
+        self.window_closed = threading.Event()
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
             width=1180, height=800, min_size=(760, 560), fullscreen=False,
@@ -811,10 +817,20 @@ class JarvisApp:
         self.mini.set_enabled(self.settings.get("mini_window"))
         self.tray.start()
         webview.start(icon=str(ICON))
-        try:
-            if self.engine:
-                self.engine.stop()
-        finally:
+        self.window_closed.set()
+        self.stop_everything()
+
+    def stop_everything(self):
+        """Stops the voice, the plugins, the keys and the tray, once. Whoever comes second waits."""
+        with self.stopping:
+            if self.stopped:
+                return
+            self.stopped = True
+            try:
+                if self.engine:
+                    self.engine.stop()
+            except Exception as error:  # noqa: BLE001 - Jarvis closes anyway
+                logger.warning(f"The voice engine didn't stop: {error!r}")
             for listener in (
                 self.hotkey,
                 self.dictate_hotkey,
@@ -827,7 +843,7 @@ class JarvisApp:
                 if listener:
                     listener.stop()
             self.tray.stop()
-            problem_log.close()
+            self.problem_log.close()
 
     def on_closing(self):
         """Closing the window hides it to the tray; only Quit ends Jarvis."""
@@ -1166,8 +1182,17 @@ class JarvisApp:
         if self.mini:
             self.mini.set_enabled(bool(on))
 
+    def end_soon(self):
+        """Ends Jarvis when everything is stopped, also while the window still hangs in closing:
+        an update waited a minute for that once."""
+        self.window_closed.wait(CLOSE_WITHIN_SECS)
+        self.stop_everything()
+        os._exit(0)
+
     def quit(self):
         self.quitting = True
+        if self.window_closed:
+            threading.Thread(target=self.end_soon, daemon=True).start()
         if self.mini:
             self.mini.close()
         self.window.destroy()
@@ -2251,9 +2276,22 @@ class JarvisApp:
         }
 
 
+def try_to_start():
+    """--try: the updater runs a new version like this before it installs it. Loads the code
+    and opens nothing: no window, no microphone, none of the user's data. A plugin that can't be
+    loaded doesn't count, because Jarvis starts without it too."""
+    load_voice_code()
+    for file in sorted(PLUGINS_DIR.glob("*/plugin.py")):
+        with contextlib.suppress(Exception):
+            importlib.import_module(f"plugins.{file.parent.name}.plugin")
+
+
 def main():
     import sys
 
+    if "--try" in sys.argv[1:]:
+        try_to_start()
+        os._exit(0)
     if "--hub" in sys.argv[1:]:
         sys.argv = [sys.argv[0], *[arg for arg in sys.argv[1:] if arg != "--hub"]]
         from core.hub import main as hub_main

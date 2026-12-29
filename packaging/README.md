@@ -42,12 +42,18 @@ Start menu shortcut and an uninstaller (Windows Settings → Apps → Jarvis).
 - It asks GitHub for the releases every four hours, shows a newer one in the menu and says it at
   most once a day.
 - "Update now" (or "update Jarvis", after a yes) downloads `JarvisSetup-<version>.exe` from that
-  release and checks its size and SHA-256 against what GitHub lists for the file. It saves a copy of
-  the databases in `data\before updates` (the newest 3 stay; without the two search indexes), waits
-  for a quiet moment, starts a small helper and closes Jarvis.
-- The helper puts the old app aside (`previous` in the app's folder), runs the installer, which shows
-  its progress window and asks nothing, and starts Jarvis. If the installer fails, or the new Jarvis
-  doesn't show its window within 3 minutes, the old one is put back and started (0.8.0 and newer).
+  release and checks its size and SHA-256 against what GitHub lists for the file. While Jarvis goes on
+  working, the installer unpacks the new version into `next` in the app's folder
+  (`/UNPACK=1 /DIR=...`: only files, no shortcut, no registry) and `next\Jarvis.exe --try` loads its
+  code once. A version that can't start is found out here, before anything was changed. Then Jarvis
+  saves a copy of the databases in `data\before updates` (the newest 3 stay; without the two search
+  indexes), waits for a quiet moment, starts a small helper and closes.
+- The helper renames `_internal` to `previous`, puts `next` in its place and starts Jarvis. If the new
+  Jarvis doesn't show its window within 3 minutes, the old one is put back and started.
+- Versions before 0.20.0 (going back to one) don't know `/UNPACK` and `--try`: the helper runs their
+  installer after Jarvis closed, as it always did. The first update to 0.20.0 also goes this way.
+- The release workflow does the unpacking and the trial start with the finished installer, and attaches
+  it to the release only when both work.
 - After the restart Jarvis writes the update into its list and shows what changed, or says what went
   wrong. The installer's own log is `data\plugins\update\install.log`.
 - "Every change" comes from git: the build packs `changes.json` (`plugins/updates/changes.py`), and the

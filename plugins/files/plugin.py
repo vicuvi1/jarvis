@@ -247,23 +247,29 @@ def update_index(store: sqlite3.Connection, folders: list[Path], stop: threading
     if stopping():
         return 0
     known = dict(store.execute("SELECT path, changed FROM indexed").fetchall())
-    for path in known.keys() - on_disk.keys():
+    gone = known.keys() - on_disk.keys()
+    new = {path: changed for path, changed in on_disk.items() if known.get(path) != changed}
+    if not gone and not new:
+        return 0
+    # Looked up once: SQLite has no index on `path` here, so each search for one file reads all texts.
+    rows = {}
+    for number, path in store.execute("SELECT rowid, path FROM texts").fetchall():
+        rows.setdefault(path, []).append((number,))
+    for path in gone:
         if stopping():
             return 0
         store.execute("DELETE FROM indexed WHERE path = ?", (path,))
-        store.execute("DELETE FROM texts WHERE path = ?", (path,))
+        store.executemany("DELETE FROM texts WHERE rowid = ?", rows.get(path, []))
     read = 0
-    for path, changed in on_disk.items():
+    for path, changed in new.items():
         if stopping():
             break
-        if known.get(path) == changed:
-            continue
         try:
             text = file_text(Path(path), INDEX_MAX_CHARS, INDEX_PDF_PAGES) or ""
         except Exception:  # noqa: BLE001  a broken or locked file is indexed by name only
             text = ""
         body = f"{os.path.basename(path)}\n{text[:INDEX_MAX_CHARS]}"
-        store.execute("DELETE FROM texts WHERE path = ?", (path,))
+        store.executemany("DELETE FROM texts WHERE rowid = ?", rows.get(path, []))
         store.execute("INSERT INTO texts (path, body) VALUES (?, ?)", (path, body))
         store.execute("INSERT OR REPLACE INTO indexed (path, changed) VALUES (?, ?)",
                       (path, changed))

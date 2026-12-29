@@ -6,11 +6,15 @@ pyproject.toml, read from the installed package). The menu shows a newer version
 said out loud at most once a day. The request carries no data about the user: only the address,
 a fixed User-Agent and, for a private repository, the GitHub token the user saved.
 
-Nothing is downloaded or installed by itself. "Update Jarvis" (asks for a yes) or the window's
-"Update now" goes through the stages in `stage`: it downloads the installer and checks it
-(release.py), saves a copy of the user's data, waits until nothing would be interrupted, starts
-the installer and closes Jarvis (install.py). "Reinstall Jarvis" / "Install again" does the same
-with the newest release even when it isn't newer, "Go back" with the version before this one.
+Nothing is installed by itself. "Update Jarvis" (asks for a yes) or the window's "Update now"
+goes through the stages in `stage`: it downloads the installer and checks it (release.py), unpacks
+the new version beside this one and tries it (install.py), all while Jarvis goes on working. Then
+it saves a copy of the user's data, waits until nothing would be interrupted, and closes: the new
+version only has to be put in place. "Reinstall Jarvis" / "Install again" does the same with the
+newest release even when it isn't newer, "Go back" with the version before this one.
+
+With the setting get_ready (off by default) a newer version is downloaded, unpacked and tried as
+soon as it is found, so that "Update now" takes seconds. Installing it still needs the user.
 
 Table `history` has every update, also the ones that failed. What changed in each version comes
 from three places: our own notes (notes.py), the commits packed into the app (changes.py), and
@@ -30,12 +34,16 @@ from core.build import build_id
 from core.plugin import BasePlugin, Intent, IntentMatch, Tool, ToolResult
 from plugins.updates.changes import all_changes, read_markdown
 from plugins.updates.install import (
+    UNPACKS_SINCE,
     WHY_IT_FAILED,
     clean_up,
     installer_result,
     log_tail,
     space_problem,
     start_installer,
+    tell_windows,
+    unpack,
+    unpacked_version,
     why_not,
 )
 from plugins.updates.notes import NOTES, as_text, notes_of, version_numbers
@@ -82,6 +90,7 @@ class UpdatesPlugin(BasePlugin):
         self.done = 0
         self.arrived: list[tuple[float, int]] = []  # (when, bytes here) of the last seconds
         self.hurry = False
+        self.and_install = True  # False while a version is only made ready for later
         self.in_the_way = ""
         self.voice = "idle"
         self.voice_since = 0.0
@@ -191,6 +200,7 @@ class UpdatesPlugin(BasePlugin):
             self.save("unseen_from", came_from)
         for installer in self.folder.glob("JarvisSetup-*"):
             installer.unlink(missing_ok=True)
+        tell_windows(own)
 
     def settle_failure(self, own: str, version: str, result: str) -> str:
         self.record(version, own, "put back" if result == "not_started" else "failed")
@@ -215,7 +225,8 @@ class UpdatesPlugin(BasePlugin):
 
     async def keep_checking(self):
         await asyncio.sleep(WAIT_AFTER_START_SECS)
-        await asyncio.to_thread(clean_up)
+        if not self.busy():
+            await asyncio.to_thread(clean_up, as_text(self.latest.version) if self.newer() else "")
         if self.tell_later:
             await self.ctx.bus.publish("announce", self.tell_later)
         wait = CHECK_AFTER_START_SECS
@@ -252,10 +263,16 @@ class UpdatesPlugin(BasePlugin):
         await self.ctx.bus.publish("update_state", more)
 
     async def check(self):
-        """One request to GitHub. Says a newer version once, and at most one a day."""
+        """One request to GitHub. Says a newer version once, and at most one a day. Makes it
+        ready when the user wants that."""
         if not own_version() or await self.look() or not self.newer():
             return
-        version = as_text(self.latest.version)
+        await self.say_it_is_out(as_text(self.latest.version))
+        if (self.ctx.settings.get("get_ready") and not why_not() and self.latest.installer_url
+                and self.latest.version >= UNPACKS_SINCE and not self.ready()):
+            await self.begin(self.latest, install=False)
+
+    async def say_it_is_out(self, version: str):
         if version == self.saved("announced") or time.time() - float(self.saved("told") or 0) < TELL_EVERY_SECS:
             return
         self.save("announced", version)
@@ -304,14 +321,22 @@ class UpdatesPlugin(BasePlugin):
     def busy(self) -> bool:
         return self.working is not None and not self.working.done()
 
+    def updating(self) -> bool:
+        """At work because the user asked, not just making a version ready for later."""
+        return self.busy() and self.and_install
+
+    def ready(self) -> bool:
+        """The newest version is unpacked and tried: installing it takes seconds."""
+        return self.newer() and unpacked_version() == as_text(self.latest.version)
+
     async def update(self, force: bool = False) -> str:
         """Starts downloading and installing the newest release. With force it is installed
         even when it isn't newer than the running Jarvis. Returns what to tell the user."""
         if reason := why_not():
             return reason
-        if self.busy():
+        if self.updating():
             return "I'm already updating."
-        problem = await self.look()
+        problem = "" if self.ready() else await self.look()
         if problem and not (self.newer() and self.latest.installer_url):  # what we know from before is enough
             return problem
         if self.latest is None:
@@ -335,22 +360,31 @@ class UpdatesPlugin(BasePlugin):
         """Installs the version this one replaced. Returns what to tell the user."""
         if reason := why_not():
             return reason
-        if self.busy():
+        if self.updating():
             return "I'm already updating."
         if not self.releases:
             await self.look()
         release = self.previous()
         return await self.begin(release) if release else "I have no earlier version to go back to."
 
-    async def begin(self, release: Release) -> str:
-        if self.busy():  # another request began while this one asked GitHub
+    async def begin(self, release: Release, install: bool = True) -> str:
+        """install=False: only make it ready. A version that is being made ready when the user
+        asks for it is installed as soon as it is."""
+        if self.updating():  # another request began while this one asked GitHub
             return "I'm already updating."
-        self.target, self.stage, self.message = release, "downloading", ""
-        self.done, self.arrived, self.hurry, self.in_the_way = 0, [], False, ""
-        self.working = asyncio.create_task(self.download_and_install(release, as_text(own_version())))
+        version = as_text(release.version)
+        if self.busy() and (self.target != release or self.stage == "idle"):
+            self.working.cancel()
+            await asyncio.wait([self.working])
+        if not self.busy():
+            self.target, self.stage, self.message = release, "downloading", ""
+            self.done, self.arrived, self.hurry, self.in_the_way = 0, [], False, ""
+            self.working = asyncio.create_task(self.download_and_install(release, as_text(own_version())))
+        self.and_install = install
         await self.tell_window()
-        return (f"Downloading Jarvis {as_text(release.version)}. "
-                "I will close and start again when it's ready.")
+        if unpacked_version() == version:
+            return f"Jarvis {version} is ready. I will close and start again."
+        return f"Downloading Jarvis {version}. I will close and start again when it's ready."
 
     def downloaded(self, done: int):
         now = time.monotonic()
@@ -360,13 +394,32 @@ class UpdatesPlugin(BasePlugin):
     def check_begins(self):
         self.stage = "checking"
 
+    def trying_begins(self):
+        self.stage = "trying"
+
+    async def make_ready(self, release: Release) -> Path:
+        """Everything that can happen while Jarvis goes on working. Returns the installer; its
+        files are unpacked by then, except for a version that is too old for that."""
+        version = as_text(release.version)
+        if unpacked_version() == version:
+            return self.folder / release.name
+        if problem := space_problem(release.size, self.folder):
+            raise UpdateError(problem)
+        token = self.ctx.settings.get("github_token") or ""
+        installer = await download(release, self.folder, token, self.downloaded, self.check_begins)
+        if release.version >= UNPACKS_SINCE:
+            self.stage = "unpacking"
+            await unpack(installer, version, self.trying_begins)
+        return installer
+
     async def download_and_install(self, release: Release, own: str):
         version = as_text(release.version)
         try:
-            if problem := space_problem(release.size, self.folder):
-                raise UpdateError(problem)
-            token = self.ctx.settings.get("github_token") or ""
-            installer = await download(release, self.folder, token, self.downloaded, self.check_begins)
+            installer = await self.make_ready(release)
+            if not self.and_install:
+                self.stage = "idle"
+                await self.tell_window()
+                return
             self.stage = "saving"
             await self.save_data()
             self.stage = "waiting"
@@ -375,10 +428,16 @@ class UpdatesPlugin(BasePlugin):
                 raise UpdateError("Growth is switching a change on right now. Try the update again in a moment.")
             self.stage = "installing"
             self.save("pending", json.dumps({"version": version, "from": own}))
-            await asyncio.to_thread(start_installer, installer, release.version >= own_version())
+            await asyncio.to_thread(start_installer, installer, release.version >= own_version(),
+                                    unpacked_version() == version)
         except (UpdateError, OSError) as error:
             change_lock.give_back(change_lock.UPDATE)
             self.save("pending", "")
+            if not self.and_install:  # nobody asked for it: the next look tries again
+                self.ctx.log.info(f"Jarvis {version} couldn't be made ready: {error!r}")
+                self.stage = "idle"
+                await self.tell_window()
+                return
             self.stage = "failed"
             self.message = str(error) if isinstance(error, UpdateError) else (
                 "I couldn't start the installer, so I didn't close. Try again in a moment.")
@@ -431,6 +490,7 @@ class UpdatesPlugin(BasePlugin):
         if not self.busy() or self.stage == "installing":
             return "There is nothing to stop any more."
         self.working.cancel()
+        await asyncio.wait([self.working])
         self.stage = "idle"
         await self.tell_window()
         return "Stopped. What was downloaded is kept for the next time."
@@ -483,7 +543,8 @@ class UpdatesPlugin(BasePlugin):
             "latest": as_text(latest.version) if latest else "", "newer": self.newer(),
             "has_installer": bool(latest and latest.installer_url),
             "size_mb": round(latest.size / MB) if latest else 0,
-            "stage": self.stage, "busy": self.busy(), "message": self.message, **self.progress(),
+            "stage": self.stage, "busy": self.updating(), "getting_ready": self.busy() and not self.and_install,
+            "ready": self.ready(), "quick": bool(self.target and self.target.version >= UNPACKS_SINCE), "message": self.message, **self.progress(),
             "target": as_text(self.target.version) if self.target else "",
             "in_the_way": self.in_the_way if self.stage == "waiting" else "",
             "log": log_tail(self.folder) if self.stage == "failed" else "",

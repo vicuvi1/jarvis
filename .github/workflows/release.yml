@@ -72,6 +72,17 @@ jobs:
       - name: Build the installer
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File .\packaging\build_installer.ps1
+      - name: The finished app unpacks and starts, the way an update tries it
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\JarvisSetup-*.exe | Select-Object -First 1
+          $next = Join-Path $env:RUNNER_TEMP "next"
+          $unpack = Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UNPACK=1", "/DIR=$next" -Wait -PassThru
+          if ($unpack.ExitCode -ne 0) { Write-Error "Unpacking ended with code $($unpack.ExitCode)"; exit 1 }
+          $try = Start-Process (Join-Path $next "Jarvis.exe") -ArgumentList "--try" -PassThru
+          $null = $try.Handle  # without it the exit code can be empty
+          if (-not $try.WaitForExit(300000)) { $try.Kill(); Write-Error "The trial start didn't end"; exit 1 }
+          if ($try.ExitCode -ne 0) { Write-Error "The app doesn't start (code $($try.ExitCode))"; exit 1 }
       - name: Attach it to the release
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh

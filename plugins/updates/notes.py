@@ -5,6 +5,16 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.20.0", "date": "2026-12-29", "items": [
+        "Updating is much faster from the next update on. Jarvis downloads, unpacks and tries the new version while you go on "
+        "using it. Then it only closes, swaps the two versions and starts again.",
+        "A new version that can't start on your PC is found out before anything was changed.",
+        "Jarvis closes within seconds. Before, it sometimes hung for a minute until it was ended by force.",
+        "New setting \"Get updates ready by itself\" (Settings > Plugins > updates, off): a new version is downloaded and "
+        "tried on its own, and installed only when you say so.",
+        "Many new files no longer slow your PC down. Reading 4,450 of them into the search index kept one processor busy for "
+        "22 minutes, because each one meant going through the whole index.",
+    ]},
     {"version": "0.19.1", "date": "2026-12-29", "items": [
         "Your talk log was played through the new version. These are the things that still went wrong.",
         "The mini window can be dragged again. Once it had been shown, moving it failed.",

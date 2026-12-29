@@ -849,13 +849,13 @@ Each plugin = folder `plugins/<name>/` with:
   installer must be `JarvisSetup-<version>.exe` of our repository with GitHub's size and SHA-256, checked after the
   download; the release text is shown in the window as plain text, never spoken or given to Claude). A download resumes with
   `Range`; without a token it uses the public address, because the API allows 60 requests an hour per network (`Limited`).
-  Stages: downloading, checking, saving (`backup_before_update`), waiting, installing. "waiting" asks bus topic `"may_close"`
+  Stages: downloading, checking, unpacking, trying, saving (`backup_before_update`), waiting, installing. "waiting" asks bus topic `"may_close"`
   (`{"busy": []}`; calls, protocols and tasks add what a restart would cut off) and waits for a quiet moment.
   `install.py` starts a hidden PowerShell helper (never with DETACHED_PROCESS: PowerShell then exits at once) and closes Jarvis
-  only once it wrote `started.txt`. The helper renames `_internal` to `previous`, runs the installer `/SILENT`, writes `result.txt`
+  only once it wrote `started.txt`. The helper renames `_internal` to `previous`, puts `next` in its place (see "Updating in seconds"), writes `result.txt`
   and waits for the new Jarvis' `running.txt` (`say_running` in `Api.ready`); without it the old files come back ("not_started").
   Keep that call when changing the start. Only the built app can update (`why_not`). "Update Jarvis", "reinstall Jarvis" and "go
-  back to the previous version" are "confirm"; nothing downloads by itself. At the next start `settle` records the update in table
+  back to the previous version" are "confirm"; nothing downloads by itself unless `get_ready` is on. At the next start `settle` records the update in table
   `history`, also a failed one. `notes.py` `NOTES` has one entry per version (a test checks pyproject's version has one).
   `changes.py`: every commit between two version tags, packed as `changes.json` by `jarvis.spec` and written on the release page
   by `scripts/release_notes.py` (`as_markdown` / `read_markdown`: change both together). The window: `ui/web/updates.js`,
@@ -1227,6 +1227,18 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
 - Settings > Plugins folds what nobody asked for (`newest_use` in `core/what_works.py`, `notUsedYet` in `settings.js`); a plugin that works without
   being asked goes into `WORKS_BY_ITSELF`. Folding never switches anything off
 - Phone page: its lists start with "One moment…" in `index.html`, and a failed search says so in the place of its answer
+
+## Updating in seconds (0.20.0, tests/test_quick_update.py, tests/test_file_index_speed.py)
+- Everything that takes time happens before Jarvis closes: `install.unpack` runs the installer with `/UNPACK=1` into `next` beside the app and starts
+  `next\Jarvis.exe --try` (`try_to_start` in `ui/app.py`: loads the code, opens nothing, touches no data). The helper then only renames folders. Keep
+  slow work out of the helper. `UNPACKS_SINCE`: older versions still go through their own installer. An unpacked version has `ready.txt` with its number
+- `CloseApplications=no` in `packaging/jarvis.iss`: Windows' search for programs that use our files took 84 s in a real update; never switch it on again
+- Jarvis ends itself: `quit()` starts `end_soon`, which stops everything once (`stop_everything`) and ends the process, also while Windows still closes the
+  window's browser (that took over a minute). A new thing that must be saved at the end goes into `stop_everything`
+- `get_ready` (off): download, unpack and try a new version as soon as it is out. It never installs, says nothing and fails quietly
+- FTS5 tables have no index on `UNINDEXED` columns: `WHERE path = ?` reads all of it. Look the rowids up once and delete by rowid (`update_index` in
+  `plugins/files`), or put many ids in one statement (`_forget_words` in `core/knowledge.py`)
+- Measure on the user's PC only while nothing else of ours runs there: a folder that something reads can't be renamed, and tests slow everything down
 
 ## From the talk log again (0.19.1, tests/test_log_of_december_29.py)
 - Never set `argtypes` on `ctypes.windll.user32` for a function a library calls too: `windll` is one object for the whole program, and pywebview's
