@@ -26,6 +26,7 @@ API_STUB = """(() => {
               task: null, briefing: null, pins: [], today: {questions: 0, spent: null, limit: 3}, setup: []};
     },
     async conversations() { return []; },
+    async open_conversation() { return []; },
     async providers() { return {providers: [], presets: {}, brain: "claude"}; },
     async player() { return null; },
     async timers() { return []; },

@@ -50,3 +50,8 @@ Thumbs.db
 spike/models/
 spike/my_voice*/
 .coverage
+
+# Impeccable (a design review skill): its checking program and working files; the settings stay
+.claude/skills/impeccable/scripts/bin/
+.impeccable/*
+!.impeccable/config.json

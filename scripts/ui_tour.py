@@ -253,6 +253,10 @@ def answers(empty=False):
     return given | {
         "tasks_list": JOBS, "task_thread": THREAD, "message_task": {"error": ""}, "scheduled": SCHEDULED, "file.read": FILE,
         "dashboard": DASHBOARD, "conversations": CONVERSATIONS, "things": THINGS, "protocols": PROTOCOLS,
+        "open_conversation": [
+            {"ts": NOW - 3600, "role": "user", "text": "Find a quiet weekend trip under 300 euro", "channel": ""},
+            {"ts": NOW - 3500, "role": "assistant", "text": "Brașov is the quietest trip under 300 euro: two nights, train both ways.", "channel": ""},
+        ],
         "change_thing": THINGS, "todo_list": {"tasks": [{"id": 1, "text": "Call the bank", "due": "2026-12-22"}], "error": ""},
         "talk_log": TALK_LOG, "questions": [{"key": "q", "kind": "misheard", "heard": "chimer", "meant": "timer"}],
         "spending": SPENDING, "activity": ACTIVITY, "about_you": ABOUT, "everything": everything,

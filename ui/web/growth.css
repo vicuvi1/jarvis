@@ -1,6 +1,6 @@
 .at-growth #growth { display: flex; padding-bottom: 64px; }
 .at-growth #growth-button { background: var(--fill-strong); color: var(--text); }
-#growth [hidden] { display: none; }
+#growth [hidden] { display: none !important; }
 #growth { font-size: var(--fs-ui); font-variant-numeric: tabular-nums; }
 #growth p, #growth h2, #growth h4, #growth .things-tools { margin: 0; }
 #growth p, #growth span, #growth small { color: var(--muted); line-height: 1.5; }

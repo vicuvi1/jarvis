@@ -40,13 +40,17 @@
     if (command) value = {...(value || {}), operation_id: crypto.randomUUID(), ...(revision == null ? {} : {expected_revision: revision})};
     try {
       const data = await api(action, value);
-      if (data?.error) {
+      if (!data) {
+        $("growth-error").textContent = $("growth-error").textContent || "Growth didn't load. Open it again to try again.";
+        return null;
+      }
+      if (data.error) {
         $("growth-error").textContent = data.error;
         if (data.conflict) show(tab);
         return null;
       }
       $("growth-error").textContent = "";
-      return data?.private ? null : data;
+      return data.private ? null : data;
     } catch {
       $("growth-error").textContent = "Couldn’t reach Growth. Reopen it to try again.";
       return null;
@@ -68,7 +72,11 @@
   async function overview() {
     const id = ++drawId;
     const data = await ask("overview");
-    if (id !== drawId || state?.private || !data?.modes) return;
+    if (id !== drawId || state?.private) return;
+    if (!data?.modes) {
+      $("growth-error").textContent = $("growth-error").textContent || "Growth didn't load. Open it again to try again.";
+      return;
+    }
     revision = data.policy_revision;
     $("growth-tabs").hidden = $("growth-over").hidden = false;
     const duration = ms => ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(2) + " s";

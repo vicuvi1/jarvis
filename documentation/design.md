@@ -6,7 +6,7 @@ The user's look since December 2026, called "Jarvis" in Settings → Basics → 
 the two looks that stay. Focus, Orbit, Dawn, Classic and Conversation stand under "Older looks" until the
 user says they may go: don't build anything new for them.
 
-- The menu has five places: Home, Tasks, Library, History, Settings. A new page goes inside one of them
+- The menu has six places: Home, Tasks, Library, History, Growth, Settings. A new page goes inside one of them
   (`MENU_PLACES` in `ui/web/places.js`), never next to them. Behind the three dots stands only what you may
   need in the middle of a talk, and the list must fit a 768 px high window without scrolling.
 - The big screen is the window made big: the same ground, menu and Dot, no hologram. The simple chat has the same
@@ -19,6 +19,9 @@ user says they may go: don't build anything new for them.
 - A section is never just empty (0.19.0): it says "One moment…" while it waits, "… didn't load." with "Try again" when it
   failed, and one plain sentence with what to do when there is nothing yet. What was there before stays while it loads again.
 - Everything works with the keyboard: each button has a name, Escape leads back one step, and the focus is never lost.
+- Text to read is regular (400); only headings, labels and buttons are heavier. Segoe UI already looks bold at 500.
+- The small state light on Home has Dot's colour. Numbers stand on plain tiles without a colour.
+- When there isn't room for the menu and an open task, the menu shrinks to its icons. It never goes away by itself.
 - Settings open with Basics: at most ten rows, the ones most people change. Everything else has its own section.
 
 ## Focus
@@ -116,6 +119,16 @@ python -m pytest tests/test_every_section.py
 
 goes through every section with late, missing, no and real data, by keyboard, at three window sizes. A new section gets
 a line in `SECTIONS` there.
+
+### The design skills
+
+`.claude/skills` holds Impeccable and seven of Emil Kowalski's skills (since 2026-12-30, the user's choice). They review; this file
+decides. When a skill's taste and a rule here disagree, the rule here wins, and nothing is changed before the user said so.
+
+- Impeccable's check after every edit is off (`.impeccable/config.json`), and so is everything it would send. Its program
+  is not in Git: run its commands with `IMPECCABLE_OFFLINE=1`, never `audit-storage` or `critique-storage`.
+- The page needs its made-up data: open a screen of `scripts/ui_tour.py` in a browser with `--remote-debugging-port`, then
+  `impeccable detect --cdp <port> --json`. "Gradient text" on the name and white text on a pill are not mistakes.
 
 ## Decided for the 2026-12 redesign
 

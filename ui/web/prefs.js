@@ -419,15 +419,13 @@ function drawGuide() {
   $("first-start-title").textContent = title;
   $("first-start-body").replaceChildren(...body());
   if (guideStep === 0) {
-    const group = make("div", "guide-try");
+    const group = make("div", "filters");
     for (const look of ["ink", "simple"]) {
-      const button = smallButton(look === "ink" ? "The whole window" : "Only the chat", () => {
+      group.append(filterButton(look === "ink" ? "The whole window" : "Only the chat", lookNow() === look, () => {
         chooseLook(look);
         drawGuide();
         $("first-start-body").querySelector('[aria-pressed="true"]')?.focus();
-      });
-      button.setAttribute("aria-pressed", String(lookNow() === look));
-      group.append(button);
+      }));
     }
     $("first-start-body").append(make("p", "note", "Choose your window. You can change it later in Settings, Basics."), group);
   }

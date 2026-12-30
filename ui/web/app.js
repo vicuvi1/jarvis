@@ -576,6 +576,7 @@ async function openConversation(id, sentence) {
   if (isOpen(works.now) && id !== openId) return showBanner("Jarvis is still working. Say “stop”, or wait until it's done.");
   if (id !== openId) {
     const messages = await window.pywebview.api.open_conversation(id);
+    if (!Array.isArray(messages)) return showBanner("That conversation didn't load. Try again.");
     if (!messages.length || state?.private) return;
     clearChat(id);
     for (const item of messages) addHistoryMessage(item);
