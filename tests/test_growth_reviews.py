@@ -472,3 +472,22 @@ async def test_the_plugin_knows_what_comes_before_a_review(jarvis, monkeypatch):
     await plugin.tick()  # reviews are off: the minute timer does nothing more than before
     assert plugin.watcher.page("view")["review"]["status"] == "Reviews are off"
     assert jarvis.manager.db.execute("SELECT COUNT(*) FROM history").fetchone()[0] == before
+
+
+def test_cancel_waiting_request_clears_reason_and_queue_clock(room):
+    room.watcher.busy = lambda manual=False: "you are talking"
+    view(room, "review_now")
+    room.watcher.review()
+    assert view(room)["review"]["progress"]["queued"]
+    cancelled = view(room, "review_stop")["review"]
+    assert cancelled["status"] == "Reviews are off"
+    assert not cancelled["progress"]["why"] and not cancelled["progress"]["queued"]
+    assert reviews.state(room.store)["wanted_at"] is None
+
+
+def test_disabled_growth_does_not_save_a_late_review_click(room):
+    view(room, "toggle", False)
+    view(room, "review_now")
+    view(room, "toggle", True)
+    room.watcher.review()
+    assert runs(room) == []

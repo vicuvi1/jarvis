@@ -201,7 +201,7 @@
     const last = data.review.last;
     $("growth-empty").hidden = first.length > 0;
     $("growth-empty").textContent = first.length ? "" : place !== "all" ? "Nothing about this in the last review." :
-      last?.outcome === "incomplete" ? "No suggestions from the checks that finished. Review the gaps above." :
+      last?.outcome === "incomplete" || last?.complete === 0 ? "No suggestions from the checks that finished. Review the gaps above." :
       last ? "No new issues. Checked: " + last.checked.map(one => one.what).join("; ") + "." :
       data.review.auto ? "The first review hasn’t finished yet. Local checks need no key and no model." :
       "Nothing reviewed yet. Local checks need no key and no model: choose “Review now”.";
@@ -670,7 +670,8 @@
       if (reviewing && !busy(data.review?.progress) || action === "toggle" || action === "review_auto") {
         const progress = data.review?.progress;
         const ended = {done:"Review finished.", incomplete:"Review finished with gaps.", stopped:"Review stopped."};
-        said(progress?.why || (reviewing ? ended[progress?.outcome] : "") || "");
+        said(action === "review_stop" && !busy(progress) ? "Review request cancelled." :
+          progress?.why || (reviewing ? ended[progress?.outcome] : "") || "");
         document.dispatchEvent(new Event("growth-updated"));
       }
     } catch {

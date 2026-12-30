@@ -306,7 +306,7 @@ class Watcher:
             "coverage": manifest.coverage(source, manifest.usable(packed, build_id)),
             "source": Path(at["source"]).name if at["source"] else "", "findings": shown,
             "last": last and {key: last[key] for key in ("kind", "area", "build", "started", "ended", "found", "new",
-                                                         "rejected", "checked", "evidence", "outcome", "coverage", "run_id")},
+                                                         "rejected", "checked", "evidence", "outcome", "coverage", "complete", "run_id")},
             "covered": reviews.coverage_words(last),
             "would": [one | {"reused": bool(last and last["input"] == identity and one["reused"] is not None)}
                       for one in (last["checked"] if last else [])],
@@ -319,12 +319,16 @@ class Watcher:
             if type(value) is not bool:
                 raise ValueError("Choose on or off.")
             reviews.set_auto(store, value, now)
-        if action == "review_now":
-            reviews.change(store, asked=2 if isinstance(value, dict) and value.get("recheck") else 1)
+        if action == "review_now" and self.enabled():
+            asked = 2 if isinstance(value, dict) and value.get("recheck") else 1
+            reviews.change(store, asked=asked, waiting="", why="", wanted_at=now)
             self.wake()
         if action == "review_stop":
             at = reviews.state(store)
-            reviews.change(store, asked=0, **({"stopped": at["scan"]} if at["stage"] != "idle" else {}))
+            if at["stage"] != "idle":
+                reviews.change(store, asked=0, stopped=at["scan"], wanted_at=None)
+            elif at["asked"]:
+                reviews.change(store, asked=0, waiting="", why="", wanted_at=None)
         if action == "review_source":
             if value and not manifest.checkout(str(value), build.build_id())["root"]:
                 raise ValueError(manifest.checkout(str(value), build.build_id())["why"])

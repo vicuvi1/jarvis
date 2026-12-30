@@ -100,7 +100,7 @@ async def _place_mp3(place: str, text: str, settings: dict, language: str) -> by
     rate, pitch = str(settings.get("edge_rate") or ""), str(settings.get("edge_pitch") or "")
     tuned = {name: value for name, value, fits in (("rate", rate, RATE), ("pitch", pitch, PITCH))
              if fits.fullmatch(value) and int(value[1:].rstrip("%Hz"))}  # the user's own speed and pitch
-    return await asyncio.wait_for(_edge_mp3(text, voice, **tuned), timeout=TTS_TIMEOUT_SECS)
+    return await _edge_mp3(text, voice, **tuned)
 
 
 async def speak_for_phone(text: str, settings: dict, known: str = "") -> Spoken:
@@ -116,7 +116,8 @@ async def speak_for_phone(text: str, settings: dict, known: str = "") -> Spoken:
     audio = b""
     for place in plan_speech(settings).online:
         try:
-            audio = await _place_mp3(place, clean, settings, language)
+            # HTTP read timeouts restart on each chunk. Bound the whole attempt as well.
+            audio = await asyncio.wait_for(_place_mp3(place, clean, settings, language), TTS_TIMEOUT_SECS)
         except Exception as error:  # noqa: BLE001 - then the next voice, or it is only shown
             logger.debug(f"Phone voice {place} failed ({type(error).__name__})")
         if audio:

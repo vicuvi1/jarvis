@@ -112,6 +112,11 @@ def test_with_nothing_found_and_with_reviews_off_the_room_still_says_what_is_so(
         expect(page.locator("#growth-empty")).to_contain_text("No new issues. Checked: The code checks; The ui checks.")
         assert page.is_hidden("#growth-setup") and page.locator(".growth-card").count() == 0 and not errors
         picture(page, "no-new-issues")
+        clean["review"]["last"]["complete"] = 0  # skipped checks can still have outcome "done"
+        clean["review"]["status"] = "No new issues in what could be checked"
+        page.evaluate("data => window.sampleAnswers.growth = data", clean)
+        page.click("#growth-review-now")
+        expect(page.locator("#growth-empty")).to_contain_text("Review the gaps above")
         assert ["growth", "review_auto", True] in page.evaluate("window.calls")
         browser.close()
 

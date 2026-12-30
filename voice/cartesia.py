@@ -79,9 +79,18 @@ def _read() -> dict:
     counts as used up: Jarvis doesn't know what it sent then."""
     now = today()
     try:
-        count = NEW | json.loads(FILE.read_text(encoding="utf-8"))
+        saved = json.loads(FILE.read_text(encoding="utf-8"))
+        if not isinstance(saved, dict) or "used" not in saved:
+            raise ValueError("Missing credit count")
+        count = NEW | saved
+        if (type(count["used"]) is not int or count["used"] < 0
+                or type(count["day"]) is not int or not 0 <= count["day"] <= 31
+                or type(count["free_only"]) is not bool or not isinstance(count["problem"], str)):
+            raise ValueError("Invalid credit count")
+        for value in (count["again"], count["refused"]):
+            if value != "" and date.fromisoformat(value).isoformat() != value:
+                raise ValueError("Invalid credit date")
         again = date.fromisoformat(count["again"]) if count["again"] else None
-        int(count["used"]), int(count["day"])
     except FileNotFoundError:
         count, again = dict(NEW), None
     except (OSError, ValueError, TypeError):
@@ -116,7 +125,7 @@ def _fits(count: dict, text: str) -> bool:
     if not count["free_only"]:
         return True
     if count["refused"]:  # Cartesia said no before our count did: one phrase a day finds out when it says yes
-        return count["refused"] < today().isoformat()
+        return count["refused"] < today().isoformat() and len(text) <= FREE_CREDITS - SPARE_CREDITS
     return count["used"] + len(text) <= FREE_CREDITS - SPARE_CREDITS
 
 
@@ -128,14 +137,20 @@ def fits(text: str = "") -> bool:
 
 def take(text: str) -> bool:
     """Count the text before it is sent. False: it must not be sent (used up, or it can't be counted)."""
+    return _reserve(text)[0]
+
+
+def _reserve(text: str) -> tuple[bool, bool]:
+    """Remember whether this request is the daily retry before another voice can change the count."""
     with LOCK:
         count = _read()
         if not _fits(count, text):
-            return False
-        if count["refused"]:
+            return False, False
+        retry = bool(count["refused"]) and count["free_only"]
+        if retry:
             count["refused"] = today().isoformat()
         count["used"] += len(text)
-        return _write(count) or not count["free_only"]
+        return _write(count) or not count["free_only"], retry
 
 
 def give_back(text: str):
@@ -152,11 +167,13 @@ def used_up():
         _write(count | {"used": max(count["used"], FREE_CREDITS), "refused": today().isoformat(), "problem": "used_up"})
 
 
-def spoke(text: str):
+def spoke(text: str, retry: bool):
     """It spoke. When it had said the credits were used up, they were renewed today."""
     with LOCK:
         count = _read()
         if count["refused"]:
+            if not retry:
+                return  # late audio from before a quota refusal is not evidence of a renewal
             now = today()
             count |= {"used": len(text), "day": now.day, "again": free_again(now.day, now).isoformat(), "refused": ""}
         elif not count["problem"]:
@@ -253,7 +270,8 @@ class CartesiaVoice(HttpVoice):
         return fits(text)
 
     async def stream(self, text: str):
-        if not take(text):
+        allowed, retry = _reserve(text)
+        if not allowed:
             raise UsedUp
         heard = False
         try:
@@ -261,7 +279,7 @@ class CartesiaVoice(HttpVoice):
                 async for pcm in pieces:
                     if not heard:
                         heard = True
-                        spoke(text)
+                        spoke(text, retry)
                     yield pcm
         except Refused as problem:
             self._note(problem, text)
@@ -287,7 +305,8 @@ def note_refusal(problem: Refused, text: str):
 async def speak_mp3(text: str, key: str, voice: str, language: str, timeout: float) -> bytes:
     """A whole answer as MP3 (the phone, Telegram, calls), b"" when it may not be sent. Raises when
     Cartesia says no or doesn't answer."""
-    if not take(text):
+    allowed, retry = _reserve(text)
+    if not allowed:
         return b""
     body = request_body(text, voice or DEFAULT_VOICE, language,
                         {"container": "mp3", "sample_rate": SAMPLE_RATE, "bit_rate": 64000})
@@ -297,7 +316,8 @@ async def speak_mp3(text: str, key: str, voice: str, language: str, timeout: flo
         problem = refusal(reply)
         note_refusal(problem, text)
         raise problem
-    spoke(text)
+    if reply.content:
+        spoke(text, retry)
     return reply.content
 
 

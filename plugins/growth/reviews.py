@@ -111,7 +111,7 @@ def next_weekly(now: float) -> float:
 
 
 def set_auto(store, on: bool, now: float):
-    change(store, auto=int(on), due=next_weekly(now) if on else None, retry=None, waiting="", asked=0)
+    change(store, auto=int(on), due=next_weekly(now) if on else None, retry=None, waiting="", why="", asked=0, wanted_at=None)
 
 
 def tidy(store, now: float) -> dict:
