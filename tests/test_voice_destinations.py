@@ -17,19 +17,17 @@ from tests.test_edge_tts import Local, StandInEdge
 from tests.test_whole_engine import PassOn, Speaks
 from voice import phone_tts, speech_plan, wake_word
 from voice.edge import EdgeFirst
+from voice.online_voice import OnlineVoice
 from voice.reply_cache import ReplyCache
-from voice.speech_plan import plan_speech
+from voice.speech_plan import PLACES, plan_speech
 
 BASE = {"language": "en", "tts_engine": "kokoro", "edge_voice": "en-GB-RyanNeural",
         "edge_voice_ro": "ro-RO-EmilNeural", "edge_rate": "+0%", "edge_pitch": "+0Hz"}
 ENGLISH, ROMANIAN = "It is five.", "Este ora cinci."
 
 
-class LocalWithSecond(Speaks):
-    """What make_tts gives for a local voice: it could take a second, online voice."""
-
-    edge = second = online = None
-    second_for = staticmethod(lambda text: False)
+class LocalWithSecond(EdgeFirst, Speaks):
+    """What make_tts gives: a local voice with the online ones it got in front of it."""
 
 
 @pytest.fixture
@@ -38,10 +36,15 @@ def started(tmp_path, monkeypatch):
     ledger = []
     engines = []
 
-    class OnlineVoice:
+    class Recorded(OnlineVoice):
+        place = "edge"
+
         def __init__(self, voice, rate, pitch):
             self.voice = voice
             ledger.append(("built", voice))
+
+        def sounds(self, text=""):
+            return self.voice
 
         def prepare(self):
             ledger.append(("prepared", self.voice))
@@ -66,6 +69,8 @@ def started(tmp_path, monkeypatch):
 
         def make_tts(*args):
             made.append(args)
+            voice.order = args[3]
+            voice.edge = next(iter(args[3]), None)
             return voice
 
         monkeypatch.setattr(engine_module, "EchoCancellingTransport", lambda params: SimpleNamespace(
@@ -77,7 +82,7 @@ def started(tmp_path, monkeypatch):
         monkeypatch.setattr(engine_module, "make_stt", lambda *args: PassOn())
         monkeypatch.setattr(engine_module, "make_tts", make_tts)
         monkeypatch.setattr(engine_module, "warm_up", no_warm_up)
-        monkeypatch.setattr(engine_module, "EdgeVoice", OnlineVoice)
+        monkeypatch.setattr(engine_module, "EdgeVoice", Recorded)
         monkeypatch.setattr(engine_module, "Online", probe)
         engine = engine_module.VoiceEngine(lambda event: None, manager, mcp=None)
         engines.append(engine)
@@ -103,8 +108,7 @@ def test_local_only_with_both_languages_builds_and_prepares_no_online_voice(star
         running.engine._prepare_voice(text)
     assert running.ledger == []
     assert running.voice.second is None and running.voice.online is None
-    edge, mode = running.made[0][3:5]
-    assert (edge, mode) == (None, "kokoro")
+    assert running.made[0][3:5] == ((), False)
     assert running.engine.speech_plan.places == ("local",)
 
 
@@ -149,29 +153,29 @@ def test_a_service_without_its_key_never_becomes_another_company(monkeypatch):
     monkeypatch.setattr(speech_plan, "env_var", lambda name: None)
     for service, name in (("openai", "OpenAI"), ("cartesia", "Cartesia")):
         plan = plan_speech(BASE | {"tts_engine": service}, both=True)
-        assert (plan.mode, plan.voice, plan.second, plan.places) == ("kokoro", None, None, ("local",))
+        assert (plan.voice, plan.second, plan.places) == (None, None, ("local",))
         assert plan.lines()[0] == "What Jarvis says stays on this PC."
         assert plan.lines()[1].startswith(f"{name} has no key on this PC")
     monkeypatch.setattr(speech_plan, "env_var", lambda name: "key")
     assert plan_speech(BASE | {"tts_engine": "openai"}).places == ("openai", "local")
 
 
-@pytest.mark.parametrize("saved, forced, mode, places", [
-    ("kokoro", "auto", "kokoro", ("local",)),
-    ("kokoro", "openai", "kokoro", ("local",)),
-    ("auto", "openai", "auto", ("edge", "local")),
-    ("openai", "edge", "openai", ("openai", "local")),
-    ("auto", "edge", "edge", ("edge",)),
-    ("auto", "kokoro", "kokoro", ("local",)),
-    ("edge", "kokoro", "kokoro", ("local",)),
+@pytest.mark.parametrize("saved, forced, places", [
+    ("kokoro", "auto", ("local",)),
+    ("kokoro", "openai", ("local",)),
+    ("auto", "openai", ("edge", "local")),
+    ("openai", "edge", ("openai", "local")),
+    ("auto", "edge", ("edge",)),
+    ("auto", "kokoro", ("local",)),
+    ("edge", "kokoro", ("local",)),
 ])
-def test_the_environment_variable_can_narrow_the_choice_but_never_widen_it(monkeypatch, saved, forced, mode, places):
+def test_the_environment_variable_can_narrow_the_choice_but_never_widen_it(monkeypatch, saved, forced, places):
     monkeypatch.setenv("TTS_ENGINE", forced)
     monkeypatch.setattr(speech_plan, "env_var", lambda name: "key")
     plan = plan_speech(BASE | {"tts_engine": saved})
-    assert (plan.mode, plan.places) == (mode, places)
+    assert plan.places == places
     assert any("TTS_ENGINE" in note for note in plan.notes)
-    assert ("ignored" in plan.notes[0]) == (mode == saved)
+    assert ("ignored" in plan.notes[0]) == (places == PLACES[saved])
 
 
 def test_what_the_page_says_about_each_choice(monkeypatch):
@@ -179,7 +183,8 @@ def test_what_the_page_says_about_each_choice(monkeypatch):
     assert plan_speech(BASE | {"tts_engine": "auto"}).lines() == [
         "What Jarvis says goes to Microsoft's online voices. The voice on this PC takes over when that fails."]
     assert plan_speech(BASE | {"tts_engine": "edge"}).lines() == [
-        "What Jarvis says goes to Microsoft's online voices."]
+        "What Jarvis says goes to Microsoft's online voices. Without them the answer is only written, because the voice "
+        "on this PC isn't in your order."]
     local = plan_speech(BASE, both=True).lines()
     assert local[0] == "What Jarvis says stays on this PC."
     assert local[1].startswith("Romanian sentences are spoken by the same voice")
@@ -191,7 +196,7 @@ async def test_the_phones_voice_follows_the_same_choice(monkeypatch):
     OpenAI's failure fell back to it."""
     calls = []
 
-    async def edge(text, voice):
+    async def edge(text, voice, **tuned):
         calls.append(("edge", voice))
         return b"mp3"
 

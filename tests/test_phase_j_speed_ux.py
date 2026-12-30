@@ -27,7 +27,7 @@ from voice.engine import VoiceEngine
 def test_speech_chunking_defaults_to_first_clause_and_edge_skips_local_warm_up(fake_services):  # noqa: F811
     assert DEFAULTS["speech_chunking"] == "first_clause"
     edge = EdgeVoice("en-GB-RyanNeural")
-    tts = speech.make_tts("en", "natural", "bm_george", edge, "auto", "first_clause")
+    tts = speech.make_tts("en", "natural", "bm_george", (edge,), False, "first_clause")
     assert type(tts._text_aggregator) is speech.PhraseAggregator
     assert getattr(tts, "skip_warm_up", False) is True
 

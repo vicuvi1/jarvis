@@ -1,12 +1,15 @@
-"""Which voice speaks and where the words Jarvis says may go: worked out once from the settings.
+"""Which voices speak, in which order, and where the words Jarvis says may go: worked out once from
+the settings.
 
 No Pipecat here, so the phone's voice (voice/phone_tts.py) and the settings page can ask too.
 """
 import os
 from dataclasses import dataclass
 
-from core.settings import env_var
+from core.settings import CARTESIA_KEY, env_var
 
+# What setting tts_engine could be before the user could put the voices in order (voice_order). It still
+# counts while no order is saved, and the environment variable TTS_ENGINE takes the same names.
 TTS_ENGINES = {
     "auto": "Online voice, Kokoro when offline",
     "edge": "Online voice only (edge-tts)",
@@ -33,70 +36,108 @@ EDGE_VOICES_RO = {
     "ro-RO-EmilNeural": "Emil (male)",
     "ro-RO-AlinaNeural": "Alina (female)",
 }
-# Where the words Jarvis says may go for each choice of setting tts_engine. "local" is this PC.
+# The order of the voices for each choice of setting tts_engine. "local" is the voice on this PC.
 PLACES = {"auto": ("edge", "local"), "edge": ("edge",), "openai": ("openai", "local"),
           "cartesia": ("cartesia", "local"), "kokoro": ("local",)}
 PLACE_NAMES = {"edge": "Microsoft's online voices", "openai": "OpenAI", "cartesia": "Cartesia",
                "local": "the voice on this PC"}
-KEYS = {"openai": "OPENAI_API_KEY", "cartesia": "CARTESIA_API_KEY"}
+KEYS = {"openai": "OPENAI_API_KEY", "cartesia": CARTESIA_KEY}
 LANGUAGE_NAMES = {"en": "English", "ro": "Romanian"}
 
 
 @dataclass(frozen=True)
 class SpeechPlan:
-    """Which voice speaks and where the spoken words may go, worked out once from the settings
+    """Which voices speak and where the spoken words may go, worked out once from the settings
     (plan_speech). Only about the voice: recognition, the AI and tools have their own settings."""
 
-    asked: str  # setting tts_engine
-    mode: str  # what really speaks: a TTS_ENGINES key
-    voice: str | None  # the edge-tts voice for the language, None when no online voice speaks
+    places: tuple[str, ...]  # PLACE_NAMES keys, the first one speaks first: nothing is ever sent anywhere else
+    voice: str | None  # the edge-tts voice for the language, None when edge-tts doesn't speak
     second: str | None  # the edge-tts voice for the other language (both_languages)
-    places: tuple[str, ...]  # PLACE_NAMES keys: nothing is ever sent anywhere else
     notes: tuple[str, ...]  # what differs from the setting and why, for the settings page
 
+    @property
+    def online(self) -> tuple[str, ...]:
+        return tuple(place for place in self.places if place != "local")
+
+    @property
+    def online_only(self) -> bool:
+        """The voice on this PC never takes over: a failure is told instead."""
+        return "local" not in self.places
+
     def lines(self) -> list[str]:
-        where = [PLACE_NAMES[place] for place in self.places if place != "local"]
-        first = (f"What Jarvis says goes to {' and '.join(where)}." if where
-                 else "What Jarvis says stays on this PC.")
-        if where and "local" in self.places:
+        where = [PLACE_NAMES[place] for place in self.online]
+        if not where:
+            return ["What Jarvis says stays on this PC.", *self.notes]
+        first = f"What Jarvis says goes to {where[0]}."
+        for place in where[1:]:
+            first += f" When that fails, it goes to {place}."
+        if self.online_only:
+            first += " Without them the answer is only written, because the voice on this PC isn't in your order."
+        else:
             first += " The voice on this PC takes over when that fails."
         return [first, *self.notes]
 
 
-def engine_choice(setting: str) -> tuple[str, str]:
-    """The engine that speaks and, when the environment variable TTS_ENGINE asked for another
-    one, a sentence about it. The variable may only narrow the choice: "kokoro" always, another
-    engine only when it sends the words nowhere the setting doesn't already allow."""
-    asked = setting if setting in TTS_ENGINES else "auto"
+def order_from(value) -> tuple[str, ...]:
+    """A saved or sent order of the voices without what can't be in one; () when nothing is left. Nothing
+    comes after the voice on this PC: it always works."""
+    order = []
+    for place in value if isinstance(value, (list, tuple)) else ():
+        if isinstance(place, str) and place in PLACE_NAMES and place not in order:
+            order.append(place)
+        if place == "local":
+            break
+    return tuple(order)
+
+
+def order_of(settings: dict) -> tuple[str, ...]:
+    """The voices in the user's order: setting voice_order, or the older setting tts_engine."""
+    engine = settings.get("tts_engine")
+    return order_from(settings.get("voice_order")) or PLACES[engine if engine in PLACES else "auto"]
+
+
+def voice_places() -> dict[str, dict]:
+    """The voices the settings page offers: {place: {"name", "ready" (it has the key it needs)}}. OpenAI
+    only with its key, because Jarvis can't keep that one; Cartesia's is pasted on the same page."""
+    names = {"edge": "Microsoft's online voice", "cartesia": "Cartesia", "openai": "OpenAI", "local": "The voice on this PC"}
+    ready = {place: place not in KEYS or bool(env_var(KEYS[place])) for place in names}
+    return {place: {"name": name, "ready": ready[place]} for place, name in names.items() if ready[place] or place != "openai"}
+
+
+def allowed_order(order: tuple[str, ...]) -> tuple[tuple[str, ...], str]:
+    """The order and, when the environment variable TTS_ENGINE asked for another one, a sentence
+    about it. The variable may only narrow the choice: "kokoro" always, another engine only when it
+    sends the words nowhere the order doesn't already allow."""
     forced = (os.environ.get("TTS_ENGINE") or "").strip().lower()
-    if forced not in TTS_ENGINES or forced == asked:
-        return asked, ""
-    if forced == "kokoro" or set(PLACES[forced]) <= set(PLACES[asked]):
-        return forced, (f"TTS_ENGINE is set on this PC, so “{TTS_ENGINES[forced]}” is used "
-                        "instead of the choice here.")
-    return asked, ("TTS_ENGINE is set on this PC but is ignored: it would send what Jarvis says "
+    if forced not in PLACES or PLACES[forced] == order:
+        return order, ""
+    if forced == "kokoro" or set(PLACES[forced]) <= set(order):
+        return PLACES[forced], (f"TTS_ENGINE is set on this PC, so “{TTS_ENGINES[forced]}” is used "
+                                "instead of the choice here.")
+    return order, ("TTS_ENGINE is set on this PC but is ignored: it would send what Jarvis says "
                    "somewhere you didn't choose.")
 
 
 def plan_speech(settings: dict, both: bool = False) -> SpeechPlan:
     """both: English and Romanian together (setting both_languages)."""
-    asked = settings["tts_engine"] if settings["tts_engine"] in TTS_ENGINES else "auto"
-    mode, note = engine_choice(asked)
+    order, note = allowed_order(order_of(settings))
     notes = [note] if note else []
-    if mode in KEYS and not env_var(KEYS[mode]):
-        notes.append(f"{PLACE_NAMES[mode]} has no key on this PC, so the voice on this PC speaks. "
-                     "No other online voice is used in its place.")
-        mode = "kokoro"
-    online = mode in ("auto", "edge")
-    voice = edge_voice_for(settings) if online else None
+    without = [place for place in order if place in KEYS and not env_var(KEYS[place])]
+    places = [place for place in order if place not in without]
     other = "en" if settings["language"] == "ro" else "ro"
-    second = edge_voice_for({**settings, "language": other}) if both and online else None
-    if both and not second:
+    voice = edge_voice_for(settings) if "edge" in places else None
+    second = edge_voice_for({**settings, "language": other}) if both and "edge" in places else None
+    if "edge" in places and not voice and not second:
+        places.remove("edge")
+    places = places or ["local"]
+    for place in without:
+        notes.append(f"{PLACE_NAMES[place]} has no key on this PC, so {PLACE_NAMES[places[0]]} "
+                     f"{'speak' if places[0] == 'edge' else 'speaks'}. No online voice you didn't choose is used in its place.")
+    if both and not second and "cartesia" not in places:
         notes.append(f"{LANGUAGE_NAMES[other]} sentences are spoken by the same voice and may "
                      "sound wrong. They are still written in the window, and never sent to "
                      "another online voice.")
-    places = tuple(place for place in PLACES[mode] if place != "edge" or voice or second)
-    return SpeechPlan(asked, mode, voice, second, places or ("local",), tuple(notes))
+    return SpeechPlan(tuple(places), voice, second, tuple(notes))
 
 
 def edge_voice_for(settings: dict) -> str | None:

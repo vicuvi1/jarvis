@@ -77,7 +77,7 @@ def chromium(playwright, *args: str):
 
 def initial_state(**changes) -> dict:
     from ui.hotkey import DICTATION_KEYS
-    from voice import edge, speech
+    from voice import cartesia, edge, speech, speech_plan
 
     try:
         from ui.app import GAIN_OPTIONS, LISTEN_MODES
@@ -92,7 +92,8 @@ def initial_state(**changes) -> dict:
         "cloud_sample": False, "tts_options": speech.TTS_OPTIONS,
         "english_only_tts": sorted(speech.ENGLISH_ONLY_TTS),
         "kokoro_voices": speech.KOKORO_VOICES, "piper_voices": speech.PIPER_VOICES,
-        "tts_engines": ["auto", "local"], "speech_chunkings": speech.SPEECH_CHUNKING,
+        "voice_places": speech_plan.voice_places(), "voice_order": list(speech_plan.order_of(settings)), "cartesia_voices": cartesia.RECOMMENDED,
+        "speech_chunkings": speech.SPEECH_CHUNKING,
         "edge_voices": edge.EDGE_VOICES, "edge_voices_ro": edge.EDGE_VOICES_RO,
         "gain_options": GAIN_OPTIONS, "listen_modes": LISTEN_MODES,
         "dictation_keys": DICTATION_KEYS, "start_with_windows": False, "muted": False,

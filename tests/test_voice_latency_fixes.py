@@ -11,7 +11,8 @@ from core.db import connect
 from core.settings import Settings
 from tests.test_engine import engine  # noqa: F401
 from voice import edge, parakeet, speech
-from voice.edge import EdgeVoice
+from voice.edge import EdgeFirst, EdgeVoice
+from voice.online_voice import OnlineVoice
 
 
 async def test_parakeet_and_engine_mark_segmented_transcripts_finalized(monkeypatch, engine):  # noqa: F811
@@ -101,14 +102,18 @@ async def test_edge_voice_prewarmed_websocket_streams_audio_and_closes_cleanly(m
 
 def test_engine_prepare_voice_picks_primary_or_romanian_second(engine):  # noqa: F811
     prepared = []
-    en_voice = SimpleNamespace(prepare=lambda: prepared.append("en"))
-    ro_voice = SimpleNamespace(prepare=lambda: prepared.append("ro"))
-    engine.tts = SimpleNamespace(
-        edge=en_voice,
-        second=ro_voice,
-        second_for=lambda text: "român" in text.lower() or "ceasul" in text.lower(),
-        online=SimpleNamespace(reachable=lambda: True),
-    )
+
+    class Recorded(OnlineVoice):
+        def __init__(self, name):
+            self.name = name
+
+        def prepare(self):
+            prepared.append(self.name)
+
+    engine.tts = EdgeFirst()
+    engine.tts.edge, engine.tts.second = Recorded("en"), Recorded("ro")
+    engine.tts.second_for = lambda text: "român" in text.lower() or "ceasul" in text.lower()
+    engine.tts.online = SimpleNamespace(reachable=lambda: True)
     engine._prepare_voice("What time is it?")
     engine._prepare_voice("Cât e ceasul acum?")
     assert prepared == ["en", "ro"]

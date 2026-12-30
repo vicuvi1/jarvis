@@ -16,6 +16,7 @@ from voice import live_words, my_voice
 from voice.audio import microphone_to_use
 from voice.dictation import edit_command, spoken_commands
 from voice.edge import EdgeFirst
+from voice.online_voice import OnlineVoice
 from voice.parakeet import unsure_words
 from voice.profiles import same_microphone
 from voice.speech import in_pieces, voice_prompt
@@ -107,21 +108,13 @@ def test_two_languages():
 async def test_the_other_voice_speaks_the_other_language():
     spoken = []
 
-    class Voice:
-        rate = pitch = ""
-
+    class Voice(OnlineVoice):
         def __init__(self, name):
             self.voice = name
 
         async def stream(self, text):
             spoken.append((self.voice, text))
             yield b"ed"
-
-        def resting(self):
-            return False
-
-        def answered(self):
-            pass
 
     class Service(EdgeFirst):
         async def stop_ttfb_metrics(self):

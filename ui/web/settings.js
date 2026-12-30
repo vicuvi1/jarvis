@@ -142,7 +142,7 @@ async function showVoiceRoute() {
 
 function showEdgeVoice() {
   const language = $("language").value;
-  $("edge-voice-row").hidden = $("edge-how").hidden = $("tts-engine").value === "kokoro" || !["en", "ro"].includes(language);
+  $("edge-voice-row").hidden = $("edge-how").hidden = !voiceOrder.includes("edge") || !["en", "ro"].includes(language);
   $("edge-voice").hidden = language !== "en";
   $("edge-voice-ro").hidden = language !== "ro";
 }
@@ -160,15 +160,16 @@ async function showProfile() {
 }
 
 /* A preview speaks with what the fields show and saves nothing; only calibrating saves first. */
-const PREVIEW_BUTTONS = ["cloud-sample", "preview-voice", "preview-backup", "calibrate"];
-async function soundCheck(calibrate, cloud = false, backup = false) {
-  const message = $("sound-check");
+const PREVIEW_BUTTONS = ["cloud-sample", "preview-voice", "preview-backup", "calibrate", "cartesia-preview"];
+const DRAFT_KEYS = ["voice_order", "edge_voice", "edge_voice_ro", "edge_rate", "edge_pitch", "speech_chunking", "cartesia_voice", "cartesia_voice_ro"];
+/* order: hear these voices instead of the ones in the user's order; message: where it says what happened */
+async function soundCheck(calibrate, cloud = false, backup = false, order = null, message = $("sound-check")) {
   if (calibrate) await saveSettings();
   for (const id of PREVIEW_BUTTONS) $(id).disabled = true;
   $("stop-check").hidden = false;
   message.textContent = backup ? "Preparing the backup voice..." : "Preparing the selected voice...";
-  const draft = Object.fromEntries(["tts_engine", "edge_voice", "edge_voice_ro", "edge_rate", "edge_pitch", "speech_chunking"]
-    .map((key) => [key, SAVED_BY_ITSELF[key][1]($(SAVED_BY_ITSELF[key][0]))]));
+  const draft = Object.fromEntries(DRAFT_KEYS.map((key) => [key, SAVED_BY_ITSELF[key][1]($(SAVED_BY_ITSELF[key][0]))]));
+  if (order) draft.voice_order = order;
   try {
     const result = await window.pywebview.api.sound_check(
       $("language").value, $("tts").value, chosenVoice(), calibrate, $("pronunciations").value, cloud, draft, backup);
@@ -198,7 +199,9 @@ function fillSettings() {
   fillSelect($("kokoro-voice"), Object.entries(state.kokoro_voices), state.settings.kokoro_voice);
   fillSelect($("piper-voice"), Object.entries(state.piper_voices), state.settings.piper_voice);
   showKokoroVoice();
-  fillSelect($("tts-engine"), Object.entries(state.tts_engines), state.settings.tts_engine);
+  if (state.settings.voice_order?.length) state.voice_order = state.settings.voice_order;
+  showVoiceOrder(state.voice_order);
+  fillCartesiaVoices();
   showVoiceRoute();
   fillSelect($("speech-chunking"), Object.entries(state.speech_chunkings), state.settings.speech_chunking);
   fillSelect($("edge-voice"), Object.entries(state.edge_voices), state.settings.edge_voice);
@@ -227,7 +230,7 @@ function fillSettings() {
 /* Basics names the voice; choosing another one has its own page, where you can hear it. */
 function showBasicVoice() {
   const list = state.settings.language === "ro" ? $("edge-voice-ro") : $("edge-voice");
-  $("basic-voice-now").textContent = $("edge-voice-row").hidden ? $("tts-engine").selectedOptions[0]?.textContent || ""
+  $("basic-voice-now").textContent = voiceOrder[0] !== "edge" || $("edge-voice-row").hidden ? state.voice_places[voiceOrder[0]].name
     : list.selectedOptions[0]?.textContent || "";
 }
 
@@ -246,7 +249,8 @@ const SAVED_BY_ITSELF = {
   language: ["language", picked], stt: ["stt", picked], gain: ["gain", picked], listen_mode: ["listen-mode", picked],
   trust_youtube: ["trust_youtube", ticked], trust_wikipedia: ["trust_wikipedia", ticked],
   intelligence: ["intelligence", picked], graphics: ["graphics", picked],
-  tts_engine: ["tts-engine", picked], edge_voice: ["edge-voice", picked], edge_voice_ro: ["edge-voice-ro", picked],
+  voice_order: ["voice-order", () => voiceOrder], cartesia_voice: ["cartesia-voice", picked], cartesia_voice_ro: ["cartesia-voice-ro", picked],
+  edge_voice: ["edge-voice", picked], edge_voice_ro: ["edge-voice-ro", picked],
   edge_rate: ["edge-rate", (node) => signed(node.value, "%")], edge_pitch: ["edge-pitch", (node) => signed(node.value, "Hz")],
   tts: ["tts", picked], kokoro_voice: ["kokoro-voice", picked], piper_voice: ["piper-voice", picked],
   speech_chunking: ["speech-chunking", picked], pronunciations: ["pronunciations", picked], custom_words: ["custom-words", picked],
@@ -437,6 +441,7 @@ async function openSettings(tab = "basics") {
   await Promise.all([
     loadSettingValues(), loadMicrophones(), refreshPerformance(), loadPlugins(), renderPrefs(), renderModelExtras(),
     loadSection($("corrections"), () => corrections(), renderCorrections, { what: "What you taught Jarvis" }),
+    loadSection($("cartesia-more"), () => prefs("cartesia"), showCartesia, { what: "Cartesia's voice" }),
     loadSection($("providers"), () => providers(), renderProviders, { what: "Your services" }),
     loadSection($("mcp-servers"), () => mcp_servers(), renderMcpServers, { what: "The tool servers" }),
   ]);

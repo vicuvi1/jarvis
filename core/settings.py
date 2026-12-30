@@ -11,6 +11,8 @@ except ImportError:
     winreg = None
 
 CLAUDE_KEY = "ANTHROPIC_API_KEY"
+CARTESIA_KEY = "CARTESIA_API_KEY"
+SAVED_KEYS = {CLAUDE_KEY, CARTESIA_KEY}  # pasted in the window, kept in the Windows Credential Manager
 
 DEFAULTS = {
     "input_device": None,
@@ -29,6 +31,10 @@ DEFAULTS = {
     "kokoro_voice": "bm_george_fable",
     "piper_voice": "en_US-ryan-medium",
     "tts_engine": "auto",
+    # Who speaks first, second and third (voice/speech_plan.py PLACE_NAMES). Empty: what tts_engine says.
+    "voice_order": [],
+    "cartesia_voice": "",  # the id of one of Cartesia's voices, "" for the usual one
+    "cartesia_voice_ro": "",  # for Romanian, "" for the same voice
     "edge_voice": "en-US-BrianMultilingualNeural",
     "edge_voice_ro": "ro-RO-EmilNeural",
     "edge_rate": "+10%",
@@ -168,13 +174,13 @@ class Settings:
 
 
 def env_var(name: str) -> str | None:
-    """Read an environment variable, falling back to the user's saved Windows variables. A Claude
-    key pasted in the Connect window (Windows Credential Manager) comes first.
+    """Read an environment variable, falling back to the user's saved Windows variables. A key
+    pasted in the window (SAVED_KEYS, Windows Credential Manager) comes first.
 
     `setx` saves to the registry but only programs started afterwards see it, so a Jarvis
     started from an old Explorer or terminal would otherwise miss a freshly set key.
     """
-    if name == CLAUDE_KEY and (saved := Secrets("app").get(CLAUDE_KEY)):
+    if name in SAVED_KEYS and (saved := Secrets("app").get(name)):
         return saved
     value = os.environ.get(name)
     if value or winreg is None:

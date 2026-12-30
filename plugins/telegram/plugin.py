@@ -585,7 +585,7 @@ class TelegramPlugin(BasePlugin):
         if not self.token() or chat_id is None or not text.strip():
             return False
         try:
-            audio, fmt = await speak_ogg_opus(text, self.ctx.settings.app_settings)
+            audio, fmt = await speak_ogg_opus(text, self.ctx.settings.app_settings.all())
             if not audio:
                 return False
             try:

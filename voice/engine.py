@@ -93,7 +93,7 @@ from voice.delivery import speak_names
 from voice.dictation import DictationSwitch, clean_up, edit_command, spoken_commands
 from voice.ducking import MusicDucker
 from voice.echo import EchoCancellingTransport, QuietAudio, answer_audio
-from voice.edge import EdgeVoice, LocalReplayFrame, Online, plan_speech
+from voice.edge import HOST, EdgeVoice, LocalReplayFrame, Online, plan_speech
 from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
 from voice.live_words import show_words
 from voice.my_voice import MyVoice
@@ -112,6 +112,7 @@ from voice.speech import (
     WARM_CONTEXT,
     in_pieces,
     make_tts,
+    online_voices,
     pronounce_english,
     voice_for,
     warm_phrases,
@@ -705,7 +706,6 @@ class VoiceEngine:
             pc_mic = None
         language = self.language = settings["language"]
         plan = self.speech_plan = plan_speech(settings, both)
-        edge_mode = plan.mode
         edge = EdgeVoice(plan.voice, settings["edge_rate"], settings["edge_pitch"]) if plan.voice else None
         transport = self.transport = EchoCancellingTransport(
             LocalAudioTransportParams(
@@ -750,14 +750,15 @@ class VoiceEngine:
         })
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
-        cloud = {"openai": "OpenAI gpt-4o-mini-tts", "cartesia": "Cartesia Sonic"}.get(edge_mode)
-        label = f"{edge.voice} via edge-tts ({edge_mode})" if edge else (cloud or "local only")
-        logger.info(f"Voice: {label}")
+        online = online_voices(plan, settings, edge, both)
+        logger.info("Voice: " + ", then ".join([f"{one.place} ({one.sounds()})" for one in online]
+                                               + ([] if plan.online_only else ["this PC"])))
         self.chunking = settings.get("speech_chunking", "first_clause")
         stt, tts = await asyncio.gather(
             asyncio.to_thread(make_stt, settings["stt"], self.session, language, both,
                               self._stt_words()),
-            asyncio.to_thread(make_tts, language, settings["tts"], voice_for(settings), edge, edge_mode, self.chunking),
+            asyncio.to_thread(make_tts, language, settings["tts"], voice_for(settings), online,
+                              plan.online_only, self.chunking),
         )
         if isinstance(stt, ParakeetSTTService):
             stt.on_nothing_heard = self._on_nothing_heard
@@ -766,7 +767,7 @@ class VoiceEngine:
         if both and plan.second and hasattr(tts, "second_for"):
             tts.second = EdgeVoice(plan.second, settings["edge_rate"], settings["edge_pitch"])
             tts.second_for = is_romanian if language == "en" else lambda text: not is_romanian(text)
-            tts.online = getattr(tts, "online", None) or Online()
+            tts.online = getattr(tts, "online", None) or Online(HOST)
         if hasattr(tts, "style"):
             def style():
                 prefs = self.manager.app_settings
@@ -993,8 +994,7 @@ class VoiceEngine:
             self._remote_waits()
         if self.session:
             await self.session.close()
-        for attr in ("edge", "second"):
-            voice = getattr(self.tts, attr, None)
+        for voice in {*getattr(self.tts, "order", ()), getattr(self.tts, "edge", None), getattr(self.tts, "second", None)}:
             if voice and hasattr(voice, "aclose"):
                 await voice.aclose()
         if self.brain:
@@ -1004,19 +1004,11 @@ class VoiceEngine:
         self.transcript_tap = None
 
     def _prepare_voice(self, text: str = ""):
-        """Pre-connect the online Edge TTS WebSocket in parallel while Claude thinks/streams."""
+        """Open the connection of the online voice that will speak while Claude thinks."""
         tts = self.tts
-        if not tts or self._phone_is_quiet():
+        if not tts or self._phone_is_quiet() or not hasattr(tts, "voice_for"):
             return
-        if self.speech_plan and "edge" not in self.speech_plan.places:
-            return
-        online = getattr(tts, "online", None)
-        if online and not online.reachable():
-            return
-        second = getattr(tts, "second", None)
-        second_for = getattr(tts, "second_for", None)
-        voice = second if (second and text and callable(second_for) and second_for(text)) else getattr(tts, "edge", None)
-        if voice and hasattr(voice, "prepare"):
+        if voice := tts.voice_for("", text):
             voice.prepare()
 
     def _close_audio(self):

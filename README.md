@@ -139,7 +139,8 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
   if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins. What you change is saved by itself, and the
   line at the bottom says so when the voice has to start again.
 - Voice: **edge-tts** (Microsoft's online voices, default `en-US-BrianMultilingualNeural`) speaks first, with
-  the local voice below as an automatic fallback (see "Online voice (edge-tts)").
+  the local voice below as an automatic fallback (see "Online voice (edge-tts)"). Settings → Voice puts the voices in
+  your order: which one speaks first, second and third. **Cartesia** can be one of them (see "Cartesia's voice").
 - Local voice: **Kokoro** (default) or **Piper**. Kokoro sounds more natural but starts speaking about
   0.55 s later on a CPU (Piper ~0.1 s, Kokoro ~0.65 s for the first words). Kokoro has US and
   UK voices and is English-only: in other languages Jarvis uses Piper. Its model (~120 MB with
@@ -875,6 +876,25 @@ Claude Haiku, which can call plugin tools; risky tools ask for a yes first):
 
 ## Voice and hologram settings
 
+### Cartesia's voice
+
+A natural online voice (model `sonic-3.6`). Everything is in Settings → Voice → Cartesia's voice:
+
+1. Make a free account at [play.cartesia.ai](https://play.cartesia.ai) and stay on the **Free** plan (20,000 credits a
+   month, about 27 minutes; one credit per letter; for personal use).
+2. Press **Get a free key** (play.cartesia.ai/keys), make a normal API key (not an admin key) and copy it.
+3. Paste it under **Cartesia API key** and press **Save key**. Jarvis checks it, which costs no credits, keeps it in the
+   Windows Credential Manager and lets Cartesia speak first.
+
+- **Free only** (on by default): Jarvis counts the letters it sends, stops 1,000 credits early and lets your next voice
+  speak until the credits renew. Set the day they renew as Cartesia's page shows it; Jarvis starts again a day later.
+  Jarvis can't see your balance or your plan with a normal key. What you use elsewhere isn't counted; when Cartesia
+  itself says the credits are used up, the next voice speaks too. On the Free plan Cartesia can't charge you at all.
+- **When it can't speak** (no internet, a refused key, no sound within 1.2 seconds), the next voice in your order says the
+  same sentence and the rest of that answer. The next answer tries Cartesia again.
+- The phone, Telegram and calls use the same order and count as well.
+- `CARTESIA_API_KEY` as an environment variable still works; a pasted key goes first.
+
 ### Online voice (edge-tts)
 
 Jarvis speaks with edge-tts (`pip install edge-tts`, already in the project's dependencies) and
@@ -888,17 +908,18 @@ so you can still talk over Jarvis as before. What Jarvis says is sent to Microso
   of that reply (written to the log as `edge-tts failed (...)`). The next reply tries edge-tts
   again; after two failures in a row it waits two minutes first. A quick check of `speech.platform.bing.com` (≤ 0.5 s, in the background, at most every
   30 s) sends an offline PC straight to the local voice.
-- **Settings** (Settings → Jarvis's voice, saved in `data/jarvis.db`):
+- **Settings** (Settings → Voice → Jarvis's voice, saved in `data/jarvis.db`):
 
   | Setting | Values | Default |
   |---|---|---|
-  | `tts_engine` | `auto` (edge-tts, local fallback), `edge` (online only, a failure is shown as an error), `kokoro` (local only, as before) | `auto` |
+  | `voice_order` | who speaks first, second, third: `cartesia`, `edge`, `openai` (with its key), `local` (nothing comes after it) | empty: what `tts_engine` says |
+  | `tts_engine` | counts only while no order is saved: `auto` (edge-tts, local fallback), `edge` (online only, a failure is shown as an error), `kokoro` (local only, as before) | `auto` |
   | `edge_voice` | English voice, e.g. `en-GB-RyanNeural`, `en-US-AndrewNeural` | `en-US-BrianMultilingualNeural` |
   | `edge_voice_ro` | `ro-RO-EmilNeural` or `ro-RO-AlinaNeural`, used when the language is Romanian ("speak Romanian") | `ro-RO-EmilNeural` |
   | `edge_rate` | speed, `+10%`, `-5%` | `+0%` |
   | `edge_pitch` | pitch, `+5Hz`, `-10Hz` | `+0Hz` |
 
-  The environment variable `TTS_ENGINE=edge|kokoro|auto` overrides `tts_engine`
+  The environment variable `TTS_ENGINE=edge|kokoro|auto` narrows the order
   (`setx TTS_ENGINE kokoro`, then restart Jarvis). Other languages than English and Romanian
   use the local voice.
 - **Kokoro's colour** (mood blend, pauses, room) applies only when Kokoro speaks. Romanian has no

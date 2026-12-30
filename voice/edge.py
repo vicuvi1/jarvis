@@ -1,4 +1,5 @@
-"""edge-tts (Microsoft Edge's online voices) speaks first; the local voice takes over when it fails.
+"""Online voices speak in the user's order; the next one takes over when one fails, the local voice last.
+Here: EdgeFirst, which does that for every online voice, and edge-tts (Microsoft Edge's online voices).
 
 edge-tts sends MP3 in small pieces. We decode each piece as it arrives (PyAV), so the first
 words play while the rest of the sentence is still on its way. By default the reply reaches
@@ -9,7 +10,6 @@ clause goes ahead on its own (PhraseAggregator).
 import asyncio
 import math
 import re
-import socket
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -22,33 +22,42 @@ import numpy as np
 from loguru import logger
 from pipecat.frames.frames import ErrorFrame, TTSAudioRawFrame, TTSSpeakFrame
 
-from core.settings import env_var
 from voice.delivery import spoken_english
+from voice.online_voice import (
+    FIRST_AUDIO_TIMEOUT,
+    GAP_TIMEOUT,
+    SAMPLE_RATE,
+    FirstAudioTimeout,
+    Online,
+    OnlineVoice,
+    Refused,
+    StallTimeout,
+)
 from voice.speech_plan import (  # noqa: F401 - also for those who import them from here
     EDGE_VOICES,
     EDGE_VOICES_RO,
-    TTS_ENGINES,
     SpeechPlan,
     edge_voice_for,
-    engine_choice,
     plan_speech,
 )
 
 RATE = re.compile(r"[+-][0-9]{1,3}%")
 PITCH = re.compile(r"[+-][0-9]{1,3}Hz")
-SAMPLE_RATE = 24000
-# No audio this long after asking (metadata doesn't count) and the local voice speaks instead.
-FIRST_AUDIO_TIMEOUT = 2.5
-# Audio had started, then nothing for this long: the phrase is cut (a stall).
-GAP_TIMEOUT = 3.0
 # The first phrase of a reply is a race (phase 4 of the reliability plan): the local voice starts to make it
 # LOCAL_STARTS_AFTER seconds after the online one was asked, and speaks it when that one has no sound within PATIENCE.
+# Those are edge-tts's numbers. Another online voice gets its own patience, and the local voice starts LOCAL_NEEDS
+# seconds before that is over.
 LOCAL_STARTS_AFTER = 0.1
 PATIENCE = 0.5
+LOCAL_NEEDS = 0.4
+# When another online voice is next, nothing is made ahead of time (it would cost its credits), and
+# changing voices takes a while too: the one asked gets at least this long.
+ONLINE_PATIENCE = 1.2
 # Sound below this is silence (the online voices start with 0.13 to 0.2 s of it); a little is kept.
 QUIET_LEVEL = 100
 KEPT_SILENCE = 0.03
-KEPT_LOCAL_CONTEXTS = 64
+KEPT_CONTEXTS = 64
+ALL_VOICES = 99  # every online voice of a reply dropped out
 # Why a phrase wasn't spoken by the online voice, as said in the window and the log.
 FAILURES = {
     "timeout": "no audio in time",
@@ -56,36 +65,11 @@ FAILURES = {
     "stall": "it stopped mid-sentence",
     "no_audio": "it sent no audio",
     "error": "connection error",
+    "key": "it refused the key",
+    "used_up": "its free amount is used up",
     "local_failed": "the local voice failed too",
 }
 HOST = "speech.platform.bing.com"
-CHECK_EVERY = 30
-
-
-def available_tts_engines() -> dict:
-    """TTS engines to show in settings: cloud APIs only when their keys are set."""
-    engines = dict(TTS_ENGINES)
-    if not env_var("OPENAI_API_KEY"):
-        engines.pop("openai", None)
-    if not env_var("CARTESIA_API_KEY"):
-        engines.pop("cartesia", None)
-    return engines
-
-
-def edge_for(settings: dict) -> tuple["EdgeVoice | None", str]:
-    """The edge-tts voice to speak with first (None: local, OpenAI, or Cartesia) and the mode."""
-    plan = plan_speech(settings)
-    if plan.voice is None:
-        return None, plan.mode
-    return EdgeVoice(plan.voice, settings["edge_rate"], settings["edge_pitch"]), plan.mode
-
-
-class FirstAudioTimeout(TimeoutError):
-    """No audio came within FIRST_AUDIO_TIMEOUT of asking."""
-
-
-class StallTimeout(TimeoutError):
-    """Audio had started, then nothing more came for GAP_TIMEOUT."""
 
 
 class Slower(TimeoutError):
@@ -126,14 +110,15 @@ def without_silence(pcm: bytes) -> bytes:
 class HeadStart:
     """The local voice makes a phrase while the online one is asked for it, in case that one is slow."""
 
-    def __init__(self, frames):
+    def __init__(self, frames, starts_after: float | None = None):
         self.queue = asyncio.Queue()
         self.has_sound = asyncio.Event()
+        self.starts_after = LOCAL_STARTS_AFTER if starts_after is None else starts_after
         self.task = asyncio.ensure_future(self._make(frames))
 
     async def _make(self, frames):
         try:
-            await asyncio.sleep(LOCAL_STARTS_AFTER)
+            await asyncio.sleep(self.starts_after)
             async with aclosing(frames):
                 async for frame in frames:
                     self.queue.put_nowait(frame)
@@ -152,13 +137,13 @@ class HeadStart:
         await asyncio.gather(self.task, return_exceptions=True)
 
 
-async def unless_slower(pieces, local: HeadStart):
-    """The online voice's pieces. Raises Slower when it has no sound within PATIENCE and the local
+async def unless_slower(pieces, local: HeadStart, patience: float | None = None):
+    """The online voice's pieces. Raises Slower when it has no sound within its patience and the local
     voice does."""
     first = asyncio.ensure_future(anext(pieces, None))
     ready = asyncio.ensure_future(local.has_sound.wait())
     try:
-        await asyncio.wait({first}, timeout=PATIENCE)
+        await asyncio.wait({first}, timeout=PATIENCE if patience is None else patience)
         await asyncio.wait({first, ready}, return_when=asyncio.FIRST_COMPLETED)
         if not first.done():
             raise Slower
@@ -172,20 +157,32 @@ async def unless_slower(pieces, local: HeadStart):
         piece = await anext(pieces, None)
 
 
+async def starts_within(pieces, secs: float):
+    """The online voice's pieces. Raises FirstAudioTimeout when the first one takes longer than secs."""
+    try:
+        piece = await asyncio.wait_for(anext(pieces, None), secs)
+    except TimeoutError:
+        raise FirstAudioTimeout from None
+    while piece is not None:
+        yield piece
+        piece = await anext(pieces, None)
+
+
 WARM_SOCKET_MAX_AGE = 18.0
 WARM_MAX_BYTES = 3000
-MISSES_BEFORE_REST = 2  # phrases in a row without any audio
-REST_SECS = 120.0
 FIRST_CLAUSE = re.compile(r"(?:\S+\s+){2,9}?\S*[,;:—]\s+")
 _ORIG_COMMUNICATE = edge_tts.Communicate
 
 
-class EdgeVoice:
+class EdgeVoice(OnlineVoice):
     """One edge-tts voice with its rate ("+10%") and pitch ("-5Hz").
 
     Call prepare() when a turn starts so the TLS + WebSocket handshake and speech.config
     finish in parallel while Claude streams its first words, saving ~400-900 ms per reply.
     """
+
+    place = "edge"
+    patience = None  # PATIENCE
 
     def __init__(self, voice: str, rate: str = "+0%", pitch: str = "+0Hz"):
         self.voice = voice
@@ -194,8 +191,9 @@ class EdgeVoice:
         self._connector: aiohttp.TCPConnector | None = None
         self._session: aiohttp.ClientSession | None = None
         self._warm_task: asyncio.Task | None = None
-        self.misses = 0
-        self.rests_until = 0.0
+
+    def sounds(self, text: str = "") -> str:
+        return f"{self.voice} {self.rate} {self.pitch}"
 
     def _get_connector(self) -> aiohttp.TCPConnector:
         if self._connector is None or self._connector.closed:
@@ -355,20 +353,6 @@ class EdgeVoice:
             await self._connector.close()
             self._connector = None
 
-    def resting(self) -> bool:
-        """This voice gave nothing several times in a row; another voice speaks for a while."""
-        return time.monotonic() < self.rests_until
-
-    def answered(self):
-        self.misses = 0
-
-    def missed(self):
-        """No audio at all. Some of Microsoft's voices do this for hours, and each time the user
-        would wait FIRST_AUDIO_TIMEOUT for nothing."""
-        self.misses += 1
-        if self.misses >= MISSES_BEFORE_REST:
-            self.rests_until = time.monotonic() + REST_SECS
-
     async def stream(self, text: str):
         """Yield PCM pieces (16-bit mono, SAMPLE_RATE) as they arrive. Raises FirstAudioTimeout
         when no audio came FIRST_AUDIO_TIMEOUT seconds after asking (word timings don't count),
@@ -436,58 +420,34 @@ def first_clause(text: str) -> list[str]:
     return [text]
 
 
-class Online:
-    """Remembers whether an online speech server can be reached, checked in the background at
-    most every CHECK_EVERY seconds, so an offline PC goes straight to the local voice."""
-
-    def __init__(self, host: str = HOST):
-        self.host = host
-        self.ok = True
-        self.checked = 0.0
-        self.task = None
-
-    def reachable(self) -> bool:
-        if time.monotonic() - self.checked > CHECK_EVERY:
-            self.check()
-        return self.ok
-
-    def check(self):
-        if self.task is None or self.task.done():
-            self.checked = time.monotonic()
-            self.task = asyncio.get_running_loop().create_task(asyncio.to_thread(self._probe))
-
-    def _probe(self):
-        try:
-            socket.create_connection((self.host, 443), timeout=0.5).close()
-            self.ok = True
-        except OSError:
-            self.ok = False
-
-
 class EdgeFirst:
-    """Mixin before a local TTS service (Kokoro or Piper): edge-tts speaks each phrase first.
+    """Mixin before a local TTS service (Kokoro or Piper): the online voices speak each phrase first, in
+    the user's order (order), edge-tts alone when no order is given.
 
-    "auto": the first phrase of a reply is asked from both, and the local voice speaks it when the
-    online one is slow (HeadStart). When edge-tts fails before any audio or the PC is offline, the local
-    voice speaks that same phrase once, and the rest of that reply. When it breaks off after some
-    audio, nothing is repeated by itself: on_speech_failed offers the cut phrase for a local
-    replay (LocalReplayFrame), and the rest of that reply is local. The next reply tries
-    edge-tts again. "edge": no local voice, a failure is an error. Without an EdgeVoice the
-    local voice speaks, unchanged. A Stop cancels the generator: no fallback, no retry.
+    When a voice fails before any audio, is offline or may not be used (used-up credits), the next one
+    speaks that same phrase once, and the rest of that reply: a reply doesn't go back to an earlier voice,
+    the next reply tries them all again. Before the local voice's turn the first phrase of a reply is asked
+    from both, and the local one speaks it when the online one is slow (HeadStart). When a voice breaks off after
+    some audio, nothing is repeated by itself: on_speech_failed offers the cut phrase for a local
+    replay (LocalReplayFrame). online_only: the local voice never speaks, a failure of the last voice is
+    an error. Without an online voice the local one speaks, unchanged. A Stop cancels the generator: no
+    fallback, no retry.
     """
 
+    # The online voices in the user's order. () means only edge, the edge-tts voice, which is also in order.
+    order: tuple[OnlineVoice, ...] = ()
     edge: EdgeVoice | None = None
-    # Setting both_languages: this voice speaks what second_for(text) says is in the other language.
+    # Setting both_languages: this voice speaks for edge what second_for(text) says is in the other language.
     second: EdgeVoice | None = None
     second_for: Callable[[str], bool] = staticmethod(lambda text: False)
-    edge_mode = "auto"
-    online: Online | None = None
+    online_only = False
+    online: Online | None = None  # edge-tts's server; the other voices know their own
     # (context_id, text, category, replay): a phrase the user may have heard only in part, or
     # not at all. Called once per affected phrase; text stays in memory only.
     on_speech_failed: Callable | None = None
-    # For the timing log: who spoke the last piece ("edge", or None for the local voice) and
-    # why the local voice spoke instead (offline, timeout, slower, stall, no_audio, error,
-    # earlier_failure, local_failed; "" if not).
+    # For the timing log: who spoke the last piece ("edge", "cartesia", "openai", or None for the local
+    # voice) and why it wasn't the voice before it (offline, timeout, slower, stall, no_audio, error,
+    # key, used_up, earlier_failure, local_failed; "" if not).
     last_voice: str | None = None
     fallback = ""
     # False while a phrase is being spoken, and when it was cut: never cache it.
@@ -495,16 +455,16 @@ class EdgeFirst:
     _replaying = False
     _begun = ""  # the reply (context) that already has its first phrase
 
-    def _local_contexts(self) -> OrderedDict:
-        """Contexts the local voice speaks: after a failure, and replays."""
-        if "_locals" not in self.__dict__:
-            self._locals = OrderedDict()
-        return self._locals
+    def _dropped(self) -> OrderedDict:
+        """How many of the online voices each reply (context) has left behind."""
+        if "_left_behind" not in self.__dict__:
+            self._left_behind = OrderedDict()
+        return self._left_behind
 
-    def keep_local(self, context_id: str):
-        contexts = self._local_contexts()
-        contexts[context_id] = True
-        while len(contexts) > KEPT_LOCAL_CONTEXTS:
+    def drop(self, context_id: str, voices: int):
+        contexts = self._dropped()
+        contexts[context_id] = voices
+        while len(contexts) > KEPT_CONTEXTS:
             contexts.popitem(last=False)
 
     async def process_frame(self, frame, direction=None):
@@ -519,50 +479,72 @@ class EdgeFirst:
 
     async def on_turn_context_created(self, context_id: str):
         if self._replaying:
-            self.keep_local(context_id)
+            self.drop(context_id, ALL_VOICES)
         await super().on_turn_context_created(context_id)
 
-    def why_local(self, context_id: str) -> str:
+    def why_local(self, context_id: str, text: str = "") -> str:
         """Why the local voice speaks a piece: "" when it is simply the chosen voice."""
-        if (self.edge is None and self.second is None) or context_id == "warm-up":
+        voices = [*self.voices_for(""), *([self.second] if self.second else [])]
+        if not voices or context_id == "warm-up":
             return ""
-        failed_before = context_id in self._local_contexts() or any(
-            voice and voice.resting() for voice in (self.edge, self.second))
-        return "earlier_failure" if failed_before else "offline"
+        if context_id in self._dropped() or any(voice.resting() for voice in voices):
+            return "earlier_failure"
+        return "offline" if voices[0].can_say(text) else "used_up"
 
-    def voice_for_text(self, text: str) -> EdgeVoice | None:
-        if self.second and text and self.second_for(text):
-            return self.second
-        return self.edge
+    def voices_for(self, text: str) -> list[OnlineVoice]:
+        """The online voices in the user's order, edge-tts with the voice for the text's language."""
+        edge = self.second if self.second and text and self.second_for(text) else self.edge
+        return [voice for voice in (edge if one is self.edge else one for one in self.order or (self.edge,)) if voice]
+
+    def ready(self, voice: OnlineVoice) -> bool:
+        server = voice.online or self.online
+        return not voice.resting() and not (server and not server.reachable())
+
+    def voice_for(self, context_id: str, text: str) -> OnlineVoice | None:
+        """The first online voice that may and can speak this piece, or None for the local voice."""
+        if context_id == "warm-up":
+            return None
+        voices = [voice for voice in self.voices_for(text)[self._dropped().get(context_id, 0):] if voice.can_say(text)]
+        ready = next((voice for voice in voices if self.ready(voice)), None)
+        return ready or (voices[-1] if voices and self.online_only else None)
 
     def speaker(self, context_id: str, text: str = "") -> str:
-        """Who speaks this piece: "edge:<voice> <rate> <pitch>" or "local"."""
-        voice = self.voice_for_text(text)
-        if voice is None or context_id == "warm-up":
-            return "local"
-        if self.edge_mode != "edge" and (context_id in self._local_contexts() or voice.resting()
-                                         or (self.online and not self.online.reachable())):
-            return "local"
-        return f"edge:{voice.voice} {voice.rate} {voice.pitch}"
+        """Who speaks this piece: "<place>:<everything that changes the sound>" or "local"."""
+        voice = self.voice_for(context_id, text)
+        return f"{voice.place}:{voice.sounds(text)}" if voice else "local"
 
     async def run_tts(self, text: str, context_id: str):
-        voice = self.voice_for_text(text)
-        if voice is None:
-            async with aclosing(super().run_tts(text, context_id)) as frames:
-                async for frame in frames:
-                    yield frame
-            return
-        if self.speaker(context_id, text) == "local":
-            self.last_voice, self.fallback = None, self.why_local(context_id)
-            async for frame in self._speak_locally(text, context_id):
+        if self.voices_for(text):
+            speaking = self._speak(text, context_id)
+        else:
+            speaking = super().run_tts(text, context_id)
+        async with aclosing(speaking) as frames:
+            async for frame in frames:
+                yield frame
+
+    async def _speak(self, text: str, context_id: str, failed: str = ""):
+        """The first voice that can speaks the phrase. failed: why the voice before it couldn't."""
+        voice = self.voice_for(context_id, text)
+        if voice is None and self.online_only:
+            self.last_voice, self.fallback = None, failed or self.why_local(context_id, text)
+            async for frame in self._nobody(text, context_id, self.fallback):
                 yield frame
             return
-        self.last_voice, self.fallback = "edge", ""
+        if voice is None:
+            self.last_voice, self.fallback = None, failed or self.why_local(context_id, text)
+            async for frame in self._speak_locally(text, context_id, self._local_frames(text, context_id, bool(failed))):
+                yield frame
+            return
+        self.last_voice, self.fallback = voice.place, failed
         self.phrase_complete = False
-        first, self._begun = context_id != self._begun, context_id
+        if position := self.voices_for(text).index(voice):
+            self.drop(context_id, position)
+        first, self._begun = context_id != self._begun or bool(failed), context_id
         local = None
-        if first and self.races(context_id, text):
-            local = HeadStart(self._local_frames(text, context_id, from_online=True))
+        if first and self.races(voice, context_id, text):
+            patience = PATIENCE if voice.patience is None else voice.patience
+            local = HeadStart(self._local_frames(text, context_id, from_online=True),
+                              max(LOCAL_STARTS_AFTER, patience - LOCAL_NEEDS))
         try:
             async with aclosing(self._speak_online(voice, text, context_id, first, local)) as frames:
                 async for frame in frames:
@@ -571,18 +553,31 @@ class EdgeFirst:
             if local:
                 await local.stop()
 
-    def races(self, context_id: str, text: str) -> bool:
-        """Whether both voices get the first phrase of a reply. Not when only the online voice may
-        speak, for a phrase made ahead of time, or for words the local voice can't say well."""
-        return (self.edge_mode != "edge" and not context_id.startswith("warm-up")
+    def next_online(self, voice: OnlineVoice, text: str) -> bool:
+        """Whether another online voice could take this phrase over."""
+        voices = self.voices_for(text)
+        return any(self.ready(one) and one.can_say(text) for one in voices[voices.index(voice) + 1:])
+
+    def races(self, voice: OnlineVoice, context_id: str, text: str) -> bool:
+        """Whether the local voice makes the first phrase of a reply too. Not when it may not speak or another
+        online voice is next, for a phrase made ahead of time, or for words it can't say well."""
+        return (not self.online_only and not context_id.startswith("warm-up") and not self.next_online(voice, text)
                 and not (self.second and self.second_for(text)))
 
-    async def _speak_online(self, voice: EdgeVoice, text: str, context_id: str, first: bool,
+    def _within(self, voice: OnlineVoice, pieces, text: str, first: bool, local: HeadStart | None):
+        """The voice's pieces, given up when they start too late for a voice that waits behind it."""
+        if local:
+            return unless_slower(pieces, local, voice.patience)
+        if first and self.next_online(voice, text):
+            return starts_within(pieces, max(ONLINE_PATIENCE, voice.patience or 0))
+        return pieces
+
+    async def _speak_online(self, voice: OnlineVoice, text: str, context_id: str, first: bool,
                             local: HeadStart | None):
         started = False
         try:
             async with (aclosing(voice.stream(text)) as online,
-                        aclosing(unless_slower(online, local) if local else online) as pieces):
+                        aclosing(self._within(voice, online, text, first, local)) as pieces):
                 async for pcm in pieces:
                     if not started:
                         if first and not (pcm := without_silence(pcm)):
@@ -602,29 +597,44 @@ class EdgeFirst:
             category = "stall"
         except TimeoutError:
             category = "stall" if started else "timeout"
-        except Exception:  # noqa: BLE001 - any failure means: use the local voice
+        except Refused as refused:
+            category = refused.category
+        except Exception:  # noqa: BLE001 - any failure means: use the next voice
             category = "error"
         self.fallback = category
         if not started:
             voice.missed()
-        if self.online:
-            self.online.check()
-        if self.edge_mode == "edge":
-            logger.warning(f"edge-tts failed: {category}")
-            self._report(context_id, text, category, replay=False)
-            yield ErrorFrame(error=f"The online voice failed ({FAILURES[category]}).")
+        if server := voice.online or self.online:
+            server.check()
+        voices = self.voices_for(text)
+        position = voices.index(voice) + 1
+        if self.online_only and not any(one.can_say(text) for one in voices[position:]):
+            async for frame in self._nobody(text, context_id, category):
+                yield frame
             return
-        self.keep_local(context_id)
-        self.last_voice = None
+        self.drop(context_id, position)
         if started:
-            logger.warning(f"edge-tts failed after audio: {category}; the rest is local")
-            self._report(context_id, text, category, replay=True)
+            logger.warning(f"The {voice.place} voice failed after audio: {category}; another voice speaks the rest")
+            self.last_voice = None
+            self._report(context_id, text, category, replay=not self.online_only)
             return
-        logger.log("INFO" if category == "slower" else "WARNING",
-                   f"edge-tts gave no audio: {category}; the local voice speaks it")
-        frames = local.frames() if local else self._local_frames(text, context_id, from_online=True)
-        async for frame in self._speak_locally(text, context_id, frames):
-            yield frame
+        logger.log("INFO" if category in ("slower", "used_up") else "WARNING",
+                   f"The {voice.place} voice gave no audio: {category}; the next voice speaks it")
+        if local:
+            self.last_voice = None
+            spoken = self._speak_locally(text, context_id, local.frames())
+        else:
+            spoken = self._speak(text, context_id, category)
+        async with aclosing(spoken) as frames:
+            async for frame in frames:
+                yield frame
+
+    async def _nobody(self, text: str, context_id: str, category: str):
+        """No voice is left that may speak: the answer stays written, and the window says why."""
+        logger.warning(f"The online voice failed: {category}")
+        self.phrase_complete = False
+        self._report(context_id, text, category, replay=False)
+        yield ErrorFrame(error=f"The online voice failed ({FAILURES.get(category, category)}).")
 
     async def _local_frames(self, text: str, context_id: str, from_online: bool = False):
         """The local voice's sound for a phrase, a long one in two parts so that it starts sooner."""

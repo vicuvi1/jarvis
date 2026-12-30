@@ -734,18 +734,18 @@
         </section>
         <section class="card" data-tab="voice">
           <h3>Jarvis's voice</h3>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Which voice speaks</span><span class="note">The online voices sound best. The voice on this PC takes over when they are offline or slow. This is only about the voice: speech recognition, the AI and tools have their own settings.</span></span>
-            <select id="tts-engine"></select>
-          </label>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">Which voice speaks</span><span class="note">When the first one is offline, slow or used up, the next one takes over. The voice on this PC always works, so nothing comes after it. This is only about the voice: speech recognition, the AI and tools have their own settings.</span></span>
+            <span class="voice-order" id="voice-order"></span>
+          </div>
           <div class="note" id="voice-route" role="status"></div>
           <label class="setting" id="edge-voice-row">
-            <span class="setting-text"><span class="setting-title">Online voice</span></span>
+            <span class="setting-text"><span class="setting-title">Microsoft's voice</span></span>
             <select id="edge-voice"></select>
             <select id="edge-voice-ro"></select>
           </label>
           <div class="setting" id="edge-how">
-            <span class="setting-text"><span class="setting-title">Speed and pitch</span><span class="note">Of the online voice.</span></span>
+            <span class="setting-text"><span class="setting-title">Speed and pitch</span><span class="note">Of Microsoft's voice.</span></span>
             <span class="sliders">
               <label>Speed <input id="edge-rate" type="range" min="-50" max="50" step="5"><output id="edge-rate-now"></output></label>
               <label>Pitch <input id="edge-pitch" type="range" min="-30" max="30" step="5"><output id="edge-pitch-now"></output></label>
@@ -764,6 +764,42 @@
             <button type="button" id="preview-voice" class="secondary small">Preview selected voice</button>
             <button type="button" id="preview-backup" class="secondary small">Preview backup voice</button>
             <button type="button" id="cloud-sample" class="secondary small" hidden>Compare Deepgram (paid)</button>
+          </div>
+        </section>
+        <section class="card" data-tab="voice" id="cartesia">
+          <h3>Cartesia's voice</h3>
+          <p class="note">A natural online voice (Sonic 3.6). Its Free plan has 20,000 credits a month: about 27 minutes of speech, one credit per letter.</p>
+          <form class="setting setting-wide" id="cartesia-key-form">
+            <span class="setting-text"><span class="setting-title">Cartesia API key</span><span class="note" id="cartesia-key-now"></span></span>
+            <span class="cartesia-key">
+              <input id="cartesia-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk_car_…" aria-label="Cartesia API key">
+              <button type="submit" id="cartesia-save" class="secondary small">Save key</button>
+              <button type="button" class="secondary small" data-page="cartesia">Get a free key</button>
+              <button type="button" id="cartesia-remove" class="secondary small" hidden>Remove key</button>
+            </span>
+            <span class="note" id="cartesia-note" role="status"></span>
+          </form>
+          <div id="cartesia-more" hidden>
+            <div class="setting">
+              <span class="setting-text"><span class="setting-title">Cartesia's voice for you</span><span class="note" id="cartesia-voices-note">The first ones are those Cartesia recommends.</span></span>
+              <span class="cartesia-voices">
+                <label>English <select id="cartesia-voice"></select></label>
+                <label>Romanian <select id="cartesia-voice-ro"></select></label>
+              </span>
+            </div>
+            <label class="setting">
+              <span class="setting-text"><span class="setting-title">Free only</span><span class="note">Cartesia speaks only while the free credits last. Then your next voice takes over, until they renew. Stay on Cartesia's Free plan too: it can't charge you at all.</span></span>
+              <span class="switch"><input id="cartesia-free" type="checkbox"><span class="track"></span></span>
+            </label>
+            <div class="setting">
+              <span class="setting-text"><span class="setting-title">Free credits left</span><span class="note" id="cartesia-left" role="status"></span></span>
+              <span class="setting-actions"><button type="button" class="secondary small" data-page="cartesia_plan">See it at Cartesia</button></span>
+            </div>
+            <label class="setting">
+              <span class="setting-text"><span class="setting-title">They renew on day</span><span class="note">The day of the month your plan began, as Cartesia's page shows it. Jarvis starts again a day later, to be sure.</span></span>
+              <select id="cartesia-day"></select>
+            </label>
+            <div class="setting-actions"><button type="button" id="cartesia-preview" class="secondary small">Preview Cartesia's voice</button><span class="note" id="cartesia-heard" role="status"></span></div>
           </div>
         </section>
         <section class="card" data-tab="voice">
@@ -817,7 +853,7 @@
         </details>
         <details class="card settings-more" data-tab="voice">
           <summary>Where your words go<small>What stays on this PC and what is sent</small></summary>
-          <p class="note">Parakeet, Whisper and Moonshine turn speech into text on this PC; Deepgram sends your voice online. The text then goes to the AI service you chose (Claude unless you picked another), also in private chat. The online voice sends Jarvis's spoken words to Microsoft; the local voices run on this PC. Recordings and text history stay on this PC: choose what is kept in the talk log.</p>
+          <p class="note">Parakeet, Whisper and Moonshine turn speech into text on this PC; Deepgram sends your voice online. The text then goes to the AI service you chose (Claude unless you picked another), also in private chat. An online voice sends Jarvis's spoken words to its company: Microsoft, Cartesia or OpenAI, only those in your order. The local voices run on this PC. Recordings and text history stay on this PC: choose what is kept in the talk log.</p>
         </details>
         <header class="settings-head" data-tab="alerts"><h3>Alerts</h3><p class="note">What Jarvis tells you by itself, and where.</p></header>
         <section class="card alert-card" data-tab="alerts">
@@ -1682,6 +1718,7 @@
   <script src="stage.js"></script>
   <script src="sections.js"></script>
   <script src="settings.js"></script>
+  <script src="voices.js"></script>
   <script src="glass.js"></script>
   <script src="activity.js"></script>
   <script src="spending.js"></script>

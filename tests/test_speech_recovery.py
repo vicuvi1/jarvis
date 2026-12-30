@@ -76,7 +76,7 @@ class Local:
 class Voice(ReplyCache, EdgeFirst, Local):
     def __init__(self, *steps, mode="auto"):
         super().__init__()
-        self.edge, self.edge_mode = ScriptedEdge(*steps), mode
+        self.edge, self.online_only = ScriptedEdge(*steps), mode == "edge"
         self.online = SimpleNamespace(reachable=lambda: True, check=lambda: None)
         self.failures = []
         self.on_speech_failed = lambda *failure: self.failures.append(failure)

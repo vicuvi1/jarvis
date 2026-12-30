@@ -3,8 +3,9 @@ from types import SimpleNamespace
 from pipecat.frames.frames import ErrorFrame, TTSAudioRawFrame
 
 from voice import edge, speech_plan
-from voice.edge import EdgeFirst, EdgeVoice, edge_for, edge_voice_for, engine_choice
+from voice.edge import EdgeFirst, EdgeVoice, edge_voice_for
 from voice.reply_cache import ReplyCache
+from voice.speech_plan import allowed_order, plan_speech, voice_places
 
 SETTINGS = {"language": "en", "tts_engine": "auto", "edge_voice": "en-GB-RyanNeural",
             "edge_voice_ro": "ro-RO-AlinaNeural", "edge_rate": "+10%", "edge_pitch": "-5Hz"}
@@ -42,7 +43,7 @@ class Local:
 class Voice(ReplyCache, EdgeFirst, Local):
     def __init__(self, mode="auto", reachable=True):
         super().__init__()
-        self.edge, self.edge_mode = StandInEdge(), mode
+        self.edge, self.online_only = StandInEdge(), mode == "edge"
         self.online = SimpleNamespace(reachable=lambda: reachable, check=lambda: None)
 
     async def say(self, text, context="reply-1"):
@@ -116,13 +117,12 @@ def test_settings_choose_the_voice_and_the_engine(monkeypatch):
     assert edge_voice_for(SETTINGS) == "en-GB-RyanNeural"
     assert edge_voice_for(SETTINGS | {"language": "ro"}) == "ro-RO-AlinaNeural"
     assert edge_voice_for(SETTINGS | {"language": "de"}) is None
-    voice, mode = edge_for(SETTINGS)
-    assert (voice.rate, voice.pitch, mode) == ("+10%", "-5Hz", "auto")
-    assert edge_for(SETTINGS | {"tts_engine": "kokoro"})[0] is None
+    assert plan_speech(SETTINGS).voice == "en-GB-RyanNeural" and plan_speech(SETTINGS).places == ("edge", "local")
+    assert plan_speech(SETTINGS | {"tts_engine": "kokoro"}).voice is None
     monkeypatch.setenv("TTS_ENGINE", "kokoro")
-    assert engine_choice("auto")[0] == "kokoro"
+    assert allowed_order(("edge", "local"))[0] == ("local",)
     monkeypatch.setenv("TTS_ENGINE", "nonsense")
-    assert engine_choice("edge") == ("edge", "")
+    assert allowed_order(("edge",)) == (("edge",), "")
 
 
 def test_bad_rate_and_pitch_fall_back_to_normal():
@@ -131,27 +131,24 @@ def test_bad_rate_and_pitch_fall_back_to_normal():
     assert edge.RATE.fullmatch("-20%") and edge.PITCH.fullmatch("+5Hz")
 
 
-def test_openai_tts_is_offered_only_with_a_key(monkeypatch):
+def test_openai_is_offered_only_with_a_key_and_cartesia_always(monkeypatch):
     monkeypatch.delenv("TTS_ENGINE", raising=False)
 
     def keys(have):
-        for module in (edge, speech_plan):
-            monkeypatch.setattr(module, "env_var", lambda name: "key" if name == have else None)
+        monkeypatch.setattr(speech_plan, "env_var", lambda name: "key" if name == have else None)
 
     keys(None)
-    assert "openai" not in edge.available_tts_engines()
-    assert "cartesia" not in edge.available_tts_engines()
+    assert set(voice_places()) == {"edge", "cartesia", "local"} and not voice_places()["cartesia"]["ready"]
     # Without its key a service is replaced by the voice on this PC, never by another company's
     # online voice (voice settings 02; it used to become "auto", which is edge-tts).
-    assert edge_for(SETTINGS | {"tts_engine": "openai"}) == (None, "kokoro")
-    assert edge_for(SETTINGS | {"tts_engine": "cartesia"}) == (None, "kokoro")
+    assert plan_speech(SETTINGS | {"tts_engine": "openai"}).places == ("local",)
+    assert plan_speech(SETTINGS | {"tts_engine": "cartesia"}).places == ("local",)
     keys("OPENAI_API_KEY")
-    assert "openai" in edge.available_tts_engines()
-    assert "cartesia" not in edge.available_tts_engines()
-    assert edge_for(SETTINGS | {"tts_engine": "openai"}) == (None, "openai")
+    assert voice_places()["openai"]["ready"]
+    assert plan_speech(SETTINGS | {"tts_engine": "openai"}).places == ("openai", "local")
     keys("CARTESIA_API_KEY")
-    assert "cartesia" in edge.available_tts_engines()
-    assert edge_for(SETTINGS | {"tts_engine": "cartesia"}) == (None, "cartesia")
+    assert voice_places()["cartesia"]["ready"] and "openai" not in voice_places()
+    assert plan_speech(SETTINGS | {"tts_engine": "cartesia"}).places == ("cartesia", "local")
 
 
 async def test_an_online_clip_is_keyed_by_the_online_voice_only(tmp_path):
