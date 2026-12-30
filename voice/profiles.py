@@ -16,9 +16,10 @@ from voice.audio import (
     judge_microphone,
     peak_dbfs,
 )
+from voice.cartesia import RECOMMENDED
 from voice.delivery import dictionary, speak_names
 from voice.edge import FAILURES, EdgeVoice
-from voice.speech import PIPER_VOICES, make_tts, voice_for
+from voice.speech import PIPER_VOICES, make_tts, online_voices, voice_for
 from voice.speech_plan import EDGE_VOICES, EDGE_VOICES_RO, PLACE_NAMES, plan_speech
 
 HEADPHONE_WORDS = (
@@ -155,23 +156,42 @@ async def render(language, mode, voice, style="friendly", names=""):
     return b"".join(f.audio for f in frames), frames[0].sample_rate
 
 
-PAID = ("openai", "cartesia")
+PAID = ("openai",)  # Jarvis doesn't know its price; Cartesia's credits are counted (voice/cartesia.py)
 ROMANIAN_SAMPLE = "Jarvis. 1, 2, 3, 4, 5. 10, 20, 30."
 
 
 def preview_voice(draft: dict, backup: bool = False):
     """The voice a reply would get with these settings (saved or not), built the way the engine
     builds it: the same plan and the same factory. backup: the voice on this PC that takes over.
-    A voice that is billed per use is not previewed: Jarvis doesn't know its price."""
+    A voice that is billed per use is not previewed, also not when it only would take over."""
     both = bool(draft.get("both_languages")) and draft["language"] in ("en", "ro")
-    plan = plan_speech({**draft, "tts_engine": "kokoro"} if backup else draft, both)
-    if plan.mode in PAID:
-        raise ValueError(f"A preview with {PLACE_NAMES[plan.mode]} would be billed to your account "
+    plan = plan_speech({**draft, "voice_order": ["local"]} if backup else draft, both)
+    if plan.places[0] in PAID:
+        raise ValueError(f"A preview with {PLACE_NAMES[plan.places[0]]} would be billed to your account "
                          "and Jarvis doesn't know the price. Preview the backup voice, or ask "
                          "a question to hear this one.")
     edge = EdgeVoice(plan.voice, draft["edge_rate"], draft["edge_pitch"]) if plan.voice else None
-    return make_tts(draft["language"], draft["tts"], voice_for(draft), edge, plan.mode,
+    online = tuple(voice for voice in online_voices(plan, draft, edge, both) if voice.place not in PAID)
+    return make_tts(draft["language"], draft["tts"], voice_for(draft), online, plan.online_only,
                     draft.get("speech_chunking", "first_clause"))
+
+
+def who_spoke(tts, text: str) -> str:
+    """Whose voice a preview was, and why not the first one's, in plain words."""
+    online = list(getattr(tts, "order", ()))
+    heard = "the voice on this PC"
+    spoke = next((voice for voice in online if voice.place == getattr(tts, "last_voice", None)), None)
+    if spoke and spoke.place == "cartesia":
+        heard = f"{RECOMMENDED.get(spoke.voice_for(text), 'the voice you picked')}, one of Cartesia's voices"
+    elif spoke:
+        heard = f"{(EDGE_VOICES | EDGE_VOICES_RO).get(spoke.voice, 'the online voice')}, one of Microsoft's online voices"
+    if not online or spoke is online[0]:
+        return f"You heard {heard}."
+    first = PLACE_NAMES[online[0].place]
+    first = first[0].upper() + first[1:]
+    reason = "used_up" if not online[0].can_say(text) else tts.fallback
+    why = FAILURES.get(reason, "not reachable")
+    return f"{first} didn't speak ({why}), so you heard {heard}."
 
 
 async def preview(draft: dict, style: str = "friendly", names: str = "", backup: bool = False):
@@ -186,19 +206,17 @@ async def preview(draft: dict, style: str = "friendly", names: str = "", backup:
         if sample_names:
             text += " " + ", ".join(sample_names) + "."
         text = await speak_names(names)(text, "sentence")
-    frames = [f async for f in tts.run_tts(text, "preview")]
+    try:
+        frames = [f async for f in tts.run_tts(text, "preview")]
+    finally:
+        for voice in getattr(tts, "order", ()):
+            await voice.aclose()
     if not frames or not all(isinstance(f, TTSAudioRawFrame) for f in frames):
+        why = FAILURES.get(getattr(tts, "fallback", ""), "")
+        if getattr(tts, "online_only", False) and why:
+            raise ValueError(f"No voice in your order could speak: {why}.")
         raise ValueError("Voice preview unavailable. Check the installed voice model.")
-    local = "the voice on this PC"
-    if who == "local":
-        heard = f"You heard {local}."
-    elif getattr(tts, "fallback", ""):
-        why = FAILURES.get(tts.fallback, tts.fallback)
-        heard = f"The online voice didn't speak ({why}), so you heard {local}."
-    else:
-        name = (EDGE_VOICES | EDGE_VOICES_RO).get(who.removeprefix("edge:").split(" ")[0], "the online voice")
-        heard = f"You heard {name}, one of Microsoft's online voices."
-    return b"".join(f.audio for f in frames), frames[0].sample_rate, heard
+    return b"".join(f.audio for f in frames), frames[0].sample_rate, who_spoke(tts, text)
 
 
 async def check_sound(engine, language, mode, voice, calibrate, names="", cloud=False,

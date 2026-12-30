@@ -347,7 +347,7 @@ def test_the_list_of_services_says_where_each_key_really_is(app, vault, monkeypa
     assert deepgram["state"] == "ready" and deepgram["source"] == "Environment variable DEEPGRAM_API_KEY on this PC"
     assert not any("deepgram" in name.lower() for _, name in vault.passwords), "never copied into the vault"
     assert "dg-from-the-environment" not in json.dumps(app.prefs.do("services"))
-    assert groups["Speech output"]["Cartesia"]["state"] == "missing" and "CARTESIA_API_KEY" in groups["Speech output"]["Cartesia"]["source"]
+    assert groups["Speech output"]["Cartesia"]["state"] == "missing" and groups["Speech output"]["Cartesia"]["source"] == "No key yet"
     assert groups["Speech output"]["Microsoft's online voices"]["used"] == "Speaks"
     assert groups["Integrations"]["Google Calendar and Gmail"]["kind"] == "Sign-in with Google (OAuth)"
     monkeypatch.setenv(CLAUDE_KEY, "sk-ant-from-the-environment")

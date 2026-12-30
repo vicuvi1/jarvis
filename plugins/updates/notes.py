@@ -5,6 +5,15 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.21.0", "date": "2026-12-30", "items": [
+        "Cartesia's voice can be set up in Settings > Voice: paste your key, pick a voice and listen to it. Before, it needed "
+        "a Windows variable, and the model it used was switched off in October.",
+        "You choose which voice speaks first, second and third. When one is offline, slow or used up, the next one in your "
+        "order takes over.",
+        "\"Free only\" (on) lets Cartesia speak only while its free monthly credits last and shows about how many are left. "
+        "Then your next voice speaks until they renew.",
+        "The phone, Telegram and calls use the same order. Voice answers in Telegram come through again.",
+    ]},
     {"version": "0.20.1", "date": "2026-12-29", "items": [
         "Jarvis comes back by itself when your PC runs out of memory. Before, the part that listens and runs commands could "
         "stop for good while the window still looked ready. Now it starts again, and the window says so meanwhile.",

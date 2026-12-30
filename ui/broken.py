@@ -27,7 +27,7 @@ UNKNOWN = "The part that listens and speaks stopped, and I don't know why."
 ENTRY = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+ \| (\w+)")
 ERRORS_KEPT = 3
 LINES_PER_ERROR = 45
-PARTS = ("listen_mode", "stt", "tts", "tts_engine", "language", "both_languages", "only_my_voice", "brain")
+PARTS = ("listen_mode", "stt", "tts", "tts_engine", "voice_order", "language", "both_languages", "only_my_voice", "brain")
 
 
 def what_happened(error: str) -> str:

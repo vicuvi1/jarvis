@@ -2375,7 +2375,6 @@ $("language").addEventListener("change", () => {
   saveSoon("stt", "tts"); // another language can need another one
 });
 $("tts").addEventListener("change", showKokoroVoice);
-$("tts-engine").addEventListener("change", showEdgeVoice);
 for (const id of ["edge-rate", "edge-pitch"]) $(id).addEventListener("input", showVoiceSliders);
 $("reset-profile").addEventListener("click", async () => {
   const cleared = await window.pywebview.api.reset_audio_profile($("reset-profile").dataset.pair);
@@ -2390,6 +2389,11 @@ $("cloud-sample").addEventListener("click", () => {
 
 $("preview-voice").addEventListener("click", () => soundCheck(false));
 $("preview-backup").addEventListener("click", () => soundCheck(false, false, true));
+$("cartesia-preview").addEventListener("click", () => previewCartesia());
+$("cartesia-key-form").addEventListener("submit", saveCartesiaKey);
+$("cartesia-remove").addEventListener("click", () => changeCartesia("remove"));
+$("cartesia-free").addEventListener("change", (event) => changeCartesia("free_only", event.target.checked));
+$("cartesia-day").addEventListener("change", (event) => changeCartesia("day", Number(event.target.value)));
 $("calibrate").addEventListener("click", () => soundCheck(true));
 $("stop-check").addEventListener("click", () => window.pywebview.api.stop_sound_check());
 $("mic-check").addEventListener("click", checkMicrophone);

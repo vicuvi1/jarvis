@@ -140,18 +140,18 @@ def test_the_setting_defaults_to_the_current_chunking():
 
 def test_one_setting_restores_the_previous_aggregation_and_engine(fake_services):  # noqa: F811
     edge = EdgeVoice("en-GB-RyanNeural")
-    current = speech.make_tts("en", "natural", "bm_george", edge, "auto")
+    current = speech.make_tts("en", "natural", "bm_george", (edge,), False)
     assert type(current._text_aggregator) is speech.WholeReplyAggregator
-    candidate = speech.make_tts("en", "natural", "bm_george", edge, "auto", "first_clause")
+    candidate = speech.make_tts("en", "natural", "bm_george", (edge,), False, "first_clause")
     assert type(candidate._text_aggregator) is speech.PhraseAggregator
-    back = speech.make_tts("en", "natural", "bm_george", edge, "auto", "current")
+    back = speech.make_tts("en", "natural", "bm_george", (edge,), False, "current")
     assert type(back._text_aggregator) is speech.WholeReplyAggregator
-    assert type(speech.make_tts("en", "natural", "bm_george", edge, "auto", "nonsense")
+    assert type(speech.make_tts("en", "natural", "bm_george", (edge,), False, "nonsense")
                 ._text_aggregator) is speech.WholeReplyAggregator
     for made in (current, candidate, back):
-        assert made.edge is edge and made.edge_mode == "auto" and made.voice_engine == "natural"
+        assert made.edge is edge and made.order == (edge,) and not made.online_only and made.voice_engine == "natural"
     for chunking in ("current", "first_clause"):
-        local = speech.make_tts("en", "natural", "bm_george", None, "kokoro", chunking)
+        local = speech.make_tts("en", "natural", "bm_george", (), False, chunking)
         assert type(local._text_aggregator) is speech.FirstClauseAggregator
         assert local._text_aggregator.max_first_words == speech.KOKORO_FIRST_CHUNK_MAX_WORDS
 

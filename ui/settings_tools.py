@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
+import httpx
 import webview
 from loguru import logger
 
@@ -19,7 +20,7 @@ from core.backup import cloud_folders, last_backup
 from core.clipboard import set_clipboard_text
 from core.plugin import BasePlugin, PluginSettings
 from core.secrets import Secrets
-from core.settings import CLAUDE_KEY, DEFAULTS, env_var
+from core.settings import CARTESIA_KEY, CLAUDE_KEY, DEFAULTS, env_var
 from core.turns import RECORDINGS_DIR, read_samples, recording_path
 from core.what_works import ABILITIES, last_uses, verdict
 from plugins.memory.folder import JARVIS_FOLDER
@@ -27,9 +28,10 @@ from ui.everything import catalog
 from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS
 from ui.made_files import made_folders
 from ui.sync import Sync
+from voice import cartesia
 from voice.edge import EDGE_VOICES, EDGE_VOICES_RO
 from voice.my_voice import PRINT_FILE, forget, learn
-from voice.speech_plan import plan_speech
+from voice.speech_plan import order_from, order_of, plan_speech, voice_places
 
 # Asking for something small is the test of these; the other plugins test themselves.
 TEST_READS = {"google": "google__calendar_today", "todo": "todo__list", "weather": "weather__forecast",
@@ -39,7 +41,7 @@ ACCOUNTS = {"google", "todo", "weather", "telegram", "phone", "companion", "mone
 ACTIONS = {"values", "changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
            "set_voice", "modes", "save_mode", "switch_mode", "voice", "set_voice_extra", "learn_voice", "forget_voice",
            "dictated", "retype", "keep_haiku", "set_offline_model", "care", "backup_copy", "sync_folder", "sync_send",
-           "sync_take", "voice_route", "listen", "services", "choose_vault", "microphones"}
+           "sync_take", "voice_route", "cartesia", "listen", "services", "choose_vault", "microphones"}
 VOICE_EXTRAS = ("live_words", "talk_button", "read_key", "box_key", "only_my_voice", "both_languages")
 # Kept by Jarvis itself, about this PC, or not a choice made on the settings page
 NOT_CHOICES = {"audio_profiles", "input_device", "mini_place", "layout", "talk_look", "alerts_until", "corrections",
@@ -204,8 +206,11 @@ class SettingsTools:
                                "Speaks, or takes over" if "local" in speech.places else "Not used now", "Runs on this PC"),
                     no_account("edge", "Microsoft's online voices", "Speaks" if "edge" in speech.places else "Not used now",
                                "Online, without an account")]
-        for key, name, variable in (("openai", "OpenAI speech", "OPENAI_API_KEY"), ("cartesia", "Cartesia", "CARTESIA_API_KEY")):
-            speaking.append(from_variable(f"tts-{key}", name, variable, "Speaks" if key in speech.places else "Not used now"))
+        speaking.append(from_variable("tts-openai", "OpenAI speech", "OPENAI_API_KEY",
+                                      "Speaks" if "openai" in speech.places else "Not used now"))
+        speaking.append({"key": "tts-cartesia", "name": "Cartesia", "kind": "API key", "tested": None, "go": {"tab": "voice"},
+                         "used": "Speaks" if "cartesia" in speech.places else "Not used now",
+                         "state": "ready" if env_var(CARTESIA_KEY) else "missing", "source": self.cartesia_key()})
         kinds = {"google": "Sign-in with Google (OAuth)", "companion": "Pairing code on your phone", "weather": "No account"}
         links = [{"key": one["key"], "name": one["name"], "used": one["note"],
                   "kind": kinds.get(one["key"], "Key or token in the plugin's own settings"),
@@ -355,6 +360,53 @@ class SettingsTools:
         values = self.app.settings.all()
         both = bool(values.get("both_languages")) and values["language"] in ("en", "ro")
         return plan_speech(values, both).lines()
+
+    def cartesia_key(self) -> str:
+        """Where Cartesia's key is kept, in words. The key itself never goes to the page."""
+        if Secrets("app").get(CARTESIA_KEY):
+            return "Windows Credential Manager"
+        return f"Environment variable {CARTESIA_KEY} on this PC" if env_var(CARTESIA_KEY) else "No key yet"
+
+    def cartesia(self, what: str = "", value=None) -> dict:
+        """Cartesia's card on the voice page. what: "key" (save it when Cartesia takes it, and let it speak
+        first unless it is in the order already), "remove", "free_only" (value: on), "day" (the day of the month
+        the credits renew) or "" to only look. {has_key, saved_here, source, order, places, credits, error}"""
+        error = ""
+        if what == "key":
+            error = self.save_cartesia_key(str(value or "").strip())
+        elif what == "remove":
+            Secrets("app").delete(CARTESIA_KEY)
+            left = [place for place in order_of(self.app.settings.all()) if place != "cartesia"]
+            self.app.settings.set("voice_order", left or ["local"])
+            self.app.settings_changed({"voice_order"})
+        elif what == "free_only":
+            cartesia.set_free_only(value is True)
+        elif what == "day" and isinstance(value, int):
+            cartesia.set_day(value)
+        elif what == "voices":
+            return self.cartesia_voices()
+        return {"has_key": bool(env_var(CARTESIA_KEY)), "saved_here": bool(Secrets("app").get(CARTESIA_KEY)),
+                "source": self.cartesia_key(), "order": list(order_of(self.app.settings.all())), "places": voice_places(),
+                "credits": cartesia.credits(), "error": error}
+
+    def save_cartesia_key(self, key: str) -> str:
+        """Why the key wasn't saved, "" when it was. Checking it costs no credits."""
+        if problem := cartesia.key_problem(key) if key else "Paste your key first.":
+            return problem
+        Secrets("app").set(CARTESIA_KEY, key)
+        cartesia.new_key()
+        order = order_of(self.app.settings.all())
+        self.app.settings.set("voice_order", list(order if "cartesia" in order else order_from(["cartesia", *order])))
+        self.app.settings_changed({"voice_order"})
+        return ""
+
+    def cartesia_voices(self) -> dict:
+        """{"en": {id: name}, "ro": {...}, "error"}: fetched when the voice page asks for it."""
+        try:
+            return {language: cartesia.voices(env_var(CARTESIA_KEY) or "", language) for language in ("en", "ro")} | {"error": ""}
+        except (httpx.HTTPError, ValueError, KeyError) as error:
+            logger.warning(f"Cartesia's voices didn't load: {type(error).__name__}")
+            return {"en": cartesia.RECOMMENDED, "ro": {}, "error": "Cartesia's list of voices didn't load, so only the usual ones are here."}
 
     def listen(self, mode: str | None = None) -> str:
         """The user's own choice between holding the key and listening for the name. Without

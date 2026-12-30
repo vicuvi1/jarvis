@@ -1,6 +1,6 @@
 """Synthesize MP3 speech for the phone companion app using Jarvis's real configured voice
-(OpenAI gpt-4o-mini-tts or Microsoft Edge neural voices, with automatic English/Romanian
-switching). No Pipecat imports so plugins stay decoupled from the voice pipeline."""
+(Cartesia, OpenAI gpt-4o-mini-tts or Microsoft Edge neural voices in the user's order, with automatic
+English/Romanian switching). No Pipecat imports so plugins stay decoupled from the voice pipeline."""
 import asyncio
 import io
 import os
@@ -13,7 +13,8 @@ from loguru import logger
 
 from brain.romanian import language_of
 from core.replies import spoken_part
-from core.settings import env_var
+from core.settings import CARTESIA_KEY, env_var
+from voice import cartesia
 from voice.speech_plan import edge_voice_for, plan_speech
 
 MAX_SPEAK_CHARS = 1500
@@ -84,31 +85,42 @@ async def _edge_mp3(text: str, voice: str, rate: str = "+0%", pitch: str = "+0Hz
     return b"".join(chunks)
 
 
+async def _place_mp3(place: str, text: str, settings: dict, language: str) -> bytes:
+    """The answer as MP3 from one of the online voices (voice/speech_plan.py PLACE_NAMES)."""
+    if place == "openai":
+        return await _openai_mp3(text, settings)
+    if place == "cartesia":
+        voice = settings.get("cartesia_voice") or ""
+        if language == "ro":
+            voice = settings.get("cartesia_voice_ro") or voice
+        return await cartesia.speak_mp3(text, env_var(CARTESIA_KEY), voice, language, TTS_TIMEOUT_SECS)
+    voice = pick_edge_voice(text, {**settings, "language": language, "both_languages": False})
+    if not voice:
+        return b""
+    rate, pitch = str(settings.get("edge_rate") or ""), str(settings.get("edge_pitch") or "")
+    tuned = {name: value for name, value, fits in (("rate", rate, RATE), ("pitch", pitch, PITCH))
+             if fits.fullmatch(value) and int(value[1:].rstrip("%Hz"))}  # the user's own speed and pitch
+    return await asyncio.wait_for(_edge_mp3(text, voice, **tuned), timeout=TTS_TIMEOUT_SECS)
+
+
 async def speak_for_phone(text: str, settings: dict, known: str = "") -> Spoken:
-    """A Jarvis reply as MP3 for the phone, with the voice the settings chose and nothing else:
-    the plan (voice/speech_plan.py) says where the words may go before any connection is opened.
-    known: the language of the answer before, for a reply too short to tell."""
+    """A Jarvis reply as MP3 for the phone, with the voices the settings chose, in the user's order, and
+    nothing else: the plan (voice/speech_plan.py) says where the words may go before any connection
+    is opened. known: the language of the answer before, for a reply too short to tell."""
     clean = spoken_part(text or "").strip()[:MAX_SPEAK_CHARS]
     if not clean:
         return Spoken(b"", "", "text")
     settings = {"language": "en", "edge_voice": "", "edge_voice_ro": "", **settings,
                 "tts_engine": settings.get("tts_engine") or "auto"}
     language = spoken_language(clean, settings, known)
-    places = plan_speech(settings).places
     audio = b""
-    if "openai" in places:
+    for place in plan_speech(settings).online:
         try:
-            audio = await _openai_mp3(clean, settings)
-        except Exception as error:  # noqa: BLE001 - then it is only shown
-            logger.debug(f"Phone OpenAI TTS failed ({type(error).__name__})")
-    elif "edge" in places and (voice := pick_edge_voice(clean, settings, known)):
-        rate, pitch = str(settings.get("edge_rate") or ""), str(settings.get("edge_pitch") or "")
-        tuned = {name: value for name, value, fits in (("rate", rate, RATE), ("pitch", pitch, PITCH))
-                 if fits.fullmatch(value) and int(value[1:].rstrip("%Hz"))}  # the user's own speed and pitch
-        try:
-            audio = await asyncio.wait_for(_edge_mp3(clean, voice, **tuned), timeout=TTS_TIMEOUT_SECS)
-        except Exception:  # noqa: BLE001
-            audio = b""
+            audio = await _place_mp3(place, clean, settings, language)
+        except Exception as error:  # noqa: BLE001 - then the next voice, or it is only shown
+            logger.debug(f"Phone voice {place} failed ({type(error).__name__})")
+        if audio:
+            break
     # Else "Local voice only", or a service without its key: nothing goes online. The voice on
     # this PC can't be sent to the phone yet, so the answer is only shown there.
     return Spoken(audio, language, "pc" if audio else "text")

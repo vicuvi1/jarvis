@@ -35,7 +35,7 @@ def make_voice(name: str, language: str, allow_online: bool):
         # The voices and speed a new profile speaks with (core/settings.py DEFAULTS).
         voice = EdgeVoice(DEFAULTS["edge_voice_ro" if language == "ro" else "edge_voice"],
                           DEFAULTS["edge_rate"], DEFAULTS["edge_pitch"])
-        return make_tts(language, "natural", "bm_george_fable", voice, "auto")
+        return make_tts(language, "natural", "bm_george_fable", (voice,))
     return make_tts(language, name, "bm_george_fable" if name != "piper" else None)
 
 

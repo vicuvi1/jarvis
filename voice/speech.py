@@ -6,13 +6,10 @@ Jarvis speaks with Piper (like Moonshine for speech recognition).
 """
 import asyncio
 import re
-from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import aclosing
 from pathlib import Path
 
-from loguru import logger
-from pipecat.frames.frames import ErrorFrame, TTSAudioRawFrame
 from pipecat.metrics.metrics import LLMTokenUsage
 from pipecat.services.anthropic.llm import AnthropicLLMService
 from pipecat.services.openai.llm import OpenAILLMService
@@ -31,16 +28,11 @@ from brain.prompts import (
 from core.paths import DATA_DIR
 from core.providers import api_key
 from core.settings import env_var
-from voice.edge import (
-    FIRST_AUDIO_TIMEOUT,
-    GAP_TIMEOUT,
-    KEPT_LOCAL_CONTEXTS,
-    EdgeFirst,
-    EdgeVoice,
-    LocalReplayFrame,
-    Online,
-)
+from voice.cartesia import CartesiaVoice
+from voice.edge import HOST, EdgeFirst, EdgeVoice
+from voice.online_voice import HttpVoice, Online
 from voice.reply_cache import ReplyCache, allowed
+from voice.speech_plan import KEYS, SpeechPlan
 
 TTS_OPTIONS = {
     "piper": "Fast - Piper",
@@ -377,206 +369,61 @@ OPENAI_TTS_INSTRUCTIONS = {
 }
 
 
-class CloudFallback:
-    """Mixin before a cloud TTS service (OpenAI or Cartesia): falls back cleanly to a local
-    voice on offline/timeout/error and supports LocalReplayFrame replays."""
+class OpenAIVoice(HttpVoice):
+    """OpenAI's online voice. It gets a word about the mood of each phrase."""
 
-    cloud_name = ""
-    online: Online | None = None
-    local_factory: Callable[[], TTSService] | None = None
-    _local: TTSService | None = None
-    on_speech_failed: Callable | None = None
-    last_voice: str | None = None
-    fallback = ""
-    phrase_complete = True
-    _replaying = False
-    mood_instructions: dict[str, str] | None = None
-    streams_audio = True
+    place = "openai"
+    url = "https://api.openai.com/v1/audio/speech"
+    warm_url = "https://api.openai.com/v1/models"
+    model = "gpt-4o-mini-tts"
 
-    def _local_contexts(self) -> OrderedDict:
-        if "_locals" not in self.__dict__:
-            self._locals = OrderedDict()
-        return self._locals
+    def __init__(self, key: str, voice: str):
+        super().__init__(key)
+        self.voice = voice
+        self.online = Online("api.openai.com")
 
-    def keep_local(self, context_id: str):
-        contexts = self._local_contexts()
-        contexts[context_id] = True
-        while len(contexts) > KEPT_LOCAL_CONTEXTS:
-            contexts.popitem(last=False)
+    def sounds(self, text: str = "") -> str:
+        return f"{self.model} {self.voice}"
 
-    async def process_frame(self, frame, direction=None):
-        if not isinstance(frame, LocalReplayFrame):
-            await super().process_frame(frame, direction)
-            return
-        self._replaying = True
-        try:
-            await super().process_frame(frame, direction)
-        finally:
-            self._replaying = False
+    def body(self, text: str) -> dict:
+        from voice.colour import mood
 
-    async def on_turn_context_created(self, context_id: str):
-        if self._replaying:
-            self.keep_local(context_id)
-        await super().on_turn_context_created(context_id)
+        return {"model": self.model, "voice": self.voice, "input": text, "response_format": "pcm",
+                "instructions": OPENAI_TTS_INSTRUCTIONS.get(mood(text), OPENAI_TTS_INSTRUCTIONS["plain"])}
 
-    def why_local(self, context_id: str) -> str:
-        if context_id == "warm-up":
-            return ""
-        return "earlier_failure" if context_id in self._local_contexts() else "offline"
 
-    def speaker(self, context_id: str, text: str = "") -> str:
-        if context_id == "warm-up":
-            return "local"
-        if context_id in self._local_contexts() or (self.online and not self.online.reachable()):
-            return "local"
-        return f"{self.cloud_name}:{self._settings.model} {self._settings.voice}"
-
-    def _get_local(self) -> TTSService | None:
-        if self._local is None and self.local_factory:
-            self._local = self.local_factory()
-        return self._local
-
-    async def run_tts(self, text: str, context_id: str):
-        if self.speaker(context_id, text) == "local":
-            self.last_voice, self.fallback = None, self.why_local(context_id)
-            async for frame in self._speak_locally(text, context_id):
-                yield frame
-            return
-        self.last_voice, self.fallback = self.cloud_name, ""
-        self.phrase_complete = False
-        started = False
-        category = ""
-        saved_instructions = None
-        if self.mood_instructions and hasattr(self._settings, "instructions"):
-            from voice.colour import mood
-
-            saved_instructions = self._settings.instructions
-            self._settings.instructions = self.mood_instructions.get(mood(text), saved_instructions)
-        try:
-            loop = asyncio.get_running_loop()
-            deadline = loop.time() + FIRST_AUDIO_TIMEOUT
-            async with aclosing(super().run_tts(text, context_id)) as frames:
-                while True:
-                    try:
-                        frame = await asyncio.wait_for(anext(frames), max(0.0, deadline - loop.time()))
-                    except StopAsyncIteration:
-                        break
-                    except TimeoutError:
-                        category = "stall" if started else "timeout"
-                        break
-                    if isinstance(frame, ErrorFrame):
-                        category = "error"
-                        break
-                    if isinstance(frame, TTSAudioRawFrame):
-                        started = True
-                        deadline = loop.time() + GAP_TIMEOUT
-                    if frame is not None:
-                        yield frame
-            if not category and (started or not self.streams_audio):
-                self.phrase_complete = True
-                return
-            category = category or "no_audio"
-        except Exception:  # noqa: BLE001 - any cloud failure falls back to the local voice
-            category = "error"
-        finally:
-            if saved_instructions is not None:
-                self._settings.instructions = saved_instructions
-        self.fallback = category
-        if self.online:
-            self.online.check()
-        self.keep_local(context_id)
-        self.last_voice = None
-        if started:
-            logger.warning(f"{self.cloud_name} TTS failed after audio: {category}; the rest is local")
-            if self.on_speech_failed:
-                self.on_speech_failed(context_id, text, category, True)
-            return
-        logger.warning(f"{self.cloud_name} TTS failed before audio: {category}; the local voice speaks it")
-        async for frame in self._speak_locally(text, context_id):
-            yield frame
-
-    async def _speak_locally(self, text: str, context_id: str):
-        self.phrase_complete = False
-        spoke = failed = False
-        try:
-            local = self._get_local()
-            if local is None:
-                failed = True
-            else:
-                async with aclosing(local.run_tts(text, context_id)) as frames:
-                    async for frame in frames:
-                        spoke = spoke or isinstance(frame, TTSAudioRawFrame)
-                        failed = failed or isinstance(frame, ErrorFrame)
-                        yield frame
-        except Exception:  # noqa: BLE001 - a broken local voice must not stop the reply
-            failed = True
-        if failed and not spoke:
-            self.fallback = "local_failed"
-            logger.warning("Speech failed: local_failed")
-            if self.on_speech_failed:
-                self.on_speech_failed(context_id, text, "local_failed", False)
-        self.phrase_complete = spoke and not failed
+def online_voices(plan: SpeechPlan, settings: dict, edge: EdgeVoice | None, both: bool = False) -> tuple:
+    """The online voices of the plan in the user's order, ready to be asked. edge: the edge-tts one."""
+    made = []
+    for place in plan.online:
+        if place == "openai":
+            made.append(OpenAIVoice(env_var(KEYS[place]), env_var("OPENAI_TTS_VOICE") or "ash"))
+        elif place == "cartesia":
+            made.append(CartesiaVoice(env_var(KEYS[place]), settings.get("cartesia_voice", ""),
+                                      settings.get("cartesia_voice_ro", ""), settings["language"], both))
+        elif edge:
+            made.append(edge)
+    return tuple(made)
 
 
 def make_tts(language: str = "en", name: str = "piper", voice: str | None = None,
-             edge: EdgeVoice | None = None, edge_mode: str = "auto",
-             chunking: str = "current") -> TTSService:
+             online: tuple = (), online_only: bool = False, chunking: str = "current") -> TTSService:
     """Piper with the voice for the language (see LANGUAGES), or Kokoro for English.
 
     voice is a KOKORO_VOICES key for Kokoro, or a PIPER_VOICES key for English Piper.
-    With an EdgeVoice, edge-tts speaks first and this local voice is the fallback (voice/edge.py).
+    online: the online voices that speak before it, in the user's order (online_voices, voice/edge.py).
 
     Both Kokoro models wait for a natural phrase, with a bounded first chunk.
-    chunking (SPEECH_CHUNKING) only changes how the online voice gets the reply: "current"
+    chunking (SPEECH_CHUNKING) only changes how the online voices get the reply: "current"
     keeps it whole, "first_clause" speaks a first clause at once (PhraseAggregator).
     """
-    if edge_mode == "openai" and (key := env_var("OPENAI_API_KEY")):
-        from pipecat.services.openai.tts import OpenAITTSService
-
-        class CachedOpenAI(ReplyCache, CloudFallback, OpenAITTSService):
-            pass
-
-        chosen_voice = env_var("OPENAI_TTS_VOICE") or "ash"
-        tts = CachedOpenAI(
-            api_key=key,
-            settings=OpenAITTSService.Settings(
-                model="gpt-4o-mini-tts",
-                voice=chosen_voice,
-                instructions=OPENAI_TTS_INSTRUCTIONS["plain"],
-            ),
-        )
-        tts.cloud_name = "openai"
-        tts.voice_engine = "openai"
-        tts.online = Online("api.openai.com")
-        tts.local_factory = lambda: _local_tts(language, name, voice, chunk_first_clause=True)
-        tts.mood_instructions = OPENAI_TTS_INSTRUCTIONS
-        tts.cache_dir = DATA_DIR / "tts_cache"
-        tts.skip_warm_up = True
-        return use_first_clause_chunks(tts)
-    if edge_mode == "cartesia" and (key := env_var("CARTESIA_API_KEY")):
-        from pipecat.services.cartesia.tts import CartesiaTTSService
-
-        class ResilientCartesia(CloudFallback, CartesiaTTSService):
-            pass
-
-        voice_id = env_var("CARTESIA_VOICE_ID") or "a167e0f3-df7e-4d52-a9c3-f949145efdab"
-        model_id = env_var("CARTESIA_MODEL") or "sonic-2"
-        tts = ResilientCartesia(
-            api_key=key,
-            settings=CartesiaTTSService.Settings(model=model_id, voice=voice_id),
-        )
-        tts.cloud_name = "cartesia"
-        tts.voice_engine = "cartesia"
-        tts.streams_audio = False
-        tts.online = Online("api.cartesia.ai")
-        tts.local_factory = lambda: _local_tts(language, name, voice, chunk_first_clause=True)
-        tts.skip_warm_up = True
-        return use_first_clause_chunks(tts)
-    tts = _local_tts(language, name, voice, chunk_first_clause=edge is None)
+    tts = _local_tts(language, name, voice, chunk_first_clause=not online)
     # Part of the reply cache's key: the two Kokoro models and Piper never share clips.
     tts.voice_engine = tts_for_language(name, language)
-    if edge:
-        tts.edge, tts.edge_mode, tts.online = edge, edge_mode, Online()
+    if online:
+        tts.order, tts.online_only = tuple(online), online_only
+        tts.edge = next((one for one in online if one.place == "edge"), None)
+        tts.online = Online(HOST) if tts.edge else None
         tts.skip_warm_up = True
         chunks = PhraseAggregator if chunking == "first_clause" else WholeReplyAggregator
         tts._text_aggregator = chunks(

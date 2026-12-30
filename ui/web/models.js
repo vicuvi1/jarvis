@@ -204,6 +204,7 @@ async function saveProvider(event) {
 
 /* No typed key outlives the place it was typed in. */
 function forgetTypedKeys() {
+  $("cartesia-key").value = "";
   if (!$("provider-form").hidden) {
     $("provider-form").reset();
     $("provider-form").hidden = true;
@@ -299,6 +300,7 @@ function serviceRow(one) {
   row.append(text, make("span", "connection-state", SERVICE_STATES[one.state]));
   if (one.go?.connect) row.append(smallButton("Key", () => openConnect(one.go.connect)));
   if (one.go?.plugin && one.state !== "off") row.append(smallButton("Set up", () => goToSetting({ plugin: one.go.plugin })));
+  if (one.go?.tab) row.append(smallButton("Set up", () => showSettingsTab(one.go.tab)));
   if (one.go?.models) row.append(smallButton("Show", () => document.querySelector(`[data-account="${one.go.models}"]`)?.scrollIntoView({ block: "center" })));
   return row;
 }

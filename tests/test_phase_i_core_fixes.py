@@ -338,7 +338,6 @@ def test_edge_first_local_primary_uses_second_voice_for_other_language():
 
     tts = LocalWithSecond()
     tts.edge = None
-    tts.edge_mode = "kokoro"
     tts.second = EdgeVoice("ro-RO-EmilNeural", "+0%", "+0Hz")
     tts.second_for = lambda t: "bună" in t.lower()
     tts.online = SimpleNamespace(reachable=lambda: True, check=lambda: None)

@@ -195,7 +195,7 @@ Haiku, easy to add many plugins over time.
   `scripts/latency_report.py` prints p50/p90 against the phase 5 targets.
 - Voice preview (`voice/profiles.py` `preview_voice`, `preview`): built from the fields as shown (`voice_draft` in `ui/app.py`) with the
   same `plan_speech` and `make_tts` call as a reply, says who really spoke, saves nothing; the user's names only go to the voice on
-  this PC; a voice that is billed (OpenAI, Cartesia) is not previewed. Tests: `tests/test_voice_preview.py`
+  this PC; a voice that is billed (OpenAI) is not previewed; Cartesia's credits are counted, so it is. Tests: `tests/test_voice_preview.py`
 - Hub and phones (2026-12-26): a picture shared from a phone or Telegram carries `"session"` (the device id, "telegram") and the hub
   (`_shared_pictures`) gives it only to that session's next question. `scripts/restore.py` unpairs every phone in restored data
   (`core/backup.py` `unpair_restored_phones`): an older backup would pair an unpaired phone again. Tests: `tests/test_hub_devices.py`
@@ -250,9 +250,8 @@ Haiku, easy to add many plugins over time.
   to cancel a typed question the router is already working on.
 - Online voice first (`voice/edge.py`, setting `tts_engine`, default `"auto"`): edge-tts (Microsoft
   Edge's online voices, `edge_voice`, `edge_voice_ro`) speaks; Kokoro/Piper take over when it fails or
-  the PC is offline. Optional cloud engines (`openai` `gpt-4o-mini-tts`, `cartesia` Sonic) use `CloudFallback`
-  in `voice/speech.py` for offline bypass, timeout/error failover to a lazy local voice, and `LocalReplayFrame`
-  replays (with `ReplyCache` and mood-aware instructions on OpenAI). Local phonetic delivery (`spoken_english`)
+  the PC is offline. OpenAI (`gpt-4o-mini-tts`, mood-aware instructions) and
+  Cartesia can stand in the order too, see "Voices in the user's order". Local phonetic delivery (`spoken_english`)
   runs only for local English voices, never for online or bilingual Romanian voices. The spoken text goes to the chosen cloud provider (documentation/privacy.md).
   Speech that breaks off (Phase 05): first audio must come within `FIRST_AUDIO_TIMEOUT` (2.5 s; metadata
   doesn't count), then gaps of at most `GAP_TIMEOUT` (3.0 s). Before any audio the local voice says the phrase
@@ -1257,3 +1256,18 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
 - `Router.find` tries the sentence without the name too, also a misheard one (`without_name`, `voice/name.py`): typed and phone questions keep the name
 - `HARMLESS` in `core/problems.py`: library messages that are no problem of Jarvis. Only what surely means nothing goes there
 - To judge a new version, play the user's own log through it: a copy of `jarvis.db` outside the project, `goes_to` from `tests/test_history_sentences.py`
+
+## Voices in the user's order, Cartesia (0.21.0, tests/test_cartesia.py)
+- Setting `voice_order` (places `cartesia`, `edge`, `openai`, `local`; nothing after `local`) says who speaks first, second and third; empty means
+  what `tts_engine` said. `voice/speech_plan.py` `order_of` / `plan_speech` are the only reading of it; `TTS_ENGINE` still only narrows. Never add a
+  voice that isn't in the order
+- Every online voice is an `OnlineVoice` (`voice/online_voice.py`: `stream`, `can_say`, `prepare`, `sounds`); `EdgeFirst` (`voice/edge.py`) walks `order`: a
+  voice that fails before any sound hands the phrase and the rest of that reply to the next one. Pipecat's own Cartesia service isn't used: its errors
+  arrive outside the phrase, so a wrong key ended in silence. Only the last online voice races the local one; before another online voice
+  it gets `patience` (Cartesia 1.2 s)
+- `voice/cartesia.py`: `MODEL` `sonic-3.6` (`sonic-2` was switched off on 2026-10-20). The key is in the keyring (`SAVED_KEYS` in `core/settings.py`), goes to
+  Python once (`prefs("cartesia", "key", ...)`) and never back
+- "Free only" is on by default. A normal key can't read the balance, so our code counts letters in `data/cartesia.json` (never in the settings: an
+  imported or restored one would turn the count back). `take` counts before anything is sent, also a phrase that is cut, the preview and the phone;
+  when the count can't be read or saved nothing is sent. It stops `SPARE_CREDITS` early and begins again the day after the renewal. When Cartesia itself says
+  "quota_exceeded" one phrase a day asks again. A new way to call Cartesia for sound must go through `take`

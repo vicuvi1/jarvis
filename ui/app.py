@@ -83,9 +83,10 @@ from ui.things import Things
 from ui.toast import Toasts
 from ui.tray import Tray
 from voice.audio import input_devices, is_real_microphone, is_sound_mapper, microphone_choice
+from voice.cartesia import CARTESIA_VOICES, RECOMMENDED, is_voice_id
 from voice.corrections import add_correction, learn
 from voice.custom_words import parse_words
-from voice.edge import EDGE_VOICES, EDGE_VOICES_RO, TTS_ENGINES, available_tts_engines
+from voice.edge import EDGE_VOICES, EDGE_VOICES_RO
 from voice.edge import PITCH as EDGE_PITCH
 from voice.edge import RATE as EDGE_RATE
 from voice.profiles import check_microphone, check_sound
@@ -97,6 +98,7 @@ from voice.speech import (
     SPEECH_CHUNKING,
     TTS_OPTIONS,
 )
+from voice.speech_plan import order_from, order_of, voice_places
 from voice.stt import ENGLISH_ONLY, available_stt_options
 
 WEB_DIR = PROJECT_DIR / "ui" / "web"
@@ -129,6 +131,8 @@ SETUP_PAGES = {
     "google_consent": "https://console.cloud.google.com/auth/overview",
     "google_client": "https://console.cloud.google.com/auth/clients/create",
     "todoist": "https://app.todoist.com/app/settings/integrations/developer",
+    "cartesia": "https://play.cartesia.ai/keys",
+    "cartesia_plan": "https://play.cartesia.ai/subscription",
 }
 STILL_RUNNING_MESSAGE = "Jarvis is still running here. Ctrl+1 works; Quit is in this menu."
 
@@ -164,11 +168,16 @@ def voice_draft(values) -> dict:
     page could have picked: anything else is left out, so the saved value is used."""
     values = values if isinstance(values, dict) else {}
     draft = {key: values[key] for key, allowed in (
-        ("tts_engine", TTS_ENGINES), ("edge_voice", EDGE_VOICES), ("edge_voice_ro", EDGE_VOICES_RO),
+        ("edge_voice", EDGE_VOICES), ("edge_voice_ro", EDGE_VOICES_RO),
         ("speech_chunking", SPEECH_CHUNKING)) if values.get(key) in allowed}
     for key, form in (("edge_rate", EDGE_RATE), ("edge_pitch", EDGE_PITCH)):
         if isinstance(values.get(key), str) and form.fullmatch(values[key].strip()):
             draft[key] = values[key].strip()
+    if order := order_from(values.get("voice_order")):
+        draft["voice_order"] = list(order)
+    for key in CARTESIA_VOICES:
+        if is_voice_id(values.get(key)):
+            draft[key] = values[key]
     return draft
 
 
@@ -1358,7 +1367,9 @@ class JarvisApp:
             "english_only_tts": sorted(ENGLISH_ONLY_TTS),
             "kokoro_voices": KOKORO_VOICES,
             "piper_voices": PIPER_VOICES,
-            "tts_engines": available_tts_engines(),
+            "voice_places": voice_places(),
+            "voice_order": list(order_of(self.settings.all())),
+            "cartesia_voices": RECOMMENDED,
             "speech_chunkings": SPEECH_CHUNKING,
             "edge_voices": EDGE_VOICES,
             "edge_voices_ro": EDGE_VOICES_RO,
@@ -1957,7 +1968,12 @@ class JarvisApp:
                 self.settings.set(key, values[key])
         if values.get("graphics") in ("full", "balanced", "minimal"):
             self.settings.set("graphics", values["graphics"])
-        for key, allowed in (("tts_engine", TTS_ENGINES), ("edge_voice", EDGE_VOICES),
+        if order := order_from(values.get("voice_order")):
+            self.settings.set("voice_order", list(order))
+        for key in CARTESIA_VOICES:
+            if is_voice_id(values.get(key)):
+                self.settings.set(key, values[key])
+        for key, allowed in (("edge_voice", EDGE_VOICES),
                              ("edge_voice_ro", EDGE_VOICES_RO), ("speech_chunking", SPEECH_CHUNKING)):
             if values.get(key) in allowed:
                 self.settings.set(key, values[key])

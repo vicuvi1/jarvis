@@ -1,20 +1,19 @@
 """Regression tests for Phase A: WebRTC NS/HPF & AEC flush, WakeWordGate ring buffer &
-cancellation, live_words cancellation, bilingual TTS delivery, streaming Colour, and CloudFallback."""
+cancellation, live_words cancellation, bilingual TTS delivery, and streaming Colour."""
 import asyncio
 from types import SimpleNamespace
 
 import numpy as np
-from pipecat.frames.frames import ErrorFrame, InputAudioRawFrame, TTSAudioRawFrame
+from pipecat.frames.frames import InputAudioRawFrame, TTSAudioRawFrame
 
 from brain.romanian import is_romanian
 from tests.test_engine import engine  # noqa: F401
 from tests.test_wake_word import FakeTurnModel, make_gate
 from voice import colour, edge, speech
 from voice.echo import EchoCanceller
-from voice.edge import EdgeFirst, EdgeVoice, LocalReplayFrame, Online
+from voice.edge import EdgeFirst, EdgeVoice, Online
 from voice.push_to_talk import PushToTalkGate
 from voice.reply_cache import ReplyCache
-from voice.speech import OPENAI_TTS_INSTRUCTIONS, CloudFallback
 from voice.wake_word import RECENT_SECS, SAMPLE_RATE
 
 
@@ -161,7 +160,6 @@ class BilingualVoice(ReplyCache, EdgeFirst, RecordingLocal):
         self.edge = RecordingEdge("en-GB-RyanNeural", b"en")
         self.second = RecordingEdge("ro-RO-EmilNeural", b"ro")
         self.second_for = is_romanian
-        self.edge_mode = "auto"
         self.online = SimpleNamespace(reachable=lambda: reachable, check=lambda: None)
 
     async def say(self, text, context="ctx-1"):
@@ -222,114 +220,6 @@ async def test_colour_streams_frames_immediately_when_polish_is_off():
     assert yielded_second is False  # first frame arrived before second frame was even generated
     rest = [f async for f in stream]
     assert yielded_second is True and len(rest) >= 2
-
-
-class FakeCloudBackend:
-    def __init__(self, steps=None):
-        self._settings = SimpleNamespace(model="gpt-4o-mini-tts", voice="ash",
-                                         instructions=OPENAI_TTS_INSTRUCTIONS["plain"])
-        self.steps = list(steps) if steps is not None else [b"cl", b"oud"]
-        self.calls = 0
-        self.seen_instructions = []
-
-    async def stop_ttfb_metrics(self):
-        pass
-
-    async def on_turn_context_created(self, context_id):
-        pass
-
-    async def process_frame(self, frame, direction=None):
-        context_id = f"replay-{self.calls}"
-        await self.on_turn_context_created(context_id)
-        self.replay_frames = [f async for f in self.run_tts(frame.text, context_id)]
-
-    async def run_tts(self, text, context_id):
-        self.calls += 1
-        self.seen_instructions.append(self._settings.instructions)
-        for step in self.steps:
-            if isinstance(step, Exception):
-                raise step
-            if isinstance(step, ErrorFrame):
-                yield step
-            elif step is None:
-                yield None
-            else:
-                yield TTSAudioRawFrame(audio=step, sample_rate=24000, num_channels=1,
-                                       context_id=context_id)
-
-
-class FakeCachedOpenAI(ReplyCache, CloudFallback, FakeCloudBackend):
-    def __init__(self, steps=None, reachable=True):
-        super().__init__(steps=steps)
-        self.cloud_name = "openai"
-        self.voice_engine = "openai"
-        self.online = SimpleNamespace(reachable=lambda: reachable, check=lambda: None)
-        self.local_built = 0
-        self.local_spoken = []
-        self.failures = []
-        self.on_speech_failed = lambda *args: self.failures.append(args)
-        self.mood_instructions = OPENAI_TTS_INSTRUCTIONS
-        self.local_factory = self._build_local
-
-    def _build_local(self):
-        self.local_built += 1
-        parent = self
-
-        class Local:
-            async def run_tts(self, text, context_id):
-                parent.local_spoken.append(text)
-                yield TTSAudioRawFrame(audio=b"loc", sample_rate=24000, num_channels=1,
-                                       context_id=context_id)
-
-        return Local()
-
-
-async def test_cloud_fallback_caches_adapts_mood_and_falls_back_lazily(tmp_path):
-    tts = FakeCachedOpenAI()
-    tts.cache_dir = tmp_path
-
-    # Normal reply: lazy local never built, mood adapts to serious and restores
-    frames = [f async for f in tts.run_tts("I'm sorry, that failed.", "c1")]
-    assert b"".join(f.audio for f in frames) == b"cloud"
-    assert tts.local_built == 0
-    assert tts.seen_instructions[-1] == OPENAI_TTS_INSTRUCTIONS["serious"]
-    assert tts._settings.instructions == OPENAI_TTS_INSTRUCTIONS["plain"]
-
-    # Common phrase is cached on disk and in memory
-    await_frames = [f async for f in tts.run_tts("Done.", "c2")]
-    assert b"".join(f.audio for f in await_frames) == b"cloud"
-    calls_before = tts.calls
-    cached = [f async for f in tts.run_tts("Done.", "c3")]
-    assert b"".join(f.audio for f in cached) == b"cloud" and tts.calls == calls_before and tts.from_cache
-
-    # Error before audio lazily builds local and speaks locally for rest of context
-    tts.steps = [RuntimeError("boom")]
-    fallback = [f async for f in tts.run_tts("First.", "c4")]
-    assert b"".join(f.audio for f in fallback) == b"loc"
-    assert tts.local_built == 1 and tts.local_spoken == ["First."]
-    tts.steps = [b"cl"]
-    rest = [f async for f in tts.run_tts("Second.", "c4")]
-    assert b"".join(f.audio for f in rest) == b"loc" and tts.local_spoken == ["First.", "Second."]
-
-    # Mid-stream failure offers local replay without repeating automatically
-    tts.steps = [b"cl", RuntimeError("drop")]
-    cut = [f async for f in tts.run_tts("Cut phrase.", "c5")]
-    assert b"".join(f.audio for f in cut) == b"cl"
-    assert tts.failures == [("c5", "Cut phrase.", "error", True)]
-    await tts.process_frame(LocalReplayFrame("Cut phrase."))
-    assert b"".join(f.audio for f in tts.replay_frames) == b"loc"
-
-
-async def test_cartesia_non_streaming_cloud_fallback_handles_ws_errors():
-    tts = FakeCachedOpenAI(steps=[None])
-    tts.cloud_name = "cartesia"
-    tts.streams_audio = False
-    frames = [f async for f in tts.run_tts("Hello.", "c1")]
-    assert frames == [] and tts.phrase_complete and tts.local_built == 0
-
-    tts.steps = [ErrorFrame(error="ws closed")]
-    fallback = [f async for f in tts.run_tts("Hello again.", "c2")]
-    assert b"".join(f.audio for f in fallback) == b"loc" and tts.local_built == 1
 
 
 def test_tighter_timeouts_and_custom_online_host():

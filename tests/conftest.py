@@ -118,6 +118,12 @@ def growth_changes_stay_in_the_test(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def cartesias_count_stays_in_the_test(tmp_path, monkeypatch):
+    """The count of Cartesia's free credits is a file: never this PC's own."""
+    monkeypatch.setattr("voice.cartesia.FILE", tmp_path / "cartesia.json")
+
+
+@pytest.fixture(autouse=True)
 def nothing_is_full_screen(monkeypatch):
     """What fills this PC's real screen (a game, a video) never decides a test."""
     monkeypatch.setattr("core.alerts.full_screen", lambda: False)

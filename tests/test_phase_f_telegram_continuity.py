@@ -82,6 +82,7 @@ async def test_telegram_voice_back_auto_and_toggle(owner, monkeypatch):  # noqa:
         return {"ok": True}
 
     async def fake_speak(text, settings):
+        assert {**settings}["language"] == "en", "the voice needs the settings as a dict, not the Settings object"
         return b"OggS-voice", "ogg"
 
     monkeypatch.setattr(owner, "upload_bytes", fake_upload_bytes)

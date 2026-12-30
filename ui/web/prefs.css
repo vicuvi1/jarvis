@@ -64,6 +64,11 @@
 .sliders label { display: grid; grid-template-columns: 44px minmax(0, 1fr) 78px; align-items: center; gap: 10px; color: var(--muted); font-size: var(--fs-small); }
 .sliders input { width: 100%; }
 .sliders output { text-align: right; }
+:is(.voice-order, .cartesia-voices) { display: grid; gap: 8px; }
+:is(.voice-order, .cartesia-voices) label { display: grid; gap: 4px; color: var(--muted); font-size: var(--fs-small); }
+.cartesia-key { display: flex; flex-wrap: wrap; gap: 8px; }
+.cartesia-key input { flex: 1 1 220px; min-width: 0; }
+#cartesia-note:empty { display: none; }
 
 .modes { margin: 12px 0 6px; overflow-x: auto; }
 #mode-now { padding-top: 14px; }

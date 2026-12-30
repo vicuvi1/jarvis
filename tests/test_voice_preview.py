@@ -41,9 +41,10 @@ class RecordingEdge(StandInEdge):
 class Spoken(ReplyCache, EdgeFirst, Local):
     """What make_tts gives: an online voice first when it got one, the local one behind it."""
 
-    def __init__(self, edge, mode):
+    def __init__(self, online, online_only):
         super().__init__()
-        self.edge, self.edge_mode = edge, mode
+        self.order, self.online_only = online, online_only
+        self.edge = next((voice for voice in online if voice.place == "edge"), None)
         self.online = SimpleNamespace(reachable=lambda: True, check=lambda: None)
 
 
@@ -52,9 +53,9 @@ def made(monkeypatch):
     """Every voice the preview builds: (arguments of make_tts, the voice)."""
     built = []
 
-    def make_tts(language, name, voice, edge, mode, chunking):
-        built.append(((language, name, voice, edge and (edge.voice, edge.rate, edge.pitch), mode, chunking),
-                      Spoken(edge, mode)))
+    def make_tts(language, name, voice, online, online_only, chunking):
+        built.append(((language, name, voice, [one.sounds() for one in online], online_only, chunking),
+                      Spoken(online, online_only)))
         return built[-1][1]
 
     monkeypatch.delenv("TTS_ENGINE", raising=False)
@@ -69,7 +70,7 @@ async def test_preview_builds_the_voice_exactly_as_a_reply_does(made):
     pcm, _, heard = await profiles.preview(DRAFT)
     args, voice = made[0]
     plan = speech_plan.plan_speech(DRAFT)
-    assert args == ("en", DRAFT["tts"], voice_for(DRAFT), (plan.voice, "+10%", "-5Hz"), plan.mode, "current")
+    assert args == ("en", DRAFT["tts"], voice_for(DRAFT), [f"{plan.voice} +10% -5Hz"], False, "current")
     assert pcm == b"edge" and voice.spoken == []
     assert heard == "You heard Ryan (male, UK), one of Microsoft's online voices."
 
@@ -78,7 +79,7 @@ async def test_the_backup_preview_and_local_only_build_no_online_voice(made):
     for draft, backup in ((DRAFT, True), (DRAFT | {"tts_engine": "kokoro"}, False)):
         pcm, _, heard = await profiles.preview(draft, backup=backup)
         assert pcm == b"ko" and heard == "You heard the voice on this PC."
-    assert [args[3:5] for args, _ in made] == [(None, "kokoro"), (None, "kokoro")]
+    assert [args[3:5] for args, _ in made] == [([], False), ([], False)]
 
 
 async def test_when_the_online_voice_fails_the_preview_says_who_spoke(made, monkeypatch):
@@ -90,7 +91,7 @@ async def test_when_the_online_voice_fails_the_preview_says_who_spoke(made, monk
     monkeypatch.setattr(profiles, "EdgeVoice", Silent)
     pcm, _, heard = await profiles.preview(DRAFT)
     assert pcm == b"ko"
-    assert heard.startswith("The online voice didn't speak (") and heard.endswith("so you heard the voice on this PC.")
+    assert heard.startswith("Microsoft's online voices didn't speak (") and heard.endswith("so you heard the voice on this PC.")
 
 
 async def test_the_users_names_go_only_to_the_voice_on_this_pc(made):
@@ -101,21 +102,24 @@ async def test_the_users_names_go_only_to_the_voice_on_this_pc(made):
     assert "Brashov" in made[1][1].spoken[0] or "Yo-ana" in made[1][1].spoken[0]
 
 
-@pytest.mark.parametrize("service", ["openai", "cartesia"])
-async def test_a_voice_that_is_billed_is_not_previewed(made, monkeypatch, service):
+async def test_a_voice_that_is_billed_is_not_previewed(made, monkeypatch):
     monkeypatch.setattr(speech_plan, "env_var", lambda name: "key")
     with pytest.raises(ValueError, match="would be billed"):
-        await profiles.preview(DRAFT | {"tts_engine": service})
+        await profiles.preview(DRAFT | {"tts_engine": "openai"})
     assert made == []
-    await profiles.preview(DRAFT | {"tts_engine": service}, backup=True)
-    assert made[0][0][3:5] == (None, "kokoro")
+    await profiles.preview(DRAFT | {"tts_engine": "openai"}, backup=True)
+    assert made[0][0][3:5] == ([], False)
+    # Behind another voice it isn't reached either
+    await profiles.preview(DRAFT | {"voice_order": ["edge", "openai", "local"]})
+    assert made[1][0][3] == ["en-GB-RyanNeural +10% -5Hz"]
 
 
 def test_only_values_the_page_offers_reach_the_preview():
     draft = voice_draft({"tts_engine": "auto", "edge_voice": "en-GB-RyanNeural", "edge_rate": " +10% ",
                          "edge_pitch": "loud", "speech_chunking": "everything", "language": "xx",
-                         "edge_voice_ro": "https://example.invalid"})
-    assert draft == {"tts_engine": "auto", "edge_voice": "en-GB-RyanNeural", "edge_rate": "+10%"}
+                         "edge_voice_ro": "https://example.invalid", "voice_order": ["cartesia", "x", "local", "edge"],
+                         "cartesia_voice": "https://example.invalid", "cartesia_voice_ro": ""})
+    assert draft == {"voice_order": ["cartesia", "local"], "cartesia_voice_ro": "", "edge_voice": "en-GB-RyanNeural", "edge_rate": "+10%"}
     assert voice_draft(None) == {} and voice_draft("x") == {}
 
 
@@ -164,7 +168,7 @@ def preview_in_the_page(browser):
         call = [call for call in page.evaluate("window.calls") if call[0] == "sound_check"][-1]
         assert call[4] is False and call[6] is False and call[8] is backup
         assert call[7]["edge_rate"] == "+15%" and set(call[7]) == {
-            "tts_engine", "edge_voice", "edge_voice_ro", "edge_rate", "edge_pitch", "speech_chunking"}
+            "voice_order", "edge_voice", "edge_voice_ro", "edge_rate", "edge_pitch", "speech_chunking", "cartesia_voice", "cartesia_voice_ro"}
     assert [call for call in page.evaluate("window.calls") if call[0] == "save_settings"] == []
     assert page.inner_text("#preview-voice") == "Preview selected voice"
     assert page.inner_text("#preview-backup") == "Preview backup voice"
@@ -186,7 +190,7 @@ def test_the_benchmark_speaks_with_the_default_online_voice(monkeypatch, languag
     seen = []
     monkeypatch.setattr(speech, "make_tts", lambda *args: seen.append(args) or "voice")
     assert bench_script.make_voice("edge", language, True) == "voice"
-    edge = seen[0][3]
+    edge, = seen[0][3]
     assert (edge.voice, edge.rate) == (DEFAULTS[key], DEFAULTS["edge_rate"])
     with pytest.raises(SystemExit):
         bench_script.make_voice("edge", language, False)
