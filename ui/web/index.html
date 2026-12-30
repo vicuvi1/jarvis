@@ -250,7 +250,40 @@
         <button type="button" class="idea" role="tab" data-growth-tab="versions" aria-selected="false">Versions</button>
         <button type="button" class="idea" role="tab" data-growth-tab="connections" aria-selected="false">Connections</button>
       </div>
+        <section class="thing-card" id="growth-review" hidden>
+          <div id="growth-briefing">
+            <div class="growth-head"><h3 id="growth-next-title"></h3><button type="button" class="idea" id="growth-refresh-checks">Recheck all</button></div>
+            <div id="growth-progress" role="status"></div>
+            <p id="growth-last-scan"></p>
+            <div id="growth-check-strip"></div>
+            <details id="growth-gaps" hidden><summary></summary><ul></ul></details>
+          </div>
+          <details id="growth-voice-insights" hidden>
+            <summary>Voice response time</summary>
+            <div id="growth-voice-routes"></div>
+            <button type="button" class="idea" id="growth-voice-tune">Open voice performance</button>
+          </details>
+          <div class="growth-head"><h3>Suggestions</h3><button id="growth-batch" class="idea" type="button" hidden></button></div>
+          <p id="growth-reviewers"><span id="growth-local"></span> <button id="growth-models-keys" type="button" class="idea">Models &amp; API keys</button></p>
+          <div id="growth-setup" hidden>
+            <p>Jarvis can look over its own screens and code by itself: on this PC only, suggestions only, nothing spent, one quick look now and one summary a week. It can't look while the PC is off.</p>
+            <button id="growth-auto" type="button" class="idea">Review Jarvis automatically</button>
+          </div>
+          <div id="growth-filters" class="growth-choices" role="group" aria-label="Show suggestions about"></div>
+          <div id="growth-cards"></div>
+          <p id="growth-empty" hidden></p>
+          <div id="growth-brief" hidden>
+            <p>This is what would be copied. No keys, no words of yours, no whole files, no pictures. Nothing is sent anywhere, and copying it changes nothing.</p>
+            <pre id="growth-brief-text" tabindex="0"></pre>
+            <div class="growth-choices">
+              <button id="growth-brief-copy" type="button" class="idea">Copy</button>
+              <button id="growth-brief-close" type="button" class="idea">Close</button>
+            </div>
+          </div>
+          <details id="growth-checked"><summary>What was checked, and when</summary><p id="growth-coverage"></p><div id="growth-history"></div></details>
+        </section>
       <section id="growth-over" class="thing-card" aria-label="Since your last visit" hidden>
+        <h3>Voice this week</h3>
         <div id="growth-pulse" class="growth-pulse" aria-label="7-day Pulse"></div>
         <div id="growth-learned" hidden></div>
         <div class="growth-head"><h3>Since your last visit</h3><button id="growth-seen" type="button" class="idea" hidden>Mark as seen</button></div>
@@ -276,27 +309,6 @@
         </details>
       </section>
       <div id="growth-content" hidden>
-        <section class="thing-card" id="growth-review">
-          <p id="growth-last-scan"></p>
-          <p id="growth-coverage"></p>
-          <p id="growth-reviewers"><span id="growth-local"></span> <button id="growth-models-keys" type="button" class="idea">Models &amp; API keys</button></p>
-          <div id="growth-setup" hidden>
-            <p>Jarvis can look over its own screens and code by itself: on this PC only, suggestions only, nothing spent, one quick look now and one summary a week. It can't look while the PC is off.</p>
-            <button id="growth-auto" type="button" class="idea">Review Jarvis automatically</button>
-          </div>
-          <div id="growth-filters" class="growth-choices" role="group" aria-label="Show suggestions about"></div>
-          <div id="growth-cards"></div>
-          <p id="growth-empty" hidden></p>
-          <div id="growth-brief" hidden>
-            <p>This is what would be copied. No keys, no words of yours, no whole files, no pictures. Nothing is sent anywhere, and copying it changes nothing.</p>
-            <pre id="growth-brief-text" tabindex="0"></pre>
-            <div class="growth-choices">
-              <button id="growth-brief-copy" type="button" class="idea">Copy</button>
-              <button id="growth-brief-close" type="button" class="idea">Close</button>
-            </div>
-          </div>
-          <details id="growth-checked"><summary>What was checked, and when</summary><div id="growth-history"></div></details>
-        </section>
         <section class="thing-card">
           <div class="growth-head"><h3>Ideas</h3><span id="growth-count"></span></div>
           <form id="growth-add" class="things-tools">

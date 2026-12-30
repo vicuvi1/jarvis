@@ -1,4 +1,4 @@
-/* The main window's menu has five places: Home, Tasks, Library, History and Settings. What the other
+/* The main window's menu has six places: Home, Tasks, Library, History, Growth and Settings. What the other
    looks keep behind "More" stands here where it belongs: the same buttons, moved, and put back when
    another look is chosen. Only what you need in the middle of a talk stays behind "…". */
 

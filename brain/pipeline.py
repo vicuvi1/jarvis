@@ -69,6 +69,7 @@ from brain.prompts import (
     system_prompt,
     with_time_note,
 )
+from brain.recall import context_for_turn
 from brain.router import Router
 from brain.tool_bridge import register_tools, tools_schema
 from brain.unfinished import STILL_RUNNING, with_results
@@ -245,11 +246,8 @@ class RouterProcessor(FrameProcessor):
                 kp_info = getattr(manager, "plugins", {}).get("knowledge")
                 kp = getattr(kp_info, "plugin", None) if kp_info and getattr(kp_info, "status", "") == "loaded" else None
                 if kp and hasattr(kp, "recall"):
-                    try:
-                        recalled_bg = await asyncio.wait_for(
-                            asyncio.to_thread(kp.recall, self.request or frame.text.strip()), RECALL_SECS)
-                    except TimeoutError:
-                        recalled_bg = ""  # the answer never waits for background; Claude can search itself
+                    recalled_bg = await context_for_turn(kp.recall, self.request or frame.text.strip(),
+                                                         origin, RECALL_SECS)
                     if recalled_bg:
                         frame.text += f"\n\n{recalled_bg}"
             if self.turn_context:

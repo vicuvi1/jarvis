@@ -2,8 +2,8 @@
    the big screen in the same look (scenes.css has the colours and the Dot). places.js moves the
    buttons. */
 
-/* The menu: Home, Tasks, Library, History, Settings, then your own projects and protocols */
-body.focus.ink .rail > :is(#make-button, #focus-growth, #focus-ai, #look-switch) { display: none; }
+/* The menu: Home, Tasks, Library, History, Growth, Settings, then your own projects and protocols */
+body.focus.ink .rail > :is(#make-button, #focus-ai, #look-switch) { display: none; }
 body.focus.ink #more-button { position: absolute; top: 10px; right: 9px; width: 34px; min-height: 34px; margin: 0; padding: 0; justify-content: center; }
 body.focus.ink #more-button > span { display: none; }
 body.focus.ink #more-news:not(:empty) { position: absolute; top: 3px; right: 2px; min-width: 8px; width: 8px; height: 8px; padding: 0; font-size: 0; background: var(--warning); }

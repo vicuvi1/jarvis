@@ -550,7 +550,7 @@ def voice_kind(name: str | None) -> str:
     return "on this PC" if name.lower().startswith(LOCAL_VOICES) else "online"
 
 
-def why_slow(db: sqlite3.Connection, last: int = 100) -> list[dict]:
+def why_slow(db: sqlite3.Connection, last: int = 100, *, spoken_only: bool = False) -> list[dict]:
     """Per route, over the last `last` turns that have words kept: how many answers were timed,
     the median total and the part with the largest median among the measured ones. Time that
     was not split between markers is counted (`unknown_ms`) but never named as the cause.
@@ -558,6 +558,10 @@ def why_slow(db: sqlite3.Connection, last: int = 100) -> list[dict]:
     have = {row[1] for row in db.execute("PRAGMA table_info(turns)")}
     columns = [column if column in have else f"NULL AS {column}" for column in WHY_COLUMNS]
     kept = "WHERE COALESCE(text_kept, 1) = 1 " if "text_kept" in have else ""
+    if spoken_only:
+        if not {"how", "id"} <= have:
+            return []
+        kept += ("AND " if kept else "WHERE ") + "how IN ('voice', 'key') "
     rows = db.execute(f"SELECT {', '.join(columns)} FROM turns {kept}ORDER BY id DESC LIMIT ?",
                       (last,)).fetchall()
     routes = {}

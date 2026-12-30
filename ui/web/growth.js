@@ -10,6 +10,8 @@
   function clear() {
     generation++;
     clearTimeout(timer);
+    $("growth-review").hidden = $("growth-voice-insights").hidden = true;
+    $("growth-voice-routes").replaceChildren();
     toggle.hidden = $("growth-content").hidden = $("growth-limits").hidden = true;
     $("growth-edit").setAttribute("aria-expanded", "false");
     $("growth-error").textContent = $("growth-wish").value = "";
@@ -39,6 +41,73 @@
   const when = (ts) => ts ? new Date(ts * 1000).toLocaleString([], {weekday: "long", hour: "2-digit", minute: "2-digit"}) : "";
   const said = (text) => { $("growth-said").textContent = text; };
   let shown = null, undo = null, place = "all";
+
+  const busy = progress => progress?.queued || progress?.stage === "running";
+  function paintProgress(progress) {
+    const line = $("growth-progress");
+    line.hidden = !busy(progress);
+    $("growth-review-now").disabled = $("growth-refresh-checks").disabled = busy(progress);
+    if (line.hidden) return;
+    $("growth-status").textContent = progress.stage === "running" ? "Review in progress" : "Review queued";
+    $("growth-status").classList.toggle("ink-reviewing", progress.stage === "running");
+    const source = Object.entries(progress.sources || {}).find(([, status]) => status === "running")?.[0];
+    const label = {code: "Checking code", ui: "Walking screens", ai: "Checking reviewer results"}[source];
+    line.textContent = progress.stage === "running" ? (label || "Reviewing") + " · " + progress.elapsed + "s" :
+      "Queued · " + (progress.why || "Waiting for a quiet moment");
+    $("growth-pause").textContent = progress.stage === "running" ? "Stop this review" : "Cancel request";
+  }
+
+  function briefing(data) {
+    const {last, progress} = data.review;
+    paintProgress(progress);
+    const sources = last?.coverage || [];
+    const gaps = sources.filter(item => item.skipped || item.failed || item.incomplete);
+    const count = sources.reduce((sum, item) => sum + item.skipped + item.failed + item.incomplete, 0);
+    const items = Object.values(data.cards).filter(item => !data.opinions.includes(item.key));
+    $("growth-next-title").textContent = !last ? "Start your first review" :
+      count ? plural(count, "check needs attention", "checks need attention") :
+      items.length ? plural(items.length, "open suggestion", "open suggestions") : "Review complete";
+    const strip = $("growth-check-strip");
+    strip.replaceChildren();
+    for (const part of sources) {
+      if (!part.expected) continue;
+      const section = make("div", "growth-track");
+      const name = {code:"Code", ui:"Interface", ai:"AI reviewer"}[part.source] || part.source;
+      section.append(make("strong", "", name));
+      const bar = make("div", "growth-track-bar");
+      const labels = [];
+      for (const [kind, label] of Object.entries({checked:"checked", reused:"reused", build:"from build",
+        skipped:"skipped", incomplete:"unfinished", failed:"failed"})) {
+        if (!part[kind]) continue;
+        const segment = make("i", kind);
+        segment.style.flex = String(part[kind]);
+        bar.append(segment);
+        labels.push(part[kind] + " " + label);
+      }
+      section.append(bar, make("span", "", labels.join(" · ")));
+      strip.append(section);
+    }
+    const details = $("growth-gaps");
+    details.hidden = !gaps.length;
+    details.querySelector("summary").textContent = "Why checks didn’t finish";
+    details.querySelector("ul").replaceChildren(...gaps.flatMap(part =>
+      (part.reasons?.length ? part.reasons : ["No reason recorded"]).map(reason => make("li", "", part.source + " · " + reason))));
+    $("growth-refresh-checks").hidden = !last;
+    $("growth-refresh-checks").onclick = () => request("review_now", {recheck:true});
+  }
+
+  async function pollReview(id) {
+    if (id !== generation || !active() || state?.private) return;
+    try {
+      const result = await window.pywebview.api.growth("review_progress");
+      if (id !== generation || !active() || state?.private) return;
+      if (!result?.stage || !busy(result)) return request("view");
+      paintProgress(result);
+      timer = setTimeout(() => pollReview(id), result.queued ? 3500 : 1200);
+    } catch {
+      if (id === generation) timer = setTimeout(refresh, 5000);
+    }
+  }
 
   function reviewTop(data) {
     const review = data.review;
@@ -110,6 +179,7 @@
     const first = (place === "all" ? data.top : [...data.top, ...data.rest].filter(fits)).slice(0, 3);
     const rest = [...data.top, ...data.rest].filter(key => fits(key) && !first.includes(key) && data.cards[key]);
     const opinions = data.opinions.filter(key => fits(key) && data.cards[key]);
+    if (place === "voice") $("growth-voice-insights").open = true;
     $("growth-filters").replaceChildren(...PLACES.map(([name, label]) => {
       const button = make("button", "idea", label);
       button.type = "button";
@@ -117,6 +187,10 @@
       button.onclick = () => { place = name; reviewCards(data); };
       return button;
     }));
+    const batch = first.filter(key => data.cards[key] && !data.opinions.includes(key));
+    $("growth-batch").hidden = batch.length < 2;
+    $("growth-batch").textContent = "Copy top " + batch.length + " for Fable";
+    $("growth-batch").onclick = () => handoff(batch);
     const fold = (label, keys) => {
       const more = make("details");
       more.append(make("summary", "", label + " (" + keys.length + ")"), ...keys.map(draw));
@@ -127,6 +201,7 @@
     const last = data.review.last;
     $("growth-empty").hidden = first.length > 0;
     $("growth-empty").textContent = first.length ? "" : place !== "all" ? "Nothing about this in the last review." :
+      last?.outcome === "incomplete" ? "No suggestions from the checks that finished. Review the gaps above." :
       last ? "No new issues. Checked: " + last.checked.map(one => one.what).join("; ") + "." :
       data.review.auto ? "The first review hasn’t finished yet. Local checks need no key and no model." :
       "Nothing reviewed yet. Local checks need no key and no model: choose “Review now”.";
@@ -548,6 +623,7 @@
     $("growth-review").hidden = !data.review;
     if (data.review) {
       reviewTop(data);
+      briefing(data);
       reviewCards(data);
     } else $("growth-status").textContent = "Watching locally";
     $("growth-content").hidden = false;
@@ -589,11 +665,20 @@
       }
       if (action === "add") $("growth-wish").value = "";
       if (action === "limits") edit(false);
+      const reviewing = busy(shown?.review?.progress) || action === "review_now";
       render(data);
+      if (reviewing && !busy(data.review?.progress) || action === "toggle" || action === "review_auto") {
+        const progress = data.review?.progress;
+        const ended = {done:"Review finished.", incomplete:"Review finished with gaps.", stopped:"Review stopped."};
+        said(progress?.why || (reviewing ? ended[progress?.outcome] : "") || "");
+        document.dispatchEvent(new Event("growth-updated"));
+      }
     } catch {
       if (id === generation) $("growth-error").textContent = "Couldn’t refresh Growth. Reopen it to try again.";
     } finally {
-      if (id === generation && active() && budget) timer = setTimeout(refresh, 60000);
+      if (id === generation && active() && budget) {
+        timer = busy(shown?.review?.progress) ? setTimeout(() => pollReview(id), 1000) : setTimeout(refresh, 60000);
+      }
     }
   }
 
@@ -628,7 +713,7 @@
   $("growth-pause").onclick = () => {
     const review = shown?.review;
     if (!review) return;
-    if (review.stage !== "idle") request("review_stop");
+    if (review.stage !== "idle" || review.progress?.queued) request("review_stop");
     else request("review_auto", !review.auto);
   };
   $("growth-auto").onclick = () => request("review_auto", true);

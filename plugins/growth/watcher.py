@@ -273,6 +273,22 @@ class Watcher:
         shown = reviews.findings(store, lambda key: ideas.is_hidden(store, key, now))
         return reviews.status(reviews.state(store), reviews.last_run(store), shown, private)
 
+    def review_progress(self):
+        """Read only the current queue and its source events. Polling must not count as viewing a suggestion."""
+        store = self.ctx.store
+        at = reviews.state(store)
+        row = store.execute("SELECT run_id, started, outcome FROM review_runs WHERE scan=?", (at["scan"],)).fetchone()
+        sources = {}
+        if row and row[0]:
+            for kind, payload in store.execute(
+                    "SELECT kind, payload FROM run_events WHERE run_id=? AND kind IN ('source_started','source_finished') "
+                    "ORDER BY seq", (row[0],)):
+                event = json.loads(payload)
+                sources[event["source"]] = "running" if kind == "source_started" else event.get("result", "finished")
+        return {"stage": at["stage"], "queued": bool(at["asked"]), "why": at["why"] or at["waiting"],
+                "run_id": row[0] if row else "", "outcome": row[2] if row else "", "sources": sources,
+                "elapsed": int(max(0, self.clock() - row[1])) if row and at["stage"] == "running" else None}
+
     def review_room(self, now):
         """The room's "review" part. Times are the review's own, never the moment the page was opened."""
         store, at, build_id = self.ctx.store, reviews.state(self.ctx.store), build.build_id()
@@ -284,6 +300,7 @@ class Watcher:
         runs = store.execute("SELECT kind, area, build, started, ended, outcome, why, found, new FROM review_runs "
                              "ORDER BY started DESC LIMIT 8").fetchall()
         return {  # a design idea is an opinion: it never counts as an issue in the status line
+            "progress": self.review_progress(),
             "auto": bool(at["auto"]), "status": reviews.status(at, last, [one for one in shown if one["confidence"] != "opinion"]), "why": at["why"], "stage": at["stage"],
             "due": at["due"], "done": at["done"], "retry": at["retry"],
             "coverage": manifest.coverage(source, manifest.usable(packed, build_id)),
@@ -351,6 +368,8 @@ class Watcher:
                     raise ValueError("Choose on or off.")
                 store.execute("UPDATE controls SET enabled=?", (int(value),))
                 self.checked = None
+            if action == "review_progress":
+                return self.review_progress() if self.enabled() else {"enabled": False}
             if action in center.ACTIONS:
                 return center.act(self, action, value, self.clock())
             if action.startswith("review_"):

@@ -63,11 +63,54 @@
 
   /* Overview */
 
+  let drawId = 0;
+  document.addEventListener("growth-updated", () => { if (tab === "overview") overview(); });
   async function overview() {
+    const id = ++drawId;
     const data = await ask("overview");
-    if (!data?.modes) return;
+    if (id !== drawId || state?.private || !data?.modes) return;
     revision = data.policy_revision;
     $("growth-tabs").hidden = $("growth-over").hidden = false;
+    const duration = ms => ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(2) + " s";
+    const routes = data.voice_routes || [];
+    const insights = $("growth-voice-insights");
+    insights.hidden = false;
+    const names = {instant:"Instant commands", confirm:"Confirmations", model:"AI replies", "model+tools":"AI with tools"};
+    const slow = routes.find(route => route.n && route.largest);
+    insights.querySelector("summary").textContent = slow ?
+      "Voice · " + (names[slow.route] || slow.route) + " · " + duration(slow.median) + " median" : "Voice response time";
+    $("growth-voice-routes").replaceChildren(
+      make("p", "", routes.length ? "Up to 100 recent saved voice and push-to-talk turns. Each stage shows its own median." :
+        "No saved voice turns yet. Try a spoken command and a question to compare them here."),
+      ...routes.map(route => {
+        const box = row(names[route.route] || route.route, route.n ?
+          duration(route.median) + " median · " + route.n + " timed · " + route.to_speakers + " measured to speaker output" :
+          "No complete timings yet", route.cancelled + " interrupted · " + route.failed + " failed · " + route.fallbacks + " fallbacks");
+        for (const part of route.parts) {
+          const line = make("div", "growth-stage");
+          const meter = make("meter");
+          meter.max = Math.max(1, route.largest.ms);
+          meter.value = part.ms;
+          meter.setAttribute("aria-hidden", "true");
+          line.append(make("span", "", part.label), meter, make("strong", "", part.ms + " ms"));
+          box.append(line);
+        }
+        if (route.n >= 3 && route.largest?.n >= 3 && route.largest.ms > (route.unknown_ms || 0)) {
+          const advice = {
+            "waiting for the end of your sentence": "Try push-to-talk for short requests. Release the key as soon as you finish.",
+            "recognising your words": "Compare speech recognition models using the same phrase and microphone.",
+            "waiting for the model's text": "Compare a faster model on the same question in Models & API keys.",
+            "using tools": "Check the slowest tool in Activity before changing the voice.",
+            "waiting for a whole phrase": "Try first-clause speech so Jarvis can start with a shorter phrase.",
+            "making the voice": "Compare local and online speech with the same sentence.",
+            "sending it to the speakers": "Compare the same reply on wired and Bluetooth audio."
+          }[route.largest.label];
+          if (advice) box.append(make("p", "growth-advice", advice));
+        }
+        if (route.unknown_ms) box.append(make("span", "", span(route.unknown_ms) + " without a stage breakdown"));
+        return box;
+      }));
+    $("growth-voice-tune").onclick = () => $("growth-speed")?.click();
     const pulseEl = $("growth-pulse");
     if (pulseEl && data.pulse) {
       const p = data.pulse;

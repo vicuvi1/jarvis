@@ -34,9 +34,9 @@ def open_ink(browser, settings=None, layout=None, **options):
 
 
 @pytest.mark.parametrize(("width", "height"), [(1920, 1080), (1440, 900), (1024, 768)])
-def test_the_menu_has_five_places_and_a_short_list_for_the_rest(browser, width, height):
+def test_the_menu_has_six_places_and_a_short_list_for_the_rest(browser, width, height):
     page, errors = open_ink(browser, width=width, height=height)
-    assert page.evaluate(MENU) == ["Home", "Tasks", "Library", "History", "Settings"]
+    assert page.evaluate(MENU) == ["Home", "Tasks", "Library", "History", "Growth", "Settings"]
     page.click("#more-button")
     assert page.evaluate(BEHIND) == ["Let's talk", "Local question", "Private chat", "Simple chat window", "Big screen",
                                      "Mute the microphone", "Big clock", "Mini Jarvis"]

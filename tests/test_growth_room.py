@@ -114,3 +114,40 @@ def test_with_nothing_found_and_with_reviews_off_the_room_still_says_what_is_so(
         picture(page, "no-new-issues")
         assert ["growth", "review_auto", True] in page.evaluate("window.calls")
         browser.close()
+
+
+def test_review_progress_and_batch_handoff(room):  # noqa: F811
+    data = reviewed(room)
+    room.db.execute("INSERT INTO turns (ts, how, answered_by, route, endpoint_ms, stt_ms, request_ms, answer_text_ms, "
+                    "answer_synthesis_ms, answer_ms, audio_ms, answer_output_ms, text_kept) "
+                    "VALUES (?, 'voice', 'model', 'model', 250, 125, 175, 935, 1100, 1350, 1350, 1400, 1)", (room.clock.now,))
+    overview = view(room, "overview")
+    queued = view(room, "review_now")
+    assert queued["review"]["progress"]["queued"]
+    live = []
+    room.code.version += 1
+    room.code.wait = lambda scope: live.append(view(room, "review_progress"))
+    room.watcher.review()
+    assert live[0]["sources"]["code"] == "running"
+    completed = view(room, "review_progress")
+    assert completed["stage"] == "idle" and not completed["queued"]
+    assert completed["sources"]["code"] == "complete"
+    with sync_playwright() as pw:
+        browser = chromium(pw)
+        page, errors = open_page(browser, width=1280, height=840, answers={
+            "growth": data, "growth.overview": overview, "growth.review_now": queued,
+            "growth.review_progress": live[0], "growth.handoff": view(room, "handoff", data["top"]), "copy_text": True})
+        page.set_default_timeout(5000)
+        page.evaluate("chooseLook('ink')")
+        page.click("#focus-growth")
+        expect(page.locator("#growth-batch")).to_be_visible()
+        page.click("#growth-review-now")
+        expect(page.locator("#growth-progress")).to_contain_text("Checking code")
+        page.evaluate("done => window.sampleAnswers['growth.review_progress']=done", completed)
+        expect(page.locator("#growth-review-now")).to_be_enabled()
+        page.click("#growth-voice-insights summary")
+        expect(page.locator("#growth-voice-routes")).to_contain_text("760 ms")
+        page.click("#growth-batch")
+        assert ["growth", "handoff", data["top"]] in page.evaluate("window.calls")
+        assert not errors
+        browser.close()

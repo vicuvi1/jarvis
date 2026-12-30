@@ -17,7 +17,7 @@ import re
 import shutil
 import time
 
-from core import build, growth_start, paths
+from core import build, growth_start, latency, paths
 from plugins.growth import (
     candidates,
     catalog,
@@ -163,6 +163,7 @@ def overview(watcher, now: float) -> dict:
         "tested": screens.tested(last["checked"] if last else []), "heartbeat": watcher.heartbeat, "source": source_watch.shown(store), "next_job": planner.next_due(store, now, watcher.pc_facts(now)),
         "totals": month["total"] | {"legacy": ledger.legacy(watcher.ctx.main_db, month["since"], month["until"])},
         "paid_frozen": purse.frozen(store), "unsettled": purse.open_holds(store),
+        "voice_routes": latency.why_slow(watcher.ctx.main_db, spoken_only=True),
         "pulse": learn.pulse_metrics(watcher.ctx.main_db, now=now),
         "proposals": learn.propose_rules(watcher.ctx.main_db, watcher.settings()),
         "learned": learn.learned_rules(watcher.settings())}
