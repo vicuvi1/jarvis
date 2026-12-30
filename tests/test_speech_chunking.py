@@ -254,3 +254,15 @@ async def test_the_local_first_chunk_never_splits_initials_or_a_date(item, max_w
         chunks = await chunk_reply(item["reply"], speech.FirstClauseAggregator(max_first_words=max_words),
                                    pieces(item["reply"], seed))
         assert check_chunks(item, [chunk for _, chunk in chunks]) == [], seed
+
+
+@pytest.mark.parametrize("words,expected", [
+    ("   ", ""),
+    ("Mâine vom merge cu toții la gară dimineața dar ", "Mâine vom merge cu toții la gară dimineața"),
+    ("You can safely leave the package at the door because ", "You can safely leave the package at the door"),
+    ("Următoarea ședință este pe 12 februarie, ", ""),
+])
+def test_first_break_handles_whitespace_conjunctions_and_romanian_dates(words, expected):
+    aggregator = speech.PhraseAggregator()
+    aggregator._text = words
+    assert words[:aggregator._first_piece_end()].strip() == expected

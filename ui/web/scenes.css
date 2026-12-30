@@ -680,3 +680,11 @@ body.light.at-growth #growth { --review-accent:#146a58; --review-wait:#8e5009; }
 body.focus.ink.at-growth #focus-growth { background:var(--fill-strong); }
 body.focus.ink.at-growth #focus-settings { background:none; }
 #growth #growth-next-title { font-size:21px; }
+
+#growth-live:empty, #growth-voice-health:empty { display:none; }
+#growth-live:not(:empty), #growth-voice-health:not(:empty) {
+  margin-block:12px; padding:10px 14px; border-left:2px solid var(--review-accent);
+  background:color-mix(in srgb, var(--review-accent) 5%, transparent);
+}
+#growth-voice-health .growth-row { margin:0; padding:6px 0; border:0; background:none; }
+#growth .growth-receipt[data-live] li:last-child { color:var(--text); font-weight:550; }

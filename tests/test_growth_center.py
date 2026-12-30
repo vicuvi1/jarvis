@@ -491,3 +491,120 @@ def test_what_was_tested_a_candidate_and_the_routes_on_the_real_page(desk):
         view(desk, "assign", one)
     assert center.coordinator.image(desk.watcher) == "" and view(desk, "workshop_image", images[0])["workshop_image"] == image
     assert view(desk, "profile", profiles[0])["assignments"]["profile"]["limits"] == {"run": 50000, "day": 500000, "month": 5000000}
+
+
+def timed_edge(desk, delay, n=20):
+    desk.db.executemany(
+        """INSERT INTO turns (ts,how,route,build,language,tts_engine,text_kept,endpoint_ms,answer_synthesis_ms,
+           answer_ms,answer_output_ms,answered_by) VALUES (?, 'voice','model','b1','ro','edge',1,250,500,?,?,'model')""",
+        [(desk.clock.now, 480 + delay, 500 + delay)] * n)
+
+
+def test_room_writes_learning_and_rolls_back_only_after_matching_slow_replies(desk):
+    from core.settings import Settings
+
+    prefs = Settings(desk.db)
+    prefs.set("edge_rate", "+0%")
+    timed_edge(desk, 350)
+    data = view(desk, "overview")
+    assert data["voice_health"]["median"] == 1100
+    assert data["voice_health"]["findings"]
+    rule = next(r for r in data["proposals"] if r["kind"] == "voice_speed")
+    with pytest.raises(ValueError):
+        view(desk, "apply_learning", {"rule": rule | {"payload": {"value": "+50%"}}})
+    assert view(desk, "apply_learning", {"rule": rule})["changed"] == "edge_rate"
+    assert prefs.get("edge_rate") == "+10%"
+    assert view(desk, "overview")["learned"][0]["id"] == rule["id"]
+    desk.clock.now += 60
+    timed_edge(desk, 900, 19)
+    assert not desk.watcher.check_voice()
+    assert view(desk, "voice_status")["voice_trial"]["n"] == 19
+    timed_edge(desk, 900, 1)
+    desk.app.private = True
+    assert not desk.watcher.check_voice()
+    desk.app.private = False
+    assert desk.watcher.check_voice()
+    assert prefs.get("edge_rate") == "+0%"
+    assert view(desk, "voice_status")["voice_trial"]["status"] == "rolled back"
+    assert not desk.watcher.check_voice()
+
+
+def test_undo_keeps_later_edits_and_ignores_hidden_words(desk):
+    from core.settings import Settings
+
+    prefs = Settings(desk.db)
+    prefs.set("custom_words", "Pavel")
+    desk.db.executemany("INSERT INTO turns(text,text_kept) VALUES (?,?)",
+                        [("Deschide Ștefan", 1), ("Ștefan", 1), ("Hidden", 0), ("Hidden", 0), ("Once Once", 1)])
+    rule = next(r for r in view(desk, "overview")["proposals"] if r["kind"] == "vocabulary")
+    assert rule["payload"]["words"] == ["Ștefan"]
+    view(desk, "apply_learning", {"rule": rule})
+    assert prefs.get("custom_words") == "Pavel, Ștefan"
+    prefs.set("custom_words", "Pavel, Ștefan, Mihai")
+    view(desk, "undo_learning", {"id": rule["id"]})
+    assert prefs.get("custom_words") == "Pavel, Mihai"
+
+
+def test_local_voice_review_deduplicates_and_never_uses_a_model(desk):
+    timed_edge(desk, 1100, 4)
+    desk.watcher.check_voice()
+    desk.watcher.check_voice()
+    runs = view(desk, "runs")["items"]
+    assert len(runs) == 1 and runs[0]["kind"] == "voice check"
+    assert "4 model replies" in runs[0]["why"] and runs[0]["cost"]["attempts"] == 0
+    desk.clock.now += 86401
+    desk.watcher.check_voice()
+    assert len(view(desk, "runs")["items"]) == 1
+    timed_edge(desk, 1100, 1)
+    view(desk, "review_auto", False)
+    desk.watcher.check_voice()
+    assert len(view(desk, "runs")["items"]) == 1
+
+
+def test_voice_trial_preserves_manual_rate_and_ignores_different_routes(desk):
+    from core.settings import Settings
+
+    prefs = Settings(desk.db)
+    prefs.set("edge_rate", "+6%")
+    timed_edge(desk, 250)
+    rule = next(r for r in view(desk, "overview")["proposals"] if r["kind"] == "voice_speed")
+    view(desk, "apply_learning", {"rule": rule})
+    desk.clock.now += 10
+    timed_edge(desk, 1300)
+    desk.db.execute("UPDATE turns SET route='instant' WHERE ts=?", (desk.clock.now,))
+    assert not desk.watcher.check_voice()
+    assert view(desk, "voice_status")["voice_trial"]["n"] == 0
+    prefs.set("edge_rate", "+15%")
+    timed_edge(desk, 1500)
+    assert not desk.watcher.check_voice()
+    assert prefs.get("edge_rate") == "+15%"
+    view(desk, "undo_learning", {"id": rule["id"]})
+    assert prefs.get("edge_rate") == "+15%"
+
+
+def test_voice_insights_and_running_receipt_update_without_reopening(desk):
+    timed_edge(desk, 600, 20)
+    now = desk.clock.now
+    run_id = ledger.open_run(desk.store, now, "review", "voice", "b1")
+    ledger.append(desk.store, run_id, "claimed", now)
+    ledger.append(desk.store, run_id, "inspecting", now)
+    answers = {"growth": view(desk), "growth.overview": view(desk, "overview"),
+               "growth.runs": view(desk, "runs"), "growth.receipt": view(desk, "receipt", {"run_id": run_id})}
+    ledger.append(desk.store, run_id, "done", now + 1, {"why": "Voice check complete"})
+    done = view(desk, "receipt", {"run_id": run_id})
+    with sync_playwright() as pw:
+        browser = chromium(pw)
+        page, errors = open_page(browser, width=1080, height=800, answers=answers)
+        press(page, "#growth-button")
+        page.click("#growth-voice-insights summary")
+        expect(page.locator("#growth-voice-health")).to_contain_text("1.35 s median")
+        expect(page.locator("#growth-voice-health")).to_contain_text("20 model replies")
+        page.click("#growth-tabs [data-growth-tab='activity']")
+        expect(page.locator("#growth-live")).to_contain_text("inspecting")
+        page.click("#growth-runs .growth-open")
+        expect(page.locator("#growth-runs .growth-receipt")).to_be_visible()
+        page.evaluate("data => window.sampleAnswers['growth.receipt'] = data", done)
+        expect(page.locator("#growth-runs .growth-receipt")).to_contain_text("Voice check complete", timeout=11000)
+        expect(page.locator("#growth-runs .growth-open")).to_have_attribute("aria-expanded", "true")
+        assert not errors
+        browser.close()

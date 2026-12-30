@@ -58,7 +58,7 @@ from brain.confirm import (
 )
 from brain.mcp_servers import McpManager
 from brain.pipeline import add_mcp_tools, build_brain, ends_with_question
-from brain.romanian import is_romanian
+from brain.romanian import language_of
 from brain.tool_bridge import ANOTHER_ACTION_WAITING, was_parked
 from brain.unfinished import Action, Unfinished, is_lookup
 from core import log, offline, providers
@@ -766,7 +766,8 @@ class VoiceEngine:
             tts.add_text_transformer(pronounce_english)
         if both and plan.second and hasattr(tts, "second_for"):
             tts.second = EdgeVoice(plan.second, settings["edge_rate"], settings["edge_pitch"])
-            tts.second_for = is_romanian if language == "en" else lambda text: not is_romanian(text)
+            other_language = "ro" if language == "en" else "en"
+            tts.second_for = lambda text: language_of(text) == other_language
             tts.online = getattr(tts, "online", None) or Online(HOST)
         if hasattr(tts, "style"):
             def style():

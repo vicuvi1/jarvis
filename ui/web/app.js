@@ -156,7 +156,10 @@ const jarvis = {
     else if (event.type === "open_growth" && !state?.private) {
       $("growth-button").click();
       if (event.place) document.dispatchEvent(new CustomEvent("growth-place", {detail: event.place}));
-    } else if (event.type === "growth_pack" || event.type === "growth_changed") document.dispatchEvent(new Event(event.type.replace("_", "-")));
+    } else if (event.type === "growth_pack" || event.type === "growth_changed") {
+      if (event.learned) Object.assign(state.settings, event.learned);
+      document.dispatchEvent(new Event(event.type.replace("_", "-")));
+    }
     else if (event.type === "growth_stopped") document.dispatchEvent(new Event("growth-stopped"));
     else if (event.type === "stage") setStage(event.on);
     else if (event.type === "open_mini_chat") {

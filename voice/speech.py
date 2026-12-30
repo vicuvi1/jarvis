@@ -108,7 +108,8 @@ INITIALS = re.compile(r"(?:[^\W\d_]\.)+")
 DATE_WORDS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
               "january", "february", "march", "april", "may", "june", "july", "august",
               "september", "october", "november", "december", "luni", "marți", "miercuri",
-              "joi", "vineri", "sâmbătă", "duminică"}
+              "joi", "vineri", "sâmbătă", "duminică", "ianuarie", "februarie", "martie", "aprilie",
+              "mai", "iunie", "iulie", "septembrie", "octombrie", "noiembrie", "decembrie"}
 CLOSERS = "\"')]»”’"
 # Generic replies the candidate makes ahead of time after start (all in the reply cache's
 # COMMON list, so nothing personal). WARM_PAUSE_SECS between them leaves the CPU to the rest.
@@ -200,6 +201,8 @@ class PhraseAggregator(SimpleTextAggregator):
     def _first_piece_end(self) -> int:
         """Where the first piece ends in the text so far (0: not yet)."""
         words = self._text.split()
+        if not words:
+            return 0
         last = words[-1]
         if keeps_going(last):
             return 0
@@ -208,7 +211,10 @@ class PhraseAggregator(SimpleTextAggregator):
             return len(self._text) if len(words) >= 2 else 0
         if bare.endswith((",", ";", ":")) or bare in ("—", "–"):
             return len(self._text) if len(words) >= PHRASE_FIRST_MIN_WORDS else 0
-        if len(words) > PHRASE_FIRST_MAX_WORDS and last.lower() in CUT_BEFORE:
+        # Start on a natural conjunction in either language, even before a long sentence ends.
+        if len(words) > 8 and last.lower() in {"but", "because", "while", "dar", "deoarece", "fiindcă", "însă"}:
+            return self._text.rstrip().rfind(last)
+        if len(words) > PHRASE_FIRST_MAX_WORDS and last.lower() in CUT_BEFORE | {"și", "sau", "apoi", "dacă"}:
             return self._text.rstrip().rfind(last)
         return 0
 

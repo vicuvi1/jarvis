@@ -14,6 +14,7 @@ from plugins.growth import (
     handoff,
     ideas,
     issues,
+    learn,
     ledger,
     manifest,
     matrix,
@@ -26,6 +27,7 @@ from plugins.growth import (
     reviews,
     screens,
     source_watch,
+    voice_health,
 )
 
 INTERVAL = 60
@@ -105,6 +107,52 @@ class Watcher:
         """Milliseconds Growth really worked today, from its receipts."""
         since, _ = ledger.period(now, "today")
         return self.ctx.store.execute("SELECT COALESCE(SUM(active_ms), 0) FROM runs WHERE requested >= ?", (since,)).fetchone()[0]
+
+    def check_voice(self):
+        """Only the approved voice speed trial can be reverted, and only while idle."""
+        with self.lock:
+            if self.halted() or self.not_now():
+                return False
+            db, now = self.ctx.main_db, self.clock()
+            prefs = Settings(db)
+            trial = prefs.get(voice_health.TRIAL)
+            store = self.ctx.store
+            watching = trial and trial["status"] == "watching"
+            if not watching and not reviews.state(store)["auto"]:
+                return False
+            started = time.monotonic()
+            rows = voice_health.recent(db, now)
+            if not watching:
+                # One local receipt per day at most, and only with new evidence.
+                last = store.execute("SELECT MAX(requested) FROM runs WHERE kind='voice check'").fetchone()[0]
+                if not rows or (last and (now - last < voice_health.DAY or rows[0]["ts"] <= last)):
+                    return False
+                report = voice_health.diagnose(rows)
+                if report["findings"] and not self.halted() and not self.not_now():
+                    self.voice_receipt("voice check", report["findings"][0], report, now, started)
+                return False
+            result = voice_health.evaluate(trial, rows, now)
+            rule = next((r for r in learn.learned_rules(prefs) if r["id"] == "voice_speed_10"), None)
+            if not rule or prefs.get("edge_rate") != rule["value"]:
+                result["status"] = "Stopped after a manual change"
+            if result == trial or self.halted() or self.not_now():
+                return False
+            if result["status"] == "rolled back":
+                learn.undo_rule(prefs, rule["id"])
+            prefs.set(voice_health.TRIAL, result)
+            if result["status"] != "watching":
+                summary = "Edge speed trial · " + result["status"]
+                self.voice_receipt("voice trial", summary, {key: result[key] for key in ("n", "before", "after")}, now, started)
+            return result["status"] == "rolled back"
+
+    def voice_receipt(self, kind, summary, evidence, now, started):
+        store = self.ctx.store
+        run = ledger.open_run(store, now, kind, "voice", build.build_id())
+        ledger.append(store, run, "claimed", now)
+        ledger.append(store, run, "inspecting", now)
+        elapsed = round((time.monotonic() - started) * 1000)
+        ledger.append(store, run, "done", now + elapsed / 1000, evidence | {"why": summary, "tell": summary},
+                      add={"active_ms": elapsed})
 
     def more(self):
         """The minute timer's last step (center.py): queue what is due, take one job, do it without the lock

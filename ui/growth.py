@@ -20,6 +20,11 @@ def growth(app, action, value=None):
 
             chosen = app.window.create_file_dialog(webview.FileDialog.FOLDER)
             value = {"path": chosen[0] if chosen else ""}
-        return plugin.watcher.page(action, value)
+        result = plugin.watcher.page(action, value)
+        if action in ("apply_learning", "undo_learning") and result.get("changed") and not result.get("repeat"):
+            app.settings_changed({result["changed"]})
+            key = result["changed"]
+            app.send({"type": "growth_changed", "learned": {key: app.settings.get(key)}})
+        return result
     except ValueError as error:
         return {"error": str(error)}

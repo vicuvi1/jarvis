@@ -71,6 +71,11 @@
     if (id !== drawId || state?.private || !data?.modes) return;
     revision = data.policy_revision;
     $("growth-tabs").hidden = $("growth-over").hidden = false;
+    drawVoice(data);
+    drawOverview(data);
+  }
+
+  function drawVoice(data) {
     const duration = ms => ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(2) + " s";
     const routes = data.voice_routes || [];
     const insights = $("growth-voice-insights");
@@ -79,6 +84,21 @@
     const slow = routes.find(route => route.n && route.largest);
     insights.querySelector("summary").textContent = slow ?
       "Voice · " + (names[slow.route] || slow.route) + " · " + duration(slow.median) + " median" : "Voice response time";
+    const health = data.voice_health, trial = data.voice_trial;
+    const checks = [];
+    if (health?.samples) {
+      checks.push(row("End of speech to speaker output", duration(health.median) + " median · " +
+        (health.p95 == null ? "p95 needs 20 replies" : duration(health.p95) + " p95"),
+        health.samples + " timed replies from up to 200 saved voice turns this week. Interruptions excluded."));
+    }
+    if (health?.findings?.length) checks.push(row("Recurring problems", ...health.findings));
+    if (trial) checks.push(row("Edge voice speed · " + trial.status, trial.group ?
+      trial.group.join(" · ") + " · speech synthesis to device" : "",
+      trial.before != null ? "Before " + duration(trial.before) + " · After " +
+      (trial.after == null ? "waiting" : duration(trial.after)) + " · " + trial.n + "/20 matching replies" : ""));
+    $("growth-voice-health").replaceChildren(...checks);
+    if (health?.findings?.length) insights.querySelector("summary").textContent += " · " +
+      many(health.findings.length, "recurring problem", "recurring problems");
     $("growth-voice-routes").replaceChildren(
       make("p", "", routes.length ? "Up to 100 recent saved voice and push-to-talk turns. Each stage shows its own median." :
         "No saved voice turns yet. Try a spoken command and a question to compare them here."),
@@ -112,6 +132,7 @@
       }));
     $("growth-voice-tune").onclick = () => $("growth-speed")?.click();
     const pulseEl = $("growth-pulse");
+    if (!data.pulse) pulseEl?.replaceChildren();
     if (pulseEl && data.pulse) {
       const p = data.pulse;
       const card = (val, label) => {
@@ -128,6 +149,9 @@
         card(String(p.echo_caught || 0), "Self-echoes blocked"),
       );
     }
+  }
+
+  function drawOverview(data) {
     const learnedEl = $("growth-learned");
     if (learnedEl) {
       const proposals = data.proposals || [];
@@ -136,7 +160,9 @@
       if (!learnedEl.hidden) {
         const items = [];
         for (const prop of proposals) {
-          items.push(row(prop.title, prop.reason, button("Apply", async () => {
+          const guard = prop.kind === "voice_speed" ?
+            "With 20 matching Edge replies before and after, Growth restores the old rate if voice delay rises by at least 30% and 200 ms within a week." : "";
+          items.push(row(prop.title, prop.reason, guard, button("Apply", async () => {
             if (await ask("apply_learning", {rule: prop}, true)) { say("Applied: " + prop.title); overview(); }
           })));
         }
@@ -223,6 +249,7 @@
 
   function receipt(data) {
     const box = make("div", "growth-receipt");
+    if (data.snapshot && !data.snapshot.outcome) box.dataset.live = data.snapshot.run_id;
     const list = make("ol");
     for (const event of data.events) {
       const more = Object.entries(event.payload).filter(([key]) => !["add", "tell"].includes(key)).map(([key, value]) => word(key) + " " + word(value)).join(", ");
@@ -251,22 +278,32 @@
     head.append(make("strong", "", clock(item.requested) + " · " + word(item.kind) + (item.area && item.area !== "all" ? " (" + item.area + ")" : "") + " · build " + item.build), mark,
       make("span", "", "Worked " + span(item.active_ms) + " · waited " + span(item.queued_ms + item.blocked_ms + item.paused_ms) + " · elapsed " + span(item.elapsed_ms) +
         (item.unknown_ms ? " · " + span(item.unknown_ms) + " unknown" : "") + " · " + (item.cost.attempts ? many(item.cost.attempts, "request", "requests") + ", " +
-        dollars(item.cost.cash_microusd) + (item.cost.unresolved_microusd ? " + " + dollars(item.cost.unresolved_microusd) + " unknown" : "") : "no model")));
+        (item.cost.reported ? item.cost.tokens.toLocaleString() + " tokens (" + item.cost.reported + "/" + item.cost.attempts + " reported)" : "tokens unreported") +
+        " · " + dollars(item.cost.cash_microusd) + (item.cost.unresolved_microusd ? " + " + dollars(item.cost.unresolved_microusd) + " unknown" : "") : "no model")));
     const box = make("div", "growth-row");
     box.append(head);
     head.onclick = async () => {
       const open = box.querySelector(".growth-receipt");
       if (open) { open.remove(); head.setAttribute("aria-expanded", "false"); return; }
       const data = await ask("receipt", {run_id: item.run_id});
-      if (data) { box.append(receipt(data)); head.setAttribute("aria-expanded", "true"); }
+      if (data && !state?.private && box.isConnected && !box.querySelector(".growth-receipt")) {
+        box.append(receipt(data));
+        head.setAttribute("aria-expanded", "true");
+      }
     };
     return box;
   }
 
+  let pageId = 0, paged = false, polling = false;
   async function activity(more = false) {
+    const id = ++pageId;
     const filters = $("growth-paid").value ? {paid: $("growth-paid").value} : {};
     const data = await ask("runs", {cursor: more ? cursor : "", range: $("growth-range").value, filters});
-    if (!data?.items) return;
+    if (!data?.items || id !== pageId || tab !== "activity" || state?.private) return;
+    paged = more;
+    const working = data.items.filter(item => !item.outcome && !item.finished);
+    $("growth-live").textContent = working.length ? "In progress · " + working.map(item =>
+      word(item.kind) + " · " + word(item.state)).join(" / ") : "";
     cursor = data.next_cursor;
     $("growth-more-runs").hidden = !cursor;
     const drawn = data.items.map(run);
@@ -275,6 +312,31 @@
     $("growth-reported").textContent = data.reporting_coverage.attempts ? "Token counts reported by " + data.reporting_coverage.reported + " of " +
       many(data.reporting_coverage.attempts, "request", "requests") + " in this range." : "No request went to a model in this range.";
   }
+
+  // Leave expanded receipts, older pages and keyboard focus undisturbed.
+  setInterval(async () => {
+    if (polling || document.hidden || state?.private || !document.body.classList.contains("at-growth")) return;
+    polling = true;
+    try {
+      const live = $("growth-runs").querySelector(".growth-receipt[data-live]");
+      if (tab === "activity" && live && !live.contains(document.activeElement)) {
+        const data = await ask("receipt", {run_id: live.dataset.live});
+        if (data?.snapshot && tab === "activity" && !state?.private && live.isConnected && !live.contains(document.activeElement)) {
+          const updated = run({...data.snapshot, cost: data.cost});
+          const head = live.previousElementSibling;
+          head.replaceChildren(...updated.firstElementChild.childNodes);
+          live.replaceWith(receipt(data));
+          if (data.snapshot.outcome) $("growth-live").textContent = word(data.snapshot.kind) + " · " + word(data.snapshot.outcome);
+        }
+      } else if (tab === "activity" && !paged && !$("growth-runs").querySelector(".growth-receipt") &&
+          !$("growth-runs").contains(document.activeElement) && !$("growth-csv").textContent) await activity();
+      else if (tab === "overview" && $("growth-voice-insights").open) {
+        const id = drawId;
+        const data = await ask("voice_status");
+        if (data?.voice_routes && id === drawId && tab === "overview" && !state?.private) drawVoice(data);
+      }
+    } finally { polling = false; }
+  }, 5000);
 
   /* Versions */
 

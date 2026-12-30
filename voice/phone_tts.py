@@ -114,10 +114,18 @@ async def speak_for_phone(text: str, settings: dict, known: str = "") -> Spoken:
                 "tts_engine": settings.get("tts_engine") or "auto"}
     language = spoken_language(clean, settings, known)
     audio = b""
-    for place in plan_speech(settings).online:
+    places = plan_speech(settings).online
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + TTS_TIMEOUT_SECS
+    for index, place in enumerate(places):
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            break
+        # Reserve time for the next allowed provider. Never race two paid requests.
+        timeout = remaining / (len(places) - index)
         try:
             # HTTP read timeouts restart on each chunk. Bound the whole attempt as well.
-            audio = await asyncio.wait_for(_place_mp3(place, clean, settings, language), TTS_TIMEOUT_SECS)
+            audio = await asyncio.wait_for(_place_mp3(place, clean, settings, language), timeout)
         except Exception as error:  # noqa: BLE001 - then the next voice, or it is only shown
             logger.debug(f"Phone voice {place} failed ({type(error).__name__})")
         if audio:

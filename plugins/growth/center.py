@@ -18,6 +18,7 @@ import shutil
 import time
 
 from core import build, growth_start, latency, paths
+from core.settings import Settings
 from plugins.growth import (
     candidates,
     catalog,
@@ -41,12 +42,13 @@ from plugins.growth import (
     screens,
     source_watch,
     versions,
+    voice_health,
     watchlist,
 )
 
 FOLDER = paths.DATA_DIR / "growth"
 DETECT_SECS = 600  # a look at the installed tools is shown this long before it is called old
-READS = ("overview", "runs", "receipt", "spend", "export", "connections", "versions", "schedule", "pack_active", "route_preview", "candidate", "evidence")
+READS = ("voice_status", "overview", "runs", "receipt", "spend", "export", "connections", "versions", "schedule", "pack_active", "route_preview", "candidate", "evidence")
 COMMANDS = ("seen", "detect", "assign", "profile", "source_add", "source_revoke", "source_share", "watch_toggle", "watch_add",
             "watch_remove", "watch_check", "mode", "stop", "go_on", "rules", "pause_until_tomorrow", "resume", "pack_try",
             "pack_undo", "pack_running", "settle_attempt", "unfreeze", "adapter_enable", "candidate_export", "candidate_decline",
@@ -140,12 +142,22 @@ def route_facts(watcher, now: float) -> dict:
             "unknown_charges": bool(purse.balance(db, store, now)["unknown"]), "consent": reviewer.allowed(store)}
 
 
+def voice_status(watcher, now):
+    db = watcher.ctx.main_db
+    if not watcher.enabled():
+        return {"voice_routes": [], "pulse": None, "voice_health": None, "voice_trial": None}
+    return {"voice_routes": latency.why_slow(db, spoken_only=True),
+            "voice_health": voice_health.diagnose(voice_health.recent(db, now)),
+            "voice_trial": Settings(db).get(voice_health.TRIAL), "pulse": learn.pulse_metrics(db, now=now)}
+
+
 def overview(watcher, now: float) -> dict:
     """The room's first screen in one answer: the mode, what happens next and why not now, what the last
     review could and could not look at, what is new since the owner last looked, and the month's bottom line."""
     store = watcher.ctx.store
     at = reviews.state(store)
     last = reviews.last_run(store)
+    settings = Settings(watcher.ctx.main_db)
     news = ledger.since_seen(store)
     since = min((one["utc"] for one in news["items"]), default=now - 86400)
     month = ledger.report(store, now, "month")
@@ -163,10 +175,9 @@ def overview(watcher, now: float) -> dict:
         "tested": screens.tested(last["checked"] if last else []), "heartbeat": watcher.heartbeat, "source": source_watch.shown(store), "next_job": planner.next_due(store, now, watcher.pc_facts(now)),
         "totals": month["total"] | {"legacy": ledger.legacy(watcher.ctx.main_db, month["since"], month["until"])},
         "paid_frozen": purse.frozen(store), "unsettled": purse.open_holds(store),
-        "voice_routes": latency.why_slow(watcher.ctx.main_db, spoken_only=True),
-        "pulse": learn.pulse_metrics(watcher.ctx.main_db, now=now),
-        "proposals": learn.propose_rules(watcher.ctx.main_db, watcher.settings()),
-        "learned": learn.learned_rules(watcher.settings())}
+        **voice_status(watcher, now),
+        "proposals": learn.propose_rules(watcher.ctx.main_db, settings) if watcher.enabled() else [],
+        "learned": learn.learned_rules(settings)}
 
 
 def connections(watcher, now: float) -> dict:
@@ -262,7 +273,9 @@ def act(watcher, action: str, value, now: float) -> dict:
 
 
 def _do(watcher, action, value, now, store, db) -> dict:
-    settings, folder = watcher.settings(), FOLDER / "versions"
+    if action == "voice_status":
+        return voice_status(watcher, now)
+    folder = FOLDER / "versions"
     if action == "overview":
         return overview(watcher, now)
     if action == "runs":
@@ -317,7 +330,7 @@ def _do(watcher, action, value, now, store, db) -> dict:
             raise ValueError("Choose a role.")
         packet = {"data_classes": ["sanitized_facts"], "tokens_in": 8000, "max_out": 1000, "images": 0, "tool_turns": 0, "retries": 1,
                   "hash": "preview"}
-        return routes.simulate(store, now, value["role"], packet, route_list(store, settings, now), route_facts(watcher, now))
+        return routes.simulate(store, now, value["role"], packet, route_list(store, watcher.settings(), now), route_facts(watcher, now))
     if action == "mode":
         name = value.get("name")
         modes.set_mode(store, now, name, mode_facts(watcher, now), bool(value.get("confirmed")))
@@ -377,12 +390,26 @@ def _do(watcher, action, value, now, store, db) -> dict:
         return {"verified": ok}
     if action == "pack_try":
         return try_pack(watcher, now, value) | {"versions": versions_page(watcher, now)}
-    if action == "apply_learning":
-        res = learn.apply_rule(settings, value.get("rule") or value, now=now)
-        return res | {"overview": overview(watcher, now)}
-    if action == "undo_learning":
-        res = learn.undo_rule(settings, str(value.get("id") or ""))
-        return res | {"overview": overview(watcher, now)}
+    if action in ("apply_learning", "undo_learning"):
+        prefs = Settings(db)
+        applying = action == "apply_learning"
+        if applying and watcher.halted():
+            raise ValueError("Resume Growth before applying a new rule.")
+        requested = value.get("rule") if applying else value
+        choices = learn.propose_rules(db, prefs) if applying else learn.learned_rules(prefs)
+        rule = next((item for item in choices if isinstance(requested, dict) and item["id"] == requested.get("id")), None)
+        if not rule or (applying and rule != requested):
+            raise ValueError("This suggestion changed. Refresh Growth and review it again.")
+        key = "edge_rate" if rule["kind"] == "voice_speed" else "custom_words"
+        before = prefs.get(key)
+        if applying:
+            learn.apply_rule(prefs, rule, now=now)
+        else:
+            learn.undo_rule(prefs, rule["id"])
+        if key == "edge_rate":
+            trial = voice_health.baseline(voice_health.recent(db, now), now) if applying else None
+            prefs.set(voice_health.TRIAL, trial)
+        return {"applied": applying, "undone": not applying, "changed": key if before != prefs.get(key) else ""}
     if action == "pack_undo":
         versions.rollback(store, now, folder, "You chose Undo.")
         modes.rollback_shown(store, now)

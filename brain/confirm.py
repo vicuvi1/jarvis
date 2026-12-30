@@ -92,7 +92,8 @@ FILLER = re.compile(
 STOP_PHRASE = (r"(stop(ped|s| it| that)?( talking| speaking| listening| reading)?|still|stove|"
                r"(wait|hold on|hang on)( a (second|sec|minute|moment))?|((be|go|keep|stay) )?quiet|silence|shush|"
                r"shut( up)?|never ?mind|cancel|(that's )?enough|"
-               r"gata|opre[sș]te( te)?|taci|stai|destul|ajunge)")
+               r"gata|opre[sșş]te( te)?|taci|stai|destul|ajunge|nu mai (vorbi|citi)|"
+               r"(a[sșş]teapt[aă]|stai)( (o secund[aă]|un moment))?|las[aă] m[aă] s[aă] vorbesc)")
 # More than being quiet: nothing is said to Jarvis any more until the key or the name.
 STOP_LISTENING = re.compile(r"(?:(?:okay|ok|please|now|jarvis) )*(?:stop|don't|do not|nu mai) "
                             r"(?:listen|listening|asculta)(?: to me)?(?: (?:now|please|jarvis|anymore|any more))*")

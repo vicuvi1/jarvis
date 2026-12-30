@@ -754,6 +754,7 @@ class JarvisApp:
         self.manager.bus.subscribe("stage", self.show_stage)
         self.manager.bus.subscribe("open_growth", self.open_growth)
         self.manager.bus.subscribe("growth_stopped", self.growth_stopped)
+        self.manager.bus.subscribe("growth_voice_restored", self.growth_voice_restored)
         self.manager.bus.subscribe("make_room", self.make_room)
         from ui.live_overlay import LiveOverlay
         self.live_overlay = LiveOverlay(self.answer_approval)
@@ -1077,6 +1078,10 @@ class JarvisApp:
             if not self.visible:
                 self.show_window()
             self.send({"type": "open_growth"})
+
+    async def growth_voice_restored(self, _):
+        self.settings_changed({"edge_rate"})
+        self.send({"type": "growth_changed", "learned": {"edge_rate": self.settings.get("edge_rate")}})
 
     async def growth_stopped(self, _):
         self.send({"type": "growth_stopped"})

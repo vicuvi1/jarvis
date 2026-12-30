@@ -77,3 +77,26 @@ async def test_daily_retry_with_audio_starts_new_budget(counter, monkeypatch):
     assert await cartesia.speak_mp3("Hello", "key", "", "en", 1) == b"audio"
     assert cartesia.credits()["used"] == 5
     assert cartesia.take("Again")
+
+
+def test_romanian_interruptions_are_whole_requests_only():
+    from brain.confirm import is_stop
+
+    for phrase in ("Așteaptă o secundă.", "Nu mai vorbi!", "Stai un moment", "Lasă-mă să vorbesc"):
+        assert is_stop(phrase)
+    for phrase in ("Nu mai vorbi despre vreme", "Așteaptă trenul", "Stai să caut", "Da", "Nu"):
+        assert not is_stop(phrase)
+
+
+async def test_phone_fallback_respects_one_total_deadline(monkeypatch):
+    attempted = []
+
+    async def slow(place, *args):
+        attempted.append(place)
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(phone_tts, "TTS_TIMEOUT_SECS", 0.15)
+    monkeypatch.setattr(phone_tts, "_place_mp3", slow)
+    monkeypatch.setattr(phone_tts, "plan_speech", lambda settings: SimpleNamespace(online=["edge", "openai", "cartesia"]))
+    assert await asyncio.wait_for(phone_tts.speak_mp3("Hello there.", {}), 0.4) == b""
+    assert attempted == ["edge", "openai", "cartesia"]

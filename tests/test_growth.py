@@ -233,3 +233,30 @@ def test_a_group_is_named_by_its_code_and_source_not_by_its_words(room):
         assert one["key"] == issues.stable_key(one["code"], one["source"], detail)
         assert one["finding"].endswith(f"on {one['count']} of {one['eligible']} replies.") and one["eligible"] == 89
         assert one["before"] == {"affected": 0, "eligible": 0} and one["reported"] == 0
+
+
+def test_learning_restarts_voice_once_and_rejects_duplicate_payload(room):
+    from core.settings import Settings
+
+    changed, messages = [], []
+    room.app.settings = Settings(room.db)
+    room.app.settings.set("edge_rate", "+0%")
+    room.app.settings_changed = changed.append
+    room.app.send = messages.append
+    rule = next(r for r in growth(room.app, "overview")["proposals"] if r["kind"] == "voice_speed")
+    for _ in range(2):
+        assert growth(room.app, "apply_learning", {"operation_id": "one", "rule": rule})["applied"]
+    assert changed == [{"edge_rate"}]
+    assert messages[-1]["learned"] == {"edge_rate": "+10%"}
+    assert "error" in growth(room.app, "apply_learning", {"rule": rule})
+    assert growth(room.app, "undo_learning", {"id": rule["id"]})["undone"]
+    assert messages[-1]["learned"] == {"edge_rate": "+0%"}
+
+
+def test_local_voice_does_not_offer_edge_tuning(room):
+    from core.settings import Settings
+
+    settings = Settings(room.db)
+    settings.set("edge_rate", "+0%")
+    settings.set("voice_order", ["local"])
+    assert not growth(room.app, "overview")["proposals"]

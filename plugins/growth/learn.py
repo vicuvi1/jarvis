@@ -13,10 +13,12 @@ import time
 
 from core.latency import useful_result
 from core.settings import Settings
+from voice.speech_plan import order_of
 
 LEARNED_SETTING = "growth_learned_rules"
-PROPER_NOUN = re.compile(r"\b([A-Z][a-zA-Z0-9_-]{2,})\b")
+PROPER_NOUN = re.compile(r"\b([A-ZĂÂÎȘȚŞŢ][a-zA-ZăâîșțşţĂÂÎȘȚŞŢ0-9_-]{2,})\b")
 COMMON_STARTERS = {
+    "Deschide", "Caută", "Cauta", "Verifică", "Verifica", "Spune", "Pune", "Pornește", "Arată", "Trimite",
     "The", "This", "That", "What", "When", "Where", "Which", "Who", "Why", "How",
     "Can", "Could", "Would", "Should", "Will", "Please", "Hey", "Jarvis", "Open",
     "Close", "Start", "Stop", "Show", "Tell", "Find", "Check", "Make", "Send",
@@ -51,7 +53,7 @@ def pulse_metrics(db: sqlite3.Connection, days: int = 7, now: float | None = Non
         }
 
     time_col = "ts" if "ts" in cols else ("created_at" if "created_at" in cols else ("at" if "at" in cols else None))
-    select_cols = [c for c in ("answered_by", "rating", "audio_ms", "interrupt_ms", "answer_ms",
+    select_cols = [c for c in ("how", "answered_by", "rating", "audio_ms", "interrupt_ms", "answer_ms",
                               "answer_output_ms", "output_ms", "endpoint_ms", "filler_ms") if c in cols]
     if not select_cols:
         return {
@@ -66,8 +68,10 @@ def pulse_metrics(db: sqlite3.Connection, days: int = 7, now: float | None = Non
 
     query = f"SELECT {', '.join(select_cols)} FROM turns"
     params: list = []
+    if "text_kept" in cols:
+        query += " WHERE COALESCE(text_kept, 1)=1"
     if time_col:
-        query += f" WHERE {time_col} >= ?"
+        query += (" AND " if "text_kept" in cols else " WHERE ") + f"{time_col} >= ?"
         params.append(since)
 
     try:
@@ -97,7 +101,8 @@ def pulse_metrics(db: sqlite3.Connection, days: int = 7, now: float | None = Non
         timing = useful_result({"answered_by": ans_by, **dict(zip(select_cols, row, strict=True))})
         if timing["ms"] is not None:
             answer_latencies.append(timing["ms"])
-            if timing["start"] == "speech_end" and timing["end"] == "written":
+            if (timing["start"] == "speech_end" and timing["end"] == "written"
+                    and ("how" not in idx or row[idx["how"]] == "voice")):
                 voice.append(timing["ms"])
 
         ims = row[idx["interrupt_ms"]] if "interrupt_ms" in idx else None
@@ -143,12 +148,13 @@ def propose_rules(db: sqlite3.Connection, settings: Settings) -> list[dict]:
     rate = str(settings.get("edge_rate") or "+10%").strip()
     m = re.fullmatch(r"([+-]?)(\d+)%", rate)
     rate_num = int(m.group(2)) * (-1 if m and m.group(1) == "-" else 1) if m else 0
-    if rate_num < 10 and "voice_speed_10" not in active_ids:
+    order = order_of({key: settings.get(key) for key in ("voice_order", "tts_engine")})
+    if "edge" in order and rate_num < 10 and "voice_speed_10" not in active_ids:
         proposals.append({
             "id": "voice_speed_10",
             "kind": "voice_speed",
-            "title": "Read replies 10% faster for a snappier pace",
-            "reason": f"Your voice rate is currently {rate}. Raising it to +10% keeps natural tone while finishing answers faster.",
+            "title": "Set Microsoft Edge speech to +10%",
+            "reason": f"Your voice rate is currently {rate}. This shortens spoken replies when Edge is used. It does not speed up the model.",
             "payload": {"setting": "edge_rate", "value": "+10%"},
         })
 
@@ -156,18 +162,23 @@ def propose_rules(db: sqlite3.Connection, settings: Settings) -> list[dict]:
     cols = _table_columns(db, "turns")
     if "text" in cols:
         try:
-            rows = db.execute("SELECT text FROM turns WHERE text IS NOT NULL ORDER BY rowid DESC LIMIT 120").fetchall()
+            kept = " AND COALESCE(text_kept, 1)=1" if "text_kept" in cols else ""
+            rows = db.execute("SELECT text FROM turns WHERE text IS NOT NULL" + kept + " ORDER BY rowid DESC LIMIT 120").fetchall()
         except sqlite3.Error:
             rows = []
         existing = _existing_custom_words(settings)
         counts: dict[str, int] = {}
         display: dict[str, str] = {}
         for (text,) in rows:
+            seen = set()
             for match in PROPER_NOUN.finditer(str(text)):
                 word = match.group(1)
                 if word in COMMON_STARTERS or word.lower() in existing:
                     continue
                 key = word.lower()
+                if key in seen:
+                    continue
+                seen.add(key)
                 counts[key] = counts.get(key, 0) + 1
                 display.setdefault(key, word)
         frequent = [display[k] for k, c in sorted(counts.items(), key=lambda kv: -kv[1]) if c >= 2][:4]
@@ -245,9 +256,19 @@ def undo_rule(settings: Settings, rule_id: str) -> dict:
 
     kind = target.get("kind")
     if kind == "voice_speed":
-        settings.set("edge_rate", target.get("previous", "+10%"))
+        if settings.get("edge_rate") == target.get("value"):
+            settings.set("edge_rate", target.get("previous", "+10%"))
     elif kind == "vocabulary":
-        settings.set("custom_words", target.get("previous", ""))
+        words = set(target.get("words", []))
+        previous = target.get("previous", "")
+        current = settings.get("custom_words") or ""
+        expected = ", ".join(p for p in [previous.strip(), *target.get("words", [])] if p)
+        if current == expected:
+            settings.set("custom_words", previous)
+        else:
+            # Keep names added by the owner or by later learning rules.
+            remaining_words = [w.strip() for w in re.split(r"[,\n]+", current) if w.strip() and w.strip() not in words]
+            settings.set("custom_words", ", ".join(remaining_words))
 
     remaining = [r for r in rules if r.get("id") != rule_id]
     settings.set(LEARNED_SETTING, remaining)
