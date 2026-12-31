@@ -766,6 +766,7 @@ class VoiceEngine:
         )
         if isinstance(stt, ParakeetSTTService):
             stt.on_nothing_heard = self._on_nothing_heard
+            self.gate.ahead = stt.ahead
         if hasattr(tts, "add_text_transformer"):
             tts.add_text_transformer(without_signs)
         if language == "en" and hasattr(tts, "add_text_transformer"):

@@ -1271,3 +1271,12 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
   imported or restored one would turn the count back). `take` counts before anything is sent, also a phrase that is cut, the preview and the phone;
   when the count can't be read or saved nothing is sent. It stops `SPARE_CREDITS` early and begins again the day after the renewal. When Cartesia itself says
   "quota_exceeded" one phrase a day asks again. A new way to call Cartesia for sound must go through `take`
+
+## Hearing ahead, and the connection after a Stop (0.22.2, tests/test_hear_ahead.py)
+- `HeardAhead` (`voice/parakeet.py`) looks for the words after `AHEAD_PAUSE_MS` (100 ms) of quiet, while the gate still waits for the end of the turn.
+  `PushToTalkGate.release` keeps them only when nothing but silence came after that look; any new sound means a new look. One look at a time, nothing over 15 s,
+  Parakeet only (desk and live call). The words go nowhere before the turn is over: never show, log or act on them early
+- `HttpVoice.stream` forgets its warm connection at the start of a phrase (`_warmed = 0.0`): a phrase that is cut off closes it, and `prepare` has to open a new one
+- Cartesia's WebSocket isn't used: against a pretend Cartesia it started no sooner than a request on an open connection (213 and 214 ms) and later on a
+  closed one (577 and 465 ms). Not measured with the real one yet: `scripts/cartesia_speed.py --real` compares both with the user's key (about 900 credits).
+  What it could still bring is one melody over the phrases of an answer ("continuations"): nobody has tried that

@@ -3,6 +3,7 @@ internet, with a wrong key and with used-up credits. A small web server on this 
 (its answers are written down from docs.cartesia.ai, 2026-12-30); nothing goes to the real one."""
 import asyncio
 import json
+from contextlib import aclosing
 from datetime import date
 from types import SimpleNamespace
 
@@ -160,6 +161,29 @@ async def test_a_stop_closes_the_connection_and_nobody_else_speaks(service, dani
     assert not daniel.resting(), "a Stop is no failure of the voice"
     service.hang_after = None
     assert audio(await voice.say("Next one.", "reply-2")), "it speaks again at once"
+
+
+async def test_after_a_stop_the_next_turn_opens_the_connection_ahead_again(service, daniel, on, monkeypatch):
+    opened = []
+
+    async def head(url, timeout):
+        opened.append(url)
+
+    monkeypatch.setattr(daniel.client(), "head", head)
+
+    async def user_starts_to_talk():
+        daniel.prepare()
+        await asyncio.sleep(0.05)
+
+    await user_starts_to_talk()
+    [_ async for _ in daniel.stream("It is five.")]
+    await user_starts_to_talk()
+    assert len(opened) == 1, "after a whole phrase its connection is still there"
+    service.hang_after = 1
+    async with aclosing(daniel.stream("A longer answer.")) as pieces:
+        await anext(pieces)
+    await user_starts_to_talk()
+    assert len(opened) == 2, "a phrase that was cut off took its connection with it"
 
 
 async def test_a_stop_before_any_sound_ends_the_request(service, daniel, on):

@@ -175,6 +175,7 @@ class LiveCall:
         self.gate.on_speakers = True
         if hasattr(stt, "on_nothing_heard"):
             stt.on_nothing_heard = self.nothing_heard
+        self.gate.ahead = getattr(stt, "ahead", None)
         transport = SmallWebRTCTransport(self.connection, TransportParams(audio_in_enabled=True))
         parts = [transport.input(), self.gate, stt, fix_words, CallWords(self.heard)]
         self.runner = WorkerRunner(handle_sigint=False)

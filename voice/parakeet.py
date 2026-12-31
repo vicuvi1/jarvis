@@ -12,6 +12,7 @@ from collections.abc import AsyncGenerator, Callable
 from functools import lru_cache
 
 import numpy as np
+from loguru import logger
 from pipecat.frames.frames import Frame, TranscriptionFrame
 from pipecat.services.settings import STTSettings
 from pipecat.services.stt_service import SegmentedSTTService
@@ -91,9 +92,45 @@ def unsure_words(tokens: list[str], logprobs: list[float]) -> list[str]:
     return [word for word, logprob in clean if len(word) >= SHORTEST_DOUBT and logprob < math.log(SURE)]
 
 
+class HeardAhead:
+    """The words of a recording, looked for while the gate still waits whether the user goes on talking.
+    They count only when nothing but silence came after that (keep). Never shown, kept or logged before."""
+
+    def __init__(self, hear: Callable[[np.ndarray], tuple[str, list[str]]], silence_secs: float):
+        """silence_secs: what the STT adds to the end of every recording, so both hear the same."""
+        self.hear = hear
+        self.silence = np.zeros(int(silence_secs * SAMPLE_RATE), dtype=np.int16)
+        self.task: asyncio.Task | None = None
+        self.kept: tuple[bytes, asyncio.Task] | None = None
+
+    def start(self, samples: np.ndarray) -> bool:
+        """False: it is still busy with an earlier pause (a slow PC), never two at once."""
+        if self.task and not self.task.done():
+            return False
+        self.task = asyncio.create_task(asyncio.to_thread(self._words, np.concatenate([samples, self.silence])))
+        return True
+
+    def _words(self, samples: np.ndarray) -> tuple[str, list[str]] | None:
+        try:
+            return self.hear(samples)
+        except Exception:  # noqa: BLE001 - the whole recording is heard as usual then
+            logger.exception("Hearing ahead failed")
+            return None
+
+    def keep(self, recording: bytes):
+        """The turn ended, and this recording has the words of the newest look and no others."""
+        if self.task:
+            self.kept, self.task = (recording, self.task), None
+
+    async def words_for(self, audio: bytes) -> tuple[str, list[str]] | None:
+        """The words of this recording, None when they still have to be looked for."""
+        kept, self.kept = self.kept, None
+        return await kept[1] if kept and audio.startswith(kept[0]) else None
+
+
 class ParakeetSTTService(SegmentedSTTService):
-    """Transcribes each finished speech segment in one go with Parakeet.
-    on_nothing_heard() is called when there were no words in it."""
+    """Transcribes each finished speech segment in one go with Parakeet, or takes the words that were
+    found while the user was already silent (ahead). on_nothing_heard() is called when there were no words in it."""
 
     on_nothing_heard: Callable[[], None] | None = None
 
@@ -101,6 +138,7 @@ class ParakeetSTTService(SegmentedSTTService):
         super().__init__(settings=STTSettings(model=MULTILINGUAL if multilingual else MODEL,
                                               language=Language.EN), ttfs_p99_latency=1.0, **kwargs)
         self.model = load_multilingual() if multilingual else load_parakeet()
+        self.ahead = HeardAhead(lambda samples: with_doubts(samples, self.model), self._trailing_silence_secs)
 
     @property
     def wants_wav_segments(self) -> bool:
@@ -115,7 +153,8 @@ class ParakeetSTTService(SegmentedSTTService):
 
     async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame | None, None]:
         await self.start_processing_metrics()
-        text, unsure = await asyncio.to_thread(with_doubts, np.frombuffer(audio, dtype=np.int16), self.model)
+        text, unsure = (await self.ahead.words_for(audio)
+                        or await asyncio.to_thread(with_doubts, np.frombuffer(audio, dtype=np.int16), self.model))
         await self.stop_processing_metrics()
         if text:
             frame = TranscriptionFrame(

@@ -16,6 +16,10 @@ from voice.audio import apply_gain, gain_db_for, peak_dbfs
 MIN_SECONDS = 0.3
 PRE_ROLL_SECS = 0.2
 LEVEL_EVERY_SECS = 0.08
+# After this much quiet the words are looked for already (ahead), while the gate waits whether more comes. In 112
+# made-up recordings there were as many wrong words as with the whole silence (17 to 19 either way, 2026-12-30).
+AHEAD_PAUSE_MS = 100
+AHEAD_LONGEST_SECS = 15  # looking at a longer recording at every pause would cost too much
 
 
 class PushToTalkGate(FrameProcessor):
@@ -28,6 +32,8 @@ class PushToTalkGate(FrameProcessor):
 
     raw_peak: float | None = None  # the last recording: its loudest moment before gain (dBFS)
     secs = 0.0  # and how long it was
+    ahead = None  # HeardAhead of the speech recognition (voice/parakeet.py), when it has one
+    ahead_spoken = 0  # samples up to the last loud moment when it looked last
 
     def __init__(self, gain="auto", on_level=None):
         super().__init__()
@@ -54,6 +60,7 @@ class PushToTalkGate(FrameProcessor):
             return
         self.held = True
         self.ended_by = ""
+        self.ahead_spoken = 0
         self.chunks = list(self.pre_roll)
         self.lead = sum(len(frame.audio) // 2 for frame in self.chunks)
         self.pre_roll.clear()
@@ -70,6 +77,8 @@ class PushToTalkGate(FrameProcessor):
         self.trailing_ms = None
         speech = self.recording()
         if speech is not None:
+            if self.ahead and self.ahead_spoken and self.spoken() == self.ahead_spoken:
+                self.ahead.keep(speech.audio)
             await self.push_turn_frame(VADUserStartedSpeakingFrame())
             await self.push_turn_frame(speech)
             await self.push_turn_frame(VADUserStoppedSpeakingFrame())
@@ -119,14 +128,29 @@ class PushToTalkGate(FrameProcessor):
             audio=samples.tobytes(), sample_rate=first.sample_rate, num_channels=first.num_channels
         )
 
+    def spoken(self) -> int:
+        """Samples of the recording up to its last loud moment (after recording())."""
+        rate = self.chunks[0].sample_rate
+        return sum(len(chunk.audio) // 2 for chunk in self.chunks) - (self.trailing_ms or 0) * (rate // 1000)
+
+    def look_ahead(self):
+        """The user just paused: look for the words now. When they go on, it was for nothing."""
+        if not self.ahead or sum(len(chunk.audio) for chunk in self.chunks) > AHEAD_LONGEST_SECS * 2 * self.chunks[0].sample_rate:
+            return
+        # The gap before the last sound of "minutes" is a pause too, so any new sound means: look again.
+        samples, spoken = self.at_pause(self.ahead_spoken, AHEAD_PAUSE_MS, 0.02 if self.ahead_spoken else MIN_SECONDS)
+        if samples is not None and self.ahead.start(samples):
+            self.ahead_spoken = spoken
+
     def so_far(self) -> np.ndarray:
         """What was said so far in this turn, with gain."""
         samples = np.frombuffer(b"".join(chunk.audio for chunk in self.chunks), dtype=np.int16)
         return apply_gain(samples, gain_db_for(samples, self.gain)) if len(samples) else samples
 
-    def at_pause(self, heard: int, pause_ms: int) -> tuple[np.ndarray | None, int]:
+    def at_pause(self, heard: int, pause_ms: int, least_secs: float = MIN_SECONDS) -> tuple[np.ndarray | None, int]:
         """The recording so far, with gain, when the user just paused after new words; and how
-        many samples had been spoken by then. heard: that number from the pause before."""
+        many samples had been spoken by then. heard: that number from the pause before; least_secs:
+        how much must have been added since."""
         if not self.chunks:
             return None, heard
         rate = self.chunks[0].sample_rate
@@ -135,7 +159,7 @@ class PushToTalkGate(FrameProcessor):
         if quiet is None or quiet < pause_ms:
             return None, heard
         spoken = len(samples) - quiet * (rate // 1000)
-        if spoken - heard < MIN_SECONDS * rate:
+        if spoken - heard < least_secs * rate:
             return None, heard
         return apply_gain(samples, gain_db_for(samples, self.gain)), spoken
 
@@ -146,6 +170,7 @@ class PushToTalkGate(FrameProcessor):
             if self.held and not self.muted:
                 self.chunks.append(frame)
                 self.report_level(frame)
+                self.look_ahead()
             elif not self.muted:
                 self.pre_roll.append(frame)
                 max_bytes = int(PRE_ROLL_SECS * frame.sample_rate * frame.num_channels * 2)

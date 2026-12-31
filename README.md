@@ -659,6 +659,7 @@ with the last errors, without keys, email addresses or your Windows name. Look a
 
 **How fast it answers.** `python scripts/whole_path.py` measures from the end of a sentence to Jarvis's first sound, with a pretend
 microphone and speakers, so you hear nothing and don't have to talk. It is free; `--claude` asks real questions, about a cent each.
+`python scripts/cartesia_speed.py --real` measures how soon Cartesia's voice starts from your network, with your key (about 900 credits).
 
 **Without internet.** With Ollama on this PC, Settings → AI → "Without internet" lets a small local model answer simple
 questions. It has no tools and doesn't see your conversation.

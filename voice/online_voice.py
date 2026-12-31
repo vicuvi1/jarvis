@@ -180,6 +180,7 @@ class HttpVoice(OnlineVoice):
             await self._client.aclose()
 
     async def stream(self, text: str):
+        self._warmed = 0.0  # a phrase that is cut off closes its connection: the next turn opens a new one
         async with aclosing(self._fetch(text)) as fetched, aclosing(in_time(fetched)) as pieces:
             async for pcm in pieces:
                 yield pcm

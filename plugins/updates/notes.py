@@ -5,6 +5,11 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.22.2", "date": "2026-12-31", "items": [
+        "Quick commands are answered sooner. Jarvis works out your words as soon as you pause, not only once it is sure that "
+        "you are done. When you go on talking, it listens to the whole sentence as before.",
+        "After you stop Jarvis or talk over it, Cartesia's and OpenAI's voices start sooner. The connection was opened too late then.",
+    ]},
     {"version": "0.22.0", "date": "2026-12-31", "items": [
         "Ink puts Models & keys, Voice settings and Updates in the desktop sidebar. The home screen has a tighter layout and clearer shortcuts.",
         "Updates shows background preparation, download progress and when Jarvis will restart. You can stop preparation before installing.",
