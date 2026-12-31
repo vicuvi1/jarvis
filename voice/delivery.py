@@ -7,7 +7,8 @@ LINK = re.compile(r"!?\[([^\]\n]+)\]\([^)\s]+\)")
 ADDRESS = re.compile(r"<?(?:https?://|\bwww\.)[^\s<>]+>?", re.IGNORECASE)
 AFTER_ADDRESS = re.compile(r"[.,;:!?)'\"]+$")
 LINE_SIGNS = re.compile(r"^[ \t]*(?:#{1,6}|[-•*+]|>)[ \t]+", re.MULTILINE)
-TEXT_SIGNS = re.compile(r"`|\*(?=\S)|(?<=\S)\*|~~|(?<!\w)__|__(?!\w)")
+# Not the star between two numbers: "2*3" is no "23".
+TEXT_SIGNS = re.compile(r"`|(?<!\d)(?<!\d\*)\*(?=\S)|(?<=\S)\*(?!\*?\d)|~~|(?<!\w)__|__(?!\w)")
 EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D\u20E3\U000E0020-\U000E007F]+")
 
 
