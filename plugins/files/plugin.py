@@ -220,11 +220,21 @@ def best_passages(passages: list[tuple[str, str]], question: str,
     return [passages[number] for number in sorted(chosen)]
 
 
+def in_use(path: str) -> bool:
+    """Another program has the file and lets nobody read it (Word does, with an open document)."""
+    try:
+        with open(path, "rb"):
+            return False
+    except OSError:
+        return True
+
+
 def update_index(store: sqlite3.Connection, folders: list[Path], stop: threading.Event,
                  voice_busy: threading.Event | None = None) -> int:
     """Bring the text index in line with the disk: forget files that are gone, read files
-    that are new or changed. Returns how many files it read. Runs in a thread; a short pause
-    after each file leaves the processor to the voice."""
+    that are new or changed. Returns how many files it read. One that is in use keeps the words it
+    had and is read next time. Runs in a thread; a short pause after each file leaves the processor
+    to the voice."""
     def stopping() -> bool:
         while voice_busy and voice_busy.is_set():
             if stop.wait(0.1):
@@ -248,7 +258,8 @@ def update_index(store: sqlite3.Connection, folders: list[Path], stop: threading
         return 0
     known = dict(store.execute("SELECT path, changed FROM indexed").fetchall())
     gone = known.keys() - on_disk.keys()
-    new = {path: changed for path, changed in on_disk.items() if known.get(path) != changed}
+    new = {path: changed for path, changed in on_disk.items()
+           if known.get(path) != changed and not (path in known and in_use(path))}
     if not gone and not new:
         return 0
     # Looked up once: SQLite has no index on `path` here, so each search for one file reads all texts.
@@ -266,7 +277,11 @@ def update_index(store: sqlite3.Connection, folders: list[Path], stop: threading
             break
         try:
             text = file_text(Path(path), INDEX_MAX_CHARS, INDEX_PDF_PAGES) or ""
-        except Exception:  # noqa: BLE001  a broken or locked file is indexed by name only
+        except OSError:
+            if path in known:
+                continue
+            text, changed = "", changed - 1  # by its name for now; the other time makes it new again
+        except Exception:  # noqa: BLE001  a broken file is indexed by name only
             text = ""
         body = f"{os.path.basename(path)}\n{text[:INDEX_MAX_CHARS]}"
         store.executemany("DELETE FROM texts WHERE rowid = ?", rows.get(path, []))
