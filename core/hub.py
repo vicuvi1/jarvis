@@ -30,6 +30,7 @@ from brain.prompts import (
     voice_prompt,
     with_time_note,
 )
+from brain.recall import context_for_turn
 from brain.router import Router
 from core import llm, modes, providers
 from core.approvals import approved_request, new_id
@@ -317,7 +318,11 @@ class JarvisHub:
         session_id = str(event.get("session_id") or event.get("device_id") or channel)
         if not text:
             return
-        reply = await self.ask(text, channel=channel, session_id=session_id, request_id=request_id)
+        try:
+            reply = await self.ask(text, channel=channel, session_id=session_id, request_id=request_id)
+        except Exception:  # the phone waits for an answer, so it gets one
+            logger.exception("A question to the hub failed")
+            reply = "Something went wrong inside Jarvis, so I have no answer. Ask me again."
         await self.manager.bus.publish("reply", {
             "request_id": request_id,
             "channel": channel,
@@ -341,6 +346,7 @@ class JarvisHub:
         session = self.sessions.get(channel, session_id)
         async with session.lock:
             session.reset_if_idle()
+            before = len(session.messages)
             # Each question runs in its own task, so this is its own: plugins read it through
             # ctx.current_request(). The manager's shared one would be the newest question's.
             approved_request.set({"request_id": req_id, "channel": channel})
@@ -357,7 +363,11 @@ class JarvisHub:
                     add_history(self.db, "assistant", instant.text, channel=channel)
                 return instant.text
 
-            answer = await self._run_llm(session, text, channel, req_id)
+            try:
+                answer = await self._run_llm(session, text, channel, req_id)
+            except BaseException:  # half a turn (a tool call without its result) would fail every later one
+                del session.messages[before:]
+                raise
             if self.settings.get("keep_history"):
                 add_history(self.db, "user", text, channel=channel)
                 add_history(self.db, "assistant", answer, channel=channel)
@@ -383,7 +393,7 @@ class JarvisHub:
             kp_info = self.manager.plugins.get("knowledge")
             kp = getattr(kp_info, "plugin", None) if kp_info and kp_info.status == "loaded" else None
             if kp and hasattr(kp, "recall"):
-                recalled_bg = await asyncio.to_thread(kp.recall, text)
+                recalled_bg = await context_for_turn(kp.recall, text, channel, 0.25)
                 if recalled_bg:
                     user_content += f"\n\n{recalled_bg}"
         if blocks := plugin_data_blocks(volatile):
