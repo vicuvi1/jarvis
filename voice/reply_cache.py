@@ -36,8 +36,15 @@ COMMON = {
     "Good evening.", "Good night.", "Hey, what can I do for you?", "Yes, I can hear you.",
     "Nothing is playing right now.", OFFLINE, CLAUDE_UNREACHABLE,
 }
+# The fixed Romanian answers (brain/romanian.py, "no" to a question in brain/pipeline.py).
+COMMON_RO = {
+    "Mai tare.", "Mai încet.", "Pauză.", "Merge mai departe.", "Următoarea.", "Cea de dinainte.",
+    "Am oprit sunetul.", "Am pornit sunetul.", "Bine, nu fac asta.", "Nu ai niciun cronometru activ.",
+    "Gata.", "Sigur.", "Bine.", "Imediat.", "O secundă.", "Verific acum.", "Cu plăcere.",
+}
 NUMBERED = re.compile(r"(?:Volume [0-9]{1,3}|The volume is [0-9]{1,3} percent|"
-                      r"It's [0-9]{1,2}:[0-9]{2}(?: AM| PM)?)\.")
+                      r"It's [0-9]{1,2}:[0-9]{2}(?: AM| PM)?|"
+                      r"Volumul e la [0-9]{1,3}|Este ora [0-9]{2}:[0-9]{2})\.")
 MAX_REPLIES = 64
 MAX_BYTES_PER_REPLY = 192_000
 # Part of every key: raise it when the way clips are made or stored changes.
@@ -52,7 +59,7 @@ TEMP_NAME = re.compile(r"[0-9a-f]{20}\.wav\.[A-Za-z0-9_]+\.tmp")
 
 def allowed(text: str) -> bool:
     """Only these short, fixed replies are cached; anything personal is never kept."""
-    return text in COMMON or bool(NUMBERED.fullmatch(text))
+    return text in COMMON or text in COMMON_RO or bool(NUMBERED.fullmatch(text))
 
 
 class ReplyCache:

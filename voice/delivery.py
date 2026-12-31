@@ -1,5 +1,34 @@
-"""Delivery controls for the local voices. The transcript and tools keep the original words."""
+"""What is spoken differently from how it is written. The transcript and tools keep the original words.
+
+for_the_voice works for every voice, the other delivery controls only for the local ones."""
 import re
+
+LINK = re.compile(r"!?\[([^\]\n]+)\]\([^)\s]+\)")
+ADDRESS = re.compile(r"<?(?:https?://|\bwww\.)[^\s<>]+>?", re.IGNORECASE)
+AFTER_ADDRESS = re.compile(r"[.,;:!?)'\"]+$")
+LINE_SIGNS = re.compile(r"^[ \t]*(?:#{1,6}|[-•*+]|>)[ \t]+", re.MULTILINE)
+TEXT_SIGNS = re.compile(r"`|\*(?=\S)|(?<=\S)\*|~~|(?<!\w)__|__(?!\w)")
+EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D\u20E3\U000E0020-\U000E007F]+")
+
+
+def _site(match) -> str:
+    """The site of a web address, with the punctuation that belongs to the sentence."""
+    address = match[0].strip("<>")
+    after = AFTER_ADDRESS.search(address)
+    ending = after[0] if after and not ("(" in address and after[0].startswith(")")) else ""
+    return re.split(r"[/?#:]", re.sub(r"^(?:https?://)?(?:www\.)?", "", address, flags=re.IGNORECASE))[0].rstrip(
+        ".,;:!?)'\"") + ending
+
+
+def for_the_voice(text: str) -> str:
+    """The words without what only makes sense on a screen: a link by its name, a web address by its
+    site ("kayak.com"), no signs for bold, code, headings or lists, and no emoji."""
+    text = ADDRESS.sub(_site, LINK.sub(r"\1", text))
+    text = TEXT_SIGNS.sub("", LINE_SIGNS.sub("", text))
+    if EMOJI.search(text):
+        text = re.sub(r"[ \t]+(?=[.,!?;:]|$)", "", EMOJI.sub("", text), flags=re.MULTILINE)
+        text = re.sub(r"[ \t]{2,}", " ", text).lstrip(" ")
+    return text
 
 RATES = {"friendly": 1.0, "professional": .98, "cinematic": .93, "minimal": 1.08,
          "cheeky": 1.03, "calm": .94, "formal": .98}

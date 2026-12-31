@@ -113,10 +113,12 @@ from voice.speech import (
     in_pieces,
     make_tts,
     online_voices,
+    phrases_to_warm,
     pronounce_english,
     voice_for,
     warm_phrases,
     warm_up,
+    without_signs,
 )
 from voice.stt import make_stt
 from voice.wake_word import (
@@ -310,6 +312,7 @@ class VoiceEngine:
         self.warming: asyncio.Task | None = None
         self.live_words_task: asyncio.Task | None = None
         self.language = "en"
+        self.both = False
         self.hear: Callable | None = None  # Parakeet, when it is the chosen speech recognition
         self.output = None
         self.transport = None
@@ -584,7 +587,8 @@ class VoiceEngine:
             if tts and getattr(tts, "skip_warm_up", False):
                 spawn(self._warm_local_fallback(tts), "warming fallback voice")
             if self.chunking == "first_clause" and not self.private:
-                self.warming = spawn(warm_phrases(tts, lambda: self._idle_for_warming(tts)),
+                self.warming = spawn(warm_phrases(tts, lambda: self._idle_for_warming(tts),
+                                                  phrases_to_warm(self.language, self.both)),
                                      "warming generic replies")
             await self._say_unspoken()
 
@@ -762,6 +766,8 @@ class VoiceEngine:
         )
         if isinstance(stt, ParakeetSTTService):
             stt.on_nothing_heard = self._on_nothing_heard
+        if hasattr(tts, "add_text_transformer"):
+            tts.add_text_transformer(without_signs)
         if language == "en" and hasattr(tts, "add_text_transformer"):
             tts.add_text_transformer(pronounce_english)
         if both and plan.second and hasattr(tts, "second_for"):
@@ -2598,7 +2604,8 @@ def is_self_echo(heard: str, spoken: str, elapsed_secs: float, speaking: bool = 
     return in_a_row >= 2 and in_a_row / len(heard_words) >= 0.65
 
 
-NOISE_FILLERS = frozenset({"uh", "um", "mm", "hmm", "hm", "er", "ah", "mhm", "uhh", "umm", "oh"})
+NOISE_FILLERS = frozenset({"uh", "um", "mm", "mmm", "hmm", "hmmm", "hm", "er", "ah", "mhm", "uhh", "uhm", "umm", "oh",
+                           "ă", "ăă", "ăăă", "îî", "îm"})
 
 
 def is_noise_filler(text: str) -> bool:
