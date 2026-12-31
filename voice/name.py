@@ -14,6 +14,7 @@ NEAR_MISSES = {"charvis", "gervis", "jarvus", "jarvez", "jervus", "djarvis", "ha
 GREETINGS = {
     "hey", "hi", "hello", "ok", "okay", "yo", "so", "hei", "salut", "băi", "bai", "măi", "mai",
     "um", "uh", "hmm", "hm", "er", "ah", "oh", "well", "please", "listen", "wait",
+    "there", "good", "morning", "afternoon", "evening", "bună", "buna", "dimineața", "dimineata", "ziua", "seara",
 }
 NAME_AT_THE_END = re.compile(rf",\s*{NAME}\s*([.!?]*)$", re.IGNORECASE)
 

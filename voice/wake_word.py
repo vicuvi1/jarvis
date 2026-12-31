@@ -61,9 +61,9 @@ HESITATION_MIN_SECS = 0.5
 HESITATION = re.compile(r".*\b(hmm+|um+|uh+|erm|let me think|let me see|let me check|i'm thinking|"
                         r"how do i say|what's the word|stai s[aă] m[aă] g[aâ]ndesc|stai putin|stai puțin)")
 # "Okay, just", "So don't": the turn model calls it finished, the words don't. Only words that
-# hardly ever end a sentence; Romanian "și", "sau", "dar", "că", "să", "pentru" too.
+# hardly ever end a sentence; Romanian "și", "sau", "că", "cu", "din", "dacă"... too.
 UNFINISHED = re.compile(r"(?:.* )?(and|or|but|because|if|the|a|my|your|of|just|don't|dont|"
-                        r"și|sau|dar|că|să|pentru)")
+                        r"și|sau|dar|că|să|pentru|cu|în|din|dacă|fiindcă|către|despre)")
 RECENT_SECS = 4
 CHECK_NAME_AFTER_SECS = (0.8, 1.8)
 FIRST_GAIN_DB = 20.0
