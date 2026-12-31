@@ -21,6 +21,8 @@ class KnowledgePlugin(BasePlugin):
 
     async def setup(self):
         knowledge.init_db(self.ctx.store)
+        # Without a wait for the disk after every row: the index can be made again, and WAL keeps it whole.
+        self.ctx.store.execute("PRAGMA synchronous = NORMAL")
         self.last_sync = 0.0
         self.sync_lock = asyncio.Lock()
         self.debounce_task: asyncio.Task | None = None
