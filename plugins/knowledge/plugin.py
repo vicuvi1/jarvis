@@ -69,6 +69,7 @@ class KnowledgePlugin(BasePlugin):
             self.ctx.log.warning(f"Knowledge live sync failed: {type(error).__name__}")
 
     def vault_folders(self) -> list[Path]:
+        """The folders the user chose, also one that isn't there now (a cloud drive that starts later)."""
         raw = [str(self.ctx.settings.get("vault_folder") or "")]
         mem_folder = str(self.ctx.settings.app_settings.get("plugin.memory.folder", "") or "")
         if mem_folder:
@@ -81,11 +82,10 @@ class KnowledgePlugin(BasePlugin):
                 if not cleaned:
                     continue
                 path = Path(cleaned).expanduser()
-                if path.is_dir():
-                    resolved = path.resolve()
-                    if resolved not in seen:
-                        seen.add(resolved)
-                        folders.append(path)
+                resolved = path.resolve()
+                if resolved not in seen:
+                    seen.add(resolved)
+                    folders.append(path)
         return folders
 
     def _api_key(self) -> str:

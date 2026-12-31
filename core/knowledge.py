@@ -55,6 +55,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
     folded,
     tokenize='porter unicode61'
 );
+-- Which rows of the word index a document has: the word index itself can only be read from end to end.
+CREATE TABLE IF NOT EXISTS knowledge_words (row INTEGER PRIMARY KEY, doc_id TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS knowledge_words_by_doc ON knowledge_words(doc_id);
 """
 # Made in sync_local, never at the start: on a big index it takes a moment.
 SOURCE_INDEX = ("CREATE INDEX IF NOT EXISTS knowledge_by_source "
@@ -425,7 +428,8 @@ def _read_files_index(store_dir: Path, device: str,
                 "SELECT uri, updated_at, doc_id FROM knowledge_docs WHERE source = 'file'"):
             if changed_at.get(uri) == updated_at:
                 same.add(doc_id)
-                known.add(uri)
+                if doc_id.endswith(":0"):
+                    known.add(uri)
         if changed_at.keys() <= known:
             return [], same
         for rowid, path_str in conn.execute("SELECT rowid, path FROM texts").fetchall():
@@ -435,17 +439,19 @@ def _read_files_index(store_dir: Path, device: str,
             text = str(row[0] or "").strip() if row else ""
             name = Path(path_str).name
             key = hashlib.sha1(path_str.encode("utf-8", errors="ignore")).hexdigest()[:12]
+            parts = []
             for idx in range(MAX_FILE_CHUNKS):
                 start = idx * FILE_CHUNK_CHARS
                 chunk = text[start:start + FILE_CHUNK_CHARS].strip()
                 if not chunk:
                     break
                 title = name if idx == 0 else f"{name} (part {idx + 1})"
-                docs.append(Document(
+                parts.append(Document(
                     doc_id=f"file:{key}:{idx}", source="file", title=title, body=chunk,
                     uri=path_str, device=device, updated_at=changed_at.get(path_str, 0.0),
                     trust="untrusted",
                 ))
+            docs.extend(reversed(parts))  # part 0 last: with it in the index, the whole file is
     except sqlite3.Error:
         return [], {doc_id for (doc_id,) in index_db.execute("SELECT doc_id FROM knowledge_docs WHERE source = 'file'")}
     finally:
@@ -507,8 +513,10 @@ def _read_vault_folders(
     vault_folders: tuple[Path, ...] | list[Path],
     device: str,
     index_db: sqlite3.Connection | None = None,
-) -> tuple[list[Document], set[str]]:
-    """Read new or modified Markdown/text vault files; skip unchanged ones by (mtime, size)."""
+) -> tuple[list[Document], set[str], dict[str, tuple[float, int, str]]]:
+    """New or modified Markdown/text vault files (unchanged ones by mtime and size are not read), the
+    keys of the files whose documents stay, and every file for _save_vault_files. What can't be read
+    now (Google Drive isn't connected yet, a file is locked) stays as it was and is tried again."""
     cached_files: dict[str, tuple[float, int, str]] = {}
     existing_keys: set[str] = set()
     if index_db is not None:
@@ -529,8 +537,21 @@ def _read_vault_folders(
     live_paths: dict[str, tuple[float, int, str]] = {}
     seen_files: set[Path] = set()
 
+    def keep(path: str, prev: tuple[float, int, str]):
+        unchanged_keys.add(prev[2])
+        live_paths[path] = prev
+
+    def keep_all_in(folder: Path):
+        for path, prev in cached_files.items():
+            if Path(path).is_relative_to(folder.resolve()):
+                keep(path, prev)
+
     for root in vault_folders:
-        if not root or not root.is_dir():
+        if not root:
+            continue
+        if not root.is_dir():
+            if not root.parent.is_dir():
+                keep_all_in(root)
             continue
         stack = [root]
         while stack:
@@ -538,6 +559,7 @@ def _read_vault_folders(
             try:
                 entries = list(os.scandir(current))
             except OSError:
+                keep_all_in(current)
                 continue
             for entry in entries:
                 if entry.is_dir(follow_symlinks=False):
@@ -561,12 +583,13 @@ def _read_vault_folders(
                     mtime, size = float(stat.st_mtime), int(stat.st_size)
                     prev = cached_files.get(resolved_str)
                     if prev and prev[0] == mtime and prev[1] == size and prev[2] in existing_keys:
-                        unchanged_keys.add(prev[2])
-                        live_paths[resolved_str] = prev
+                        keep(resolved_str, prev)
                         continue
                     try:
                         text = path.read_text(encoding="utf-8", errors="replace")
                     except OSError:
+                        if prev:
+                            keep(resolved_str, prev)
                         continue
                     rel = path.relative_to(root).as_posix()
                     key = hashlib.sha1(resolved_str.encode("utf-8", errors="ignore")).hexdigest()[:12]
@@ -578,24 +601,45 @@ def _read_vault_folders(
                             trust="untrusted",
                         ))
 
-    if index_db is not None:
-        stale_paths = set(cached_files) - set(live_paths)
-        if stale_paths:
-            index_db.executemany("DELETE FROM knowledge_vault_files WHERE path = ?", [(p,) for p in stale_paths])
-        if live_paths:
-            index_db.executemany(
-                "INSERT OR REPLACE INTO knowledge_vault_files (path, mtime, size, file_key) VALUES (?, ?, ?, ?)",
-                [(p, m, s, k) for p, (m, s, k) in live_paths.items()],
-            )
-    return docs, unchanged_keys
+    return docs, unchanged_keys, live_paths
+
+
+def _save_vault_files(index_db: sqlite3.Connection, live_paths: dict[str, tuple[float, int, str]]):
+    """Which files the index has now. Only after their documents are in it, or a file whose
+    documents are missing would count as unchanged forever."""
+    known = {path for (path,) in index_db.execute("SELECT path FROM knowledge_vault_files")}
+    index_db.executemany("DELETE FROM knowledge_vault_files WHERE path = ?",
+                         [(path,) for path in known - live_paths.keys()])
+    index_db.executemany(
+        "INSERT OR REPLACE INTO knowledge_vault_files (path, mtime, size, file_key) VALUES (?, ?, ?, ?)",
+        [(path, *file) for path, file in live_paths.items()])
+    index_db.commit()
+
+
+def _know_word_rows(conn: sqlite3.Connection):
+    """One read of the whole word index, when knowledge_words doesn't fit it: an index from before that
+    table, one that an older Jarvis changed since, or a crash in the middle of a change."""
+    size = "SELECT COUNT(*), MAX({}) FROM {}"
+    if (conn.execute(size.format("row", "knowledge_words")).fetchone()
+            != conn.execute(size.format("id", "knowledge_fts_docsize")).fetchone()):
+        conn.execute("DELETE FROM knowledge_words")
+        conn.execute("INSERT INTO knowledge_words (row, doc_id) SELECT rowid, doc_id FROM knowledge_fts")
 
 
 def _forget_words(conn: sqlite3.Connection, doc_ids: list[str]):
-    """Take documents out of the word index. It has no index on doc_id, so each statement reads
-    all of it: many ids go in one."""
+    """Take documents out of the word index."""
     for start in range(0, len(doc_ids), 500):
         some = doc_ids[start:start + 500]
-        conn.execute(f"DELETE FROM knowledge_fts WHERE doc_id IN ({','.join('?' for _ in some)})", some)
+        rows = conn.execute(
+            f"SELECT row FROM knowledge_words WHERE doc_id IN ({','.join('?' for _ in some)})", some).fetchall()
+        conn.executemany("DELETE FROM knowledge_fts WHERE rowid = ?", rows)
+        conn.executemany("DELETE FROM knowledge_words WHERE row = ?", rows)
+
+
+def _add_words(conn: sqlite3.Connection, doc: Document, folded: str):
+    row = conn.execute("INSERT INTO knowledge_words (doc_id) VALUES (?)", (doc.doc_id,)).lastrowid
+    conn.execute("INSERT INTO knowledge_fts (rowid, doc_id, source, title, body, folded) VALUES (?, ?, ?, ?, ?, ?)",
+                 (row, doc.doc_id, doc.source, doc.title, doc.body, folded))
 
 
 def upsert_documents(
@@ -604,13 +648,15 @@ def upsert_documents(
     replace_sources: frozenset[str] | set[str] | None = None,
     keep_doc_ids: set[str] | None = None,
 ) -> SyncStats:
-    """Incrementally upsert documents and remove stale rows for replace_sources."""
+    """Incrementally upsert documents and remove stale rows for replace_sources. The document's own row
+    is written last: after a crash in the middle the next sync sees it is missing and does it again."""
     init_db(conn)
+    _know_word_rows(conn)
     sources = sorted({doc.source for doc in docs} | set(replace_sources or ()))
     existing = {
-        doc_id: (source, h)
-        for doc_id, source, h in conn.execute(
-            "SELECT doc_id, source, content_hash FROM knowledge_docs "
+        doc_id: (source, h, updated_at)
+        for doc_id, source, h, updated_at in conn.execute(
+            "SELECT doc_id, source, content_hash, updated_at FROM knowledge_docs "
             f"WHERE source IN ({','.join('?' for _ in sources)})", sources)
     }
     added = updated = removed = 0
@@ -623,10 +669,13 @@ def upsert_documents(
         prev = existing.get(doc.doc_id)
         if not (prev and prev[1] == digest):
             changed.append((doc, digest, prev))
-    _forget_words(conn, [doc.doc_id for doc, _, prev in changed if prev])
+        elif prev[2] != doc.updated_at:  # saved again with the same text: known now, not read again
+            conn.execute("UPDATE knowledge_docs SET updated_at = ? WHERE doc_id = ?", (doc.updated_at, doc.doc_id))
+    _forget_words(conn, [doc.doc_id for doc, _, _ in changed])
 
     for doc, digest, prev in changed:
         folded = fold(f"{doc.title}\n{doc.body}")
+        _add_words(conn, doc, folded)
         if prev:
             conn.execute(
                 "UPDATE knowledge_docs SET source=?, title=?, body=?, folded=?, uri=?, device=?, "
@@ -644,20 +693,16 @@ def upsert_documents(
                  doc.updated_at, doc.trust, digest),
             )
             added += 1
-        conn.execute(
-            "INSERT INTO knowledge_fts (doc_id, source, title, body, folded) VALUES (?, ?, ?, ?, ?)",
-            (doc.doc_id, doc.source, doc.title, doc.body, folded),
-        )
 
     if replace_sources:
         stale = [
-            doc_id for doc_id, (source, _) in existing.items()
+            doc_id for doc_id, (source, *_) in existing.items()
             if source in replace_sources and doc_id not in seen
         ]
+        _forget_words(conn, stale)
         for doc_id in stale:
             conn.execute("DELETE FROM knowledge_docs WHERE doc_id = ?", (doc_id,))
             removed += 1
-        _forget_words(conn, stale)
 
     total = conn.execute("SELECT COUNT(*) FROM knowledge_docs").fetchone()[0]
     conn.commit()
@@ -693,8 +738,9 @@ def sync_local(
             docs.extend(file_docs)
     if include_conversations:
         docs.extend(_read_conversations(main_db, device))
+    vault_files = None
     if include_vaults:
-        vault_docs, unchanged_keys = _read_vault_folders(vault_folders, device, index_db)
+        vault_docs, unchanged_keys, vault_files = _read_vault_folders(vault_folders, device, index_db)
         docs.extend(vault_docs)
         if unchanged_keys:
             keep_doc_ids |= {
@@ -703,7 +749,10 @@ def sync_local(
                 if doc_id.startswith("obsidian:") and doc_id.split(":")[1] in unchanged_keys
             }
     replace = LOCAL_SOURCES - (set() if include_vaults else {"obsidian"}) - (set() if include_files else {"file"})
-    return upsert_documents(index_db, docs, replace_sources=replace, keep_doc_ids=keep_doc_ids)
+    stats = upsert_documents(index_db, docs, replace_sources=replace, keep_doc_ids=keep_doc_ids)
+    if vault_files is not None:
+        _save_vault_files(index_db, vault_files)
+    return stats
 
 
 def _fts_queries(query: str) -> tuple[str, str]:
