@@ -15,7 +15,9 @@ CLAUDE = "Claude"
 SOURCE_NAMES = {"voice": "questions", "titles": "conversation titles", "tasks": "background tasks", "dictation": "dictation",
                 "second_opinion": "second opinions", "memory": "memory suggestions",
                 "journal": "the journal", "meetings": "meeting notes",
-                "provider_test": "connection tests", "web": "web searches", "media": "media"}
+                "provider_test": "connection tests", "web": "web searches", "media": "media",
+                "growth_night": "Growth's night shift"}
+OWN_LIMITS = ("growth", SOURCE_NAMES["growth_night"])  # Growth's calls, as calls_since names them
 LIMIT_REACHED = "Daily spending limit reached. Paid jobs are paused."
 UNKNOWN_MODEL_PRICE = PRICES["claude-opus"]
 
@@ -76,7 +78,7 @@ def spend_report(db: sqlite3.Connection, since: float, *, include_growth=True) -
     day, and the newest calls."""
     calls = calls_since(db, since)
     if not include_growth:
-        calls = [call for call in calls if call["source"] != "growth"]
+        calls = [call for call in calls if call["source"] not in OWN_LIMITS]
     days = add_up(calls, lambda call: datetime.fromtimestamp(call["ts"]).strftime("%Y-%m-%d"))
     return {
         "total": (add_up(calls, lambda call: "total") or [None])[0],
@@ -95,13 +97,12 @@ def spend_since(db: sqlite3.Connection, since: float) -> dict[str, float]:
 
 def spent_today(db, now: datetime | None = None) -> float:
     """Dollars of today's priced calls, from local midnight, that count for the daily limit.
-    Growth has its own daily and monthly limits (plugins/growth/purse.py), so its calls are not
+    Growth has its own limits (plugins/growth/purse.py, night.py), so its calls are not
     in here; the Spending panel still shows them. A call without a known price counts as 0.
     Rounded to a millionth of a cent, so that sums of small amounts reach a limit they equal."""
     midnight = (now or datetime.now()).replace(hour=0, minute=0, second=0, microsecond=0)
     spent = spend_since(db, midnight.timestamp())
-    spent.pop("growth", None)
-    return round(sum(spent.values()), 8)
+    return round(sum(dollars for source, dollars in spent.items() if source not in OWN_LIMITS), 8)
 
 
 def budget_reached(db, settings) -> bool:

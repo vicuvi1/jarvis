@@ -20,6 +20,7 @@ from plugins.growth import (
     matrix,
     models,
     modes,
+    night,
     purse,
     ranking,
     report,
@@ -70,6 +71,7 @@ class Watcher:
         center.start(ctx.store, time.time())
         purse.after_restart(ctx.main_db, ctx.store)
         ledger.cut_off(ctx.store, self.started)
+        self.night = night.NightShift(ctx, self)
 
     def enabled(self):
         return bool(self.ctx.store.execute("SELECT enabled FROM controls").fetchone()[0])
@@ -419,6 +421,8 @@ class Watcher:
 
     def page(self, action, value=None):
         """Serialize the desktop and the minute timer. Never retain a snapshot after deletion."""
+        if action.startswith("night"):  # it asks services on the network: never while others wait for the lock
+            return PAUSED if self.closed or self.ctx.is_private() else self.night.page(action, value) | {"enabled": self.enabled()}
         with self.lock:
             if self.closed or self.ctx.is_private():
                 return PAUSED

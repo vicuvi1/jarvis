@@ -175,7 +175,13 @@ async def ask_other(messages, system, max_tokens, tools, provider, client, timeo
                                     base_url=provider["base_url"], timeout=timeout,
                                     max_retries=retries)
     try:
-        response = await client.chat.completions.create(**request)
+        try:
+            response = await client.chat.completions.create(**request)
+        except openai.BadRequestError as error:
+            if "max_completion_tokens" not in str(error):  # OpenAI's newer models know only that name
+                raise
+            request["max_completion_tokens"] = request.pop("max_tokens")
+            response = await client.chat.completions.create(**request)
     finally:
         if own:
             await client.close()

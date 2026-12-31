@@ -32,9 +32,47 @@ PRESETS = {
     "OpenRouter": "https://openrouter.ai/api/v1",
     "Mistral": "https://api.mistral.ai/v1",
     "DeepSeek": "https://api.deepseek.com/v1",
-    "xAI": "https://api.x.ai/v1",
+    "Grok (xAI)": "https://api.x.ai/v1",
+    "Kimi (Moonshot)": "https://api.moonshot.ai/v1",
+    "Qwen (Alibaba)": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "NVIDIA (Nemotron)": "https://integrate.api.nvidia.com/v1",
     "Ollama (this PC)": "http://localhost:11434/v1",
 }
+# Where a key is made, for the "Get a key" links. Opened in the user's own browser.
+KEY_PAGES = {
+    "OpenAI": "https://platform.openai.com/api-keys",
+    "Google Gemini": "https://aistudio.google.com/apikey",
+    "Groq": "https://console.groq.com/keys",
+    "OpenRouter": "https://openrouter.ai/settings/keys",
+    "Mistral": "https://console.mistral.ai/api-keys",
+    "DeepSeek": "https://platform.deepseek.com/api_keys",
+    "Grok (xAI)": "https://console.x.ai/",
+    "Kimi (Moonshot)": "https://platform.kimi.ai/",
+    "Qwen (Alibaba)": "https://modelstudio.console.alibabacloud.com/",
+    "NVIDIA (Nemotron)": "https://build.nvidia.com/",
+}
+# Which model of a service is a good one to start with; the first pattern that fits any model counts.
+# The user can pick every other one. Without a pattern the newest that can chat is taken.
+GOOD_MODELS = {
+    "OpenAI": (r"^gpt-[\d.]+-mini$", r"^gpt-[\d.]+$"),
+    "Google Gemini": (r"^gemini-[\d.]+-flash$", r"^gemini-.*flash(?!.*lite)"),
+    "Groq": (r"gpt-oss-120b", r"kimi|qwen", r"llama.*70b"),
+    "OpenRouter": (r"coder.*:free$", r":free$"),
+    "Mistral": (r"^devstral.*latest$", r"^codestral.*latest$", r"large-latest$"),
+    "DeepSeek": (r"^deepseek-(?:chat|v)",),
+    "Grok (xAI)": (r"^grok.*(?:code|build)", r"^grok.*fast", r"^grok"),
+    "Kimi (Moonshot)": (r"^kimi-k[\d.]+(?:-code)?$", r"^kimi"),
+    "Qwen (Alibaba)": (r"^qwen[\d.]*-coder-(?:plus|flash)$", r"^qwen[\d.]*-plus$", r"^qwen"),
+    "NVIDIA (Nemotron)": (r"nemotron.*(?:super|ultra)", r"nemotron"),
+    "Ollama (this PC)": (r"coder", r"qwen|llama|gemma"),
+}
+NOT_FOR_CHAT = re.compile(
+    r"embed|image|tts|audio|whisper|speech|voice|live|realtime|moderation|guard|rerank|reward|ocr|veo|imagen|"
+    r"lyria|video|aqa|robotics|computer-use|transcri|translat|parse|safety|retriev|clip|diffusion|dall-e|sora|"
+    r"babbage|davinci|instruct-0914", re.IGNORECASE)
+UNFINISHED = re.compile(r"preview|exp|beta|alpha|\d{4}", re.IGNORECASE)
+LIST_TIMEOUT_SECS = 20
+MOST_MODELS = 2000
 THIS_PC = {"localhost", "127.0.0.1", "::1"}
 TEST_TIMEOUT_SECS = 30
 TEST_TOOL = {"type": "function", "function": {
@@ -178,6 +216,73 @@ def _forget(settings: Settings, going: set, instead: dict | None):
     kept = {account_of(p) for p in staying}
     for account_id in {account_of(p) for p in before if p["id"] in going} - kept:
         Secrets("app").delete(secret_name(account_id))
+
+
+def list_models(base_url: str, key: str) -> list[str]:
+    """The models a service offers to this key that can hold a conversation, by its own list. It costs
+    nothing and says at once whether the key works. Raises ValueError with a message for the user."""
+    import httpx
+
+    try:
+        with httpx.Client(timeout=LIST_TIMEOUT_SECS, follow_redirects=False) as client:
+            answer = client.get(base_url.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key or 'no-key'}"})
+    except httpx.HTTPError as error:
+        raise ValueError("Ollama isn't running on this PC." if urlparse(base_url).hostname in THIS_PC
+                         else f"Can't reach that service ({type(error).__name__}). Check your internet.") from None
+    if answer.status_code in (400, 401, 403):  # Google says 400 to a wrong key
+        raise ValueError("The service rejected this key. Copy it again and paste all of it.")
+    if answer.status_code != 200:
+        raise ValueError(f"The service didn't give its list of models (answer {answer.status_code}).")
+    try:
+        found = answer.json()["data"]
+        names = [str(one["id"]).removeprefix("models/") for one in found[:MOST_MODELS]]
+    except (ValueError, KeyError, TypeError):
+        raise ValueError("The service's list of models can't be read.") from None
+    return sorted({name for name in names if not NOT_FOR_CHAT.search(name)}, key=str.lower)
+
+
+def newest_first(name: str) -> tuple:
+    """Sort key: a finished version before a preview, then the highest version number, then the shortest name."""
+    numbers = [float(number) for number in re.findall(r"\d+(?:\.\d+)?", UNFINISHED.sub("", name))]
+    return bool(UNFINISHED.search(name)), [-number for number in numbers[:2]] or [0.0], len(name), name
+
+
+def good_model(service: str, names: list[str]) -> str:
+    """The model to start with, or "" when there is none."""
+    for pattern in GOOD_MODELS.get(service, ()):
+        if fitting := [name for name in names if re.search(pattern, name, re.IGNORECASE)]:
+            return min(fitting, key=newest_first)
+    return min(names, key=newest_first, default="")
+
+
+def connect(settings: Settings, service: str, key: str) -> dict:
+    """One click: check the key with the service's list of models and save the service with a good model.
+    Connecting a service that is already there only changes its key. Returns the saved entry."""
+    if service not in PRESETS:
+        raise ValueError("Choose a service from the list.")
+    address, key = PRESETS[service], str(key or "").strip()
+    if not key and urlparse(address).hostname not in THIS_PC:
+        raise ValueError("Paste the key first.")
+    names = list_models(address, key)
+    if not names:
+        raise ValueError("Ollama has no model yet. Get one first, for example: ollama pull qwen2.5-coder"
+                         if urlparse(address).hostname in THIS_PC else "This key can't use any chat model.")
+    before = next((one for one in settings.get("providers") if one["base_url"] == address), None)
+    if before:
+        if key:
+            replace_key(settings, account_of(before), key)
+        return before
+    return add(settings, {"name": service, "base_url": address, "key": key, "model": good_model(service, names)})
+
+
+def use_model(settings: Settings, account_id: str, model: str) -> dict:
+    """The entry of this account for this exact model; saved as one more model when it isn't there yet."""
+    account = next((one for one in accounts(settings.all()) if one["id"] == account_id), None)
+    if not account:
+        raise ValueError("That service is no longer saved.")
+    model = str(model or "").strip()
+    return next((one for one in account["models"] if one["model"] == model), None) or add(
+        settings, {"account": account_id, "model": model})
 
 
 def dollars(provider: dict, tokens_in: int, tokens_out: int) -> float | None:

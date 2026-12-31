@@ -1,5 +1,6 @@
-"""Desktop Growth room. No model tools, outbound access or code execution."""
+"""Desktop Growth room and the night shift. No model tools, no code execution."""
 import asyncio
+import sys
 import time
 from datetime import datetime
 
@@ -16,6 +17,16 @@ SPEECH = {"listening": "you are talking", "thinking": "Jarvis is answering", "sp
 CALL_SECS = 10 * 60  # a phone's live line counts as a call this long, or until it says it ended
 BUSY_CPU = 80  # percent, over the last minute
 LOW_BATTERY = 20  # percent, and not on the charger
+NIGHT_INTERVAL = 5  # seconds between two parts of the night shift
+ES_SYSTEM_REQUIRED = 1
+
+
+def keep_awake():
+    """Windows counts its time to sleep from here again; it can still turn the screen off."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_SYSTEM_REQUIRED)
 
 
 def idle_secs() -> int:
@@ -66,16 +77,44 @@ class GrowthPlugin(BasePlugin):
         self.watcher.pc_facts = self.pc_facts
         self.watcher.wake = lambda: asyncio.run_coroutine_threadsafe(self.tick(), loop)
         self.task = asyncio.create_task(keep_running("Growth", self.tick, INTERVAL))
+        self.night = self.watcher.night
+        self.night.idle_secs, self.night.pc, self.night_goes_on = idle_secs, self.night_pc, False
+        self.night_task = asyncio.create_task(keep_running("Growth at night", self.night_step, NIGHT_INTERVAL))
         self.heard = [self.ctx.bus.subscribe("phone_feedback", self.on_phone_feedback),
                       self.ctx.bus.subscribe("engine", self.on_engine),
                       self.ctx.bus.subscribe("live_call", self.on_live_call),
                       self.ctx.bus.subscribe("live_call_end", self.on_live_call_end),
-                      self.ctx.bus.subscribe("growth_report", self.on_growth_report)]
+                      self.ctx.bus.subscribe("growth_report", self.on_growth_report),
+                      self.ctx.bus.subscribe("may_sleep", self.on_may_sleep)]
 
     async def on_growth_report(self, event):
         """The phone app asks for the read-only report (phone_report.py) and gets it in its own dict."""
         if isinstance(event, dict):
             event.update(await asyncio.to_thread(phone_report.report, self.watcher, time.time()))
+
+    def night_pc(self) -> str:
+        """Why the PC should be left alone at night: the shift only works on the charger."""
+        try:
+            battery = psutil.sensors_battery()
+        except Exception:  # noqa: BLE001 - nothing to read
+            battery = None
+        return "the PC runs on its battery" if battery is not None and not battery.power_plugged else self.pc
+
+    async def night_step(self):
+        """The night shift's next part (night.py). While it works Windows doesn't fall asleep by itself; when it
+        is over the morning plugin hears about it and may put the PC to sleep."""
+        going = await self.night.step()
+        if going:
+            keep_awake()
+        elif self.night_goes_on:
+            await self.ctx.bus.publish("night_shift_over")
+        self.night_goes_on = going
+
+    async def on_may_sleep(self, event):
+        """The user said good night and the PC is about to sleep: Growth works first."""
+        if isinstance(event, dict) and await asyncio.to_thread(self.night.good_night):
+            self.night_goes_on = True
+            event["first"] = "I'll look through my own code first, then the PC goes to sleep."
 
     async def on_phone_feedback(self, event):
         if isinstance(event, dict):
@@ -172,14 +211,17 @@ class GrowthPlugin(BasePlugin):
         self.unsubscribe()
         if hasattr(self, "task"):
             self.task.cancel()
-            await asyncio.gather(self.task, return_exceptions=True)
+            self.night_task.cancel()
+            await asyncio.gather(self.task, self.night_task, return_exceptions=True)
             with self.watcher.lock:
                 self.watcher.closed = True
 
     def intents(self):
         return [Intent([r"(?:open|show) (?:the )?growth(?: room)?", r"how are you growing"],
                        self.open_room, examples=["Open Growth"], priority=10),
-                Intent([r"stop growing"], self.stop, examples=["Stop growing"])]
+                Intent([r"stop growing"], self.stop, examples=["Stop growing"]),
+                Intent([r"what did (?:growth|you) (?:find|do|fix) (?:last night|tonight|while i (?:slept|was (?:asleep|sleeping)))",
+                        r"how did the night shift go"], self.last_night, examples=["What did Growth find last night?"])]
 
     def local(self):
         return not self.ctx.is_private() and self.ctx.current_request().get("channel") not in (
@@ -190,6 +232,14 @@ class GrowthPlugin(BasePlugin):
             return "Growth is available on the desktop outside private chat."
         await self.ctx.bus.publish("open_growth")
         return "Here's Growth."
+
+    async def last_night(self, match):
+        if self.ctx.is_private():
+            return "Growth is paused in private chat."
+        if self.night.run():
+            return "I'm still looking through my code."
+        words = await asyncio.to_thread(self.night.words)
+        return words or "I haven't worked at night yet. You can switch that on in Growth."
 
     async def stop(self, match):
         if not self.local():

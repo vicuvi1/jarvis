@@ -6,7 +6,9 @@ hidden names, data, logs, build products and names that look like a key or a log
 import re
 from pathlib import Path
 
-NEVER = {"__pycache__", "node_modules", "build", "dist", "data", "logs", "phone", "fonts", "models"}
+# No "phone" here: that hid the Android app (…/app/jarvis/phone) and plugins/phone from every check. The finished
+# app in the top folder "phone" is outside of the folders below anyway.
+NEVER = {"__pycache__", "node_modules", "build", "dist", "data", "logs", "fonts", "models"}
 PRIVATE = re.compile(r"(?i)^\.|\.env|secret|credential|keystore|token|password|\.pem$|\.key$|\.min\.js$|\.lock$")
 PURPOSES = {
     "manifest": {"folders": ("core", "brain", "voice", "ui", "plugins", "tests", "scripts", "android/app/src"),

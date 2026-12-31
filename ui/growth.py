@@ -3,7 +3,8 @@ from plugins.growth.center import ACTIONS as CENTER
 
 ACTIONS = ("review_progress", "view", "toggle", "limits", "add", "later", "never", "restore", "handoff", "model", "try", "resolve", "feedback", "track",
            "untrack", "review_auto", "review_now", "review_stop", "review_source", "review_preview", "scope_preview", "scope", "local_only", "same_reviewer",
-           "catalog_refresh", *CENTER)
+           "catalog_refresh", "night", "night_connect", "night_models", "night_model", "night_set", "night_start", "night_stop",
+           "night_decide", "night_copy", *CENTER)
 
 
 def growth(app, action, value=None):

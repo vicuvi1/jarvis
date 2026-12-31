@@ -74,6 +74,7 @@ class Rows:
     """The result of one query, read in full while the connection was locked."""
 
     def __init__(self, cursor: sqlite3.Cursor):
+        self.description = cursor.description
         self.rows = cursor.fetchall()
         self.lastrowid = cursor.lastrowid
         self.rowcount = cursor.rowcount

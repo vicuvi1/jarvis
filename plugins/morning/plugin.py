@@ -97,6 +97,7 @@ DRIFT_HOURS = 1.5
 TEST_AFTER_SECS = 120
 TEST_SLEEP_AFTER_SECS = 10
 SLEEP_AFTER_SECS = 30
+ASLEEP_SECS = 10 * 60  # nobody touched the PC for so long after "good night"
 MIN_VOLUME_AFTER = 35
 SNOOZE_WORDS = re.compile(r"\bsnooze\b|more minutes", re.IGNORECASE)
 UP_WORDS = re.compile(r"\b(up|awake|stop|off|ok|okay|yes)\b", re.IGNORECASE)
@@ -325,10 +326,12 @@ class MorningPlugin(BasePlugin):
         self.planned_at = 0.0
         self.holding_pc = False
         self.going_to_sleep: asyncio.Task | None = None
+        self.sleep_later = False
         self.unsubscribe = [self.ctx.bus.subscribe("heard", self.on_heard),
                             self.ctx.bus.subscribe("snooze", self.on_snooze),
                             self.ctx.bus.subscribe("phone_reply", self.on_phone_reply),
-                            self.ctx.bus.subscribe("wake_at", self.on_wake_at)]
+                            self.ctx.bus.subscribe("wake_at", self.on_wake_at),
+                            self.ctx.bus.subscribe("night_shift_over", self.on_night_shift_over)]
         self.scheduling = asyncio.create_task(self.schedule_windows_wake())
         self.task = asyncio.create_task(self.watch())
 
@@ -1027,10 +1030,25 @@ class MorningPlugin(BasePlugin):
         if self.setting("sleep_pc") and await pin_missing(self.ctx.bus, self.ctx.current_request()):
             parts.append(SLEEP)
         elif self.setting("sleep_pc"):
-            parts.append(f"The PC goes to sleep in {SLEEP_AFTER_SECS} seconds.")
+            event = {}
+            await self.ctx.bus.publish("may_sleep", event)
+            self.sleep_later = bool(event.get("first"))
+            parts.append(event.get("first") or f"The PC goes to sleep in {SLEEP_AFTER_SECS} seconds.")
             turn_screens_off()
-            self.sleep_pc_in(SLEEP_AFTER_SECS)
+            if not self.sleep_later:
+                self.sleep_pc_in(SLEEP_AFTER_SECS)
         return " ".join(parts)
+
+    async def on_night_shift_over(self, event):
+        """Growth is done with its work of the night: now the PC may sleep, unless somebody is up again."""
+        if self.sleep_later and seconds_since_input() >= ASLEEP_SECS and not self.waking_up():
+            await asyncio.to_thread(put_pc_to_sleep)
+        self.sleep_later = False
+
+    def waking_up(self) -> bool:
+        """The alarm rings, or is about to: a PC that falls asleep now would only have to wake up again."""
+        alarm = self.next_alarm(datetime.now())
+        return bool(self.ringing or alarm and alarm - datetime.now() < timedelta(seconds=ASLEEP_SECS))
 
     async def sleep_now(self, match: IntentMatch) -> str:
         """Only the PC, any time of day: no alarm, no wind-down."""
