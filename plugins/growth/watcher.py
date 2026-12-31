@@ -32,6 +32,7 @@ from plugins.growth import (
 
 INTERVAL = 60
 METRIC = report.METRIC
+TRY_AGAIN_SECS = 30 * 86400  # a voice change that made replies slower isn't offered again before this
 PAUSED = {"private": True}
 
 
@@ -41,6 +42,7 @@ class Watcher:
         self.lock = threading.RLock()
         self.checked = None
         self.closed = False
+        self.started = time.time()
         self.owner = secrets.token_hex(8)  # this window, for the review's lease
         self.clock = time.time
         self.busy = lambda manual=False: ""  # the plugin says what Jarvis is busy with (plugin.py busy_with)
@@ -67,7 +69,7 @@ class Watcher:
         source_watch.create(ctx.store)
         center.start(ctx.store, time.time())
         purse.after_restart(ctx.main_db, ctx.store)
-        ledger.cut_off(ctx.store, time.time())
+        ledger.cut_off(ctx.store, self.started)
 
     def enabled(self):
         return bool(self.ctx.store.execute("SELECT enabled FROM controls").fetchone()[0])
@@ -127,7 +129,8 @@ class Watcher:
                 last = store.execute("SELECT MAX(requested) FROM runs WHERE kind='voice check'").fetchone()[0]
                 if not rows or (last and (now - last < voice_health.DAY or rows[0]["ts"] <= last)):
                     return False
-                report = voice_health.diagnose(rows)
+                # What was already told isn't told again: only the replies since then count.
+                report = voice_health.diagnose([row for row in rows if not last or row["ts"] > last])
                 if report["findings"] and not self.halted() and not self.not_now():
                     self.voice_receipt("voice check", report["findings"][0], report, now, started)
                 return False
@@ -141,6 +144,7 @@ class Watcher:
                 return False
             if result["status"] == "rolled back":
                 learn.undo_rule(prefs, rule["id"])
+                store.execute("INSERT OR REPLACE INTO ideas VALUES (?, ?)", (f"learn:{rule_id}", now + TRY_AGAIN_SECS))
             prefs.set(voice_health.TRIAL, result)
             if result["status"] != "watching":
                 summary = ("First clause trial" if rule_id == voice_health.CLAUSE else "Edge speed trial") + " · " + result["status"]
@@ -215,7 +219,9 @@ class Watcher:
         with self.lock:
             if self.closed:
                 return
-            want = reviews.wanted(reviews.tidy(store, now), now, build_id)
+            at = reviews.tidy(store, now, self.owner)
+            ledger.cut_off(store, now, self.started)  # after tidy: it writes a sign of life into the runs it ends
+            want = reviews.wanted(at, now, build_id)
             if not want:
                 return
             kind, area = want
@@ -260,13 +266,13 @@ class Watcher:
             result = reviews.work(scope, [*reviews.sources(), ("ai", reviewer.review)])
         except Exception as error:  # noqa: BLE001 - the bookkeeping must end, whatever broke
             why = f"The review failed ({type(error).__name__})."
-            reviews.cut(store, scan, self.clock(), why, "", build_id)
+            reviews.cut(store, scan, self.clock(), why, "", build_id, again=False)
             ledger.append(store, run_id, "failed", self.clock(), {"why": why}, add=active())
             return
         with self.lock:
             held = self.not_now(manual, scan)  # asked again before anything is kept
             if held:
-                reviews.cut(store, scan, self.clock(), held[1], held[0], build_id)
+                reviews.cut(store, scan, self.clock(), held[1], held[0], build_id, again=self.enabled() and not modes.may_go(store))
                 ledger.append(store, run_id, "cancelled" if held[1] == reviews.STOPPED else "deferred", self.clock(),
                               {"why": held[1]}, add=active())
                 return
@@ -315,7 +321,7 @@ class Watcher:
     def beat(self):
         """A sign of life for the review that is running, from the minute timer."""
         at = reviews.state(self.ctx.store)
-        if at["stage"] != "idle":
+        if at["stage"] != "idle" and at["lease"] == self.owner:
             ledger.beat(self.ctx.store, (reviews.last_run(self.ctx.store, ended=False) or {}).get("run_id") or "", self.clock())
 
     def review_status(self, now, private=False):

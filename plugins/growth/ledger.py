@@ -186,11 +186,12 @@ def beat(store, run_id: str, now: float):
     store.execute("UPDATE runs SET heartbeat=? WHERE run_id=?", (now, run_id))
 
 
-def cut_off(store, now: float) -> int:
+def cut_off(store, now: float, before: float | None = None) -> int:
     """After a start: runs that were working and gave no sign of life since. What happened between the last
-    sign and now is not known, and is written down as that, never as work."""
-    stale = store.execute(f"SELECT run_id, heartbeat FROM runs WHERE state IN ({', '.join('?' * len(WORKING))}) AND heartbeat < ?",
-                          (*WORKING, now - STALE_SECS)).fetchall()
+    sign and now is not known, and is written down as that, never as work. before: only runs asked for
+    earlier than this, the ones that can't be this start's own."""
+    stale = store.execute(f"SELECT run_id, heartbeat FROM runs WHERE state IN ({', '.join('?' * len(WORKING))}) AND heartbeat < ? AND requested <= ?",
+                          (*WORKING, now - STALE_SECS, now if before is None else before)).fetchall()
     for run_id, heartbeat in stale:
         append(store, run_id, "interrupted", now, {"why": "Jarvis was closed or the PC slept in the middle."},
                add={"unknown_ms": round((now - heartbeat) * 1000)})

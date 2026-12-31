@@ -236,10 +236,16 @@ def morning(store, since: float, now: float) -> dict:
     waited = sum(run["queued_ms"] + run["blocked_ms"] + run["paused_ms"] + run["human_wait_ms"] for run in runs)
     installed = sum(run["outcome"] == "verified" for run in runs)
     waiting = sum(run["state"] == "awaiting_approval" for run in runs)
-    lines = [f"While you were away I ran {len(done)} review{'s' if len(done) != 1 else ''}"
-             + (f" and completed {voice} voice check{'s' if voice != 1 else ''}" if voice else "")
-             + (f", walked {sum(run['journeys'] for run in runs)} journeys" if any(run["journeys"] for run in runs) else "")
-             + (f" and looked at {sum(run['files_inspected'] for run in runs)} files." if any(run["files_inspected"] for run in runs) else "."),
+    count = lambda n, word: f"{n:,} {word}{'' if n == 1 else 's'}"
+    # The same files are read again by each review: the largest look is how many files were looked at.
+    files, walks = max((run["files_inspected"] for run in runs), default=0), sum(run["journeys"] for run in runs)
+    if not runs and not cost["attempts"]:
+        return {"since": since, "until": now, "runs": 0, "worked_ms": 0, "waited_ms": 0, "cost": cost, "installed": 0,
+                "waiting": 0, "words": "While you were away nothing was due. Nothing was changed and nothing was spent."}
+    did = [f"ran {count(len(done), 'review')}" if done else "", f"completed {count(voice, 'voice check')}" if voice else "",
+           f"made {count(walks, 'screen walk')}" if walks else "", f"looked at {count(files, 'file')}" if files else ""]
+    did = [one for one in did if one] or ["finished no review"]
+    lines = [f"While you were away I {', '.join(did[:-1]) + ' and ' if did[1:] else ''}{did[-1]}.",
              f"{installed} change{'s' if installed != 1 else ''} switched on under your rule; {waiting} waiting for you."
              if installed or waiting else ("No update was installed." if restored else "Nothing was changed."),
              f"I worked {minutes(worked)}, waited {minutes(waited)}, "

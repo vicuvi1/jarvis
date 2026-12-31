@@ -298,10 +298,11 @@ def due(store, now: float, facts: dict) -> list[dict]:
     return _due(_load(store, now, facts), now, facts)[0]
 
 
-def held(store, now: float, facts: dict) -> list[dict]:
-    """What is due but can't start: {"type", "key", "why"}, with the missing thing in plain words."""
+def held(store, now: float, facts: dict, only=TYPES) -> list[dict]:
+    """What is due but can't start: {"type", "key", "why"}, with the missing thing in plain words. only: the kinds
+    the caller really carries out; the others are never promised."""
     facts = _facts(facts)
-    return _due(_load(store, now, facts), now, facts)[1]
+    return [job for job in _due(_load(store, now, facts), now, facts)[1] if job["type"] in only]
 
 
 def blocked(store, now: float, facts: dict, job_type: str) -> str:
@@ -310,14 +311,14 @@ def blocked(store, now: float, facts: dict, job_type: str) -> str:
     return _blocked(_load(store, now, facts), now, facts, job_type)
 
 
-def _walk(state: dict, now: float, facts: dict, until: float):
+def _walk(state: dict, now: float, facts: dict, until: float, only=TYPES):
     """Steps through time on the state in memory: (time, what would start, what would wait). What started
     counts as done for the steps after it. Nothing is written."""
     day, at = _midnight(now), now
     while at <= until:
         if _midnight(at) != day:
             day, state["active_ms"] = _midnight(at), 0
-        ready, waits = _due(state, at, facts)
+        ready, waits = ([job for job in jobs if job["type"] in only] for jobs in _due(state, at, facts))
         yield at, ready, waits
         for job in ready:
             state["rows"].append({"type": job["type"], "key": job["key"], "period": job["period"], "status": "done",
@@ -333,19 +334,19 @@ def _idle_why(state: dict, now: float, facts: dict, waits: list) -> str:
     return waits[0]["why"] if waits else "Nothing is due"
 
 
-def next_due(store, now: float, facts: dict) -> dict:
+def next_due(store, now: float, facts: dict, only=TYPES) -> dict:
     """When something could be due next if the PC stays as it is: {"at", "type", "why"}. "at" is None when
     nothing comes within eight days; "why" then says what the planner waits for, and the caller goes idle."""
     facts = _facts(facts)
     state = _load(store, now, facts)
     waits = []
-    for at, ready, waits in _walk(state, now, facts, now + LOOK_AHEAD):
+    for at, ready, waits in _walk(state, now, facts, now + LOOK_AHEAD, only):
         if ready:
             return {"at": at, "type": ready[0]["type"], "why": ready[0]["why"]}
     return {"at": None, "type": "", "why": _idle_why(state, now + LOOK_AHEAD, facts, waits)}
 
 
-def simulate(store, now: float, facts: dict, hours: int = 24) -> list[dict]:
+def simulate(store, now: float, facts: dict, hours: int = 24, only=TYPES) -> list[dict]:
     """The test run of the scheduler: what would start in the coming hours if these facts stayed as they are,
     as {"at", "type", "why"}. The last line has type "idle" and says why nothing more is due. Writes nothing."""
     if type(hours) is not int or not 1 <= hours <= 24 * 8:
@@ -354,7 +355,7 @@ def simulate(store, now: float, facts: dict, hours: int = 24) -> list[dict]:
     state = _load(store, now, facts)
     end = now + hours * 3600
     plan, waits = [], []
-    for at, ready, waits in _walk(state, now, facts, end):
+    for at, ready, waits in _walk(state, now, facts, end, only):
         plan += [{"at": at, "type": job["type"], "why": job["why"]} for job in ready]
     return [*plan, {"at": end, "type": "idle", "why": _idle_why(state, end, facts, waits)}]
 
@@ -429,6 +430,11 @@ def _controls(store, now: float) -> str:
     if stopped:
         return "stopped"
     return "paused" if paused and (until is None or now < until) else ""
+
+
+def paused(store, now: float) -> bool:
+    """Whether the owner paused or stopped the work for now."""
+    return bool(_controls(store, now))
 
 
 def claim(store, owner: str, now: float, lease: float = 120, only=None) -> dict | None:

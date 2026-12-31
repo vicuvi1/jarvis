@@ -2,6 +2,7 @@
 from collections import Counter
 from statistics import median
 
+from core import build
 from core.latency import ROUTE_TARGETS, useful_result
 
 TRIAL = "growth_edge_trial"
@@ -9,6 +10,7 @@ SAMPLES = 20
 DAY = 86400
 SPEED = "voice_speed_10"
 CLAUSE = "speech_first_clause"
+UPDATED = "ended because Jarvis was updated"
 KEYS = {SPEED: "edge_rate", CLAUSE: "speech_chunking"}
 
 
@@ -40,9 +42,9 @@ def diagnose(rows):
             slow[row["route"]] += 1
     findings = []
     if failed >= 3:
-        findings.append(f"{failed} voice errors. Check microphone and service health first.")
+        findings.append(f"{failed} spoken requests ended with an error. The talk log (Ctrl+L) shows which.")
     if fallback >= 3:
-        findings.append(f"{fallback} voice fallbacks. Check the first provider’s quota and connection.")
+        findings.append(f"{fallback} answers were spoken by a backup voice. Check the first voice's connection and quota.")
     for route, count in slow.most_common():
         if count >= 3:
             findings.append(f"{count} {route} replies exceeded {ROUTE_TARGETS[route]} ms. Compare the stages below.")
@@ -74,10 +76,11 @@ def sample(row, rule_id=SPEED, after=False):
 
 
 def baseline(rows, now, rule_id=SPEED):
+    """The replies before a trial, all from the version that runs now: a trial can't be compared across an update."""
     groups, buffers = {}, {}
     for row in rows:
         pair = sample(row, rule_id)
-        if pair:
+        if pair and pair[0][0] == build.build_id():
             key, ms = pair
             group = groups.setdefault(tuple(key), [])
             group.append(ms)
@@ -92,12 +95,14 @@ def baseline(rows, now, rule_id=SPEED):
 
 
 def evaluate(trial, rows, now):
-    if now - trial["started"] > 7 * DAY:
-        return trial | {"status": "Expired without enough matching replies"}
     values = [pair[1] for row in reversed(rows) if row["id"] > trial["since"] and row["ts"] >= trial["started"]
               and (pair := sample(row, trial.get("rule", SPEED), after=True)) and pair[0] == trial["group"]][:SAMPLES]
     result = trial | {"n": len(values), "after": round(median(values)) if values else None}
     if len(values) == SAMPLES:
         worse = result["after"] >= trial["before"] + max(200, trial["before"] * .30)
         result["status"] = "rolled back" if worse else "kept"
+    elif trial["group"][0] != build.build_id():
+        result["status"] = UPDATED
+    elif now - trial["started"] > 7 * DAY:
+        result["status"] = "Expired without enough matching replies"
     return result

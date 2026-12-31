@@ -41,7 +41,7 @@ body.at-growth:not(.simple, .desk-open) #growth > .growth-head { padding-right: 
 #growth-models .growth-facts strong { color: var(--text); font-weight: 600; }
 #growth-models .growth-ask:empty { display: none; }
 #growth-models .growth-ask { color: var(--text); padding: 10px 12px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); }
-#growth-list .growth-first { flex-direction: column; padding: 14px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); }
+#growth #growth-list .growth-first { flex-direction: column; align-items: flex-start; padding: 14px; border: 1px solid var(--edge-strong); border-radius: var(--r-md); }
 #growth-list .growth-finding strong { color: var(--text); font-size: var(--fs-title); font-weight: 600; }
 #growth .growth-choices { display: flex; flex-wrap: wrap; gap: var(--growth-choice-gap, 8px); flex: none; }
 #growth-list details .things-tools { flex-wrap: wrap; align-items: center; margin-top: 6px; }
@@ -92,12 +92,13 @@ body.at-growth:not(.simple, .desk-open) #growth > .growth-head { padding-right: 
 #growth .growth-state[data-state="warn"] { color: var(--warning); }
 #growth .growth-state[data-state="bad"] { color: var(--danger); }
 #growth-csv { max-height: 220px; margin: 0; overflow: auto; color: var(--text); font-size: var(--fs-caption); }
-#growth-pack input { width: 105px; }
+#growth-pack input { flex: none; width: 105px; }  /* its label is a column: a basis would be its height */
 #growth-watch[aria-checked="true"] { background: var(--accent); color: var(--ink); }
 #growth .growth-pane :is(select, input) { max-width: 100%; min-width: 0; }
 #growth .growth-pane .things-tools { flex-wrap: wrap; align-items: center; }
 @media (prefers-reduced-motion: reduce) { #growth .growth-receipt { transition: none; } }
 #growth .growth-row > button.idea { justify-self: start; }
+body.ink #growth .growth-row:not(#growth-voice-health *) { padding-inline: 14px; }
 
 /* What the PC returns beyond the four lists: what was tested, the areas, the timer, candidates, routes. */
 #growth-tested { color: var(--text); font-weight: 600; }

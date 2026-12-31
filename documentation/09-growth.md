@@ -1,6 +1,23 @@
 # Roadmap phase 9 — Growth
 
-Step 1 is implemented in source. Steps 2–7 are proposals. Stop after each step for a decision.
+This page was written for step 1 and keeps its reasoning. What the room does today is in the "Growth" parts of
+`CLAUDE.md`; the first part below is the short version for its owner.
+
+## The room today
+
+- **Overview** leads with the open suggestions. “N checks need attention” appears only when a check broke or did
+  not finish; what this PC can't check (an installed app has no source folder) is listed under “What couldn’t be
+  checked here”.
+- **Review now** is never lost: when speech, a call, private chat or a restart cuts it, it runs again as soon as it
+  is quiet. A review you stopped is not repeated, and one that broke is not tried again every minute.
+- **Next** names only work that really runs: the review queue's next one, changed files, or the GitHub watchlist
+  while that is on.
+- **Small changes you can try** offers names, the Edge speed and the earlier start of spoken replies. “Never
+  suggest” keeps it away for good. A voice change is compared over 20 matching replies of the same version of
+  Jarvis, and undone when it made them at least 30 % and 200 ms slower; it is then not offered again for 30 days.
+  An update of Jarvis ends the comparison, the change stays on, and the room says so.
+- The daily **voice check** counts only replies since it last told you something.
+- Modes above Observe can't be chosen, and Growth never applies a code change.
 
 ## What to try
 
@@ -14,7 +31,7 @@ requires a second click. It applies to that group, including future matches. The
 underlying talk log remains available for review. Say “Stop growing” or turn the switch
 off to stop checking. Private chat pauses Growth and clears the visible examples.
 
-This version can suggest an investigation. It cannot change your assistant, send data
+Step 1 could suggest an investigation. It could not change your assistant, send data
 to an AI, run a builder or charge you.
 
 ## What the numbers mean
