@@ -24,7 +24,7 @@ import time as clock
 from datetime import datetime, time, timedelta
 
 from core.migrations import add_column
-from plugins.growth import manifest
+from plugins.growth import ledger, manifest
 
 AREAS = ("setup", "phone calls", "voice", "growth", "other")
 DAY = 86400
@@ -114,15 +114,30 @@ def set_auto(store, on: bool, now: float):
     change(store, auto=int(on), due=next_weekly(now) if on else None, retry=None, waiting="", why="", asked=0, wanted_at=None)
 
 
-def tidy(store, now: float) -> dict:
-    """Before anything is decided: a review whose lease ran out was cut by a crash or a closed Jarvis and is
-    caught up once; times that a wrong clock left far in the future are set right."""
+def wanted_again(store, scan: str) -> dict:
+    """What puts a cut review back in the queue. The kinds that go by a date are still due by themselves; the
+    owner's "Review now" and a changed source are only known from their mark, which `begin` took away."""
+    row = store.execute("SELECT kind FROM review_runs WHERE scan=?", (scan,)).fetchone()
+    return {"now": {"asked": 1}, "changed": {"nudge": 1}}.get(row[0] if row else "", {})
+
+
+def left_behind(store, at: dict, now: float, owner: str) -> bool:
+    """The review of another start of Jarvis, without a sign of life for a while: that Jarvis is closed."""
+    row = store.execute("SELECT r.heartbeat FROM review_runs v JOIN runs r ON r.run_id = v.run_id WHERE v.scan=?",
+                        (at["scan"],)).fetchone()
+    return bool(owner and at["lease"] != owner and row and row[0] < now - ledger.STALE_SECS)
+
+
+def tidy(store, now: float, owner: str = "") -> dict:
+    """Before anything is decided: a review that a crash or a closed Jarvis cut (its lease ran out, or it was
+    left behind) is caught up once; times that a wrong clock left far in the future are set right."""
     at = state(store)
-    held = at["lease"] and at["lease_until"] and now <= at["lease_until"] <= now + 2 * LEASE_SECS
+    held = (at["lease"] and at["lease_until"] and now <= at["lease_until"] <= now + 2 * LEASE_SECS
+            and not left_behind(store, at, now, owner))
     if at["stage"] != "idle" and not held:
         store.execute("UPDATE review_runs SET outcome='interrupted', why=?, ended=? WHERE scan=? AND outcome='running'",
                       (CLOSED, now, at["scan"]))
-        change(store, stage="idle", lease=None, lease_until=None, why=CLOSED, retry=None)
+        change(store, stage="idle", lease=None, lease_until=None, why=CLOSED, retry=None, **wanted_again(store, at["scan"]))
     behind = at["done"] is not None and at["done"] > now  # the clock went back: wait, never work twice
     if at["auto"] and (at["due"] is None or (at["due"] > now + WEEK + DAY and not behind)):
         change(store, due=next_weekly(now))
@@ -152,6 +167,22 @@ def wanted(at: dict, now: float, build_id: str) -> tuple[str, str] | None:
     if now - (at["idle"] or at["done"]) >= DAY:
         return "idle", AREAS[at["area"] % len(AREAS)]
     return None
+
+
+def coming(at: dict, now: float) -> dict | None:
+    """The next review as the owner may expect it: {"at", "type", "why"}, or None when none comes by itself."""
+    if at["asked"]:
+        return {"at": now, "type": "review", "why": "You asked for it"}
+    if not at["auto"] or at["due"] is None:
+        return None
+    if at["retry"] and at["retry"] > now:
+        return {"at": at["retry"], "type": "review", "why": "The last one was cut short"}
+    if at["done"] is None:
+        return {"at": now, "type": "review", "why": "The first one"}
+    area = (at["idle"] or at["done"]) + DAY
+    if area < at["due"]:
+        return {"at": max(now, area), "type": "review", "why": "The daily look at one area"}
+    return {"at": max(now, at["due"]), "type": "review", "why": "The weekly one"}
 
 
 def claim(store, owner: str, now: float) -> bool:
@@ -300,15 +331,17 @@ def finish(store, scan: str, now: float, kind: str, area: str, build_id: str, re
     return outcome
 
 
-def cut(store, scan: str, now: float, why: str, waiting: str, build_id: str):
+def cut(store, scan: str, now: float, why: str, waiting: str, build_id: str, again: bool = True):
     """A review that didn't finish: nothing of it is kept. One the owner stopped isn't tried again before
-    the next week; any other is tried once more after a few minutes."""
+    the next week; any other is tried once more: after a few minutes, or as soon as it is quiet when the owner
+    asked for it. again=False: it broke, or Growth was switched off, so what was asked isn't asked again."""
     stopped = why == STOPPED
+    again = again and state(store)["stopped"] != scan
     store.execute("UPDATE review_runs SET ended=?, outcome=?, why=? WHERE scan=?",
                   (now, "stopped" if stopped else "interrupted", why, scan))
     change(store, stage="idle", lease=None, lease_until=None, why=why, waiting="" if stopped else waiting,
            retry=next_weekly(now) if stopped else now + RETRY_SECS, stopped=None,
-           **({"build": build_id} if stopped else {}))
+           **({"build": build_id} if stopped else wanted_again(store, scan) if again else {}))
 
 
 def waiting_words(reason: str) -> str:
