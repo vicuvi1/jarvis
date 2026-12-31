@@ -58,6 +58,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
 -- Which rows of the word index a document has: the word index itself can only be read from end to end.
 CREATE TABLE IF NOT EXISTS knowledge_words (row INTEGER PRIMARY KEY, doc_id TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS knowledge_words_by_doc ON knowledge_words(doc_id);
+CREATE TABLE IF NOT EXISTS knowledge_words_fit (version TEXT);
 """
 # Made in sync_local, never at the start: on a big index it takes a moment.
 SOURCE_INDEX = ("CREATE INDEX IF NOT EXISTS knowledge_by_source "
@@ -616,14 +617,22 @@ def _save_vault_files(index_db: sqlite3.Connection, live_paths: dict[str, tuple[
     index_db.commit()
 
 
+def _words_version(conn: sqlite3.Connection) -> str:
+    """SQLite's own notes about the word index (row 10 of its data), which change with every write to it."""
+    return conn.execute("SELECT hex(block) FROM knowledge_fts_data WHERE id = 10").fetchone()[0]
+
+
 def _know_word_rows(conn: sqlite3.Connection):
     """One read of the whole word index, when knowledge_words doesn't fit it: an index from before that
     table, one that an older Jarvis changed since, or a crash in the middle of a change."""
-    size = "SELECT COUNT(*), MAX({}) FROM {}"
-    if (conn.execute(size.format("row", "knowledge_words")).fetchone()
-            != conn.execute(size.format("id", "knowledge_fts_docsize")).fetchone()):
+    if conn.execute("SELECT version FROM knowledge_words_fit").fetchone() != (_words_version(conn),):
         conn.execute("DELETE FROM knowledge_words")
         conn.execute("INSERT INTO knowledge_words (row, doc_id) SELECT rowid, doc_id FROM knowledge_fts")
+
+
+def _word_rows_fit(conn: sqlite3.Connection):
+    conn.execute("DELETE FROM knowledge_words_fit")
+    conn.execute("INSERT INTO knowledge_words_fit (version) VALUES (?)", (_words_version(conn),))
 
 
 def _forget_words(conn: sqlite3.Connection, doc_ids: list[str]):
@@ -703,6 +712,7 @@ def upsert_documents(
         for doc_id in stale:
             conn.execute("DELETE FROM knowledge_docs WHERE doc_id = ?", (doc_id,))
             removed += 1
+    _word_rows_fit(conn)
 
     total = conn.execute("SELECT COUNT(*) FROM knowledge_docs").fetchone()[0]
     conn.commit()
