@@ -2,6 +2,7 @@
 account, no microphone). Run: python scripts/ui_tour.py <folder> [1920x1080 ...] [--only name]
 Sizes run side by side. It also says when text sticks out of the window or a page has an error."""
 import json
+import os
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -9,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"  # never the user's own keys
 
 NOW = time.time()
 SIZES = ["1920x1080", "1440x900", "1024x768"]
@@ -270,6 +272,8 @@ def updates_state(**changes):
     from plugins.updates.notes import NOTES, version_numbers
 
     own, changed = (0, 7, 6), from_git()
+    changed = changed or {note["version"]: [{"id": "f07c8e6", "when": "2026-12-20", "title": "Read the calendar back after adding an event",
+                                             "where": "google, tests", "files": 3, "plus": 64, "minus": 12, "more": ""}] for note in NOTES}
     versions = [note | {"changes": changed.get(note["version"], []), "installed": NOW - 90000 if note["version"] == "0.6.2" else 0,
                         "state": "newer" if (one := version_numbers(note["version"])) > own else "current" if one == own else "older"}
                 for note in NOTES]
@@ -462,8 +466,8 @@ def screens(send):
         "updates-waiting": (False, False, updates_screen(**busy, stage="waiting", in_the_way="a phone call")),
         "updates-failed": (False, False, updates_screen(stage="failed", log="Setup version: 6.4\nCopying file\nError 5: Access is denied.",
             message="The update to Jarvis 0.8.0 didn't finish: a file couldn't be replaced (code 4). You still have 0.7.6.")),
-        "updates-changes": (False, False, lambda page: (updates_screen()(page), page.locator(".every-change > summary").nth(1).click(),
-                                                        page.locator(".every-change").nth(1).scroll_into_view_if_needed())),
+        "updates-changes": (False, False, lambda page: (updates_screen()(page), page.locator(".every-change > summary").first.click(),
+                                                        page.locator(".every-change").first.scroll_into_view_if_needed())),
         "updates-find": (False, False, lambda page: (updates_screen()(page), page.fill("#update-find", "telegram"),
                                                      page.evaluate("document.querySelector('#update-find').scrollIntoView()"))),
         "updates-button": (False, False, lambda page: (updates_screen()(page), page.evaluate("closePanels()"))),
@@ -509,7 +513,10 @@ def shoot(folder, size, names, look):
             if stage:
                 page.evaluate("setStage(true)")
                 page.wait_for_timeout(1300)
-            act(page)
+            try:
+                act(page)
+            except Exception as error:  # One screen that changed must not cost the pictures of all the others
+                errors.append(f"couldn't be opened: {str(error).splitlines()[0]}")
             page.wait_for_timeout(900 if stage else 450)
             page.screenshot(path=Path(folder) / f"{name}-{size}.jpg", type="jpeg", quality=88)
             problems += [f"{name} {size}: {text}" for text in errors + page.evaluate(CUT_OFF)]
