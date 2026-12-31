@@ -21,6 +21,8 @@ class KnowledgePlugin(BasePlugin):
 
     async def setup(self):
         knowledge.init_db(self.ctx.store)
+        # Without a wait for the disk after every row: the index can be made again, and WAL keeps it whole.
+        self.ctx.store.execute("PRAGMA synchronous = NORMAL")
         self.last_sync = 0.0
         self.sync_lock = asyncio.Lock()
         self.debounce_task: asyncio.Task | None = None
@@ -69,6 +71,7 @@ class KnowledgePlugin(BasePlugin):
             self.ctx.log.warning(f"Knowledge live sync failed: {type(error).__name__}")
 
     def vault_folders(self) -> list[Path]:
+        """The folders the user chose, also one that isn't there now (a cloud drive that starts later)."""
         raw = [str(self.ctx.settings.get("vault_folder") or "")]
         mem_folder = str(self.ctx.settings.app_settings.get("plugin.memory.folder", "") or "")
         if mem_folder:
@@ -81,11 +84,10 @@ class KnowledgePlugin(BasePlugin):
                 if not cleaned:
                     continue
                 path = Path(cleaned).expanduser()
-                if path.is_dir():
-                    resolved = path.resolve()
-                    if resolved not in seen:
-                        seen.add(resolved)
-                        folders.append(path)
+                resolved = path.resolve()
+                if resolved not in seen:
+                    seen.add(resolved)
+                    folders.append(path)
         return folders
 
     def _api_key(self) -> str:
