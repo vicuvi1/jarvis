@@ -10,6 +10,15 @@ NOTES = [
         "you are done. When you go on talking, it listens to the whole sentence as before.",
         "After you stop Jarvis or talk over it, Cartesia's and OpenAI's voices start sooner. The connection was opened too late then.",
     ]},
+    {"version": "0.22.1", "date": "2026-12-31", "items": [
+        "Answers come sooner: backups, tidying and the search index no longer hold them up, and each answer looks up history and today's costs faster.",
+        "The search index keeps a document's words while it is open in Word, and loses nothing when a folder is away or Jarvis closes in the middle.",
+        "Jarvis understands more ways to say yes, no and stop. A Romanian yes never approves switching something off.",
+        "Romanian answers get the Romanian voice. '2*3' is spoken as written, and web addresses are read by their site.",
+        "Timers understand '1 hour 30 minutes' without the 'and'. 'Good morning Jarvis' wakes Jarvis.",
+        "Custom words never put another person's name in. Calls from the phone and the hub recover from a broken question.",
+        "Growth reviews that were cut off run again, and the Growth room shows only what was really checked. Ink and simple chat are easier to read.",
+    ]},
     {"version": "0.22.0", "date": "2026-12-31", "items": [
         "Ink puts Models & keys, Voice settings and Updates in the desktop sidebar. The home screen has a tighter layout and clearer shortcuts.",
         "Updates shows background preparation, download progress and when Jarvis will restart. You can stop preparation before installing.",
