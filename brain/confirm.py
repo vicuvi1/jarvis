@@ -8,12 +8,26 @@ from core.approvals import VOICE_SECS, Approvals, PendingAction
 
 # Romanian too: "da", "sigur", "de acord", "da, trimite".
 YES_WORD = (r"(yes|yeah|yep|yup|sure|ok|okay|of course|absolutely|definitely|do it|do that|go ahead|"
-            r"confirm|confirmed|please do|correct|da|sigur|desigur|de acord|fă-o|fa-o|fă asta|fa asta)")
+            r"confirm|confirmed|please do|correct|da|sigur|sigur c[ăa] da|desigur|bine[îi]n[țt]eles|de acord|"
+            r"fă-o|fa-o|fă asta|fa asta|d[ăa]-?i drumul)")
 YES = re.compile(
-    rf"{YES_WORD}(,? (please|thanks|thank you|do it|go ahead|that's right|te rog|mersi|trimite|"
-    rf"trimite-l|trimite-o|șterge|sterge|salvează|salveaza|sună|suna|închide|inchide|pornește|porneste|{YES_WORD}))*",
+    rf"{YES_WORD}(,? (please|thanks|thank you|do it|go ahead|go for it|that's right|that's correct|exactly|"
+    rf"i'm sure|i am sure|sir|jarvis|te rog|mersi|mul[țt]umesc|po[țt]i|{YES_WORD}))*",
     re.IGNORECASE,
 )
+# "Da, trimite-l": a yes with its verb. Like the English ones, the verb must mean what was asked.
+YES_AND_ROMANIAN_VERB = re.compile(
+    rf"{YES_WORD},? (?P<verb>trimite|[șs]terge|salveaz[ăa]|sun[ăa]|[îi]nchide|porne[șs]te|deschide)(?:-(?:l|o|le|i))?"
+    r"(?:,? (?:te rog|acum|mersi))?", re.IGNORECASE)
+ROMANIAN_VERBS = {"trimite": {"send", "trimit"}, "sterge": {"delete", "sterg"}, "salveaza": {"save", "salvez"},
+                  "suna": {"call", "sun"}, "inchide": {"close", "end", "inchid"}, "deschide": {"open", "deschid"},
+                  "porneste": {"start", "turn", "unmute", "play", "pornesc"}}
+PLAIN_LETTERS = str.maketrans("ăâîșşțţ", "aaisstt")
+# "Uh, yes", "um, no", "Jarvis, no": a sound or the name before the answer changes nothing.
+BEFORE_AN_ANSWER = re.compile(r"^(?:(?:uh|uhm|um|er|ah|ăă*|jarvis)\b[\s,.…]*)+(?=\w)", re.IGNORECASE)
+# "Wait, no", "actually, don't": taking it back.
+TAKES_BACK = re.compile(r"^(?:(?:wait|actually|hmm*|please|ba|da|mai bine|a[șs]teapt[ăa]|stai)\b[\s,.…]*)+"
+                        r"(?=(?:no|nope|nah|don['’]t|do not|nu)\b)", re.IGNORECASE)
 # "Yeah, I said yes": the user repeating their answer.
 SAID = re.compile(r"^(?:(?:yeah|yes|ok|okay|no),? )?(?:i )?said,? (?=yes|yeah|ok)", re.IGNORECASE)
 # "Yes, save it": a yes that repeats the action. The verb must mean what the question asked,
@@ -74,6 +88,8 @@ def is_small(name: str, about: dict, manager) -> bool:
 NO = re.compile(
     r"^(no|nope|nah|cancel|stop|not now|decline|reject|refuse|"
     r"nu|las-o|lasă|lasa|anulează|anuleaza|renunță|renunta|"
+    r"not yet|(i'd |i would )?rather not|better not|let['’]s not|i said no|"
+    r"(i changed my mind|(leave|skip|drop) it|opre[șs]te(-te)?)(?=[\s.!]*$)|"
     r"((yes|yeah|sure|ok|okay|da),? (but )?)?(never ?mind|forget (about )?(it|that)(?=[\s.!]*$)|"
     r"(don['’]t|do not)(?! (let me )?forget\b)))(\b|$)",
     re.IGNORECASE,
@@ -87,13 +103,13 @@ NO_FALSE_START = re.compile(
 FILLER = re.compile(
     r"\b(oh|uh|um|ah|okay|ok|yeah|no|hey|jarvis|just|please|now|already|can you|could you|"
     r"would you|will you|i said|i mean|yourself|my god|the fuck|fucking|and listen( to me)?|"
-    r"for a (second|minute|moment|bit)|te rog|acum|hai)\b"
+    r"for a (second|minute|moment|bit)|thanks|thank you|te rog|acum|hai|bine|mersi|mulțumesc|multumesc)\b"
 )
 STOP_PHRASE = (r"(stop(ped|s| it| that)?( talking| speaking| listening| reading)?|still|stove|"
                r"(wait|hold on|hang on)( a (second|sec|minute|moment))?|((be|go|keep|stay) )?quiet|silence|shush|"
                r"shut( up)?|never ?mind|cancel|(that's )?enough|"
-               r"gata|opre[sșş]te( te)?|taci|stai|destul|ajunge|nu mai (vorbi|citi)|"
-               r"(a[sșş]teapt[aă]|stai)( (o secund[aă]|un moment))?|las[aă] m[aă] s[aă] vorbesc)")
+               r"gata|opre[sșş]te( te)?|taci( din gur[aă])?|stai|destul|ajunge|termin[aă]|nu mai (vorbi|citi)|"
+               r"(a[sșş]teapt[aă]|stai)( (o secund[aă]|un moment|pu[tțţ]in|un pic))?|las[aă] m[aă] s[aă] vorbesc)")
 # More than being quiet: nothing is said to Jarvis any more until the key or the name.
 STOP_LISTENING = re.compile(r"(?:(?:okay|ok|please|now|jarvis) )*(?:stop|don't|do not|nu mai) "
                             r"(?:listen|listening|asculta)(?: to me)?(?: (?:now|please|jarvis|anymore|any more))*")
@@ -104,7 +120,7 @@ NO_NO_NO = re.compile(r"no( no){2,}")
 ACKNOWLEDGED = re.compile(
     r"(okay|ok|alright|all right|very|good|great|nice|cool|perfect|fine|thanks|thank you|so much|"
     r"got it|i see|sounds good|jarvis|mersi|mulțumesc|multumesc|bine|super|am înțeles|am inteles|"
-    r"în regulă|in regula| )+")
+    r"în regulă|in regula|mult|frumos|excelent| )+")
 # The start of a sentence that never came: wait for the rest.
 UNFINISHED = re.compile(r"(okay|ok|and|but|so|well|um|uh|then|i mean|because|would you|can you|"
                         r"could you| )+")
@@ -251,9 +267,12 @@ DOUBT = re.compile(r"^I'm not sure I heard .+? right\. ")
 def is_yes(text: str, question: str = "") -> bool:
     """Only a plain yes ("yes", "okay, do it"): "okay, never mind, don't" is not a yes.
     question: what was asked; then "yes, save it" counts too when it asked about saving."""
-    text = SAID.sub("", text.strip().rstrip(".!"))
+    text = SAID.sub("", BEFORE_AN_ANSWER.sub("", text.strip().replace("’", "'")).rstrip(".!…"))
     if YES.fullmatch(text):
         return True
+    if match := YES_AND_ROMANIAN_VERB.fullmatch(text):
+        verbs = ROMANIAN_VERBS[match["verb"].lower().translate(PLAIN_LETTERS)]
+        return not question or any(same_action(verb, question.lower().translate(PLAIN_LETTERS)) for verb in verbs)
     match = YES_AND_VERB.fullmatch(text)
     if match:
         return same_action(match["verb"].lower(), question)
@@ -308,7 +327,7 @@ def wants_the_rest(text: str) -> bool:
 
 
 def is_no(text: str) -> bool:
-    cleaned = text.strip()
+    cleaned = TAKES_BACK.sub("", BEFORE_AN_ANSWER.sub("", text.strip()))
     if not cleaned or cleaned.endswith("?") or NO_FALSE_START.match(cleaned):
         return False
     return bool(NO.match(cleaned))
@@ -334,6 +353,7 @@ def interruption_stop(text: str) -> bool:
         "okay it's not", "ok it's not", "it's not", "top", "okay top", "ok top",
         "stuff", "stock", "slot", "let me finish", "wait a sec",
         "hold that thought", "one moment", "hang on a sec",
+        "o secundă", "un moment", "lasă mă să termin", "stai așa",
     }
 
 
