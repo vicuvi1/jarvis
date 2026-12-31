@@ -271,7 +271,10 @@ def is_yes(text: str, question: str = "") -> bool:
     if YES.fullmatch(text):
         return True
     if match := YES_AND_ROMANIAN_VERB.fullmatch(text):
-        verbs = ROMANIAN_VERBS[match["verb"].lower().translate(PLAIN_LETTERS)]
+        verb = match["verb"].lower().translate(PLAIN_LETTERS)
+        if verb == "porneste" and re.search(r"\boff\b", question, re.IGNORECASE):  # "Turn off ...?"
+            return False
+        verbs = ROMANIAN_VERBS[verb]
         return not question or any(same_action(verb, question.lower().translate(PLAIN_LETTERS)) for verb in verbs)
     match = YES_AND_VERB.fullmatch(text)
     if match:
