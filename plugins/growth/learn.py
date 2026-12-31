@@ -26,6 +26,28 @@ COMMON_STARTERS = {
     "Turn", "Play", "Pause", "Set", "Add", "Create", "Delete", "Remove", "Update",
     "Yes", "No", "Okay", "Thanks", "Thank", "Hello", "Good", "Morning", "Evening",
 }
+KNOWN = {  # capital letters, but every recogniser knows them
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "January", "February", "March", "April",
+    "May", "June", "July", "August", "September", "October", "November", "December", "Christmas", "Easter",
+    "English", "Romanian", "French", "German", "Spanish", "Italian",
+}
+SENTENCE_START = re.compile(r"(?:^|[.!?…:]\s)[\s\"'„“”‘’(-]*$")
+
+
+def frequent_names(texts: list[str]) -> list[str]:
+    """The names said in two or more of these texts, the most frequent first. A word that only ever begins
+    a sentence, or is also written with a small letter, has its capital from its place and is no name."""
+    counts, shown, inside, small = {}, {}, set(), set()
+    for text in texts:
+        small.update(re.findall(r"\b[a-zăâîșțşţ][\w-]*", text))
+        for key, match in {found[1].lower(): found for found in PROPER_NOUN.finditer(text)}.items():
+            if match[1] in COMMON_STARTERS or match[1] in KNOWN:
+                continue
+            counts[key] = counts.get(key, 0) + 1
+            shown.setdefault(key, match[1])
+        inside.update(found[1].lower() for found in PROPER_NOUN.finditer(text) if not SENTENCE_START.search(text[:found.start()]))
+    names = [key for key in counts if counts[key] >= 2 and key in inside and key not in small]
+    return [shown[key] for key in sorted(names, key=lambda key: -counts[key])]
 
 
 def _table_columns(db: sqlite3.Connection, table: str) -> set[str]:
@@ -69,11 +91,14 @@ def pulse_metrics(db: sqlite3.Connection, days: int = 7, now: float | None = Non
 
     query = f"SELECT {', '.join(select_cols)} FROM turns"
     params: list = []
-    if "text_kept" in cols:
-        query += " WHERE COALESCE(text_kept, 1)=1"
+    where = ["COALESCE(text_kept, 1)=1"] if "text_kept" in cols else []
+    if "how" in cols:
+        where.append("COALESCE(how, '') != 'jarvis'")  # what a plugin asked by itself nobody waited for
     if time_col:
-        query += (" AND " if "text_kept" in cols else " WHERE ") + f"{time_col} >= ?"
+        where.append(f"{time_col} >= ?")
         params.append(since)
+    if where:
+        query += " WHERE " + " AND ".join(where)
 
     try:
         rows = db.execute(query, params).fetchall()
@@ -140,8 +165,15 @@ def learned_rules(settings: Settings) -> list[dict]:
     return list(saved) if isinstance(saved, list) else []
 
 
-def propose_rules(db: sqlite3.Connection, settings: Settings, now=None) -> list[dict]:
-    """Generate safe, reversible 1-click improvement proposals from recent local data."""
+def refusals(rule: dict) -> list[str]:
+    """The keys of what the owner says no to with "Never suggest": each name, or the one setting."""
+    words = rule["payload"].get("words")
+    return [f"learn:word:{word.lower()}" for word in words] if words else [f"learn:{rule['id']}"]
+
+
+def propose_rules(db: sqlite3.Connection, settings: Settings, now=None, refused=lambda key: False) -> list[dict]:
+    """Generate safe, reversible 1-click improvement proposals from recent local data. refused(key): the owner
+    said never to it (`refusals`)."""
     proposals: list[dict] = []
     active_ids = {r.get("id") for r in learned_rules(settings)}
 
@@ -179,25 +211,13 @@ def propose_rules(db: sqlite3.Connection, settings: Settings, now=None) -> list[
     if "text" in cols:
         try:
             kept = " AND COALESCE(text_kept, 1)=1" if "text_kept" in cols else ""
-            rows = db.execute("SELECT text FROM turns WHERE text IS NOT NULL" + kept + " ORDER BY rowid DESC LIMIT 120").fetchall()
+            own = " AND COALESCE(how, '') != 'jarvis'" if "how" in cols else ""
+            rows = db.execute("SELECT text FROM turns WHERE text IS NOT NULL" + kept + own + " ORDER BY rowid DESC LIMIT 120").fetchall()
         except sqlite3.Error:
             rows = []
         existing = _existing_custom_words(settings)
-        counts: dict[str, int] = {}
-        display: dict[str, str] = {}
-        for (text,) in rows:
-            seen = set()
-            for match in PROPER_NOUN.finditer(str(text)):
-                word = match.group(1)
-                if word in COMMON_STARTERS or word.lower() in existing:
-                    continue
-                key = word.lower()
-                if key in seen:
-                    continue
-                seen.add(key)
-                counts[key] = counts.get(key, 0) + 1
-                display.setdefault(key, word)
-        frequent = [display[k] for k, c in sorted(counts.items(), key=lambda kv: -kv[1]) if c >= 2][:4]
+        frequent = [word for word in frequent_names([str(text) for (text,) in rows])
+                    if word.lower() not in existing and not refused(f"learn:word:{word.lower()}")][:4]
         if frequent:
             rule_id = "vocab_" + "_".join(w.lower() for w in frequent[:2])
             if rule_id not in active_ids:
@@ -209,7 +229,7 @@ def propose_rules(db: sqlite3.Connection, settings: Settings, now=None) -> list[
                     "payload": {"words": frequent},
                 })
 
-    return proposals
+    return [rule for rule in proposals if rule["kind"] == "vocabulary" or not refused(refusals(rule)[0])]
 
 
 def apply_rule(settings: Settings, rule: dict, now: float | None = None) -> dict:

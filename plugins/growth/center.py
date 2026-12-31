@@ -25,6 +25,7 @@ from plugins.growth import (
     coordinator,
     evaluate,
     grants,
+    ideas,
     learn,
     ledger,
     matrix,
@@ -52,7 +53,7 @@ READS = ("voice_status", "overview", "runs", "receipt", "spend", "export", "conn
 COMMANDS = ("seen", "detect", "assign", "profile", "source_add", "source_revoke", "source_share", "watch_toggle", "watch_add",
             "watch_remove", "watch_check", "mode", "stop", "go_on", "rules", "pause_until_tomorrow", "resume", "pack_try",
             "pack_undo", "pack_running", "settle_attempt", "unfreeze", "adapter_enable", "candidate_export", "candidate_decline",
-            "workshop_image", "apply_learning", "undo_learning")
+            "workshop_image", "apply_learning", "undo_learning", "refuse_learning")
 ACTIONS = (*READS, *COMMANDS)
 LOCAL = "This PC"
 PICTURE, RUN = re.compile(r"journey-\d{2}\.png"), re.compile(r"g[0-9a-f]{12}")
@@ -151,6 +152,26 @@ def voice_status(watcher, now):
             "voice_trial": Settings(db).get(voice_health.TRIAL), "pulse": learn.pulse_metrics(db, now=now)}
 
 
+def refused(store, now: float):
+    """What the owner doesn't want to be offered again, as learn.propose_rules asks for it."""
+    return lambda key: ideas.is_hidden(store, key, now)
+
+
+def carried_out(store) -> tuple:
+    """The planner's kinds of work that this app really does now. The room promises no others."""
+    return tuple(kind for kind in RUNS if kind != "watchlist" or watchlist.enabled(store))
+
+
+def next_job(watcher, now: float) -> dict:
+    """What really starts next: the review queue's own or a job of the minute timer, whichever comes first."""
+    store = watcher.ctx.store
+    job = planner.next_due(store, now, watcher.pc_facts(now), carried_out(store))
+    review = reviews.coming(reviews.state(store), now)
+    if planner.paused(store, now) or modes.may_go(store):
+        return job | {"at": None, "type": ""}
+    return review if review and (job["at"] is None or review["at"] <= job["at"]) else job
+
+
 def overview(watcher, now: float) -> dict:
     """The room's first screen in one answer: the mode, what happens next and why not now, what the last
     review could and could not look at, what is new since the owner last looked, and the month's bottom line."""
@@ -172,11 +193,11 @@ def overview(watcher, now: float) -> dict:
         "last": last and {"ended": last["ended"], "outcome": last["outcome"], "run_id": last["run_id"], "build": last["build"]},
         "since_seen": news, "morning": modes.morning(store, since, now),
         "matrix": {"words": matrix.words(store, now), "rows": matrix.table(store, now), "noisy": matrix.rules_table(store)[:5]},
-        "tested": screens.tested(last["checked"] if last else []), "heartbeat": watcher.heartbeat, "source": source_watch.shown(store), "next_job": planner.next_due(store, now, watcher.pc_facts(now)),
+        "tested": screens.tested(last["checked"] if last else []), "heartbeat": watcher.heartbeat, "source": source_watch.shown(store), "next_job": next_job(watcher, now),
         "totals": month["total"] | {"legacy": ledger.legacy(watcher.ctx.main_db, month["since"], month["until"])},
         "paid_frozen": purse.frozen(store), "unsettled": purse.open_holds(store),
         **voice_status(watcher, now),
-        "proposals": learn.propose_rules(watcher.ctx.main_db, settings, now) if watcher.enabled() else [],
+        "proposals": learn.propose_rules(watcher.ctx.main_db, settings, now, refused(store, now)) if watcher.enabled() else [],
         "learned": learn.learned_rules(settings)}
 
 
@@ -218,8 +239,9 @@ def schedule(watcher, now: float) -> dict:
     store = watcher.ctx.store
     facts = watcher.pc_facts(now)
     at = reviews.state(store)
-    return {"rules": planner.rules(store), "limits": planner.LIMITS, "next": planner.next_due(store, now, facts),
-            "day": planner.simulate(store, now, facts), "held": planner.held(store, now, facts),
+    return {"rules": planner.rules(store), "limits": planner.LIMITS, "next": next_job(watcher, now),
+            "day": planner.simulate(store, now, facts, only=carried_out(store)),
+            "held": planner.held(store, now, facts, carried_out(store)),
             "review": {"auto": bool(at["auto"]), "due": at["due"], "retry": at["retry"], "waiting": at["waiting"], "why": at["why"]},
             "active_ms_today": planner.active_today(store, now), "jobs": planner.listing(store, 12)}
 
@@ -390,13 +412,20 @@ def _do(watcher, action, value, now, store, db) -> dict:
         return {"verified": ok}
     if action == "pack_try":
         return try_pack(watcher, now, value) | {"versions": versions_page(watcher, now)}
+    if action == "refuse_learning":  # "Never suggest": the names or the setting, whatever they are offered with later
+        prefs = Settings(db)
+        rule = next((one for one in learn.propose_rules(db, prefs, now, refused(store, now)) if one["id"] == value.get("id")), None)
+        if not rule:
+            raise ValueError("This suggestion changed. Refresh Growth and review it again.")
+        store.executemany("INSERT OR REPLACE INTO ideas VALUES (?, NULL)", [(key,) for key in learn.refusals(rule)])
+        return {"refused": rule["id"]}
     if action in ("apply_learning", "undo_learning"):
         prefs = Settings(db)
         applying = action == "apply_learning"
         if applying and watcher.halted():
             raise ValueError("Resume Growth before applying a new rule.")
         requested = value.get("rule") if applying else value
-        choices = learn.propose_rules(db, prefs, now) if applying else learn.learned_rules(prefs)
+        choices = learn.propose_rules(db, prefs, now, refused(store, now)) if applying else learn.learned_rules(prefs)
         rule = next((item for item in choices if isinstance(requested, dict) and item["id"] == requested.get("id")), None)
         if not rule or (applying and rule != requested):
             raise ValueError("This suggestion changed. Refresh Growth and review it again.")

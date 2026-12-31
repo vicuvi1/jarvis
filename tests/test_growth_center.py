@@ -336,7 +336,7 @@ def test_what_was_tested_a_candidate_and_the_routes_on_the_real_page(desk):
         desk.clock.now += 3600
     overview = view(desk, "overview")
     overview |= {"tested": {"code": 5, "screens": 0, "screens_all": 4, "from_build": False, "why": "No browser for the screens was found on this PC.",
-                            "words": "5 code checks · 0 of 4 screens tested"}, "heartbeat": now,
+                            "words": "5 code checks · 0 of 4 screens tested"}, "heartbeat": now, "next_job": {"at": None, "type": "", "why": "Nothing is due"},
                  "source": {"observed": "3fa9c2d17b4e", "since": now - 600, "files": 681, "looked": now, "unknown": False, "reviewed": "77aa01bc93de",
                             "reviewed_at": now - 86400, "waiting": True}}
     overview["matrix"]["rows"][1] |= {"state": "skipped", "skipped_why": "no browser", "words": "Could not be checked: no browser", "last_run": now}

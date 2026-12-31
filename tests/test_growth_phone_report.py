@@ -75,7 +75,7 @@ def test_voice_report_shows_device_timings_without_words_or_provider(room):  # n
                         [(room.clock.now, SECRET_PATH, SECRET_KEY)] * 20)
     room.watcher.check_voice()
     report = told(room)
-    assert "0 reviews and completed 1 voice check" in report["words"]
+    assert "While you were away I completed 1 voice check." in report["words"]
     assert "median 1300 ms, p95 1300 ms" in report["words"]
     assert not PATH_OR_KEY.search(json.dumps(report))
     room.db.execute("UPDATE turns SET text_kept=0")
