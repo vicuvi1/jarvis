@@ -109,7 +109,7 @@ class Watcher:
         return self.ctx.store.execute("SELECT COALESCE(SUM(active_ms), 0) FROM runs WHERE requested >= ?", (since,)).fetchone()[0]
 
     def check_voice(self):
-        """Only the approved voice speed trial can be reverted, and only while idle."""
+        """Only an approved voice trial can be reverted, and only while idle."""
         with self.lock:
             if self.halted() or self.not_now():
                 return False
@@ -132,8 +132,10 @@ class Watcher:
                     self.voice_receipt("voice check", report["findings"][0], report, now, started)
                 return False
             result = voice_health.evaluate(trial, rows, now)
-            rule = next((r for r in learn.learned_rules(prefs) if r["id"] == "voice_speed_10"), None)
-            if not rule or prefs.get("edge_rate") != rule["value"]:
+            rule_id = trial.get("rule", voice_health.SPEED)
+            key = voice_health.KEYS.get(rule_id)
+            rule = next((r for r in learn.learned_rules(prefs) if r["id"] == rule_id), None)
+            if not key or not rule or prefs.get(key) != rule["value"]:
                 result["status"] = "Stopped after a manual change"
             if result == trial or self.halted() or self.not_now():
                 return False
@@ -141,9 +143,9 @@ class Watcher:
                 learn.undo_rule(prefs, rule["id"])
             prefs.set(voice_health.TRIAL, result)
             if result["status"] != "watching":
-                summary = "Edge speed trial · " + result["status"]
+                summary = ("First clause trial" if rule_id == voice_health.CLAUSE else "Edge speed trial") + " · " + result["status"]
                 self.voice_receipt("voice trial", summary, {key: result[key] for key in ("n", "before", "after")}, now, started)
-            return result["status"] == "rolled back"
+            return key if result["status"] == "rolled back" else False
 
     def voice_receipt(self, kind, summary, evidence, now, started):
         store = self.ctx.store

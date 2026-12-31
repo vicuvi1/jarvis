@@ -29,3 +29,25 @@ def test_voice_report_limits_after_excluding_typed_and_private_turns():
     result = why_slow(db, last=1, spoken_only=True)
     assert len(result) == 1 and result[0]["median"] == 350
     db.close()
+
+
+async def test_expired_note_lookups_cannot_occupy_all_voice_workers():
+    release = threading.Event()
+    started = [threading.Event(), threading.Event()]
+    done = [threading.Event(), threading.Event()]
+
+    def stalled(index):
+        started[index].set()
+        release.wait(3)
+        done[index].set()
+        return "late"
+
+    try:
+        assert await asyncio.gather(*(context_for_turn(stalled, i, "mic", .08) for i in range(2))) == ["", ""]
+        assert all(event.is_set() for event in started)
+        assert await context_for_turn(str.upper, "skipped", "button", .08) == ""
+    finally:
+        release.set()
+    for event in done:
+        assert await asyncio.to_thread(event.wait, 1)
+    assert await context_for_turn(str.upper, "ready", "mic", .08) == "READY"

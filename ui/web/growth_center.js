@@ -92,8 +92,9 @@
         health.samples + " timed replies from up to 200 saved voice turns this week. Interruptions excluded."));
     }
     if (health?.findings?.length) checks.push(row("Recurring problems", ...health.findings));
-    if (trial) checks.push(row("Edge voice speed · " + trial.status, trial.group ?
-      trial.group.join(" · ") + " · speech synthesis to device" : "",
+    const clause = trial?.rule === "speech_first_clause";
+    if (trial) checks.push(row((clause ? "First clause" : "Edge voice speed") + " · " + trial.status, trial.group ?
+      trial.group.join(" · ") + (clause ? " · first text to device" : " · speech synthesis to device") : "",
       trial.before != null ? "Before " + duration(trial.before) + " · After " +
       (trial.after == null ? "waiting" : duration(trial.after)) + " · " + trial.n + "/20 matching replies" : ""));
     $("growth-voice-health").replaceChildren(...checks);
@@ -131,6 +132,25 @@
         return box;
       }));
     $("growth-voice-tune").onclick = () => $("growth-speed")?.click();
+    const copy = $("growth-voice-copy");
+    copy.hidden = !health?.samples && !routes.length && !health?.findings?.length;
+    copy.onclick = async () => {
+      if (state?.private || copy.hidden) return;
+      const report = ["Jarvis voice performance", "Investigate the longest measured delay. Keep the configured providers and privacy settings."];
+      if (health?.samples) report.push("Speech end to useful device output over seven days · " +
+        health.samples + " replies · median " + health.median + " ms" + (health.p95 == null ? "" : " · p95 " + health.p95 + " ms"));
+      report.push(...(health?.findings || []), "Recent voice and push-to-talk turns by route");
+      for (const route of routes) {
+        if (!Object.hasOwn(names, route.route)) continue;
+        report.push(names[route.route] + " · " + route.n + " timed · " + route.failed + " failed · " + route.fallbacks + " fallbacks");
+        for (const part of route.parts) report.push("  " + part.label + " · median " + part.ms + " ms across " + part.n + " samples");
+        if (route.unknown_ms) report.push("  Unattributed · median " + route.unknown_ms + " ms");
+      }
+      report.push("Reproduce with matched requests. Compare median and p95 before and after, including failed and interrupted turns separately.");
+      let copied = false;
+      try { copied = await window.pywebview.api.copy_text(report.join("\n")); } catch { /* clipboard unavailable */ }
+      $("growth-voice-copied").textContent = copied ? "Copied timings and counts. No transcripts or keys included." : "Couldn’t copy the report. Try again.";
+    };
     const pulseEl = $("growth-pulse");
     if (!data.pulse) pulseEl?.replaceChildren();
     if (pulseEl && data.pulse) {
@@ -160,7 +180,9 @@
       if (!learnedEl.hidden) {
         const items = [];
         for (const prop of proposals) {
-          const guard = prop.kind === "voice_speed" ?
+          const guard = prop.kind === "first_clause" ?
+            "Growth compares the next 20 matching replies and restores whole replies if median delay rises by at least 30% and 200 ms within a week." :
+            prop.kind === "voice_speed" ?
             "With 20 matching Edge replies before and after, Growth restores the old rate if voice delay rises by at least 30% and 200 ms within a week." : "";
           items.push(row(prop.title, prop.reason, guard, button("Apply", async () => {
             if (await ask("apply_learning", {rule: prop}, true)) { say("Applied: " + prop.title); overview(); }

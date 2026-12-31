@@ -121,8 +121,8 @@ class GrowthPlugin(BasePlugin):
     async def tick(self):
         await asyncio.to_thread(self.watcher.check)
         await self.look_around()
-        if await asyncio.to_thread(self.watcher.check_voice):
-            await self.ctx.bus.publish("growth_voice_restored")
+        if restored := await asyncio.to_thread(self.watcher.check_voice):
+            await self.ctx.bus.publish("growth_voice_restored", restored)
         await asyncio.to_thread(self.watcher.beat)
         await asyncio.to_thread(self.watcher.look_at_source)
         await asyncio.to_thread(self.watcher.review)

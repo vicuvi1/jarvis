@@ -159,7 +159,7 @@ def overview(watcher, now: float) -> dict:
     last = reviews.last_run(store)
     settings = Settings(watcher.ctx.main_db)
     news = ledger.since_seen(store)
-    since = min((one["utc"] for one in news["items"]), default=now - 86400)
+    since = ledger.report_start(store, now - 86400)
     month = ledger.report(store, now, "month")
     held = watcher.not_now()
     return {
@@ -176,7 +176,7 @@ def overview(watcher, now: float) -> dict:
         "totals": month["total"] | {"legacy": ledger.legacy(watcher.ctx.main_db, month["since"], month["until"])},
         "paid_frozen": purse.frozen(store), "unsettled": purse.open_holds(store),
         **voice_status(watcher, now),
-        "proposals": learn.propose_rules(watcher.ctx.main_db, settings) if watcher.enabled() else [],
+        "proposals": learn.propose_rules(watcher.ctx.main_db, settings, now) if watcher.enabled() else [],
         "learned": learn.learned_rules(settings)}
 
 
@@ -396,19 +396,22 @@ def _do(watcher, action, value, now, store, db) -> dict:
         if applying and watcher.halted():
             raise ValueError("Resume Growth before applying a new rule.")
         requested = value.get("rule") if applying else value
-        choices = learn.propose_rules(db, prefs) if applying else learn.learned_rules(prefs)
+        choices = learn.propose_rules(db, prefs, now) if applying else learn.learned_rules(prefs)
         rule = next((item for item in choices if isinstance(requested, dict) and item["id"] == requested.get("id")), None)
         if not rule or (applying and rule != requested):
             raise ValueError("This suggestion changed. Refresh Growth and review it again.")
-        key = "edge_rate" if rule["kind"] == "voice_speed" else "custom_words"
+        key = voice_health.KEYS.get(rule["id"], "custom_words")
         before = prefs.get(key)
         if applying:
             learn.apply_rule(prefs, rule, now=now)
         else:
             learn.undo_rule(prefs, rule["id"])
-        if key == "edge_rate":
-            trial = voice_health.baseline(voice_health.recent(db, now), now) if applying else None
-            prefs.set(voice_health.TRIAL, trial)
+        if key != "custom_words":
+            current = prefs.get(voice_health.TRIAL) or {}
+            if applying:
+                prefs.set(voice_health.TRIAL, voice_health.baseline(voice_health.recent(db, now), now, rule["id"]))
+            elif current.get("rule", voice_health.SPEED) == rule["id"]:
+                prefs.set(voice_health.TRIAL, None)
         return {"applied": applying, "undone": not applying, "changed": key if before != prefs.get(key) else ""}
     if action == "pack_undo":
         versions.rollback(store, now, folder, "You chose Undo.")

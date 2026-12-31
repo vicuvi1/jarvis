@@ -66,3 +66,29 @@ def test_a_pause_shows_until_it_is_over(room):  # noqa: F811
     assert until and until > room.clock.now
     room.clock.now = until + 1
     assert told(room)["paused_until"] is None
+
+
+def test_voice_report_shows_device_timings_without_words_or_provider(room):  # noqa: F811
+    view(room, "review_auto", True)
+    room.db.executemany("""INSERT INTO turns (ts,how,text_kept,route,endpoint_ms,answer_ms,answer_output_ms,
+                        text,tts_engine) VALUES (?, 'voice',1,'model',100,1100,1200,?,?)""",
+                        [(room.clock.now, SECRET_PATH, SECRET_KEY)] * 20)
+    room.watcher.check_voice()
+    report = told(room)
+    assert "0 reviews and completed 1 voice check" in report["words"]
+    assert "median 1300 ms, p95 1300 ms" in report["words"]
+    assert not PATH_OR_KEY.search(json.dumps(report))
+    room.db.execute("UPDATE turns SET text_kept=0")
+    assert "median" not in told(room)["words"]
+
+
+def test_late_notice_includes_its_work_even_when_the_notice_list_is_full(room):  # noqa: F811
+    now = room.clock.now
+    for i in range(51):
+        start = now - 300 + i
+        run = ledger.open_run(room.store, start, "review")
+        ledger.append(room.store, run, "claimed", start)
+        ledger.append(room.store, run, "inspecting", start)
+        ledger.append(room.store, run, "done", start + 120, {"tell": "Reviewed"})
+    assert len(ledger.since_seen(room.store)["items"]) == 50
+    assert "51 reviews" in told(room)["words"]

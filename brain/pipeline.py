@@ -248,7 +248,7 @@ class RouterProcessor(FrameProcessor):
                 if kp and hasattr(kp, "recall"):
                     recalled_bg = await context_for_turn(kp.recall, self.request or frame.text.strip(),
                                                          origin, RECALL_SECS)
-                    if recalled_bg:
+                    if recalled_bg and not self.private:
                         frame.text += f"\n\n{recalled_bg}"
             if self.turn_context:
                 frame.text += f"\n\n{self.turn_context}"

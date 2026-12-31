@@ -219,6 +219,8 @@ async def test_growth_is_a_card_to_read_that_stays_when_the_pc_is_gone(companion
         companion.manager.private = True
         page.evaluate("void loadGrowth()")
         expect(page.locator("#growth")).to_be_hidden()
+        assert page.evaluate('localStorage.getItem("jarvis-growth")') is None
+        assert page.locator("#growth-words").text_content() == ""
         companion.manager.private = False
 
     await use(companion, USUAL, read)

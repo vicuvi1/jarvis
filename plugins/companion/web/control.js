@@ -283,6 +283,13 @@ $("to-pc").onsubmit = async (event) => {
    for a yes there is answered at the PC, never here. */
 
 const GROWTH_KEPT = "jarvis-growth";
+let growthRequest = 0;
+
+function clearGrowth() {
+  ++growthRequest;
+  try { localStorage.removeItem(GROWTH_KEPT); } catch { /* storage disabled */ }
+  showGrowth(null, false);
+}
 
 function growthTime(seconds) {
   const at = new Date(seconds * 1000);
@@ -293,7 +300,11 @@ function growthTime(seconds) {
 function showGrowth(report, old) {
   const shown = Boolean(report?.mode);
   $("growth-title").hidden = $("growth").hidden = !shown;
-  if (!shown) return;
+  if (!shown) {
+    for (const field of ["mode", "words", "coverage", "waiting", "synced"]) $("growth-" + field).textContent = "";
+    $("growth-pause").hidden = true;
+    return;
+  }
   const how = report.stopped ? " · stopped" : report.paused_until ? " · paused until tomorrow" : "";
   $("growth").classList.toggle("old", old);
   $("growth-mode").textContent = report.mode + how;
@@ -309,14 +320,24 @@ function showGrowth(report, old) {
 }
 
 async function loadGrowth() {
+  if (!token || state?.private) return clearGrowth();
+  const id = ++growthRequest, paired = token;
+  const current = () => id === growthRequest && paired === token && !state?.private;
   let report;
   try {
-    report = await api("/api/growth");
-  } catch {
-    return showGrowth(JSON.parse(localStorage.getItem(GROWTH_KEPT) || "null"), true);
+    report = await api("/api/growth", {wait: 8000});
+  } catch (error) {
+    if (!current()) return;
+    if (error instanceof Refused) return clearGrowth();
+    try {
+      const cached = JSON.parse(localStorage.getItem(GROWTH_KEPT) || "null");
+      if (cached?.mode && Number.isFinite(cached.synced)) return showGrowth(cached, true);
+    } catch { /* corrupt or unavailable offline storage */ }
+    return clearGrowth();
   }
-  if (report.mode) localStorage.setItem(GROWTH_KEPT, JSON.stringify(report));
-  else if (report.off) localStorage.removeItem(GROWTH_KEPT);
+  if (!current()) return;
+  if (!report?.mode || report.private || report.off) return clearGrowth();
+  try { localStorage.setItem(GROWTH_KEPT, JSON.stringify(report)); } catch { /* still show the live report */ }
   showGrowth(report, false);
 }
 
@@ -336,4 +357,5 @@ setInterval(() => {
   if (state?.private) refreshTab(); // it may be over
   else if (tab === "chat" && !$("start").hidden && ticks % 6 === 0) showHome();
   else if (tab === "control") look();
+  else if (tab === "tasks" && ticks % 6 === 0) loadGrowth();
 }, LOOK_EVERY_MS);

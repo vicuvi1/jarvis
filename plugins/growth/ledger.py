@@ -414,6 +414,14 @@ def notice(store, now: float, kind: str, words: str):
     store.execute("INSERT INTO notices (run_id, seq, kind, utc, words) VALUES ('', 0, ?, ?, ?)", (kind, now, str(words)[:200]))
 
 
+def report_start(store, fallback: float) -> float:
+    """Include the work leading to each unread notice, even beyond the 50 visible notifications."""
+    start = store.execute(
+        "SELECT MIN(COALESCE(r.requested, n.utc)) FROM notices n LEFT JOIN runs r ON r.run_id=n.run_id "
+        "WHERE n.id > (SELECT notice FROM seen)").fetchone()[0]
+    return fallback if start is None else start
+
+
 def since_seen(store) -> dict:
     """What happened since the owner last said they had seen it. Looking alone moves nothing."""
     cursor = store.execute("SELECT notice FROM seen").fetchone()[0]

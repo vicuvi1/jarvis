@@ -229,20 +229,25 @@ def morning(store, since: float, now: float) -> dict:
     runs = [ledger.run(store, run_id) for (run_id,) in store.execute(
         "SELECT run_id FROM runs WHERE requested >= ? AND requested <= ? ORDER BY requested", (since, now))]
     cost = ledger.add_up(ledger.attempts(store, "WHERE a.started >= ? AND a.started <= ?", (since, now)))
-    done = [run for run in runs if run["outcome"] in ("done", "no_change", "incomplete", "verified")]
+    voice = sum(run["kind"] in ("voice check", "voice trial") and run["outcome"] == "done" for run in runs)
+    restored = sum(run["kind"] == "voice trial" and (run["why"] or "").endswith("rolled back") for run in runs)
+    done = [run for run in runs if run["kind"] == "review" and run["outcome"] in ("done", "no_change", "incomplete", "verified")]
     worked = sum(run["active_ms"] for run in runs)
     waited = sum(run["queued_ms"] + run["blocked_ms"] + run["paused_ms"] + run["human_wait_ms"] for run in runs)
     installed = sum(run["outcome"] == "verified" for run in runs)
     waiting = sum(run["state"] == "awaiting_approval" for run in runs)
     lines = [f"While you were away I ran {len(done)} review{'s' if len(done) != 1 else ''}"
+             + (f" and completed {voice} voice check{'s' if voice != 1 else ''}" if voice else "")
              + (f", walked {sum(run['journeys'] for run in runs)} journeys" if any(run["journeys"] for run in runs) else "")
              + (f" and looked at {sum(run['files_inspected'] for run in runs)} files." if any(run["files_inspected"] for run in runs) else "."),
              f"{installed} change{'s' if installed != 1 else ''} switched on under your rule; {waiting} waiting for you."
-             if installed or waiting else "Nothing was changed.",
+             if installed or waiting else ("No update was installed." if restored else "Nothing was changed."),
              f"I worked {minutes(worked)}, waited {minutes(waited)}, "
              + (f"got {cost['tokens']:,} tokens reported by {cost['reported']} of {cost['attempts']} requests" if cost["attempts"]
                 else "asked no model")
              + f" and used ${cost['cash_microusd'] / 1_000_000:.2f} in model charges"
              + (f", with ${cost['unresolved_microusd'] / 1_000_000:.2f} still unknown." if cost["unresolved_microusd"] else ".")]
+    if restored:
+        lines.insert(2, f"I restored {restored} voice setting{'s' if restored != 1 else ''} after slower replies.")
     return {"since": since, "until": now, "runs": len(runs), "worked_ms": worked, "waited_ms": waited, "cost": cost,
             "installed": installed, "waiting": waiting, "words": " ".join(lines)}

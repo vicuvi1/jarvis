@@ -1079,9 +1079,10 @@ class JarvisApp:
                 self.show_window()
             self.send({"type": "open_growth"})
 
-    async def growth_voice_restored(self, _):
-        self.settings_changed({"edge_rate"})
-        self.send({"type": "growth_changed", "learned": {"edge_rate": self.settings.get("edge_rate")}})
+    async def growth_voice_restored(self, key):
+        if key in ("edge_rate", "speech_chunking"):
+            self.settings_changed({key})
+            self.send({"type": "growth_changed", "learned": {key: self.settings.get(key)}})
 
     async def growth_stopped(self, _):
         self.send({"type": "growth_stopped"})

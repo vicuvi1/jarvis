@@ -584,11 +584,12 @@ def test_voice_trial_preserves_manual_rate_and_ignores_different_routes(desk):
 
 def test_voice_insights_and_running_receipt_update_without_reopening(desk):
     timed_edge(desk, 600, 20)
+    desk.db.execute("UPDATE turns SET text='never-copy-my-words', reply='private-reply'")
     now = desk.clock.now
     run_id = ledger.open_run(desk.store, now, "review", "voice", "b1")
     ledger.append(desk.store, run_id, "claimed", now)
     ledger.append(desk.store, run_id, "inspecting", now)
-    answers = {"growth": view(desk), "growth.overview": view(desk, "overview"),
+    answers = {"growth": view(desk), "growth.overview": view(desk, "overview"), "copy_text": True,
                "growth.runs": view(desk, "runs"), "growth.receipt": view(desk, "receipt", {"run_id": run_id})}
     ledger.append(desk.store, run_id, "done", now + 1, {"why": "Voice check complete"})
     done = view(desk, "receipt", {"run_id": run_id})
@@ -599,6 +600,10 @@ def test_voice_insights_and_running_receipt_update_without_reopening(desk):
         page.click("#growth-voice-insights summary")
         expect(page.locator("#growth-voice-health")).to_contain_text("1.35 s median")
         expect(page.locator("#growth-voice-health")).to_contain_text("20 model replies")
+        page.click("#growth-voice-copy")
+        expect(page.locator("#growth-voice-copied")).to_contain_text("Copied timings")
+        report = page.evaluate("window.calls.find(call => call[0] === 'copy_text')[1]")
+        assert "1350 ms" in report and "never-copy-my-words" not in report and "private-reply" not in report
         page.click("#growth-tabs [data-growth-tab='activity']")
         expect(page.locator("#growth-live")).to_contain_text("inspecting")
         page.click("#growth-runs .growth-open")
@@ -608,3 +613,40 @@ def test_voice_insights_and_running_receipt_update_without_reopening(desk):
         expect(page.locator("#growth-runs .growth-open")).to_have_attribute("aria-expanded", "true")
         assert not errors
         browser.close()
+
+
+@pytest.mark.parametrize("delay, outcome", [(450, "kept"), (1500, "rolled back")])
+def test_first_clause_trial_measures_actual_buffering_and_never_mixes_providers(desk, delay, outcome):
+    from core.settings import Settings
+
+    prefs = Settings(desk.db)
+    prefs.set("speech_chunking", "current")
+    prefs.set("edge_rate", "+0%")
+
+    def replies(mode, duration, engine="edge", n=20):
+        desk.clock.now += 1
+        desk.db.executemany(
+            """INSERT INTO turns (ts,how,route,build,language,tts_engine,text_kept,answer_text_ms,
+               answer_synthesis_ms,answer_output_ms,speech_chunking)
+               VALUES (?, 'voice','model','b1','ro',?,1,100,?,?,?)""",
+            [(desk.clock.now, engine, duration - 100, duration + 100, mode)] * n)
+
+    replies("current", 900, n=19)
+    assert not any(r["kind"] == "first_clause" for r in view(desk, "overview")["proposals"])
+    replies("current", 900, n=1)
+    rule = next(r for r in view(desk, "overview")["proposals"] if r["kind"] == "first_clause")
+    assert view(desk, "apply_learning", {"rule": rule})["changed"] == "speech_chunking"
+    assert prefs.get("speech_chunking") == "first_clause"
+    assert not any(r["kind"] == "voice_speed" for r in view(desk, "overview")["proposals"])
+    replies("first_clause", 2000, "cartesia")
+    replies("current", 1000)
+    assert not desk.watcher.check_voice()
+    replies("first_clause", delay)
+    assert desk.watcher.check_voice() == ("speech_chunking" if outcome == "rolled back" else False)
+    trial = view(desk, "voice_status")["voice_trial"]
+    assert trial["status"] == outcome and trial["before"] == 900 and trial["after"] == delay
+    assert prefs.get("speech_chunking") == ("current" if outcome == "rolled back" else "first_clause")
+    assert prefs.get("edge_rate") == "+0%"
+    if outcome == "rolled back":
+        assert "restored 1 voice setting" in view(desk, "overview")["morning"]["words"]
+        assert rule not in view(desk, "overview")["proposals"]

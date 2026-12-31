@@ -13,6 +13,7 @@ import time
 
 from core.latency import useful_result
 from core.settings import Settings
+from plugins.growth import voice_health
 from voice.speech_plan import order_of
 
 LEARNED_SETTING = "growth_learned_rules"
@@ -139,7 +140,7 @@ def learned_rules(settings: Settings) -> list[dict]:
     return list(saved) if isinstance(saved, list) else []
 
 
-def propose_rules(db: sqlite3.Connection, settings: Settings) -> list[dict]:
+def propose_rules(db: sqlite3.Connection, settings: Settings, now=None) -> list[dict]:
     """Generate safe, reversible 1-click improvement proposals from recent local data."""
     proposals: list[dict] = []
     active_ids = {r.get("id") for r in learned_rules(settings)}
@@ -149,7 +150,22 @@ def propose_rules(db: sqlite3.Connection, settings: Settings) -> list[dict]:
     m = re.fullmatch(r"([+-]?)(\d+)%", rate)
     rate_num = int(m.group(2)) * (-1 if m and m.group(1) == "-" else 1) if m else 0
     order = order_of({key: settings.get(key) for key in ("voice_order", "tts_engine")})
-    if "edge" in order and rate_num < 10 and "voice_speed_10" not in active_ids:
+    trial = settings.get(voice_health.TRIAL) or {}
+    watching = trial.get("status") == "watching"
+    failed = trial.get("rule", voice_health.SPEED) if trial.get("status") == "rolled back" else None
+    if (not watching and failed != voice_health.CLAUSE and voice_health.CLAUSE not in active_ids
+            and settings.get("speech_chunking") == "current"):
+        now = time.time() if now is None else now
+        baseline = voice_health.baseline(voice_health.recent(db, now), now, voice_health.CLAUSE)
+        if baseline.get("before", 0) >= 600 and baseline["group"][-1] in order:
+            proposals.append({
+                "id": voice_health.CLAUSE, "kind": "first_clause",
+                "title": "Start speaking after the first clause",
+                "reason": f"Across 20 matching replies, the median wait from the first answer text to speaker output was {baseline['before']} ms. Try speaking before the full reply is ready.",
+                "payload": {"setting": "speech_chunking", "value": "first_clause"},
+            })
+    if (not watching and failed != voice_health.SPEED and "edge" in order and rate_num < 10
+            and voice_health.SPEED not in active_ids):
         proposals.append({
             "id": "voice_speed_10",
             "kind": "voice_speed",
@@ -208,9 +224,9 @@ def apply_rule(settings: Settings, rule: dict, now: float | None = None) -> dict
 
     kind = rule.get("kind")
     payload = rule.get("payload") or {}
-    if kind == "voice_speed":
+    if kind in ("voice_speed", "first_clause"):
         key = payload.get("setting", "edge_rate")
-        if key != "edge_rate":
+        if (key, payload.get("value")) != (("edge_rate", "+10%") if kind == "voice_speed" else ("speech_chunking", "first_clause")):
             raise ValueError("Unsupported setting key.")
         previous = settings.get(key)
         settings.set(key, str(payload["value"]))
@@ -255,9 +271,10 @@ def undo_rule(settings: Settings, rule_id: str) -> dict:
         return {"undone": False, "learned": rules}
 
     kind = target.get("kind")
-    if kind == "voice_speed":
-        if settings.get("edge_rate") == target.get("value"):
-            settings.set("edge_rate", target.get("previous", "+10%"))
+    if kind in ("voice_speed", "first_clause"):
+        key = "edge_rate" if kind == "voice_speed" else "speech_chunking"
+        if settings.get(key) == target.get("value"):
+            settings.set(key, target["previous"])
     elif kind == "vocabulary":
         words = set(target.get("words", []))
         previous = target.get("previous", "")

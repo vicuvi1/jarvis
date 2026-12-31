@@ -5,7 +5,7 @@ phone app plugin asks on bus topic "growth_report" and sends on what is filled i
 """
 import re
 
-from plugins.growth import ledger, modes, purse, reviews
+from plugins.growth import ledger, modes, purse, reviews, voice_health
 
 AWAY_SECS = 86400  # how far back the sentences look when the owner has seen every notice
 # Shaped like a path of this PC or a key: such a sentence is left out whole, whatever wrote it
@@ -26,15 +26,22 @@ def report(watcher, now: float) -> dict:
             return {"off": True}
         store = watcher.ctx.store
         at, last = reviews.state(store), reviews.last_run(store)
-        since = min((one["utc"] for one in ledger.since_seen(store)["items"]), default=now - AWAY_SECS)
+        since = ledger.report_start(store, now - AWAY_SECS)
         told = modes.morning(store, since, now)
         approvals = store.execute("SELECT COUNT(*) FROM runs WHERE state='awaiting_approval'").fetchone()[0]
         paused, until = store.execute("SELECT paused, paused_until FROM planner").fetchone()
         coverage = reviews.coverage_words(last)
+        health = voice_health.diagnose(voice_health.recent(watcher.ctx.main_db, now))
+        words = plain(told["words"])
+        if health["samples"]:
+            tail = f", p95 {health['p95']} ms" if health["p95"] is not None else ""
+            words += f" PC voice this week · median {health['median']} ms{tail} across {health['samples']} timed replies."
+        if health["findings"]:
+            words += " Recurring voice issues detected. Open Growth on the PC for details."
         return {
             "mode": modes.MODES[modes.current(store, True, bool(at["auto"]))][0],
             "stopped": bool(modes.state(store)["stopped"]),
-            "words": plain(told["words"]), "since": told["since"], "until": told["until"],
+            "words": words, "since": told["since"], "until": told["until"],
             "coverage": plain(f"The last review: {coverage}.") if coverage else "",
             "waiting": approvals + len(purse.open_holds(store)),
             "last_review": last and {"ended": last["ended"], "outcome": last["outcome"]},

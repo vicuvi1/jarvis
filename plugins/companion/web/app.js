@@ -38,6 +38,7 @@ $("pair-form").onsubmit = async (event) => {
   }
   $("pair-form").reset();
   scanned = "";
+  clearGrowth();
   token = data.token;
   localStorage.setItem("jarvis-token", token);
   start();
@@ -660,9 +661,12 @@ let pcAhead = 0; // seconds the PC's clock is ahead of this phone's
 const pcNow = () => Date.now() / 1000 + pcAhead;
 
 async function refresh() {
+  const wasPrivate = state?.private;
   state = await api("/api/state");
   newest = Math.max(newest, state.chat.at(-1)?.ts || 0);
   $("private").hidden = !state.private;
+  if (state.private) clearGrowth();
+  else if (wasPrivate && tab === "tasks") loadGrowth();
   rows($("jobs"), state.jobs, drawJob, "No background tasks. Ask for one in the chat, like “research a weekend trip in the background”.");
   rows($("files"), state.files, drawFile, "Nothing yet. What Jarvis makes for you shows up here.");
   showApprovals(state.approvals);
