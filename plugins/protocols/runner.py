@@ -278,7 +278,7 @@ class Run:
             if not self.test and await self.plugin.needs_yes(step, self.guard):
                 await self.yes_or_stop(f"{self.name}, step {label}: {describe(step)}?", label)
             if kind == "n8n":
-                await self.n8n(step)
+                await self.n8n(step, label)
             else:
                 await self.plugin.do(step, self.guard)
             return ""
@@ -353,7 +353,7 @@ class Run:
                                    preview_for(tool, args), name)
             if tool.target and await self.target_of(tool, args) != target:
                 raise CantDo("It changed while I waited for your yes, so I did nothing.")
-            result = await self.outward(name, args, tool)
+            result = await self.outward(name, args, tool, label)
         else:
             if self.test and not only_reads(name):
                 self.would_do.append(f"{step_title(name)}: {short(json.dumps(args, ensure_ascii=False))}")
@@ -379,18 +379,19 @@ class Run:
             raise CantDo("I couldn't check what this step would change, so I did nothing.")
         return found
 
-    async def outward(self, name: str, args: dict, tool) -> ToolResult:
-        """Through the action journal (core/actions.py): never twice in one run."""
+    async def outward(self, name: str, args: dict, tool, label: str) -> ToolResult:
+        """Through the action journal (core/actions.py): never twice for one step, also when it is
+        tried again. Two steps that do the same (a plug on, off, on) both run."""
         run = self.ctx.run_agent_tool
         if run is None:
             raise CantDo("Protocols can't run this kind of step.")
         if not self.ctx.actions:
             return await run(name, args)
-        key = action_key("protocol", f"run-{self.run_id}", name, args)
+        key = action_key("protocol", f"run-{self.run_id} step {label}", name, args)
         return await self.ctx.actions.run_once(key, name, args, lambda: run(name, args),
                                                tool.check, origin="protocol")
 
-    async def n8n(self, step: dict):
+    async def n8n(self, step: dict, label: str):
         async def send() -> ToolResult:
             try:
                 await self.guard.during(n8n.run_workflow(
@@ -402,7 +403,7 @@ class Run:
 
         args = {"name": step["name"], "url": step["url"], "text": step.get("text", "")}
         if self.ctx.actions:
-            key = action_key("protocol", f"run-{self.run_id}", "protocols__n8n", args)
+            key = action_key("protocol", f"run-{self.run_id} step {label}", "protocols__n8n", args)
             result = await self.ctx.actions.run_once(key, "protocols__n8n", args, send,
                                                      origin="protocol")
         else:
