@@ -78,6 +78,7 @@ const jarvis = {
         voiceBroken = voiceRecovering = false;
         $("broken").hidden = true;
         showHeadline();
+        refreshStageActivity();
       }
     }
     else if (event.type === "privacy") showPrivacy(event.enabled);
@@ -742,8 +743,8 @@ async function showBroken(what) {
   $("broken-what").textContent = what;
   $("broken-note").textContent = "";
   $("broken").hidden = false;
-  refreshAttention();
   showHeadline();
+  refreshStageActivity();
   $("broken-report").textContent = await window.pywebview.api.broken_report();
 }
 

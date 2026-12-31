@@ -4,6 +4,7 @@
 
 // [the piece, the box it goes into, or the piece it goes before]
 const MENU_PLACES = [
+  ["#more-button", { before: ".rail > .search" }],
   ["#focus-settings", { before: ".rail > .cap" }],
   [".more-chats", { into: "#history-chats" }],
   ["#talk-log-button", { into: "#history-more" }],

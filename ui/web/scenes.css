@@ -239,14 +239,14 @@ body:is(.focus.ink, .simple.ink-simple) {
   &:is(:not(.light), .waking) {
     --bg: #111112; --rail: #141416; --surface-1: #161618; --surface-2: #1e1e22; --surface-3: #28282d;
     --line: #ffffff10; --line-strong: #ffffff1d; --hairline: #ffffff0e; --edge: #27272c; --edge-strong: #393941;
-    --soft: #c4c4cc; --text: #f1f1f4; --muted: #8a8a94; --faint: #64646e;
+    --soft: #c4c4cc; --text: #f1f1f4; --muted: #a4a4ae; --faint: #90909a;
     --accent: #f4f4f6; --accent-hover: #ffffff; --ink: #111112;
     --bubble-mine: #222227; --fill: #ffffff08; --fill-strong: #ffffff12;
   }
   :root &.light:not(.waking) {
     --bg: #fafafa; --rail: #f3f3f5; --surface-1: #ffffff; --surface-2: #f4f4f6; --surface-3: #e9e9ee;
     --line: #11111214; --line-strong: #11111224; --hairline: #11111210;
-    --text: #141416; --soft: #44444c; --muted: #666670; --faint: #84848f;
+    --text: #141416; --soft: #44444c; --muted: #54545e; --faint: #62626c;
     --accent: #141416; --accent-hover: #2a2a30; --ink: #ffffff;
     --success: #117054; --bubble: #ffffff; --raised: #ffffff; --edge: #dcdce2; --edge-strong: #c4c4cc;
     --bubble-mine: #ededf1; --fill: #11111208; --fill-strong: #11111212;
@@ -262,6 +262,7 @@ body:is(.focus.ink, .simple.ink-simple) {
   &[data-doing=reading] { --dot-color: var(--dot-speak); --dot-glow: #74d0ff66; }
   &[data-doing=searching] { --dot-color: var(--dot-think); --dot-glow: #a594ff66; }
   &[data-doing=acting] { --dot-color: var(--dot-listen); --dot-glow: #5ce6b866; }
+  &.voice-out { --dot-color: var(--dot-error); --dot-glow: #ff7a7a66; }
   &:has(#confirm:not([hidden])) { --dot-color: var(--dot-need); --dot-glow: #f4bd5a66; }
 }
 body.focus.ink {
@@ -273,7 +274,7 @@ body.focus.ink {
   & .rail svg { width: 15px; height: 15px; opacity: .78; }
   & .brand { font-family: var(--display-font); font-size: 16px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; padding: 2px 8px 12px; }
   & .logo { width: 24px; height: 24px; border-radius: 50%; color: var(--ink); }
-  & .rail .cap { font-size: 11.5px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--faint); }
+  & .rail .cap { font-size: var(--fs-caption); text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--faint); }
   & .rail .search { margin-bottom: 6px; min-height: 32px; font-size: 12.5px; background: var(--surface-1); border-color: var(--line); }
   &:not(.at-home) #headline {
     display: flex; align-items: center; gap: 9px;
@@ -562,8 +563,7 @@ body.focus.ink .mic-health-pill[hidden] { display: none; }
 }
 .growth-pulse-card strong { font-size: 22px; font-weight: 600; color: var(--text); line-height: 1.15; }
 .growth-pulse-card span { font-size: 12px; color: var(--muted); }
-body.focus.ink #voice-wave { opacity: 0; pointer-events: none; }
-body.focus.ink[data-state=listening] #voice-wave { opacity: .28; }
+body.focus.ink #voice-wave { opacity: 0; pointer-events: none; } /* the Dot shows what Jarvis hears */
 body.focus.ink[data-state=muted] #hero .ink-face { opacity: .42; box-shadow: none; }
 body.ink #growth-tabs [aria-selected=true] { box-shadow: inset 0 -2px var(--accent); }
 @media(prefers-reduced-motion:no-preference) {

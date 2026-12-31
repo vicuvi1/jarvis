@@ -246,7 +246,7 @@ function refreshStageActivity() {
   const result = canShow && !job && !outcome ? stageResult : null;
   const multiple = !selected && active.length > 1 && job.status !== "needs_you";
   const understanding = body.classList.contains("understanding") && !job && !result;
-  const status = pending ? stateLabel()
+  const status = pending || voiceBroken ? stateLabel()
     : canShow && job ? multiple && workingLabel() ? workingLabel()
       : job.status === "working" ? "Working" : TASK_STATUS[job.status]
     : result ? TASK_STATUS[result]

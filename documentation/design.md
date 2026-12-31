@@ -6,15 +6,19 @@ The user's look since December 2026, called "Jarvis" in Settings → Basics → 
 the two looks that stay. Focus, Orbit, Dawn, Classic and Conversation stand under "Older looks" until the
 user says they may go: don't build anything new for them.
 
-- The menu has five places: Home, Tasks, Library, History, Settings. A new page goes inside one of them
+- The menu has six places: Home, Tasks, Library, History, Growth, Settings. A new page goes inside one of them
   (`MENU_PLACES` in `ui/web/places.js`), never next to them. Behind the three dots stands only what you may
   need in the middle of a talk, and the list must fit a 768 px high window without scrolling.
 - The big screen is the window made big: the same ground, menu and Dot, no hologram. The simple chat has the same
   colours and Dot too (`.ink-simple`). It is black and white: the accent the user picks is for Mini Jarvis and the
   older looks. In the light theme everything is light but the morning alarm.
+- The foot of the menu (Models & keys, Voice settings, Updates) always stays in view; a long list of projects scrolls
+  behind it. At 760 px and less the menu is only icons. Only the Dot shows what Jarvis hears: no wave over the name.
+- Ink has its own greys (`scenes.css`): the contrast rule below counts for them too (`tests/test_ui_polish.py`).
 - The line at the top of a conversation holds the state on the left and the timers on the right.
 - A failure is said once, by Jarvis. The step only says "Failed" and opens with a click; the button to try
   again stands under the answer, without a box.
+- In the simple chat, timers stand beside the buttons at the top and push the page down, never over it.
 - Something that is fine says nothing (the microphone's label shows only when the sound is worse).
 - A section is never just empty (0.19.0): it says "One moment…" while it waits, "… didn't load." with "Try again" when it
   failed, and one plain sentence with what to do when there is nothing yet. What was there before stays while it loads again.

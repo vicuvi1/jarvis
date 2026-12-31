@@ -9,6 +9,8 @@ body.focus.ink #more-button > span { display: none; }
 body.focus.ink #more-news:not(:empty) { position: absolute; top: 3px; right: 2px; min-width: 8px; width: 8px; height: 8px; padding: 0; font-size: 0; background: var(--warning); }
 body.focus.ink #rail-update { margin-top: auto; }
 @media (max-width: 760px) {
+  body.focus.ink .rail { width: 64px; padding: 12px 9px; }
+  body.focus.ink .rail .nav { justify-content: center; padding: 0; }
   body.focus.ink #more-button { position: static; order: 2; margin-top: auto !important; }
 }
 
@@ -61,6 +63,7 @@ body.focus.ink.stage-on:not(.at-home, .at-things) #timers { right: 60px; }
 body.ink-stage .stage-orb { display: grid; place-items: center; }
 body.ink-stage #stage-orb::before { width: clamp(110px, 25vh, 230px); height: clamp(110px, 25vh, 230px); box-shadow: 0 0 90px var(--dot-glow), inset 0 2px 14px #ffffff33; }
 body.ink-stage:has(#broken:not([hidden])) .stage-orb { margin-top: 270px; }
+@media (max-width: 1240px) { body.ink-stage:has(#broken:not([hidden])) #stage-tags { display: none; } } /* the card stands there */
 body.ink-stage .stage-words { font-family: var(--display-font); }
 body.ink-stage :is(.stage-said, .stage-state) { letter-spacing: -0.01em; }
 body.ink-stage .stage-talk { min-height: 46px; border-radius: 999px; background: var(--accent); color: var(--ink); font-size: var(--fs-body); }
@@ -94,6 +97,12 @@ body.focus.ink .rail .ink-tools {
   flex-direction:column; flex:none; gap:2px; margin-top:auto; padding:10px 0 0;
   border-top:1px solid var(--line);
 }
+/* With many projects the menu scrolls behind these, so they are always there */
+body.focus.ink .rail { padding-bottom:0; }
+body.focus.ink .rail > :is(.ink-tools, #rail-update) { position:sticky; bottom:0; z-index:1; flex:none; }
+body.focus.ink .rail > .ink-tools { padding-bottom:10px; background:var(--rail); }
+body.focus.ink .rail:has(#rail-update:not([hidden])) > .ink-tools { bottom:46px; padding-bottom:4px; }
+body.focus.ink .rail > #rail-update { bottom:10px; margin-bottom:10px; background:linear-gradient(var(--accent-soft) 0 0), var(--rail); box-shadow:0 10px 0 var(--rail); }
 body.focus.ink .ink-tools button {
   display:flex; align-items:center; gap:10px; min-height:34px; padding:0 11px; border:0;
   background:transparent; border-radius:9px; color:var(--soft); font:500 13px var(--body-font); cursor:pointer;
@@ -112,7 +121,7 @@ body.focus.ink .ink-tools svg, body.focus.ink.at-home #ideas .idea svg {
   body.focus.ink #rail-update { margin-top:auto; }
 }
 @media (min-width:761px) and (min-height:641px) {
-  body.focus.ink .rail { padding:16px 12px 12px; }
+  body.focus.ink .rail { padding:16px 12px 0; }
   body.focus.ink .rail .nav { min-height:36px; gap:11px; font-size:14px; }
   body.focus.ink .rail .search { margin:3px 0 12px; min-height:35px; border-radius:10px; }
   body.focus.ink .rail .nav[aria-current=page] svg, body.focus.ink .rail .on-pill svg { color:var(--text); opacity:1; }
