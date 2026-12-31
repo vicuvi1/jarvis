@@ -62,11 +62,12 @@
     paintProgress(progress);
     const sources = last?.coverage || [];
     const gaps = sources.filter(item => item.skipped || item.failed || item.incomplete);
-    const count = sources.reduce((sum, item) => sum + item.skipped + item.failed + item.incomplete, 0);
-    const items = Object.values(data.cards).filter(item => !data.opinions.includes(item.key));
+    // What can't run on this PC (skipped) is said below; only a broken or unfinished check asks for something.
+    const count = sources.reduce((sum, item) => sum + item.failed + item.incomplete, 0);
+    const open = data.top.length + data.rest.length;  // the same ones as in the list below
     $("growth-next-title").textContent = !last ? "Start your first review" :
       count ? plural(count, "check needs attention", "checks need attention") :
-      items.length ? plural(items.length, "open suggestion", "open suggestions") : "Review complete";
+      open ? plural(open, "open suggestion", "open suggestions") : "Review complete";
     const strip = $("growth-check-strip");
     strip.replaceChildren();
     for (const part of sources) {
@@ -89,9 +90,9 @@
     }
     const details = $("growth-gaps");
     details.hidden = !gaps.length;
-    details.querySelector("summary").textContent = "Why checks didn’t finish";
+    details.querySelector("summary").textContent = count ? "Why checks didn’t finish" : "What couldn’t be checked here";
     details.querySelector("ul").replaceChildren(...gaps.flatMap(part =>
-      (part.reasons?.length ? part.reasons : ["No reason recorded"]).map(reason => make("li", "", part.source + " · " + reason))));
+      (part.reasons?.length ? part.reasons : ["No reason recorded"]).map(reason => make("li", "", ({code:"Code", ui:"Interface", ai:"AI reviewer"}[part.source] || part.source) + " · " + reason))));
     $("growth-refresh-checks").hidden = !last;
     $("growth-refresh-checks").onclick = () => request("review_now", {recheck:true});
   }

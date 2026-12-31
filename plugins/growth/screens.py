@@ -214,9 +214,10 @@ def tested(checked: list[dict]) -> dict:
     """ "5 code checks · 0 of 4 screens tested": what a review's checks amount to, for the room."""
     screens = [one for one in checked if str(one.get("check", "")).startswith("journey.")]
     code = [one for one in checked if one not in screens]
-    seen = [one for one in screens if ui_review.state_of(one) in ("checked", "reused", "build") or one.get("reused")]
+    looked = lambda one: ui_review.state_of(one) in ("checked", "reused", "build") or bool(one.get("reused"))
+    seen, read = [one for one in screens if looked(one)], [one for one in code if looked(one)]
     from_build = bool(seen) and all(ui_review.state_of(one) == "build" for one in seen)
     missed = next((one.get("what", "") for one in screens if one not in seen), "")
-    words = f"{len(code)} code check{'s' if len(code) != 1 else ''} · {len(seen)} of {len(ui_review.JOURNEYS)} screens tested"
-    return {"code": len(code), "screens": len(seen), "screens_all": len(ui_review.JOURNEYS), "from_build": from_build,
+    words = f"{len(read)} code check{'s' if len(read) != 1 else ''} · {len(seen)} of {len(ui_review.JOURNEYS)} screens tested"
+    return {"code": len(read), "screens": len(seen), "screens_all": len(ui_review.JOURNEYS), "from_build": from_build,
             "why": missed, "words": words + (" (by the build, not on this PC)" if from_build else "")}

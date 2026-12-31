@@ -6,6 +6,8 @@ comes before what was seen before; one cause is shown once; and the three are sp
 code, voice and phone where there is something in each. A design idea and a saved wish are opinions:
 they are listed apart and never among the three.
 """
+from textwrap import shorten
+
 PLACES = ("interface", "code", "voice", "phone")
 VOICE_RULES = ("voice.", "timing.")
 PHONE_RULES = ("phone.", "calls.")
@@ -37,7 +39,7 @@ def title(finding: dict) -> str:
     """The proposal's first sentence: what to do, in a line."""
     words = finding["proposal"].strip()
     end = min((at for at in (words.find(". "), words.find(": ")) if at > 0), default=len(words))
-    return words[:end].rstrip(".")[:120]
+    return shorten(words[:end].rstrip("."), 120, placeholder="…")
 
 
 def cards(findings: list[dict], groups: list[dict]) -> list[dict]:

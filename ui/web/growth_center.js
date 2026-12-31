@@ -7,6 +7,10 @@
   const dollars = micro => "$" + (micro / 1e6).toFixed(micro && micro < 10000 ? 4 : 2);
   const clock = ts => ts ? new Date(ts * 1000).toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit"}) : "";
   const span = ms => ms < 1000 ? ms + " ms" : ms < 90000 ? Math.round(ms / 1000) + " s" : Math.round(ms / 60000) + " min";
+  const secs = ms => ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(2) + " s";
+  const CHECKS = {code: "Code", ui: "Interface", ai: "AI reviewer"};
+  const ENDED = {done: "Finished", no_change: "Finished, nothing new", incomplete: "Finished, but not everything was checked",
+    awaiting_approval: "Waiting for your decision", deferred: "Put off"};
   const many = (n, one, more) => n + " " + (n === 1 ? one : more);
   const word = text => String(text || "").replaceAll("_", " ");
   const QUOTAS = ["tokens_day", "requests_day", "busy_secs", "retries"];
@@ -76,27 +80,28 @@
   }
 
   function drawVoice(data) {
-    const duration = ms => ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(2) + " s";
     const routes = data.voice_routes || [];
     const insights = $("growth-voice-insights");
     insights.hidden = false;
     const names = {instant:"Instant commands", confirm:"Confirmations", model:"AI replies", "model+tools":"AI with tools"};
     const slow = routes.find(route => route.n && route.largest);
     insights.querySelector("summary").textContent = slow ?
-      "Voice · " + (names[slow.route] || slow.route) + " · " + duration(slow.median) + " median" : "Voice response time";
+      "Voice · " + (names[slow.route] || slow.route) + " · " + secs(slow.median) + " median" : "Voice response time";
     const health = data.voice_health, trial = data.voice_trial;
     const checks = [];
     if (health?.samples) {
-      checks.push(row("End of speech to speaker output", duration(health.median) + " median · " +
-        (health.p95 == null ? "p95 needs 20 replies" : duration(health.p95) + " p95"),
+      checks.push(row("End of speech to speaker output", secs(health.median) + " median · " +
+        (health.p95 == null ? "the slowest 1 in 20 needs 20 replies" : "19 of 20 within " + secs(health.p95)),
         health.samples + " timed replies from up to 200 saved voice turns this week. Interruptions excluded."));
     }
     if (health?.findings?.length) checks.push(row("Recurring problems", ...health.findings));
     const clause = trial?.rule === "speech_first_clause";
     if (trial) checks.push(row((clause ? "First clause" : "Edge voice speed") + " · " + trial.status, trial.group ?
-      trial.group.join(" · ") + (clause ? " · first text to device" : " · speech synthesis to device") : "",
-      trial.before != null ? "Before " + duration(trial.before) + " · After " +
-      (trial.after == null ? "waiting" : duration(trial.after)) + " · " + trial.n + "/20 matching replies" : ""));
+      trial.group.join(" · ").replace(/^/, "Build ") + (clause ? " · first text to device" : " · speech synthesis to device") : "",
+      trial.before != null ? "Before " + secs(trial.before) + " · After " +
+      (trial.after == null ? "waiting" : secs(trial.after)) + " · " + trial.n + "/20 matching replies" : "",
+      ["watching", "kept", "rolled back"].includes(trial.status) || trial.status.startsWith("Stopped") ? "" :
+        "The change stays on without a comparison. Undo it below if replies feel slower."));
     $("growth-voice-health").replaceChildren(...checks);
     if (health?.findings?.length) insights.querySelector("summary").textContent += " · " +
       many(health.findings.length, "recurring problem", "recurring problems");
@@ -105,7 +110,7 @@
         "No saved voice turns yet. Try a spoken command and a question to compare them here."),
       ...routes.map(route => {
         const box = row(names[route.route] || route.route, route.n ?
-          duration(route.median) + " median · " + route.n + " timed · " + route.to_speakers + " measured to speaker output" :
+          secs(route.median) + " median · " + route.n + " timed · " + route.to_speakers + " measured to speaker output" :
           "No complete timings yet", route.cancelled + " interrupted · " + route.failed + " failed · " + route.fallbacks + " fallbacks");
         for (const part of route.parts) {
           const line = make("div", "growth-stage");
@@ -155,18 +160,19 @@
     if (!data.pulse) pulseEl?.replaceChildren();
     if (pulseEl && data.pulse) {
       const p = data.pulse;
+      const enough = n => n >= 20 ? n + " measured" : (n || 0) + " of the 20 needed";
       const card = (val, label) => {
         const box = make("div", "growth-pulse-card");
         box.append(make("strong", "", val), make("span", "", label));
         return box;
       };
       pulseEl.replaceChildren(
-        card(p.understood_pct == null ? "—" : p.understood_pct + "%", "Positive ratings (7d)"),
-        card(p.median_answer_ms == null ? "—" : span(p.median_answer_ms), "Median reply speed"),
-        card(p.clean_interrupts_pct == null ? "—" : p.clean_interrupts_pct + "%", "Clean interruptions"),
-        card(p.p95_voice_ms == null ? "—" : span(p.p95_voice_ms), `Voice reply p95 · ${p.voice_samples || 0} samples (needs 20)`),
-        card(p.p95_interrupt_ms == null ? "—" : span(p.p95_interrupt_ms), `Interrupt p95 · ${p.interrupt_samples || 0} samples (needs 20)`),
-        card(String(p.echo_caught || 0), "Self-echoes blocked"),
+        card(p.understood_pct == null ? "—" : p.understood_pct + "%", "Of the answers you rated, rated good"),
+        card(p.median_answer_ms == null ? "—" : secs(p.median_answer_ms), "Half of the answers came within this"),
+        card(p.clean_interrupts_pct == null ? "—" : p.clean_interrupts_pct + "%", "Of your interruptions, Jarvis was quiet within 0.4 s"),
+        card(p.p95_voice_ms == null ? "—" : secs(p.p95_voice_ms), "19 of 20 spoken questions answered within this · " + enough(p.voice_samples)),
+        card(p.p95_interrupt_ms == null ? "—" : secs(p.p95_interrupt_ms), "19 of 20 interruptions quiet within this · " + enough(p.interrupt_samples)),
+        card(String(p.echo_caught || 0), "Times Jarvis heard itself and ignored it"),
       );
     }
   }
@@ -184,16 +190,20 @@
             "Growth compares the next 20 matching replies and restores whole replies if median delay rises by at least 30% and 200 ms within a week." :
             prop.kind === "voice_speed" ?
             "With 20 matching Edge replies before and after, Growth restores the old rate if voice delay rises by at least 30% and 200 ms within a week." : "";
-          items.push(row(prop.title, prop.reason, guard, button("Apply", async () => {
+          const choices = make("div", "growth-choices");
+          choices.append(button("Apply", async () => {
             if (await ask("apply_learning", {rule: prop}, true)) { say("Applied: " + prop.title); overview(); }
-          })));
+          }), button("Never suggest", async () => {
+            if (await ask("refuse_learning", {id: prop.id}, true)) { say("Won’t be suggested again: " + prop.title); overview(); }
+          }));
+          items.push(row(prop.title, prop.reason, guard, choices));
         }
         for (const rule of learned) {
-          items.push(row("Learned · " + rule.title, clock(rule.applied_at), button("Undo", async () => {
+          items.push(row("Switched on · " + rule.title, clock(rule.applied_at), button("Undo", async () => {
             if (await ask("undo_learning", {id: rule.id}, true)) { say("Undone: " + rule.title); overview(); }
           })));
         }
-        learnedEl.replaceChildren(make("h3", "", "Observe & Learn"), ...items);
+        learnedEl.replaceChildren(make("h3", "", "Small changes you can try"), ...items);
       }
     }
     const news = data.since_seen.items;
@@ -201,7 +211,7 @@
     $("growth-seen").hidden = !news.length;
     const quiet = "Nothing new since you last looked." + (data.last ? " Last review " + clock(data.last.ended) + "." : " No review has finished yet.") +
       (data.next_due ? " Next check " + clock(data.next_due) + "." : "") + (data.blocks.length ? " Waiting: " + data.blocks.join(" ") : "");
-    $("growth-news").replaceChildren(...(news.length ? news.map(one => row(word(one.kind), one.words, clock(one.utc))) : [make("p", "", quiet)]),
+    $("growth-news").replaceChildren(...(news.length ? news.map(one => row(ENDED[one.kind] || word(one.kind), one.words, clock(one.utc))) : [make("p", "", quiet)]),
       ...(news.length ? [make("p", "", data.morning.words)] : []));
     const alerts = [data.paid_frozen, data.frozen, data.unsettled.length ? many(data.unsettled.length, "request has", "requests have") +
       " an unknown cost. Paid work waits until you say what it cost, in Activity." : "", data.stopped ? "Growth is stopped. Nothing new starts until you choose Go on." : ""];
@@ -222,10 +232,10 @@
     $("growth-mode-waits").replaceChildren(...(next ? lines(next.title + " waits for:", ...next.missing) : []));
     $("growth-tested").textContent = data.tested.words + ".";
     $("growth-tested-why").textContent = data.tested.screens < data.tested.screens_all ? "Screens not tested: " +
-      (data.tested.why || "the last review gave no reason.") : "";
+      (data.tested.why || "the last review looked at only a part.") : "";
     drawAreas(data.matrix);
     drawAlive(data);
-    const parts = data.coverage.sources.map(part => part.source + ": " + ["checked", "reused", "build", "skipped", "incomplete", "failed"]
+    const parts = data.coverage.sources.map(part => (CHECKS[part.source] || part.source) + ": " + ["checked", "reused", "build", "skipped", "incomplete", "failed"]
       .filter(kind => part[kind]).map(kind => part[kind] + " " + ({checked: "checked now", reused: "reused", build: "from the build", skipped: "skipped",
         incomplete: "not finished", failed: "failed"})[kind]).join(", "));
     $("growth-covered").textContent = !data.last ? "" : (data.coverage.whole ? "The last review looked at everything it should. " :
@@ -291,12 +301,12 @@
   }
 
   function run(item) {
-    const state = item.outcome || item.state;
+    const ended = item.outcome || item.state;
     const head = make("button", "growth-open");
     head.type = "button";
     head.setAttribute("aria-expanded", "false");
-    const mark = make("span", "growth-state", word(state) + (item.why ? " · " + item.why : ""));
-    mark.dataset.state = ["failed", "interrupted", "blocked", "rejected"].includes(state) ? "bad" : ["incomplete", "deferred", "cancelled", "expired"].includes(state) ? "warn" : "ok";
+    const mark = make("span", "growth-state", (ENDED[ended] || word(ended)) + (item.why ? " · " + item.why : ""));
+    mark.dataset.state = ["failed", "interrupted", "blocked", "rejected"].includes(ended) ? "bad" : ["incomplete", "deferred", "cancelled", "expired"].includes(ended) ? "warn" : "ok";
     head.append(make("strong", "", clock(item.requested) + " · " + word(item.kind) + (item.area && item.area !== "all" ? " (" + item.area + ")" : "") + " · build " + item.build), mark,
       make("span", "", "Worked " + span(item.active_ms) + " · waited " + span(item.queued_ms + item.blocked_ms + item.paused_ms) + " · elapsed " + span(item.elapsed_ms) +
         (item.unknown_ms ? " · " + span(item.unknown_ms) + " unknown" : "") + " · " + (item.cost.attempts ? many(item.cost.attempts, "request", "requests") + ", " +
