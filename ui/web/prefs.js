@@ -307,7 +307,7 @@ function renderModes(data) {
   $("modes").replaceChildren(table);
 }
 
-/* The first start: four short steps, each of which can be skipped */
+/* The first start: five short steps, each of which can be skipped */
 
 let guideStep = 0;
 const GUIDE = [
