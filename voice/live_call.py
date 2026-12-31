@@ -34,6 +34,7 @@ from pipecat.workers.runner import WorkerRunner
 
 from brain.confirm import is_backchannel, is_stop
 from core.approvals import new_id
+from core.loops import spawn
 from voice.name import without_name
 from voice.wake_word import FOLLOW_UP_SECS, NORMAL_VAD, SAMPLE_RATE, WakeWordGate
 
@@ -236,8 +237,12 @@ class LiveCall:
         self.go_on()
 
     def go_on(self):
-        """It was no sentence: the answer goes on where it was paused."""
+        """It was no sentence: the answer goes on where it was paused, or the half said before it is asked."""
         if self.gate.held:
+            return
+        if self.said_before:
+            text, self.said_before = self.said_before, ""
+            spawn(self.take(text), "asking the kept words")
             return
         self.voice.paused = False
         self.show()
@@ -252,8 +257,12 @@ class LiveCall:
         if self.gate.held and not is_stop(text):  # they are talking on: it is one question
             self.said_before = f"{self.said_before} {text}".strip()
             return
-        self.asked = "" if is_stop(text) else new_id()
-        text, self.said_before = f"{self.said_before} {text}".strip(), ""
+        whole, self.said_before = f"{self.said_before} {text}".strip(), ""
+        await self.take(whole, stop=is_stop(text))
+
+    async def take(self, text: str, stop: bool = False):
+        """A whole sentence: what plays ends, and unless it was a stop Jarvis is asked."""
+        self.asked = "" if stop else new_id()
         self.voice.clear()
         self.voice.paused = self.gate.held
         await self.cut()

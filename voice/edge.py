@@ -327,6 +327,8 @@ class EdgeVoice(OnlineVoice):
                         break
                 elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED,
                                   aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.ERROR):
+                    if started:  # only "turn.end" means that the whole phrase was sent
+                        raise ConnectionResetError("the line closed in the middle of a phrase")
                     break
             if pcm := decoder.feed(None):
                 yield pcm

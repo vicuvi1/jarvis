@@ -170,27 +170,77 @@ def language_wanted(text: str) -> str | None:
 
 # Which of the two languages a text is in (setting both_languages): the voice changes with it.
 ROMANIAN_LETTERS = re.compile(r"[ăâîșşțţ]", re.IGNORECASE)
-ROMANIAN_WORDS = {"și", "si", "este", "sunt", "nu", "da", "ai", "ce", "cum", "cand", "unde", "pentru", "din", "la", "cu",
-                  "pe", "un", "o", "mai", "sau", "dar", "ca", "de", "te", "îți", "iti", "mi", "ma", "azi", "maine", "acum",
-                  "bine", "gata", "vreau", "poți", "poti", "ora", "fost", "se", "sa", "în"}
-# Also English ("take care", "Wi-Fi", "a 10 minute timer"): they count only next to a word that is surely Romanian.
-SHARED_WORDS = {"care", "fi", "grade", "minute"}
-ENGLISH_WORDS = {"the", "is", "are", "and", "you", "your", "to", "of", "it", "that", "this", "for", "on", "with", "was", "what",
-                 "have", "has", "at", "be", "will", "can", "not", "i", "a", "do", "my", "me", "in", "or", "but", "from", "am"}
+ROMANIAN_WORDS = {
+    "și", "este", "sunt", "ești", "suntem", "aveți", "ce", "cum", "când", "cand", "unde", "pentru", "din", "cu",
+    "nu", "da", "ai", "pe", "sau", "dar", "dacă", "către", "despre", "după", "îți", "iti", "îmi", "imi", "vă",
+    "mă", "ne", "azi", "astăzi", "mâine", "maine", "ieri", "acum", "aici", "acolo", "bine", "gata", "vreau",
+    "poți", "poti", "ora", "fost", "în", "bună", "seara", "ziua", "noapte", "revedere", "salut", "mersi",
+    "mulțumesc", "multumesc", "plăcere", "sigur", "desigur", "nimic", "toate", "tot", "foarte", "poate", "unu",
+    "doi", "două", "trei", "patru", "cinci", "șase", "șapte", "opt", "nouă", "zece", "luni", "marți",
+    "miercuri", "joi", "vineri", "duminică", "trimis", "pornit", "oprit", "notat", "anulat", "salvat", "setat",
+    "închis", "deschis", "adăugat", "găsit", "făcut", "pus", "scris", "terminat", "trimit", "pornesc", "opresc",
+    "deschid", "închid", "caut", "verific", "imediat", "vremea", "muzica", "melodie", "melodia", "alarma",
+    "alarmă", "următoarea", "urmatoarea", "următorul", "tare", "încet", "pauză", "pauza", "regula", "regulă",
+    "mesaj", "emailuri", "nou", "noi", "cea", "cel",
+    "dinainte", "înainte",
+}
+# Also English ("take care", "Wi-Fi", "a 10 minute timer"), or part of a name ("Rio de Janeiro", "La La Land"): they
+# count only next to a word that is surely Romanian, or when there are two of them and nothing is English.
+SHARED_WORDS = {"care", "fi", "grade", "minute", "merge", "la", "de", "un", "o", "ca", "mi", "ma", "sa", "si", "se", "te", "mai",
+                "are", "am", "a", "in"}
+ENGLISH_WORDS = {
+    "the", "is", "and", "you", "your", "to", "of", "it", "that", "this", "for", "on", "with", "was", "what",
+    "have", "has", "at", "be", "will", "can", "not", "i", "do", "my", "me", "or", "but", "from", "let", "set",
+    "done", "here", "there", "today", "tomorrow", "new", "got", "all", "by", "up", "out", "so", "if", "as",
+    "we", "they", "he", "she", "his", "her", "just", "about", "would", "been", "one", "two", "next", "open",
+    "opening", "playing", "check", "sent", "weather", "thanks", "sorry", "good", "okay", "yes", "until",
+    "degrees", "means",
+}
+# English too, but Romanian has the same words ("am" is "I have", "are" is "has"): only when nothing is Romanian.
+WEAK_ENGLISH = {"a", "in", "are", "am"}
+# "i-am trimis", "dă-i", "spune-mi": a short word joined with a hyphen is Romanian grammar.
+CLITIC = re.compile(r"(?:i|mi|ți|ti|ne|v|le|l|s|n|m|te)-(?:a|am|ai|au|o|ați|ati)|[^\W\d_]+-(?:mi|ți|i|l|o|le|ne|te|vă|se)")
+# "The" is at the end of a Romanian word: "emailul", "trenului", "prietenilor", "setările".
+WITH_THE = re.compile(r"[^\W\d_]{3,}(?:(?<!f)ul|ului|ilor|elor|ările|erile|ește|ează)")
+CLOCK_HALF = re.compile(r"\d\s*[ap]m\b", re.IGNORECASE)
 
 
 def language_of(text: str) -> str:
     """ "ro" or "en" when the text is clearly in one of the two, "" for a number, a name or a few
     words that could be either ("15.", "Brașov.", "OK"). A sentence with both gets the language
     most of its known words are in."""
-    words = re.findall(r"[a-zăâîșşțţ]+", text.lower())
-    romanian = sum(word in ROMANIAN_WORDS for word in words)
+    romanian = english = weak_english = 0
+    shared = set()
+    found = re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", CLOCK_HALF.sub(" ", text))
+    i_said = "I" in found or "i" in found
+    for spoken in found:
+        if CLITIC.fullmatch(spoken.lower()):
+            romanian += 1
+            continue
+        for part in spoken.split("-"):
+            word = part.lower()
+            if len(part) > 1 and part.isupper() and not text.isupper():  # "AI", "LA", "PE": initials, not words
+                continue
+            if word in ENGLISH_WORDS:
+                english += 1
+            elif word == "am" and not i_said and spoken is not found[-1]:  # "am trimis"; not "at seven am"
+                romanian += 1
+            elif word in WEAK_ENGLISH:
+                weak_english += 1
+            elif (word in ROMANIAN_WORDS or (part == word and ROMANIAN_LETTERS.search(word))
+                    or (len(found) > 1 and WITH_THE.fullmatch(word))):
+                romanian += 1
+            if word in SHARED_WORDS:
+                shared.add(word)
     if romanian:
-        romanian += sum(word in SHARED_WORDS for word in words)
-    english = sum(word in ENGLISH_WORDS for word in words)
+        romanian += len(shared)
+    elif not english and len(shared - WEAK_ENGLISH) > 1:
+        return "ro"
+    else:
+        english += weak_english
     if romanian != english:
         return "ro" if romanian > english else "en"
-    if not english and len(words) > 1 and ROMANIAN_LETTERS.search(text):
+    if not english and len(found) > 1 and ROMANIAN_LETTERS.search(text):
         return "ro"
     return ""
 
@@ -198,11 +248,5 @@ def language_of(text: str) -> str:
 def is_romanian(text: str) -> bool:
     """True when the text is Romanian and not English. A name with ș in an English sentence
     ("Take the train to Brașov") doesn't make it Romanian."""
-    words = re.findall(r"[a-zăâîșşțţ]+", text.lower())
-    romanian = sum(word in ROMANIAN_WORDS for word in words)
-    if romanian:
-        romanian += sum(word in SHARED_WORDS for word in words)
-    english = sum(word in ENGLISH_WORDS for word in words)
-    if romanian == english:
-        return bool(ROMANIAN_LETTERS.search(text)) and not english
-    return romanian > english
+    language = language_of(text)
+    return language == "ro" or (not language and bool(ROMANIAN_LETTERS.search(text)))

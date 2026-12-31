@@ -29,6 +29,7 @@ from core.paths import DATA_DIR
 from core.providers import api_key
 from core.settings import env_var
 from voice.cartesia import CartesiaVoice
+from voice.delivery import for_the_voice
 from voice.edge import HOST, EdgeFirst, EdgeVoice
 from voice.online_voice import HttpVoice, Online
 from voice.reply_cache import ReplyCache, allowed
@@ -116,6 +117,9 @@ CLOSERS = "\"')]»”’"
 WARM_PHRASES = ("Okay.", "Done.", "Let me check.", "One moment.", "Sure.", "Got it.", "Paused.", "Playing.",
                 "Hey, what can I do for you?", "Yes, I can hear you.", "Noted.", "Okay, I won't.", "Next one.",
                 "Muted.", "Sound is back on.", "You're welcome.", "Nothing is playing right now.")
+WARM_PHRASES_RO = ("Gata.", "Mai tare.", "Mai încet.", "Pauză.", "Merge mai departe.", "Următoarea.",
+                   "Am oprit sunetul.", "Am pornit sunetul.", "Bine, nu fac asta.", "Verific acum.", "Sigur.",
+                   "Cu plăcere.")
 WARM_PAUSE_SECS = 0.5
 # Context ids of phrases made ahead of time: never played, never offered again (phase 10).
 WARM_CONTEXT = "warm-up-"
@@ -487,6 +491,10 @@ def in_pieces(text: str, longest: int = 600) -> list[str]:
     return [piece for piece in pieces if piece]
 
 
+async def without_signs(text: str, text_type: str) -> str:
+    return for_the_voice(text)
+
+
 async def pronounce_english(text: str, text_type: str) -> str:
     """Spell common technical initialisms only on the way to the voice."""
     return re.sub(r"\b(?:CPU|GPU|API|USB|URL|GPT|SSD|HTML|PDF|AI)\b",
@@ -558,6 +566,13 @@ async def warm_up(tts: TTSService):
         return
     async for _ in tts.run_tts(WARM_UP_TEXT, "warm-up"):
         pass
+
+
+def phrases_to_warm(language: str, both: bool) -> tuple[str, ...]:
+    """The generic replies in the languages Jarvis answers in (both: English and Romanian)."""
+    if both:
+        return WARM_PHRASES + WARM_PHRASES_RO
+    return WARM_PHRASES_RO if language == "ro" else WARM_PHRASES if language == "en" else ()
 
 
 async def warm_phrases(tts, idle: Callable[[], bool], phrases=WARM_PHRASES,

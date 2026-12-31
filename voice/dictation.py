@@ -18,8 +18,10 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from core import llm
 
-NEW_PARAGRAPH = re.compile(r"\s*\bnew paragraph\b[\s,.;:]*", re.IGNORECASE)
-NEW_LINE = re.compile(r"\s*\bnew ?line\b[\s,.;:]*", re.IGNORECASE)
+# "A new line of shoes" and "their brand new line" are words, not commands.
+A_THING = r"(?<!\ba )(?<!\bthe )(?<!\bour )(?<!\btheir )(?<!\bits )(?<!\bmy )(?<!\byour )(?<!\bthis )(?<!\bbrand )"
+NEW_PARAGRAPH = re.compile(rf"\s*{A_THING}\bnew paragraph\b(?! of\b)[\s,.;:]*", re.IGNORECASE)
+NEW_LINE = re.compile(rf"\s*{A_THING}\bnew ?line\b(?! of\b)[\s,.;:]*", re.IGNORECASE)
 # "The capital of France" and "capital city" are words, not commands.
 CAPITAL = re.compile(r"(?<!\bthe )(?<!\ba )\b(?:capital letter|capital(?! (?:of|city|letters?|gains?|is|was)\b)) (\w)", re.IGNORECASE)
 ALL_CAPS = re.compile(r"\ball caps (\w+)", re.IGNORECASE)

@@ -15,6 +15,7 @@ from brain.romanian import language_of
 from core.replies import spoken_part
 from core.settings import CARTESIA_KEY, env_var
 from voice import cartesia
+from voice.delivery import for_the_voice
 from voice.speech_plan import edge_voice_for, plan_speech
 
 MAX_SPEAK_CHARS = 1500
@@ -54,6 +55,14 @@ def pick_edge_voice(text: str, settings: dict, known: str = "") -> str | None:
     isn't one of them), or None for a language without one."""
     return edge_voice_for({"edge_voice": "", "edge_voice_ro": "", **settings,
                            "language": spoken_language(text, settings, known)})
+
+
+def whole_sentences(text: str, longest: int) -> str:
+    """At most this many letters, ending with a sentence, else with a word."""
+    if len(text) <= longest:
+        return text
+    ends = [found.end() for found in re.finditer(r"[.!?…](?=\s)", text[:longest + 1])]
+    return text[:ends[-1]] if ends and ends[-1] > longest // 2 else text[:longest].rsplit(None, 1)[0]
 
 
 async def _openai_mp3(text: str, settings: dict) -> bytes:
@@ -107,7 +116,7 @@ async def speak_for_phone(text: str, settings: dict, known: str = "") -> Spoken:
     """A Jarvis reply as MP3 for the phone, with the voices the settings chose, in the user's order, and
     nothing else: the plan (voice/speech_plan.py) says where the words may go before any connection
     is opened. known: the language of the answer before, for a reply too short to tell."""
-    clean = spoken_part(text or "").strip()[:MAX_SPEAK_CHARS]
+    clean = whole_sentences(for_the_voice(spoken_part(text or "")).strip(), MAX_SPEAK_CHARS)
     if not clean:
         return Spoken(b"", "", "text")
     settings = {"language": "en", "edge_voice": "", "edge_voice_ro": "", **settings,

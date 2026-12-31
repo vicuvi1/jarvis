@@ -23,6 +23,7 @@ PHONETIC_MIN_ORTHO = 0.5
 PHONETIC_MIN_LETTERS = 7
 MIN_LETTERS = 5
 EXTRA_WORDS = 2
+NAME_ENDINGS = ("", "a", "e", "u", "ia", "ian", "ina")
 END_PUNCTUATION = re.compile(r"[.,!?;:]+$")
 PHONETIC_RULES = (
     (re.compile(r"ch|ck|qu"), "k"),
@@ -59,12 +60,21 @@ def parse_words(setting: str) -> list[str]:
     return [word.strip() for word in re.split(r"[,\n]", setting or "") if word.strip()]
 
 
+def another_name(heard: str, target: str) -> bool:
+    """ "Daniel" and "Daniela", "Cristian" and "Cristina", "Marian" and "Maria" are different people: words
+    that differ only in an ending for a man or a woman are never put in each other's place."""
+    def without_ending(word):
+        return {word.removesuffix(ending) for ending in NAME_ENDINGS if len(word) - len(ending) >= 3}
+
+    return heard != target and bool(without_ending(heard) & without_ending(target))
+
+
 def likeness(heard: str, target: str) -> float:
     """1.0 for the same letters (ignoring diacritics); else orthographic similarity, or a strict
     phonetic match for longer names/places ("Kishino" -> "Chișinău")."""
     if heard == target:
         return 1.0
-    if not heard or len(target) < MIN_LETTERS:
+    if min(len(heard), len(target)) < MIN_LETTERS or another_name(heard, target):
         return 0.0
     if heard[0] != target[0] and phonetic(heard)[:1] != phonetic(target)[:1]:
         return 0.0
@@ -91,9 +101,12 @@ def fix_words(text: str, custom: list[str]) -> str:
             for size in range(1, min(length + EXTRA_WORDS, len(heard) - position) + 1):
                 stretch = heard[position:position + size]
                 score = likeness(letters("".join(stretch)), target)
-                if size > 1 and score <= max(likeness(letters("".join(stretch[1:])), target),
-                                             likeness(letters("".join(stretch[:-1])), target)):
-                    continue
+                if size > 1:
+                    parts = letters("".join(stretch[1:])), letters("".join(stretch[:-1]))
+                    shorter = max(likeness(part, target) for part in parts)
+                    whole_name = shorter >= SIMILAR or any(another_name(part, target) for part in parts)
+                    if score <= shorter or (score < 1 and whole_name):  # "Andre is": "is" is no part of the name
+                        continue
                 if score >= SIMILAR and (score, size) > best[:2]:
                     ending = END_PUNCTUATION.search(stretch[-1])
                     best = (score, size, word + (ending[0] if ending else ""))
