@@ -388,7 +388,12 @@ class UpdatesPlugin(BasePlugin):
 
     def downloaded(self, done: int):
         now = time.monotonic()
+        if done < self.done:  # server restarted the transfer instead of resuming
+            self.arrived = []
         self.stage, self.done = "downloading", done
+        # Keep byte counts exact, but sample the speed only five times a second.
+        if self.arrived and now - self.arrived[-1][0] < 0.2:
+            return
         self.arrived = [one for one in self.arrived if now - one[0] < SPEED_OVER_SECS] + [(now, done)]
 
     def check_begins(self):
@@ -529,11 +534,14 @@ class UpdatesPlugin(BasePlugin):
     def progress(self) -> dict:
         release = self.target if self.busy() else self.latest
         size = release.size if release else 0
-        (first, before), (last, now) = (self.arrived[0], self.arrived[-1]) if self.arrived else ((0, 0), (0, 0))
-        speed = (now - before) / (last - first) if last > first else 0
+        samples = self.arrived
+        speed = 0
+        if len(samples) > 1 and time.monotonic() - samples[-1][0] < SPEED_OVER_SECS:
+            (first, before), (last, now) = samples[0], samples[-1]
+            speed = (now - before) / (last - first)
         return {"done_mb": round(self.done / MB), "size_mb": round(size / MB),
-                "percent": self.done * 100 // size if size else 0,
-                "speed_mb": round(speed / MB, 1), "left_secs": round((size - self.done) / speed) if speed else 0}
+                "percent": min(100, self.done * 100 // size) if size else 0,
+                "speed_mb": round(speed / MB, 1), "left_secs": round(max(0, size - self.done) / speed) if speed else 0}
 
     def state(self, everything: bool = False) -> dict:
         """What the window shows about updates. everything: also all versions with their changes."""

@@ -5,6 +5,13 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.22.0", "date": "2026-12-31", "items": [
+        "Ink puts Models & keys, Voice settings and Updates in the desktop sidebar. The home screen has a tighter layout and clearer shortcuts.",
+        "Updates shows background preparation, download progress and when Jarvis will restart. You can stop preparation before installing.",
+        "Older release notes load as you open them. A damaged partial download can be retried from scratch and checked again.",
+        "Growth tracks voice delays and lets you try an earlier start to spoken replies. You can undo the change.",
+        "Fixed Growth queue cancellation and reporting, and limited waiting when switching voice services on the phone.",
+    ]},
     {"version": "0.21.0", "date": "2026-12-30", "items": [
         "Cartesia's voice can be set up in Settings > Voice: paste your key, pick a voice and listen to it. Before, it needed "
         "a Windows variable, and the model it used was switched off in October.",

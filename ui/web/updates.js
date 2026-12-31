@@ -5,7 +5,7 @@
 
 const UPDATE_HOW = { updated: "Updated", reinstalled: "Installed again", "installed by hand": "Installed with the setup file", first: "First recorded", "went back": "Went back", failed: "Didn't finish", "put back": "Didn't start, old one put back" };
 const UPDATE_STEPS = [["downloading", "Download"], ["checking", "Check the file"], ["unpacking", "Unpack it"], ["trying", "Try the new version"], ["saving", "Save a copy of your data"], ["waiting", "Wait for a quiet moment"], ["installing", "Install and start again"]];
-let updateTimer = 0;
+let updateTimer = 0, updateRequest = 0, updateShown = 0;
 let updateNow = null;
 let versionList = [];
 
@@ -46,8 +46,23 @@ function showUpdateButton(update) {
 
 function showUpdateSteps(update) {
   const at = UPDATE_STEPS.findIndex(([stage]) => stage === update.stage);
-  $("update-steps").hidden = !update.busy;
-  $("update-steps").replaceChildren(...UPDATE_STEPS.map(([, name], number) => {
+  const preparing = update.getting_ready && !update.busy;
+  const active = (preparing || update.busy) && at >= 0;
+  const count = preparing ? 4 : UPDATE_STEPS.length;
+  $("update-phase").textContent = active ? (preparing ? "Preparing update" : "Updating Jarvis")
+    : update.stage === "failed" ? "Update interrupted" : update.newer ? "Update available" : "Installed version";
+  $("update-fraction").textContent = active ? `Step ${at + 1} of ${count}${at === 0 ? " · " + update.percent + "%" : ""}` : "";
+  const guide = $("update-guide");
+  guide.textContent = preparing ? "You can keep working. Choose Install when ready to allow a restart."
+    : update.busy ? (update.stage === "installing" ? "" : "Jarvis will restart after installation.")
+    : update.why_not || "";
+  guide.hidden = !guide.textContent;
+  const steps = $("update-steps");
+  steps.hidden = !active;
+  const key = `${count}-${at}`;
+  if (!active || steps.dataset.key === key) return;
+  steps.dataset.key = key;
+  steps.replaceChildren(...UPDATE_STEPS.slice(0, count).map(([, name], number) => {
     const step = make("li", number < at ? "done" : number === at ? "now" : "", name);
     if (number === at) step.setAttribute("aria-current", "step");
     return step;
@@ -59,14 +74,18 @@ function showUpdates(update) {
   updateNow = update;
   showUpdateButton(update);
   if (!update) {
+    $("update-phase").textContent = "Updates unavailable";
+    $("update-fraction").textContent = "";
+    for (const id of ["update-progress", "update-steps", "update-guide", "update-log"]) $(id).hidden = true;
     $("update-status").textContent = $("update-line").textContent = "The updates plugin is off, or Jarvis is still starting.";
     for (const node of document.querySelectorAll("[data-update]")) node.disabled = true;
     return;
   }
   const { busy, stage } = update, failed = stage === "failed";
+  $("ink-updates").querySelector("small").textContent = update.version || "";
   $("update-version").textContent = `Jarvis ${update.version || "(version unknown)"} · build ${update.build}`;
   $("update-from").textContent = update.version || "?";
-  const to = busy ? update.target : update.newer ? update.latest : "";
+  const to = busy || update.getting_ready ? update.target : update.newer ? update.latest : "";
   $("update-arrow").toggleAttribute("hidden", !to); // a drawing has no .hidden
   $("update-to").hidden = !to;
   $("update-to").textContent = to;
@@ -80,8 +99,8 @@ function showUpdates(update) {
     node.disabled = installs && Boolean(update.why_not) || busy && (installs || action === "check");
     if (installs) node.title = update.why_not;
     if (action === "install") node.hidden = busy || !(update.newer && update.has_installer);
-    if (action === "install") node.textContent = failed ? "Try again" : "Update now";
-    if (action === "stop") node.hidden = !busy || stage === "installing";
+    if (action === "install") node.textContent = failed ? "Try again" : update.getting_ready ? "Install when ready" : "Update now";
+    if (action === "stop") node.hidden = !(busy || update.getting_ready) || stage === "installing";
     if (action === "now") node.hidden = stage !== "waiting";
     if (action === "check") node.hidden = busy;
   }
@@ -97,6 +116,7 @@ function showUpdates(update) {
 
 /* While a download runs. One look that fails must not leave the bar standing still. */
 function lookAgainAtUpdate(ms) {
+  clearTimeout(updateTimer);
   updateTimer = setTimeout(() => refreshUpdates().catch((error) => {
     console.warn(error);
     lookAgainAtUpdate(3000);
@@ -105,8 +125,13 @@ function lookAgainAtUpdate(ms) {
 
 async function refreshUpdates(action = "") {
   if (!window.pywebview?.api?.updates) return null;
+  const request = ++updateRequest;
   const update = await window.pywebview.api.updates(action);
-  showUpdates(update);
+  // A poll started before a Stop or Install can arrive after its reply.
+  if (request > updateShown) {
+    updateShown = request;
+    showUpdates(update);
+  }
   return update;
 }
 
@@ -143,17 +168,22 @@ function versionCard(entry, unseen, open, searching) {
   head.append(make("b", "", entry.version), make("time", "", entry.date));
   const mark = versionMark(entry, unseen);
   if (mark) head.append(make("span", "mark", mark));
-  const list = make("ul", "whats-new-items");
-  list.append(...entry.items.map(changeItem));
-  card.append(head, list);
-  if (entry.changes.length) {
-    const exact = make("details", "every-change");
-    exact.open = searching && !entry.items.length;
-    const commits = make("ol");
-    commits.append(...entry.changes.map(commitLine));
-    exact.append(make("summary", "", `${searching ? "Changes found" : "Every change"} (${entry.changes.length})`), commits);
-    card.append(exact);
+  card.append(head);
+  function fill() {
+    const list = make("ul", "whats-new-items");
+    list.append(...entry.items.map(changeItem));
+    card.append(list);
+    if (entry.changes.length) {
+      const exact = make("details", "every-change");
+      exact.open = searching && !entry.items.length;
+      const commits = make("ol");
+      commits.append(...entry.changes.map(commitLine));
+      exact.append(make("summary", "", `${searching ? "Changes found" : "Every change"} (${entry.changes.length})`), commits);
+      card.append(exact);
+    }
   }
+  if (open) fill();
+  else card.addEventListener("toggle", fill, { once: true });
   return card;
 }
 
@@ -169,7 +199,7 @@ function findChanges(versions, words) {
 
 function drawUpdateVersions() {
   const words = $("update-find").value.trim().toLowerCase();
-  const found = findChanges(versionList, words), unseen = new Set(updateNow.unseen);
+  const found = findChanges(versionList, words), unseen = new Set(updateNow?.unseen);
   const newer = versionList.filter((entry) => entry.state === "newer");
   $("update-count").textContent = words ? (found.length ? `Found in ${found.length} ${found.length === 1 ? "version" : "versions"}.` : "Nothing found.")
     : newer.length ? `${newer.length} ${newer.length === 1 ? "version is" : "versions are"} newer than yours.`
@@ -187,6 +217,7 @@ async function openUpdates() {
 }
 
 function showAllUpdates(update) {
+  if (!update) return;
   versionList = update.versions;
   $("whats-new-title").textContent = update.unseen.length ? `Jarvis was updated to ${update.version}` : "Updates";
   $("update-find").value = "";
@@ -229,7 +260,7 @@ for (const button of document.querySelectorAll("[data-update]")) {
     }
     if (update && $("whats-new").hidden && update.busy) openUpdates();
     else if (update && action === "check" && !$("whats-new").hidden) {
-      versionList = (await window.pywebview.api.updates("all")).versions;
+      versionList = (await window.pywebview.api.updates("all"))?.versions || [];
       drawUpdateVersions();
     }
   });

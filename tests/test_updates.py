@@ -245,7 +245,7 @@ def test_only_our_own_installer_counts():
     assert read_release(good).installer_url == good["assets"][0]["url"]
     assert read_release(good).notes.startswith("Faster answers.")
     for change in ({"name": "JarvisSetup-9.9.9.exe"}, {"name": "evil.exe"}, {"digest": ""},
-                   {"digest": "md5:abc"}, {"size": 0}, {"size": 3 * 1024 ** 3},
+                   {"digest": "md5:abc"}, {"digest": "sha256:" + "g" * 64}, {"size": True}, {"size": 0}, {"size": 3 * 1024 ** 3},
                    {"url": "https://evil.example/JarvisSetup-1.10.0.exe"},
                    {"url": "https://api.github.com/repos/someone/else/releases/assets/7"}):
         bad = release_with_installer()
@@ -719,6 +719,42 @@ def test_a_helper_that_stops_at_once_is_noticed(tmp_path, monkeypatch):
     assert installer_result(tmp_path) == ""
 
 
+@pytest.mark.parametrize("damaged", [b"bad", b"x" * len(INSTALLER), b"x" * 100])
+async def test_damaged_partial_is_recovered_and_verified(tmp_path, monkeypatch, damaged):
+    from plugins.updates.release import download, read_release
+
+    monkeypatch.setattr(aiohttp, "ClientSession", FakeGitHub)
+    monkeypatch.setattr(FakeGitHub, "requests", [])
+    monkeypatch.setattr(FakeGitHub, "installer", INSTALLER)
+    monkeypatch.setattr(FakeGitHub, "resumes", True)
+    monkeypatch.setattr(FakeGitHub, "breaks", [])
+    monkeypatch.setattr(FakeGitHub, "error", None)
+    monkeypatch.setattr(FakeGitHub, "status", 200)
+    release = read_release(release_with_installer())
+    part = tmp_path / (release.name + ".part")
+    part.write_bytes(damaged)
+    progress = []
+    result = await download(release, tmp_path, on_progress=progress.append)
+    assert result.read_bytes() == INSTALLER and not part.exists()
+    assert "Range" not in FakeGitHub.requests[-1]["headers"]
+    assert progress[-1] == len(INSTALLER)
+
+
+async def test_download_rate_is_bounded_and_clears_on_stall_or_restart(updates, monkeypatch):
+    module = sys.modules[type(updates).__module__]
+    clock = [0.0]
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    for n in range(10000):
+        clock[0] = n / 1000
+        updates.downloaded(n * 1024)
+    assert updates.done == 9999 * 1024 and len(updates.arrived) <= 26
+    assert updates.progress()["speed_mb"] > 0
+    clock[0] += 10
+    assert updates.progress()["speed_mb"] == 0
+    updates.downloaded(1)
+    assert len(updates.arrived) == 1 and updates.progress()["left_secs"] == 0
+
+
 # The window: Settings > General > Updates and the "What's new" panel, in Chromium.
 
 VERSIONS = [
@@ -827,3 +863,15 @@ def test_after_an_update_the_window_shows_what_changed_once(browser):
     assert ["update_notes_seen"] in page.evaluate("window.calls")
     page.click("#whats-new-close")
     assert page.is_hidden("#whats-new") and errors == []
+
+
+def test_background_preparation_has_its_own_steps_and_stop(browser):
+    page, errors = window(browser, getting_ready=True, stage="downloading", target="1.10.0", percent=37)
+    page.evaluate("openUpdates()")
+    assert page.inner_text("#update-fraction") == "Step 1 of 4 · 37%"
+    assert page.is_visible("[data-update=stop]")
+    assert page.inner_text("#whats-new [data-update=install]") == "Install when ready"
+    page.evaluate("window.firstStep = document.querySelector('#update-steps li')")
+    page.evaluate("showUpdates({...updateNow, percent: 41})")
+    assert page.evaluate("window.firstStep === document.querySelector('#update-steps li')")
+    assert "41%" in page.inner_text("#update-fraction") and not errors

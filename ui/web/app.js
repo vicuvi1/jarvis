@@ -1659,6 +1659,12 @@ function offersFrom(data) {
 }
 
 /* Always there, as small buttons */
+const ideaStrokes = {
+  "Play some music": "M9 18V5l11-2v13M9 9l11-2M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+  "What's on my screen?": "M2 5h20v13H2zM8 21h8M12 18v3",
+  "Research something": "M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0M16 16l5 5",
+  "How was my day?": "M4 5h16v16H4zM4 10h16M8 3v4M16 3v4"
+};
 function ideasFrom(data) {
   return [
     ...data.routines.slice(0, 3).map((name) => [`Run “${name}”`, ask(name)]),
@@ -1693,6 +1699,13 @@ function renderOffers(data) {
   }));
   $("ideas").replaceChildren(...ideas.map(([title, run]) => {
     const button = make("button", "idea", title);
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const path = document.createElementNS(icon.namespaceURI, "path");
+    path.setAttribute("d", ideaStrokes[title] || "M6 3l14 9-14 9z");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    icon.append(path);
+    button.prepend(icon);
     button.type = "button";
     button.disabled = cannotAsk();
     button.addEventListener("click", run);

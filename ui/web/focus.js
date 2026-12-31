@@ -1,4 +1,7 @@
 /* Focus reuses the window's own buttons, provider list and voice state. */
+$("ink-keys").addEventListener("click", () => openModels());
+$("ink-audio").addEventListener("click", () => openSettings("voice"));
+$("ink-updates").addEventListener("click", () => openUpdates());
 $("focus-growth").addEventListener("click", () => $("growth-button").click());
 $("focus-ai").addEventListener("click", () => openModels());
 $("focus-settings").addEventListener("click", () => openSettings());

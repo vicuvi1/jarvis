@@ -10,6 +10,7 @@ A download that breaks off goes on where it stopped: by itself a few times, and 
 the next try, because the part that is already here (".part") is kept."""
 import asyncio
 import hashlib
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -95,8 +96,8 @@ def read_release(data: dict) -> Release | None:
         size = asset.get("size")
         if (asset.get("name") == release.name
                 and str(asset.get("url", "")).startswith(ASSET_URL_START)
-                and digest.startswith("sha256:") and len(digest) == 71
-                and isinstance(size, int) and 0 < size <= BIGGEST_INSTALLER):
+                and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+                and type(size) is int and 0 < size <= BIGGEST_INSTALLER):
             release.installer_url, release.size, release.sha256 = asset["url"], size, digest[7:]
     return release
 
@@ -137,7 +138,11 @@ async def fetch(release: Release, part: Path, token: str, on_progress: Callable[
     """One try at downloading: adds what is still missing to `part`. Raises ClientError or
     TimeoutError when the connection breaks, which leaves `part` as far as it got."""
     done = part.stat().st_size if part.is_file() else 0
+    if done > release.size:
+        part.unlink()
+        done = 0
     if done == release.size:
+        on_progress(done)
         return
     headers = with_token(HEADERS | {"Accept": "application/octet-stream"}, token)
     if done:
@@ -191,19 +196,26 @@ async def download(release: Release, folder: Path, token: str = "",
         if await asyncio.to_thread(sha256_of, installer) == release.sha256:
             return installer
     try:
+        # A previous run may have left a damaged prefix. Only that case gets
+        # one clean retry. A failed digest on a fresh download always stops.
+        resumed = part.is_file() and 0 < part.stat().st_size <= release.size
         for wait in (*RETRY_WAITS, None):
             try:
                 await fetch(release, part, token, on_progress)
-                break
             except (aiohttp.ClientError, TimeoutError) as error:
                 if wait is None:
                     raise UpdateError("The download broke off. I kept what is here: try again and it "
                                       "goes on from there.") from error
                 await asyncio.sleep(wait)
-        on_checking()
-        if await asyncio.to_thread(sha256_of, part) != release.sha256:
+                continue
+            on_checking()
+            if await asyncio.to_thread(sha256_of, part) == release.sha256:
+                break
             part.unlink(missing_ok=True)
-            raise UpdateError("The downloaded installer isn't the one GitHub lists. I deleted it.")
+            if not resumed or wait is None:
+                raise UpdateError("The downloaded installer isn't the one GitHub lists. I deleted it.")
+            resumed = False
+            on_progress(0)
         part.replace(installer)
     except OSError as error:
         raise UpdateError("I couldn't save the download. Is the disk full?") from error

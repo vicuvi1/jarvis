@@ -53,6 +53,11 @@
     <button id="focus-ai" type="button" class="nav focus-only" title="Models &amp; keys" aria-label="Models &amp; keys"><svg width="20" height="20" viewBox="0 0 24 24" stroke-width="1.75" aria-hidden="true"><path d="M13.5 11a5 5 0 1 0-2.5-2.5L3 16.5V21h4.5v-3H11v-3zM16 7h.1"/></svg><span>Models &amp; keys</span></button>
     <button id="focus-settings" type="button" class="nav focus-only" title="Settings" aria-label="Settings"><svg width="20" height="20" viewBox="0 0 24 24" stroke-width="1.75" aria-hidden="true"><path d="M3 7h10m4 0h4M3 17h4m4 0h10M17 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg><span>Settings</span></button>
     <button id="more-button" aria-label="More" type="button" class="nav more-row" popovertarget="more-menu" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="2.6" d="M4 10h.01M10 10h.01M16 10h.01"/></svg><span>More</span><b id="more-news"></b></button>
+    <div class="ink-only ink-tools">
+      <button id="ink-keys" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 12a5 5 0 1 0-2-2L3 19v2h5v-3h3v-3zM17 7h.1"/></svg>Models &amp; keys</button>
+      <button id="ink-audio" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4"/></svg>Voice settings</button>
+      <button id="ink-updates" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 0 1 14-3l2 2m0-5v5h-5M20 14A8 8 0 0 1 6 17l-2-2m0 5v-5h5"/></svg>Updates<small></small></button>
+    </div>
     <button id="rail-update" type="button" class="nav rail-update" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M10 3.500v9M6 9l4 4 4-4M4 16.500h12"/></svg><span id="rail-update-text"></span></button>
   </nav>
 
@@ -1109,10 +1114,12 @@
       </button>
     </div>
     <div id="whats-new-body" class="panel-body">
-      <section class="card" aria-label="This update">
+      <section class="card" id="update-current" aria-label="This update">
+        <div class="update-heading"><span id="update-phase"></span><span id="update-fraction"></span></div>
         <div class="update-versions"><span id="update-from"></span><svg id="update-arrow" viewBox="0 0 20 20" role="img" aria-label="to" hidden><path d="M4 10h12M11 5l5 5-5 5"/></svg><span id="update-to" hidden></span></div>
         <p id="update-line" class="note" role="status"></p>
         <progress id="update-progress" max="100" value="0" aria-label="Download" hidden></progress>
+        <p class="note" id="update-guide" hidden></p>
         <ol id="update-steps" class="update-steps" hidden></ol>
         <div class="update-actions">
           <button type="button" data-update="install" class="primary small" hidden>Update now</button>

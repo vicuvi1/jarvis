@@ -88,3 +88,65 @@ body.ink-simple .rail { background: var(--rail); border-right: 1px solid var(--l
 body.ink-simple .rail .pill { background: var(--accent-soft); }
 body.ink-simple .rail .on-pill { color: var(--text) !important; }
 body.ink-simple .hero::before { position: absolute; inset: 4px; width: auto; height: auto; animation: none !important; }
+
+/* Ink desktop. Keep the sidebar's six destinations separate from device controls. */
+body.focus.ink .rail .ink-tools {
+  flex-direction:column; flex:none; gap:2px; margin-top:auto; padding:10px 0 0;
+  border-top:1px solid var(--line);
+}
+body.focus.ink .ink-tools button {
+  display:flex; align-items:center; gap:10px; min-height:34px; padding:0 11px; border:0;
+  background:transparent; border-radius:9px; color:var(--soft); font:500 13px var(--body-font); cursor:pointer;
+}
+body.focus.ink .ink-tools button:hover { color:var(--text); background:var(--fill); }
+body.focus.ink .ink-tools small { margin-left:auto; color:var(--muted); font-variant-numeric:tabular-nums; }
+body.focus.ink .rail:has(#rail-update:not([hidden])) #ink-updates { display:none; }
+body.focus.ink #rail-update { margin-top:2px; }
+#ideas .idea svg { display:none; }
+body.focus.ink .ink-tools svg, body.focus.ink.at-home #ideas .idea svg {
+  display:block; width:16px; height:16px; flex:none; stroke:currentColor; fill:none;
+  stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round;
+}
+@media (max-width:760px), (max-height:640px) {
+  body.focus.ink .rail .ink-tools { display:none; }
+  body.focus.ink #rail-update { margin-top:auto; }
+}
+@media (min-width:761px) and (min-height:641px) {
+  body.focus.ink .rail { padding:16px 12px 12px; }
+  body.focus.ink .rail .nav { min-height:36px; gap:11px; font-size:14px; }
+  body.focus.ink .rail .search { margin:3px 0 12px; min-height:35px; border-radius:10px; }
+  body.focus.ink .rail .nav[aria-current=page] svg, body.focus.ink .rail .on-pill svg { color:var(--text); opacity:1; }
+}
+body.focus.ink.at-home:not(.brief-shown) #hero { flex-basis:94px; margin-bottom:12px; }
+body.focus.ink.at-home #hero .kimi-wordmark { font-size:clamp(24px,3vw,32px); letter-spacing:.16em; font-weight:720; }
+body.focus.ink.at-home #hero .ink-face {
+  box-shadow:0 0 0 7px color-mix(in srgb, var(--dot-color, var(--accent)) 6%, transparent),
+    0 0 0 15px color-mix(in srgb, var(--dot-color, var(--accent)) 3%, transparent), 0 0 48px var(--dot-glow);
+}
+body.focus.ink.at-home #hero { gap:26px; }
+body.focus.ink.at-home #hint { font-size:14px; margin-top:10px; color:var(--soft); }
+body.focus.ink #ask {
+  background:linear-gradient(155deg, color-mix(in srgb,var(--text) 4%,var(--surface-1)),var(--surface-1));
+  border-radius:21px; box-shadow:0 10px 30px #0001, inset 0 1px #ffffff08;
+}
+body.focus.ink #ask:focus-within { border-color:var(--soft); box-shadow:0 0 0 3px var(--fill); }
+body.focus.ink #ask-input { font-size:16px; }
+body.focus.ink #ask-input::placeholder { color:var(--muted); opacity:1; }
+body.focus.ink #orbit-add, body.focus.ink #voice-mode { border:1px solid var(--line-strong); background:var(--fill); border-radius:50%; }
+body.focus.ink #orbit-add { margin:0; width:38px; height:38px; flex:0 0 38px; }
+body.focus.ink #focus-model { margin-right:auto; color:var(--soft); }
+body.focus.ink #voice-mode { margin-left:auto; }
+body.focus.ink #orbit-add:hover, body.focus.ink #voice-mode:hover { background:var(--fill-strong); }
+@media (min-width:880px) and (min-height:660px) {
+  body.focus.ink.at-home #ideas { width:var(--column); margin-top:16px; }
+  body.focus.ink.at-home #ideas .idea:nth-child(-n+3) {
+    flex:1 1 0; min-width:0; display:flex; align-items:center; justify-content:flex-start; gap:10px;
+    min-height:49px; padding:10px 15px; border-radius:14px; font-size:13px; text-align:left;
+    background:var(--surface-1); overflow-wrap:anywhere;
+  }
+  body.focus.ink.at-home #ideas .idea::after { content:""; margin-left:auto; width:8px; height:8px; flex:none; border-top:1.5px solid var(--muted); border-right:1.5px solid var(--muted); background:linear-gradient(135deg,transparent 44%,var(--muted) 46% 54%,transparent 56%); }
+  body.focus.ink.at-home #ideas .idea:hover { background:var(--surface-2); border-color:var(--line-strong); }
+}
+@media (max-width:879px), (max-height:659px) {
+  body.focus.ink.at-home #ideas .idea svg { display:none; }
+}
