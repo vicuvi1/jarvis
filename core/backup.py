@@ -1,7 +1,7 @@
 """Backups and trimming of Jarvis's own data, so it runs for weeks without attention.
 
-Backup: every database (jarvis.db and each plugin's) copied with SQLite's online backup (safe
-while Jarvis writes), zipped as "Jarvis backup YYYY-MM-DD HHMM.zip" in a folder the user picks
+Backup: every database (jarvis.db and each plugin's, except the search indexes) copied with
+SQLite's online backup (safe while Jarvis writes), zipped as "Jarvis backup YYYY-MM-DD HHMM.zip" in a folder the user picks
 (default Documents\\Jarvis backups), newest 14 kept, optionally copied to a second folder (a Google
 Drive folder). Secrets live in the Windows keyring and are never in a backup.
 
@@ -9,6 +9,7 @@ Trimming (the user's defaults, roadmap phase 8): the conversation history is kep
 talk log and its small timing tables 90 days, the cost log a year. A weekly VACUUM gives the
 space back. Restore: scripts/restore.py.
 """
+import asyncio
 import os
 import shutil
 import sqlite3
@@ -36,6 +37,7 @@ TRIMMED = {  # table → (time column, setting with the number of days)
 }
 DAY = 86400
 VACUUM_EVERY = 7 * DAY
+SEARCH_INDEXES = ("files.db", "knowledge.db")  # hundreds of MB, and Jarvis builds them again
 
 
 def default_folder() -> Path:
@@ -63,28 +65,25 @@ def folder_of(settings) -> Path:
 
 
 def copy_database(source, target: Path):
-    """source: an open connection (ours, possibly shared) or a path."""
-    own = not isinstance(source, sqlite3.Connection)
-    connection = sqlite3.connect(source) if own else source
+    """source: a path, or an open connection. The copy is read through a connection of its own, so
+    nobody waits for it: a shared one stays locked while it is copied."""
+    if isinstance(source, sqlite3.Connection):
+        source = source.execute("PRAGMA database_list").fetchone()[2]
+    connection = sqlite3.connect(source)
     try:
         destination = sqlite3.connect(target)
         try:
-            lock = getattr(connection, "lock", None)
-            if lock:
-                with lock:
-                    connection.backup(destination)
-            else:
-                connection.backup(destination)
+            connection.backup(destination)
         finally:
             destination.close()
     finally:
-        if own:
-            connection.close()
+        connection.close()
 
 
 def make_backup(db, plugin_dir: Path, folder: Path, keep: int = DEFAULT_KEEP,
                 second: Path | None = None, now: float | None = None) -> Path:
-    """Writes one zip with every database; returns its path. Older ones beyond `keep` go."""
+    """Writes one zip with every database that can't be made again; returns its path. Older ones
+    beyond `keep` go."""
     folder.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y-%m-%d %H%M", time.localtime(now or time.time()))
     target = folder / f"{PREFIX}{stamp}.zip"
@@ -93,7 +92,8 @@ def make_backup(db, plugin_dir: Path, folder: Path, keep: int = DEFAULT_KEEP,
         copy_database(db, work / "jarvis.db")
         (work / "plugins").mkdir()
         for store in sorted(plugin_dir.glob("*.db")):
-            copy_database(store, work / "plugins" / store.name)
+            if store.name not in SEARCH_INDEXES:
+                copy_database(store, work / "plugins" / store.name)
         partial = target.with_suffix(".zip.part")
         with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
             for file in sorted(work.rglob("*.db")):
@@ -153,21 +153,20 @@ class Housekeeping:
         self.idle_secs = idle_secs
 
     async def step(self, now: float | None = None):
-        import asyncio
-
         now = now or time.time()
         if self.idle_secs() < 300:
             return
         if now - float(self.marks.get("last_trim") or 0) > DAY:
-            removed = self.trim(now)
+            removed = await asyncio.to_thread(self.trim, now)
             self.marks.set("last_trim", now)
             if removed:
                 logger.info(f"Trimmed old rows: {removed}")
+        if now - float(self.marks.get("last_vacuum") or 0) > VACUUM_EVERY:
+            await asyncio.to_thread(self.db.execute, "VACUUM")
+            self.marks.set("last_vacuum", now)
+        # Last: its folder can be away, and that must not hold up the rest.
         if self.settings.get("backups_on") and now - (last_backup(folder_of(self.settings)) or 0) > DAY:
             await asyncio.to_thread(self.back_up, now)
-        if now - float(self.marks.get("last_vacuum") or 0) > VACUUM_EVERY:
-            self.db.execute("VACUUM")
-            self.marks.set("last_vacuum", now)
 
     def trim(self, now: float | None = None) -> dict[str, int]:
         return trim(self.db, self.settings, now)
@@ -261,7 +260,6 @@ def export_backup(data_dir: Path | None = None, dest_dir: Path = DEFAULT_BACKUP_
 
 BEFORE_UPDATES = "before updates"
 KEEP_BEFORE_UPDATES = 3
-SEARCH_INDEXES = ("files.db", "knowledge.db")  # hundreds of MB, and Jarvis builds them again
 
 
 def backup_before_update(data_dir: Path) -> Path:
