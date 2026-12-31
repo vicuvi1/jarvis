@@ -572,22 +572,29 @@ class CompanionPlugin(BasePlugin):
         await self.ctx.bus.publish("ask", question)
         return request_id
 
-    async def live_call(self, device: dict, offer: dict, by_name: bool = False) -> tuple[int, dict]:
+    async def take_call(self, device: dict, by_name: bool, **line) -> dict:
         """Bus topic "live_call": the voice engine takes the phone's call (voice/live_call.py). Without
         one (the hub, Jarvis still starting) the phone takes turns instead. by_name: the phone lies
-        nearby and only sentences that start with "Jarvis" are asked."""
-        if self.ctx.is_private():
-            return 403, {"error": PRIVATE}
-
+        nearby and only sentences that start with "Jarvis" are asked. line: "offer" or "socket"."""
         async def ask(words: str, request_id: str):
             await self.ask(device, words[:LONGEST_SENTENCE], request_id, live=True)
 
-        event = {"device": device["id"], "offer": offer, "address": self.address, "ask": ask,
-                 "by_name": by_name}
+        event = {"device": device["id"], "address": self.address, "ask": ask, "by_name": by_name, **line}
         await self.ctx.bus.publish("live_call", event)
+        return event
+
+    async def live_call(self, device: dict, offer: dict, by_name: bool = False) -> tuple[int, dict]:
+        """The direct line (WebRTC): the answer to the phone's offer."""
+        if self.ctx.is_private():
+            return 403, {"error": PRIVATE}
+        event = await self.take_call(device, by_name, offer=offer)
         if not event.get("answer"):
             return 503, {"error": "Jarvis can't take a live call now."}
         return 200, event["answer"]
+
+    async def socket_call(self, device: dict, send, close, by_name: bool = False):
+        """The same call over the page's own connection, when no direct line joins. The call, or None."""
+        return (await self.take_call(device, by_name, socket=(send, close))).get("call")
 
     async def hear(self, audio: bytes) -> str:
         app = self.ctx.settings.app_settings

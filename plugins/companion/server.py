@@ -34,7 +34,7 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/app.css": ("app.css", "text/css"), "/manifest.json": ("manifest.json", "application/manifest+json"),
           "/sw.js": ("sw.js", "text/javascript"), "/icon.svg": ("icon.svg", "image/svg+xml"),
           "/theme.js": ("theme.js", "text/javascript"), "/in-app.js": ("in-app.js", "text/javascript"), "/call.js": ("call.js", "text/javascript"),
-          "/timing.js": ("timing.js", "text/javascript"),
+          "/timing.js": ("timing.js", "text/javascript"), "/line-sound.js": ("line-sound.js", "text/javascript"),
           **{f"/fonts/SourceSerif4-{name}.woff2": (f"fonts/SourceSerif4-{name}.woff2", "font/woff2")
              for name in ("Latin", "LatinExt", "Italic-Latin", "Italic-LatinExt")}}
 HEADERS = {
@@ -50,6 +50,7 @@ PAIR_PER_MINUTE = 5
 MAX_TEXT = 1000
 MAX_OFFER = 50_000
 MAX_AUDIO = 5_000_000
+MAX_SOUND = 64_000  # one piece of a live call: two seconds, a hundred times what the page sends
 MAX_PICTURE = 15_000_000
 MAX_FILE = 100_000_000
 VOICE_RULES = 2  # a page that says so shows an answer without sound instead of reading it out itself
@@ -102,7 +103,7 @@ def make_app(companion) -> web.Application:
         if request.path.startswith("/api/") and request.path != "/api/pair":
             token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
             device = companion.devices.find(token) if token else None
-            if not device and request.path == "/api/call/ws":
+            if not device and request.path in ("/api/call/ws", "/api/call/live"):
                 ticket = str(request.rel_url.query.get("ticket") or "").strip()
                 device = companion.redeem_call_ticket(ticket) if ticket else None
             if not device:
@@ -378,6 +379,38 @@ def make_app(companion) -> web.Application:
                                                     offer.get("by_name") is True)
         return web.json_response(payload, status=status)
 
+    async def call_live(request: web.Request):
+        """A live call over the page's own connection, for when the direct line (WebRTC) doesn't join:
+        the phone sends 16 kHz sound and gets Jarvis's voice and the call's state (voice/live_call.py)."""
+        device = request["device"]
+        if companion.ctx.is_private():
+            return problem(403, "Private chat is on at the PC, so phone calls are paused.")
+        ws = web.WebSocketResponse(heartbeat=BEAT_SECS, max_msg_size=MAX_SOUND)
+        await ws.prepare(request)
+        companion.register_socket(device["id"], ws)
+
+        async def send(what: bytes | dict):
+            if ws.closed:
+                return
+            await (ws.send_bytes(what) if isinstance(what, bytes) else ws.send_json(what))
+
+        call = None
+        try:
+            call = await companion.socket_call(device, send, ws.close, request.query.get("by_name") == "1")
+            if not call:
+                await ws.send_json({"type": "busy"})
+                return ws
+            async for msg in ws:
+                if msg.type == web.WSMsgType.BINARY and len(msg.data) % 2 == 0:
+                    await call.connection.microphone.take(msg.data)
+                elif msg.type == web.WSMsgType.TEXT and msg.data == '{"type":"quiet"}':
+                    await call.phone_says(None, {"type": "quiet"})
+        finally:
+            companion.unregister_socket(ws)
+            if call:
+                call.hang_up()
+        return ws
+
     async def call_ws(request: web.Request):
         """Bi-directional streaming voice call over WebSocket with instant barge-in interrupt."""
         device = request["device"]
@@ -507,6 +540,7 @@ def make_app(companion) -> web.Application:
     app.router.add_post("/api/call/ticket", call_ticket)
     app.router.add_post("/api/call/timing", call_timing)
     app.router.add_get("/api/call/ws", call_ws)
+    app.router.add_get("/api/call/live", call_live)
     app.router.add_post("/api/call/offer", call_offer)
     app.router.add_post("/api/feedback/open", feedback_open)
     app.router.add_post("/api/feedback", feedback)

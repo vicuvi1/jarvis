@@ -135,6 +135,7 @@ from voice.written import WrittenPart
 EARLY_LOOK_SECS = 0.1
 EARLY_PAUSE_MS = 350  # longer than the pause that can end a turn, so the last words are not heard twice
 NO_TRANSCRIPT_TIMEOUT_SECS = 10
+JOIN_CALL_SECS = 20  # how long Jarvis, who rang, waits for the call's line before it says why
 KEPT_CONTEXTS = 64
 MIC_SILENT_RESTART_SECS = 8
 WATCH_EVERY_SECS = 4
@@ -2212,39 +2213,62 @@ class VoiceEngine:
         event["ready"].set()
 
     async def _on_live_call(self, event: dict):
-        """The user calls Jarvis from a paired phone (plugins/companion). event: device, offer (WebRTC),
-        address, ask(words, request_id), by_name (the phone only waits for "Jarvis"). It gets "answer";
-        without one the phone calls the older way."""
+        """The user calls Jarvis from a paired phone (plugins/companion). event: device, offer (WebRTC) or
+        socket (send, close: the page's own connection), address, ask(words, request_id), by_name (the
+        phone only waits for "Jarvis"), first_words (Jarvis called and says why). It gets "answer" (for
+        an offer) and "call"; without a call the phone calls the older way."""
         if self.private or self.switching_privacy or not self.brain or not self.started_with:
             return
         settings, http, call = self.started_with[0], aiohttp.ClientSession(), None
         try:
-            from voice.live_call import LiveCall
+            from voice.live_call import LiveCall, SocketLine
 
             by_name = (self.hear or transcribe) if event.get("by_name") else None
             if by_name and not self.hear:
                 await asyncio.to_thread(load_parakeet)
-            call = LiveCall(event["ask"], partial(self._cut_call, event["device"]), by_name)
+            socket = SocketLine(*event["socket"]) if event.get("socket") else None
+            call = LiveCall(event["ask"], partial(self._cut_call, event["device"]), by_name, socket)
             stt, turn_model = await asyncio.gather(
                 asyncio.to_thread(make_stt, settings["stt"], http, self.language, self.both, self._stt_words()),
                 asyncio.to_thread(load_turn_model))
             words = CustomWords(self._stt_words, lambda: self.manager.app_settings.get("corrections"))
             answer = await call.start(
-                event["offer"], stt, turn_model, self.hear, words, event.get("address", ""),
+                event.get("offer"), stt, turn_model, self.hear, words, event.get("address", ""),
                 is_me=getattr(self.gate, "is_me", None),
             )
         except Exception:  # noqa: BLE001 - a call that can't start must not stop Jarvis
             logger.exception("The live call couldn't start")
-            answer = None
-        if not answer or self.private or self.switching_privacy or not self.started_with:
+            answer, call = None, await self._drop_call(call)
+        if not call or self.private or self.switching_privacy or not self.started_with:
             await http.close()
-            if call:
-                await call.connection.disconnect()
+            await self._drop_call(call)
             return
         await self._on_live_call_end({"device": event["device"]})
         self.live_calls[event["device"]] = call
-        event["answer"] = answer
+        event.update(answer=answer, call=call)
         spawn(self._run_live_call(event["device"], call, http), "live call")
+        if event.get("first_words"):
+            spawn(self._speak_first(event["device"], call, event["first_words"]), "the first words of a call")
+
+    async def _drop_call(self, call):
+        if call:
+            await call.connection.disconnect()
+
+    async def _speak_first(self, device: int, call, words: str):
+        """Jarvis called the phone and the user picked up: Jarvis says why it calls. The voice is heard on
+        the phone only, and what the user then says is an ordinary question of this call."""
+        await asyncio.wait_for(call.joined.wait(), JOIN_CALL_SECS)
+        if not await self._quiet_moment() or self.live_calls.get(device) is not call or call.asked:
+            return
+        self.quiet_contexts.clear()
+        self.answering_phone = True
+        request = {"request_id": new_id(), "channel": "phone"}
+        self._set_request(request)
+        self.turn = self._new_turn(released=time.perf_counter(), typed=True)
+        self.turn.update(call=device, request_id=request["request_id"], over=True)
+        router = self.brain.router
+        await router.push_frame(LLMMessagesAppendFrame(messages=[as_said(words)], run_llm=False))
+        await router.push_frame(TTSSpeakFrame(words, append_to_context=False))
 
     async def _run_live_call(self, device: int, call, http: aiohttp.ClientSession):
         over = threading.Event()

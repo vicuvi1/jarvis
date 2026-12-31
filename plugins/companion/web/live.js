@@ -1,10 +1,17 @@
 /* The live call's line to the PC: the phone's microphone and Jarvis's voice at the same time, like a real
-   phone call (WebRTC, straight between the two; the PC's side is voice/live_call.py). The phone takes
-   Jarvis's own voice out of the microphone, so you can talk while Jarvis speaks. call.js uses it. */
+   phone call (the PC's side is voice/live_call.py). The phone takes Jarvis's own voice out of the
+   microphone, so you can talk while Jarvis speaks. call.js uses it.
+
+   There are two ways. The direct one (WebRTC) goes straight between the two and is the best one. A
+   firewall or a network may let nothing of that through; then the same call runs over the page's own
+   connection (a WebSocket, with line-sound.js), which works wherever this page itself opens. */
 
 const GATHER_MS = 2000;
-const LINE_MS = 12000; // the PC may have to load its speech recognition first
+const LINE_MS = 6000; // from the PC's answer on: a direct line joins within a second or two, or never
 const SHAKY_MS = 4000; // a line that stopped may come back by itself
+const WAY = "jarvis-line"; // in this phone's storage: when the direct way last failed while the other one worked
+const TRY_DIRECT_AGAIN_MS = 24 * 3600 * 1000;
+const STUCK_BYTES = 96000; // 3 s of sound that didn't leave the phone: the line is dead, though nobody said so
 
 /* For finding where a line fails (off unless localStorage "jarvis-trace" is "1"): each try's steps with the ms
    since that try began, in window.lineTrace. Only the step's name and, for the PC's answer, its kind
@@ -22,7 +29,25 @@ function lineSteps() {
    still on its way; the try stops at once, also one whose offer the PC never answers.
    Inside the Android app the app holds the line, with its own microphone (in-app.js). */
 async function openLine(stream, on, byName = false, signal = null) {
-  if (inApp) return openAppLine(on, byName);
+  const direct = () => (inApp ? openAppLine(on, byName) : openDirectLine(stream, on, byName, signal));
+  const socket = () => openSocketLine(stream, on, byName, signal);
+  const failedAt = Number(localStorage.getItem(WAY));
+  const [first, second] = Date.now() - failedAt < TRY_DIRECT_AGAIN_MS ? [socket, direct] : [direct, socket];
+  try {
+    return await first();
+  } catch (error) {
+    // The PC said no, or it isn't there: the other way would hear the same. In the app only the app
+    // itself goes on listening with the screen off, so listening for the name waits for its line.
+    if (error.status || error.away || signal?.aborted || (inApp && byName)) throw error;
+    const line = await second();
+    if (first === direct) localStorage.setItem(WAY, Date.now());
+    else localStorage.removeItem(WAY);
+    return line;
+  }
+}
+
+/* The direct line (WebRTC). An error with .away: the PC didn't answer at all. */
+async function openDirectLine(stream, on, byName, signal) {
   const step = lineSteps();
   const pc = new RTCPeerConnection();
   const audio = new Audio();
@@ -75,6 +100,7 @@ async function openLine(stream, on, byName = false, signal = null) {
       answered = await post("/api/call/offer", { sdp, type, by_name: byName }, { signal });
     } catch (error) {
       step(`the PC answered ${error.status ? `${String(error.status)[0]}xx` : "none"}`);
+      error.away = !error.status;
       throw error;
     }
     step("the PC answered 2xx");
@@ -120,4 +146,93 @@ function joined(pc) {
     setTimeout(() => failed(new Error("No live line to the PC.")), LINE_MS);
     check();
   });
+}
+
+/* The other way: the sound of both sides over the page's own connection. Inside the Android app the page
+   needs a microphone of its own for it (stream is null there), and shows how loud it is. */
+async function openSocketLine(stream, on, byName, signal) {
+  const step = lineSteps();
+  const parts = []; // what close() has to end
+  let over = false;
+  const close = () => {
+    if (!over) step("closed");
+    over = true;
+    for (const end of parts.splice(0)) end();
+  };
+  const lost = () => {
+    if (over) return;
+    close();
+    on.lost();
+  };
+  const goesOn = () => {
+    if (!signal?.aborted) return;
+    throw new Error("The call ended.");
+  };
+  try {
+    const { ticket } = await (await post("/api/call/ticket", {}, { signal })).json();
+    goesOn();
+    let microphone = stream;
+    if (!microphone) {
+      microphone = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      parts.push(() => microphone.getTracks().forEach((track) => track.stop()));
+    }
+    const [hears, speaks] = [new AudioContext({ sampleRate: 16000 }), new AudioContext({ sampleRate: 24000 })];
+    parts.push(() => hears.close(), () => speaks.close());
+    await Promise.all([hears, speaks].map((context) => context.audioWorklet.addModule("/line-sound.js")));
+    goesOn();
+    const ear = new AudioWorkletNode(hears, "ear", { numberOfOutputs: 0 });
+    const mouth = new AudioWorkletNode(speaks, "mouth", { numberOfInputs: 0, outputChannelCount: [1] });
+    hears.createMediaStreamSource(microphone).connect(ear);
+    mouth.connect(speaks.destination);
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${proto}//${location.host}/api/call/live?by_name=${byName ? 1 : 0}&ticket=${encodeURIComponent(ticket)}`);
+    ws.binaryType = "arraybuffer";
+    parts.push(() => {
+      ws.onclose = ws.onerror = ws.onmessage = null;
+      ws.close();
+    });
+    signal?.addEventListener("abort", close, { once: true });
+    ear.port.onmessage = ({ data }) => {
+      if (over || !ws.taken) return;
+      if (ws.bufferedAmount > STUCK_BYTES) return lost();
+      ws.send(data);
+      if (!stream) on.level?.(loudness(new Int16Array(data)));
+    };
+    await new Promise((done, failed) => {
+      const no = () => failed(new Error("No live line to the PC."));
+      const late = setTimeout(no, LINE_MS * 2); // the PC may have to load its speech recognition first
+      parts.push(() => clearTimeout(late), no);
+      ws.onclose = ws.onerror = no;
+      ws.onmessage = ({ data }) => {
+        if (typeof data !== "string") return mouth.port.postMessage(data, [data]);
+        const message = JSON.parse(data);
+        if (message.type === "state") {
+          if (!ws.taken) step("joined");
+          ws.taken = true; // the PC took the call
+          clearTimeout(late);
+          done();
+          mouth.port.postMessage(message.state === "hearing" ? "hold" : "go");
+          on.state(message.state);
+        } else if (message.type === "heard") {
+          mouth.port.postMessage("clear"); // what Jarvis was saying is over
+          on.heard(message.text, message.request_id);
+        } else if (message.type === "busy") no();
+      };
+    });
+    ws.onclose = ws.onerror = lost;
+    return {
+      muted: () => speaks.state !== "running",
+      unmute: () => Promise.all([hears.resume(), speaks.resume()]).catch(() => {}),
+      quiet: () => ws.readyState === WebSocket.OPEN && ws.send('{"type":"quiet"}'),
+      close,
+    };
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+
+/* 0 to 1, for the ring round the call's shape. */
+function loudness(samples) {
+  return Math.sqrt(samples.reduce((sum, value) => sum + (value / 32768) ** 2, 0) / samples.length);
 }
