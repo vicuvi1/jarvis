@@ -821,7 +821,7 @@ Add a pair like `"chime": "time"` to `SOUND_ALIKES` in `brain/router.py` to fix 
 - **Backups**: every day, while you're away from the PC, Jarvis zips all its databases into
   `Documents\Jarvis backups` (the last 14 are kept; a second folder such as Google Drive can be
   set in the housekeeping plugin's settings). "Back up now" makes one at once. Passwords and keys
-  stay in Windows and are never in a backup.
+  stay in Windows and are never in a backup. The search indexes are left out: Jarvis builds them again.
 - **Restore**: close Jarvis, then run
   `.venv\Scripts\python scripts\restore.py "<the backup zip>" --data "%LOCALAPPDATA%\Jarvis\data"`.
   The replaced files are kept in `data\replaced-<time>`.
