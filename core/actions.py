@@ -71,7 +71,11 @@ class Actions:
                 "started) VALUES (?,?,?,?,?,?, 'running', ?)",
                 (key, origin, request_id, job_id, tool, action_key("", "", tool, args), time.time()))
         task = asyncio.ensure_future(run())
-        done, _ = await asyncio.wait({task}, timeout=WAIT_SECS)
+        try:
+            done, _ = await asyncio.wait({task}, timeout=WAIT_SECS)
+        except asyncio.CancelledError:  # the job was cancelled; the action goes on, so keep how it ends
+            task.add_done_callback(lambda finished: finished.cancelled() or self.record(key, finished))
+            raise
         if not done:
             self.mark(key, "unknown", error="still running")
             task.add_done_callback(lambda finished: self.finished_late(key, what, finished))
