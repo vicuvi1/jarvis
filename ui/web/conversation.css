@@ -38,7 +38,7 @@
   .calm.places-shown .rail { display: flex; position: absolute; z-index: 6; left: 0; top: 0; bottom: 0; width: min(280px, 86vw); background: var(--surface-1); border-right: 1px solid var(--hairline); box-shadow: var(--shadow-float); }
   .calm .places-button { display: inline-flex; align-items: center; position: absolute; z-index: 3; left: 16px; top: 12px; min-height: 44px; padding: 0 14px; border: 1px solid var(--edge); border-radius: var(--r-md); background: none; color: var(--soft); font: 500 var(--fs-ui) var(--font); cursor: pointer; }
   .calm .hero-row { padding-top: 64px; }
-  .calm .glance { left: 104px; }
+  .calm .glance:not(:empty) { margin-top: 64px; padding-right: 0; }
   .calm .main { --column: calc(100% - 36px); }
   .calm .ask-main[data-job="talk"]::after { content: "Talk"; }
 }
