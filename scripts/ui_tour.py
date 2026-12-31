@@ -499,6 +499,7 @@ CUT_OFF = """() => [...document.querySelectorAll('button, h1, h2, h3, p, b, smal
 
 def shoot(folder, size, names, look):
     from desktop_page import chromium, initial_state, open_page, send
+    from playwright.sync_api import Error as PageError
     from playwright.sync_api import sync_playwright
 
     width, height = map(int, size.split("x"))
@@ -515,7 +516,7 @@ def shoot(folder, size, names, look):
                 page.wait_for_timeout(1300)
             try:
                 act(page)
-            except Exception as error:  # One screen that changed must not cost the pictures of all the others
+            except PageError as error:  # One screen that changed must not cost the pictures of all the others
                 errors.append(f"couldn't be opened: {str(error).splitlines()[0]}")
             page.wait_for_timeout(900 if stage else 450)
             page.screenshot(path=Path(folder) / f"{name}-{size}.jpg", type="jpeg", quality=88)
