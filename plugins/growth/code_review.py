@@ -23,7 +23,7 @@ from pathlib import Path
 
 from plugins.growth import findings, source_policy
 
-ANALYZER = 2  # raise it when a rule or what is kept per file changes: everything is read again
+ANALYZER = 3  # raise it when a rule or what is kept per file changes: everything is read again
 FOLDERS = source_policy.PURPOSES["rules"]["folders"]
 KINDS = {".py": "python", ".js": "script", ".html": "page", ".json": "json", ".css": "style", ".kt": "android"}
 MOST_FILES = 5000
@@ -277,8 +277,19 @@ def provider_removal(read, build) -> list[dict]:
         evidence=[f"core/providers.py {findings.digest(text)}"])]
 
 
+def asks_before_a_picture(source: str) -> bool:
+    """Whether the reviewer compares what is known about a model's "images" with a list of answers before it sends one."""
+    try:
+        compared = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Compare)]
+    except SyntaxError:
+        return False
+    return any(isinstance(node.left, ast.Subscript) and isinstance(node.left.slice, ast.Constant)
+               and node.left.slice.value == "images" and isinstance(node.ops[0], ast.In) for node in compared)
+
+
 def model_capabilities(read, build) -> list[dict]:
-    """A Growth job that needs pictures, while a saved service says nothing about what its model can take."""
+    """A Growth job that needs pictures, while a saved service says nothing about what its model can take and
+    nothing asks for it before a picture is sent."""
     try:
         tree = ast.parse(read("plugins/growth/models.py"))
         jobs = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
@@ -287,10 +298,11 @@ def model_capabilities(read, build) -> list[dict]:
         return []
     services = read("core/providers.py")
     says_what_it_takes = re.search(r'"(images|vision|takes|capabilities)"', services)
+    asked = asks_before_a_picture(read("plugins/growth/reviewer.py"))
     found = []
     for name, job in jobs.items() if isinstance(jobs, dict) else ():
         needs = " ".join(str(job.get(key, "")) for key in ("needs", "sends")) if isinstance(job, dict) else ""
-        if re.search(r"(?i)\b(image|picture|screenshot|screen image)s?\b", needs) and not says_what_it_takes:
+        if re.search(r"(?i)\b(image|picture|screenshot|screen image)s?\b", needs) and not says_what_it_takes and not asked:
             found.append(findings.make(
                 "models.capability.not_declared", "Growth models", build, "code", f"plugins/growth/models.py (JOBS[{name!r}])",
                 f"The job “{job.get('title', name)}” sends pictures, and a saved AI service has no field for whether its model takes them.",
@@ -313,7 +325,7 @@ RULES = [
     {"id": "timing.first_sound_as_answer", "area": "voice", "what": "Speed, the Slow mark and Growth count the same wait",
      "files": ("plugins/growth/report.py", "core/turns.py", "core/latency.py"), "run": timing_definition},
     {"id": "models.capability.not_declared", "area": "growth", "what": "a Growth job gets a model that can take what it sends",
-     "files": ("plugins/growth/models.py", "core/providers.py"), "run": model_capabilities},
+     "files": ("plugins/growth/models.py", "plugins/growth/reviewer.py", "core/providers.py"), "run": model_capabilities},
 ]
 
 
