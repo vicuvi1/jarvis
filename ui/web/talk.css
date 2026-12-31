@@ -136,7 +136,7 @@
 .talk-insights .memory small { flex: none; color: var(--faint); font-size: var(--fs-small); }
 .talk-insights > .card { max-width: none; margin: 0; }
 .talk-hours { display: flex; align-items: end; gap: 3px; height: 110px; }
-.talk-hours span { flex: 1; display: flex; flex-direction: column; justify-content: end; height: 100%; color: var(--faint); font-size: 10px; text-align: center; }
+.talk-hours span { flex: 1; display: flex; flex-direction: column; justify-content: end; height: 100%; color: var(--faint); font-size: var(--fs-caption); text-align: center; }
 .talk-hours i { display: block; border-radius: 2px 2px 0 0; background: var(--accent); }
 
 @media (max-width: 1150px) {
