@@ -320,7 +320,7 @@ class JarvisHub:
             return
         try:
             reply = await self.ask(text, channel=channel, session_id=session_id, request_id=request_id)
-        except Exception:  # the phone waits for an answer, so it gets one
+        except Exception:  # noqa: BLE001 - the phone waits for an answer, so it gets one
             logger.exception("A question to the hub failed")
             reply = "Something went wrong inside Jarvis, so I have no answer. Ask me again."
         await self.manager.bus.publish("reply", {
