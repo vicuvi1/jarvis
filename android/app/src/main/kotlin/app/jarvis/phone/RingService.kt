@@ -13,7 +13,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.util.Log
 import app.jarvis.phone.logic.FromInbox
 import app.jarvis.phone.logic.NOT_PAIRED
 import app.jarvis.phone.logic.waitBeforeTry
@@ -153,7 +152,6 @@ class RingService : Service() {
     }
 
     private fun connect() {
-        Log.i("JarvisRing", "connect, before: ${inbox != null}")
         main.removeCallbacks(again)
         inbox?.close()
         openedAt = SystemClock.elapsedRealtime()
@@ -162,7 +160,6 @@ class RingService : Service() {
     }
 
     private fun lost(status: Int) {
-        Log.i("JarvisRing", "lost $status")
         inbox = null
         if (status == NOT_PAIRED) { // the PC has forgotten this phone
             kept.token = ""
@@ -174,7 +171,6 @@ class RingService : Service() {
     }
 
     private fun got(message: FromInbox) {
-        Log.i("JarvisRing", "got ${message::class.simpleName}")
         awake.acquire(A_MOMENT_MS)
         when (message) {
             is FromInbox.Ring -> ring(message)
@@ -192,7 +188,6 @@ class RingService : Service() {
     }
 
     private fun ring(calls: FromInbox.Ring) {
-        Log.i("JarvisRing", "ring, known ${calls.id == call?.id || calls.id == done}, by page ${rungByPage == calls.id}, page open ${pageIsOpen?.invoke()}")
         if (calls.id == call?.id || calls.id == done) return
         call = calls
         awake.acquire(calls.secs * 1000L)
@@ -206,7 +201,6 @@ class RingService : Service() {
     }
 
     private fun ringHere() {
-        Log.i("JarvisRing", "ring here, call ${call != null}, ringing ${ringing != null}")
         main.removeCallbacks(ringNow)
         val calls = call?.takeIf { it.id != ringing?.id } ?: return
         ringing = calls
@@ -222,7 +216,6 @@ class RingService : Service() {
      */
     private fun lookWhetherItShows() {
         val calls = ringing ?: return
-        Log.i("JarvisRing", "look $looks: shown ${notices.rings()}")
         if (notices.rings() || looks == LOOKS) return
         looks += 1
         notices.ring(calls, plainly = looks > 1)
@@ -230,7 +223,6 @@ class RingService : Service() {
     }
 
     private fun byPage(id: String) {
-        Log.i("JarvisRing", "by page ${id.isNotEmpty()}")
         rungByPage = id
         if (id.isEmpty()) return ringHere()
         main.removeCallbacks(ringNow)
@@ -238,7 +230,6 @@ class RingService : Service() {
     }
 
     private fun stopRinging() {
-        Log.i("JarvisRing", "stop ringing", Throwable())
         main.removeCallbacks(late)
         main.removeCallbacks(ringNow)
         done = call?.id ?: done
@@ -256,7 +247,6 @@ class RingService : Service() {
     /** Another network: the old connection is dead, though nobody says so. */
     private val networks = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(found: Network) {
-            Log.i("JarvisRing", "network $found, before $network")
             main.post {
                 val changed = network != null && network != found
                 network = found

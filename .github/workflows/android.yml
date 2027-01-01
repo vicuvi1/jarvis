@@ -42,10 +42,6 @@ jobs:
     timeout-minutes: 30
     env:
       ANDROID_AVD_HOME: /home/runner/.android/avd
-    strategy:
-      fail-fast: false
-      matrix:
-        attempt: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -86,6 +82,5 @@ jobs:
         run: |
           tail -30 emulator.txt || true
           free -m; sudo dmesg | tail -15
-          grep -E "JarvisRing|ANR|AndroidRuntime" pictures/log.txt | grep -v "	at " | tail -150 || true
           tail -60 pictures/log.txt || true
           for one in pictures/*.jpg; do echo "PICTURE $one $(base64 -w0 "$one")"; done

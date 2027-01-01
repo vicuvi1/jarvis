@@ -1288,8 +1288,12 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
   lets in Tailscale's addresses only, after Windows asked the user. Never widen that rule
 - The Android app rings while it is closed (`Inbox`, `RingService`, `RingActivity`): it asks the PC itself, without Google. What it keeps for that is sealed with a
   key of Android's own store (`Sealed`). When `android/` changed: `scripts/phone_app.py --push` before the tag
+- The app rings unless the page says that it rings itself ("rings", `tellApp` in `ring.js`): a page can look open behind the lock already. Android drops the
+  first `CallStyle` notification after an install, an update or another theme without a word, so `RingService.lookWhetherItShows` looks and shows it
+  again, at last as an ordinary notification. Keep both. A closing call screen (`closeLayer`) never declines the next call
 - `.github/workflows/android.yml` builds the app and runs it on an emulator with the S23 Ultra's screen: pairing, ringing (open, closed, locked), declining,
   calling Jarvis, the chat in both themes. Every change of the phone page is looked at in 384x824, light and dark
+- A test's pictures go through `pictures(name)` (`tests/pictures.py`): a temporary folder, and `documentation/phases` only with `JARVIS_PICTURES=1`
 
 ## The voice room (0.24.0, tests/test_voice_room.py, documentation/voices.md)
 - Settings > Voice room (`ui/web/voice_room.js`, `voice/room.py`, setting `voice_room`): `KNOBS` is the one list of knobs and how far they turn; `clean` drops

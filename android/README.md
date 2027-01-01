@@ -122,6 +122,8 @@ after a while).
   at the media volume.
 - When Jarvis calls and nothing rings: open the app once (Android lets nothing start before that), allow notifications and
   "no battery limits", and press "Check the calls" under Your phone at the PC.
+- When a call only makes a sound on the locked phone: allow "full screen notifications" for Jarvis in the phone's settings. The
+  app asks for it when it is missing.
 - Timers, finished tasks and late answers come as notifications while the app is closed, over the same connection as its calls.
 - Fonts: Source Serif 4 and Urbanist (SIL Open Font License), converted from the page's own files
   (`web/fonts`, `ui/web/fonts`) to `.ttf`, because Android can't read `.woff2`.

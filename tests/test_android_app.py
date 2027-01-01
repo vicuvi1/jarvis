@@ -25,6 +25,7 @@ from voice.live_call import LiveCall, SocketLine
 
 APK = os.environ.get("ANDROID_APK", "")
 APP = "app.jarvis.phone.debug"
+OTHER_KEYS = "com.android.internal.systemui.navbar.threebutton"  # a small part of a theme: buttons in place of the gesture bar
 PICTURES = Path(os.environ.get("ANDROID_PICTURES", "."))
 pytestmark = pytest.mark.skipif(not APK, reason="needs an Android emulator")
 
@@ -140,18 +141,20 @@ class Android:
                 return
             await asyncio.sleep(0.5)
         await self.picture("missing")
-        log = (await self.shell("logcat -d -v threadtime")).splitlines()
-        at = max((index for index, line in enumerate(log) if "ring here" in line), default=0)
-        print("ALL OF THE LOG", *(line for line in log[max(0, at - 60):at + 700] if "StrictMode" not in line), sep="\nLOG ")
-        all_notes = await self.shell("dumpsys notification --noredact")
-        print("NOTIFICATIONS", *all_notes.splitlines()[:700], sep="\nNOTE ")
-        print("WINDOWS", *(await self.shell("dumpsys activity activities | head -150; dumpsys power | grep -iE 'wak|lock|dream' | head -60")).splitlines(), sep="\nWIN ")
         notes = await self.shell(f"dumpsys notification --noredact | grep -A12 'pkg={APP}' | head -60")
         raise AssertionError(f"{name} isn't in front: {await self.in_front()}\n{notes}\n{await self.log()}")
 
     async def calls_shown(self) -> bool:
         """Is there a notification of a call now?"""
         return "channel=calls" in (await self.shell("dumpsys notification --noredact")).split("Notification List:")[-1].split("mArchive")[0]
+
+    async def rings(self) -> bool:
+        """Does it ring, now or within ten seconds?"""
+        for _ in range(10):
+            if await self.calls_shown():
+                return True
+            await asyncio.sleep(1)
+        return False
 
     async def log(self) -> str:
         """What the phone wrote down about the app."""
@@ -246,8 +249,8 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         phone.check(await phone.page("document.hidden"), "the app is left open over the lock screen")
 
         # Declined in the notification's own screen, and a note while the app is closed
-        print("OVERLAYS", await phone.shell("cmd overlay list"))
-        print("CHANGED", await phone.shell("cmd overlay enable com.android.internal.systemui.navbar.threebutton; cmd overlay list android | head -40"))
+        # After a change of the theme Android throws the first call away: the app has to notice
+        await phone.shell(f"cmd overlay enable {OTHER_KEYS}")
         await phone.lock()
         await until(lambda: not companion.listeners, 30)
         assert (await companion.ringer.ring("Dinner?"))[0]
@@ -265,8 +268,7 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await until(lambda: not companion.ringer.now, 50)
         phone.check(companion.ringer.last.state == "declined", f"declined on the phone, but it was {companion.ringer.last.state}: {await phone.log()}")
         phone.check("RingActivity" not in await phone.in_front(), "the call's screen stays after declining")
-        print("THROWN AWAY", await phone.shell("logcat -d -v threadtime | grep -E 'Cannot fix notification|JarvisRing: (ring here|look)'"))
-        print("BACK", await phone.shell("cmd overlay disable com.android.internal.systemui.navbar.threebutton"))
+        await phone.shell(f"cmd overlay disable {OTHER_KEYS}")
         assert await companion.notify("Your timer is over.") == 1
         await phone.unlock_for_good()
         for _ in range(15):
@@ -311,11 +313,7 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await asyncio.sleep(3)
         phone.check(not await phone.calls_shown(), "the page and the phone ring at the same time")
         await phone.shell("input keyevent HOME")
-        for _ in range(10):
-            if goes_on := await phone.calls_shown():
-                break
-            await asyncio.sleep(1)
-        phone.check(goes_on, "nobody rings after the page went behind another app")
+        phone.check(await phone.rings(), "nobody rings after the page went behind another app")
         companion.ringer.decline(companion.ringer.now.id)
         await phone.shell(f"am start -n {APP}/app.jarvis.phone.MainActivity")
         await phone.until_front("MainActivity")
@@ -327,10 +325,24 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
             await phone.picture(name)
             phone.check(not (out := await phone.page(STICKS_OUT)), f"sticks out in {name}: {out}")
 
+        await phone.page("history.back()")
+        await asyncio.sleep(1)
+        await phone.page("setLook('theme', 'light'); document.head.insertAdjacentHTML('beforeend', '<style id=probe></style>')")
+        for name, css in {"base": "", "chat-opaque": "#chat{background:var(--bg)}", "app-opaque": "#app{background:var(--bg)}",
+                          "dock-layer": "#dock{will-change:transform}", "chat-layer": "#chat{will-change:transform}",
+                          "no-clip": "#chat{overscroll-behavior:auto;scroll-padding:0}", "block": "#chat{display:block}",
+                          "base-again": ""}.items():
+            await phone.page(f"document.getElementById('probe').textContent = {css!r}; addMessage('jarvis', 'This is {name}.')")
+            await asyncio.sleep(1.5)
+            await phone.picture("strip-" + name)
+
         # The phone starts again: it waits for calls without the app having been opened
         await phone.shell(f"am kill {APP}")
         await phone.shell(f"am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -n {APP}/app.jarvis.phone.BootReceiver")
         await until(lambda: companion.app_lines, 30)
+        assert (await companion.ringer.ring("Dinner?"))[0]
+        phone.check(await phone.rings(), "nobody rings after the phone started again")
+        companion.ringer.decline(companion.ringer.now.id)
         assert not phone.wrong, "\n".join(phone.wrong)
     except BaseException:
         await phone.picture("when-it-failed")
