@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -423,7 +425,7 @@ class MainActivity : ComponentActivity() {
                 RingService.start(this)
             }
             bridge.tell(ToPage.rings(allowed))
-            if (allowed && asked.ask) askAboutBattery(R.string.ring_battery_title, R.string.ring_battery_text)
+            if (allowed && asked.ask) askAboutTheLock { askAboutBattery(R.string.ring_battery_title, R.string.ring_battery_text) }
         }
     }
 
@@ -448,6 +450,22 @@ class MainActivity : ComponentActivity() {
         if (missing.isEmpty()) return then()
         afterAsking = then
         asking.launch(missing.toTypedArray())
+    }
+
+    /** From Android 14 on the user can take away an app's right to open over the lock screen: a call then only makes
+     *  a sound there. `then` comes after the question, or at once when there is nothing to ask. */
+    private fun askAboutTheLock(then: () -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            getSystemService(NotificationManager::class.java).canUseFullScreenIntent()) return then()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.ring_lock_title)
+            .setMessage(R.string.ring_lock_text)
+            .setNegativeButton(R.string.not_now, null)
+            .setPositiveButton(R.string.allow) { _, _ ->
+                open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:$packageName".toUri()))
+            }
+            .setOnDismissListener { then() }
+            .ask()
     }
 
     /** Samsung and others stop apps that run long. Asked once, with the reason, before Android's own question. */

@@ -56,17 +56,18 @@ class Notices(private val context: Context) {
         .setCategory(Notification.CATEGORY_SERVICE)
         .build()
 
-    /** Jarvis calls: the phone's ringtone until it is answered or over, with the call's own two buttons. */
-    fun ring(call: FromInbox.Ring) {
+    /**
+     * Jarvis calls: the phone's ringtone until it is answered or over, with the call's own two buttons. `plainly`
+     * shows the same without Android's own look of a call.
+     */
+    fun ring(call: FromInbox.Ring, plainly: Boolean = false) {
         val screen = PendingIntent.getActivity(context, 1,
             Intent(context, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         val answer = PendingIntent.getActivity(context, 2, MainActivity.answerIntent(context, call.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val decline = PendingIntent.getService(context, 3, RingService.declineIntent(context), PendingIntent.FLAG_IMMUTABLE)
-        val jarvis = Person.Builder().setName(context.getString(R.string.app_name)).setImportant(true).build()
         val calling = context.getString(R.string.calling)
         val shown = plain(CALLS_CHANNEL, calling, call.words.ifEmpty { calling })
-            .setStyle(Notification.CallStyle.forIncomingCall(jarvis, decline, answer))
             .setContentIntent(screen)
             .setFullScreenIntent(screen, true)
             .setCategory(Notification.CATEGORY_CALL)
@@ -74,9 +75,16 @@ class Notices(private val context: Context) {
             .setTimeoutAfter(call.secs * 1000L)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(plain(CALLS_CHANNEL, calling, "").build())
-            .build()
-        shown.flags = shown.flags or Notification.FLAG_INSISTENT // the ringtone again and again
-        manager.notify(RING_NOTICE, shown)
+        if (plainly) {
+            shown.addAction(Notification.Action.Builder(null, context.getString(R.string.decline), decline).build())
+                .addAction(Notification.Action.Builder(null, context.getString(R.string.answer), answer).build())
+        } else {
+            val jarvis = Person.Builder().setName(context.getString(R.string.app_name)).setImportant(true).build()
+            shown.setStyle(Notification.CallStyle.forIncomingCall(jarvis, decline, answer))
+        }
+        val ringing = shown.build()
+        ringing.flags = ringing.flags or Notification.FLAG_INSISTENT // the ringtone again and again
+        manager.notify(RING_NOTICE, ringing)
     }
 
     fun silence() = manager.cancel(RING_NOTICE)

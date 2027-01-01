@@ -42,6 +42,8 @@
     <string name="channel_waiting">Ready for calls</string>
     <string name="waiting_title">Jarvis can call you</string>
     <string name="waiting_text">Android shows this while Jarvis waits for calls and notes.</string>
+    <string name="ring_lock_title">Show calls over the lock screen?</string>
+    <string name="ring_lock_text">Your phone doesn\'t let Jarvis open over the lock screen, so a call only makes a sound there. Allow full screen notifications for Jarvis to see it and answer.</string>
     <string name="ring_battery_title">Let Jarvis reach you all day?</string>
     <string name="ring_battery_text">Android puts apps to sleep to save battery. Without that limit, calls and timers from Jarvis arrive at once.</string>
 

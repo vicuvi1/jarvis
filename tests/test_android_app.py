@@ -246,6 +246,8 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         phone.check(await phone.page("document.hidden"), "the app is left open over the lock screen")
 
         # Declined in the notification's own screen, and a note while the app is closed
+        print("OVERLAYS", await phone.shell("cmd overlay list"))
+        print("CHANGED", await phone.shell("cmd overlay enable com.android.internal.systemui.navbar.threebutton; cmd overlay list android | head -40"))
         await phone.lock()
         await until(lambda: not companion.listeners, 30)
         assert (await companion.ringer.ring("Dinner?"))[0]
@@ -263,6 +265,8 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await until(lambda: not companion.ringer.now, 50)
         phone.check(companion.ringer.last.state == "declined", f"declined on the phone, but it was {companion.ringer.last.state}: {await phone.log()}")
         phone.check("RingActivity" not in await phone.in_front(), "the call's screen stays after declining")
+        print("THROWN AWAY", await phone.shell("logcat -d -v threadtime | grep -E 'Cannot fix notification|JarvisRing: (ring here|look)'"))
+        print("BACK", await phone.shell("cmd overlay disable com.android.internal.systemui.navbar.threebutton"))
         assert await companion.notify("Your timer is over.") == 1
         await phone.unlock_for_good()
         for _ in range(15):

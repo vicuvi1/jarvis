@@ -23,6 +23,8 @@ private const val LOOK_EVERY_MS = 15 * 60000L
 private const val STEADY_MS = 60000L // a connection that held this long was a good one: the next wait is short again
 private const val A_MOMENT_MS = 10000L
 private const val PAGE_MS = 1500L // how long the open page has to say that it rings itself
+private const val LOOK_MS = 700L // Android shows a call within half a second
+private const val LOOKS = 4
 
 /**
  * Jarvis can call this phone, and its notes arrive, while the app is closed. A browser has its maker's push
@@ -98,7 +100,9 @@ class RingService : Service() {
     private var call: FromInbox.Ring? = null // Jarvis calls now: this service or the page rings for it
     private var rungByPage = ""
     private var done = "" // the call that is over or taken: its ring may still arrive once more
+    private var looks = 0
     private val ringNow = Runnable { ringHere() }
+    private val look = Runnable { lookWhetherItShows() }
     private val again = Runnable { connect() }
     private val late = Runnable { stopRinging() }
 
@@ -204,11 +208,25 @@ class RingService : Service() {
     private fun ringHere() {
         Log.i("JarvisRing", "ring here, call ${call != null}, ringing ${ringing != null}")
         main.removeCallbacks(ringNow)
-        ringing = call?.takeIf { it.id != ringing?.id } ?: return
-        ringing?.let(notices::ring)
-        for (wait in longArrayOf(500, 1500, 4000, 8000)) main.postDelayed({
-            Log.i("JarvisRing", "after $wait ms: shown ${notices.rings()}, rings ${ringing != null}")
-        }, wait)
+        val calls = call?.takeIf { it.id != ringing?.id } ?: return
+        ringing = calls
+        looks = 0
+        notices.ring(calls)
+        main.postDelayed(look, LOOK_MS)
+    }
+
+    /**
+     * Android can throw a call away without a word: the first one after an install, an update or another theme
+     * ("Cannot fix notification" in its log, a mistake in Android's own look of a call). So the app looks whether
+     * the call is there, and shows it again: once more as a call, then as an ordinary notification.
+     */
+    private fun lookWhetherItShows() {
+        val calls = ringing ?: return
+        Log.i("JarvisRing", "look $looks: shown ${notices.rings()}")
+        if (notices.rings() || looks == LOOKS) return
+        looks += 1
+        notices.ring(calls, plainly = looks > 1)
+        main.postDelayed(look, LOOK_MS)
     }
 
     private fun byPage(id: String) {
@@ -229,6 +247,7 @@ class RingService : Service() {
     }
 
     private fun quiet() {
+        main.removeCallbacks(look)
         ringing = null
         notices.silence()
         onSilence?.invoke()
