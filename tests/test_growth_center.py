@@ -4,16 +4,16 @@ real page in a browser. A temporary profile, a pretend clock, no model and no ne
 import base64
 import io
 import time
-from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from plugins.growth import center, code_review, ledger, modes, planner, reviews, versions, watchlist
 from tests.desktop_page import chromium, open_page, press
+from tests.pictures import pictures
 from tests.test_growth_reviews import FOUND, room, view  # noqa: F401
 
-PICTURES = Path(__file__).parent.parent / "documentation" / "phases" / "growth-packet"
+PICTURES = pictures("growth-packet")
 
 
 @pytest.fixture

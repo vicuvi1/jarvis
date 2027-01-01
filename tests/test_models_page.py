@@ -1,16 +1,16 @@
 """Models & API keys in the window (round 4, brief 01): found by search with the form closed, one account
 with several models, a key that is changed once and never comes back to the page, and a removal that first
 says what it changes. The real page in a browser; Python is played by ACCOUNTS."""
-from pathlib import Path
 
 import pytest
 
 from core.providers import PRESETS
 from scripts.ui_tour import answers
 from tests.desktop_page import chromium, open_page, press
+from tests.pictures import pictures
 
 playwright_api = pytest.importorskip("playwright.sync_api")
-PICTURES = Path(__file__).parent.parent / "documentation" / "phases" / "round4-01"
+PICTURES = pictures("round4-01")
 SIZES = [(800, 720), (1440, 900)]
 DUMMY = "sk-dummy-ROUND4-0123456789abcdef"
 # What ui/app.py answers, kept in the page: the key that comes in is counted and thrown away.

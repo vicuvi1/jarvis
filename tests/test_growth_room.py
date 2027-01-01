@@ -1,14 +1,14 @@
 """A Growth room that can be checked in a minute (round 4, brief 05): the real watcher's data on the real page.
 Seeded findings are fixtures, never results about Jarvis itself."""
-from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
 from plugins.growth import findings
 from tests.desktop_page import chromium, open_page, press
+from tests.pictures import pictures
 from tests.test_growth_reviews import room, view  # noqa: F401
 
-PICTURES = Path(__file__).parent.parent / "documentation" / "phases" / "round4-05"
+PICTURES = pictures("round4-05")
 
 
 def picture(page, name):

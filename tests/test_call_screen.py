@@ -1,10 +1,10 @@
 """One-handed calls (round 3, brief 02): at a glance the call's screen says whether the microphone is on,
 whether the PC hears you and how to stop; End call is on the screen in every state, at every size; and inside
 the Android app the service's word about the call counts, not what the page remembers."""
-from pathlib import Path
 
 from playwright.sync_api import expect
 
+from tests.pictures import pictures
 from tests.test_call_ownership import RIG
 from tests.test_companion import companion  # noqa: F401
 from tests.test_first_plugins import jarvis  # noqa: F401
@@ -12,7 +12,6 @@ from tests.test_phone_app import app  # noqa: F401
 from tests.test_phone_in_app import DID, in_the_app
 from tests.test_phone_page import FAKE_MICROPHONE, SMALLEST, USUAL, use, wait_until
 
-PICTURES = Path(__file__).parent.parent / "documentation" / "phases"
 ON_ITS_SIDE = (844, 390)
 TOUCH = 48  # the smallest button of a call, in px
 # Every button of the call that is shown: on the screen, large enough, and with a name
@@ -37,7 +36,7 @@ def shown(page, name="", folder="round3-02"):
     """The call's screen has every button on it; with a name, a picture is kept for the report."""
     assert page.evaluate(LOOK, TOUCH) == [], name or page.inner_text("#call-state")
     if name:
-        page.screenshot(path=str(PICTURES / folder / f"{name}.png"))
+        page.screenshot(path=str(pictures(folder) / f"{name}.png"))
 
 
 async def test_the_calls_screen_says_what_is_on_and_end_call_is_always_there(companion, app):  # noqa: F811

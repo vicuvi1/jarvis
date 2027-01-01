@@ -12,6 +12,7 @@ from core.db import connect, open_shared
 from core.settings import Settings
 from plugins.growth import models, purse
 from plugins.growth.watcher import Watcher
+from tests.pictures import pictures
 from ui.growth import growth
 
 NOW = datetime(2026, 5, 20, 10).timestamp()
@@ -289,7 +290,6 @@ def test_trying_a_choice_sends_nothing(room, monkeypatch):
 
 
 def test_the_room_asks_before_saving_a_choice_that_is_not_the_rules(room, tmp_path):
-    from pathlib import Path
 
     from playwright.sync_api import sync_playwright
 
@@ -311,9 +311,7 @@ def test_the_room_asks_before_saving_a_choice_that_is_not_the_rules(room, tmp_pa
         page.click("text=Save choice")
         asked = page.inner_text(".growth-ask")
         assert "could cost up to $0.16" in asked and "never more than the $0.20 you allow" in asked
-        folder = Path(__file__).parent.parent / "documentation" / "phases" / "round3-10"
-        folder.mkdir(exist_ok=True)
-        page.locator("#growth-models").screenshot(path=folder / "models-confirmation.png")
+        page.locator("#growth-models").screenshot(path=pictures("round3-10") / "models-confirmation.png")
         page.click("text=Cancel")
         assert page.inner_text(".growth-ask") == ""
         page.select_option("#growth-models select", label="Free online · None verified (not available)")

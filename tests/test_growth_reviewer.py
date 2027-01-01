@@ -10,6 +10,7 @@ import pytest
 from core import providers
 from core.settings import Settings
 from plugins.growth import catalog, findings, models, purse, reviewer
+from tests.pictures import pictures
 from tests.test_growth_reviews import DAY, room, view  # noqa: F401
 
 SAMPLE = (Path(__file__).parent / "fixtures" / "review" / "openrouter_models_sample.json").read_bytes()
@@ -378,7 +379,7 @@ def test_the_room_shows_what_would_be_sent_before_it_can_be_allowed(desk):
         assert ["growth", "scope_preview", {"name": "summaries", "job": "code_review"}] in page.evaluate("window.calls")
         assert not any(call[:2] == ["growth", "scope"] for call in page.evaluate("window.calls")), "looking switches nothing on"
         page.locator("#growth-ai").scroll_into_view_if_needed()
-        page.screenshot(path="documentation/phases/round4-04/what-would-be-sent.png", full_page=True)
+        page.screenshot(path=pictures("round4-04") / "what-would-be-sent.png", full_page=True)
         page.evaluate("data => window.sampleAnswers.growth = data", after)
         box.locator("button:has-text('Allow this from now on')").click()
         expect(box.locator("[role=switch]").first).to_have_attribute("aria-checked", "true")
