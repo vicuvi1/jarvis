@@ -156,6 +156,7 @@ const LOOK_WORDS = { needs: "Needs your yes", work: "Working", ready: "Ready for
   next: "Up next", failed: "Failed", done: "Done", idea: "Suggested", sched: "Scheduled" };
 
 function lookWords(job) {
+  if (job.status === "waiting" && job.counts?.waiting_for) return `Waiting for ${job.counts.waiting_for}`;
   if (job.status === "waiting" || job.status === "partial" || job.status === "uncertain") return TASK_STATUS[job.status];
   return LOOK_WORDS[lookOf(job)];
 }

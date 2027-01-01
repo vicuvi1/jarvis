@@ -98,6 +98,9 @@ RETRY_DELAYS = (0.25, 0.75)
 RESUME_AFTER_SECS = 20
 LOG_CHARS = 200
 CLAUDE_WAIT_SECS = 180
+# No internet, too many requests, the service is down: the job waits this long between its tries.
+BACK_AGAIN_SECS = (5, 15, 30, 60, 120, 300, 300)
+PRIVATE_LOOK_SECS = 2
 UPDATE_PLAN = {
     "name": "update_plan",
     "description": "Write or update your plan: the whole list of steps, in order, each marked "
@@ -231,6 +234,13 @@ SAVE_PROCEDURE = "Say: remember how you did that, and I'll do it the same way ne
 SPEAKING_SECS = 90
 WALK_INTRO = "Here's {title}."
 WALK_END = "That's the report."
+NO_KEY = "There is no key for the AI that does the tasks. Add one in Settings, under Models and API keys."
+# What the worker hears once when it stops before the job is whole (Worker.still_open)
+CUT_NOTE = "Your answer was cut off because it was too long. Give the whole final answer again, shorter."
+EMPTY_NOTE = "You stopped without an answer. Give the final answer now: what you found or did, and what is missing."
+OPEN_NOTE = ("Before you finish: this is still open.\n{left}\nDo what is missing now. If it is done already, mark it "
+             "with update_plan. If it can't be done, or the user said no to it, leave it and say so. Then give the whole "
+             "final answer again.")
 LAST_STEP = "This was your last step. Answer now with what you have; say what is missing."
 SYSTEM = (
     "You are the background worker of Jarvis, a voice assistant on the user's Windows PC. "
@@ -1040,8 +1050,8 @@ class TasksPlugin(BasePlugin):
                 return ToolResult(f"Already accepted as task-{row[0]}.")
         if reason := self.ctx.pause_reason():
             return ToolResult(reason, is_error=True)
-        if not env_var("ANTHROPIC_API_KEY"):
-            return ToolResult("ANTHROPIC_API_KEY is not set.", is_error=True)
+        if not self.can_think():
+            return ToolResult(NO_KEY, is_error=True, reason="not_set_up")
         parent = args.get("after")
         scope = {} if occurrence else self.ctx.continuity.capture()
         if isinstance(args.get("budget"), int | float) and args["budget"] > 0:
@@ -1084,7 +1094,7 @@ class TasksPlugin(BasePlugin):
         if reason := self.ctx.pause_reason():
             return ToolResult(reason, is_error=True)
         if not env_var("ANTHROPIC_API_KEY"):
-            return ToolResult("ANTHROPIC_API_KEY is not set.", is_error=True)
+            return ToolResult(NO_KEY, is_error=True, reason="not_set_up")
         if (any(job.computer.active or job.live for job in self.active.values())
                 or self.places_taken() >= JOBS_AT_ONCE):
             return ToolResult("Another job is busy. Ask me again when it is done.", is_error=True)
@@ -1111,7 +1121,7 @@ class TasksPlugin(BasePlugin):
         if reason := self.ctx.pause_reason():
             return ToolResult(reason, is_error=True)
         if not env_var("ANTHROPIC_API_KEY"):
-            return ToolResult("ANTHROPIC_API_KEY is not set.", is_error=True)
+            return ToolResult(NO_KEY, is_error=True, reason="not_set_up")
         if any(job.computer.active or job.live for job in self.active.values()):
             return ToolResult("I'm using the screen myself right now. Ask me again when that is "
                               "done.", is_error=True)
@@ -1187,6 +1197,10 @@ class TasksPlugin(BasePlugin):
                 self.pump()
         await keep_running("tasks queue", step, 5)
 
+    def can_think(self) -> bool:
+        """A key for Claude, unless the user lets another service do the jobs."""
+        return bool(env_var("ANTHROPIC_API_KEY") or self.ctx.jobs_provider() or self.ctx.jobs_provider_missing())
+
     def places_taken(self) -> int:
         return sum(job.progress.status not in ("needs_you", "paused") for job in self.active.values())
 
@@ -1218,7 +1232,7 @@ class TasksPlugin(BasePlugin):
                            (time.time(), f"Prerequisite {parent} did not finish.", number))
                 self.spawn_notice(number)
                 continue
-            if self.ctx.pause_reason() or not env_var("ANTHROPIC_API_KEY"):
+            if self.ctx.pause_reason() or not self.can_think():
                 return
             if state == "queued" and self.ask_about_price(number, goal):
                 continue
@@ -1508,17 +1522,25 @@ class Worker:
     @asynccontextmanager
     async def using(self, name: str | None):
         """Hold a shared resource (core/resources.py) around one call; show waiting meanwhile."""
-        if name and busy(name):
-            self.progress.status = "waiting"
-            self.progress.counts["waiting_for"] = f"{name}, used by {holder(name)}"
-            await self.show()
-        async with hold(name, f"job {self.task_id}"):
-            if self.progress.status == "waiting":
-                self.progress.status = "working"
-                self.progress.counts.pop("waiting_for", None)
-                await self.check_pause(ask=False)
-                await self.show()
-            yield
+        while True:
+            waited = bool(name) and busy(name)
+            if waited:
+                await self.waiting_for(f"{name}, used by {holder(name)}")
+            async with hold(name, f"job {self.task_id}"):
+                if waited:
+                    await self.waiting_for("")
+                if not waited or not self.held_back():
+                    yield
+                    return
+            await self.check_pause()
+
+    async def waiting_for(self, what: str):
+        """The Tasks list says what a job waits for; "" when it goes on."""
+        self.progress.status = "waiting" if what else "working"
+        self.progress.counts.pop("waiting_for", None)
+        if what:
+            self.progress.counts["waiting_for"] = what
+        await self.show()
 
     def begin(self, goal: str, plan: list[dict], done_log: list[str], saved=None):
         saved = saved or {}
@@ -1533,6 +1555,7 @@ class Worker:
             self.running_again.clear()
             self.begun = None
         self.over_limit_ok = False
+        self.unanswered = False
         self.deliverables = saved.get("deliverables", [])
         self.inbox = saved.get("inbox", [])
         if not isinstance(self.journal, list) or not isinstance(plan, list):
@@ -1570,7 +1593,8 @@ class Worker:
                                                     "Check the screen before asking again.")
             return
         await self.settle()
-        writes = [a for a in self.journal if a["name"] not in CHANGES_NOTHING]
+        # One that failed changed nothing: the job may go on and do it another way
+        writes = [a for a in self.journal if a["name"] not in CHANGES_NOTHING and a["state"] != "error"]
         unproven = [a for a in writes if a["state"] != "ok"
                     or not (receipts.as_receipt(a.get("receipt")) or {}).get("verified")]
         if checkpoint is None or unproven:
@@ -1581,7 +1605,7 @@ class Worker:
             unsure = any(a["state"] == "uncertain" for a in writes)
             await self.finish(task_id, "uncertain" if unsure else "partial", reason)
             return
-        if self.ctx.pause_reason() or not env_var("ANTHROPIC_API_KEY"):
+        if not self.owner.can_think():
             await self.finish(task_id, "cancelled", "Jarvis was closed before it finished.")
             return
         await self.wait_while_paused()
@@ -1805,7 +1829,9 @@ class Worker:
         last_states: dict[str, str] = {}
         for entry in self.journal:
             last_states[entry["name"]] = entry["state"]
-        unrecovered_errors = {name for name, state in last_states.items() if state == "error"}
+        # A page that didn't open is not an open end: Claude knows it and answered without it.
+        unrecovered_errors = {name for name, state in last_states.items()
+                              if state == "error" and name not in CHANGES_NOTHING}
         setting = self.ctx.settings.get
         tools = self.worker_tools() + [ADD_CARD, UPDATE_PLAN, SET_DELIVERABLES]
         if setting("use_computer") and not self.provider:
@@ -1813,6 +1839,7 @@ class Worker:
         messages = [{"role": "user", "content": self.first_message(goal)}]
         steps = setting("max_steps")
         answer = ""
+        reminded = False
         for step in range(self.progress.counts["step"], steps):
             self.progress.counts["step"] = step + 1
             await self.wait_while_paused()
@@ -1828,6 +1855,13 @@ class Worker:
                 return Outcome("failed", f"{self.brain_name} declined to work on this job.")
             answer = "\n".join(b.text for b in response.content if b.type == "text").strip()
             if response.stop_reason != "tool_use":
+                left = self.still_open(response, answer)
+                if left and not reminded and step < steps - 1:
+                    reminded = True
+                    if response.content:
+                        messages.append({"role": "assistant", "content": response.content})
+                    messages.append({"role": "user", "content": left})
+                    continue
                 if response.stop_reason != "end_turn":
                     return Outcome("partial", f"Generation stopped early.{SPOKEN_END}\n{answer}")
                 if not answer:
@@ -1853,6 +1887,8 @@ class Worker:
             results = await self.run_calls(response.content, goal)
             for item in results:
                 tool_name = call_names.get(item.get("tool_use_id", ""), "")
+                if tool_name in CHANGES_NOTHING:
+                    continue
                 if item.get("is_error", False):
                     unrecovered_errors.add(tool_name or item.get("tool_use_id", "error"))
                 elif tool_name:
@@ -1865,6 +1901,19 @@ class Worker:
                 results.append({"type": "text", "text": LAST_STEP})
             messages.append({"role": "user", "content": results})
         return Outcome("partial", f"I ran out of steps before finishing.{SPOKEN_END}\n{answer}")
+
+    def still_open(self, response, answer: str) -> str:
+        """What the worker forgot when it stopped: it gets one reminder, because a job that did everything
+        but tick its last step would end as "needs attention"."""
+        if response.stop_reason == "max_tokens":
+            return "" if any(block.type == "tool_use" for block in response.content) else CUT_NOTE
+        if response.stop_reason != "end_turn":
+            return ""
+        if not answer:
+            return EMPTY_NOTE
+        left = [f"- result: {item['what']}" for item in self.deliverables if not self.proof(item, answer)]
+        left += [f"- step: {item['text']}" for item in self.progress.plan if not item["done"]]
+        return OPEN_NOTE.format(left="\n".join(left)) if left else ""
 
     async def indicator(self, kind: str, point=None):
         # Never pass screen contents, keystrokes, app names or the task text to the overlay.
@@ -1984,28 +2033,57 @@ class Worker:
         await self.show()
         return str(result.content), result.is_error
 
-    async def check_pause(self, ask: bool = True):
-        """Private mode stops the job. At the daily spending limit the user is asked once whether
-        this job may go on (ask=False while a shared resource is held: never wait for a yes then)."""
+    def held_back(self) -> str:
+        """Why the job may not go on right now, or ""."""
         reason = self.ctx.pause_reason()
-        if not reason or (reason == LIMIT_REACHED and self.over_limit_ok):
-            return
-        if reason == LIMIT_REACHED and ask:
+        return "" if reason == LIMIT_REACHED and self.over_limit_ok else reason
+
+    async def check_pause(self):
+        """In private chat the job waits until that is over. At the daily spending limit the user is asked
+        whether it may go on: a no ends it, and without an answer it waits on the Tasks list."""
+        while reason := self.held_back():
+            if reason != LIMIT_REACHED:
+                if self.live:
+                    raise JobPaused(reason)
+                self.progress.status = "paused"
+                await self.show()
+                while self.held_back() == reason:
+                    await asyncio.sleep(PRIVATE_LOOK_SECS)
+                self.progress.status = "working"
+                await self.show()
+                continue
             self.progress.add_step(f"limit-{self.task_id}", "spending limit", {})
-        if reason == LIMIT_REACHED and ask and await self.approval(
-                f"limit-{self.task_id}", "Today's spending limit is reached. May it go on?"):
-            self.over_limit_ok = True
-            return
-        raise JobPaused(reason)
+            if await self.approval(f"limit-{self.task_id}", "Today's spending limit is reached. May it go on?"):
+                self.over_limit_ok = True
+            elif self.live or not self.unanswered:
+                raise JobPaused(reason)
+            else:
+                await self.pause()
+                await self.wait_while_paused()
 
     @property
     def brain_name(self) -> str:
         return self.provider["name"] if self.provider else "Claude"
 
     async def ask_claude(self, tools, messages):
-        """One worker step, by Claude or the provider the user picked for jobs (setting
-        jobs_brain; that one gets no screen tools: they are Claude's). A call that hangs is tried once more
-        after CLAUDE_WAIT_SECS."""
+        """One worker step. A short loss of the internet or a busy service doesn't end an hour of work:
+        the job waits and tries again."""
+        for delay in (*BACK_AGAIN_SECS, None):
+            try:
+                return await self.ask_once(tools, messages)
+            except llm.LLMUnavailable as error:
+                if delay is None or self.live:
+                    raise
+                self.ctx.log.warning(f"Background task {self.task_id}: {self.brain_name} is unreachable "
+                                     f"({error.kind}). Trying again in {delay} s")
+            await self.waiting_for(self.brain_name)
+            await asyncio.sleep(delay)
+            await self.check_pause()
+            await self.waiting_for("")
+
+    async def ask_once(self, tools, messages):
+        """By Claude or the provider the user picked for jobs (setting jobs_brain; that one gets no screen
+        tools: they are Claude's). A call that hangs is tried once more after CLAUDE_WAIT_SECS."""
         setting = self.ctx.settings.get
         for attempt in (1, 2):
             try:
@@ -2164,6 +2242,7 @@ class Worker:
                                       "expired" if expired or loop.time() >= expires else "closed")
                 self.save_progress()
             await self.ctx.bus.publish("withdraw_yes", run)
+        self.unanswered = expired
         self.progress.answered(yes)
         for step in self.progress.steps:
             if step["id"] == call_id:
@@ -2233,8 +2312,10 @@ class Worker:
             if call.name.startswith("google__"):
                 args["background"] = True
             key = hashlib.sha256(json.dumps([call.name, args], sort_keys=True).encode()).hexdigest()
+            # One that failed without a yes-question changed nothing, so the same call may be tried again
             duplicate = call.name not in CHANGES_NOTHING and any(
-                entry["fingerprint"] == key for entry in self.journal)
+                entry["fingerprint"] == key and (tool.risk == "confirm" or entry["state"] != "error")
+                for entry in self.journal)
             action = self.record(call.id, call.name, key)
             if deliverable:
                 action["deliverable"] = deliverable

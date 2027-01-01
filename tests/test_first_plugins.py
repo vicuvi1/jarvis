@@ -666,14 +666,24 @@ def tool_call(name, args, call_id="call_1"):
     return SimpleNamespace(type="tool_use", name=name, input=args, id=call_id)
 
 
+def reminders(plugin) -> list:
+    module = sys.modules[type(plugin).__module__]
+    job = plugin.latest
+    return [module.CUT_NOTE, module.EMPTY_NOTE, job.still_open(claude_says(text("x"), stop_reason="end_turn"), "x")]
+
+
 def tasks_with(jarvis, monkeypatch, replies: list):
-    """The tasks plugin with Claude replaced by scripted replies; records what was sent."""
+    """The tasks plugin with Claude replaced by scripted replies; records what was sent. When the job reminds
+    Claude of what is still open and the script is over, Claude says the same once more."""
     plugin = jarvis.manager.plugins["tasks"].plugin
-    sent = []
+    sent, last = [], []
 
     async def create(**request):
         sent.append({**request, "messages": list(request["messages"])})
-        return replies.pop(0)
+        if not replies and last and request["messages"][-1]["content"] in reminders(plugin):
+            return last.pop()
+        last[:] = [replies.pop(0)]
+        return last[0]
 
     plugin.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
 
@@ -899,9 +909,10 @@ async def test_background_checkpoint_blocks_replay(jarvis, monkeypatch):
     db.execute("UPDATE tasks SET status='running'")
     await plugin.teardown()
     await plugin.setup()
-    plugin, sent = tasks_with(jarvis, monkeypatch, [])
+    plugin, sent = tasks_with(jarvis, monkeypatch, [
+        claude_says(tool_call("timers__set_reminder", args, "again"), stop_reason="tool_use"), claude_says(text("Ready"))])
     await plugin.latest.running
-    assert not sent and plugin.newest()["status"] == "partial"
+    assert "Repeated action blocked" in str(sent[1]["messages"][-1]["content"]), "it goes on, and sets nothing twice"
     assert timers.execute("SELECT COUNT(*) FROM alarms").fetchone()[0] == 1
 
 
