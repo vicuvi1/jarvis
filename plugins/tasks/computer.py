@@ -340,8 +340,10 @@ class Computer:
                 self.stop("You moved the mouse.")
             elif self.steerable and await self.ctrl_is_for_talking():
                 continue
-            elif await self.call(self.desktop.last_input) != self.last_input:
-                self.stop("You used the keyboard or the mouse.")
+            else:
+                newest = await self.call(self.desktop.last_input)
+                if not self.acting and newest != self.last_input:
+                    self.stop("You used the keyboard or the mouse.")
         if not self.stopped and self.until:
             self.stop("Half an hour is up.")
 

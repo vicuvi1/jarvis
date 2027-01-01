@@ -261,6 +261,33 @@ async def test_opening_an_app_is_not_the_user_taking_over(screen, monkeypatch):
     assert screen.plugin.newest()["status"] == "done"
 
 
+async def test_input_of_jarvis_during_a_look_is_not_the_user(monkeypatch):
+    desktop = LiveDesktop()
+    hands = computer.Computer.__new__(computer.Computer)
+    hands.desktop, hands.beside, hands.steerable, hands.acting = desktop, None, False, False
+    hands.expected, hands.last_input = desktop.mouse_position(), desktop.last_input()
+    hands.stopped, hands.until, hands.watcher = "", float("inf"), None
+    hands.on_stop = lambda reason: None
+    looks = []
+
+    def look():
+        looks.append(True)
+        if len(looks) == 1:  # Jarvis begins to type right in the middle of this look
+            hands.acting = True
+            desktop.input_time += 1
+        return desktop.input_time
+
+    monkeypatch.setattr(desktop, "last_input", look)
+    watching = asyncio.create_task(hands.watch())
+    while not looks:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+    assert not hands.stopped
+    hands.acting = False  # without our own input, the same change is the user's
+    await asyncio.wait_for(watching, 2)
+    assert hands.stopped == "You used the keyboard or the mouse."
+
+
 async def test_one_at_a_time_and_never_resumed_after_a_restart(screen, monkeypatch):
     screen.plugin.active[99] = SimpleNamespace(live=True, computer=SimpleNamespace(active=True))
     result = await screen.plugin.on_screen({"goal": "click"})
