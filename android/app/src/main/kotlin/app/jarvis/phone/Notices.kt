@@ -81,6 +81,9 @@ class Notices(private val context: Context) {
 
     fun silence() = manager.cancel(RING_NOTICE)
 
+    /** Whether Android really shows the ringing call. */
+    fun rings() = manager.activeNotifications.any { it.id == RING_NOTICE }
+
     /** A timer, an answer, a finished task. A tap opens the app. */
     fun note(note: FromInbox.Notice) {
         val id = if (note.tag.isEmpty()) (System.currentTimeMillis() % Int.MAX_VALUE).toInt() else 0

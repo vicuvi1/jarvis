@@ -3,6 +3,7 @@ package app.jarvis.phone
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -49,6 +50,7 @@ import app.jarvis.phone.logic.FromPage
 import app.jarvis.phone.logic.ToPage
 import app.jarvis.phone.logic.goodRing
 
+private const val TO_BACK_MS = 1000L // the page first goes on listening for the name, which needs the app in front
 private const val LOAD_MS = 15000L // a PC that sleeps never says no: after this long the app says so itself
 const val PAIRING_CODE = "code"
 const val TAILSCALE = "com.tailscale.ipn"
@@ -138,7 +140,12 @@ class MainActivity : ComponentActivity() {
         if (shown && !failed) bridge.tell(ToPage.answer(ring)) else load(ring = ring)
     }
 
+    /** After a call over the lock screen the app isn't left open behind it: Android would show it there for a moment
+     *  whenever something else over the lock closes, and the PC would take the page for open. */
+    private val toBack = Runnable { if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) moveTaskToBack(true) }
+
     private fun overTheLock(on: Boolean) {
+        main.removeCallbacks(toBack)
         setShowWhenLocked(on)
         setTurnScreenOn(on)
     }
@@ -354,7 +361,10 @@ class MainActivity : ComponentActivity() {
         when (asked) {
             is FromPage.Ring -> waitForCalls(asked)
             is FromPage.Rings -> RingService.pageRings(asked.id)
-            FromPage.Done -> overTheLock(false)
+            FromPage.Done -> {
+                overTheLock(false)
+                main.postDelayed(toBack, TO_BACK_MS)
+            }
             is FromPage.Look -> {
                 kept.dark = asked.dark
                 look(asked.dark)

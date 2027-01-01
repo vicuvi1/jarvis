@@ -8,7 +8,6 @@ import contextlib
 import json
 import os
 import re
-from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from xml.etree import ElementTree
@@ -141,6 +140,12 @@ class Android:
                 return
             await asyncio.sleep(0.5)
         await self.picture("missing")
+        log = (await self.shell("logcat -d -v threadtime")).splitlines()
+        at = max((index for index, line in enumerate(log) if "ring here" in line), default=0)
+        print("ALL OF THE LOG", *(line for line in log[max(0, at - 60):at + 700] if "StrictMode" not in line), sep="\nLOG ")
+        all_notes = await self.shell("dumpsys notification --noredact")
+        print("NOTIFICATIONS", *all_notes.splitlines()[:700], sep="\nNOTE ")
+        print("WINDOWS", *(await self.shell("dumpsys activity activities | head -150; dumpsys power | grep -iE 'wak|lock|dream' | head -60")).splitlines(), sep="\nWIN ")
         notes = await self.shell(f"dumpsys notification --noredact | grep -A12 'pkg={APP}' | head -60")
         raise AssertionError(f"{name} isn't in front: {await self.in_front()}\n{notes}\n{await self.log()}")
 
@@ -219,16 +224,7 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.shell("locksettings set-pin 1234")
         await phone.lock()
         await until(lambda: not companion.listeners, 30)
-        print("BEFORE THE RING", datetime.now(), "lines", list(companion.app_lines.values()), "pages", companion.listeners)
-        lines = list(companion.app_lines)
         rings, _ = await companion.ringer.ring("The laundry is done.")
-
-        async def tell():
-            for _ in range(10):
-                await asyncio.sleep(2)
-                print("AFTER IT", datetime.now(), "same lines", lines == list(companion.app_lines), "waiting", [line.qsize() for line in companion.app_lines], companion.ringer.now)
-
-        telling = asyncio.create_task(tell())  # noqa: F841
         assert rings
         await phone.until_front("RingActivity")
         where = {words: await phone.sees(words) for words in ("Answer", "Decline")}
@@ -321,46 +317,6 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.until_front("MainActivity")
         await phone.page_until("!document.hidden && !ringing ? 'yes' : ''")
 
-        style = "(css) => { let node = document.getElementById('try') || document.head.appendChild(Object.assign(document.createElement('style'), { id: 'try' })); node.textContent = css; }"
-        tries = {
-            "a-plain": LOOKS["chat"],
-            "b-nothing-changed": "1",
-            "c-no-fade": f"({style})('#dock::before {{ display: none !important }}')",
-            "d-fade-again": f"({style})('')",
-            "e-moved": "document.getElementById('chat').style.paddingTop = '11px'",
-            "f-layer": f"({style})('#chat {{ will-change: scroll-position }}')",
-            "g-dock-layer": f"({style})('#dock {{ will-change: transform }}')",
-            "h-plain": f"({style})('')",
-        }
-        tries = {"a-plain": LOOKS["chat"]}
-        import base64
-        pid = (await phone.shell(f"pidof {APP}")).strip()
-        await phone.page(LOOKS["chat"])
-        await asyncio.sleep(2)
-        await phone.picture("strip-screen")
-        await phone.adb("forward", "tcp:9333", f"localabstract:webview_devtools_remote_{pid}")
-        async with aiohttp.ClientSession() as session:
-            async with session.get("http://127.0.0.1:9333/json") as tabs:
-                address = json.loads(await tabs.text())[0]["webSocketDebuggerUrl"]
-            async with session.ws_connect(address, max_msg_size=0) as ws:
-                await ws.send_json({"id": 7, "method": "Page.captureScreenshot", "params": {"format": "png"}})
-                while (got := await ws.receive_json(timeout=30)).get("id") != 7:
-                    pass
-        Image.open(BytesIO(base64.b64decode(got["result"]["data"]))).convert("RGB").resize((540, 1158)).save(PICTURES / "90-strip-webview.jpg")
-        await phone.shell("input keyevent HOME")
-        await asyncio.sleep(2)
-        await phone.shell(f"am start -n {APP}/app.jarvis.phone.MainActivity")
-        await asyncio.sleep(3)
-        await phone.picture("strip-after-home")
-        print("RENDERER", (await phone.shell("getprop debug.hwui.renderer")).strip(), (await phone.shell(f"dumpsys gfxinfo {APP} | grep -i pipeline")).strip())
-        tries = {}
-        for name, what in tries.items():
-            await phone.page(what)
-            await asyncio.sleep(1.5)
-            await phone.picture("try-" + name)
-            print("TRY", name, await phone.page("""JSON.stringify((() => { const chat = document.getElementById('chat'); const p = [...chat.querySelectorAll('p')].pop();
-                return { top: chat.scrollTop, all: chat.scrollHeight, seen: chat.clientHeight, chat: chat.getBoundingClientRect(), dock: document.getElementById('dock').getBoundingClientRect(),
-                         p: p.getBoundingClientRect(), view: [innerHeight, visualViewport.height, visualViewport.offsetTop], at: document.elementsFromPoint(60, document.getElementById('dock').getBoundingClientRect().top - 8).map((n) => n.id || n.className || n.tagName) }; })())"""))
         for name, look in LOOKS.items():
             await phone.page(look)
             await asyncio.sleep(1)

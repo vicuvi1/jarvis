@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        attempt: [1, 2, 3, 4, 5, 6]
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -80,7 +80,6 @@ jobs:
       - name: The app on the phone
         run: |
           mkdir pictures
-          if [ "${{ matrix.attempt }}" -gt 4 ]; then adb shell setprop debug.hwui.renderer skiagl; fi
           ANDROID_APK="$(ls apk/*.apk)" ANDROID_PICTURES=pictures xvfb-run -a python -m pytest -q -s -p no:cacheprovider tests/test_android_app.py
       - name: What the phone showed
         if: always()

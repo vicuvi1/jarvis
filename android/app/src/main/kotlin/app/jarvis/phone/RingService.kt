@@ -206,6 +206,9 @@ class RingService : Service() {
         main.removeCallbacks(ringNow)
         ringing = call?.takeIf { it.id != ringing?.id } ?: return
         ringing?.let(notices::ring)
+        for (wait in longArrayOf(500, 1500, 4000, 8000)) main.postDelayed({
+            Log.i("JarvisRing", "after $wait ms: shown ${notices.rings()}, rings ${ringing != null}, allowed ${getSystemService(android.app.NotificationManager::class.java).run { "${areNotificationsEnabled()} ${canUseFullScreenIntent()}" }}")
+        }, wait)
     }
 
     private fun byPage(id: String) {
