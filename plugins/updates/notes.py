@@ -6,24 +6,18 @@ release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
     {"version": "0.23.0", "date": "2027-01-01", "items": [
-        "Romanian answers are spoken by the Romanian voice when you use both languages. Many were read by the English one.",
-        "\"Da, șterge\" can no longer approve something other than deleting. Jarvis also understands more ways to say yes, no "
-        "and stop, in English and Romanian.",
         "A command you sent on Telegram while the PC was off isn't run hours later. Jarvis tells you, and you can send it "
         "again. Questions are still answered.",
-        "Jarvis finds your notes again when you ask something right after an answer, and answers don't get slower as your "
-        "history grows.",
-        "Web addresses, signs and emoji are no longer read out, and similar names such as Daniel and Daniela are no longer "
-        "swapped.",
-        "On a live call, a cough no longer makes Jarvis forget the first half of your question.",
-        "Small grey text is easier to read. Models & keys, Voice settings and Updates stay in the menu however many projects "
-        "you have, and the big screen says when the voice is unavailable.",
-        "\"Review now\" in Growth is no longer lost when you start talking or restart Jarvis, and its voice trials only compare "
-        "replies from the same version.",
-        "Protocols that repeat a step, like switching a plug on, off and on, really do every step. \"Set a timer for 1 hour 30 "
-        "minutes\" works at once.",
-        "Daily backups are much smaller: the search indexes are left out, and Jarvis builds them again after a restore.",
-        "A voice whose download broke off is fetched again. Before, the broken file stayed.",
+        "A Kokoro voice whose download broke off is fetched again. Before, the broken file stayed and the voice didn't work.",
+    ]},
+    {"version": "0.22.1", "date": "2026-12-31", "items": [
+        "Answers come sooner: backups, tidying and the search index no longer hold them up, and each answer looks up history and today's costs faster.",
+        "The search index keeps a document's words while it is open in Word, and loses nothing when a folder is away or Jarvis closes in the middle.",
+        "Jarvis understands more ways to say yes, no and stop. A Romanian yes never approves switching something off.",
+        "Romanian answers get the Romanian voice. '2*3' is spoken as written, and web addresses are read by their site.",
+        "Timers understand '1 hour 30 minutes' without the 'and'. 'Good morning Jarvis' wakes Jarvis.",
+        "Custom words never put another person's name in. Calls from the phone and the hub recover from a broken question.",
+        "Growth reviews that were cut off run again, and the Growth room shows only what was really checked. Ink and simple chat are easier to read.",
     ]},
     {"version": "0.22.0", "date": "2026-12-31", "items": [
         "Ink puts Models & keys, Voice settings and Updates in the desktop sidebar. The home screen has a tighter layout and clearer shortcuts.",
