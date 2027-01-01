@@ -201,10 +201,29 @@ def tells(trigger: dict) -> bool:
 
 
 def event_text(trigger: dict) -> str:
-    """ "on email events where from_domain is university.ro" """
+    """When an event starts it, in words: "when an email from university.ro comes"."""
     match = trigger.get("match") or {}
-    where = " and ".join(f"{field} is {value}" for field, value in match.items())
-    return f"on {trigger.get('source')} events" + (f" where {where}" if where else "")
+    source = trigger.get("source")
+    if source == "email":
+        sender = match.get("from") or match.get("from_domain")
+        important = str(match.get("important", "")).lower() in ("true", "yes", "1")
+        return (f"when an {'important ' if important else ''}email" + (f" from {sender}" if sender else "")
+                + (f" about “{match['subject']}”" if match.get("subject") else "") + " comes")
+    if source == "calendar":
+        meeting = f"“{match['title']}”" if match.get("title") else "a meeting"
+        minutes = match.get("minutes_before")
+        return f"{minutes} minutes before {meeting}" if minutes else f"when {meeting} is coming up"
+    if source == "idle":
+        return {"away": "when you leave the PC", "back": "when you come back to the PC"}.get(
+            match.get("state"), "when you leave the PC or come back")
+    if source == "app":
+        does = {"opened": "opens", "closed": "closes"}.get(match.get("state"), "opens or closes")
+        return f"when {match.get('name') or 'an app'} {does}"
+    if source == "job":
+        return ("when a task" + (f" about “{match['goal']}”" if match.get("goal") else "")
+                + (" is done" if match.get("status") == "done" else " ends")
+                + (f" as {match['status']}" if match.get("status") not in (None, "", "done") else ""))
+    return "when rain is coming" if source == "weather" else "when something happens"
 
 
 def schedule_text(trigger: dict) -> str:

@@ -144,9 +144,8 @@ async def test_claude_adds_and_removes_event_triggers(jarvis):  # noqa: F811
         {"tool": "notes__add_note", "args": {"text": "work mode"}}]})
     added = await run("protocols__react", {"name": "work mode", "source": "app",
                                            "match": {"name": "code", "state": "opened"}})
-    assert added.content.startswith("work mode now starts on app events where name is code "
-                                    "and state is opened.")
-    assert "on app events" in (await run("protocols__list", {})).content
+    assert added.content.startswith("work mode now starts when code opens.")
+    assert "when code opens" in (await run("protocols__list", {})).content
     bad = await run("protocols__react", {"name": "work mode", "source": "email",
                                          "match": {"password": "x"}})
     assert bad.is_error

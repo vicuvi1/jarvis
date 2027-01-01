@@ -882,7 +882,9 @@ class SystemPlugin(BasePlugin):
 
     def not_open(self, args: dict) -> str | None:
         names = self.names_to_close(args["name"])
-        return None if self.any_open(names) else f"I don't see {' or '.join(names)} open."
+        if self.any_open(names):
+            return None
+        return "No app is open." if names == ["everything"] else f"I don't see {' or '.join(names)} open."
 
     async def close_apps(self, names: str) -> tuple[bool, str]:
         """Ask the windows of each named app ("Obsidian, Notion", or "everything") to close,

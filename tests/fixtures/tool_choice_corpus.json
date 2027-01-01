@@ -91,6 +91,8 @@
 {"id": "JOB5", "area": "background jobs", "text": "Make a protocol: every weekday at 8, tell me the weather and open Outlook", "expect": [{"tool": "protocols__draft"}]},
 {"id": "JOB6", "area": "background jobs", "text": "I'm not convinced, get a second opinion on whether I should rent or buy a flat", "expect": [{"tool": "second_opinion__ask"}]},
 {"id": "JOB7", "area": "background jobs", "text": "Which ready-made protocols could I add?", "expect": [{"tool": "protocols__templates"}]},
+{"id": "JOB9", "area": "background jobs", "text": "Also open Spotify in my morning protocol", "expect": [{"tool": "protocols__draft", "args": {"change": "morning"}}]},
+{"id": "JOB10", "area": "background jobs", "text": "Put my morning protocol back as it was before the last change", "expect": [{"tool": "protocols__undo_change"}]},
 
 {"id": "GOA1", "area": "goals and study", "text": "I want to run a half marathon by the first of June", "expect": [{"tool": "goals__add", "args": {"text": "marathon", "due": "2026-06-01"}}]},
 {"id": "GOA2", "area": "goals and study", "text": "Start tracking that I read before bed every night", "expect": [{"tool": "habits__add", "args": {"name": "read"}}]},

@@ -230,7 +230,7 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=
                 await params.result_callback("Error: I couldn't verify that item. Nothing was done.")
                 return
             navigation = not tool.target and routine_navigation(full_name, args)
-            if is_small(full_name, args, source) or (navigation and not confirm.voice_waiting):
+            if is_small(full_name, args, source, tool) or (navigation and not confirm.voice_waiting):
                 await run_now()
                 return
             left_undone = "" if navigation or from_away(source) else confirm.make_room(full_name)

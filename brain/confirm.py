@@ -72,13 +72,15 @@ def from_away(manager) -> bool:
     return (getattr(manager, "current_request", None) or {}).get("channel") in AWAY
 
 
-def is_small(name: str, about: dict, manager) -> bool:
+def is_small(name: str, about: dict, manager, tool=None) -> bool:
     """Whether this action (a tool or an intent, by full name) runs without a question. about: its
-    arguments, or what the user's sentence named."""
+    arguments, or what the user's sentence named. tool: the Tool, when Claude calls one."""
     settings = getattr(manager, "app_settings", None)
     if settings and settings.get("confirm_simple"):
         return False
     if name in SMALL_THINGS:
+        return True
+    if tool and tool.no_question and not from_away(manager) and tool.no_question(about):
         return True
     return (name in SMALL_AT_THE_PC and not from_away(manager)
             and not any(EVERYTHING.search(str(value)) for value in about.values()))

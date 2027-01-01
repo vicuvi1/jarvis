@@ -4,6 +4,10 @@ any other save. Nothing here saves: the user sees the draft on the yes card and 
 
 Drafts never click, type, press keys or call n8n: those need a spot or an address the user
 shows on the Protocols page. Tools must be Jarvis's own, by their full names.
+
+A change to a saved protocol works the same way: Claude gets it as it is and sends it whole. Its
+clicks, typing, keys and n8n steps go out as {"do": "keep", "number": 3} and our code puts them
+back, so what the user types never leaves the PC and no draft can make up such a step.
 """
 import json
 import re
@@ -18,12 +22,15 @@ from plugins.protocols.steps import (
     check_names,
     clean_steps,
     count,
+    describe,
     flat,
 )
 
 MODEL = "claude-haiku-5-5"
 MAX_TOKENS = 2500
 NOT_IN_DRAFTS = HANDS | {"n8n"}
+ONLY_YOU = "Clicks, typing, keys and n8n can't be in a draft: the user adds them on the Protocols page."
+BRANCHES = ("then", "else", "steps")
 JSON_BLOCK = re.compile(r"\{.*\}", re.DOTALL)
 SYSTEM = """You turn the user's request into a Jarvis protocol: a saved list of steps their \
 assistant runs by voice, at a time of day or when something happens. Answer with one JSON \
@@ -59,11 +66,48 @@ Steps (each has "do"; any step may have "on_error": "stop" | "skip" | "ask" | "r
 {event_<field>} (email also gives event_id and event_preview; calendar event_start). Never use \
 clicks, typing, key presses or n8n: say in "note" that the user records those on the \
 Protocols page. Use only tools from TOOLS, with their arguments. Keep it short: what the user \
-asked, nothing more. You may add "note": "one sentence for the user"."""
+asked, nothing more. You may add "note": "one sentence for the user".
+
+When you get a protocol to change: send the whole changed one. Change only what the user asked and \
+keep everything else exactly as it is, also its name and triggers. A step {"do": "keep", "number": 3} \
+is one of the user's own clicks or typed texts: keep it as it is, move it, or leave it out when they \
+ask for that."""
 
 
-def prompt_for(request: str, tools: dict, other_names: list[str]) -> str:
-    """The user's request, with the tools a step can use and the protocols already saved."""
+def for_claude(steps: list[dict], own: list[dict]) -> list[dict]:
+    """A protocol's steps as Claude may see them. own: filled with the steps only the user can make."""
+    shown = []
+    for step in steps:
+        if step["do"] in NOT_IN_DRAFTS:
+            own.append(step)
+            what = "Type the saved text" if step["do"] == "type" else describe(step)
+            shown.append({"do": "keep", "number": len(own), "what": what})
+        else:
+            shown.append(step | {branch: for_claude(step[branch], own) for branch in BRANCHES if step.get(branch)})
+    return shown
+
+
+def put_back(steps, own: list[dict]):
+    """The user's own steps again, where the changed protocol says {"do": "keep"}."""
+    found = []
+    for step in steps if isinstance(steps, list) else []:
+        if not isinstance(step, dict):
+            raise CantDo("A step must be an object.")
+        if step.get("do") == "keep":
+            number = step.get("number")
+            if not isinstance(number, int) or not 1 <= number <= len(own):
+                raise CantDo("There is no such step to keep.")
+            found.append(own[number - 1])
+        elif step.get("do") in NOT_IN_DRAFTS:
+            raise CantDo(ONLY_YOU)
+        else:
+            found.append(step | {branch: put_back(step[branch], own) for branch in BRANCHES if step.get(branch)})
+    return found
+
+
+def prompt_for(request: str, tools: dict, other_names: list[str], change: dict | None = None) -> str:
+    """The user's request, with the tools a step can use and the protocols already saved. change: the
+    protocol to change, as for_claude made it."""
     lines = [f"- {name}: {first_sentence(tool.description)} Arguments: "
              f"{', '.join(tool.input_schema.get('properties', {})) or 'none'}."
              for name, tool in sorted(tools.items())]
@@ -71,6 +115,7 @@ def prompt_for(request: str, tools: dict, other_names: list[str]) -> str:
                         for source, fields in triggers.SOURCES.items())
     return (f"SOURCES: {sources}\n\nTOOLS:\n" + "\n".join(lines)
             + f"\n\nProtocols already saved: {', '.join(other_names) or 'none'}"
+            + (f"\n\nThe protocol to change, as it is now:\n{json.dumps(change, ensure_ascii=False)}" if change else "")
             + f"\n\nThe user's request:\n{request}")
 
 
@@ -97,21 +142,18 @@ def parse(reply: str) -> dict:
     return draft
 
 
-def check(draft: dict, tools: set[str]) -> dict:
+def check(draft: dict, tools: set[str], own: list[dict] = ()) -> dict:
     """The draft as it would be saved: name, steps, triggers, on_error, note. CantDo says
-    what is wrong, in words Claude can fix in a second try."""
+    what is wrong, in words Claude can fix in a second try. own: the user's steps it may keep."""
     name = " ".join(str(draft.get("name") or "").lower().replace("protocol", " ").split())
     if not name or len(name) > 40:
         raise CantDo("Give it a short name.")
-    steps = clean_steps(draft.get("steps") or [])
+    steps = clean_steps(put_back(draft.get("steps"), own))
     if not steps:
         raise CantDo("Add at least one step.")
     if count(steps) > MAX_STEPS:
         raise CantDo(f"A protocol has at most {MAX_STEPS} steps.")
     for step in flat(steps):
-        if step["do"] in NOT_IN_DRAFTS:
-            raise CantDo("Clicks, typing, keys and n8n can't be in a draft: the user adds "
-                         "them on the Protocols page.")
         if step["do"] == "tool" and step["tool"] not in tools:
             raise CantDo(f"{step['tool']} isn't one of Jarvis's tools.")
     found = triggers.clean_triggers(draft.get("triggers") or [], name)

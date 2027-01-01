@@ -143,7 +143,7 @@ async def test_claude_cant_replace_a_protocol_made_on_the_page(pc, jarvis):  # n
     pc.plugin.save("work", [click("New note")])
     result = await jarvis.manager.run_tool(
         "protocols__save", {"name": "work", "steps": [{"tool": "notes__list_notes"}]})
-    assert result.is_error and "Protocols page" in result.content
+    assert result.is_error and "protocols__draft" in result.content
 
 
 async def test_old_routines_move_into_protocols(jarvis, monkeypatch):  # noqa: F811

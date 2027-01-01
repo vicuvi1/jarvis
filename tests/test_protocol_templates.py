@@ -89,8 +89,7 @@ async def test_morning_on_a_normal_day(pc, pretend):  # noqa: F811
         "google__calendar_today", "google__gmail_search", "memory__commitments",
         "weather__forecast"}
     assert "09:30: Standup" in pretend.prompts[0] and "<data name=\"events\">" in pretend.prompts[0]
-    assert pc.jarvis.announced[-2].startswith("plan from:")
-    assert pc.jarvis.announced[-1] == "Morning: done."
+    assert [words[:10] for words in pc.jarvis.announced] == ["plan from:"], "the plan is the answer, without a 'done' after it"
 
 
 async def test_morning_plan_follows_the_calendar(pc, pretend):  # noqa: F811
@@ -130,7 +129,7 @@ async def test_morning_test_run_does_nothing_outward(pc, pretend):  # noqa: F811
 
 async def test_university_email_drafts_and_never_sends(pc, pretend):  # noqa: F811
     added = await add(pc, "university email", from_domain="@unibuc.ro")
-    assert "where from_domain is unibuc.ro" in added.content
+    assert "when an email from unibuc.ro comes" in added.content
     pretend.results["google__gmail_read"] = "From: Prof\nSubject: Exam\n\nThe exam is on 2026-12-18."
     pretend.answers = ["The exam moved to Friday.", "2026-12-18T09:00", "Thank you, noted."]
     for subject, email_id in (("Exam on Friday", "u1"),
@@ -204,7 +203,7 @@ async def test_the_page_edits_triggers_tests_and_restores(pc, pretend):  # noqa:
         {"kind": "event", "source": "idle", "match": {"state": "back"}}])
     assert changed["error"] == ""
     assert changed["protocols"][0]["when"] == [
-        "“good morning jarvis”", "07:30 on weekdays", "on idle events where state is back"]
+        "“good morning jarvis”", "07:30 on weekdays", "when you come back to the PC"]
     bad = page.save(morning["id"], "morning", morning["steps"], [
         {"kind": "event", "source": "idle", "match": {"mood": "x"}}])
     assert bad["error"] == "An idle event has no mood."

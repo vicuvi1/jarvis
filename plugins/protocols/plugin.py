@@ -73,7 +73,10 @@ STEPS_SCHEMA = {
 NAME_SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
 NEVER_MATCHES = r"(?!)"
 NO_DRAFT = "There is no draft: make one with protocols__draft first."
-VERB = r"(?:run|start|activate|begin|launch|do)"
+NO_PROTOCOLS = "You have no protocols yet. Say what one should do and I'll make it."
+LIST_PATTERNS = [r"(?:what|which) protocols (?:do i have|have i (?:got|saved)|are there|are saved|can (?:i|you) run)",
+                 r"(?:list|tell me|what are|what're) (?:all )?(?:my|the|your) protocols"]
+VERB = r"(?:run|start|activate|begin|launch|do|execute|trigger|play)"
 
 
 def clean_name(name: str) -> str:
@@ -126,6 +129,7 @@ class ProtocolsPlugin(BasePlugin):
         db.execute("UPDATE protocol_runs SET status='failed', finished=?, report='Jarvis closed "
                    "during the run.' WHERE finished IS NULL", (time.time(),))
         self.running: asyncio.Task | None = None
+        self.run_now: runner.Run | None = None
         self.guard: Guard | None = None
         self.client = None
         self.with_yes = Intent(
@@ -383,7 +387,15 @@ class ProtocolsPlugin(BasePlugin):
 
     def intents(self) -> list[Intent]:
         self.refresh_names()
-        return [self.with_yes, self.without_yes]
+        return [self.with_yes, self.without_yes, Intent(patterns=LIST_PATTERNS, handler=self.list_intent)]
+
+    async def list_intent(self, match: IntentMatch) -> str:
+        names = [one["name"] for one in self.all()]
+        if not names:
+            return NO_PROTOCOLS
+        if len(names) == 1:
+            return f"You have one protocol: {names[0]}."
+        return f"You have {len(names)} protocols: {', '.join(names[:-1])} and {names[-1]}."
 
     def tools(self) -> list[Tool]:
         return [
@@ -391,7 +403,7 @@ class ProtocolsPlugin(BasePlugin):
                  description="Start one of the user's saved protocols by name. Use it when they "
                              "ask for one in other words than its exact name.",
                  input_schema=NAME_SCHEMA, handler=self.run_tool, risk="confirm", check_first=self.not_saved,
-                 confirm_prompt="Start the {name} protocol?",
+                 confirm_prompt="Start the {name} protocol?", no_question=self.runs_without_a_yes,
                  preview=lambda args: self.steps_text(args.get("name", ""))),
             Tool(name="save",
                  description="Save a protocol of your tools: a short name the user will say "
@@ -426,17 +438,27 @@ class ProtocolsPlugin(BasePlugin):
                              "every weekday at 8, tell me the weather and open Outlook\"). "
                              "request: what the user asked, in their words. Our code checks the "
                              "draft; nothing is saved. Then tell the user in one sentence what "
-                             "it does and call protocols__save_draft, which shows it and asks.",
-                 input_schema={"type": "object", "properties": {"request": {"type": "string"}},
-                               "required": ["request"]},
+                             "it does and call protocols__save_draft, which shows it and asks. "
+                             "change: the name of a saved protocol, to change that one (\"also open "
+                             "Spotify in my morning protocol\", \"run work at 8 instead\").",
+                 input_schema={"type": "object", "properties": {
+                     "request": {"type": "string"}, "change": {"type": "string"}}, "required": ["request"]},
                  handler=self.draft_tool),
             Tool(name="save_draft",
-                 description="Save the protocol protocols__draft made, after the user saw it. "
+                 description="Save the protocol protocols__draft made or changed, after the user saw it. "
                              "name: leave it out to keep the draft's name.",
                  input_schema={"type": "object", "properties": {"name": {"type": "string"}}},
                  handler=self.save_draft_tool, risk="confirm",
                  check_first=lambda args: None if self.draft else NO_DRAFT,
-                 confirm_prompt="Save this protocol?", preview=self.draft_preview),
+                 confirm_prompt=lambda args: (f"Change the {self.draft['name']} protocol like this?"
+                                              if self.draft and self.draft["change"] else "Save this protocol?"),
+                 preview=self.draft_preview),
+            Tool(name="undo_change",
+                 description="Put a saved protocol back as it was before its last change.",
+                 input_schema=NAME_SCHEMA, handler=self.undo_change_tool, risk="confirm",
+                 check_first=self.nothing_to_undo,
+                 confirm_prompt="Put the {name} protocol back as it was before the last change?",
+                 preview=self.earlier_steps),
             Tool(name="templates",
                  description="The ready-made protocols the user can add: Morning, End of day, "
                              "Meeting prep, Important university email, with what each does.",
@@ -472,9 +494,8 @@ class ProtocolsPlugin(BasePlugin):
                      "match": {"type": "object"}},
                      "required": ["name", "source"]},
                  handler=self.react_tool, risk="confirm", check_first=self.not_saved,
-                 confirm_prompt="Start the {name} protocol by itself on {source} events?",
-                 preview=lambda args: triggers.event_text(
-                     {"source": args.get("source"), "match": args.get("match") or {}})),
+                 confirm_prompt=lambda args: f"Start the {clean_name(args['name'])} protocol by itself " + triggers.event_text(
+                     {"source": args.get("source"), "match": args.get("match") or {}}) + "?"),
             Tool(name="unschedule",
                  description="Stop a protocol from running by itself. time: only that schedule; "
                              "leave it out for all of them. events: true removes what starts it "
@@ -540,8 +561,8 @@ class ProtocolsPlugin(BasePlugin):
             return problem
         before = self.find(name)
         if before and self.tool_steps(before) is None:
-            return (f"The {name} protocol was made on the Protocols page; change it "
-                    "there, or choose another name.")
+            return (f"The {name} protocol does more than tools. Change it with protocols__draft "
+                    "(change: its name), or choose another name.")
         return None
 
     async def save_tool(self, args: dict) -> ToolResult:
@@ -614,16 +635,24 @@ class ProtocolsPlugin(BasePlugin):
             "It only runs while Jarvis is open.")
 
     async def draft_tool(self, args: dict) -> ToolResult:
-        """One Claude call writes it; our code checks it; a second call may fix what was wrong."""
+        """One Claude call writes it; our code checks it; a second call may fix what was wrong. With
+        "change" it is a saved protocol, changed."""
         request = " ".join(str(args.get("request") or "").split())[:1000]
         if not request:
             return ToolResult("Say what the protocol should do.", is_error=True)
+        old, own, now = None, [], None
+        if args.get("change"):
+            if problem := self.not_saved({"name": args["change"]}):
+                return ToolResult(problem, is_error=True)
+            old = self.find(args["change"])
+            now = {"name": old["name"], "on_error": old["on_error"], "triggers": old["triggers"],
+                   "steps": drafts.for_claude(old["steps"], own)}
         reason = self.ctx.pause_reason()
         if reason:
             return ToolResult(reason, is_error=True)
         tools = drafts.step_tools(self.ctx.agent_tools() if self.ctx.agent_tools else {})
         messages = [{"role": "user", "content": drafts.prompt_for(
-            request, tools, [one["name"] for one in self.all()])}]
+            request, tools, [one["name"] for one in self.all()], now)}]
         problem = None
         for _ in range(2):
             try:
@@ -634,7 +663,7 @@ class ProtocolsPlugin(BasePlugin):
             except llm.LLMError as error:
                 return ToolResult(f"Claude didn't answer ({error.kind}).", is_error=True)
             try:
-                self.draft = drafts.check(drafts.parse(reply.text), set(tools))
+                self.draft = drafts.check(drafts.parse(reply.text), set(tools), own) | {"change": old and old["id"]}
                 break
             except CantDo as wrong:
                 problem = str(wrong)
@@ -649,8 +678,8 @@ class ProtocolsPlugin(BasePlugin):
         starts = [triggers.schedule_text(t) if t["kind"] == "schedule" else triggers.event_text(t)
                   for t in self.draft["triggers"] if t["kind"] != "voice"]
         taken = " A protocol with this name exists: give another name when saving." \
-            if self.find(self.draft["name"]) else ""
-        return ToolResult(f"Draft {self.draft['name']!r}: {words}."
+            if not old and self.find(self.draft["name"]) else ""
+        return ToolResult(f"{'Changed' if old else 'Draft'} {self.draft['name']!r}: {words}."
                           + (f" Runs by itself {', '.join(starts)}." if starts else "")
                           + (f" Note: {self.draft['note']}" if self.draft["note"] else "")
                           + taken + " Not saved yet.")
@@ -670,14 +699,44 @@ class ProtocolsPlugin(BasePlugin):
             return ToolResult(NO_DRAFT, is_error=True)
         name = args.get("name") or draft["name"]
         try:
-            self.save(name, draft["steps"], extra={"triggers": [
+            self.save(name, draft["steps"], draft["change"], {"triggers": [
                 trigger if trigger["kind"] != "voice" else trigger | {"phrases": trigger["phrases"][1:]}
                 for trigger in draft["triggers"]], "on_error": draft["on_error"]},
-                note="made from your words")
+                note="changed as you said" if draft["change"] else "made from your words")
         except CantDo as problem:
             return ToolResult(str(problem), is_error=True)
         self.draft = None
-        return ToolResult(f"Saved {clean_name(name)}. Change it any time on the Protocols page.")
+        name = clean_name(name)
+        await self.ctx.bus.publish("undoable", {
+            "what": f"the protocol {name} is as it was" if draft["change"] else f"the protocol {name} is deleted",
+            "tool": "protocols__undo_change" if draft["change"] else "protocols__delete", "args": {"name": name}})
+        if draft["change"]:
+            return ToolResult(f"Changed {name}.")
+        return ToolResult(f"Saved {name}. To change it, just say what should be different.")
+
+    def version_before(self, name: str) -> dict | None:
+        protocol = self.find(name)
+        return next((one for one in self.versions(protocol["id"]) if one["version"] < protocol["version"]),
+                    None) if protocol else None
+
+    def nothing_to_undo(self, args: dict) -> str | None:
+        return self.not_saved(args) or (None if self.version_before(args["name"])
+                                        else "That protocol was never changed.")
+
+    def earlier_steps(self, args: dict) -> str:
+        before = self.version_before(args.get("name", ""))
+        return "\n".join(f"{number}. {words}" for number, words in enumerate(before["words"], 1)) if before else ""
+
+    async def undo_change_tool(self, args: dict) -> ToolResult:
+        if problem := self.nothing_to_undo(args):
+            return ToolResult(problem, is_error=True)
+        protocol, before = self.find(args["name"]), self.version_before(args["name"])
+        try:
+            self.restore(protocol["id"], before["version"])
+        except CantDo as problem:
+            return ToolResult(str(problem), is_error=True)
+        name = next(one["name"] for one in self.all() if one["id"] == protocol["id"])
+        return ToolResult(f"{name} is as it was before.")
 
     async def templates_tool(self, args: dict) -> ToolResult:
         return ToolResult("\n".join(f"{one['title']}: {one['description']}"
@@ -788,6 +847,12 @@ class ProtocolsPlugin(BasePlugin):
         said = triggers.phrase_of(match.groups["name"])
         return await self.run_and_tell(self.phrases.get(said, said), "voice")
 
+    def runs_without_a_yes(self, args: dict) -> bool:
+        """Said at the PC in other words than its name, one that only reads, speaks and opens things
+        needs no question either: what sends or deletes in it asks by itself."""
+        protocol = self.find(args.get("name", ""))
+        return bool(protocol) and not self.acts_outward(protocol)
+
     def quick(self, protocol: dict) -> bool:
         """Only tools that need no yes and words: it runs at once and its report is the answer."""
         safe = self.ctx.safe_tools() if self.ctx.safe_tools else {}
@@ -805,19 +870,21 @@ class ProtocolsPlugin(BasePlugin):
         if not self.quick(protocol):
             return self.start(name, trigger)
         if self.is_running():
-            return "A protocol is already running."
-        run = runner.Run(self, protocol, trigger, announce=False)
+            return self.still_running()
+        run = self.run_now = runner.Run(self, protocol, trigger, announce=False)
         self.running = asyncio.create_task(run.go())
         done, _ = await asyncio.wait({self.running}, timeout=QUICK_WAIT_SECS)
         if not done:
             run.announce = True
             return f"Still working on {protocol['name']}."
-        return run.report
+        return run.answer()
 
     async def run_tool(self, args: dict) -> ToolResult:
         if not self.find(args["name"]):
             names = ", ".join(one["name"] for one in self.all()) or "none"
             return ToolResult(f"There is no such protocol. Saved: {names}.", is_error=True)
+        if self.quick(self.find(args["name"])):
+            return ToolResult(await self.run_and_tell(args["name"], "voice"), untrusted=True)
         return ToolResult(f"{self.start(args['name'])} The app says it when it is done.")
 
     def start(self, name: str, trigger: str = "voice", test: bool = False,
@@ -828,13 +895,20 @@ class ProtocolsPlugin(BasePlugin):
         if not protocol:
             return "That protocol is gone."
         if self.is_running():
-            return "A protocol is already running."
-        self.running = asyncio.create_task(
-            runner.Run(self, protocol, trigger, test, values, ask_first=ask_first, why=why).go())
+            return self.still_running()
+        self.run_now = runner.Run(self, protocol, trigger, test, values, ask_first=ask_first, why=why)
+        self.running = asyncio.create_task(self.run_now.go())
         return f"{'Testing' if test else 'Starting'} {protocol['name']}."
 
     def is_running(self) -> bool:
         return bool(self.running and not self.running.done())
+
+    def still_running(self) -> str:
+        """Only one runs at a time: which one it is, and how to end it."""
+        name = self.run_now.protocol["name"]
+        if self.run_now.work.status == "needs_you":
+            return f"The {name} protocol is still waiting for your yes or no. Say “stop the protocol” to end it."
+        return f"The {name} protocol is still running. Say “stop the protocol” to end it."
 
     async def may_close(self, question: dict):
         """Bus topic "may_close": an update waits, because a protocol doesn't go on after a restart."""

@@ -127,6 +127,9 @@ class Tool:
     # place of the question: nobody should say yes to something that then turns out not to exist.
     # A function or a coroutine function.
     check_first: Callable[[dict], str | None | Awaitable[str | None]] | None = None
+    # For a "confirm" tool: this call needs no question when the user said it at the PC (a protocol
+    # that only reads and speaks). Jobs, protocols and the phone still ask (brain/confirm.py is_small).
+    no_question: Callable[[dict], bool] | None = None
     # For a "confirm" tool: look the action up at the provider (the sent email) when we can't
     # tell whether it ran. Returns its receipt (core/receipts.py), or None (core/actions.py).
     check: Callable[[dict], Awaitable[dict | None]] | None = None

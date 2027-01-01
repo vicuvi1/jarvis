@@ -30,7 +30,7 @@ async def test_a_sentence_becomes_a_draft_and_is_saved_only_with_a_yes(pc, prete
     assert jarvis.manager.tools()["protocols__draft"][1].risk == "safe"
     assert pc.plugin.draft_preview({}).startswith("weekday start (runs 08:00 on weekdays)\n1. ")
     saved = await pc.plugin.save_draft_tool({})
-    assert saved.content == "Saved weekday start. Change it any time on the Protocols page."
+    assert saved.content == "Saved weekday start. To change it, just say what should be different."
     protocol = pc.plugin.find("weekday start")
     assert protocol["triggers"][1] == {"kind": "schedule", "at": "08:00", "days": [0, 1, 2, 3, 4],
                                        "catch_up": "run_late:180"}

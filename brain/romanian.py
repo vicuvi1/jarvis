@@ -58,7 +58,9 @@ COMMANDS = [
     Command(r"(?:oprește|opreste|închide|inchide) sunetul|(?:fă|fa) liniște|(?:fa|fă) liniste",
             "mute", "Am oprit sunetul."),
     Command(rf"(?:pornește|porneste|dă|da) sunetul(?: înapoi| inapoi)?{PLEASE}", "unmute", "Am pornit sunetul."),
-    Command(rf"(?:deschide|pornește|porneste)(?: ?mi)? (?P<name>(?!sunetul|muzica|melodia)[\w .+-]{{2,30}}?){PLEASE}",
+    Command(rf"(?:(?:pornește|porneste|rulează|ruleaza|începe|incepe|activează|activeaza|fă|fa) )?protocolul "
+            rf"(?P<name>[\w -]{{2,40}}?){PLEASE}", "run the {name} protocol", ""),
+    Command(rf"(?:deschide|pornește|porneste)(?: ?mi)? (?P<name>(?!protocolul|sunetul|muzica|melodia)[\w .+-]{{2,30}}?){PLEASE}",
             "open {name}", "Deschid {name}."),
     Command(r"(?:cât|cat) (?:timp )?(?:a mai rămas|a mai ramas|mai e|mai este)(?: din cronometru)?",
             "how much time is left", ""),
