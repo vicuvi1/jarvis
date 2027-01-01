@@ -1,0 +1,74 @@
+/* The steps of a request, the page Claude is writing, and the finished file (working.js). Ink and the simple chat;
+   the older looks keep their own marks. Everything that moves here moves only while Jarvis works. */
+.step-icon, .step-about { display: none; }
+.step-icon svg, .right .step-icon svg { display: block; }
+.step-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 6px; }
+.step-source { display: inline-flex; align-items: center; justify-content: flex-start; gap: 7px; width: auto; max-width: 100%; margin: 0; padding: 4px 11px 4px 5px; border-radius: var(--r-full); font-size: var(--fs-small); }
+.step-source[hidden] { display: none; }
+.step-source i { flex: none; width: 20px; border-radius: 50%; background: var(--fill-strong); color: var(--soft); font: 600 11px/20px var(--font); text-align: center; }
+.step-source b { overflow: hidden; max-width: 190px; text-overflow: ellipsis; white-space: nowrap; }
+.step-more { padding: 4px 10px; border: 0; background: none; color: var(--muted); font: 500 var(--fs-small) var(--font); cursor: pointer; }
+.step-more:hover { color: var(--text); }
+
+/* One line for each step: its icon, what it did, and about what */
+:is(.ink, .ink-simple) .work-card .step { padding-left: 28px; }
+:is(.ink, .ink-simple) .work-card .step:not(.running)::before { display: none; }
+:is(.ink, .ink-simple) .work-card .step-icon { position: absolute; top: 7px; left: -1px; display: block; color: var(--muted); }
+:is(.ink, .ink-simple) .work-card .step.running .step-icon { display: none; }
+:is(.ink, .ink-simple) .work-card .step:is(.asking, .unknown) .step-icon { color: var(--warning); }
+:is(.ink, .ink-simple) .work-card .step.error .step-icon { color: var(--danger); }
+:is(.ink, .ink-simple) .step-head b { display: flex; align-items: baseline; gap: 9px; overflow: hidden; white-space: nowrap; }
+:is(.ink, .ink-simple) .step-head .ink-file { flex: 0 1 auto; display: block; overflow: hidden; margin: 0; text-overflow: ellipsis; }
+:is(.ink, .ink-simple) .step-about { display: block; min-width: 0; overflow: hidden; color: var(--muted); font-weight: 400; text-overflow: ellipsis; }
+:is(.ink, .ink-simple) summary.step-head { list-style: none; }
+.work-fold { align-self: stretch; min-width: 0; max-width: 100%; }
+.work-fold > summary { display: flex; align-items: center; gap: 7px; width: fit-content; padding: 4px 0; color: var(--muted); font-size: var(--fs-small); list-style: none; cursor: pointer; }
+.work-fold > summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateX(-2px) rotate(-45deg); }
+.work-fold[open] > summary::after { transform: translateY(-2px) rotate(45deg); }
+.work-fold > summary:hover { color: var(--text); }
+.work-fold[open] > summary { margin-bottom: 4px; }
+
+/* An open task */
+.right .step-icon { display: block; margin-top: 2px; color: var(--muted); }
+.right .step:is(.asking, .unknown, .error, .stopped, .plan) .step-icon { color: var(--ink-step); }
+.right .ink-file { display: inline-block; max-width: 100%; margin-left: 8px; padding: 0 9px; border: 1px solid var(--edge-strong); border-radius: var(--r-full); background: var(--fill); font-size: var(--fs-small); overflow-wrap: anywhere; }
+
+/* Dot at work: beside the step that runs, and on the page it writes */
+.work-dot { flex: none; width: 18px; height: 18px; border-radius: 50%; transform-origin: 50% 90%; background: radial-gradient(ellipse 1.45px 2.7px at 37% 47%, var(--bg) 92%, transparent), radial-gradient(ellipse 1.45px 2.7px at 64% 47%, var(--bg) 92%, transparent), var(--speaking); }
+
+/* The page Claude is writing: the end of it, like a sheet that moves up */
+.draft-page { overflow: hidden; width: min(600px, 100%); margin: 2px 0 16px; border: 1px solid var(--edge-strong); border-radius: var(--r-lg); background: var(--panel); }
+.right .draft-page { width: 100%; }
+.draft-head { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 11px 15px; border-bottom: 1px solid var(--edge); }
+.draft-head b { flex: none; font-weight: 500; }
+.draft-head .ink-file { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.draft-head .ink-file[hidden] { display: none; }
+.draft-head small { flex: none; margin-left: auto; color: var(--muted); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.draft-paper { display: flex; flex-direction: column; justify-content: flex-end; gap: 7px; height: 190px; padding: 12px 18px 16px; overflow: hidden; mask-image: linear-gradient(transparent, #000 46px); }
+.draft-paper p { flex: none; margin: 0; color: var(--soft); font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
+.draft-paper .draft-title { color: var(--text); font-weight: 600; }
+.draft-page.code p { font: 12px/1.5 var(--mono); }
+.draft-caret { display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -0.18em; background: var(--text); }
+.chat:has(> .draft-page) .next-step { display: none; }
+
+/* The finished file */
+.made-card { display: flex; align-items: center; gap: 13px; width: min(420px, 100%); margin: 2px 0 14px; padding: 11px 16px 11px 11px; border: 1px solid var(--edge-strong); border-radius: var(--r-lg); background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.made-card:hover { background: var(--fill-strong); }
+.made-kind { flex: none; width: 36px; border-radius: 9px; background: var(--fill-strong); font: 600 12px/42px var(--font); text-align: center; }
+.made-words { flex: 1; display: grid; gap: 1px; min-width: 0; }
+.made-words b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.made-words small { color: var(--muted); font-size: var(--fs-small); }
+.made-open { flex: none; color: var(--muted); font-size: var(--fs-small); }
+.made-card:is(:hover, :focus-visible) .made-open { color: var(--text); }
+
+@media (prefers-reduced-motion: no-preference) {
+  body:not([data-motion="still"]) :is(.draft-page, .made-card, .step-sources) { animation: work-came 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  body:not([data-motion="still"]) .work-dot { animation: work-type 0.72s ease-in-out infinite; }
+  body:not([data-motion="still"]) .step[data-action="file"] > .work-dot, body:not([data-motion="still"]) .step[data-action="web"] > .work-dot { animation: work-read 1.35s ease-in-out infinite; }
+  body:not([data-motion="still"]) .step[data-action="search"] > .work-dot { animation: work-look 1.5s ease-in-out infinite; }
+  body:not([data-motion="still"]) .draft-caret { animation: blink 1s steps(2) infinite; }
+}
+@keyframes work-came { from { opacity: 0; transform: translateY(8px); } }
+@keyframes work-type { 50% { transform: translateY(-3px) scale(1.04, 0.96); } }
+@keyframes work-read { 0%, 100% { transform: translateX(-2px) rotate(-8deg); } 50% { transform: translateX(2px) rotate(8deg); } }
+@keyframes work-look { 30% { transform: rotate(14deg) translateX(2px); } 70% { transform: rotate(-12deg) translateX(-2px); } }

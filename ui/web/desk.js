@@ -394,20 +394,19 @@ function showThread(id, thread, first) {
 /* The steps are the newest the window knows; after the end the saved ones. */
 const deskSteps = (job, thread) => (isOpen(job) && deskWork(job)?.steps.length ? deskWork(job).steps : thread.steps || []);
 
-const STEP_ICONS = {
-  ok: "M5 10.500l3.3 3.300L15 7", running: "M10 5v5l3 2", asking: "M10 5.500v5M10 13.800v.1", error: "M6 6l8 8M14 6l-8 8",
-  stopped: "M6 10h8", unknown: "M10 5.500v5M10 13.800v.1", plan: "M10 6.500a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7",
-};
-
 function deskStep(step) {
   if (step.status === "thought") return make("p", "think", step.title);
   const row = make("div", `step ${step.status}`);
-  row.innerHTML = `<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.7" d="${STEP_ICONS[step.status] || STEP_ICONS.ok}"/></svg>`;
-  const text = make("div", "step-words", step.title);
-  const detail = [STEP_STATE[step.status], step.detail].filter(Boolean).join(" · ");
+  row.dataset.action = stepKind(step);
+  const text = make("div", "step-words", stepWords(step));
+  const file = ["running", "ok"].includes(step.status) && stepFile(step);
+  if (file) text.append(make("span", "ink-file", file));
+  const detail = [STEP_STATE[step.status], !file && step.detail].filter(Boolean).join(" · ");
   if (detail) text.append(make("small", "", detail));
-  for (const source of (step.sources || []).filter((one) => one.url?.startsWith("https://"))) text.append(link(source.title || source.url, source.url));
-  row.append(text, make("small", "step-time", step.secs >= 0.1 ? `${step.secs.toFixed(1)} s` : ""));
+  const pages = sourceChips(step);
+  if (pages) text.append(pages);
+  row.append(step.status === "running" ? make("i", "work-dot") : stepIcon(step), text,
+    make("small", "step-time", step.secs >= 0.1 ? `${step.secs.toFixed(1)} s` : ""));
   return row;
 }
 
@@ -424,7 +423,9 @@ function renderThreadSteps(job, thread) {
   });
   const steps = deskSteps(job, thread).map(deskStep);
   const left = isOpen(job) ? (deskWork(job)?.plan || []).filter((item) => !item.done).map((item) => deskStep({ title: item.text, status: "plan" })) : [];
-  if (job.status === "working" && !steps.some((step) => step.matches(".running"))) {
+  const page = beingWritten.get(job.id);
+  if (page) steps.push(page.card);
+  else if (job.status === "working" && !steps.some((step) => step.matches(".running"))) {
     steps.push(deskStep({ title: "Working out what's next", status: "running" }));
   }
   const pages = make("div", "sources");
@@ -581,6 +582,17 @@ document.addEventListener("layout-ready", () => {
 });
 $("desk-back").addEventListener("click", () => openTask(null, true));
 $("desk-form").addEventListener("submit", sendToTask);
+/* Claude began to write something long for the open task: the page comes in the place of "Working out what's next" */
+document.addEventListener("draft-changed", (event) => {
+  const page = beingWritten.get(event.detail);
+  if (deskTask !== event.detail || !page || page.card.isConnected) return;
+  const box = $("desk-messages");
+  const waits = [...box.querySelectorAll(".step.running")].at(-1);
+  if (waits) waits.replaceWith(page.card);
+  else box.append(page.card);
+  page.card.scrollIntoView({ block: "nearest" });
+});
+
 document.addEventListener("jobs-changed", (event) => {
   deskChanged();
 });

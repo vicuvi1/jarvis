@@ -89,6 +89,7 @@ const jarvis = {
     else if (event.type === "dictated") { if (!$("settings").hidden) prefs("dictated").then(renderDictated); }
     else if (event.type === "user") {
       endHearing();
+      endDraft("now");
       document.body.classList.remove("understanding");
       if (event.went_on) lastMessage("user")?.remove();  // it was only the first half of this sentence
       addUserMessage(event.text, event.spoken, event.channel);
@@ -99,6 +100,8 @@ const jarvis = {
       addReplyText(event.text);
       stageSay("jarvis", event.text);
     }
+    else if (event.type === "draft") onDraft(event.job, event.draft);
+    else if (event.type === "made_file") showMade(event.file);
     else if (event.type === "sources") showSources(event.sources);
     else if (event.type === "found_files") foundFiles = event.files;
     else if (event.type === "ask_about_picture") askAboutPicture();
@@ -346,6 +349,7 @@ function showWork(work) {
   const previous = work.kind === "background" ? backgroundJobs.get(work.id) : works.now;
   const finished = previous?.id === work.id && isOpen(previous) && !isOpen(work);
   works[work.kind] = work;
+  endDraft(work.kind === "now" ? "now" : work.id);
   const card = workCard(work);
   if (workCards[work.id]) {
     card.style.animation = "none";
@@ -391,9 +395,12 @@ function workCard(work) {
   const steps = make("ol", "steps");
   steps.append(...work.steps.map(stepRow));
   if (work.status === "working" && !work.steps.some((step) => step.status === "running")) {
-    steps.append(stepRow({ title: work.steps.length ? "Working out what's next" : "Planning the job", detail: "", status: "running" }));
+    const next = stepRow({ title: work.steps.length ? "Working out what's next" : "Planning the job", detail: "", status: "running" });
+    next.classList.add("next-step");
+    steps.append(next);
   }
-  card.append(steps);
+  const allDone = work.status === "done" && work.steps.length > 1 && work.steps.every((step) => step.status === "ok");
+  card.append(allDone ? foldedSteps(work, steps) : steps);
   if (work.result && work.status !== "working") {
     const result = make("div", "work-result bubble");
     renderReply(result, work.result);
@@ -405,10 +412,18 @@ function workCard(work) {
     stop.type = "button";
     stop.addEventListener("click", () => stopWork(work));
     card.append(stop);
-  } else if (!isOpen(work) && work.steps.length > 1) {
+  } else if (!isOpen(work) && !allDone && work.steps.length > 1) {
     card.append(make("p", "note", finishedNote(work)));
   }
   return card;
+}
+
+/* All went well: the answer is what counts now, and the steps are one line to open. */
+function foldedSteps(work, steps) {
+  const fold = make("details", "work-fold");
+  fold.dataset.step = "all";
+  fold.append(make("summary", "", finishedNote(work)), steps);
+  return fold;
 }
 
 function stepAction(label) {
@@ -421,51 +436,36 @@ function stepAction(label) {
 function dotDoing(work) {
   const step = work?.status === "working" ? work.steps.findLast((one) => one.status === "running") : null;
   if (!step) return "";
-  const action = stepAction(step.title || "");
-  if (action === "search") return "searching";
-  return action === "file" || /^(check|look)\b/i.test(step.title || "") ? "reading" : "acting";
+  const kind = stepKind(step);
+  if (kind === "search") return "searching";
+  return ["file", "web"].includes(kind) || /^(check|look)\b/i.test(step.title || "") ? "reading" : "acting";
 }
 
 function stepRow(step, index) {
   const row = make("li", "step " + step.status);
-  row.dataset.action = stepAction(String(step.title || ""));
-  const sources = [];
-  for (const source of step.sources || []) {
-    let url;
-    try { url = new URL(source.url); } catch { continue; }
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
-    const link = make("button", "step-source");
-    link.type = "button";
-    link.title = url.href;
-    link.append(make("b", "", source.title || url.hostname), make("span", "", url.hostname + " ↗"));
-    link.onclick = () => window.pywebview.api.open_link(url.href);
-    sources.push(link);
-  }
+  row.dataset.action = stepKind(step);
   const detail = [step.status !== "error" && STEP_STATE[step.status], step.detail].filter(Boolean).join(" · ");
-  const expandable = detail || sources.length;
-  const head = make(expandable ? "summary" : "div", "step-head");
-  const caption = make("b", "", step.title);
-  // Only show a recognized file's basename inline. Keep the argument list in Details.
-  if (row.dataset.action === "file" && ["running", "ok"].includes(step.status)) {
-    const name = String(step.detail || "").split(", ")[0].split(/[\\/]/).pop();
-    if (/^[\w .()-]{1,90}\.[a-z0-9]{1,8}$/i.test(name)) caption.append(make("span", "ink-file", name));
+  const head = make(detail ? "summary" : "div", "step-head");
+  const caption = make("b", "", stepWords(step));
+  // What it is about stands in the same line; all of it is in the details
+  if (step.detail && ["running", "ok"].includes(step.status)) {
+    const file = stepFile(step);
+    caption.append(make("span", file ? "ink-file" : "step-about", file || step.detail));
   }
-  head.append(caption);
+  head.append(stepIcon(step), caption);
   // What went wrong is what Jarvis says about it; the step only keeps the details for a click
   if (step.status === "error") head.append(make("span", "step-failed", STEP_STATE.error));
-  if (sources.length) head.append(make("span", "source-total", some(sources.length, "source", "sources")));
   if (step.secs >= 0.1) head.append(make("span", "step-time", step.secs.toFixed(1) + " s"));
-  if (!expandable) {
-    row.append(head);
+  const pages = sourceChips(step);
+  if (!detail) {
+    row.append(head, ...(pages ? [pages] : []));
     return row;
   }
   const details = make("details");
   details.dataset.step = step.id ?? index;
-  details.open = ["asking", "running", "stopped", "unknown"].includes(step.status);
-  details.append(head);
-  if (detail) details.append(make("p", "step-detail", detail));
-  details.append(...sources);
-  row.append(details);
+  details.open = ["asking", "stopped", "unknown"].includes(step.status);
+  details.append(head, make("p", "step-detail", detail));
+  row.append(details, ...(pages ? [pages] : []));
   return row;
 }
 
@@ -495,8 +495,8 @@ function replaceWorkCard(previous, card) {
 function finishedNote(work) {
   const done = work.steps.filter((step) => step.status === "ok").length;
   const secs = Math.round(work.secs);
-  const time = secs < 60 ? `${secs} s` : `${Math.floor(secs / 60)} min ${secs % 60} s`;
-  return `${done} of ${work.steps.length} steps done in ${time}`;
+  const time = secs < 60 ? `${Math.max(1, secs)} s` : `${Math.floor(secs / 60)} min ${secs % 60} s`;
+  return done === work.steps.length ? `${done} steps in ${time}` : `${done} of ${work.steps.length} steps done in ${time}`;
 }
 
 function stopWork(work) {
@@ -605,6 +605,7 @@ function clearChat(id) {
   openId = id;
   currentReply = null;
   delete works.now;
+  endDraft("now");
   stageWorkChanged();
   for (const node of [...$("chat").children]) if (!node.id) node.remove();
 }

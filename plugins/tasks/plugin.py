@@ -50,6 +50,7 @@ from core.settings import env_var
 from core.usage import LIMIT_REACHED
 from core.work import ACTIVE as JOB_ACTIVE
 from core.work import Outcome, Work, step_title
+from core.writing import Writing
 from plugins.tasks import computer, guide, live, pictures
 from plugins.tasks.beside import Beside, SharedDesktop
 from plugins.tasks.board import ADD_CARD, MAX_CARDS, SOURCE_LINE, make_card, spoken_card
@@ -98,6 +99,7 @@ RETRY_DELAYS = (0.25, 0.75)
 RESUME_AFTER_SECS = 20
 LOG_CHARS = 200
 CLAUDE_WAIT_SECS = 180
+ANSWER_SECS = 900  # the longest answer there is (MAX_TOKENS) takes about five minutes
 # No internet, too many requests, the service is down: the job waits this long between its tries.
 BACK_AGAIN_SECS = (5, 15, 30, 60, 120, 300, 300)
 PRIVATE_LOOK_SECS = 2
@@ -1444,6 +1446,7 @@ class Worker:
         self.provider = self.ctx.jobs_provider()
         self.computer.steerable = self.live
         self.computer_step = ""
+        self.writing = False  # the window shows what Claude writes right now
         self.question: asyncio.Future | None = None
         # Live mode. early: the first part of a sentence the user hasn't finished, planned with
         # but not acted on. additions: what they added to it, for after the planned actions.
@@ -2083,7 +2086,8 @@ class Worker:
 
     async def ask_once(self, tools, messages):
         """By Claude or the provider the user picked for jobs (setting jobs_brain; that one gets no screen
-        tools: they are Claude's). A call that hangs is tried once more after CLAUDE_WAIT_SECS."""
+        tools: they are Claude's). Claude's answer comes as a stream, so writing a long document may take its
+        time; a call that hangs is tried once more: after a minute of silence, or after ANSWER_SECS in all."""
         setting = self.ctx.settings.get
         for attempt in (1, 2):
             try:
@@ -2091,11 +2095,20 @@ class Worker:
                     messages, system=SYSTEM, model=setting("model"), max_tokens=MAX_TOKENS,
                     tools=tools, effort="medium", cache=True, fallbacks=True,
                     provider=self.provider, client=None if self.provider else self.owner.client,
-                    log_usage=self.ctx.log_usage), CLAUDE_WAIT_SECS)
+                    log_usage=self.ctx.log_usage, timeout=CLAUDE_WAIT_SECS, retries=0,
+                    on_event=Writing(self.show_writing, answers=True).on_event), ANSWER_SECS)
             except TimeoutError:
                 self.ctx.log.warning(f"Background task {self.task_id}: {self.brain_name} didn't "
                                      f"answer (try {attempt})")
-        raise ClaudeTimeout(f"{self.brain_name} didn't answer for 3 minutes, twice.")
+            finally:
+                self.show_writing(None)
+        raise ClaudeTimeout(f"{self.brain_name} didn't finish its answer in {ANSWER_SECS // 60} minutes, twice.")
+
+    def show_writing(self, draft: dict | None):
+        """Bus topic "draft": what is being written right now, for the window only."""
+        if draft or self.writing:
+            self.writing = bool(draft)
+            spawn(self.ctx.bus.publish("draft", {"job": self.task_id, "draft": draft}), "showing what is written")
 
     async def run_calls(self, blocks: list, goal: str) -> list[dict]:
         """One tool_result for each call, in order. Once a screen action fails, the screen

@@ -672,6 +672,37 @@ def reminders(plugin) -> list:
     return [module.CUT_NOTE, module.EMPTY_NOTE, job.still_open(claude_says(text("x"), stop_reason="end_turn"), "x")]
 
 
+class PretendMessages:
+    """Claude's messages API for tests: create gives the whole answer, and stream gives the same one."""
+
+    def __init__(self, create):
+        self.create = create
+
+    def stream(self, **request):
+        return PretendStream(self.create(**request))
+
+
+class PretendStream:
+    events = ()
+
+    def __init__(self, answer):
+        self.answer = answer
+
+    async def __aenter__(self):
+        self.message = await self.answer
+        return self
+
+    async def __aexit__(self, *_):
+        pass
+
+    async def __aiter__(self):
+        for event in self.events:
+            yield event
+
+    async def get_final_message(self):
+        return self.message
+
+
 def tasks_with(jarvis, monkeypatch, replies: list):
     """The tasks plugin with Claude replaced by scripted replies; records what was sent. When the job reminds
     Claude of what is still open and the script is over, Claude says the same once more."""
@@ -685,7 +716,7 @@ def tasks_with(jarvis, monkeypatch, replies: list):
         last[:] = [replies.pop(0)]
         return last[0]
 
-    plugin.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+    plugin.client = SimpleNamespace(beta=SimpleNamespace(messages=PretendMessages(create)))
 
     async def close():
         pass

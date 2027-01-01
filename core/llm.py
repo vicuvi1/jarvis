@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 import anthropic
+import httpx2
 import openai
 
 from core import providers
@@ -27,6 +28,9 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # that changed, a history that was shortened).
 ADAPTIVE = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
 BINDING_BETA = "thinking-binding-controls-2026-08-01"
+# "Overloaded" (529) is no InternalServerError for the library, and an error in the middle of a streamed
+# answer has no status code, only one of these names
+BUSY = {"overloaded_error", "api_error", "timeout_error"}
 STOP_REASONS = {"tool_calls": "tool_use", "stop": "end_turn", "length": "max_tokens",
                 "content_filter": "refusal"}
 
@@ -96,23 +100,28 @@ async def complete(messages: list, *, system: str, model: str, max_tokens: int,
                    effort: str | None = None, thinking: dict | None = None,
                    fallbacks: bool = False, cache: bool = False, betas: list | None = None,
                    provider: dict | None = None, client=None, timeout: float = 60,
-                   retries: int = 2, api_key: str | None = None) -> Reply:
+                   retries: int = 2, api_key: str | None = None,
+                   on_event: Callable[[object], None] | None = None) -> Reply:
     """One call. provider: None for Claude, else a provider from the settings (its own model is
     used; effort, thinking, fallbacks and caching are Claude's and left out). client: an
-    already open client to reuse (tests put a stand-in here)."""
+    already open client to reuse (tests put a stand-in here). on_event: Claude's answer comes as a
+    stream and this hears each piece. A long answer needs that: without a stream nothing arrives
+    until all of it is written, and the time limit for a silent connection ends the call."""
     try:
         if provider:
             reply = await ask_other(messages, system, max_tokens, tools, provider, client,
                                     timeout, retries)
         else:
             reply = await ask_claude(messages, system, model, max_tokens, tools, effort, thinking,
-                                     fallbacks, cache, betas, client, timeout, retries, api_key)
+                                     fallbacks, cache, betas, client, timeout, retries, api_key, on_event)
     except (anthropic.APIConnectionError, openai.APIConnectionError,
-            anthropic.InternalServerError, openai.InternalServerError, TimeoutError) as error:
-        raise LLMUnavailable("offline", str(error)) from error
+            anthropic.InternalServerError, openai.InternalServerError, httpx2.TransportError, TimeoutError) as error:
+        raise LLMUnavailable("offline", str(error) or type(error).__name__) from error
     except (anthropic.RateLimitError, openai.RateLimitError) as error:
         raise LLMUnavailable("limit", str(error)) from error
     except (anthropic.APIError, openai.APIError) as error:
+        if getattr(error, "type", "") in BUSY or getattr(error, "status_code", 0) >= 500:
+            raise LLMUnavailable("offline", str(error)) from error
         raise LLMError("other", str(error)) from error
     if log_usage:
         counts = reply.usage
@@ -127,7 +136,7 @@ async def complete(messages: list, *, system: str, model: str, max_tokens: int,
 
 
 async def ask_claude(messages, system, model, max_tokens, tools, effort, thinking, fallbacks,
-                     cache, betas, client, timeout, retries, api_key=None) -> Reply:
+                     cache, betas, client, timeout, retries, api_key=None, on_event=None) -> Reply:
     request = {"model": model, "max_tokens": max_tokens, "system": system, "messages": messages}
     betas = list(betas or []) + ([FALLBACK_BETA] if fallbacks else [])
     if model.startswith(("claude-opus", "claude-sonnet")):
@@ -145,8 +154,13 @@ async def ask_claude(messages, system, model, max_tokens, tools, effort, thinkin
     if own:
         client = claude_client(timeout, retries, api_key)
     try:
-        if betas:
-            extra = {"fallbacks": "default"} if fallbacks else {}
+        extra = {"fallbacks": "default"} if fallbacks else {}
+        if on_event:
+            async with client.beta.messages.stream(**request, betas=betas, **extra) as stream:
+                async for event in stream:
+                    on_event(event)
+                response = await stream.get_final_message()
+        elif betas:
             response = await client.beta.messages.create(**request, betas=betas, **extra)
         else:
             response = await client.messages.create(**request)

@@ -222,7 +222,7 @@ def test_the_list_says_yes_finds_and_changes_jobs(browser):
     page.click('[data-task="task-10"]')
     page.locator("#desk-tabs").get_by_text("Steps and thinking").click()
     page.wait_for_selector("#desk-messages .step")
-    assert "Make a Word document" in page.locator("#desk-messages").inner_text()
+    assert "Made a Word document" in page.locator("#desk-messages").inner_text()
     page.locator("#desk-actions").get_by_role("button", name="More").click()
     page.locator("#context-menu").get_by_text("Run again…").click()
     page.wait_for_selector("#desk-send[aria-label='Start it again']")

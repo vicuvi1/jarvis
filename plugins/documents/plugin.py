@@ -355,6 +355,7 @@ class DocumentsPlugin(BasePlugin):
                 opened = " and opened it" if await open_file(path) else ". Windows is still opening it"
             except OSError:
                 opened = ", but Windows couldn't open it"
+        await self.ctx.bus.publish("made_file", {"path": str(path)})
         return ToolResult(f"Saved {path.name}{detail or ''} in {folder}{opened}.",
                           receipt=receipt("file_written", str(path), f"{path.name} ({size} bytes)",
                                           True))

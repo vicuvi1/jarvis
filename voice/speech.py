@@ -27,6 +27,7 @@ from brain.prompts import (
 )
 from core.paths import DATA_DIR
 from core.providers import api_key
+from core.writing import Writing
 from voice import room
 from voice.cartesia import CartesiaVoice
 from voice.delivery import for_the_voice
@@ -607,7 +608,22 @@ class CountsUsage:
 
 
 class CountingLLM(CountsUsage, AnthropicLLMService):
-    """The Claude service with usage counting."""
+    """The Claude service with usage counting. on_writing hears what Claude is writing in a long tool call."""
+
+    on_writing: Callable[[dict | None], None] | None = None
+
+    async def _create_message_stream(self, api_call, params):
+        answer = await super()._create_message_stream(api_call, params)
+        return self.watched(answer) if self.on_writing else answer
+
+    async def watched(self, answer):
+        writing = Writing(self.on_writing)
+        try:
+            async for event in answer:
+                writing.on_event(event)
+                yield event
+        finally:
+            writing.over()
 
 
 class OtherLLM(CountsUsage, OpenAILLMService):

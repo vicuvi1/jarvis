@@ -30,7 +30,7 @@ async def test_a_page_that_does_not_open_does_not_end_the_job(jarvis, monkeypatc
     await plugin.latest.running
     job = plugin.newest()
     assert len(tried) == 3 and len(sent) == 2, "tried again, then Claude goes on without that page"
-    assert job["status"] == "partial" and "what I found" in job["result"], "the page is mentioned, the job isn't lost"
+    assert job["status"] == "done" and "what I found" in job["result"], "one page that didn't open costs the job nothing"
 
 
 async def test_each_follow_up_may_spend_what_the_user_allowed(jarvis, monkeypatch):  # noqa: F811

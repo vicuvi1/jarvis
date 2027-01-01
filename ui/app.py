@@ -72,7 +72,7 @@ from ui.everything import catalog
 from ui.explain import explain_request, selected_text
 from ui.growth import growth
 from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS, HoldButton, HoldHotkey, number_key_vk
-from ui.made_files import preview_url, video_url
+from ui.made_files import file_id, preview_url, video_url
 from ui.mini import MiniJarvis, other_app_full_screen
 from ui.phone_control import PhoneControl
 from ui.protocols import ProtocolPage
@@ -752,6 +752,8 @@ class JarvisApp:
         self.manager.bus.subscribe("quit", self.quit_after_goodbye)
         self.manager.bus.subscribe("update_state", self.show_update)
         self.manager.bus.subscribe("work", self.show_work)
+        self.manager.bus.subscribe("draft", self.show_draft)
+        self.manager.bus.subscribe("made_file", self.show_made_file)
         self.manager.bus.subscribe("approvals", self.show_approvals)
         self.manager.bus.subscribe("board", self.show_board)
         self.manager.bus.subscribe("show_media", self.show_media)
@@ -1045,6 +1047,15 @@ class JarvisApp:
     async def show_work(self, work: dict):
         """The steps of a background task, for the window's work panel."""
         self.send({"type": "work", "work": work})
+
+    async def show_draft(self, writing: dict):
+        """What a background task is writing right now (core/writing.py)."""
+        self.send({"type": "draft", "job": f"task-{writing['job']}", "draft": writing["draft"]})
+
+    async def show_made_file(self, made: dict):
+        """A document that is finished, as a card in the conversation (its id, never the path)."""
+        path = Path(made["path"])
+        self.send({"type": "made_file", "file": {"id": file_id(path), "name": path.name, "made": time.time()}})
 
     async def show_board(self, board: dict | None):
         """A report board full screen in the window, or (None) away again."""

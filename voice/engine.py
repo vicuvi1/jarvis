@@ -861,6 +861,7 @@ class VoiceEngine:
             self.provider, self._on_handled, lambda: self.conversation, both=both,
         )
         brain.router.confirm.unfinished.on_over = self._action_over
+        brain.llm.on_writing = lambda draft: self.on_event({"type": "draft", "job": "now", "draft": draft})
         self.answer_kept.set()
 
         @brain.assistant_aggregator.event_handler("on_assistant_turn_started")
