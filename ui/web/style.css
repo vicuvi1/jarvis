@@ -787,6 +787,7 @@ td.empty-row { color: var(--faint); text-align: center; padding: 18px; white-spa
 
 /* Spending */
 .bars { display: flex; flex-direction: column; gap: 14px; }
+#settings #performance-bars:not(:empty) { display: flex; gap: 16px; margin: 12px 0; }
 .bar-row { display: flex; flex-direction: column; gap: 5px; }
 .bar-top { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-ui); font-variant-numeric: tabular-nums; }
 .bar-name { overflow-wrap: anywhere; }

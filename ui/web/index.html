@@ -269,8 +269,10 @@
             <label class="night-field">From <select id="night-start"></select></label>
             <label class="night-field">to <select id="night-until"></select></label>
             <label class="night-field">at most $<input id="night-dollars" type="number" min="0" max="100" step="0.1"> a night</label>
-            <span class="night-field">Work while I sleep <label class="switch"><input id="night-on" type="checkbox" role="switch" aria-label="Work while I sleep"><span class="track"></span></label></span>
-            <span class="night-field" id="night-fix-row">Write fixes on a branch of their own <label class="switch"><input id="night-fix" type="checkbox" role="switch" aria-label="Write fixes on a branch of their own"><span class="track"></span></label></span>
+            <div class="night-switches">
+              <span class="night-field">Work while I sleep <label class="switch"><input id="night-on" type="checkbox" role="switch" aria-label="Work while I sleep"><span class="track"></span></label></span>
+              <span class="night-field" id="night-fix-row">Write fixes on a branch of their own <label class="switch"><input id="night-fix" type="checkbox" role="switch" aria-label="Write fixes on a branch of their own"><span class="track"></span></label></span>
+            </div>
           </div>
         </div>
         <div id="night-ai" class="thing-card">
@@ -1047,7 +1049,7 @@
             <select id="jobs-brain"></select>
           </label>
           <div id="growth-roles"></div>
-          <p class="note">A model you save is only kept. Growth uses one only after you choose it for a Growth job here or in the Growth room. What hears you and the voice that speaks are chosen in Settings, Voice, and never change with these.</p>
+          <p class="note">A model you save is only kept. Growth uses one only after you choose it for a Growth job here or in the Growth room. What hears you and the voice that speaks are chosen in Settings, Voice and Voice room, and never change with these.</p>
         </section>
         <section class="card" data-tab="models">
           <h3>Accounts and models</h3>

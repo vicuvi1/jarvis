@@ -179,6 +179,7 @@ a.button { display: flex; align-items: center; justify-content: center; backgrou
 .notice b { color: var(--text); font-size: var(--fs-ui); }
 .notice button { justify-self: start; margin: 8px 0 2px; color: var(--text); }
 .place { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.place.page { animation: arrive 0.22s var(--ease); }
 
 /* The start: almost nothing, so the eye goes to the box below */
 #start { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; padding: 0 28px 20px; text-align: center; }
@@ -281,6 +282,8 @@ details.steps { display: block; }
 .next-steps button { min-height: 44px; padding: 0 16px; border-color: var(--line); border-radius: var(--r-full); font: 500 var(--fs-ui)/1.3 var(--font); text-align: left; }
 
 #call.round { width: auto; padding: 0 16px; gap: 7px; display: inline-flex; background: var(--accent); color: var(--ink); border-radius: var(--r-full); font-weight: 650; }
+/* One filled button at a time: a card with its own yes comes first */
+#dock :is(.needs:not(:empty), .update:not([hidden])) ~ .composer #call { background: var(--accent-soft); color: var(--accent); }
 #listen { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
 #bar #place-title { font-size: var(--fs-title); color: var(--text); }
 #ask-form { box-shadow: 0 4px 18px rgb(36 35 80 / .07); border-radius: 22px; }

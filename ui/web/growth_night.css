@@ -21,6 +21,7 @@
 .night-line > div { display: grid; gap: 6px; min-width: 0; }
 #night .night-line > button { flex: none; width: auto; min-height: 40px; padding: 0 20px; }
 #night .night-field:not([hidden]) { display: inline-flex; flex-direction: row; align-items: center; justify-self: start; gap: 8px; color: var(--soft); }
+.night-switches { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 28px; }
 #night .night-field .switch { margin: 0 0 0 4px; }
 #night .night-field :is(select, input[type="number"]) { width: auto; min-height: 36px; }
 #night .night-field input[type="number"] { width: 72px; }
