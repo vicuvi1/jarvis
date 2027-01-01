@@ -35,9 +35,10 @@ class Android:
         self.shots = 0
 
     async def adb(self, *args, raw=False):
-        process = await asyncio.create_subprocess_exec("adb", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-        out, _ = await asyncio.wait_for(process.communicate(), 90)
-        return out if raw else out.decode("utf-8", "replace")
+        process = await asyncio.create_subprocess_exec("adb", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, wrong = await asyncio.wait_for(process.communicate(), 90)
+        assert b"no devices" not in wrong and b"device offline" not in wrong, "The emulator is gone."
+        return out if raw else (out + wrong).decode("utf-8", "replace")
 
     async def shell(self, command: str) -> str:
         return await self.adb("shell", command)
@@ -86,15 +87,14 @@ class Android:
                                     "params": {"expression": script, "awaitPromise": True, "returnByValue": True, "userGesture": True}})
                 while (answer := await ws.receive_json(timeout=20)).get("id") != 1:
                     pass
-        assert "exceptionDetails" not in answer["result"], answer["result"]
-        return answer["result"]["result"].get("value")
+        return answer["result"]["result"].get("value") if "exceptionDetails" not in answer["result"] else None
 
     async def page_until(self, script: str, seconds=30):
         for _ in range(seconds * 2):
             try:
                 if value := await self.page(script):
                     return value
-            except (aiohttp.ClientError, IndexError, AssertionError, TimeoutError):
+            except (aiohttp.ClientError, IndexError, KeyError, TimeoutError):
                 pass  # the page is still loading
             await asyncio.sleep(0.5)
         await self.picture("missing")

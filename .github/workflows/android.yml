@@ -40,6 +40,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [swiftshader_indirect, lavapipe]
     env:
       ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
@@ -61,7 +65,8 @@ jobs:
           yes | "$tools/sdkmanager" emulator platform-tools "system-images;android-35;google_apis;x86_64" > /dev/null
           echo no | "$tools/avdmanager" create avd -n phone -k "system-images;android-35;google_apis;x86_64" -d pixel_7
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.txt 2>&1 &
+          start="$ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${{ matrix.gpu }} -memory 4096"
+          nohup sh -c "$start; echo The emulator ended: \$?" > emulator.txt 2>&1 &
       - name: Jarvis
         run: |
           sudo apt-get update > /dev/null && sudo apt-get install -y portaudio19-dev libgl1 xvfb > /dev/null
@@ -80,5 +85,6 @@ jobs:
         if: always()
         run: |
           tail -30 emulator.txt || true
+          free -m; sudo dmesg | tail -15
           tail -60 pictures/log.txt || true
           for one in pictures/*.jpg; do echo "PICTURE $one $(base64 -w0 "$one")"; done
