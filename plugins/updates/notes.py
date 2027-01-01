@@ -5,6 +5,11 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.23.0", "date": "2027-01-01", "items": [
+        "A command you sent on Telegram while the PC was off isn't run hours later. Jarvis tells you, and you can send it "
+        "again. Questions are still answered.",
+        "A Kokoro voice whose download broke off is fetched again. Before, the broken file stayed and the voice didn't work.",
+    ]},
     {"version": "0.22.1", "date": "2026-12-31", "items": [
         "Answers come sooner: backups, tidying and the search index no longer hold them up, and each answer looks up history and today's costs faster.",
         "The search index keeps a document's words while it is open in Word, and loses nothing when a folder is away or Jarvis closes in the middle.",

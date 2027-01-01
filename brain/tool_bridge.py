@@ -22,10 +22,11 @@ from brain.prompts import (
     SKIP_WHEN_NOT_READY,  # noqa: F401
     _include_in_voice,
 )
-from brain.unfinished import Unfinished
+from brain.unfinished import Unfinished, is_lookup
 from core.actions import action_key
 from core.approvals import new_id
 from core.db import log_tool_call
+from core.late import NOT_NOW
 from core.phone_pin import SEE_SCREEN, pin_missing
 from core.plugin import Tool, ToolResult, result_text
 from core.plugin_manager import PluginManager
@@ -154,7 +155,8 @@ def register_tools(
         for full_name, (_, tool) in source.tools().items():
             llm.register_function(full_name, make_handler(
                 full_name, tool, source, confirm, on_say, getattr(manager, "actions", None),
-                lambda: pin_missing(manager.bus, manager.current_request)))
+                lambda: pin_missing(manager.bus, manager.current_request),
+                late=lambda: bool(manager.current_request.get("late"))))
 
 
 def routine_navigation(name: str, args: dict) -> bool:
@@ -174,9 +176,10 @@ def routine_navigation(name: str, args: dict) -> bool:
     return False
 
 
-def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=None):
+def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=None, late=None):
     """actions: the journal (core/actions.py); every "confirm" tool runs through run_once.
-    locked: whether this turn came from a phone without its PIN (core/phone_pin.py)."""
+    locked: whether this turn came from a phone without its PIN (core/phone_pin.py).
+    late: whether it answers an old message, for which nothing is done any more (core/late.py)."""
     actions = actions or getattr(source, "actions", None)
 
     async def once(args: dict, request_id: str) -> ToolResult:
@@ -218,6 +221,10 @@ def make_handler(full_name, tool, source, confirm, on_say, actions=None, locked=
                 return "Error: The item changed or could not be verified. Nothing was done."
             return result_text(await once(args, request_id))
 
+        if late and late() and not is_lookup(full_name):
+            log_tool_call(source.db, *full_name.split("__", 1), args, "refused: old message")
+            await params.result_callback(f"Error: {NOT_NOW}")
+            return
         if tool.risk == "confirm":
             source_name, tool_name = full_name.split("__", 1)
             if problem := await tool.cannot(args):

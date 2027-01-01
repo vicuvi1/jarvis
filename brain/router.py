@@ -223,6 +223,8 @@ class Router:
     async def answer(self, text: str) -> RouterReply | None:
         """The reply for a matching intent, or None when Claude should answer (no intent
         matched, or the intent's handler returned None: "that's not for me after all")."""
+        if (getattr(self.manager, "current_request", None) or {}).get("late"):
+            return None  # Claude may only look things up for it (core/late.py)
         text = self.follow_up(self.weather_follow_up(text))
         found = self.find(text)
         if not found:

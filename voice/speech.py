@@ -86,10 +86,7 @@ PIPER_VOICES = {
     "en_US-amy-medium": "Amy (female, US)",
 }
 KOKORO_MODEL_FILE = "kokoro-v1.0.int8.onnx"
-KOKORO_MODEL_URL = (
-    "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
-    + KOKORO_MODEL_FILE
-)
+KOKORO_MODEL_FOLDER = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 FIRST_CHUNK_MAX_WORDS = 8
 KOKORO_FIRST_CHUNK_MAX_WORDS = 6
 # Kokoro's first chunk is cut before one of these once it has KOKORO_FIRST_CHUNK_MAX_WORDS words:
@@ -519,6 +516,17 @@ def change_voice(tts, settings: dict, both: bool = False) -> tuple:
     return before
 
 
+def _download_whole(url: str, path: Path):
+    """A model file only gets its name once all of it is there: Pipecat 1.18 writes it in place, and a
+    download that broke off would be taken for the model at every later start."""
+    from pipecat.services.kokoro.tts import _download_file
+
+    if not path.exists():
+        part = path.with_name(path.name + ".part")
+        _download_file(url, part)
+        part.replace(path)
+
+
 def _local_tts(language: str, name: str, voice: str | None, local: dict, both: bool,
                chunk_first_clause: bool = True) -> TTSService:
     if name == "supertonic":
@@ -531,11 +539,11 @@ def _local_tts(language: str, name: str, voice: str | None, local: dict, both: b
         tts.english_delivery = language == "en"
         return use_first_clause_chunks(tts, KOKORO_FIRST_CHUNK_MAX_WORDS) if chunk_first_clause else tts
     if tts_for_language(name, language) in ENGLISH_ONLY_TTS:
-        from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR, KokoroTTSService, _download_file
+        from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR, KokoroTTSService
 
-        model_path = KOKORO_CACHE_DIR / KOKORO_MODEL_FILE
-        if name == "kokoro" and not model_path.exists():
-            _download_file(KOKORO_MODEL_URL, model_path)
+        model_path = KOKORO_CACHE_DIR / KOKORO_MODEL_FILES[name]
+        _download_whole(KOKORO_MODEL_FOLDER + model_path.name, model_path)
+        _download_whole(KOKORO_MODEL_FOLDER + "voices-v1.0.bin", KOKORO_CACHE_DIR / "voices-v1.0.bin")
         from voice.colour import Colour
 
         class CachedKokoro(ReplyCache, EdgeFirst, Colour, KokoroTTSService):
