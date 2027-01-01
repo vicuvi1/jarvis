@@ -2,6 +2,7 @@
 (photos, PDFs, audio, quotes, typing loop, HTML rendering, PIN deletion, /file PIN),
 one-tap Phone Bridge UI, Node Agent --pair CLI, and immediate WebSocket revocation."""
 import asyncio
+import time
 from pathlib import Path
 
 from aiohttp.test_utils import TestClient, TestServer
@@ -148,7 +149,7 @@ async def test_telegram_photo_pdf_audio_quotes_4000_chars_and_pin_delete(owner, 
                 "from": {"first_name": "Victor"},
                 "text": long_msg,
                 "reply_to_message": {"text": "Earlier plan about Rome"},
-                "date": 1765542000,
+                "date": time.time(),
             },
         },
         {
@@ -158,7 +159,7 @@ async def test_telegram_photo_pdf_audio_quotes_4000_chars_and_pin_delete(owner, 
                 "chat": {"id": 555, "type": "private"},
                 "from": {"first_name": "Victor"},
                 "text": "/screen 7391",
-                "date": 1765542001,
+                "date": time.time(),
             },
         },
         {
@@ -169,7 +170,7 @@ async def test_telegram_photo_pdf_audio_quotes_4000_chars_and_pin_delete(owner, 
                 "from": {"first_name": "Victor"},
                 "photo": [{"file_id": "small"}, {"file_id": "large_pic", "file_size": 100}],
                 "caption": "What is on this receipt?",
-                "date": 1765542002,
+                "date": time.time(),
             },
         },
         {
@@ -180,7 +181,7 @@ async def test_telegram_photo_pdf_audio_quotes_4000_chars_and_pin_delete(owner, 
                 "from": {"first_name": "Victor"},
                 "document": {"file_id": "doc_txt", "file_name": "notes.txt", "file_size": 50},
                 "caption": "Summarize this",
-                "date": 1765542003,
+                "date": time.time(),
             },
         },
         {
@@ -190,7 +191,7 @@ async def test_telegram_photo_pdf_audio_quotes_4000_chars_and_pin_delete(owner, 
                 "chat": {"id": 555, "type": "private"},
                 "from": {"first_name": "Victor"},
                 "audio": {"file_id": "aud_1", "file_size": 50},
-                "date": 1765542004,
+                "date": time.time(),
             },
         },
     ]

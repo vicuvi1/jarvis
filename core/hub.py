@@ -32,10 +32,12 @@ from brain.prompts import (
 )
 from brain.recall import context_for_turn
 from brain.router import Router
+from brain.unfinished import is_lookup
 from core import llm, modes, providers
 from core.approvals import approved_request, new_id
 from core.db import add_history, connect, cross_channel_context
 from core.full_speed import ask_for_full_speed
+from core.late import NOT_NOW
 from core.loops import spawn
 from core.paths import DATA_DIR, PLUGINS_DIR
 from core.phone_pin import SEE_SCREEN, pin_missing
@@ -319,7 +321,8 @@ class JarvisHub:
         if not text:
             return
         try:
-            reply = await self.ask(text, channel=channel, session_id=session_id, request_id=request_id)
+            reply = await self.ask(text, channel=channel, session_id=session_id, request_id=request_id,
+                                   late=bool(event.get("late")))
         except Exception:  # noqa: BLE001 - the phone waits for an answer, so it gets one
             logger.exception("A question to the hub failed")
             reply = "Something went wrong inside Jarvis, so I have no answer. Ask me again."
@@ -336,6 +339,7 @@ class JarvisHub:
         channel: str = "hub",
         session_id: str = "default",
         request_id: str | None = None,
+        late: bool = False,
     ) -> str:
         """Answer one message inside its own per-device session lock (concurrent across devices)."""
         if self.manager.private:
@@ -349,11 +353,11 @@ class JarvisHub:
             before = len(session.messages)
             # Each question runs in its own task, so this is its own: plugins read it through
             # ctx.current_request(). The manager's shared one would be the newest question's.
-            approved_request.set({"request_id": req_id, "channel": channel})
+            approved_request.set({"request_id": req_id, "channel": channel, **({"late": True} if late else {})})
 
-            if self.router.route(text) == "asks":
+            if not late and self.router.route(text) == "asks":
                 return NEEDS_PC
-            instant = await self.router.answer(text)
+            instant = None if late else await self.router.answer(text)
             if instant is not None:
                 session.messages.append({"role": "user", "content": text})
                 session.messages.append({"role": "assistant", "content": instant.text})
@@ -486,6 +490,8 @@ class JarvisHub:
         if not entry:
             return f"Error: unknown tool {full_name}."
         _, tool = entry
+        if (approved_request.get() or {}).get("late") and not is_lookup(full_name):
+            return f"Error: {NOT_NOW}"
         if full_name in SHOWS_THE_SCREEN and await pin_missing(
             self.manager.bus, {"request_id": request_id, "channel": channel}
         ):

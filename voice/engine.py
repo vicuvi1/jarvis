@@ -1158,7 +1158,7 @@ class VoiceEngine:
         request = {"text": str(data.get("text", "")).strip(),
                    "request_id": data.get("request_id") or new_id(),
                    "channel": data.get("channel") if data.get("channel") in REMOTE_CHANNELS else "phone",
-                   "call": data.get("call")}
+                   "call": data.get("call"), "late": bool(data.get("late"))}
         if not request["text"]:
             return
         if self.private or self.switching_privacy:
@@ -1317,6 +1317,8 @@ class VoiceEngine:
     def _set_request(self, request: dict):
         """The turn being answered; plugins see it (ctx.current_request)."""
         self.request = {"request_id": request["request_id"], "channel": request["channel"]}
+        if request.get("late"):
+            self.request["late"] = True
         self.manager.current_request = dict(self.request)
 
     def _note_capture(self, had_speech: bool):

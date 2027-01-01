@@ -5,6 +5,26 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.23.0", "date": "2027-01-01", "items": [
+        "Romanian answers are spoken by the Romanian voice when you use both languages. Many were read by the English one.",
+        "\"Da, șterge\" can no longer approve something other than deleting. Jarvis also understands more ways to say yes, no "
+        "and stop, in English and Romanian.",
+        "A command you sent on Telegram while the PC was off isn't run hours later. Jarvis tells you, and you can send it "
+        "again. Questions are still answered.",
+        "Jarvis finds your notes again when you ask something right after an answer, and answers don't get slower as your "
+        "history grows.",
+        "Web addresses, signs and emoji are no longer read out, and similar names such as Daniel and Daniela are no longer "
+        "swapped.",
+        "On a live call, a cough no longer makes Jarvis forget the first half of your question.",
+        "Small grey text is easier to read. Models & keys, Voice settings and Updates stay in the menu however many projects "
+        "you have, and the big screen says when the voice is unavailable.",
+        "\"Review now\" in Growth is no longer lost when you start talking or restart Jarvis, and its voice trials only compare "
+        "replies from the same version.",
+        "Protocols that repeat a step, like switching a plug on, off and on, really do every step. \"Set a timer for 1 hour 30 "
+        "minutes\" works at once.",
+        "Daily backups are much smaller: the search indexes are left out, and Jarvis builds them again after a restore.",
+        "A voice whose download broke off is fetched again. Before, the broken file stayed.",
+    ]},
     {"version": "0.22.0", "date": "2026-12-31", "items": [
         "Ink puts Models & keys, Voice settings and Updates in the desktop sidebar. The home screen has a tighter layout and clearer shortcuts.",
         "Updates shows background preparation, download progress and when Jarvis will restart. You can stop preparation before installing.",

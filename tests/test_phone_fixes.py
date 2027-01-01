@@ -145,7 +145,7 @@ def test_only_the_connection_a_node_has_now_takes_it_offline():
 
 def from_me(update_id: int, text: str) -> dict:
     return {"update_id": update_id, "message": {"chat": {"id": 555, "type": "private"},
-                                                "from": {"first_name": "Me"}, "text": text, "date": 1765541000}}
+                                                "from": {"first_name": "Me"}, "text": text, "date": time.time()}}
 
 
 async def test_the_owners_telegram_words_are_not_kept_and_old_ones_are_blanked(owner, jarvis):  # noqa: F811

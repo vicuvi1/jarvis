@@ -146,12 +146,13 @@ def test_kokoro_downloads_its_small_model_once(fake_services, monkeypatch, tmp_p
     monkeypatch.setattr("pipecat.services.kokoro.tts.KOKORO_CACHE_DIR", tmp_path)
     monkeypatch.setattr("pipecat.services.kokoro.tts._download_file", fake_download)
     tts = speech.make_tts("en", "kokoro", "bm_george")
-    assert downloads == [speech.KOKORO_MODEL_URL]
+    assert downloads == [speech.KOKORO_MODEL_FOLDER + speech.KOKORO_MODEL_FILE,
+                         speech.KOKORO_MODEL_FOLDER + "voices-v1.0.bin"]
     assert tts.kwargs["model_path"] == str(tmp_path / speech.KOKORO_MODEL_FILE)
     assert tts.kwargs["settings"].voice == "bm_george"
     assert tts._text_aggregator.max_first_words == speech.KOKORO_FIRST_CHUNK_MAX_WORDS
     speech.make_tts("en", "kokoro")
-    assert len(downloads) == 1
+    assert len(downloads) == 2
 
 
 def test_each_engine_keeps_its_own_cached_clips(fake_services):

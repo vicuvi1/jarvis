@@ -27,6 +27,7 @@ import httpx
 
 from brain.confirm import is_yes
 from core.approvals import new_id, phone_may_answer
+from core.late import LATE_SECS, only_asks
 from core.loops import spawn
 from core.plugin import BasePlugin, Tool, ToolResult, as_data
 from core.replies import split_reply
@@ -49,6 +50,11 @@ NO_REPLY = "Jarvis didn't answer."
 STILL_WORKING = "Jarvis is still busy with it; the answer will come here when it's ready."
 YES_AT_PC = "A yes only counts at the PC (or in the companion app): say it or press Yes there."
 PRIVATE_CHAT = "Private chat is on at the PC, so Telegram commands are paused."
+TOO_LATE = ("I was off when you sent this ({when}), so I haven't done it: “{text}”\n"
+            "Send it again if you still want it.")
+ABOUT_THE_FILE = "Summarize or help with the attached file."
+# These only show something; the others open, send or approve.
+SHOWS = frozenset({"/help", "/pc", "/phone", "/tasks", "/waiting"})
 KEEP_ASKED_SECS = 30 * 60
 REFUSED_TIMES = 3
 TOKEN_REFUSED = ("Telegram refused the bot token three times in a row. Check it in Jarvis "
@@ -180,6 +186,15 @@ def checked(response: httpx.Response) -> dict:
 def first_words(text: str, count: int = 6) -> str:
     said = text.split()
     return " ".join(said[:count]) + ("…" if len(said) > count else "")
+
+
+def too_late(text: str, sent: float) -> str:
+    """What the user hears about a command that arrived long after it was sent. A slash command can hold
+    the PIN, so only its name is repeated."""
+    text = text.split()[0] if text.startswith("/") else text
+    then = time.localtime(sent)
+    when = time.strftime("%H:%M" if then[:3] == time.localtime()[:3] else "%d.%m. %H:%M", then)
+    return TOO_LATE.format(when=when, text=text if len(text) <= 200 else text[:199].rstrip() + "…")
 
 
 def refused(error: Exception) -> bool:
@@ -514,7 +529,7 @@ class TelegramPlugin(BasePlugin):
         body = {"timeout": wait, "allowed_updates": ["message"]}
         if newest is not None:
             body["offset"] = newest + 1
-        owner, questions = self.owner(), []
+        owner, questions, now = self.owner(), [], time.time()
         for update in (await self.call("getUpdates", body))["result"]:
             message = update.get("message") or {}
             chat, sender = message.get("chat", {}), message.get("from", {})
@@ -523,6 +538,7 @@ class TelegramPlugin(BasePlugin):
             limit = OWNER_MAX_TEXT if from_owner else MAX_TEXT
             text = (message.get("text") or "")[:limit] if private else ""
             if from_owner:
+                already = len(questions)
                 reply_to = _quoted_reply(message)
                 caption = (message.get("caption") or "").strip()[:OWNER_MAX_TEXT]
                 if text and self._is_pin_message(text) and message.get("message_id"):
@@ -542,6 +558,10 @@ class TelegramPlugin(BasePlugin):
                         questions.append({"photo": best, "caption": caption, "reply_to": reply_to})
                 elif (message.get("document") or {}).get("file_id"):
                     questions.append({"document": message["document"], "caption": caption, "reply_to": reply_to})
+                sent = message.get("date") or now
+                if len(questions) > already and now - sent > LATE_SECS:
+                    late = questions[-1]
+                    questions[-1] = {**(late if isinstance(late, dict) else {"text": late}), "late": sent}
             name = " ".join(filter(None, [sender.get("first_name"), sender.get("last_name")]))
             self.ctx.store.execute(
                 "INSERT OR IGNORE INTO messages VALUES (?, ?, ?, ?, ?, ?)",
@@ -685,9 +705,13 @@ class TelegramPlugin(BasePlugin):
         owner = self.owner()
         from_voice = False
         attached = []
+        late = question.get("late") if isinstance(question, dict) else None
         if isinstance(question, dict):
             reply_to = str(question.get("reply_to") or "").strip()
             caption = str(question.get("caption") or "").strip()
+            if late and caption and not only_asks(caption):
+                await self.tell(owner, too_late(caption, late))
+                return
             if reply_to:
                 attached.append(f"[Replying to this message:]\n{as_data(reply_to)}")
             if "voice" in question or "audio" in question:
@@ -708,11 +732,14 @@ class TelegramPlugin(BasePlugin):
                 if not document:
                     return
                 attached.append(document)
-                question = caption or "Summarize or help with the attached file."
+                question = caption or ABOUT_THE_FILE
             else:
                 question = str(question.get("text") or "")
         stripped = question.strip()
         cmd = stripped.split()[0].lower() if stripped else ""
+        if late and not (cmd in SHOWS or stripped == ABOUT_THE_FILE or only_asks(stripped)):
+            await self.tell(owner, too_late(stripped, late))
+            return
         if cmd in ("/help", "/call", "/voice", "/pc", "/phone", "/screen", "/file", "/tasks",
                    "/waiting", "/approve", "/deny"):
             reply = await self.command(stripped, owner)
@@ -741,7 +768,7 @@ class TelegramPlugin(BasePlugin):
             self.ctx.log.warning(f"Telegram typing sign failed: {type(error).__name__}")
         typing_task = asyncio.create_task(self._keep_typing(owner)) if owner is not None else None
         await self.ctx.bus.publish("ask", {"text": "\n\n".join([question, *attached]), "request_id": request_id,
-                                           "channel": "telegram"})
+                                           "channel": "telegram", "late": bool(late)})
         try:
             reply = await asyncio.wait_for(asyncio.shield(future), WAIT_FOR_REPLY_SECS)
         except TimeoutError:
